@@ -1009,7 +1009,7 @@ export function* branchChoices(
             predecessor: supplied ? prior?.step.offer : undefined,
             kind: supplied ? "offer" : member || reverse ? "member" : "consequence",
             label: supplied
-              ? item.label
+              ? (prior?.label ?? item.label)
               : (prior?.label ??
                 offer?.providerLabel ??
                 item.sourceLabel ??

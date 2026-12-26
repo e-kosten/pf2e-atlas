@@ -63,7 +63,9 @@ export function followVisit(
       prior?.step.offer ??
       saved.active?.offer ??
       (!from?.arrivals?.length ? from?.step?.offer : undefined);
-    const matching = card.arrivals.filter((a) => a.step.offer === offer);
+    const matching = card.arrivals.filter(
+      (a) => a.step.offer === offer || (offer && a.predecessor === offer),
+    );
     const direct = card.arrivals.filter(
       (a) => provider?.kind === "record" && a.step.provider === provider.record_key,
     );

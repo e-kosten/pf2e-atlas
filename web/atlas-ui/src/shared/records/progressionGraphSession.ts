@@ -80,6 +80,7 @@ import {
   type GraphDirection,
   type GraphItem,
   type GraphModel,
+  type GraphRelation,
 } from "./progressionGraphModel";
 import {
   orientGraphLayout,
@@ -641,6 +642,7 @@ function scanBranch(
   subject = graphSubject(item)!,
   context?: ProgressionPathContextView,
   arrival?: Arrival,
+  traversal?: "drawn_consequences",
 ) {
   let prerequisites: readonly ProgressionRequirementView[] | undefined;
   const choices = new Map<string, GraphChoice>();
@@ -669,7 +671,7 @@ function scanBranch(
       retries.push(read);
     } else {
       pending = true;
-      if (inspect || offset === 0) reads.push(read);
+      if (inspect || traversal || offset === 0) reads.push(read);
     }
   }
   function collect(page: GraphBranchPage) {
@@ -843,7 +845,7 @@ function scanBranch(
   }
   // A first decision page travels with the parent. Its cursor belongs to
   // that collection, independently of the enclosing connection stream.
-  if (options) {
+  if (options && !traversal) {
     let offset = options.next_offset;
     while (offset != null) {
       const value = cached(
@@ -940,95 +942,95 @@ function scanVisits(
   return scan;
 }
 
-// Validate only the paths that meet at an already drawn edge. Looking at a
-// directory or drawing a separate comparison is never a membership assertion.
-async function reconcilePaths(
-  client: QueryClient,
-  root: ProgressionGraphRoot,
+type DrawnVisits = {
+  client: QueryClient;
+  item: GraphItem;
+  outgoing: readonly GraphRelation[];
+  fresh: readonly Arrival[];
+  current: () => boolean;
+};
+
+async function verifyDrawnMembers(
   graph: GraphModel,
+  { client, item, outgoing, fresh, current }: DrawnVisits,
   generation: string,
-  current: () => boolean,
 ) {
-  const contents = graphContents(graph);
-  for (const [id, item] of contents.items) {
-    if (!item.step || !item.arrivals?.length || item.target?.kind === "record")
-      continue;
-    const members = [...contents.relations.values()].filter(
-      (edge) =>
-        edge.source === id &&
-        edge.access?.some((r) => r.path?.answer && r.path.evidence?.kind === "member"),
-    );
-    for (const arrival of item.arrivals) {
-      const owner = arrival.target;
-      if (owner.kind === "record") continue;
-      const missing = new Map<string, string>();
-      for (const edge of members) {
-        if (
-          edge.access?.some((r) => r.path?.evidence?.step.offer === arrival.step.offer)
-        )
-          continue;
-        for (const r of edge.access ?? [])
-          if (r.path?.answer) missing.set(r.path.answer, edge.target);
-      }
-      const ids = [...missing.keys()].sort();
-      for (let i = 0; i < ids.length; i += 72) {
-        if (!current()) return graph;
-        const slice = ids.slice(i, i + 72);
-        const page = await client.fetchQuery(
-          choiceMembersQuery(owner, generation, slice, arrival.step),
-        );
-        const choices = branchChoices(
-          item,
-          {
-            kind: "graph",
-            subject: owner,
-            direction: "outgoing",
-            offset: 0,
-            page: { links: [], dependents: [], decisions: { direct_options: page } },
+  const members = outgoing.filter((edge) =>
+    edge.access?.some((r) => r.path?.answer && r.path.evidence?.kind === "member"),
+  );
+  for (const arrival of fresh) {
+    const owner = arrival.target;
+    if (owner.kind === "record") continue;
+    const missing = new Map<string, string>();
+    for (const edge of members) {
+      if (edge.access?.some((r) => r.path?.evidence?.step.offer === arrival.step.offer))
+        continue;
+      for (const r of edge.access ?? [])
+        if (r.path?.answer) missing.set(r.path.answer, edge.target);
+    }
+    const ids = [...missing.keys()].sort();
+    for (let i = 0; i < ids.length; i += 72) {
+      if (!current()) return graph;
+      const slice = ids.slice(i, i + 72);
+      const page = await client.fetchQuery(
+        choiceMembersQuery(owner, generation, slice, arrival.step),
+      );
+      const choices = branchChoices(
+        item,
+        {
+          kind: "graph",
+          subject: owner,
+          direction: "outgoing",
+          offset: 0,
+          page: {
+            links: [],
+            dependents: [],
+            decisions: { direct_options: page },
           },
-          undefined,
-          { owner, arrival, providerLabel: arrival.label },
-        );
-        const verified = [...choices].filter(
-          (c) =>
-            c.kind === "access" &&
-            c.route.path?.answer &&
-            missing.get(c.route.path.answer) === c.target,
-        );
-        const answers = new Set(
-          verified.flatMap((c) =>
-            c.kind === "access" && c.route.path?.answer ? [c.route.path.answer] : [],
-          ),
-        );
-        if (answers.size !== slice.length)
-          throw new Error(
-            "Could not verify every drawn option. Retry this connection.",
-          );
-        graph = addGraphChoices(graph, item, verified) ?? graph;
-      }
+        },
+        undefined,
+        { owner, arrival, providerLabel: arrival.label },
+      );
+      const verified = [...choices].filter(
+        (c) =>
+          c.kind === "access" &&
+          c.route.path?.answer &&
+          missing.get(c.route.path.answer) === c.target,
+      );
+      const answers = new Set(
+        verified.flatMap((c) =>
+          c.kind === "access" && c.route.path?.answer ? [c.route.path.answer] : [],
+        ),
+      );
+      if (answers.size !== slice.length)
+        throw new Error("Could not verify every drawn option. Retry this connection.");
+      graph = addGraphChoices(graph, item, verified) ?? graph;
     }
   }
-  const joined = graphContents(graph);
-  for (const [id, item] of joined.items) {
-    if (!item.arrivals || item.arrivals.length < 2 || item.target?.kind !== "record")
-      continue;
-    const drawn = new Set(
-      [...joined.relations.values()]
-        .filter(
-          (e) =>
-            e.source === id &&
-            e.access?.some(
-              (r) =>
-                r.path?.evidence?.kind === "consequence" ||
-                r.path?.evidence?.predecessor,
-            ),
-        )
-        .map((e) => e.target),
-    );
-    if (!drawn.size) continue;
-    for (const arrival of item.arrivals) {
-      if (!current()) return graph;
-      let scan = scanBranch(
+
+  return graph;
+}
+
+async function verifyDrawnConsequences(
+  graph: GraphModel,
+  { client, item, outgoing, fresh, current }: DrawnVisits,
+  root: ProgressionGraphRoot,
+) {
+  const drawn = new Set(
+    outgoing
+      .filter((e) =>
+        e.access?.some(
+          (r) =>
+            r.path?.evidence?.kind === "consequence" || r.path?.evidence?.predecessor,
+        ),
+      )
+      .map((e) => e.target),
+  );
+  if (!drawn.size) return graph;
+  for (const arrival of fresh) {
+    if (!current()) return graph;
+    const readVisit = () =>
+      scanBranch(
         client,
         root,
         item,
@@ -1038,30 +1040,75 @@ async function reconcilePaths(
         arrival.target,
         undefined,
         arrival,
+        "drawn_consequences",
       );
-      for (const read of scan.reads) await read.fetch(client, false);
-      if (scan.reads.length)
-        scan = scanBranch(
-          client,
-          root,
-          item,
-          "down",
-          false,
-          ["graph"],
-          arrival.target,
-          undefined,
-          arrival,
-        );
-      if (scan.error) throw scan.error;
-      const supported = [...scan.choices.values()].filter(
-        (c) =>
-          c.kind === "access" &&
-          (c.route.path?.evidence?.kind === "consequence" ||
-            c.route.path?.evidence?.predecessor) &&
-          drawn.has(c.target),
-      );
-      graph = addGraphChoices(graph, item, supported) ?? graph;
+    let scan = readVisit();
+    const requested = new Set<string>();
+    while (scan.reads.length || scan.retries.length) {
+      for (const read of [...scan.reads, ...scan.retries]) {
+        if (!current()) return graph;
+        const key = JSON.stringify(read.queryKey);
+        if (requested.has(key))
+          throw scan.error ?? new Error("Could not verify this connection.");
+        requested.add(key);
+        await read.fetch(client, scan.retries.includes(read));
+      }
+      scan = readVisit();
     }
+    if (scan.error) throw scan.error;
+    const supported = [...scan.choices.values()].filter(
+      (c) =>
+        c.kind === "access" &&
+        (c.route.path?.evidence?.kind === "consequence" ||
+          c.route.path?.evidence?.predecessor) &&
+        drawn.has(c.target),
+    );
+    graph = addGraphChoices(graph, item, supported) ?? graph;
+  }
+
+  return graph;
+}
+
+// Validate only the paths that meet at an already drawn edge. Looking at a
+// directory or drawing a separate comparison is never a membership assertion.
+async function reconcilePaths(
+  client: QueryClient,
+  root: ProgressionGraphRoot,
+  graph: GraphModel,
+  generation: string,
+  current: () => boolean,
+) {
+  // Adding a second supplier can prove another way to reach a drawn
+  // member, which can in turn supply the next choice. Work only on the
+  // displayed edges and process each new visit at most once, even in cycles.
+  const checked = new Set<string>();
+  while (current()) {
+    const before = graph;
+    const contents = graphContents(graph);
+    const bySource = new Map<string, GraphRelation[]>();
+    for (const relation of contents.relations.values()) {
+      const edges = bySource.get(relation.source) ?? [];
+      edges.push(relation);
+      bySource.set(relation.source, edges);
+    }
+    for (const [id, item] of contents.items) {
+      const outgoing = bySource.get(id);
+      if (!outgoing || !item.arrivals?.length) continue;
+      const record = item.target?.kind === "record";
+      if (record ? item.arrivals.length < 2 : !item.step) continue;
+      const fresh = item.arrivals.filter((a) => {
+        const key = JSON.stringify([id, a.step.offer, subjectId(a.target)]);
+        if (checked.has(key)) return false;
+        checked.add(key);
+        return true;
+      });
+      if (!fresh.length) continue;
+      const visits = { client, item, outgoing, fresh, current };
+      graph = record
+        ? await verifyDrawnConsequences(graph, visits, root)
+        : await verifyDrawnMembers(graph, visits, generation);
+    }
+    if (graph === before) break;
   }
   return graph;
 }

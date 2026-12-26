@@ -2477,11 +2477,14 @@ function InspectionRows({
               : undefined;
         const access = choice?.kind === "access" ? choice : undefined;
         const path = access?.route.path;
-        const qualifier = access?.alternate
-          ? access.action?.title
-          : direction === "up" && contribution
-            ? path?.label
-            : undefined;
+        const qualifier =
+          access?.supplier?.choice.offer_maximum != null
+            ? "Up to level " + access.supplier.choice.offer_maximum
+            : access?.alternate
+              ? access.action?.title
+              : direction === "up" && contribution
+                ? path?.label
+                : undefined;
         const actionLabel = [
           origin ? actionTarget + " via " + origin : actionTarget,
           qualifier,

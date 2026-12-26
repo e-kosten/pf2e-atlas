@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import type {
   ProgressionRequest,
   ProgressionSubjectRequest,
+  ProgressionSubjectResponse,
 } from "../src/generated/atlas";
 
 const cleric = "feats-srd:smCDaPlpRDA47xjK";
@@ -1012,6 +1013,7 @@ test("a shared member keeps verified effects, one List path and independently re
     ).toBeVisible();
   };
   await draw("Choose a deity");
+  await expect(card("Deity (Cleric)")).toHaveCount(1);
   await action("Draw Avenger and Choose a deity (458 options)").click();
   await expect(smaller).toHaveCount(1);
   await action("Draw Vindicator and Choose a deity (458 options)").click();
@@ -1023,8 +1025,16 @@ test("a shared member keeps verified effects, one List path and independently re
   await expect(nature.locator("xpath=ancestor::li[1]")).toContainText(
     "Through Avenger",
   );
+  await panel.getByRole("button", { name: "Explore from here", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a path" });
+  const paths = picker.getByRole("link");
+  await expect(paths).toHaveText(["Avenger", "Vindicator"]);
+  expect(await paths.first().getAttribute("href")).not.toBe(
+    await paths.last().getAttribute("href"),
+  );
+  await page.keyboard.press("Escape");
+  await expect(picker).toBeHidden();
   await page.getByText("List", { exact: true }).click();
-  const picker = page.locator(".progression-page__path-choices:visible");
   await picker.getByRole("button", { name: "Vindicator" }).click();
   await expect(page).toHaveURL(/view=list/);
   await expect(page.getByText("Through Vindicator", { exact: true })).toBeVisible();
@@ -1032,6 +1042,7 @@ test("a shared member keeps verified effects, one List path and independently re
   await page.getByText("Graph", { exact: true }).click();
   await expect(smaller).toHaveCount(1);
   await expect(larger).toHaveCount(1);
+  await expect(panel).toContainText("Through Vindicator");
   await draw("Trained in Nature");
   await expect(card("Trained in Nature")).toContainText("Through Avenger");
   await smaller.click();
@@ -1053,4 +1064,118 @@ test("a shared member keeps verified effects, one List path and independently re
   await page.getByText("List", { exact: true }).click();
   await expect(page).toHaveURL(/view=list/);
   await expect(link(page, "Trained in Nature")).toBeVisible();
+});
+
+test("a second source supports already drawn choices through the next shared pool", async ({
+  page,
+}) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 1580, height: 980 });
+  await page.goto(
+    "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=graph",
+  );
+  const panel = page.getByRole("complementary", { name: "Selected graph entry" });
+  const action = (name: string) => panel.getByRole("button", { name, exact: true });
+  const card = (name: string) =>
+    page
+      .locator("[data-graph-node]")
+      .filter({ has: page.getByText(name, { exact: true }) });
+  const draw = async (name: string) => {
+    await action("Draw " + name + " in graph").click();
+    await action("Follow " + name + " in graph").click();
+    await expect(
+      panel.getByRole("heading", { name, exact: true }).first(),
+    ).toBeVisible();
+  };
+  await draw("Choose a deity");
+  await action("Draw Champion in graph").click();
+  await expect(action("Remove Champion from graph")).toBeVisible();
+  await draw("Aminara");
+  await draw("Choose a cause");
+  await action("Draw Grandeur in graph").click();
+  await expect(card("Grandeur")).toHaveCount(1);
+  await card("Choose a deity").click();
+  let reject = true;
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind !== "choice_members" || !reject) return route.continue();
+    const response = await route.fetch();
+    const json: ProgressionSubjectResponse = await response.json();
+    if (json.result.kind !== "choice_members")
+      throw new Error("Expected a membership response");
+    reject = false;
+    await route.fulfill({
+      response,
+      json: {
+        ...json,
+        result: { ...json.result, page: { ...json.result.page, entries: [] } },
+      },
+    });
+  });
+  await action("Draw Champion Dedication in graph").click();
+  const retry = action("Retry drawing Champion Dedication in graph");
+  await expect(retry).toBeVisible();
+  await expect(card("Choose a cause")).not.toContainText("Champion Dedication");
+  await expect(card("Grandeur")).toHaveCount(1);
+  await retry.click();
+  await expect(action("Remove Champion Dedication from graph")).toBeVisible();
+  await expect(card("Choose a cause")).toHaveCount(1);
+  await card("Choose a cause").click();
+  await page.getByText("List", { exact: true }).click();
+  const chooser = page.getByRole("dialog", { name: "Choose a path" });
+  await expect(
+    chooser.getByRole("button", { name: "Champion", exact: true }),
+  ).toBeFocused();
+  await expect(
+    chooser.getByRole("button", { name: "Champion Dedication", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(chooser).toBeHidden();
+  await card("Choose a deity").click();
+  await action("Remove Champion from graph").click();
+  await expect(card("Choose a cause")).toContainText("Through Champion Dedication");
+  await expect(card("Grandeur")).toHaveCount(1);
+  await expect(card("Justice")).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(card("Choose a cause")).toContainText("Champion, Champion Dedication");
+  await expect(card("Grandeur")).toHaveCount(1);
+});
+
+test("later inline options and a scoped reverse visit keep a single selection", async ({
+  page,
+}) => {
+  test.setTimeout(60000);
+  await page.setViewportSize({ width: 1580, height: 980 });
+  const root = "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=";
+  const panel = page.getByRole("complementary", { name: "Selected graph entry" });
+  const action = (name: string) => panel.getByRole("button", { name, exact: true });
+  const card = (name: string) =>
+    page
+      .locator("[data-graph-node]")
+      .filter({ has: page.getByText(name, { exact: true }) });
+  await page.goto(root + "graph");
+  await action("Draw Choose a deity in graph").click();
+  await expect(card("Choose a deity")).toHaveCount(1);
+  await action("Draw Torag in graph").click({ timeout: 25000 });
+  await expect(action("Follow Torag in graph")).toBeVisible();
+  await expect(card("Torag")).toHaveCount(1);
+  const edges = page
+    .getByRole("list", { name: "Graph connections" })
+    .getByRole("button");
+  await expect(edges.filter({ hasText: /Choose a deity .* · Torag$/ })).toHaveCount(1);
+  await expect(edges.filter({ hasText: /Deity \(Champion\) .* · Torag$/ })).toHaveCount(
+    0,
+  );
+  await page.goto(root + "list");
+  await link(page, "Choose a deity").click();
+  const href = await link(page, "Aminara").getAttribute("href");
+  expect(href).toContain("scope=");
+  await page.goto(href!.replace("view=list", "view=graph"));
+  await expect(card("Aminara")).toHaveCount(1);
+  await action("Draw Choose a deity in graph").click();
+  await expect(card("Choose a deity")).toHaveCount(1);
+  await expect(card("Aminara")).toHaveCount(1);
+  await expect(edges.filter({ hasText: /Choose a deity .* · Aminara$/ })).toHaveCount(
+    1,
+  );
 });

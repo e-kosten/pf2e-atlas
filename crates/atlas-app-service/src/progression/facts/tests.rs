@@ -233,7 +233,8 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
     }));
     let (name, up, down) = overview(&projection, &self::request(&named, Binding::default()));
     assert!(name.navigation.is_none());
-    assert_eq!(name.facts[0].visit_scope, request.visit_scope);
+    assert!(name.facts.is_empty());
+    assert_eq!(name.related[0].visit_scope, request.visit_scope);
     assert_eq!(up.facts.len(), 1);
     assert!(down.dependents.is_empty());
     let mut forged = general;
@@ -406,8 +407,9 @@ fn audit_fact_round_trips() {
             arms.iter()
                 .all(|arm| arm.destination.is_some() && arm.navigation.is_some())
         );
+        assert!(node.facts.is_empty());
         let individual = node
-            .facts
+            .related
             .iter()
             .find(|l| l.title == "Worship an individual deity")
             .unwrap();
@@ -429,6 +431,12 @@ fn audit_fact_round_trips() {
         );
         assert_eq!(incoming.facts.len(), 1);
         assert_eq!(incoming.facts[0].title, "Choose a deity");
+        assert!(!node.facts.iter().any(|link| link.title == "Follow a deity"));
+        assert!(
+            node.related
+                .iter()
+                .any(|link| link.title == "Follow a deity")
+        );
         assert_eq!(outgoing.dependents.len(), 1);
         let dependent = &outgoing.dependents[0];
         assert_eq!(dependent.navigation.record_key, INDIVIDUAL_OWNER);
