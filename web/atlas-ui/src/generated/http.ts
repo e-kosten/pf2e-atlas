@@ -7530,6 +7530,11 @@ export type ProgressionSubject = {
 };
 
 export interface ProgressionLinkView {
+  /**
+     * Original feat limit on a pool offer, independent of browsing filters.
+     * @minimum 0
+     */
+  offer_maximum?: number;
   /** @minimum 0 */
   option_count?: number;
   qualifications?: string[];

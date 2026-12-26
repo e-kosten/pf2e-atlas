@@ -98,6 +98,10 @@ impl Atlas {
     fn verify(&self, key: &str, context: &ProgressionPathContextView, total: usize) {
         let scope = context.visit_scope.as_deref();
         assert_eq!(context.option_count, Some(total), "{key} {scope:?}");
+        self.verify_headers(key, context, total);
+    }
+    fn verify_headers(&self, key: &str, context: &ProgressionPathContextView, total: usize) {
+        let scope = context.visit_scope.as_deref();
         let ProgressionResult::GraphRoot {
             workspace_header, ..
         } = self.record(key, scope, ProgressionRead::GraphRoot {})
@@ -117,6 +121,7 @@ impl Atlas {
         ) else {
             unreachable!()
         };
+        assert!(view.workspace_header.unwrap().has_progression);
         if key == AMBITION || key == PARAGON {
             assert_eq!(context.pools.len(), context.controls[0].selected.len());
             let page = view.pool_preview.unwrap().page;
@@ -305,14 +310,38 @@ fn audit_path_visits() {
     }
     let cleric = "feats-srd:smCDaPlpRDA47xjK";
     let ctx = atlas.context(cleric, None, None).unwrap();
-    atlas.verify(cleric, &ctx, 7);
-    let current = &ctx.controls[0];
-    assert_eq!(current.placeholder, "Select a deity");
-    assert!(current.selected.is_empty());
-    assert_eq!(current.options[0].title, "No deity");
+    atlas.verify_headers(cleric, &ctx, 7);
+    assert!(ctx.option_count.is_none());
+    assert!(ctx.controls.is_empty());
     // A mixed decision owns its collection one step down. Do not repeat
     // its candidates and condition as another destination on the provider.
     assert!(!ctx.pools.iter().any(|p| p.title == "Deities"));
+    let subject = ProgressionSubject::Record {
+        record_key: cleric.into(),
+    };
+    let mut retired = Path::parse(&subject, None).unwrap();
+    retired
+        .answers
+        .insert("current-deity".into(), BTreeSet::from(["none".into()]));
+    assert!(
+        atlas
+            .context(cleric, retired.encode().unwrap().as_deref(), None)
+            .is_err()
+    );
+    assert!(
+        atlas
+            .subject(
+                cleric,
+                None,
+                ProgressionSubjectRead::InputOptions {
+                    subject,
+                    input: "current-deity".into(),
+                    query: String::new(),
+                    offset: 0
+                }
+            )
+            .is_err()
+    );
     let decisions = atlas
         .graph(cleric, None, ProgressionPathDirection::Outgoing)
         .decisions
@@ -326,19 +355,13 @@ fn audit_path_visits() {
     let pool = choice.pools.iter().find(|p| p.title == "Deities").unwrap();
     assert_eq!(pool.option_count, Some(476));
     assert_eq!(pool.section.as_deref(), Some("direct_options"));
-    let known = atlas
-        .context(
-            cleric,
-            None,
-            Some(("current-deity", Set, "deities:BNycwu3I21dTh4D9")),
-        )
-        .unwrap();
-    atlas.verify(cleric, &known, 6);
-    let absent = atlas
-        .context(cleric, None, Some(("current-deity", Set, "none")))
-        .unwrap();
-    atlas.verify(cleric, &absent, 7);
-    assert_eq!(absent.controls[0].selected[0].title, "No deity");
+    for value in ["deities:BNycwu3I21dTh4D9", "none"] {
+        assert!(
+            atlas
+                .context(cleric, None, Some(("current-deity", Set, value)))
+                .is_err()
+        );
+    }
     let mind = "classfeatures:8dAm3ULUqaK4N5a7";
     let scope = ChoiceScope {
         choice: BuildChoice::ConsciousMind,
@@ -480,6 +503,8 @@ fn audit_path_slots() {
         let ctx = atlas.follow(link);
         assert_eq!(ctx.maximum_level, Some(cap));
         assert_eq!(ctx.offer_maximum, Some(cap));
+        assert_eq!(link.offer_maximum, Some(cap));
+        assert_eq!(ctx.anchor.as_ref().unwrap().offer_maximum, Some(cap));
         assert_eq!(link.option_count, Some(count));
         assert_eq!(
             atlas.pool(link).1.entries.len(),
@@ -489,6 +514,7 @@ fn audit_path_slots() {
         assert!(general.visit_scope.is_none());
         assert_eq!(general.option_count, Some(117));
         assert!(general.maximum_level.is_none());
+        assert!(general.anchor.as_ref().unwrap().offer_maximum.is_none());
         for bad in ["0", "21", "08", "a"] {
             assert!(edit(link, Some(bad)).is_err());
         }
@@ -833,14 +859,6 @@ fn audit_path_shortcuts() {
     let (_, page) = atlas.pool(impulse);
     assert_eq!(page.entries.len(), 4);
     assert!(page.entries.iter().all(|r| r.level == Some(1)));
-    let cleric = atlas
-        .context(
-            "feats-srd:smCDaPlpRDA47xjK",
-            None,
-            Some(("current-deity", Set, "deities:BNycwu3I21dTh4D9")),
-        )
-        .unwrap();
-    assert!(!cleric.pools.iter().any(|l| l.title == "Deities"));
     let adopted = atlas
         .graph("feats-srd:ihN8gkHSdPG9Trte", None, Outgoing)
         .decisions
@@ -1049,6 +1067,12 @@ fn audit_path_integrity() {
     let absent = atlas
         .context(champion, None, Some(("current-deity", Set, "none")))
         .unwrap();
+    let initial = atlas.context(champion, None, None).unwrap();
+    let current = &initial.controls[0];
+    assert_eq!(current.placeholder, "Select a deity");
+    assert!(current.selected.is_empty());
+    assert_eq!(current.options[0].title, "No deity");
+    assert_eq!(absent.controls[0].selected[0].title, "No deity");
     for context in [known, absent] {
         let graph = atlas.graph(
             champion,

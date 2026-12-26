@@ -4,7 +4,13 @@ import { routeLevel } from "./progressionAccessPresentation";
 import type { GraphRelation, GraphItem } from "./progressionGraphModel";
 
 export function cardContext(item: GraphItem) {
-  return [cardType(item), item.visitLabel].filter(Boolean).join(" · ");
+  return [
+    cardType(item),
+    item.offerMaximum != null ? "Up to level " + item.offerMaximum : undefined,
+    !item.omitSourceOnCard && item.visitLabel,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function cardMetadata(item: GraphItem) {

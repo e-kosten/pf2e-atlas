@@ -842,6 +842,16 @@
       min-block-size: 0;
       overscroll-behavior-y: contain;
     }
+    /* If incoming rows arrive before the outgoing options, the pane can be
+       too short to keep an open picker anchored. Allow scrolling until the
+       remaining sections fill the space. */
+    .progression-graph__sections[data-inspecting]:has(
+        [data-progression-input] [aria-expanded="true"]
+      )::after {
+      content: "";
+      display: block;
+      block-size: 100%;
+    }
     .progression-graph--fullscreen .progression-graph__canvas {
       height: 100%;
     }

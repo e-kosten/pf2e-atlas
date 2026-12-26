@@ -498,14 +498,17 @@ between two feats counts both, even if you can take only one. Automatic grants
 and later steps in a chain add nothing to the number.
 
 When a decision appears alongside other options, it counts once. For example,
-**Cleric Dedication** leads to six feats and **Choose a deity**. Open the
-choice to compare the sources under **Available through**. Select **View
-options** to see the candidates and conditions for a particular source.
+**Cleric Dedication** leads to six feats and **Choose a deity**. If you already
+follow a deity, skip that choice. On **Champion Dedication**, select your
+**Current deity** to see which causes fit. Open **Choose a deity** to compare
+the sources under **Available through**. Select **View options** to see the candidates and conditions for a particular source.
 When a choice is the only decision, Atlas shows its candidates directly.
 In Graph, compare the counts in the side panel before drawing a connection.
 Cards with known next choices show the same positive count. **2 of 6 on graph** tells you
 how many of that group's connections you have drawn. Drawing or removing
-connections leaves the option counts unchanged.
+connections leaves the option counts unchanged. For a limited feat offer, the
+card shows its original maximum level. The side panel shows the source and
+lets you change the level for browsing.
 
 Try **Natural Ambition**. Leave **Your class** open to see the possible
 class feats, or choose **Wizard** to compare the five wizard options.
@@ -518,7 +521,8 @@ access** to see both sets together. A feat in both counts once. Remove a
 tag to keep the other set. **Clear** returns to the broader list. When a
 path already supplies an answer, you can see where it came from.
 
-In **Psychic Dedication**, use **Conscious mind** to filter the cantrips.\nSelect **The Tangible Dream**. Go straight
+In **Psychic Dedication**, use **Conscious mind** to filter the cantrips.
+Select **The Tangible Dream**. Go straight
 to **Psi Development** to compare three cantrips. Or open **Shield** from
 the dedication and follow **Continue to Psi Development**. That leaves
 **Figment** and **Imaginary Weapon**. Opening Shield from Search has no

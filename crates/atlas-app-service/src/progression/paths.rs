@@ -234,12 +234,12 @@ fn resolve(
             path.origin = None;
             // Detaching from the producer also removes its dependent evidence,
             // even if a different producer can offer the same spell.
-            if let Some(picks) = path.answers.remove(contributions::PRIOR) {
-                if let Some(q) = questions.iter().find(|q| q.key == contributions::PRIOR) {
-                    result
-                        .cleared
-                        .extend(picks.iter().map(|v| q.values[v].clone()));
-                }
+            if let Some(picks) = path.answers.remove(contributions::PRIOR)
+                && let Some(q) = questions.iter().find(|q| q.key == contributions::PRIOR)
+            {
+                result
+                    .cleared
+                    .extend(picks.iter().map(|v| q.values[v].clone()));
             }
         }
     }
@@ -511,6 +511,7 @@ pub(super) fn context(
                 context.empty_reason = Some(reason.into());
             }
             context.anchor = Some(ProgressionLinkView {
+                offer_maximum: None,
                 section: None,
                 subject: target.clone(),
                 title,
@@ -532,6 +533,7 @@ pub(super) fn context(
                 context.option_count = (n > 0).then_some(n);
             } else if edit.is_some() {
                 context.recovery = Some(ProgressionLinkView {
+                    offer_maximum: None,
                     section: None,
                     witness: "earlier".into(),
                     role: ProgressionLinkRole::Reference,

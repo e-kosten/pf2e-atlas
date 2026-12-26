@@ -5,18 +5,19 @@ import type {
 } from "../src/generated/atlas";
 
 const cleric = "feats-srd:smCDaPlpRDA47xjK";
+const champion = "feats-srd:0YjetnLVIUz9zQt5";
 const bard = "feats-srd:dIH771mt4PcVTyAs";
 const link = (page: Page, name: string) =>
   page.getByRole("link", { name, exact: true });
 const options = (page: Page) =>
   page.getByRole("region", { name: "Options", exact: true });
 
-test("Cleric Dedication keeps the picker in place when it is also visible at the top of a tall List", async ({
+test("Champion Dedication keeps the picker in place when it is also visible at the top of a tall List", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1450, height: 995 });
+  await page.setViewportSize({ width: 1450, height: 1200 });
   await page.goto(
-    "/characters/progression?record=" + encodeURIComponent(cleric) + "&view=list",
+    "/characters/progression?record=" + encodeURIComponent(champion) + "&view=list",
   );
   const path = page.getByRole("group", { name: "Current path", exact: true });
   const field = path.getByRole("button", { name: "Current deity", exact: true });
@@ -35,7 +36,7 @@ test("Cleric Dedication keeps the picker in place when it is also visible at the
       exact: true,
     })
     .click();
-  await expect(path).toContainText("Leads to 6 options");
+  await expect(path).toContainText("Leads to 7 options");
   await expect(field).toBeFocused();
   await expect(link(page, "Choose a deity")).toHaveCount(0);
   await page.evaluate(
@@ -71,7 +72,7 @@ test("a paged deity picker keeps its position and keyboard focus through search,
     });
   });
   await page.goto(
-    "/characters/progression?record=" + encodeURIComponent(cleric) + "&view=list",
+    "/characters/progression?record=" + encodeURIComponent(champion) + "&view=list",
   );
   const path = page.getByRole("group", { name: "Current path", exact: true });
   const trigger = path.getByRole("button", { name: "Current deity", exact: true });
@@ -113,13 +114,13 @@ test("a paged deity picker keeps its position and keyboard focus through search,
   await expect(search).toBeFocused();
   await stable();
   await abadar.click();
-  await expect(path).toContainText("Leads to 6 options");
+  await expect(path).toContainText("Leads to 7 options");
   await trigger.click();
   await menu
     .getByRole("button", { name: /Abadar, selected.*activate to remove/ })
     .press("Enter");
   await expect(path).toContainText("Select a deity");
-  await expect(path).toContainText("Leads to 7 options");
+  await expect(path).toContainText("Leads to 8 options");
 });
 
 for (const mode of ["list", "graph", "explore"] as const) {
@@ -129,6 +130,16 @@ for (const mode of ["list", "graph", "explore"] as const) {
       test.setTimeout(60000);
       const search = Promise.withResolvers<void>();
       const update = Promise.withResolvers<void>();
+      // Open the picker before the inspector learns it needs direction links.
+      const directions = Promise.withResolvers<void>();
+      const outgoing = Promise.withResolvers<void>();
+      if (mode === "graph")
+        await page.route("**/api/records/progression", async (route) => {
+          const { read }: ProgressionRequest = route.request().postDataJSON();
+          if (read.kind === "graph" && read.scope !== "records")
+            await (read.direction === "incoming" ? directions : outgoing).promise;
+          await route.continue();
+        });
       const searches: string[] = [];
       await page.route("**/api/progression/subject", async (route) => {
         const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
@@ -141,9 +152,9 @@ for (const mode of ["list", "graph", "explore"] as const) {
       });
       await page.goto(
         mode === "explore"
-          ? "/records/" + cleric + "?record_view=explore&record_tab=progression"
+          ? "/records/" + champion + "?record_view=explore&record_tab=progression"
           : "/characters/progression?record=" +
-              encodeURIComponent(cleric) +
+              encodeURIComponent(champion) +
               "&view=" +
               mode,
       );
@@ -157,6 +168,18 @@ for (const mode of ["list", "graph", "explore"] as const) {
       await field.click();
       await expect(popup.getByText("No deity", { exact: true })).toBeVisible();
       const start = await field.boundingBox();
+      directions.resolve();
+      if (mode === "graph") {
+        await expect(
+          page.getByRole("button", { name: "Incoming", exact: true }),
+        ).toBeVisible();
+        expect(Math.abs((await field.boundingBox())!.y - start!.y)).toBeLessThan(8);
+        outgoing.resolve();
+        await expect(link(page, "Choose a deity")).toBeVisible();
+        await expect
+          .poll(async () => Math.abs((await field.boundingBox())!.y - start!.y))
+          .toBeLessThan(8);
+      }
       await searchField.fill("Sarenrae");
       await expect.poll(() => searches).toEqual(["Sarenrae"]);
       await expect(field).toHaveAttribute("aria-expanded", "true");
@@ -168,10 +191,10 @@ for (const mode of ["list", "graph", "explore"] as const) {
       search.resolve();
       await popup.getByText("Sarenrae", { exact: true }).click();
       await expect(path).toContainText("Sarenrae…");
-      await expect(path).toContainText("Leads to 7 options");
+      await expect(path).toContainText("Leads to 8 options");
       await expect(link(page, "Choose a deity")).toBeVisible();
       update.resolve();
-      await expect(path).toContainText("Leads to 6 options");
+      await expect(path).toContainText("Leads to 7 options");
       await expect(link(page, "Choose a deity")).toHaveCount(0);
       await expect(field).toBeFocused();
       await expect(field).toBeInViewport();
@@ -215,6 +238,13 @@ test("a failed choice continuation keeps the first page, then retries its exact 
     "/characters/progression?record=" + encodeURIComponent(cleric) + "&view=list",
   );
   const choose = link(page, "Choose a deity");
+  await expect(choose).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Current deity", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByText("Choose only if you don’t already follow a deity.", { exact: true }),
+  ).toBeVisible();
   await expect(choose.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 476 options",
   );
@@ -631,16 +661,13 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expect(decision.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 476 options",
   );
-  // Keep requirements ahead of outcomes and place the filter with its choices.
-  const field = panel.getByRole("button", { name: "Current deity", exact: true });
-  await expect(field).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: "Current deity", exact: true }),
+  ).toHaveCount(0);
   await expect(panel.locator("[data-inspector-direction]").first()).toHaveAttribute(
     "data-inspector-direction",
     "up",
   );
-  await expect(
-    field.locator("xpath=ancestor::*[@data-editable][1]/following-sibling::*[1]"),
-  ).toContainText("Choose a deity");
   await expect(panel.getByText("Leads to 476 options", { exact: true })).toHaveCount(1);
   await expect(panel.getByRole("link", { name: "Deities", exact: true })).toHaveCount(
     0,
@@ -651,6 +678,9 @@ test("Graph compares destinations before drawing, follows a decision and switche
     .click();
   await expect(cards.filter({ hasText: "Choose a deity" })).toContainText(
     "Leads to 476 options",
+  );
+  await expect(cards.filter({ hasText: "Choose a deity" })).not.toContainText(
+    "Through Cleric Dedication",
   );
   await expect(cards.filter({ hasText: "Aakriti" })).toHaveCount(0);
   await page

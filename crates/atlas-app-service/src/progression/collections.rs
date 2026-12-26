@@ -139,12 +139,16 @@ fn visit_link(
     reader: &ChoiceProjection<'_>,
     key: &PoolKey,
     route: &Route,
+    offer: Option<&PoolOffer>,
     role: ProgressionLinkRole,
     count: usize,
     qualifications: Vec<String>,
 ) -> AppServiceResult<ProgressionLinkView> {
     let counted = !matches!(key, PoolKey::Spells(_)) || route.source.is_some();
     Ok(ProgressionLinkView {
+        offer_maximum: offer
+            .filter(|_| levels::supported(key))
+            .and_then(levels::maximum),
         section: None,
         role,
         subject: subject(key)?,
@@ -332,6 +336,7 @@ impl<'a> Visit<'a> {
                 reader,
                 self.key,
                 &self.route,
+                Some(offer),
                 ProgressionLinkRole::Pool,
                 self.domain().len(),
                 spells::source_notes(offer, self.route.member.as_ref()),
@@ -389,6 +394,7 @@ impl<'a> Visit<'a> {
                 reader,
                 self.key,
                 &route,
+                Some(offer),
                 ProgressionLinkRole::Pool,
                 offer.members.len(),
                 choices::labels(decision),
@@ -417,6 +423,7 @@ impl<'a> Visit<'a> {
             reader,
             self.key,
             &route,
+            Some(offer),
             ProgressionLinkRole::Pool,
             offer.members.len(),
             spells::source_notes(offer, self.route.member.as_ref()),
@@ -485,6 +492,7 @@ impl<'a> Visit<'a> {
                 reader,
                 self.key,
                 &self.route,
+                self.active,
                 ProgressionLinkRole::Pool,
                 self.members().len(),
                 notes,
@@ -817,6 +825,7 @@ pub(super) fn describe(
                         reader,
                         key,
                         &route,
+                        Some(offer),
                         ProgressionLinkRole::Pool,
                         narrowed.as_ref().unwrap_or(&offer.members).len(),
                         catalog::notes(offer),
@@ -860,6 +869,7 @@ pub(super) fn describe(
                             reader,
                             key,
                             &route,
+                            Some(offer),
                             ProgressionLinkRole::Pool,
                             narrowed.as_ref().unwrap_or(&offer.members).len(),
                             catalog::notes(offer),
@@ -890,6 +900,7 @@ pub(super) fn describe(
                 let summary = record_summaries(reader, [member])?;
                 let name = record_title(summary.get(member).ok_or_else(invalid)?);
                 ctx.exits.push(ProgressionLinkView {
+                    offer_maximum: None,
                     section: None,
                     witness: format!("full:{member}"),
                     role: ProgressionLinkRole::Reference,
@@ -907,6 +918,7 @@ pub(super) fn describe(
                     reader,
                     &key,
                     &Route::default(),
+                    None,
                     ProgressionLinkRole::Pool,
                     visit.collection.members.len(),
                     vec![],
@@ -923,6 +935,7 @@ pub(super) fn describe(
                     reader,
                     &key,
                     &visit.route,
+                    None,
                     ProgressionLinkRole::Pool,
                     n,
                     vec![],

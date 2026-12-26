@@ -42,6 +42,11 @@ export function trackProgressionReading(
     inspector
       ? body.hasAttribute("data-inspecting")
       : !!body.querySelector(".progression-list-status");
+  // Incoming/Outgoing links can appear above the inspector while its rows
+  // load. The inspector itself moves, so anchor to the viewport there.
+  const position = (node: Element, pane: Element) =>
+    node.getBoundingClientRect().top -
+    (inspector ? 0 : progressionScrollBounds(pane).top);
   let anchor:
     { node: Element; pane: Element; offset: number; adjustedTop?: number } | undefined;
   const capture = (event: Event) => {
@@ -103,7 +108,7 @@ export function trackProgressionReading(
               ),
             ].find(visible)
           : undefined;
-    if (node) anchor = { node, pane, offset: node.getBoundingClientRect().top - top };
+    if (node) anchor = { node, pane, offset: position(node, pane) };
   };
   const observer = new MutationObserver(() => {
     if (!anchor) return;
@@ -112,8 +117,7 @@ export function trackProgressionReading(
       anchor = undefined;
       return;
     }
-    const delta =
-      node.getBoundingClientRect().top - progressionScrollBounds(pane).top - offset;
+    const delta = position(node, pane) - offset;
     if (Math.abs(delta) > 1) {
       pane.scrollTop += delta;
       anchor.adjustedTop = pane.scrollTop;

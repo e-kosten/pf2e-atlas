@@ -51,6 +51,7 @@ import {
   retainContributions,
   graphDirections,
   hideOtherBranches,
+  graphNodeId,
   graphNodeItem,
   startGraphForItem,
   graphSubject,
@@ -497,6 +498,7 @@ function providerLink(
 ): ProgressionLinkView {
   return {
     ...active.choice,
+    offer_maximum: undefined,
     role: "provider",
     subject: active.provider.subject,
     visit_scope: active.provider.visit_scope,
@@ -978,8 +980,10 @@ function initialProgressionGraph(
       : graph;
   }
   const item = graphAnchor(graphNodeItem(root.overview.node), context?.anchor);
-  if (root.kind === "choice" && root.overview.active)
+  if (root.kind === "choice" && root.overview.active) {
     item.visitLabel = "Through " + root.overview.active.provider.label;
+    item.visitSource = graphNodeId(root.overview.active.provider);
+  }
   const graph = startGraphForItem(item);
   if (root.kind === "choice") return graph;
   const initial: GraphBranchPage = {

@@ -176,11 +176,16 @@ pub(super) fn questions(
         {
             continue;
         }
-        let conditional = matches!(path.target, ProgressionSubject::Record { .. })
+        // Ask about prior worship only when the deity determines a later
+        // choice. A conditional offer alone needs just its written terms.
+        let filters_causes = matches!(path.target, ProgressionSubject::Record { .. })
             && choice == BuildChoice::Deity
-            && matches!(route.decision.mode, Terms::Champion | Terms::Devotion)
-            && owner.pack().as_str() == "feats-srd";
-        if !conditional || questions.iter().any(|q| q.key == FAITH) {
+            && route.decision.mode == Terms::Champion
+            && reader.catalog.from_provider(owner).any(|candidate| {
+                candidate.decision.choice == Some(BuildChoice::Cause)
+                    && candidate.decision.mode == Terms::ExistingDeity
+            });
+        if !filters_causes || questions.iter().any(|q| q.key == FAITH) {
             continue;
         }
         let mut question = Question::new(FAITH, "Current deity", 1);
@@ -313,7 +318,7 @@ pub(super) fn restrict(
         };
         let mode = route.decision.mode;
         let inactive = choice == BuildChoice::Deity
-            && matches!(mode, Terms::Champion | Terms::Devotion)
+            && mode == Terms::Champion
             && answers.get(FAITH).is_some_and(|s| !s.contains("none"));
         let compatible = if choice == BuildChoice::Cause {
             supported.as_ref()

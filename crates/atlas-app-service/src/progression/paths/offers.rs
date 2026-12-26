@@ -65,7 +65,7 @@ impl Inputs {
                 carry(key);
             }
             if decision.choice == Some(BuildChoice::Deity)
-                && matches!(decision.mode, Terms::Devotion | Terms::Champion)
+                && decision.mode == Terms::Champion
                 && reader
                     .answers
                     .get(inputs::FAITH)

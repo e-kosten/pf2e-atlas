@@ -6,7 +6,7 @@ pub(super) fn supported(key: &PoolKey) -> bool {
     matches!(key, PoolKey::Class(_) | PoolKey::General | PoolKey::Skill)
 }
 
-fn maximum(offer: &PoolOffer) -> Option<u8> {
+pub(super) fn maximum(offer: &PoolOffer) -> Option<u8> {
     match &offer.source {
         PoolSource::Selector { mechanism, .. } => match mechanism.as_ref() {
             AccessMechanism::Selectable { selection, .. } => selection.maximum_level(),
@@ -111,6 +111,7 @@ impl Visit<'_> {
             reader,
             self.key,
             &self.route,
+            self.active,
             ProgressionLinkRole::Pool,
             self.domain().len(),
             vec![],

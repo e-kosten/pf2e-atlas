@@ -21227,6 +21227,12 @@
       },
       "ProgressionLinkView": {
         "properties": {
+          "offer_maximum": {
+            "description": "Original feat limit on a pool offer, independent of browsing filters.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "option_count": {
             "minimum": 0,
             "type": "integer"

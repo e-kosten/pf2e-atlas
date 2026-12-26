@@ -318,6 +318,7 @@ impl Destinations {
                     continue;
                 };
                 entry.actions.push(ProgressionLinkView {
+                    offer_maximum: None,
                     role: ProgressionLinkRole::Decision,
                     witness: route.id.clone(),
                     subject: ProgressionSubject::Record {
@@ -501,6 +502,7 @@ pub(super) fn picked(
             .link(reader, &key.to_string(), true)?
             .ok_or_else(invalid)?;
         result.exits.push(ProgressionLinkView {
+            offer_maximum: None,
             title: format!(
                 "Continue to {}",
                 record_title(titles.get(&key).ok_or_else(invalid)?)

@@ -417,6 +417,7 @@ pub(super) fn link(
     count: Option<usize>,
 ) -> AppServiceResult<ProgressionLinkView> {
     Ok(ProgressionLinkView {
+        offer_maximum: None,
         section: None,
         witness: format!("decision:{}", scope.choice.id()),
         role: ProgressionLinkRole::Decision,
@@ -746,6 +747,7 @@ pub(super) fn candidate_page(
             option_count: None,
             actions: scope_key
                 .map(|visit_scope| ProgressionLinkView {
+                    offer_maximum: None,
                     section: None,
                     subject: ProgressionSubject::Record {
                         record_key: key.to_string(),
@@ -1006,6 +1008,7 @@ pub(super) fn record(
         let summaries = record_summaries(retrieval, locals.iter().map(|r| &r.provider))?;
         for route in locals {
             choices.push(ProgressionLinkView {
+                offer_maximum: None,
                 section: None,
                 witness: membership_witness(route, key),
                 role: ProgressionLinkRole::Provider,

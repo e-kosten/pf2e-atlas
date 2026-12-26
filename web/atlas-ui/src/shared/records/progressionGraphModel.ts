@@ -47,6 +47,10 @@ export type GraphItem = {
   optionCount?: number;
   qualifications?: string[];
   visitLabel?: string;
+  /** Only a source caption can be redundant with a visible connector. */
+  visitSource?: string;
+  omitSourceOnCard?: boolean;
+  offerMaximum?: number;
   // Derived from surviving connectors. A traced source title keeps its
   // own destination, while Follow can return to an exact drawn occurrence.
   origins?: readonly { source: ProgressionTarget; path: GraphPath }[];
@@ -609,6 +613,26 @@ export function graphContents(graph: GraphModel): GraphContents {
           contexts.size > 2 ? contexts.size + " paths" : [...contexts].join(" · "),
       });
   }
+  // Suppress only a source already drawn next to its destination. A second
+  // scoped copy of that destination needs its source for comparison. Derive
+  // this on each canvas so pruning a branch also updates the remaining card.
+  const unique = new Map<string, string | undefined>();
+  for (const [id, item] of items) {
+    const subject = graphSubject(item);
+    if (!subject) continue;
+    const key = JSON.stringify([
+      subjectId({ ...subject, visit_scope: undefined }),
+      item.label,
+      item.offerMaximum,
+    ]);
+    unique.set(key, unique.has(key) ? undefined : id);
+  }
+  for (const id of unique.values()) {
+    if (!id) continue;
+    const item = items.get(id)!;
+    if (item.visitSource && relations.has(connectorKey(item.visitSource, id)))
+      items.set(id, { ...item, omitSourceOnCard: true });
+  }
   return { items, relations, drawnWitnesses: graph.drawnWitnesses };
 }
 
@@ -642,6 +666,7 @@ export function linkItem(link: ProgressionLinkView): GraphItem {
     kind: target.kind === "record" ? "record" : "condition",
     target,
     label: link.title,
+    offerMaximum: link.offer_maximum,
     navigation:
       target.kind === "record" ? rootNavigation(target.record_key) : undefined,
     optionCount: link.option_count,
@@ -657,7 +682,7 @@ export function graphAnchor(item: GraphItem, anchor?: ProgressionLinkView) {
     ...item,
     ...linkItem(anchor),
     navigation: item.navigation,
-    visitLabel: anchor.qualifications?.[0],
+    visitLabel: anchor.offer_maximum == null ? anchor.qualifications?.[0] : undefined,
   };
 }
 
@@ -918,11 +943,17 @@ export function* branchChoices(
         }
       }
       if (graphItemId(next) === id) continue;
-      if (next.target?.visit_scope)
-        next.visitLabel =
-          options.length > 1
-            ? action?.title
-            : (offer?.label ?? item.visitLabel ?? "Through " + item.label);
+      if (next.target?.visit_scope) {
+        if (options.length > 1) next.visitLabel = action?.title;
+        else if (offer?.label) next.visitLabel = offer.label;
+        else if (item.visitLabel) {
+          next.visitLabel = item.visitLabel;
+          next.visitSource = item.visitSource;
+        } else {
+          next.visitLabel = "Through " + item.label;
+          next.visitSource = id;
+        }
+      }
       const evidence = action?.witness ?? member?.id;
       const matching: readonly ProgressionRoute[] =
         !routes.length && evidence
@@ -1013,14 +1044,9 @@ export function* branchChoices(
           reference: "Referenced record",
         }[role];
         const next: GraphItem = {
-          kind: target.kind === "record" ? "record" : "condition",
+          ...linkItem(link),
           target,
-          label: link.title,
           linkTarget: linkedTarget(link),
-          navigation:
-            target.kind === "record" ? rootNavigation(target.record_key) : undefined,
-          optionCount: link.option_count,
-          qualifications: link.qualifications,
         };
         const route: ProgressionRoute = {
           kind: role === "reference" ? "reference" : "build_link",
@@ -1031,8 +1057,10 @@ export function* branchChoices(
           level: null,
           evidence: null,
         };
-        if (target.visit_scope)
+        if (target.visit_scope) {
           next.visitLabel = incoming ? item.visitLabel : "Through " + item.label;
+          next.visitSource = incoming ? item.visitSource : id;
+        }
         const inlineDecision =
           target.kind === "choice" && target.key === decisions?.direct_choice;
         const relation = access(next, route, incoming, undefined, undefined, link);

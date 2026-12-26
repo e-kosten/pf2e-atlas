@@ -146,6 +146,20 @@ for (const control of ["card", "inspector"]) {
       ]) {
         await expect(card(page, name)).toHaveCount(1);
       }
+      for (const [name, level, count] of [
+        ["First daily feat", 8, 69],
+        ["Second daily feat", 14, 102],
+      ] as const) {
+        await expect(card(page, name)).toHaveAccessibleName(
+          name + ", Up to level " + level,
+        );
+        await expect(card(page, name)).toHaveAccessibleDescription(
+          "Leads to " + count + " options",
+        );
+        await expect(card(page, name)).not.toContainText(
+          "Through Improved Flexibility",
+        );
+      }
       await expect(card(page, "Sudden Charge")).toHaveCount(0);
       await expect(page.locator("[data-graph-node]")).toHaveCount(5);
     },
@@ -185,7 +199,9 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
   await action(page, "Follow Second daily feat in graph").click();
   await limit("Up to level 8");
   await expect(action(page, "Options, Level 10")).toHaveCount(0);
-  await expect(card(page, "Second daily feat")).toContainText("Leads to 102 options");
+  await expect(card(page, "Second daily feat")).toContainText(
+    "Up to level 14 · Leads to 102 options",
+  );
   await card(page, "First daily feat").click();
   await limit("Up to level 4");
   await card(page, "Second daily feat").click();
@@ -218,6 +234,7 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
   await action(page, "Options, Level 1").click();
   await action(page, "Draw Sudden Charge in graph").click();
   await expect(card(page, pool)).toContainText("Leads to 117 options");
+  await expect(card(page, pool)).not.toContainText("Up to level");
   await expect(card(page, "Sudden Charge")).toHaveCount(1);
   await page.goBack();
   await expect(card(page, pool)).toHaveCount(0);

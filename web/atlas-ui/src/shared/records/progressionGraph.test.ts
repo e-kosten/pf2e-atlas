@@ -56,6 +56,7 @@ import {
 } from "./progressionGraphModel";
 import {
   accessLabel,
+  cardContext,
   connectionRole,
   connectionRoles,
   connectionTreatment,
@@ -2538,6 +2539,60 @@ describe("qualified offers on a shared drawing", () => {
     ];
   }
 
+  it("keeps source context only where the connector or limit cannot distinguish the card", () => {
+    function draw(scope: string, maximum: number) {
+      const [choice] = branchChoices(owner, {
+        kind: "graph",
+        subject: source,
+        direction: "outgoing",
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          decisions: {
+            choices: [
+              {
+                subject: pool,
+                visit_scope: scope,
+                title: "Wizard feats",
+                role: "pool",
+                witness: scope,
+                offer_maximum: maximum,
+                option_count: 5,
+              },
+            ],
+          },
+        },
+      });
+      return choice;
+    }
+    const first = draw("via-ambition", 1);
+    const second = draw("other", 1);
+    const root = startGraphForItem(owner);
+    const caption = (graph: GraphModel) =>
+      cardContext(graphContents(graph).items.get(subjectId(pool))!);
+    const single = addGraphChoices(root, owner, [first])!;
+    expect(caption(single)).toBe("Up to level 1");
+    expect(caption(startGraphForItem(first.item))).toContain(
+      "Through Natural Ambition",
+    );
+    const both = addGraphChoices(single, owner, [second])!;
+    expect(caption(both)).toContain("Through Natural Ambition");
+    const contents = graphContents(both);
+    const pruned = collapseGraphBranch(
+      both,
+      both.anchor,
+      "down",
+      contents,
+      canvasProgression(contents),
+      [second],
+    )!;
+    expect(caption(pruned)).toBe("Up to level 1");
+    expect(caption(addGraphChoices(single, owner, [draw("higher", 2)])!)).toBe(
+      "Up to level 1",
+    );
+  });
+
   it("draws a pool shortcut without counting the shortcut, then matches the member across presentations", () => {
     const [shortcut, direct] = draws("Wizard");
     const base = startGraphForItem(owner);
@@ -2585,7 +2640,9 @@ describe("qualified offers on a shared drawing", () => {
     const contents = graphContents(model);
     expect(contents.items.size).toBe(2);
     expect(contents.items.get(model.anchor)?.optionCount).toBe(212);
-    expect(contents.items.get(subjectId(target))?.visitLabel).toBe("Wizard · Fighter");
+    expect(cardContext(contents.items.get(subjectId(target))!)).toContain(
+      "Wizard · Fighter",
+    );
     expect(contents.relations.size).toBe(1);
     expect(choiceConnector(choiceConnectors(contents), fighter)).toBeTruthy();
     expect(choiceConnector(choiceConnectors(contents), wizard)).toBeTruthy();

@@ -204,6 +204,7 @@ fn requirement_link(
         key(target)?
     };
     Ok(ProgressionLinkView {
+        offer_maximum: None,
         section: None,
         witness: format!("fact:{}", key(target)?),
         role: ProgressionLinkRole::Fact,
@@ -509,6 +510,7 @@ fn contributions(
         }
         let mut view = if reverse {
             ProgressionLinkView {
+                offer_maximum: None,
                 section: None,
                 witness: witness.clone(),
                 role: ProgressionLinkRole::Contribution,

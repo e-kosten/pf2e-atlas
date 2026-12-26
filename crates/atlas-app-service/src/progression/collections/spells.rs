@@ -53,6 +53,7 @@ pub(in crate::progression) fn providers(
         let record = summaries.get(&offer.provider).ok_or_else(invalid)?;
         for occurrence in catalog::occurrences(offer, member, None) {
             links.push(ProgressionLinkView {
+                offer_maximum: None,
                 section: None,
                 role: ProgressionLinkRole::Provider,
                 subject: ProgressionSubject::Record {
