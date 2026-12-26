@@ -175,7 +175,7 @@ pub(super) fn record_paths(
     }
     let source_direction = directions(direction);
     let benefits = direction == ProgressionPathDirection::Incoming || !options.membership_only;
-    if scope.is_none_or(|scope| scope == Scope::NativeAncestry) {
+    if options.choices.is_none() && scope.is_none_or(|scope| scope == Scope::NativeAncestry) {
         let native = retrieval.native_ancestry_connections(key, source_direction, offset, limit)?;
         if native.has_more {
             response.next_offset = Some(offset + limit);

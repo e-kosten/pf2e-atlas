@@ -202,8 +202,12 @@ fn search_connections(
 /// grants are paged by their own section readers, even if Search can traverse
 /// those same receipts as automatic, conditional or selected destinations.
 enum Traversal<'a> {
+    /// Named destinations own catalog memberships in Finder.
+    Finder,
     Search(&'a BTreeSet<ProgressionLinkType>),
-    Display { browse_selections: bool },
+    Display {
+        browse_selections: bool,
+    },
     ClassProviders,
     Selections,
 }
@@ -240,6 +244,12 @@ fn connection_sql(
         Traversal::Display { .. } | Traversal::Selections => (
             true,
             true,
+            true,
+            Some("e.lane IN ('scheduled','fixed')".to_owned()),
+        ),
+        Traversal::Finder => (
+            true,
+            false,
             true,
             Some("e.lane IN ('scheduled','fixed')".to_owned()),
         ),
@@ -291,6 +301,13 @@ fn connection_sql(
         ));
         let dedication_kind = ProgressionAccessKind::REQUIRED_DEDICATION_KIND;
         let dedication_filter = match (offers, dedications) {
+            // The named destination owns these members in Finder. Filter
+            // them before the cursor is calculated in either direction.
+            _ if matches!(traversal, Traversal::Finder) => {
+                " AND json_extract(e.mechanism_json,'$.kind')
+                  NOT IN ('archetype_feat','multiclass_pool','selectable')"
+                    .to_owned()
+            }
             (true, false) => {
                 format!(" AND json_extract(e.mechanism_json,'$.kind')<>'{dedication_kind}'")
             }
@@ -603,7 +620,11 @@ impl SqliteIndexReader {
         let anchor = parameter(&mut parameters, key.to_string().into());
         let edges = connection_sql(
             Some(self),
-            Traversal::Display { browse_selections },
+            if choices.is_some() {
+                Traversal::Finder
+            } else {
+                Traversal::Display { browse_selections }
+            },
             Some((key, direction)),
             &mut parameters,
         )?;
@@ -615,21 +636,15 @@ impl SqliteIndexReader {
         let offset = i64::try_from(offset)
             .map_err(|_| IndexError::Invalid("invalid progression offset".into()))?;
         let offset = parameter(&mut parameters, offset.into());
-        // Suppress only the class-option or adopted selector witness
-        // replaced by this decision. Other offers, grants and requirements
-        // for the very same neighbor must survive before LIMIT/OFFSET.
+        // Only a checked named choice replaces the corresponding explicit
+        // class option. Grants or prerequisites on the same pair survive.
         let mut represented = String::new();
         if let Some(catalog) = choices {
-            let (keys, adopted) = catalog.represented(key, direction);
+            let (keys, _) = catalog.represented(key, direction);
             if !keys.is_empty() {
                 let keys = parameter(&mut parameters, serde_json::to_string(&keys)?.into());
-                let role = if adopted {
-                    "(kind='class_option' OR (kind='selectable' AND json_extract(mechanism,'$.pool')='adopted_ancestry'))"
-                } else {
-                    "kind='class_option'"
-                };
                 represented = format!(
-                    "AND NOT ({role} AND {far} IN (SELECT r.record_id FROM json_each({keys}) k JOIN records r ON r.key=k.value))"
+                    "AND NOT (kind='class_option' AND {far} IN (SELECT r.record_id FROM json_each({keys}) k JOIN records r ON r.key=k.value))"
                 );
             }
         }

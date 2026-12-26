@@ -24,13 +24,11 @@ import type {
   ProgressionConnectionScope,
   ProgressionFamilyDetails,
   ProgressionFamilyView,
-  ProgressionFeatGroupPool,
-  ProgressionFeatGroupSelection,
   ProgressionGraphPageView,
   ProgressionPoolId,
   ProgressionPathDirection,
   ProgressionSubjectResult,
-  ProgressionRead,
+  ProgressionRead as ServiceRead,
   ProgressionView,
   RecordDetailView,
   RecordNavigationView,
@@ -40,9 +38,10 @@ import {
   isArtifactGenerationChanged,
   boundReferenceMeta,
 } from "../queries/referenceQueries";
-import { type SectionKind, featSection } from "./progressionSections";
-import type { ProgressionFeatLevel } from "./progressionVisit";
+import type { SectionKind } from "./progressionSections";
 
+// The CLI retains legacy group reads. Finder only requests the named destination.
+type ProgressionRead = Exclude<ServiceRead, { kind: "feat_groups" }>;
 type ProgressionReadKind = ProgressionRead["kind"];
 
 type ProgressionResponse<Kind extends ProgressionReadKind> = ProgressionView & {
@@ -76,12 +75,41 @@ function validContinuation(page: { next_offset?: number | null }, offset = 0) {
   return next == null || (Number.isSafeInteger(next) && next > offset);
 }
 
-function validChoiceLink(link: ProgressionLinkView, key?: string) {
+type Step = NonNullable<ProgressionAccessPageView["step"]>;
+
+function sameOffer(expected: Step | undefined, actual: Step | undefined) {
+  if (!expected || !actual) return expected === actual;
   return (
-    link.subject.kind === "choice" &&
-    !!link.subject.key &&
-    (!key || link.subject.key === key) &&
-    !!link.visit_scope
+    expected.offer === actual.offer &&
+    expected.pool === actual.pool &&
+    expected.provider === actual.provider &&
+    expected.purpose === actual.purpose &&
+    !!expected.independent === !!actual.independent
+  );
+}
+
+function validDestination(
+  link: ProgressionLinkView,
+  provider?: string,
+  selectedProvider?: string,
+) {
+  const { step, subject, role, visit_scope } = link;
+  if (!link.witness || subject.kind === "record" || !subject.key) return false;
+  if (subject.kind === "choice" ? role !== "decision" : role !== "pool") return false;
+  if (
+    provider &&
+    (!step || (step.provider !== provider && step.provider !== selectedProvider))
+  )
+    return false;
+  if (
+    step &&
+    (!step.pool || !step.purpose || Boolean(step.offer) !== Boolean(step.provider))
+  )
+    return false;
+  return (
+    !!visit_scope ||
+    (subject.kind === "requirement" && !!step && link.option_count == null) ||
+    (subject.kind === "choice" && !!step?.offer && link.witness === step.offer)
   );
 }
 
@@ -165,16 +193,28 @@ function matchesProgressionRead<Read extends ProgressionRead>(
   ) {
     const { choices, direct_options } = decisions;
     return (
-      !choices?.some((link) => !validChoiceLink(link)) &&
+      !choices?.some(
+        (link) =>
+          !validDestination(link, view.record.navigation.record_key, selectedProvider),
+      ) &&
       (!direct_options || validRecordOptions(view, direct_options, 0, selectedProvider))
     );
   }
   function validSources(links?: ProgressionLinkView[]) {
-    return !links?.some((link) =>
-      link.subject.kind === "record"
-        ? link.role !== "provider" || !link.subject.record_key
-        : !validChoiceLink(link),
-    );
+    return !links?.some((link) => {
+      if (link.subject.kind === "record")
+        return link.role !== "provider" || !link.subject.record_key;
+      return (
+        !validDestination(link) ||
+        link.step?.member_routes?.some(
+          (route) =>
+            !route.id ||
+            route.kind !== "offer" ||
+            route.provider !== link.step?.provider ||
+            route.target !== view.record.navigation.record_key,
+        )
+      );
+    });
   }
   switch (result.kind) {
     case "overview":
@@ -190,9 +230,18 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       if (result.kind === "overview") {
         // A scoped member has one bound incoming decision. A general directory
         // of possible sources cannot authorize another record's initial pick.
-        const incoming = available.choices;
-        const provider =
-          incoming?.length === 1 ? incoming[0].step?.provider : undefined;
+        const selection = result.workspace_header?.selection;
+        const provider = selection?.provider.navigation?.record_key;
+        if (
+          selection &&
+          (!view.visit_scope ||
+            !provider ||
+            selection.choice.step?.provider !== provider ||
+            !available.choices?.some((link) =>
+              sameOffer(selection.choice.step, link.step),
+            ))
+        )
+          return false;
         if (!validDecisions(result, provider)) return false;
       }
       if (!matches(available.access_providers) || !matches(available.ancestry_routes))
@@ -217,39 +266,11 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       return (
         read.kind === "pool" && samePool(read.pool, result.pool) && matches(result.page)
       );
-    case "feat_groups":
-      if (!result.page.groups.every(matches)) return false;
   }
   if (read.kind === "family" && view.result.kind === "family")
     return view.result.feat_pools.every(
       ({ selections }) => selections[0]?.kind === "any",
     );
-  if (read.kind === "feat_groups" && view.result.kind === "feat_groups") {
-    const { pool, selection, offset, page } = view.result;
-    if (
-      offset !== read.offset ||
-      pool.kind !== read.pool.kind ||
-      (pool.kind === "heritage" &&
-        (read.pool.kind !== "heritage" || pool.trait_key !== read.pool.trait_key)) ||
-      selection.kind !== read.selection.kind ||
-      (selection.kind === "level" &&
-        (read.selection.kind !== "level" || selection.level !== read.selection.level))
-    )
-      return false;
-    const { groups, next_offset } = page;
-    let count = 0;
-    let previous = -1;
-    for (const { level, entries } of groups) {
-      // Unlisted is the last partition. A level may resume on the next page.
-      const order = level ?? Infinity;
-      if (order <= previous || !entries.length) return false;
-      if (selection.kind === "level" && level !== selection.level) return false;
-      if (selection.kind === "unlisted" && level !== null) return false;
-      count += entries.length;
-      previous = order;
-    }
-    return next_offset == null || (count > 0 && next_offset === read.offset + count);
-  }
   if (read.kind === "graph" && view.result.kind === "graph") {
     const { decisions } = view.result.page;
     if (
@@ -564,19 +585,6 @@ export function progressionListQueries(
   };
 }
 
-export function selectionLevel(
-  selection: ProgressionFeatGroupSelection,
-): ProgressionFeatLevel {
-  switch (selection.kind) {
-    case "any":
-      return "any";
-    case "level":
-      return selection.level;
-    case "unlisted":
-      return null;
-  }
-}
-
 export function progressionAccessQuery(
   recordKey: string,
   generation: string,
@@ -626,70 +634,29 @@ export function progressionAccessQuery(
   });
 }
 
-type FeatSection = {
-  kind: "feats";
-  title: string;
-  pickerLabel: string;
-  pool: ProgressionFeatGroupPool;
-  selections: readonly ProgressionFeatGroupSelection[];
-  selection: ProgressionFeatGroupSelection;
-};
-
 export type RecordListSection =
   | { kind: "class"; family: Extract<ProgressionFamilyDetails, { kind: "class" }> }
-  | {
-      kind: "ancestry";
-      family: Extract<ProgressionFamilyDetails, { kind: "ancestry" }>;
-    }
   | {
       kind: "heritage";
       family: Extract<ProgressionFamilyDetails, { kind: "heritage" }>;
     }
-  | FeatSection
   | { kind: "access-pool"; pool: ProgressionAccessPoolView; title: string }
   | {
-      kind: "prerequisites" | "available-through" | "required-by" | "ancestry-access";
+      kind: "prerequisites" | "available-through" | "required-by";
     };
 
 export function progressionListSelection(
   view: ProgressionFamilyView | undefined,
   overview: ProgressionOverview["result"] | undefined,
-  level: ProgressionFeatLevel | undefined,
-  heritageLevels?: Readonly<Record<string, ProgressionFeatLevel>>,
 ) {
   const sections: RecordListSection[] = [];
   const family = view?.details;
-  const feats: FeatSection[] = [];
-  for (const { pool, selections, level_kind, label } of view?.feat_pools ?? []) {
-    const remembered =
-      pool.kind === "heritage" ? heritageLevels?.[pool.trait_key] : level;
-    const selection =
-      selections.find((item) => selectionLevel(item) === remembered) ?? selections[0];
-    feats.push({
-      kind: "feats",
-      title: featSection(pool, label).title,
-      pickerLabel:
-        level_kind === "offered" ? "Offered feat level" : `${label} feat level`,
-      pool,
-      selections,
-      selection,
-    });
-  }
-  const additionalDependents = feats.some(({ pool }) => pool.kind === "archetype");
   const connections = progressionConnectionSections(overview && family);
-  if (!overview || !family) return { sections, additionalDependents, connections };
+  if (!overview || !family) return { sections, connections };
 
-  const {
-    access_pools,
-    ancestry_feat_pools,
-    available_through,
-    prerequisites,
-    required_by,
-  } = overview;
+  const { access_pools, available_through, prerequisites, required_by } = overview;
   if (family.kind === "class") {
     sections.push({ kind: "class", family });
-  } else if (family.kind === "ancestry") {
-    sections.push({ kind: "ancestry", family });
   } else if (family.kind === "heritage") {
     sections.push({ kind: "heritage", family });
   }
@@ -710,75 +677,18 @@ export function progressionListSelection(
           ? "Granted by the dedication"
           : pool.label,
     });
-  if (
-    additionalDependents ||
-    required_by.entries.length ||
-    required_by.next_offset != null
-  ) {
+  if (required_by.entries.length || required_by.next_offset != null) {
     sections.push({ kind: "required-by" });
   }
-  if (ancestry_feat_pools.length && !(family.kind === "heritage" && family.versatile)) {
-    sections.push({ kind: "ancestry-access" });
-  }
   for (const pool of access_pools) {
-    if (
-      family.kind === "class" &&
-      (pool.kind === "class_feats" || pool.kind === "class_features")
-    )
-      continue;
-    if (family.kind === "archetype" && pool.kind === "archetype_feats") continue;
+    if (family.kind === "class" && pool.kind === "class_features") continue;
     addAccessPool(pool);
   }
-  return { sections: [...sections, ...feats], additionalDependents, connections };
-}
-
-export function progressionFeatGroupsQuery(
-  recordKey: string,
-  generation: string,
-  pool: ProgressionFeatGroupPool,
-  selection: ProgressionFeatGroupSelection,
-  includeEntryRequirements = false,
-  visitScope?: string,
-) {
-  const detail = includeEntryRequirements ? { include_entry_requirements: true } : {};
-  const queryKey = [
-    "progression",
-    generation,
-    recordKey,
-    "feat-groups",
-    visitScope,
-    pool,
-    selection,
-    ...(includeEntryRequirements ? [detail] : []),
-  ];
-  return infiniteQueryOptions({
-    queryKey,
-    meta: boundReferenceMeta(generation),
-    staleTime: Infinity,
-    retry: false,
-    initialPageParam: 0,
-    queryFn: async ({ signal, pageParam }) => {
-      const { result } = await loadProgression(
-        recordKey,
-        generation,
-        { kind: "feat_groups", pool, selection, offset: pageParam, ...detail },
-        signal,
-        true,
-        visitScope,
-      );
-      return {
-        page: result.page,
-        level: selectionLevel(selection),
-        queryKey,
-      };
-    },
-    getNextPageParam: ({ page }) => page.next_offset ?? undefined,
-  });
+  return { sections, connections };
 }
 
 type ProgressionResultsRead = {
   kind: "required_by";
-  exclude_archetype_offers?: boolean;
 };
 
 export function progressionResultsQuery(
@@ -811,28 +721,10 @@ export function progressionResultsQuery(
   });
 }
 
-export function archetypeAdditionalDependentsQuery(
-  recordKey: string,
-  generation: string,
-  visitScope?: string,
-) {
-  return progressionResultsQuery(
-    recordKey,
-    generation,
-    {
-      kind: "required_by",
-      exclude_archetype_offers: true,
-    },
-    visitScope,
-  );
-}
-
 export async function prepareProgressionList(
   client: QueryClient,
   recordKey: string,
   generation: string,
-  rememberedLevel?: ProgressionFeatLevel,
-  heritageLevels?: Readonly<Record<string, ProgressionFeatLevel>>,
   visitScope?: string,
   stageOptions = false,
 ) {
@@ -856,12 +748,7 @@ export async function prepareProgressionList(
   track(queries.overview.queryKey);
   const [familyView, overview] = await core;
   validate();
-  const selection = progressionListSelection(
-    familyView.result,
-    overview.result,
-    rememberedLevel,
-    heritageLevels,
-  );
+  const selection = progressionListSelection(familyView.result, overview.result);
   const required: Promise<unknown>[] = [];
   for (const section of selection.sections) {
     if (stageOptions && section.kind === "access-pool") {
@@ -875,26 +762,6 @@ export async function prepareProgressionList(
       required.push(client.fetchInfiniteQuery(options));
       track(options.queryKey);
     }
-    if (section.kind !== "feats") continue;
-    const options = progressionFeatGroupsQuery(
-      recordKey,
-      generation,
-      section.pool,
-      section.selection,
-      false,
-      visitScope,
-    );
-    required.push(client.fetchInfiniteQuery(options));
-    track(options.queryKey);
-  }
-  if (selection.additionalDependents) {
-    const options = archetypeAdditionalDependentsQuery(
-      recordKey,
-      generation,
-      visitScope,
-    );
-    required.push(client.fetchInfiniteQuery(options));
-    track(options.queryKey);
   }
   for (const section of Object.values(selection.connections)) {
     if (!section.enabled) continue;
@@ -1133,31 +1000,120 @@ function validOptions(
 
 type ChoiceTarget = Exclude<ProgressionTarget, { kind: "record" }>;
 
-function validPoolMembers(page: ProgressionAccessPageView, offset: number) {
-  return (
-    validPage(page, offset) &&
-    page.entries.every(
-      ({ navigation, requirements, routes }) =>
-        !!navigation.record_key &&
-        requirements?.kind === "included" &&
-        routes.every((route) => route.target === navigation.record_key),
-    )
+function validMemberPage(
+  owner: ChoiceTarget,
+  page: ProgressionAccessPageView,
+  offset: number,
+  expected: Step | undefined,
+) {
+  if (
+    !validPage(page, offset) ||
+    !sameOffer(expected, page.step) ||
+    !page.member_counts_complete
+  )
+    return false;
+  const provider = expected?.provider;
+  const named = owner.kind === "choice";
+  if (named && !provider) return false;
+  const seen = new Set<string>();
+  return page.entries.every(
+    ({ navigation, requirements, routes, actions = [], id, member_offer }) => {
+      if (member_offer !== (expected?.offer || undefined)) return false;
+      const key = navigation.record_key;
+      if (!key || !id || seen.has(key) || requirements?.kind !== "included")
+        return false;
+      seen.add(key);
+      if (provider && !routes.length) return false;
+      if (
+        !routes.every(
+          (route) =>
+            route.id &&
+            route.kind === "offer" &&
+            route.target === key &&
+            (!provider || route.provider === provider) &&
+            (!named ||
+              (route.mechanism.kind === "build_choice" &&
+                route.mechanism.choice === owner.key) ||
+              (route.mechanism.kind === "selectable" && route.id === id)),
+        )
+      )
+        return false;
+      if (provider && !actions.length) return false;
+      return actions.every((action) => {
+        if (
+          !action.visit_scope ||
+          (action.witness !== id && !routes.some((r) => r.id === action.witness))
+        )
+          return false;
+        if (action.subject.kind === "pool")
+          return (
+            named &&
+            !!action.subject.key &&
+            action.role === "pool" &&
+            !!action.step &&
+            action.step.provider === provider
+          );
+        return (
+          action.subject.kind === "record" &&
+          action.subject.record_key === key &&
+          (action.role === "decision" || (!named && action.role === "pool"))
+        );
+      });
+    },
   );
 }
 
 function validSource(
   owner: ChoiceTarget,
-  { choice, provider, via }: ProgressionChoiceSourceView,
+  { choice, provider, via, through, member }: ProgressionChoiceSourceView,
 ) {
+  const record = provider.navigation?.record_key;
+  if (
+    !record ||
+    provider.subject.kind !== "record" ||
+    provider.subject.record_key !== record ||
+    !choice.witness ||
+    !choice.step ||
+    choice.step.provider !== record ||
+    !choice.step.offer ||
+    !choice.step.pool ||
+    !choice.step.purpose
+  )
+    return false;
+  if (
+    via &&
+    (via.subject.kind !== "record" ||
+      via.subject.record_key !== via.navigation?.record_key ||
+      via.subject.record_key === record)
+  )
+    return false;
+  if (choice.step.via?.navigation.record_key !== via?.navigation?.record_key)
+    return false;
+  if (choice.role === "comparison") {
+    return (
+      !through &&
+      !member &&
+      owner.kind === "pool" &&
+      choice.subject.kind === "choice" &&
+      !!choice.subject.key &&
+      !!choice.visit_scope
+    );
+  }
+  if (
+    choice.subject.kind === "record" ||
+    choice.subject.kind !== owner.kind ||
+    choice.subject.key !== owner.key ||
+    !validDestination(choice, record)
+  )
+    return false;
+  if (!through) return !member;
   return (
-    (owner.kind !== "choice"
-      ? choice.subject.kind === owner.kind && choice.subject.key === owner.key
-      : validChoiceLink(choice, owner.key)) &&
-    provider.subject.kind === "record" &&
-    provider.subject.record_key === provider.navigation?.record_key &&
-    (!via ||
-      (via.subject.kind === "record" &&
-        via.subject.record_key === via.navigation?.record_key))
+    !!member &&
+    !via &&
+    owner.kind === "pool" &&
+    through.subject.kind === "choice" &&
+    validDestination(through, record) &&
+    through.step?.offer !== choice.step.offer
   );
 }
 
@@ -1199,17 +1155,20 @@ export function choiceOverviewQuery(
         result.node.visit_scope !== scope ||
         (result.active && result.active.choice.visit_scope !== scope) ||
         !validSources(owner, result.sources) ||
-        (result.active && (!scope || !validSource(owner, result.active))) ||
-        (kind !== "choice"
-          ? !result.options || !validPoolMembers(result.options, 0)
-          : Boolean(result.active) !== Boolean(result.options) ||
-            (result.options &&
-              !validOptions(
-                result.options,
-                0,
-                result.active?.provider.navigation?.record_key,
-                key,
-              )))
+        (result.active &&
+          (result.active.choice.role === "comparison" ||
+            !validSource(owner, result.active))) ||
+        (kind === "choice"
+          ? Boolean(result.active) !== Boolean(result.options)
+          : !result.options) ||
+        (result.options &&
+          !validMemberPage(
+            owner,
+            result.options,
+            0,
+            result.active?.choice.step ??
+              (!result.options.step?.provider ? result.options.step : undefined),
+          ))
       )
         throw invalidProgressionResponse();
       return result;
@@ -1415,9 +1374,7 @@ async function readDecisionPage(
   if (
     result.kind !== "choice_options" ||
     result.offset !== offset ||
-    (owner.kind !== "choice"
-      ? !validPoolMembers(result.page, offset)
-      : !validOptions(result.page, offset, provider, owner.key))
+    !validMemberPage(owner, result.page, offset, first.step)
   )
     throw invalidProgressionResponse();
   return result.page;
@@ -1452,10 +1409,7 @@ export function choiceMembersQuery(
       );
       if (
         result.kind !== "choice_members" ||
-        result.page.step?.offer !== expected.offer ||
-        result.page.step.provider !== expected.provider ||
-        result.page.step.pool !== expected.pool ||
-        result.page.step.purpose !== expected.purpose ||
+        !validMemberPage(owner, result.page, 0, expected) ||
         result.page.entries.length !== members.length ||
         new Set(result.page.entries.map((e) => e.navigation.record_key)).size !==
           members.length ||

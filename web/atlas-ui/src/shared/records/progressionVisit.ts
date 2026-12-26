@@ -19,7 +19,6 @@ type VisitSubject =
 type VisitFamily =
   "view" | "expanded" | "graph" | "finder" | "position" | "member-expansion";
 type VisitGroup = ReturnType<typeof visitGroup>;
-export type ProgressionFeatLevel = "any" | number | null;
 
 export type ContributionFocus = {
   decision: string;
@@ -30,8 +29,6 @@ export type ContributionFocus = {
 export type ProgressionViewState = {
   scroll: Partial<Record<ProgressionMode, number>>;
   handoffFocus?: string;
-  featLevel?: ProgressionFeatLevel;
-  heritageLevels?: Record<string, ProgressionFeatLevel>;
 };
 
 export type ProgressionOpener = (
@@ -43,11 +40,6 @@ export type ProgressionOpener = (
   entry: string;
   scroll?: number;
   offset?: number;
-  featSelection?: {
-    level: ProgressionFeatLevel;
-    heritageTrait?: string;
-    pageKey?: string;
-  };
   section?: { key: QueryKey; data: InfiniteData<unknown> };
 };
 type VisitOwner = {

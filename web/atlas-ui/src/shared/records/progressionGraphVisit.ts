@@ -1,5 +1,6 @@
 import type { ProgressionTarget } from "../../app/progressionLocation";
-import type { GraphItem } from "./progressionGraphModel";
+import type { Arrival, GraphItem } from "./progressionGraphModel";
+import { sameTarget } from "./progressionContextQueries";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 
 export function graphSubject(item: GraphItem): ProgressionTarget | undefined {
@@ -9,30 +10,41 @@ export function graphSubject(item: GraphItem): ProgressionTarget | undefined {
     return { kind: "record", record_key: item.navigation.record_key };
 }
 
-export function graphInspectionTarget(saved?: GraphVisitSnapshot) {
+// Drawing and measuring an equivalent set can use one verified read. Links,
+// transfers and edits must resolve an actual visit or ask for one instead.
+export function graphReadTarget(saved?: GraphVisitSnapshot) {
   if (!saved?.frame || saved.staleError) return;
   const id = saved.selected ?? saved.frame.graph.anchor;
   const item =
     saved.frame.canvas.items.get(id) ??
     (saved.active?.anchor === id ? saved.active.preview : undefined);
   if (!item) return;
-  return saved.active?.anchor === id ? saved.active.target : graphSubject(item);
+  if (saved.active?.anchor === id) return saved.active.target;
+  const arrival = activeArrival(saved, item);
+  return arrival ? arrivalTarget(saved, arrival) : graphSubject(item);
 }
 
-function matches(first: ProgressionTarget, second?: ProgressionTarget) {
-  return (
-    first.visit_scope === second?.visit_scope &&
-    (first.kind === "record"
-      ? second?.kind === "record" && first.record_key === second.record_key
-      : first.kind === second?.kind && first.key === second.key)
-  );
+export function graphInspectionTarget(saved?: GraphVisitSnapshot) {
+  return unresolvedVisits(saved) ? undefined : graphReadTarget(saved);
+}
+
+export function arrivalTarget(saved: GraphVisitSnapshot, arrival: Arrival) {
+  const remembered = saved.poolVisits?.get(arrival.step.offer);
+  return remembered &&
+    remembered.kind !== "record" &&
+    arrival.target.kind === remembered.kind &&
+    arrival.target.key === remembered.key
+    ? remembered
+    : arrival.target;
 }
 
 export function activeArrival(saved: GraphVisitSnapshot, item: GraphItem) {
   const active = saved.active;
   if (active?.offer) return item.arrivals?.find((a) => a.step.offer === active.offer);
   if (active) {
-    const exact = item.arrivals?.filter((a) => matches(a.target, active.target));
+    const exact = item.arrivals?.filter((a) =>
+      sameTarget(arrivalTarget(saved, a), active.target),
+    );
     if (exact?.length === 1) return exact[0];
   }
   if (item.arrivals?.length === 1) return item.arrivals[0];
@@ -43,8 +55,11 @@ export function unresolvedVisits(saved?: GraphVisitSnapshot) {
   const id = saved.selected ?? saved.frame.graph.anchor;
   const item = saved.frame.canvas.items.get(id);
   if (!item?.arrivals || item.arrivals.length < 2 || activeArrival(saved, item)) return;
-  if (item.arrivals.every((a) => matches(a.target, item.arrivals?.[0]?.target))) return;
-  return item.arrivals;
+  const distinct = item.arrivals.filter((arrival, index, all) => {
+    const target = arrivalTarget(saved, arrival);
+    return all.findIndex((a) => sameTarget(arrivalTarget(saved, a), target)) === index;
+  });
+  if (distinct.length > 1) return distinct;
 }
 
 export function followVisit(
@@ -83,10 +98,7 @@ export function followVisit(
       return {
         anchor: id,
         offer: selected.step.offer,
-        target:
-          (selected.target.kind === "pool" &&
-            saved.poolVisits?.get(selected.step.offer)) ||
-          selected.target,
+        target: arrivalTarget(saved, selected),
       };
     return;
   }

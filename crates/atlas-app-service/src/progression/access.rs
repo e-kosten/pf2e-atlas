@@ -34,7 +34,8 @@ pub(super) fn pools(
         return Ok(result);
     }
     let grants = retrieval.progression_grant_kinds(&record.key)?;
-    if record.key.pack().as_str() == "classes"
+    if catalog.is_none()
+        && record.key.pack().as_str() == "classes"
         && !retrieval.class_feat_pool_levels(&record.key)?.is_empty()
     {
         result.push(pool(
@@ -46,14 +47,11 @@ pub(super) fn pools(
     if !options.membership_only && grants.contains(&ProgressionAccessKind::ScheduledGrant) {
         result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
     }
-    let selections =
-        retrieval.selection_pool_page(&record.key, 0, 1, options.browse_selections, None)?;
-    if let Some(group) = selections.entries.first()
-        && !catalog.is_some_and(|catalog| {
-            catalog
-                .from_provider(&record.key)
-                .any(|r| r.decision.choice == Some(atlas_domain::BuildChoice::Ancestry))
-        })
+    if catalog.is_none()
+        && let Some(group) = retrieval
+            .selection_pool_page(&record.key, 0, 1, options.browse_selections, None)?
+            .entries
+            .first()
     {
         let adopted = matches!(
             &group[0].fact.mechanism,
@@ -87,7 +85,8 @@ pub(super) fn pools(
             result.push(pool(kind, label, Vec::new()));
         }
     }
-    if let Some(route) = multiclass_pool(&explicit)
+    if catalog.is_none()
+        && let Some(route) = multiclass_pool(&explicit)
         && !retrieval
             .class_feat_pool_page(
                 &route.fact.target,
@@ -303,12 +302,19 @@ pub(super) fn from_pool(
 }
 
 fn represented(catalog: Option<&atlas_search::BuildCatalog>, route: &IndexedFeatAccess) -> bool {
-    matches!(route.fact.mechanism, AccessMechanism::ClassOption { .. })
-        && catalog.is_some_and(|catalog| {
-            catalog
-                .from_provider(&route.fact.source.record)
-                .any(|r| r.decision.choice.is_some() && r.candidates.contains(&route.fact.target))
-        })
+    catalog.is_some()
+        && matches!(
+            route.fact.mechanism,
+            AccessMechanism::ArchetypeFeat { .. }
+                | AccessMechanism::Selectable { .. }
+                | AccessMechanism::MulticlassPool { .. }
+        )
+        || matches!(route.fact.mechanism, AccessMechanism::ClassOption { .. })
+            && catalog.is_some_and(|catalog| {
+                catalog.from_provider(&route.fact.source.record).any(|r| {
+                    r.decision.choice.is_some() && r.candidates.contains(&route.fact.target)
+                })
+            })
 }
 
 fn multiclass_pool(explicit: &[IndexedFeatAccess]) -> Option<&IndexedFeatAccess> {
@@ -807,7 +813,11 @@ pub(super) fn reverse(
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(ProgressionAccessPageView::default());
     }
-    let providers = retrieval.class_feat_providers(&record.key)?;
+    let providers = if projection.graph.choices.is_some() {
+        Default::default()
+    } else {
+        retrieval.class_feat_providers(&record.key)?
+    };
     let direction = SourceRelationshipDirection::Incoming;
     let grants = retrieval.checked_progression_grants(&record.key, direction)?;
     let exact = retrieval.feat_access_to(std::slice::from_ref(&record.key))?;
@@ -1118,6 +1128,7 @@ impl<'a> AccessRow<'a> {
     ) -> ProgressionAccessEntryView {
         let context = context(retrieval, record);
         ProgressionAccessEntryView {
+            member_offer: None,
             has_prerequisite_dependents: false,
             actions: vec![],
             option_count: None,

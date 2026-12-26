@@ -152,6 +152,12 @@ pub struct SelectionDomain {
 }
 
 impl PoolOffer {
+    pub fn permission(route: &super::BuildRoute) -> Self {
+        Self::new(
+            route.provider.clone(),
+            PoolSource::Decision(route.decision.clone()),
+        )
+    }
     fn new(provider: RecordKey, source: PoolSource) -> Self {
         Self {
             provider,

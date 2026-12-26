@@ -76,6 +76,59 @@ fn audit_pool_visits() {
                 let offer = &pool.offers[sources];
                 assert_eq!(id(&source.provider.subject), offer.provider.to_string());
                 let link = source.choice;
+                if link.role == ProgressionLinkRole::Comparison
+                    || source.through.is_some()
+                    || offer.spell.as_ref().is_some_and(|s| !s.is_selection())
+                {
+                    let forged = Route::offer(offer).unwrap().scope(key).unwrap();
+                    assert!(
+                        Visit::bind(&reader, key, &pools, forged.as_deref()).is_err(),
+                        "{key:?}"
+                    );
+                }
+                if link.role == ProgressionLinkRole::Comparison {
+                    let ProgressionSubject::Choice { key: selector } = &link.subject else {
+                        panic!()
+                    };
+                    let mut seen = BTreeSet::new();
+                    loop {
+                        let read = ProgressionSubjectRead::ChoiceOptions { offset: seen.len() };
+                        let ProgressionSubjectResult::ChoiceOptions { page, .. } =
+                            crate::progression::paths::selector::read(
+                                &reader,
+                                &ProgressionSubjectRequest {
+                                    visit_scope: link.visit_scope.clone(),
+                                    include_build_choices: true,
+                                    include_option_counts: false,
+                                    artifact_generation: retrieval.artifact_generation().unwrap(),
+                                    key: selector.clone(),
+                                    read,
+                                },
+                            )
+                            .unwrap()
+                        else {
+                            panic!()
+                        };
+                        assert_eq!(page.step, link.step);
+                        for row in page.entries {
+                            assert!(
+                                seen.insert(RecordKey::parse(&row.navigation.record_key).unwrap())
+                            );
+                            assert!(
+                                row.routes
+                                    .iter()
+                                    .all(|r| r.provider == offer.provider.to_string())
+                            );
+                        }
+                        let Some(next) = page.next_offset else { break };
+                        assert_eq!(seen.len(), next);
+                    }
+                    assert_eq!(seen, offer.members, "{key:?} {}", offer.provider);
+                    qualified += seen.len();
+                    sources += 1;
+                    published += 1;
+                    continue;
+                }
                 let next = Visit::bind(&reader, key, &pools, link.visit_scope.as_deref())
                     .unwrap_or_else(|e| panic!("{key:?} {} {e:?}", offer.provider));
                 assert_eq!(
@@ -105,6 +158,7 @@ fn audit_pool_visits() {
         assert_eq!(actual.get(k), Some(v), "{k}");
     }
     assert_eq!(actual.len(), expected_reverse.len());
+    audit_reverse_links(&reader, &pools, &expected_reverse);
     eprintln!(
         "{} pools, {canonical} memberships, {} reverse records, {published} sources, {qualified} qualified rows. {} sources on largest page cost {} SQL statements.",
         pools.pools.len(),
@@ -118,6 +172,120 @@ fn audit_pool_visits() {
 fn id(s: &ProgressionSubject) -> &str {
     match s {
         ProgressionSubject::Record { record_key } => record_key,
-        _ => panic!(),
+        ProgressionSubject::Pool { key }
+        | ProgressionSubject::Choice { key }
+        | ProgressionSubject::Requirement { key } => key,
     }
+}
+
+// The public forward inventory supplies the expected offer sets, independently
+// of the record-side owner classification. Resolve every returned trace and
+// compare in both directions, including members beyond the first page.
+fn audit_reverse_links(
+    reader: &ChoiceProjection<'_>,
+    pools: &PoolCatalog,
+    members: &BTreeMap<RecordKey, BTreeSet<PoolKey>>,
+) {
+    use atlas_domain::AccessSelection;
+    use atlas_record::progression::access::AccessMechanism;
+    let offers = RecordOffers::load(reader, PoolQuery::All).unwrap();
+    let mut expected = BTreeMap::<RecordKey, BTreeMap<String, BTreeSet<String>>>::new();
+    for (key, pool) in &pools.pools {
+        for offer in &pool.offers {
+            match &offer.source {
+                PoolSource::Decision(d) if d.choice.is_some_and(|c| c != BuildChoice::Ancestry) => {
+                    continue;
+                }
+                PoolSource::Spell { .. } if !offer.spell.as_ref().unwrap().is_selection() => {
+                    continue;
+                }
+                PoolSource::Selector { mechanism, .. }
+                    if matches!(
+                        **mechanism,
+                        AccessMechanism::Selectable {
+                            selection: AccessSelection::OwnClassFeat { .. }
+                                | AccessSelection::ApplicableAncestryFeat { .. },
+                            ..
+                        }
+                    ) =>
+                {
+                    let provider = offer.provider.to_string();
+                    for member in &offer.members {
+                        expected
+                            .entry(member.clone())
+                            .or_default()
+                            .entry(provider.clone())
+                            .or_default()
+                            .insert(provider.clone());
+                    }
+                    continue;
+                }
+                _ => {}
+            }
+            let step = super::super::steps::collection(
+                key,
+                offer,
+                &Inputs::default(),
+                &offer.members,
+                levels::maximum(offer),
+            )
+            .unwrap();
+            for member in &offer.members {
+                expected
+                    .entry(member.clone())
+                    .or_default()
+                    .entry(step.pool.clone())
+                    .or_default()
+                    .insert(step.offer.clone());
+            }
+        }
+    }
+    let mut checked = 0;
+    for member in members.keys() {
+        let mut wanted = expected.remove(member).unwrap_or_default();
+        for link in offers
+            .reverse(reader, member)
+            .unwrap_or_else(|e| panic!("{member} {e:?}"))
+        {
+            let step = link.step.as_ref().unwrap();
+            checked += 1;
+            if let ProgressionSubject::Choice { key } = &link.subject {
+                assert!(crate::progression::paths::selector::is_key(key));
+                assert_eq!(
+                    wanted.remove(&step.provider),
+                    Some(BTreeSet::from([step.provider.clone()])),
+                    "{member}"
+                );
+                continue;
+            }
+            let key = key(id(&link.subject)).unwrap().unwrap();
+            let visit = Visit::bind(reader, &key, pools, link.visit_scope.as_deref())
+                .unwrap_or_else(|e| panic!("{member} {key:?} {e:?}"));
+            assert_eq!(visit.route.member.as_ref(), Some(member));
+            assert!(visit.members().contains(member));
+            let active = visit.step().unwrap().unwrap();
+            assert_eq!(active.pool, step.pool);
+            assert_eq!(active.offer, step.offer);
+            let group = wanted
+                .remove(&step.pool)
+                .unwrap_or_else(|| panic!("extra {member} {key:?}"));
+            if group.len() == 1 {
+                assert!(group.contains(&step.offer));
+                assert!(visit.active.is_some());
+            } else {
+                assert!(
+                    visit.group.is_some() && visit.active.is_none() && step.provider.is_empty()
+                );
+            }
+        }
+        assert!(
+            wanted.is_empty(),
+            "missing inverse for {member}: {wanted:?}"
+        );
+    }
+    assert!(expected.is_empty());
+    eprintln!(
+        "Verified {checked} public reverse choices across {} records",
+        members.len()
+    );
 }

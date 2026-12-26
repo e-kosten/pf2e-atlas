@@ -161,11 +161,10 @@ test("a scoped spell list retains its path, provider and alternatives in Graph",
   await expect(
     page.getByText("Prepare 2 cantrips from your spellbook each day.", { exact: true }),
   ).toBeVisible();
+  const choices = page.getByRole("region", { name: "Choices", exact: true });
+  await expect(choices).toContainText(rule);
   await expect(page.getByText(rule, { exact: true })).toHaveCount(1);
-  await expect(
-    page.getByRole("region", { name: "Options", exact: true }),
-  ).toContainText(rule);
-  await page.getByRole("link", { name: "Options", exact: true }).click();
+  await choices.getByRole("link", { name: "Arcane spells", exact: true }).click();
   await expect(
     page.getByRole("heading", { level: 1, name: "Arcane spells" }),
   ).toBeVisible();

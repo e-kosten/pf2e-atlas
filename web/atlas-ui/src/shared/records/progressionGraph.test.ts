@@ -37,7 +37,6 @@ import {
   expandGraphBranch,
   graphContents,
   graphAnchor,
-  drawnPoolMembers,
   graphItemId,
   subjectId,
   hideOtherBranches,
@@ -784,6 +783,53 @@ describe("Progression graph relationships", () => {
     expect(
       inspectorRowPresentation(connected.rows[0], owner, "down", connected).facts,
     ).toEqual([]);
+  });
+
+  it("keeps repeated member offers distinct on the same inverse pool edge", () => {
+    const model = start(overview(), "Root");
+    const item = model.nodes.get(model.anchor)!;
+    const routes = ["first", "second"].map((id) => offer(id, "provider", "root"));
+    const choices = [
+      ...branchChoices(item, {
+        kind: "graph",
+        direction: "incoming",
+        subject: { kind: "record", record_key: "root" },
+        offset: 0,
+        page: {
+          links: [],
+          dependents: [],
+          decisions: {
+            choices: [
+              {
+                subject: { kind: "pool", key: "feats" },
+                title: "Archetype feats",
+                role: "pool",
+                witness: "answer",
+                step: {
+                  provider: "provider",
+                  purpose: "archetype",
+                  pool: "feats",
+                  offer: "offer",
+                  member_routes: routes,
+                },
+              },
+            ],
+          },
+        },
+      }),
+    ];
+    const options = sectionOptions(
+      choices.map((choice) => ({ choice })),
+      "up",
+    );
+    expect(options).toMatchObject({ total: 1, rowCount: 1 });
+    expect(options.choices).toHaveLength(2);
+    const first = addGraphChoices(model, item, [choices[0]])!;
+    const drawn = choiceConnectors(graphContents(first));
+    expect(choiceConnector(drawn, choices[0])).toBeDefined();
+    expect(choiceConnector(drawn, choices[1])).toBeUndefined();
+    const both = graphContents(addGraphChoices(first, item, [choices[1]])!);
+    expect([...both.relations.values()]).toMatchObject([{ access: routes }]);
   });
 
   it("counts incoming providers separately and retains all routes for a repeated provider", () => {
@@ -2505,7 +2551,7 @@ describe("qualified offers on a shared drawing", () => {
     ],
     routes: [offer(witness, "ambition", "reach")],
   });
-  function draws(label: string) {
+  function draws(label: string, local = false) {
     const active = { ...source, visit_scope: label };
     return [
       ...branchChoices(
@@ -2519,17 +2565,19 @@ describe("qualified offers on a shared drawing", () => {
             links: [],
             dependents: [],
             decisions: {
-              choices: [
-                {
-                  subject: pool,
-                  visit_scope: pool.visit_scope,
-                  title: "Wizard feats",
-                  role: "pool",
-                  witness: "heading",
-                  option_count: 5,
-                },
-              ],
-              direct_options: { entries: [option("offer")] },
+              choices: local
+                ? []
+                : [
+                    {
+                      subject: pool,
+                      visit_scope: pool.visit_scope,
+                      title: "Wizard feats",
+                      role: "pool",
+                      witness: "heading",
+                      option_count: 5,
+                    },
+                  ],
+              direct_options: local ? { entries: [option("offer")] } : undefined,
             },
           },
         },
@@ -2593,15 +2641,18 @@ describe("qualified offers on a shared drawing", () => {
     );
   });
 
-  it("draws a pool shortcut without counting the shortcut, then matches the member across presentations", () => {
-    const [shortcut, direct] = draws("Wizard");
+  it("counts the named pool as one drawable step before its members", () => {
+    const [destination] = draws("Wizard");
     const base = startGraphForItem(owner);
-    const drawing = addGraphChoices(base, owner, [shortcut])!;
+    const drawing = addGraphChoices(base, owner, [destination])!;
     expect(graphContents(drawing).items.size).toBe(2);
-    expect(
-      sectionOptions([{ choice: shortcut }, { choice: direct }], "down").total,
-    ).toBe(1);
-    const [via] = branchChoices(shortcut.item, {
+    expect(sectionOptions([{ choice: destination }], "down")).toMatchObject({
+      total: 1,
+      rowCount: 1,
+      shown: 0,
+      choices: [destination],
+    });
+    const [via] = branchChoices(destination.item, {
       kind: "graph",
       subject: pool,
       direction: "outgoing",
@@ -2612,30 +2663,16 @@ describe("qualified offers on a shared drawing", () => {
         decisions: { direct_options: { entries: [option("offer")] } },
       },
     });
-    const reached = addGraphChoices(drawing, shortcut.item, [via])!;
+    const reached = addGraphChoices(drawing, destination.item, [via])!;
     const contents = graphContents(reached);
-    const represented = drawnPoolMembers(contents, base.anchor, {
-      ...source,
-      visit_scope: "Wizard",
-    });
-    expect([...represented]).toEqual(["offer"]);
-    expect(
-      drawnPoolMembers(contents, base.anchor, { ...source, visit_scope: "Fighter" })
-        .size,
-    ).toBe(0);
-    expect(choiceConnector(choiceConnectors(contents), direct)).toBeUndefined();
-    expect(
-      sectionOptions([{ choice: direct, matchedMember: true }], "down"),
-    ).toMatchObject({ total: 1, shown: 1, choices: [] });
-    const both = addGraphChoices(reached, owner, [direct])!;
-    expect(graphContents(both).relations.size).toBe(3);
-    const reduced = collapse(both, "ambition", "down");
-    expect(reduced?.nodes.size).toBe(1);
+    expect(contents.relations.size).toBe(2);
+    expect(choiceConnector(choiceConnectors(contents), via)).toBeTruthy();
+    expect(collapse(reached, "ambition", "down")?.nodes.size).toBe(1);
   });
 
   it("keeps a shared ordinary record and both scoped connectors independent across collapse", async () => {
-    const [, wizard] = draws("Wizard");
-    const [, fighter] = draws("Fighter");
+    const [wizard] = draws("Wizard", true);
+    const [fighter] = draws("Fighter", true);
     const model = addGraphChoices(startGraphForItem(owner), owner, [wizard, fighter])!;
     const contents = graphContents(model);
     expect(contents.items.size).toBe(2);

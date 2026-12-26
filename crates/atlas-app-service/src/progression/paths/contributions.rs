@@ -8,6 +8,92 @@ use atlas_domain::{
 pub(super) type Receipts = Vec<(Receipt, Option<ActivationCondition>)>;
 pub(super) const PRIOR: &str = "first-cantrip";
 
+/// Which verified input was selected on the current path? A general
+/// record has no binding and keeps every conditional use.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize)]
+pub(in crate::progression) enum Input {
+    ClassMind,
+    DedicationMind,
+    Doctrine,
+    ResearchField,
+    FirstImplement,
+    SecondImplement,
+    ThirdImplement,
+    DedicationImplement,
+    ClassWay,
+    DedicationWay,
+}
+
+impl Input {
+    pub(in crate::progression) fn selected(route: &atlas_search::BuildRoute) -> Option<Self> {
+        Some(match (route.decision.choice?, route.decision.mode) {
+            (BuildChoice::ConsciousMind, Terms::Reduced) => Self::DedicationMind,
+            (BuildChoice::ConsciousMind, Terms::Standard) => Self::ClassMind,
+            (BuildChoice::Way, Terms::Reduced) => Self::DedicationWay,
+            (BuildChoice::Way, Terms::Standard) => Self::ClassWay,
+            (BuildChoice::Doctrine, Terms::Standard) => Self::Doctrine,
+            (BuildChoice::Research, Terms::Standard) => Self::ResearchField,
+            (BuildChoice::Implement, _) => {
+                return Self::implement_role(&route.provider, &route.decision);
+            }
+            _ => return None,
+        })
+    }
+
+    /// The two later slots both use "another" and have the same members.
+    /// Only the reviewed declaration identifies the slot that was selected.
+    pub(in crate::progression) fn implement_role(
+        provider: &RecordKey,
+        decision: &atlas_record::progression::decisions::Decision,
+    ) -> Option<Self> {
+        if decision.choice != Some(BuildChoice::Implement) {
+            return None;
+        }
+        match decision.mode {
+            Terms::Standard => Some(Self::FirstImplement),
+            Terms::Reduced => Some(Self::DedicationImplement),
+            Terms::Another => match provider.to_string().as_str() {
+                "classfeatures:Z8WpDAdAXyefLB7Q" => Some(Self::SecondImplement),
+                "classfeatures:zxZzjN2T53wnH4vU" => Some(Self::ThirdImplement),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    pub(in crate::progression) fn permits(self, path: &atlas_search::OutcomePath) -> bool {
+        let Effect::Receive(receipt) = &path.outcome else {
+            return true;
+        };
+        let Some(input) = &receipt.contributor else {
+            return true;
+        };
+        self.permits_input(input)
+    }
+
+    pub(in crate::progression) fn permits_input(self, input: &atlas_domain::Contributor) -> bool {
+        match input.scope {
+            Scope::DifferentMind => false,
+            Scope::PsychicFirstCantrip | Scope::PsychicDedication => self == Self::DedicationMind,
+            Scope::ThaumaturgeDedication => self == Self::DedicationImplement,
+            Scope::ThirdImplement => self == Self::ThirdImplement,
+            Scope::RemainingImplement | Scope::ThaumaturgeImplement => {
+                matches!(self, Self::FirstImplement | Self::SecondImplement)
+            }
+            Scope::GunslingerWay => match input.option.as_str() {
+                "flags.system.gunslinger.slingersReload"
+                | "flags.system.gunslinger.initialDeed" => self == Self::DedicationWay,
+                option if option.starts_with("feature:") => self == Self::ClassWay,
+                _ => false,
+            },
+            Scope::ResearchField => self == Self::ResearchField,
+            Scope::Doctrine => self == Self::Doctrine,
+            // The producer here is the adept benefit, never the implement.
+            Scope::AdeptBenefit => false,
+        }
+    }
+}
+
 pub(super) fn role(scope: Scope) -> (&'static str, &'static str, usize) {
     match scope {
         Scope::PsychicFirstCantrip | Scope::PsychicDedication => {
@@ -197,7 +283,7 @@ pub(super) fn origin(
         return Err(invalid());
     }
     let step = scope.active(&reader.catalog)?;
-    let selected = super::super::graph::Input::selected(step).ok_or_else(invalid)?;
+    let selected = Input::selected(step).ok_or_else(invalid)?;
     let member = scope.member.as_ref().ok_or_else(invalid)?;
     super::super::facts::validate_choice(reader, scope)?;
     let mut matches = BTreeSet::new();
@@ -235,7 +321,7 @@ pub(in crate::progression) fn inherit(
     result: &mut ProgressionResult,
     counts: bool,
 ) -> AppServiceResult<()> {
-    let Some(input) = super::super::graph::Input::selected(scope.active(&reader.catalog)?) else {
+    let Some(input) = Input::selected(scope.active(&reader.catalog)?) else {
         return Ok(());
     };
     let Some(page) = (match result {

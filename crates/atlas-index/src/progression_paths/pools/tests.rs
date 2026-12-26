@@ -569,6 +569,7 @@ fn spell_list_search_parity_and_trigger_witnesses() {
     let mut selections = 0;
     let mut immediate = Vec::new();
     let mut ranks = BTreeMap::<_, Vec<_>>::new();
+    let mut by_member = BTreeMap::new();
     for tradition in super::spells::TRADITIONS {
         let key = PoolKey::Spells(tradition);
         let pools = reader
@@ -607,16 +608,25 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 .chain(offer.members.last())
                 .chain(offer.conditional_members.first())
             {
-                let reverse = reader.immediate_spell_providers(member).unwrap();
-                let matched = reverse
+                let reverse = by_member.entry(member.clone()).or_insert_with(|| {
+                    reader
+                        .progression_pools(&BuildCatalog::default(), PoolQuery::Record(member))
+                        .unwrap()
+                });
+                let matched = reverse.pools[&key]
+                    .offers
                     .iter()
+                    .filter(|o| {
+                        o.members.contains(member)
+                            && o.spell.as_ref().is_some_and(PoolSpell::is_immediate)
+                    })
                     .filter(|other| {
                         other.provider == offer.provider && other.source == offer.source
                     })
                     .collect::<Vec<_>>();
                 assert_eq!(matched.len(), usize::from(spelling.is_immediate()));
                 if let [route] = matched.as_slice() {
-                    assert_eq!(route.members, BTreeSet::from([member.clone()]));
+                    assert_eq!(route.members, offer.members);
                     assert_eq!(
                         route.conditional_members.contains(member),
                         offer.conditional_members.contains(member)

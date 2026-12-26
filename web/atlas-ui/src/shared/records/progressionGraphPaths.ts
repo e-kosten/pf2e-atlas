@@ -37,19 +37,34 @@ export function projectVisits({ items, relations }: GraphContents) {
     const arrivals = [...entries.values()];
     const first = arrivals[0]!;
     const counts = new Set(arrivals.map((a) => a.count));
-    const question =
-      card.step && arrivals.length > 1 && card.target?.kind === "pool"
-        ? card.commonTitle
+    // Source-specific text can change when the first arrival vanishes.
+    // Keep only common qualifications until an actual path is selected.
+    const common =
+      arrivals.length > 1 && card.step
+        ? arrivals.find((a) => a.step.pool_title)?.step.pool_title
         : undefined;
+    const filters = [...new Set(card.origins?.flatMap(({ path }) => path.label ?? []))];
+    const maximum = first.maximum;
+    const qualifications = first.qualifications?.filter((note) =>
+      arrivals.every((a) => a.qualifications?.includes(note)),
+    );
     items.set(id, {
       ...card,
-      label: question ?? card.label,
+      label: common ?? first.title ?? card.label,
+      offerMaximum: arrivals.every((a) => a.maximum === maximum) ? maximum : undefined,
+      qualifications,
       arrivals,
       target: first.target,
       step: card.step && first.step,
       sourceLabel: first.label,
-      omitSourceOnCard:
-        card.initial && !card.origins?.length ? card.omitSourceOnCard : true,
+      // A user-supplied filter distinguishes parallel branches even with
+      // an identical source. Recompute it from the surviving paths.
+      visitLabel: filters.length ? filters.join(" · ") : card.visitLabel,
+      omitSourceOnCard: filters.length
+        ? false
+        : card.initial && !card.origins?.length
+          ? card.omitSourceOnCard
+          : true,
       optionCount: counts.size === 1 ? first.count || undefined : undefined,
     });
   }

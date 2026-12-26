@@ -19580,6 +19580,10 @@
               "null"
             ]
           },
+          "member_offer": {
+            "description": "Occurrence that supplied this answer, even for two slots on one record.",
+            "type": "string"
+          },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
           },
@@ -20090,8 +20094,16 @@
           "choice": {
             "$ref": "#/components/schemas/ProgressionLinkView"
           },
+          "member": {
+            "description": "Answer selected on the intermediate choice, distinct from a traced feat.",
+            "type": "string"
+          },
           "provider": {
             "$ref": "#/components/schemas/ProgressionSubjectView"
+          },
+          "through": {
+            "$ref": "#/components/schemas/ProgressionLinkView",
+            "description": "Named choice between the provider and this collection."
           },
           "via": {
             "$ref": "#/components/schemas/ProgressionSubjectView"
@@ -21216,6 +21228,10 @@
       },
       "ProgressionLinkRole": {
         "enum": [
+          "general",
+          "broader",
+          "continue",
+          "comparison",
           "pool",
           "decision",
           "provider",
@@ -21259,9 +21275,6 @@
           },
           "role": {
             "$ref": "#/components/schemas/ProgressionLinkRole"
-          },
-          "section": {
-            "type": "string"
           },
           "step": {
             "$ref": "#/components/schemas/ProgressionStepView"
@@ -21761,6 +21774,9 @@
             },
             "type": "array"
           },
+          "collection": {
+            "type": "boolean"
+          },
           "controls": {
             "items": {
               "$ref": "#/components/schemas/ProgressionInputView"
@@ -21779,16 +21795,12 @@
           "label": {
             "type": "string"
           },
-          "maximum_level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
+          "level": {
+            "type": "string"
           },
-          "maximum_levels": {
+          "levels": {
             "items": {
-              "format": "int32",
-              "minimum": 0,
-              "type": "integer"
+              "$ref": "#/components/schemas/ProgressionInputOptionView"
             },
             "type": "array"
           },
@@ -21800,12 +21812,6 @@
           "option_count": {
             "minimum": 0,
             "type": "integer"
-          },
-          "pools": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionLinkView"
-            },
-            "type": "array"
           },
           "recovery": {
             "$ref": "#/components/schemas/ProgressionLinkView"
@@ -23547,6 +23553,13 @@
           "independent": {
             "description": "Independently assigned positions keep their own member occurrences.",
             "type": "boolean"
+          },
+          "member_routes": {
+            "description": "Checked occurrences of the traced member on a reverse visit.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionAccessOccurrenceView"
+            },
+            "type": "array"
           },
           "offer": {
             "description": "One checked source and its relevant inputs, shared in both directions.",

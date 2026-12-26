@@ -224,7 +224,7 @@ impl Audit {
 
     fn check_families(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
         use ProgressionFeatGroupSelection as Selection;
-        for descriptor in directory::family(reader, record).unwrap().feat_pools {
+        for descriptor in directory::family(reader, record, false).unwrap().feat_pools {
             let pool = descriptor.pool;
             let read = |selection, list_page| {
                 let mut offset = 0;

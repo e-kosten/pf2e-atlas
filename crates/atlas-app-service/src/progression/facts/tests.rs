@@ -302,7 +302,6 @@ fn reserved_source_slots_keep_the_rank_step_and_every_outcome_across_pages() {
                 proposition: None,
                 step: None,
                 offer_maximum: None,
-                section: None,
                 witness: format!("source:{n}"),
                 role: ProgressionLinkRole::Fact,
                 title: format!("Source {n}"),

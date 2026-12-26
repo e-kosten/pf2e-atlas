@@ -46,7 +46,6 @@ import {
   progressionVisitQueryOptions,
   retainProgressionVisit,
   scopeProgressionVisit,
-  type ProgressionViewState,
 } from "./progressionVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 
@@ -173,15 +172,10 @@ export function useProgressionTab(
             seed(client, scoped);
         }
       } else if (record) {
-        const view = client.getQueryData<ProgressionViewState>(
-          progressionVisitKey(scoped, generation, identity, "view"),
-        );
         await prepareProgressionList(
           client,
           record.selected.record_key,
           generation,
-          view?.featLevel,
-          view?.heritageLevels,
           record.visitScope,
         );
       }
@@ -394,24 +388,12 @@ function ReaderSubject({
     full(trigger, target = subject) {
       if (!active || rejected || !trigger.isConnected) return;
       const id = crypto.randomUUID();
-      const view = client.getQueryData<ProgressionViewState>(sourceKey("view"));
       const graph = client.getQueryData<GraphVisitSnapshot>(sourceKey("graph"));
       const expanded = client.getQueryData(sourceKey("expanded"));
       // Seed only the accepted navigation. Preserve the reader's own visit on Back.
       const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
         if (toLocation.state.atlasProgressionVisit !== id) return;
         if (sameTarget(subject, target)) seed(id, "expanded", expanded, target);
-        if (view && sameTarget(subject, target))
-          seed(
-            id,
-            "view",
-            {
-              featLevel: view.featLevel,
-              heritageLevels: view.heritageLevels,
-              scroll: {},
-            },
-            target,
-          );
         const inspected = graphInspectionTarget(graph);
         if (
           graph?.frame &&

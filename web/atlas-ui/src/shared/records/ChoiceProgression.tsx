@@ -1,5 +1,5 @@
 import { ProgressionPathSections } from "./progressionContext";
-import { progressionContextQuery } from "./progressionContextQueries";
+import { progressionContextQuery, sameTarget } from "./progressionContextQueries";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import type {
@@ -24,11 +24,12 @@ import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { useCompleteList } from "./progressionListReads";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import { ChoiceOptions } from "./RecordProgression";
-import { section } from "./progressionSections";
+import { optionRulesFor, section } from "./progressionSections";
 import { choiceSourcesQuery, type ChoiceOverview } from "./recordExploreQueries";
 
 type PageProps = { generation: string; onReload?: () => void; reloadLabel?: string };
 type ChoiceProps = PageProps & {
+  additional?: readonly ListPart[];
   visit: string;
   overview: ChoiceOverview;
   target: Exclude<ProgressionTarget, { kind: "record" }>;
@@ -54,7 +55,7 @@ export function SourceRecord({ node }: { node: ProgressionSubjectView }) {
 function SourceRow({
   source,
   active,
-  visitScope,
+  target,
   caption,
   notes,
 }: {
@@ -62,9 +63,14 @@ function SourceRow({
   notes?: readonly string[];
   source: ProgressionChoiceSourceView;
   active: boolean;
-  visitScope?: string;
+  target: ProgressionTarget;
 }) {
-  const { provider, via, choice } = source;
+  const { provider, via, through, choice } = source;
+  const isCurrent = sameTarget(target, {
+    ...choice.subject,
+    visit_scope: choice.visit_scope,
+  });
+  const offer = choice.step?.pool_title ? choice.title : undefined;
   const label = caption?.disambiguates
     ? provider.label + " · " + caption.text
     : provider.label;
@@ -94,12 +100,17 @@ function SourceRow({
             Through <SourceRecord node={via} />
           </div>
         )}
+        {through && (
+          <div className="record-progression__meta">
+            Through <ListLink link={through} />
+          </div>
+        )}
         <Qualifications notes={notes} />
         {active ? (
           <div className="record-progression__meta" aria-current="true">
-            Current path
+            Current path{offer && " · " + offer}
           </div>
-        ) : choice.visit_scope !== visitScope ? (
+        ) : !isCurrent ? (
           <>
             <ListLink
               link={choice}
@@ -123,14 +134,16 @@ function SourceRow({
 }
 
 export function ChoiceSourceJump({
-  source: { provider, via },
+  source: { provider, via, choice },
   onShow,
 }: {
   source: ProgressionChoiceSourceView;
   onShow: (button: HTMLElement) => void;
 }) {
   const label =
-    provider.label + (via && via.label !== provider.label ? " via " + via.label : "");
+    provider.label +
+    (via && via.label !== provider.label ? " via " + via.label : "") +
+    (choice.step?.pool_title ? " · " + choice.title : "");
   return (
     <div className="record-progression__meta">
       <Button
@@ -148,6 +161,7 @@ export function ChoiceSourceJump({
 
 export function ChoiceList({
   visit,
+  additional,
   target,
   overview,
   generation,
@@ -163,7 +177,11 @@ export function ChoiceList({
   );
   const path = useQuery(progressionContextQuery(target, generation));
   const providers = sources;
-  const optionSource = target.kind === "choice" && options ? active : undefined;
+  const optionSource = options ? active : undefined;
+  const terms = optionRulesFor(optionSource?.choice, path.data, [
+    ...(options?.instructions ?? []),
+    ...(node.qualifications ?? []),
+  ]);
   const notes = providers[0]?.choice.qualifications;
   const shared =
     !partial &&
@@ -172,7 +190,7 @@ export function ChoiceList({
     providers.every(
       (row) => JSON.stringify(row.choice.qualifications) === JSON.stringify(notes),
     );
-  const parts: ListPart[] = [];
+  const parts: ListPart[] = [...(additional ?? [])];
   if (providers.length || partial)
     parts.push({
       ...section("providers"),
@@ -193,6 +211,7 @@ export function ChoiceList({
             {providers.map((source) => (
               <SourceRow
                 key={JSON.stringify([
+                  source.choice.step?.offer,
                   source.choice.witness,
                   source.choice.visit_scope,
                   source.provider.subject,
@@ -208,8 +227,13 @@ export function ChoiceList({
                       )
                 }
                 active={active === source}
-                visitScope={
-                  path.data?.anchor ? path.data.anchor.visit_scope : target.visit_scope
+                target={
+                  path.data?.anchor
+                    ? {
+                        ...path.data.anchor.subject,
+                        visit_scope: path.data.anchor.visit_scope,
+                      }
+                    : target
                 }
               />
             ))}
@@ -232,7 +256,6 @@ export function ChoiceList({
   if (options)
     parts.push({
       ...section("direct_options"),
-      notes: optionSource?.choice.qualifications,
       standalone: true,
       body: (
         <ChoiceOptions
@@ -242,8 +265,8 @@ export function ChoiceList({
           generation={generation}
           first={options}
           introduction={
-            optionSource && (
-              <>
+            <>
+              {optionSource && (
                 <ChoiceSourceJump
                   source={optionSource}
                   onShow={(button) => {
@@ -253,9 +276,9 @@ export function ChoiceList({
                     if (heading) revealListSection(heading);
                   }}
                 />
-                <Qualifications notes={optionSource.choice.qualifications} />
-              </>
-            )
+              )}
+              <Qualifications notes={terms} />
+            </>
           }
           onReload={onReload}
           reloadLabel={reloadLabel}
@@ -267,30 +290,11 @@ export function ChoiceList({
       <ProgressionPathSections
         generation={generation}
         parts={parts}
-        optionsFirst={
-          (!!active && target.kind !== "choice") || !!path.data?.maximum_levels?.length
-        }
-        target={target.kind === "requirement" ? undefined : target}
-        context={target.kind === "requirement" ? undefined : path.data}
+        target={target}
+        context={path.data}
       >
-        <Qualifications
-          notes={node.qualifications?.filter(
-            (note) => !optionSource?.choice.qualifications?.includes(note),
-          )}
-        />
-        {target.kind === "choice" &&
-          target.visit_scope &&
-          !path.isPending &&
-          !path.data?.exits?.length && (
-            <p>
-              <ProgressionSubjectLink
-                subject={{ kind: "choice", key: target.key }}
-                label={node.label}
-              >
-                View general choice
-              </ProgressionSubjectLink>
-            </p>
-          )}
+        {!options && <Qualifications notes={terms} />}
+        <ListLinks links={node.related} />
       </ProgressionPathSections>
     </div>
   );
@@ -323,7 +327,11 @@ function useChoiceSources(
           ...loaded.filter((row) =>
             row.choice.step && active.choice.step
               ? row.choice.step.offer !== active.choice.step.offer
-              : row.choice.visit_scope !== active.choice.visit_scope,
+              : row.choice.witness !== active.choice.witness ||
+                !sameTarget(
+                  { ...row.choice.subject, visit_scope: row.choice.visit_scope },
+                  { ...active.choice.subject, visit_scope: active.choice.visit_scope },
+                ),
           ),
         ]
       : loaded;

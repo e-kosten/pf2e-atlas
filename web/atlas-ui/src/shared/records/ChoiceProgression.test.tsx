@@ -54,7 +54,11 @@ vi.mock("./ProgressionGraphCanvas", () => ({
 const generation = "test";
 const subject = { kind: "choice" as const, key: "deity" };
 const node = { subject, label: "Choose a deity" };
-function source(label: string, scope: string): ProgressionChoiceSourceView {
+function source(
+  label: string,
+  scope: string,
+  pool = "deities",
+): ProgressionChoiceSourceView {
   const record_key = "classes:" + label;
   return {
     provider: {
@@ -63,6 +67,7 @@ function source(label: string, scope: string): ProgressionChoiceSourceView {
       navigation: rootNavigation(record_key),
     },
     choice: {
+      step: { purpose: "deity", provider: record_key, offer: "offer:" + scope, pool },
       witness: "test:decision",
       role: "decision",
       subject,
@@ -73,13 +78,14 @@ function source(label: string, scope: string): ProgressionChoiceSourceView {
   };
 }
 const cleric = source("Cleric", "one"),
-  avenger = source("Avenger", "two");
+  avenger = source("Avenger", "two", "individuals");
 function candidate(
   title: string,
   active: ProgressionChoiceSourceView,
 ): ProgressionAccessEntryView {
   return {
     title,
+    member_offer: active.choice.step?.offer,
     id: title,
     context: [],
     navigation: rootNavigation("deities:" + title),
@@ -99,7 +105,7 @@ function candidate(
     actions: [
       {
         title,
-        witness: "member:" + title,
+        witness: title,
         role: "decision",
         subject: { kind: "record", record_key: "deities:" + title },
         visit_scope: "member:" + title,
@@ -126,6 +132,8 @@ function overview(active?: ProgressionChoiceSourceView): ProgressionSubjectRespo
       ? {
           active,
           options: {
+            member_counts_complete: true,
+            step: active.choice.step,
             entries: [candidate(active === cleric ? "Torag" : "Angradd", active)],
             next_offset: null,
           },
@@ -336,7 +344,7 @@ it("keeps a later active source available once and pages candidates only for tha
   const view = overview(cleric);
   if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
   const page = Array.from({ length: 72 }, (_, i) => candidate("Deity" + i, cleric));
-  view.result.options = { entries: page, next_offset: 72 };
+  view.result.options = { ...view.result.options, entries: page, next_offset: 72 };
   view.result.sources = {
     entries: Array.from({ length: 72 }, (_, i) => source("Class" + i, "other" + i)),
     next_offset: 72,
@@ -363,7 +371,12 @@ it("keeps a later active source available once and pages candidates only for tha
           visit_scope,
           result: {
             ...read,
-            page: { entries: [candidate("Torag", cleric)], next_offset: null },
+            page: {
+              member_counts_complete: true,
+              step: cleric.choice.step,
+              entries: [candidate("Torag", cleric)],
+              next_offset: null,
+            },
           },
         };
       throw new Error("Unexpected subject read");
@@ -398,6 +411,16 @@ it("keeps a later active source available once and pages candidates only for tha
     }),
   ).toBeVisible();
   expect(screen.getAllByText("Current path")).toHaveLength(1);
+});
+
+it("rejects another slot from the same provider even when the answer and witness match", async () => {
+  const view = overview(cleric);
+  if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
+  view.result.options.entries[0].member_offer = "another-slot";
+  vi.mocked(getProgressionSubject).mockResolvedValueOnce(view);
+  await expect(
+    new QueryClient().fetchQuery(choiceOverviewQuery(subject.key, generation, "one")),
+  ).rejects.toThrow("Invalid progression response");
 });
 
 it("rejects candidates attributed to a different provider", async () => {
@@ -601,6 +624,17 @@ it.each(["overview", "graph"] as const)(
                 required_by: { entries: [] },
                 ancestry_feat_pools: [],
                 access_pools: [],
+                workspace_header: {
+                  has_progression: true,
+                  selection: {
+                    choice: path,
+                    provider: {
+                      label: "Order Explorer",
+                      subject: { kind: "record", record_key: provider },
+                      navigation: rootNavigation(provider),
+                    },
+                  },
+                },
                 available_through: {
                   choices: [path],
                   access_providers: { entries: [] },
@@ -673,6 +707,7 @@ const restricted = "Ancestral Longevity";
 function poolView(scope?: string): ProgressionSubjectResponse {
   const option: ProgressionAccessEntryView = {
     ...candidate(scope ? restricted : broad, cleric),
+    member_offer: undefined,
     level: 1,
     navigation: rootNavigation("feats:elf"),
     routes: [],
@@ -687,7 +722,7 @@ function poolView(scope?: string): ProgressionSubjectResponse {
       kind: "choice_overview",
       node: { subject: pool, label: "Elf feats", visit_scope: scope },
       sources: { entries: [] },
-      options: { entries: [option] },
+      options: { member_counts_complete: true, entries: [option] },
     },
   };
 }
@@ -702,7 +737,13 @@ it("opens the collection through the single answer title and keeps Read separate
       {
         subject: pool,
         visit_scope: "adopted",
-        witness: "adopted-elf",
+        witness: "Elf",
+        step: {
+          purpose: "ancestry",
+          provider: cleric.provider.navigation!.record_key,
+          offer: "elf",
+          pool: pool.key,
+        },
         role: "pool",
         title: "Elf feats",
         option_count: 50,
@@ -717,13 +758,7 @@ it("opens the collection through the single answer title and keeps Read separate
     if (view.result.kind === "path_context" && request.key === pool.key) {
       view.result.context.exits = [
         {
-          role: "reference",
-          title: "View full Elf progression",
-          subject: { kind: "record", record_key: "ancestries:elf" },
-          witness: "record",
-        },
-        {
-          role: "pool",
+          role: "broader",
           title: "Browse all Elf feats",
           subject: pool,
           witness: "general",
@@ -749,12 +784,7 @@ it("opens the collection through the single answer title and keeps Read separate
   expect(router.state.location.href).toMatch(/pool=.+&scope=.+&view=list/);
   expect(screen.queryByText("Select a path to view its options.")).toBeNull();
   expect(screen.queryByRole("region", { name: "Available through" })).toBeNull();
-  expect(
-    screen.getByRole("link", { name: "View full Elf progression" }),
-  ).toHaveAttribute(
-    "href",
-    expect.stringMatching(/record=ancestries%3Aelf&view=list$/),
-  );
+  expect(screen.queryByRole("link", { name: "View full Elf progression" })).toBeNull();
   expect(screen.getByRole("link", { name: "Browse all Elf feats" })).toHaveAttribute(
     "href",
     expect.stringMatching(/pool=[^&]+&view=list$/),
@@ -776,7 +806,43 @@ it("keeps the active offer and its qualifications once above members and other p
   }
   const term = "A physical feature may be required.";
   path.choice.qualifications = [term];
+  path.member = "ancestries:elf";
+  path.through = {
+    step: {
+      purpose: "ancestry",
+      provider: path.provider.navigation!.record_key,
+      offer: "adopted-ancestry",
+      pool: "ancestry",
+    },
+    visit_scope: "ancestry",
+    role: "decision",
+    witness: "ancestry",
+    subject: { kind: "choice", key: "ancestry" },
+    title: "Choose an ancestry",
+  };
   result.result.active = path;
+  const optionsPage = result.result.options!;
+  optionsPage.step = path.choice.step;
+  const instruction = "Choose one of these feats.";
+  optionsPage.instructions = [term, instruction];
+  const row = optionsPage.entries[0];
+  row.member_offer = path.choice.step?.offer;
+  row.routes = [
+    {
+      ...candidate("Elf", path).routes[0],
+      id: row.id,
+      target: row.navigation.record_key,
+    },
+  ];
+  row.actions = [
+    {
+      subject: { kind: "record", record_key: row.navigation.record_key },
+      witness: row.id,
+      role: "pool",
+      title: row.title,
+      visit_scope: "elf-offer",
+    },
+  ];
   result.result.node.qualifications = [term, "Additional condition."];
   result.result.sources.entries = [other, path];
   getProgressionSubject.mockResolvedValue(result);
@@ -785,9 +851,18 @@ it("keeps the active offer and its qualifications once above members and other p
   const options = screen.getByRole("region", { name: "Options" });
   const others = screen.getByRole("region", { name: "Available through" });
   expect(current.closest("li")).toHaveTextContent("Current path");
-  expect(screen.getByText(term)).toAppearBefore(options);
-  expect(screen.getByText("Additional condition.")).toAppearBefore(options);
-  expect(options).toAppearBefore(others);
+  expect(
+    within(others).getByRole("link", { name: "Choose an ancestry" }),
+  ).toBeVisible();
+  expect(others).toAppearBefore(options);
+  expect(within(options).getByText(term)).toAppearBefore(
+    within(options).getByRole("link", { name: restricted }),
+  );
+  expect(within(options).getByText("Additional condition.")).toBeVisible();
+  expect(screen.getAllByText(term)).toHaveLength(1);
+  expect(within(options).getByText(instruction)).toAppearBefore(
+    within(options).getByRole("link", { name: restricted }),
+  );
   expect(
     within(others).getByRole("link", { name: "Elf feats through Different offer" }),
   ).toBeVisible();
@@ -801,21 +876,13 @@ it.each([undefined, "primal-grant"])(
     pathRead.mockImplementation(async (request) => {
       const result = await emptyPathContext(request);
       if (result.result.kind !== "path_context") throw new Error();
-      result.result.context.pools = [
-        {
-          subject: spellList,
-          title: node.label,
-          role: "pool",
-          visit_scope: scope,
-          witness: "list",
-        },
-      ];
+      result.result.context.collection = true;
       if (scope)
         result.result.context.exits = [
           {
             subject: spellList,
             title: "View full spell list in Progression",
-            role: "pool",
+            role: "broader",
             witness: "general",
           },
         ];
@@ -833,6 +900,7 @@ it.each([undefined, "primal-grant"])(
       if (read.kind !== "choice_overview") throw new Error();
       const member = {
         ...candidate("Air Bubble", cleric),
+        member_offer: undefined,
         navigation: rootNavigation("spells:air-bubble"),
         actions: undefined,
         routes: [],
@@ -844,7 +912,7 @@ it.each([undefined, "primal-grant"])(
           kind: "choice_overview",
           node,
           sources: { entries: [] },
-          options: { entries: [member] },
+          options: { member_counts_complete: true, entries: [member] },
         },
       };
     });
@@ -876,6 +944,11 @@ it("keeps separate slot actions and counts under one answer and one Read", async
   if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
   const member = view.result.options.entries[0];
   member.option_count = 99;
+  member.routes = [1, 2].map((slot) => ({
+    ...candidate("Elf", cleric).routes[0],
+    id: "slot-" + slot,
+    target: member.navigation.record_key,
+  }));
   member.actions = [1, 2].map((slot) => ({
     subject: { kind: "record", record_key: "feats:elf" },
     title: "Slot " + slot,
@@ -1195,7 +1268,7 @@ it("explains an exhausted choice once and keeps the prior answers editable", asy
   const choices = poolView();
   if (view.result.kind !== "path_context" || choices.result.kind !== "choice_overview")
     throw new Error();
-  choices.result.options = { entries: [] };
+  choices.result.options = { member_counts_complete: true, entries: [] };
   const selected = [{ title: "Enigma", key: "enigma" }];
   const reason = "You already have all available muses.";
   view.result.context = {
@@ -1280,7 +1353,7 @@ it("rejects answers and picker pages for another target, input, query, offset or
   });
 });
 
-it("keeps the common link separate from two level groups and marks the traced member", async () => {
+it("edits exact and maximum through one level field and restores the traced member", async () => {
   const view = poolView();
   if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
   const member = view.result.options.entries[0];
@@ -1291,36 +1364,53 @@ it("keeps the common link separate from two level groups and marks the traced me
     id: "other",
     level: 9,
   });
-  getProgressionSubject.mockResolvedValue(view);
-  const path = contextRead();
-  if (path.result.kind !== "path_context") throw new Error();
-  path.result.context.traced_member = "feats:higher";
-  path.result.context.pools = [
-    {
-      role: "pool",
-      witness: "offered",
-      section: "direct_options",
-      title: "Specific options",
-      subject: { kind: "pool", key: "pool:specific" },
-      visit_scope: "terms",
-    },
-  ];
-  pathRead.mockResolvedValue(path);
-  const router = setup(undefined, pool);
-  const link = await screen.findByRole("link", { name: "Options" });
-  expect(link).toHaveAttribute(
-    "href",
-    expect.stringMatching(/pool=.+&scope=.+&view=list/),
+  const wait = pendingSubject();
+  getProgressionSubject.mockImplementation(async ({ visit_scope }) =>
+    visit_scope ? wait.promise : view,
   );
+  pathRead.mockImplementation(async ({ read, visit_scope }) => {
+    if (read.kind !== "path_context") throw new Error();
+    const level = read.edit?.value;
+    const path = contextRead(level, visit_scope);
+    if (path.result.kind !== "path_context") throw new Error();
+    path.result.context.controls = [];
+    path.result.context.traced_member = "feats:higher";
+    path.result.context.levels = [
+      { key: "exact:9", title: "At level 9" },
+      { key: "9", title: "Up to level 9" },
+    ];
+    path.result.context.level = level;
+    return path;
+  });
+  const router = setup(undefined, pool);
+  const higher = await screen.findByRole("link", { name: "Higher feat" });
+  await waitFor(() =>
+    expect(higher.closest("li")).toHaveAttribute("aria-current", "true"),
+  );
+  const field = () => screen.getByRole("combobox", { name: "Feat level" });
+  fireEvent.mouseDown(field());
+  expect(
+    await screen.findByRole("option", { name: "Up to level 9" }),
+  ).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("option", { name: "At level 9" }));
+  await waitFor(() => expect(getProgressionSubject).toHaveBeenCalledTimes(2));
+  expect(pathRead.mock.calls[1][0].read).toMatchObject({
+    edit: { input: "level", operation: "set", value: "exact:9" },
+  });
+  expect(screen.getByRole("link", { name: broad })).toBeVisible();
+  const next = poolView("exact:9");
+  if (next.result.kind !== "choice_overview" || !next.result.options) throw new Error();
+  next.result.options.entries = [view.result.options.entries[1]];
+  wait.resolve(next);
+  await waitFor(() => expect(screen.queryByRole("link", { name: broad })).toBeNull());
+  expect(screen.getByRole("link", { name: "Higher feat" })).toBeVisible();
+  expect(field()).toHaveFocus();
+  router.history.back();
+  expect(await screen.findByRole("link", { name: broad })).toBeVisible();
   expect(
     screen.getByRole("link", { name: "Higher feat" }).closest("li"),
   ).toHaveAttribute("aria-current", "true");
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Option level" }));
-  fireEvent.click(await screen.findByRole("option", { name: "Level 9" }));
-  await waitFor(() => expect(screen.queryByRole("link", { name: broad })).toBeNull());
-  expect(screen.getByRole("link", { name: "Higher feat" })).toBeVisible();
-  expect(router.history.canGoBack()).toBe(false);
-  expect(pathRead).toHaveBeenCalledTimes(1);
+  expect(pathRead).toHaveBeenCalledTimes(2);
 });
 
 it.each([

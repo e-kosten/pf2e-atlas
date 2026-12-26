@@ -598,7 +598,7 @@ it("draws confirmed pool members during a delayed continuation and retries only 
   const source = (
     label: string,
     navigation: typeof target,
-    visit_scope?: string,
+    visit_scope: string,
   ): ProgressionChoiceSourceView => ({
     provider: {
       label,
@@ -610,6 +610,12 @@ it("draws confirmed pool members during a delayed continuation and retries only 
       title: "Elf feats",
       role: "pool",
       witness: navigation.record_key,
+      step: {
+        offer: navigation.record_key,
+        provider: navigation.record_key,
+        pool: "elf",
+        purpose: "ancestry",
+      },
       visit_scope,
     },
   });
@@ -629,7 +635,7 @@ it("draws confirmed pool members during a delayed continuation and retries only 
         return {
           key,
           artifact_generation,
-          result: { ...read, page: { entries: [source("Native", subject)] } },
+          result: { ...read, page: { entries: [source("Native", subject, "native")] } },
         };
       if (read.kind !== "choice_options") throw new Error("Unexpected subject read");
       if (++attempts === 1) {
@@ -639,7 +645,13 @@ it("draws confirmed pool members during a delayed continuation and retries only 
       return {
         key,
         artifact_generation,
-        result: { ...read, page: { entries: [member("Second", prerequisite)] } },
+        result: {
+          ...read,
+          page: {
+            entries: [member("Second", prerequisite)],
+            member_counts_complete: true,
+          },
+        },
       };
     },
   );
@@ -651,7 +663,11 @@ it("draws confirmed pool members during a delayed continuation and retries only 
       kind: "choice_overview",
       node: { label: "Elf feats", subject: pool, option_count: 2 },
       sources: { entries: [source("Restricted", target, "adopted")], next_offset: 1 },
-      options: { entries: [member("First", target)], next_offset: 1 },
+      options: {
+        entries: [member("First", target)],
+        next_offset: 1,
+        member_counts_complete: true,
+      },
     },
   });
   const branch = () => graph.result.current.inspection.get("down");

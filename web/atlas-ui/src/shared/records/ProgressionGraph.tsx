@@ -1,9 +1,9 @@
 import { isCollection } from "./progressionContextQueries";
-import { PoolMaximum } from "./ProgressionLevelPicker";
+import { ProgressionPoolLevel } from "./ProgressionLevelPicker";
 import { ProgressionControls } from "./progressionContext";
 import { supportingPaths } from "./progressionGraphPaths";
 import { ChoiceSourceJump, SourceRecord } from "./ChoiceProgression";
-import { Qualifications, ListLinks } from "./ProgressionListLinks";
+import { opensOptions, Qualifications, ListLinks } from "./ProgressionListLinks";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
   progressionScrollBounds,
@@ -71,8 +71,10 @@ import {
   contributionSegments,
   contributionEdgeId,
   graphNodeId,
-  isGraphShortcut,
+  isComparison,
   graphSubject,
+  type Arrival,
+  linkedTarget,
   type GraphChoice,
   type GraphDirection,
   type GraphItem,
@@ -140,6 +142,7 @@ import {
 import { ProgressionError } from "./ProgressionError";
 import {
   progressionQuery,
+  choiceMembersQuery,
   progressionNeedsReload,
   progressionGraphIncomingQuery,
   progressionGraphRootQuery,
@@ -156,6 +159,7 @@ import {
   accessSection,
   isOptionSection,
   needsSectionFamily,
+  optionRulesFor,
 } from "./progressionSections";
 import "./progressionGraph.css";
 
@@ -182,11 +186,12 @@ type GraphProps = {
   visit: string;
   surface: RefObject<HTMLDivElement | null>;
   getScroller: () => Element | null;
+  onReaderJump?: () => void;
   onReference?: RecordReferenceHandler;
   onReload?: () => void;
   reloadLabel?: string;
   onList: (event: MouseEvent<HTMLElement>) => void;
-  onFollow: (snapshot: GraphVisitSnapshot) => string | void;
+  onFollow: (snapshot: GraphVisitSnapshot, openOptions?: boolean) => string | void;
   onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
 
@@ -317,6 +322,7 @@ function GraphWorkspace({
   visit,
   surface,
   getScroller,
+  onReaderJump,
   onReference: readerReference,
   onReload,
   reloadLabel,
@@ -368,7 +374,7 @@ function GraphWorkspace({
   const showPreparedAnswers =
     !!graph.context?.controls?.length ||
     collection ||
-    !!graph.context?.pools?.some((link) => link.section);
+    graph.activeTarget?.kind === "choice";
   const scanned = graph.inspection.get("down");
   const downstream = useOpeningInspection(
     selectionKey,
@@ -558,7 +564,6 @@ function GraphWorkspace({
       pendingTarget.current = undefined;
       return;
     }
-    const level = target.level && find(target.level);
     const context = target.focus;
     const input =
       context &&
@@ -580,7 +585,7 @@ function GraphWorkspace({
       input?.querySelector<HTMLElement>(
         `[data-contribution-route="${CSS.escape(context.member)}"]`,
       );
-    const destination = member || input || level || section;
+    const destination = member || input || section;
     const key = destination.dataset.groupKey;
     if (
       key &&
@@ -730,6 +735,7 @@ function GraphWorkspace({
       return;
     }
     if (!scroller) return;
+    onReaderJump?.();
     registerCameraIntent();
     if (readerReturn.current?.scroller !== scroller)
       readerReturn.current = { scroller, top: scroller.scrollTop };
@@ -759,7 +765,12 @@ function GraphWorkspace({
       const { fullscreen, top } = restoreConnectionJump.current;
       restoreConnectionJump.current = undefined;
       const scroller = inspectorOuterScroller();
-      if (scroller && fullscreen === placement.fullscreen) scroller.scrollTop = top;
+      if (scroller && fullscreen === placement.fullscreen) {
+        // A short connection can leave a reader offset waiting for more
+        // height. Its observer must not override this explicit return.
+        if (!fullscreen) onReaderJump?.();
+        scroller.scrollTop = top;
+      }
     }
     // Opening sets an explicit target once, independently of live data updates.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -849,6 +860,7 @@ function GraphWorkspace({
           : inspectorButton.current;
     inspectorOrigin.current = null;
     if (!trigger) return;
+    if (!placement.fullscreen) onReaderJump?.();
     registerCameraIntent();
     const previous = readerReturn.current;
     readerReturn.current = undefined;
@@ -868,7 +880,7 @@ function GraphWorkspace({
     const item = frame.canvas.items.get(id);
     return (
       item &&
-      graphSubject(item)?.kind === "choice" &&
+      graphSubject(item)?.kind !== "record" &&
       [...frame.canvas.relations.values()].some(
         (edge) =>
           edge.target === id &&
@@ -912,8 +924,9 @@ function GraphWorkspace({
       path,
     );
     if (snapshot) {
-      const visit = onFollow(snapshot);
-      if (visit && opensChoice(id)) activation?.requestGraphOptions?.(visit);
+      const openOptions = !!opensChoice(id);
+      const visit = onFollow(snapshot, openOptions);
+      if (visit && openOptions) activation?.requestGraphOptions?.(visit);
     }
   }
 
@@ -1221,15 +1234,6 @@ function GraphWorkspace({
     readerSelection && navigation && sameSelection(navigation, readerSelection);
   const activeTarget = graph.activeTarget;
   const pivot = !connector && selected !== graph.rootId && activeTarget;
-  const anchor = graph.context?.anchor;
-  // Clear already opens the general source when all restrictions are optional.
-  const canClearToGeneral =
-    activeTarget &&
-    anchor &&
-    !anchor.visit_scope &&
-    (graph.context?.controls?.length || graph.context?.maximum_levels?.length) &&
-    subjectId(anchor.subject) ===
-      subjectId({ ...activeTarget, visit_scope: undefined });
   const paths = new Map<string, GraphPath>();
   for (const edge of frame.canvas.relations.values()) {
     if (
@@ -1243,25 +1247,37 @@ function GraphWorkspace({
       if (path?.label) paths.set(subjectId(path.owner), path);
     }
   }
-  const directions = collection ? (["down", "up"] as const) : (["up", "down"] as const);
+  const directions = ["up", "down"] as const;
   const activeProvider = upstream?.choiceOverview?.active;
   const optionSource =
-    activeTarget?.kind === "choice" &&
+    (activeTarget?.kind === "choice" || collection) &&
     !graph.ambiguous &&
     downstream?.choiceOverview?.options
       ? activeProvider
       : undefined;
-  const optionRules = optionSource?.choice.qualifications;
+  const instructions = [
+    ...(downstream?.optionInstructions ?? []),
+    ...(downstream?.choiceOverview?.options
+      ? (downstream.choiceOverview.node.qualifications ?? [])
+      : []),
+  ];
+  const optionRules = optionRulesFor(optionSource?.choice, graph.context, instructions);
   const sourceName = graph.ambiguous
     ? undefined
     : (graph.arrival?.label ?? activeProvider?.provider.label);
   const through = sourceName && "Through " + sourceName;
-  const qualifications = new Set([
-    ...(downstream?.qualifications ?? item.qualifications ?? []),
-    ...(collection ? (activeProvider?.choice.qualifications ?? []) : []),
-  ]);
+  const qualifications = new Set(
+    graph.ambiguous
+      ? item.qualifications
+      : [
+          ...(downstream?.qualifications ?? item.qualifications ?? []),
+          ...(collection ? (activeProvider?.choice.qualifications ?? []) : []),
+        ],
+  );
   if (through) qualifications.delete(through);
-  for (const rule of optionRules ?? []) qualifications.delete(rule);
+  for (const rule of optionSource?.choice.qualifications ?? [])
+    qualifications.delete(rule);
+  for (const instruction of instructions) qualifications.delete(instruction);
   for (const arrival of item.arrivals ?? [])
     qualifications.delete("Through " + arrival.label);
   const countsDiffer =
@@ -1292,8 +1308,6 @@ function GraphWorkspace({
       ))}
     </div>
   );
-  const isPool = (row: InspectorRow) =>
-    "choice" in row && row.choice.kind === "access" && row.choice.route.path?.pool;
   const hiding = graph.operation("hide");
   const groups = {
     up: inspectorGroups(
@@ -1312,11 +1326,11 @@ function GraphWorkspace({
       "down",
       contents,
       layout.edges,
-      downstream?.rows.filter((row) => !isPool(row)) ?? [],
+      downstream?.rows ?? [],
       {
         family: family.data?.result,
         outcomePages: downstream?.outcomePages,
-        optionInstructions: optionRules ?? downstream?.optionInstructions,
+        optionInstructions: graph.ambiguous ? undefined : optionRules,
       },
     ).map((section) =>
       downstream && !downstream.pending && !downstream.error
@@ -1324,7 +1338,7 @@ function GraphWorkspace({
         : section,
     ),
   };
-  const controls = activeTarget && (
+  const controls = activeTarget && !graph.ambiguous && (
     <ProgressionControls
       key="path-controls"
       graph
@@ -1332,29 +1346,7 @@ function GraphWorkspace({
       generation={generation}
     />
   );
-  const editable =
-    !!graph.context?.controls?.length || !!graph.context?.maximum_levels?.length;
-  const headings = new Map<string, InspectorRow[]>();
-  const pools: InspectorRow[] = [];
-  for (const row of downstream?.rows ?? []) {
-    if (!isPool(row)) continue;
-    const section =
-      row.choice.kind === "access" ? row.choice.action?.section : undefined;
-    const key = section === "heritages" ? "heritage_choice" : section;
-    if (key && groups.down.some((group) => group.key === key)) {
-      const rows = headings.get(key) ?? [];
-      rows.push(row);
-      headings.set(key, rows);
-    } else pools.push(row);
-  }
-  const poolHeading = pools.every(
-    (r) =>
-      "choice" in r &&
-      r.choice.kind === "access" &&
-      r.choice.route.path?.pool === "choice",
-  )
-    ? "Choices"
-    : "Option pools";
+  const editable = !!graph.context?.controls?.length || !!graph.context?.levels?.length;
   const highlight =
     highlightKey && !relationship
       ? highlightGroup(groups, selected, highlightKey)
@@ -1390,6 +1382,9 @@ function GraphWorkspace({
   }
 
   const rowHandlers = {
+    generation,
+    ambiguous: graph.ambiguous,
+    currentOffer: !graph.ambiguous ? activeProvider?.choice.step?.offer : undefined,
     subject: item,
     tracedMember: graph.context?.traced_member,
     visibleNotes: new Set([...qualifications, ...(optionRules ?? [])]),
@@ -1445,11 +1440,17 @@ function GraphWorkspace({
       grouped={useGroups}
       onHighlight={setHighlightKey}
       operate={operate}
-      headingRows={direction === "down" ? headings.get(section.key) : undefined}
       introduction={
         section.kind === "direct_options" &&
-        optionSource && (
-          <ChoiceSourceJump source={optionSource} onShow={jumpToDirection.up} />
+        !graph.ambiguous && (
+          <>
+            {optionSource && (
+              <ChoiceSourceJump source={optionSource} onShow={jumpToDirection.up} />
+            )}
+            {activeTarget && graph.context?.levels?.length ? (
+              <ProgressionPoolLevel target={activeTarget} context={graph.context} />
+            ) : null}
+          </>
         )
       }
       rowHandlers={rowHandlers}
@@ -1618,7 +1619,7 @@ function GraphWorkspace({
             role="group"
             aria-label="Drawn paths"
           >
-            {item.arrivals?.map((a) => (
+            {(graph.ambiguous ?? item.arrivals)?.map((a) => (
               <Button
                 type="link"
                 size="small"
@@ -1635,7 +1636,7 @@ function GraphWorkspace({
           </div>
         )}
         <Qualifications notes={[...qualifications]} />
-        <ListLinks links={downstream?.related} />
+        {!graph.ambiguous && <ListLinks links={downstream?.related} />}
         <div className="progression-graph__identity-actions">
           {!explanation && <SpellListBrowse action={item.spellSearch} />}
           {item.decision && (
@@ -1653,25 +1654,6 @@ function GraphWorkspace({
               Follow {item.decision.provider.label}
             </Button>
           )}
-          {activeTarget?.visit_scope &&
-            graph.context &&
-            !graph.context.exits?.length &&
-            !graph.context.maximum_levels?.length &&
-            !canClearToGeneral && (
-              <ProgressionSubjectLink
-                subject={
-                  activeTarget.kind === "record"
-                    ? { kind: "record", record_key: activeTarget.record_key }
-                    : { kind: activeTarget.kind, key: activeTarget.key }
-                }
-                mode="graph"
-                label={item.label}
-              >
-                {activeTarget.kind === "choice"
-                  ? "View general choice"
-                  : "View general progression"}
-              </ProgressionSubjectLink>
-            )}
           {pivot &&
             (graph.ambiguous ? (
               <GraphPathChooser
@@ -1838,8 +1820,7 @@ function GraphWorkspace({
               )
                 return null;
               if (item.decision && direction === "up") return null;
-              const single =
-                sections.length === 1 && !(direction === "down" && pools.length);
+              const single = sections.length === 1;
               const providersOnly =
                 single &&
                 (sections[0].kind === "providers" ||
@@ -1849,14 +1830,12 @@ function GraphWorkspace({
               const bulk =
                 direction === "down" &&
                 complete &&
-                inspection.rows.some(
-                  (r) => !r.connector && !r.matchedMember && !isGraphShortcut(r.choice),
-                );
+                inspection.rows.some((r) => !r.connector && !isComparison(r.choice));
               const all: GraphScope = {
                 key: "downstream",
                 choices:
                   inspection?.rows
-                    .filter((r) => !r.matchedMember && !isGraphShortcut(r.choice))
+                    .filter((r) => !isComparison(r.choice))
                     .map((r) => r.choice) ?? [],
               };
               const expanding = graph.operation(direction, all);
@@ -1866,9 +1845,10 @@ function GraphWorkspace({
                 (single &&
                   (direction === "down" || providersOnly) &&
                   sections[0].rows.length > 1);
-              const count = single
-                ? sectionOptions(sections[0].rows, direction).total
-                : undefined;
+              const count =
+                single && complete
+                  ? sectionOptions(sections[0].rows, direction).rowCount
+                  : undefined;
               const title = single
                 ? sections[0].title
                 : direction === "up"
@@ -1896,26 +1876,27 @@ function GraphWorkspace({
                     ))}
                   >
                     <Button size="small" type="link">
-                      {graph.context?.maximum_levels?.length
-                        ? "Change maximum level"
+                      {graph.context?.levels?.length
+                        ? "Change feat level"
                         : "Edit path"}
                     </Button>
                   </GraphPathChooser>,
                 );
               } else if (withControls) {
                 const index = sections.findIndex(isOptionSection);
-                rows.splice(
-                  index < 0 ? rows.length : index,
-                  0,
-                  controls,
-                  activeTarget && graph.context?.maximum_levels?.length ? (
-                    <PoolMaximum
-                      key="maximum"
+                rows.splice(index < 0 ? rows.length : index, 0, controls);
+                if (
+                  activeTarget &&
+                  graph.context?.levels?.length &&
+                  !sections.some((s) => s.kind === "direct_options")
+                )
+                  rows.push(
+                    <ProgressionPoolLevel
+                      key="levels"
                       target={activeTarget}
                       context={graph.context}
-                    />
-                  ) : null,
-                );
+                    />,
+                  );
               }
               return (
                 <DirectionSection
@@ -1935,11 +1916,7 @@ function GraphWorkspace({
                   inspection={inspection}
                   count={count}
                   sectionKey={single && !useGroups ? sections[0].key : undefined}
-                  hasRows={
-                    withControls ||
-                    !!sections.length ||
-                    (direction === "down" && !!pools.length)
-                  }
+                  hasRows={withControls || !!sections.length}
                   grouped={useGroups && single}
                   expandAll={bulk}
                   bulkOperation={expanding}
@@ -1963,16 +1940,6 @@ function GraphWorkspace({
                   reloadLabel={reloadLabel}
                 >
                   {rows}
-                  {direction === "down" && pools.length > 0 && (
-                    <section aria-label={poolHeading}>
-                      <h5>{poolHeading}</h5>
-                      <InspectionRows
-                        rows={pools}
-                        direction={direction}
-                        {...rowHandlers}
-                      />
-                    </section>
-                  )}
                 </DirectionSection>
               );
             })}
@@ -2085,7 +2052,6 @@ function GraphSection({
   operate,
   rowHandlers,
   introduction,
-  headingRows,
   onReload,
   reloadLabel,
 }: {
@@ -2104,7 +2070,6 @@ function GraphSection({
     scope?: GraphScope,
   ) => void;
   introduction?: ReactNode;
-  headingRows?: InspectorRow[];
   rowHandlers: Omit<Parameters<typeof InspectionRows>[0], "rows" | "direction">;
   onReload?: () => void;
   reloadLabel?: string;
@@ -2182,7 +2147,6 @@ function GraphSection({
       (row) =>
         "choice" in row &&
         !row.connector &&
-        !row.matchedMember &&
         !(row.choice.kind === "access" && row.choice.comparison),
     );
     const canRemove =
@@ -2205,7 +2169,8 @@ function GraphSection({
               : "progression-graph__branch-rows"
         }
         data-group-key={grouped ? key : undefined}
-        data-group-section={grouped ? group.key : undefined}
+        data-group-section={group.key}
+        tabIndex={!grouped && group.kind === "direct_options" ? -1 : undefined}
       >
         {grouped && error && (
           <GraphActionError
@@ -2230,6 +2195,9 @@ function GraphSection({
           grouped={grouped}
           open={open}
           total={complete && !sameScope && !singleMember ? total : undefined}
+          rowCount={
+            complete && !sameScope && !singleMember ? display.length : undefined
+          }
           shown={shown}
           drawLabel={
             direction === "down" && isCollection(graph.activeTarget, graph.context)
@@ -2258,20 +2226,7 @@ function GraphSection({
           }
         >
           {!level && introduction}
-          {headingRows && !level && (
-            <InspectionRows
-              rows={headingRows}
-              group={group}
-              direction={direction}
-              {...rowHandlers}
-              visibleNotes={
-                new Set([...rowHandlers.visibleNotes, ...(group.notes ?? [])])
-              }
-            />
-          )}
-          {group.notes?.map((note) => (
-            <p key={note}>{note}</p>
-          ))}
+          {(!level || context) && group.notes?.map((note) => <p key={note}>{note}</p>)}
           {group.selectionLevel != null && (
             <strong>Level {group.selectionLevel}</strong>
           )}
@@ -2430,7 +2385,64 @@ function focusInspectorSection(
   return true;
 }
 
+// Only request a member proof when its title is opened. A shared pool can
+// use one representative read for display, never for a scoped destination.
+function MemberTitlePath({
+  arrival,
+  owner,
+  member,
+  generation,
+  label,
+  expected,
+}: {
+  arrival: Arrival;
+  owner: Exclude<ProgressionTarget, { kind: "record" }>;
+  member: string;
+  generation: string;
+  label: string;
+  expected: ProgressionTarget;
+}) {
+  const query = useQuery(choiceMembersQuery(owner, generation, [member], arrival.step));
+  const entry = query.data?.entries[0];
+  if (query.isPending) return <span role="status">Loading {arrival.label}…</span>;
+  const candidates = entry?.actions?.filter(
+    (action) =>
+      action.subject.kind === expected.kind &&
+      (action.subject.kind === "record"
+        ? action.subject.record_key === member
+        : expected.kind !== "record" && action.subject.key === expected.key),
+  );
+  const destination = candidates?.length === 1 ? candidates[0] : undefined;
+  const target = destination
+    ? linkedTarget(destination)
+    : entry &&
+        !entry.actions?.length &&
+        expected.kind === "record" &&
+        !expected.visit_scope
+      ? expected
+      : undefined;
+  if (!target)
+    return (
+      <Button type="link" size="small" onClick={() => void query.refetch()}>
+        Retry {arrival.label}
+      </Button>
+    );
+  return (
+    <ProgressionSubjectLink
+      subject={target}
+      label={label}
+      mode="graph"
+      openOptions={!!destination && opensOptions(destination)}
+    >
+      {arrival.label}
+    </ProgressionSubjectLink>
+  );
+}
+
 function InspectionRows({
+  generation,
+  ambiguous,
+  currentOffer,
   rows,
   groupState,
   group,
@@ -2447,6 +2459,9 @@ function InspectionRows({
   onReference,
   operationFor,
 }: {
+  generation: string;
+  ambiguous?: readonly Arrival[];
+  currentOffer?: string;
   rows: InspectorRow[];
   group?: InspectorSection;
   groupState?: GroupState;
@@ -2504,6 +2519,13 @@ function InspectionRows({
       !firstAlternate.has(row.choice.read.record_key)
     )
       firstAlternate.set(row.choice.read.record_key, display.id);
+  const repeats = new Map<string, (readonly string[])[]>();
+  if (direction === "up")
+    for (const { display } of shown) {
+      const group = repeats.get(display.label) ?? [];
+      group.push(display.facts);
+      repeats.set(display.label, group);
+    }
   const captionFor = recordCaptions(
     shown.map(({ display }) => display),
     subject,
@@ -2543,14 +2565,27 @@ function InspectionRows({
             : undefined;
         const comparison =
           shared || subgroup?.dedications ? undefined : display.comparison;
+        const access = choice?.kind === "access" ? choice : undefined;
+        const supplier = access?.supplier?.choice;
+        const current = !!currentOffer && currentOffer === supplier?.step?.offer;
+        const cap =
+          supplier?.offer_maximum != null
+            ? "Up to level " + supplier.offer_maximum
+            : undefined;
         const summary = comparison
           ? []
           : choice?.kind === "access" &&
               ((direction === "up" &&
                 (choice.action?.role === "provider" ||
-                  choice.action?.role === "decision")) ||
+                  choice.action?.role === "decision" ||
+                  choice.action?.role === "pool")) ||
                 (direction === "down" && choice.action?.role === "pool"))
-            ? (shared ?? facts).filter((note) => !visibleNotes.has(note))
+            ? (shared ?? facts).filter(
+                (note) =>
+                  !visibleNotes.has(note) &&
+                  note !== cap &&
+                  note !== supplier?.step?.pool_title,
+              )
             : (shared ?? facts);
         const actionTarget = caption?.disambiguates
           ? label + " (" + caption.text + ")"
@@ -2569,16 +2604,24 @@ function InspectionRows({
                 choice.route.award?.receipt.spell
               ? group.title
               : undefined;
-        const access = choice?.kind === "access" ? choice : undefined;
         const path = access?.route.path;
+        const peers = repeats.get(label);
+        const distinct =
+          peers && peers.length > 1
+            ? facts.find(
+                (note) => peers.filter((other) => other.includes(note)).length === 1,
+              )
+            : undefined;
         const qualifier =
-          access?.supplier?.choice.offer_maximum != null
-            ? "Up to level " + access.supplier.choice.offer_maximum
+          supplier?.step?.pool_title || cap
+            ? [supplier?.step?.pool_title && supplier.title, cap]
+                .filter(Boolean)
+                .join(" · ")
             : access?.alternate
               ? access.action?.title
               : direction === "up" && contribution
                 ? path?.label
-                : undefined;
+                : distinct;
         const actionLabel = [
           origin ? actionTarget + " via " + origin : actionTarget,
           qualifier,
@@ -2594,14 +2637,29 @@ function InspectionRows({
             display.target.visit_scope)
             ? display.target
             : undefined;
+        const member = direction === "down" && subject.step && path?.answer;
+        const routes =
+          ambiguous &&
+          !member &&
+          access?.variants?.flatMap((route) => {
+            if (route.kind !== "access" || !route.action) return [];
+            const proof = route.route.path?.evidence;
+            const via = ambiguous.find(
+              (a) => a.step.offer === (proof?.predecessor ?? proof?.step.offer),
+            );
+            return via ? [{ ...via, target: linkedTarget(route.action) }] : [];
+          });
+        const alternatives = member
+          ? ambiguous
+          : routes && new Set(routes.map((a) => subjectId(a.target))).size > 1
+            ? routes
+            : undefined;
         const operation = choice && operationFor(choice);
         const action = node
           ? "Follow"
           : operation?.status === "failed"
             ? "Retry drawing"
-            : path?.pool
-              ? "Draw pool"
-              : "Draw";
+            : "Draw";
         return (
           <li
             key={id}
@@ -2642,13 +2700,53 @@ function InspectionRows({
                   )
                 }
                 title={
-                  titleTarget ? (
+                  titleTarget && alternatives ? (
+                    <GraphPathChooser
+                      content={alternatives.map((arrival) =>
+                        member && arrival.target.kind !== "record" ? (
+                          <MemberTitlePath
+                            key={arrival.step.offer}
+                            arrival={arrival}
+                            owner={arrival.target}
+                            member={member}
+                            generation={generation}
+                            label={label}
+                            expected={titleTarget}
+                          />
+                        ) : (
+                          <ProgressionSubjectLink
+                            key={arrival.step.offer}
+                            subject={arrival.target}
+                            mode="graph"
+                            label={label}
+                            openOptions={
+                              direction === "down" &&
+                              !!access?.action &&
+                              opensOptions(access.action)
+                            }
+                          >
+                            {arrival.label}
+                          </ProgressionSubjectLink>
+                        ),
+                      )}
+                    >
+                      <Button
+                        size="small"
+                        type="link"
+                        aria-label={qualifier ? actionLabel : undefined}
+                      >
+                        {access?.alternate
+                          ? (access.action?.title ?? qualifier ?? label)
+                          : label}
+                      </Button>
+                    </GraphPathChooser>
+                  ) : titleTarget ? (
                     <ProgressionSubjectLink
                       subject={titleTarget}
                       openOptions={
                         direction === "down" &&
-                        titleTarget.kind === "choice" &&
-                        access?.action?.role === "decision"
+                        !!access?.action &&
+                        opensOptions(access.action)
                       }
                       mode="graph"
                       label={label}
@@ -2696,16 +2794,46 @@ function InspectionRows({
                     Through <SourceRecord node={access.supplier.via} />
                   </div>
                 )}
+                {access?.supplier?.through && (
+                  <div className="record-progression__meta">
+                    Through{" "}
+                    <ProgressionSubjectLink
+                      mode="graph"
+                      label={access.supplier.through.title}
+                      subject={linkedTarget(access.supplier.through)}
+                    >
+                      {access.supplier.through.title}
+                    </ProgressionSubjectLink>
+                  </div>
+                )}
+                {supplier &&
+                  (current || cap || supplier.step?.pool_title) &&
+                  !access?.comparison && (
+                    <div
+                      className="record-progression__meta"
+                      aria-current={current || undefined}
+                    >
+                      {[
+                        current && "Current path",
+                        (cap || supplier.step?.pool_title) && qualifier,
+                      ]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    </div>
+                  )}
                 {direction === "up" &&
-                  access?.action?.role === "decision" &&
+                  (access?.action?.role === "decision" ||
+                    access?.action?.role === "pool") &&
                   access.item.optionCount != null && (
                     <div className="record-progression__meta">
-                      {access.item.optionCount} options
+                      {access.item.optionCount}{" "}
+                      {access.item.optionCount === 1 ? "option" : "options"}
                     </div>
                   )}
                 {access?.comparison && (
                   <div className="record-progression__meta">
                     {access.comparison.label}
+                    {cap && " · " + cap}
                     {access.comparison.optionCount != null
                       ? " · " + access.comparison.optionCount + " options"
                       : ""}
@@ -2764,7 +2892,10 @@ function InspectionRows({
                 connection &&
                 (access.supplier ||
                   (direction === "down" &&
-                    (access.alternate || path?.pool || path?.label))) && (
+                    (access.alternate ||
+                      access.action?.role === "pool" ||
+                      access.action?.role === "decision" ||
+                      path?.label))) && (
                   <InlineIconButton
                     label={"Remove " + actionLabel + " from graph"}
                     title="Remove this connection"
@@ -2813,6 +2944,8 @@ function InspectionRows({
             )}
             {known && known.inputs.length > 0 && (
               <InspectionRows
+                generation={generation}
+                ambiguous={ambiguous}
                 visibleNotes={visibleNotes}
                 rows={known.inputs}
                 direction={direction}

@@ -1,6 +1,8 @@
 import type { ProgressionRoute } from "./progressionRoute";
 import type {
   ProgressionFamilyView,
+  ProgressionLinkView,
+  ProgressionPathContextView,
   ProgressionOutcomeSectionKind,
   ProgressionGrantView,
   ProgressionOutcomeSection,
@@ -8,6 +10,33 @@ import type {
   ProgressionFeatGroupPool,
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
+
+// Once the destination is open, its title and current level already identify
+// those terms. Keep the original limit visible under a narrower selection.
+export function optionRulesFor(
+  choice?: ProgressionLinkView,
+  context?: ProgressionPathContextView,
+  additional?: readonly string[],
+) {
+  if (!choice?.qualifications && !additional) return undefined;
+  const level = context?.levels?.find(({ key }) => key === context.level)?.title;
+  const terms = new Set([...(choice?.qualifications ?? []), ...(additional ?? [])]);
+  return [...terms].filter(
+    (term) => term !== choice?.step?.pool_title && term !== level,
+  );
+}
+
+// Spell access may also describe a choice. Suppress identical rules only on
+// the access route, preserving them on the offer or local options they govern.
+export function optionInstructions(
+  choices?: readonly ProgressionLinkView[],
+  direct?: readonly string[],
+) {
+  return [
+    ...(direct ?? []),
+    ...(choices ?? []).flatMap((choice) => choice.qualifications ?? []),
+  ];
+}
 
 export function presentation(route: ProgressionRoute) {
   return "outcome" in route ? route.outcome?.presentation : undefined;
@@ -87,8 +116,6 @@ export function featLevelLabel(level: number | null) {
 
 export const sectionTitles = {
   choices: "Choices",
-  pools: "Option pools",
-
   direct_options: "Options",
   facts: "Character facts",
   heritage_choice: "Heritage choices",
@@ -163,10 +190,11 @@ export function accessSection(
     case "build_link":
       if (route.role === "membership")
         return section(incoming ? "providers" : "direct_options");
-      if (route.role === "pool" && !incoming) return section("pools");
       if (incoming) return section("providers");
       return section(
-        route.role === "decision" || route.role === "provider" ? "choices" : "facts",
+        route.role === "decision" || route.role === "pool" || route.role === "provider"
+          ? "choices"
+          : "facts",
       );
     case "heritage_choice":
       return section(incoming ? "parent" : "heritage_choice");
@@ -286,7 +314,6 @@ const priority = {
   native_ancestry: 30,
   providers: 31,
 
-  pools: 78.5,
   skill_choices: 32,
   companion_sources: 33,
   granted_by: 34,
@@ -344,14 +371,6 @@ export function isOptionSection(value: Placement) {
   return rank(value) >= priority.choices;
 }
 
-export function orderSections<T extends Placement>(
-  items: readonly T[],
-  optionsFirst = false,
-) {
-  // A scoped collection lists its own members before alternative sources.
-  // Editable records keep the ordinary order, including prerequisites.
-  const offer = (value: T) => optionsFirst && isOptionSection(value);
-  return [...items].sort(
-    (a, b) => Number(offer(b)) - Number(offer(a)) || rank(a) - rank(b),
-  );
+export function orderSections<T extends Placement>(items: readonly T[]) {
+  return [...items].sort((a, b) => rank(a) - rank(b));
 }

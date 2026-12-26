@@ -7,6 +7,14 @@ import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { rootNavigation } from "./useReferenceReading";
 import { ReadRecord, ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { ProgressionListCount } from "./ProgressionListLayout";
+import { memberRouteFacts, providerComparison } from "./progressionAccessPresentation";
+
+export function opensOptions(link: ProgressionLinkView) {
+  return (
+    link.subject.kind !== "record" &&
+    (link.role === "decision" || link.role === "pool" || link.role === "comparison")
+  );
+}
 
 export function ListLink({
   link,
@@ -22,9 +30,7 @@ export function ListLink({
   return (
     <ProgressionSubjectLink
       subject={link.subject}
-      openOptions={
-        forward && link.role === "decision" && link.subject.kind === "choice"
-      }
+      openOptions={forward && opensOptions(link)}
       label={link.title}
       visitScope={link.visit_scope}
       accessibleLabel={accessibleLabel}
@@ -81,6 +87,8 @@ export function ListLinks({
   partial?: boolean;
 }) {
   if (!links?.length) return null;
+  const titles = new Map<string, number>();
+  for (const { title } of links) titles.set(title, (titles.get(title) ?? 0) + 1);
   return (
     <>
       {section && (
@@ -91,43 +99,69 @@ export function ListLinks({
         />
       )}
       <ul className="record-progression__relations">
-        {links.map((link, i) => (
-          <li
-            key={JSON.stringify([link.subject, link.visit_scope, i])}
-            className="record-progression__relation"
-          >
-            <ProgressionRelationshipIdentity
-              title={<ListLink link={link} forward={section === "choices"} />}
-              facts={link.section === "feat_slots" ? link.qualifications : undefined}
-              optionCount={
-                section !== "providers" &&
-                (link.role === "decision" || link.role === "pool")
-                  ? link.option_count
-                  : undefined
-              }
-              actions={
-                link.subject.kind === "record" && (
-                  <ReadRecord
-                    navigation={rootNavigation(link.subject.record_key)}
-                    label={
-                      link.role === "reference" ? "Read record" : "Read " + link.title
+        {links.map((link, i) => {
+          const routes = link.step?.member_routes ?? [];
+          const comparison = providerComparison(routes);
+          return (
+            <li
+              key={JSON.stringify([link.subject, link.visit_scope, i])}
+              className="record-progression__relation"
+            >
+              <ProgressionRelationshipIdentity
+                title={
+                  <ListLink
+                    link={link}
+                    forward={section === "choices"}
+                    accessibleLabel={
+                      titles.get(link.title) !== 1 && link.qualifications?.length
+                        ? link.title + " · " + link.qualifications[0]
+                        : undefined
                     }
                   />
-                )
-              }
-            >
-              <Qualifications
-                notes={
-                  link.section === "feat_slots"
-                    ? undefined
-                    : link.qualifications?.filter(
-                        (note) => !visibleNotes?.includes(note),
-                      )
                 }
-              />
-            </ProgressionRelationshipIdentity>
-          </li>
-        ))}
+                comparison={comparison}
+                facts={link.step?.pool_title ? link.qualifications : undefined}
+                optionCount={
+                  section !== "providers" &&
+                  (link.role === "decision" || link.role === "pool")
+                    ? link.option_count
+                    : undefined
+                }
+                actions={
+                  link.subject.kind === "record" && (
+                    <ReadRecord
+                      navigation={rootNavigation(link.subject.record_key)}
+                      label={
+                        link.role === "reference" ? "Read record" : "Read " + link.title
+                      }
+                    />
+                  )
+                }
+              >
+                {!comparison &&
+                  routes.map((route) => (
+                    <div
+                      key={route.id}
+                      className="record-progression__meta record-progression__facts"
+                    >
+                      {memberRouteFacts(route).map((fact, index) => (
+                        <span key={index}>{fact}</span>
+                      ))}
+                    </div>
+                  ))}
+                <Qualifications
+                  notes={
+                    link.step?.pool_title
+                      ? undefined
+                      : link.qualifications?.filter(
+                          (note) => !visibleNotes?.includes(note),
+                        )
+                  }
+                />
+              </ProgressionRelationshipIdentity>
+            </li>
+          );
+        })}
       </ul>
     </>
   );
@@ -154,7 +188,11 @@ export function ProgressionWays({
         >
           <ProgressionRelationshipIdentity
             title={
-              <ListLink link={action} accessibleLabel={title + " · " + action.title} />
+              <ListLink
+                link={action}
+                forward
+                accessibleLabel={title + " · " + action.title}
+              />
             }
             optionCount={action.option_count}
           >

@@ -4,7 +4,11 @@ import {
   sameTarget,
 } from "./progressionContextQueries";
 import { progressionInputElement, readListState } from "./progressionPathVisit";
-import { graphInspectionTarget, unresolvedVisits } from "./progressionGraphVisit";
+import {
+  arrivalTarget,
+  graphInspectionTarget,
+  unresolvedVisits,
+} from "./progressionGraphVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import { SpellListBrowse } from "./ProgressionOutcomes";
 import type { ProgressionTarget } from "../../app/progressionLocation";
@@ -72,7 +76,6 @@ import {
   scopeProgressionVisit,
   setProgressionPreferredMode,
   type ProgressionOpener,
-  type ProgressionViewState,
 } from "./progressionVisit";
 import {
   focusProgressionMode,
@@ -108,22 +111,9 @@ import {
 } from "./ProgressionSubjectLink";
 import { RequirementProgression } from "./RequirementProgression";
 
-function matchingOpenerLinks(
-  pane: HTMLElement | null,
-  href: string,
-  featSelection?: ProgressionOpener["featSelection"],
-) {
+function matchingOpenerLinks(pane: HTMLElement | null, href: string) {
   return [...(pane?.querySelectorAll<HTMLAnchorElement>("a[href]") ?? [])].filter(
-    (link) => {
-      if (link.href !== href || !canFocusTabElement(link)) return false;
-      if (!featSelection) return true;
-      const list = link.closest<HTMLElement>("[data-progression-feat-level]");
-      return (
-        list?.dataset.progressionFeatLevel ===
-          String(featSelection.level ?? "unlisted") &&
-        list.dataset.progressionPages === featSelection.pageKey
-      );
-    },
+    (link) => link.href === href && canFocusTabElement(link),
   );
 }
 
@@ -475,22 +465,24 @@ export function ProgressionWorkspace({
   });
   const inspected = graphInspectionTarget(graphVisit);
   const [choosing, setChoosing] = useState<{
-    entries: NonNullable<ReturnType<typeof unresolvedVisits>>;
+    graph: GraphVisitSnapshot;
+    transfer: boolean;
     run: (target: ProgressionTarget) => void;
     trigger: HTMLElement | null;
   }>();
   const paths = currentMode === "graph" ? unresolvedVisits(graphVisit) : undefined;
-  function withPath(run: (target: ProgressionTarget) => void) {
+  function withPath(run: (target: ProgressionTarget) => void, transfer = false) {
     if (!paths || !graphKey || !graphVisit) return false;
     setChoosing({
-      entries: paths,
+      graph: graphVisit,
+      transfer,
       run,
       trigger:
         document.activeElement instanceof HTMLElement ? document.activeElement : null,
     });
     return true;
   }
-  const chooser = choosing && paths === choosing.entries;
+  const chooser = choosing && paths && graphVisit === choosing.graph;
   function dismissChooser() {
     choosing?.trigger?.focus({ preventScroll: true });
     setChoosing(undefined);
@@ -668,33 +660,12 @@ export function ProgressionWorkspace({
         if (!current || current.pages.length < section.data.pages.length)
           client.setQueryData(section.key, section.data);
       }
-      const featSelection = origin.featSelection;
-      if (active.kind === "record" && featSelection) {
-        const { level, heritageTrait } = featSelection;
-        client.setQueryData<ProgressionViewState>(
-          progressionVisitKey(
-            scopeProgressionVisit(router, visit),
-            active.generation,
-            recordVisitSubject(active.detail),
-            "view",
-          ),
-          (view) =>
-            view &&
-            (heritageTrait
-              ? {
-                  ...view,
-                  heritageLevels: { ...view.heritageLevels, [heritageTrait]: level },
-                }
-              : { ...view, featLevel: level }),
-        );
-      }
       const restore = () => {
         const links = origin.modifier
           ? []
           : matchingOpenerLinks(
               origin.header ? (embedded?.toolbar ?? pane.parentElement) : pane,
               origin.href,
-              origin.featSelection,
             );
         const link = origin.input
           ? progressionInputElement(pane, origin.input)
@@ -929,15 +900,10 @@ export function ProgressionWorkspace({
         if (!request.current()) return;
         const selection = workspaceVisitSubject(next);
         if (next.kind === "record") {
-          const view = client.getQueryData<ProgressionViewState>(
-            progressionVisitKey(scoped, generation, selection, "view"),
-          );
           await prepareProgressionList(
             client,
             next.detail.selected.record_key,
             generation,
-            view?.featLevel,
-            view?.heritageLevels,
             next.detail.visitScope,
             true,
           );
@@ -997,19 +963,6 @@ export function ProgressionWorkspace({
       .progressionPages;
     const key = sectionKey ? (JSON.parse(sectionKey) as QueryKey) : undefined;
     const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
-    const sectionDataset = trigger.closest<HTMLElement>(
-      "[data-progression-feat-level]",
-    )?.dataset;
-    const level = sectionDataset?.progressionFeatLevel;
-    const featSelection: ProgressionOpener["featSelection"] =
-      level === undefined
-        ? undefined
-        : {
-            level:
-              level === "unlisted" ? null : level === "any" ? "any" : Number(level),
-            heritageTrait: sectionDataset?.progressionHeritageTrait,
-            pageKey: sectionDataset?.progressionPages,
-          };
     const scroller = progressionScroller(
       content.current?.firstElementChild ?? content.current,
     );
@@ -1029,7 +982,6 @@ export function ProgressionWorkspace({
                     ? content.current
                     : (embedded?.toolbar ?? content.current?.parentElement ?? null),
                   trigger.href,
-                  featSelection,
                 ).indexOf(trigger),
               }
             : { modifier: true as const }),
@@ -1041,9 +993,8 @@ export function ProgressionWorkspace({
               ? trigger.getBoundingClientRect().top -
                 scroller.getBoundingClientRect().top
               : undefined,
-          featSelection,
           section:
-            key && section && (section.pages.length > 1 || level !== undefined)
+            key && section && section.pages.length > 1
               ? { key, data: section }
               : undefined,
         }
@@ -1175,8 +1126,6 @@ export function ProgressionWorkspace({
           client,
           next.detail.selected.record_key,
           generation,
-          remembered?.view?.featLevel,
-          remembered?.view?.heritageLevels,
           next.detail.visitScope,
           !!edit,
         );
@@ -1227,9 +1176,8 @@ export function ProgressionWorkspace({
       }
       const options = Boolean(
         intent.openOptions &&
-        next.kind === "choice" &&
-        next.overview.active &&
-        next.overview.options,
+        ((next.kind === "choice" && next.overview.options) ||
+          (next.kind === "requirement" && isCollection(next.subject, context))),
       );
       if (options && mode === "graph") graphOptionsVisit.current = nextVisit;
       requestedFocus.current = { subject: identity(next.subject), options };
@@ -1300,12 +1248,13 @@ export function ProgressionWorkspace({
 
   const subjectHeader = subject && {
     withPath,
+    ambiguous: !!paths,
     heading,
     embedded: embedded && {
       ...embedded,
       full: (trigger: HTMLElement) => {
         cancelActivation();
-        if (!withPath((target) => embedded.full(trigger, target)))
+        if (!withPath((target) => embedded.full(trigger, target), true))
           embedded.full(trigger, headerTarget);
       },
     },
@@ -1380,33 +1329,48 @@ export function ProgressionWorkspace({
             content={
               <>
                 {chooser &&
-                  paths?.map((a) => (
-                    <Button
-                      key={a.step.offer}
-                      type="text"
-                      onClick={() => {
-                        if (!graphKey || !graphVisit?.frame) return;
-                        const target =
-                          (a.target.kind === "pool" &&
-                            graphVisit.poolVisits?.get(a.step.offer)) ||
-                          a.target;
-                        const anchor =
-                          graphVisit.selected ?? graphVisit.frame.graph.anchor;
-                        client.setQueryData<GraphVisitSnapshot>(
-                          graphKey,
-                          (old) =>
-                            old && {
-                              ...old,
-                              active: { anchor, offer: a.step.offer, target },
-                            },
-                        );
-                        dismissChooser();
-                        choosing.run(target);
-                      }}
-                    >
-                      {a.label}
-                    </Button>
-                  ))}
+                  paths.map((arrival) => {
+                    const target = arrivalTarget(graphVisit, arrival);
+                    const transfer = choosing.transfer && embedded;
+                    return (
+                      <Button
+                        key={arrival.step.offer}
+                        type="text"
+                        href={
+                          transfer
+                            ? destinationHref(
+                                progressionDestination(target, currentMode),
+                              )
+                            : undefined
+                        }
+                        target={transfer && transfer.newTab ? "_blank" : undefined}
+                        rel={transfer && transfer.newTab ? "noopener" : undefined}
+                        onClick={(event) => {
+                          if (
+                            !graphKey ||
+                            !graphVisit.frame ||
+                            (transfer && !isPrimaryActivation(event))
+                          )
+                            return;
+                          event.preventDefault();
+                          const anchor =
+                            graphVisit.selected ?? graphVisit.frame.graph.anchor;
+                          client.setQueryData<GraphVisitSnapshot>(
+                            graphKey,
+                            (old) =>
+                              old && {
+                                ...old,
+                                active: { anchor, offer: arrival.step.offer, target },
+                              },
+                          );
+                          dismissChooser();
+                          choosing.run(target);
+                        }}
+                      >
+                        {arrival.label}
+                      </Button>
+                    );
+                  })}
                 <Button size="small" onClick={dismissChooser}>
                   Cancel
                 </Button>
@@ -1681,6 +1645,7 @@ function ModifierSelector({
 
 function ProgressionSubjectHeader({
   withPath,
+  ambiguous,
   heading,
   embedded,
   breadcrumb,
@@ -1701,6 +1666,7 @@ function ProgressionSubjectHeader({
 }: {
   embedded?: EmbeddedHost;
   withPath: (run: (target: ProgressionTarget) => void) => boolean;
+  ambiguous: boolean;
   heading: React.RefObject<HTMLHeadingElement | null>;
   breadcrumb: React.RefObject<HTMLAnchorElement | null>;
   onBreadcrumb: () => void;
@@ -1839,7 +1805,21 @@ function ProgressionSubjectHeader({
               if (!withPath(copyLink)) void copyLink();
             }}
           />
-          {embedded && (
+          {embedded && ambiguous && (
+            <PaneIconButton
+              outlined
+              data-progression-transfer=""
+              label={
+                embedded.newTab
+                  ? "Open this path in Characters in a new tab"
+                  : "Open this path in Characters"
+              }
+              icon={<ExternalLink size={16} />}
+              disabled={preparing}
+              onClick={(event) => embedded.full(event.currentTarget)}
+            />
+          )}
+          {embedded && !ambiguous && (
             <PaneIconLink
               outlined
               href={destinationHref(progressionDestination(subject, mode, focus))}

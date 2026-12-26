@@ -206,7 +206,9 @@ separate destinations. It also removes `direct_choice`. Follow the scoped
 link in `choices` and read the choice overview and subsequent choice
 pages even for a source with a single shared decision. The record's
 `direct_options` read is reserved for local alternatives, initial feat
-offers and immediate spell selections. A path edit can return an ordinary pool when a
+offers. Immediate spell selections use their qualified spell lists.
+Checked answer rows identify their supplying offer, including independent
+slots from a single source. A path edit can return an ordinary pool when a
 maximum widens past the offer. The response envelope echoes the request
 scope and the returned context identifies the resulting visit. Only
 projected inputs accept manual answers. A stale link that relies on a
@@ -288,7 +290,12 @@ connection cursor never advances a choice collection.
 
 A pool has a canonical key independent of the offer that opens it. A
 spell list retains its requirement key and editable Search action. Both
-use the choice overview, member and source paging contract. A comparison
+use the choice overview, member and source paging contract. A checked
+multi-pool selector uses a choice subject with an opaque key. Record links
+carry the offers. The path context supplies controls and typed navigation
+exits, a collection marker and one level selection. A source can identify
+an authored feature, an intervening choice and its answer. A comparison
+targets a different offer and cannot serve as evidence for the current one. A comparison
 row retains its Read destination and can carry separate `actions`. Each
 action binds one progression destination and occurrence to its applicable
 conditions and count. Draw and navigation use that same destination.
@@ -299,9 +306,11 @@ The `proposition` on a fact link identifies its meaning and bound member.
 These keys serve display comparisons only. Keep the original subjects and
 visit scopes for reads, even after two paths converge. A `choice_members`
 read checks up to 72 distinct record keys against one offer before applying
-a browsing maximum. It echoes the requested keys and returns matching rows
+a browsing level filter. It echoes the requested keys and returns matching rows
 without a continuation. The browser must check the generation, visit,
-request and offer before attaching that support. A subject's `related`
+request and offer before attaching that support. Verify the checked
+provider and slot on later pages against the first page. A grouped trace
+without an active supplier carries no provider authority. A subject's `related`
 links open other views without adding a progression relationship.
 
 `path_context` accepts the current subject and an optional edit. The

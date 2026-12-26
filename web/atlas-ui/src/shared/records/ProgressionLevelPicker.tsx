@@ -6,47 +6,7 @@ import type { ProgressionPathContextView } from "../../generated/atlas";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 import { ProgressionActivation } from "./ProgressionSubjectLink";
 
-export function ProgressionFeatLevelPicker({
-  label,
-  value,
-  options,
-  loading,
-  requestedValue,
-  loadingLabel = "Loading feats…",
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: { value: string; label: string }[];
-  loading: boolean;
-  requestedValue: string;
-  loadingLabel?: string;
-  onChange: (value: string) => void;
-}) {
-  const request = useMemo(() => ({ requestedValue }), [requestedValue]);
-  const showLoading = useDelayedLoading(loading, request);
-  return (
-    <>
-      <Select<string>
-        aria-label={label}
-        className="record-progression__feat-level"
-        loading={showLoading}
-        listHeight={396}
-        virtual={false}
-        value={value}
-        options={options}
-        onSelect={onChange}
-      />
-      {showLoading && (
-        <span className="sr-only" role="status">
-          {loadingLabel}
-        </span>
-      )}
-    </>
-  );
-}
-
-export function PoolMaximum({
+export function ProgressionPoolLevel({
   target,
   context,
 }: {
@@ -56,29 +16,37 @@ export function PoolMaximum({
   const activation = useContext(ProgressionActivation);
   const trigger = useRef<HTMLDivElement>(null);
   const id = useId();
-  const levels = context.maximum_levels;
-  if (!levels?.length) return null;
-  const value = String(context.maximum_level ?? "any");
+  const value = context.level ?? "any";
   const pending = activation?.pending?.sourceId === id ? activation.pending : undefined;
+  const requested = pending?.edit?.change.value;
+  const request = useMemo(() => ({ requested }), [requested]);
+  const showLoading = useDelayedLoading(!!pending && !pending.failed, request);
+  if (!context.levels?.length) return null;
+  const levels = context.levels.map(({ key, title }) => ({ value: key, label: title }));
+  const exact = levels.filter(
+    ({ value }) => value.startsWith("exact:") || value === "unlisted",
+  );
+  const maxima = levels.filter(
+    ({ value }) => !value.startsWith("exact:") && value !== "unlisted",
+  );
+  const options =
+    exact.length && maxima.length
+      ? [
+          { label: "Exact level", options: exact },
+          { label: "Maximum level", options: maxima },
+        ]
+      : levels;
   return (
-    <div
-      className="progression-pool-maximum"
-      ref={trigger}
-      data-progression-input="maximum-level"
-    >
-      <ProgressionFeatLevelPicker
-        label="Maximum level"
+    <div ref={trigger} data-progression-input="level">
+      <Select<string>
+        aria-label="Feat level"
+        className="record-progression__feat-level"
+        loading={showLoading}
+        listHeight={396}
+        virtual={false}
         value={value}
-        requestedValue={pending?.edit?.change.value ?? value}
-        loading={!!pending && !pending.failed}
-        options={[
-          { value: "any", label: "Any level" },
-          ...levels.map((level) => ({
-            value: String(level),
-            label: "Up to level " + level,
-          })),
-        ]}
-        onChange={(next) => {
+        options={[{ value: "any", label: "Any level" }, ...options]}
+        onSelect={(next) => {
           if (!activation || !trigger.current) return;
           if (next === value) {
             if (pending) activation.cancel();
@@ -89,21 +57,26 @@ export function PoolMaximum({
             sourceId: id,
             trigger: trigger.current,
             mode: activation.mode,
-            label: "maximum level",
+            label: "feat level",
             edit: {
               change:
                 next === "any"
-                  ? { input: "maximum-level", operation: "clear" }
-                  : { input: "maximum-level", operation: "set", value: next },
+                  ? { input: "level", operation: "clear" }
+                  : { input: "level", operation: "set", value: next },
               multiple: false,
             },
             link: progressionDestination(target, activation.mode),
           });
         }}
       />
+      {showLoading && (
+        <span className="sr-only" role="status">
+          Loading feats…
+        </span>
+      )}
       {pending?.failed && (
         <div role="alert">
-          Could not update the maximum level.{" "}
+          Could not update the feat level.{" "}
           <Button type="link" size="small" onClick={activation?.retry}>
             {pending.refresh ? "Refresh reference data" : "Retry"}
           </Button>

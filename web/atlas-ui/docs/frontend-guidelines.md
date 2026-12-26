@@ -2267,8 +2267,9 @@ usual reading positions.
 
 Use the shared choice picker with explicit pages for long path inputs.
 Scrolling inside a page leaves the result set unchanged. Keep the short
-selector for finite sets. Place the service's maximum control beside the
-pool heading and keep ordinary record level filters independent.
+selector for finite sets. Place the single feat level field beside Options.
+Group exact levels and maximums in the same picker when both are available.
+The visit supplies the current value, supported values and offer limit.
 
 List has one active path. Place controls with the choices they affect.
 Prepare the next visit before committing history, retain the current
@@ -2279,10 +2280,12 @@ visit even after the in-memory drawing has expired.
 Graph can retain several paths through a shared source. Use the service
 anchor and the resolved visit for distinct purposes. Drawing a connection
 records its path and witness. Changing an answer changes the inspector
-without redrawing the canvas. A pool shortcut repeats options already on
-the page. Exclude it from group progress and bulk drawing. A slot that opens
-a pool is its own choice. Include it in the card arrow and Draw all, leaving
-members for a separate action. Test switching views before drawing the alternative, removing
+without redrawing the canvas. A named offer participates in ordinary group
+progress and drawing. Add its members only on the destination. A comparison
+draws the other provider and its actual offer. Only a verified membership
+can support a connection to a previously drawn answer. Keep the ambiguous
+state explicit when arrivals converge without a selected path. Test
+switching views before drawing the alternative, removing
 one path to a shared member and returning with Back. A maximum edit can
 move the inspector from an offer to an undrawn general pool. Keep the
 existing frame and camera. Draw adds that origin only when needed.
@@ -2291,7 +2294,8 @@ Register new relationships in `progressionSections.ts` by semantic role and
 direction. Use a stable destination, including the trait key for a heritage
 pool. Compose sections from the actual results before ordering List and Graph.
 Start with parent or rank context, then prerequisites, access, incoming
-effects, direct results, dependents, choices and finally feat catalogs.
+effects, direct results, dependents and choices. Show catalogs as named
+choices. Keep active terms and controls beside their options.
 Keep advancement tables, conditional groups and qualifications together.
 Keep provider order consistent with List when Graph has the corresponding
 typed timing and provider keys. Preserve source order within the other

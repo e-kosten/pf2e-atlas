@@ -346,8 +346,7 @@
 .record-progression li {
   min-inline-size: 0;
 }
-.record-progression__relations > li + li,
-.record-progression__pools > li + li {
+.record-progression__relations > li + li {
   border-block-start: 1px solid var(--line);
 }
 .record-progression__relation {
@@ -447,12 +446,6 @@
 .record-progression__feat-level {
   inline-size: min(100%, 9rem);
 }
-.record-progression__pool-heading {
-  display: flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: var(--space-control) var(--space-group);
-}
 .record-progression__feat-heading {
   display: flex;
   max-inline-size: 21rem;
@@ -534,11 +527,6 @@
 }
 .record-progression__fact {
   padding-block: var(--space-micro);
-}
-.record-progression__pools summary {
-  min-block-size: var(--progression-action-size);
-  align-content: center;
-  cursor: pointer;
 }
 .record-progression__companion-meta {
   color: var(--muted);

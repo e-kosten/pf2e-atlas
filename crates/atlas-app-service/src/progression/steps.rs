@@ -19,6 +19,15 @@ fn key(value: impl Serialize) -> AppServiceResult<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
+pub(super) fn selector(
+    owner: &RecordKey,
+    role: &str,
+    inputs: &Answers,
+    domain: &BTreeSet<RecordKey>,
+) -> AppServiceResult<Box<ProgressionStepView>> {
+    project(owner, key(("selector", role))?, (), domain, (role, inputs))
+}
+
 fn purpose(d: &Decision) -> Terms {
     use Terms::*;
     match d.mode {
@@ -53,6 +62,7 @@ fn project(
         domain.is_empty().then_some(&offer),
     ))?;
     Ok(Box::new(ProgressionStepView {
+        member_routes: vec![],
         purpose,
         pool,
         offer,
@@ -72,7 +82,11 @@ pub(super) fn decision(
     let d = &route.decision;
     project(
         &route.provider,
-        key((scope.choice, purpose(d)))?,
+        key((
+            scope.choice,
+            purpose(d),
+            super::graph::Input::implement_role(&route.provider, d),
+        ))?,
         (d.level, d.mode == Terms::Patron, &scope.fact),
         domain,
         (d, &scope.prior, &scope.fact, answers),
@@ -92,7 +106,11 @@ pub(super) fn collection(
         let fact = scope.and_then(|s| s.fact.as_ref());
         return project(
             provider,
-            key((choice, purpose(d)))?,
+            key((
+                choice,
+                purpose(d),
+                super::graph::Input::implement_role(provider, d),
+            ))?,
             (d.level, d.mode == Terms::Patron, fact),
             domain,
             (
@@ -106,6 +124,12 @@ pub(super) fn collection(
     let mut independent = false;
     let role = match &offer.source {
         PoolSource::Decision(d) if d.mode == Terms::Literal => key((provider, d))?,
+        PoolSource::Decision(d) if matches!(d.mode, Terms::Cultural | Terms::Goblin) => {
+            key("immediate-and-continuing")?
+        }
+        PoolSource::Decision(d) if d.choice == Some(atlas_domain::BuildChoice::Ancestry) => {
+            key("native")?
+        }
         PoolSource::Decision(d) => key(purpose(d))?,
         PoolSource::Selector { mechanism, .. } => match mechanism.as_ref() {
             AccessMechanism::Selectable { selection, .. } => match selection {
@@ -129,7 +153,7 @@ pub(super) fn collection(
             _ => key((provider, offer.source.identity()))?,
         },
         PoolSource::Native => key("native")?,
-        PoolSource::Heritage(_) => key("heritage")?,
+        PoolSource::Heritage(_) => key("native")?,
         PoolSource::Archetype => key("archetype")?,
         PoolSource::Spell { .. } => key(offer
             .spell

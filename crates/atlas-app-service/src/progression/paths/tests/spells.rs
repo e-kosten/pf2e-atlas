@@ -46,20 +46,25 @@ fn reverse(atlas: &Atlas, entry: &ProgressionAccessEntryView, provider: &str, no
     let key = &entry.navigation.record_key;
     let incoming = graph(atlas, key, Incoming);
     assert_eq!(list(atlas, key).available_through.choices, incoming.choices);
-    let links = incoming
-        .choices
-        .iter()
-        .filter(|link| {
-            matches!(&link.subject, ProgressionSubject::Record { record_key } if record_key == provider)
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(links.len(), 1, "{provider} -> {key}");
-    assert_eq!(links[0].witness, entry.routes[0].id);
+    let step = entry.actions.first().unwrap();
+    let scoped = atlas.graph(key, step.visit_scope.as_deref(), Incoming);
+    let links = scoped.decisions.unwrap().choices;
+    assert_eq!(links.len(), 1);
+    let link = &links[0];
+    assert_eq!(link.step.as_ref().unwrap().provider, provider);
+    assert_eq!(link.witness, step.witness);
+    assert!(
+        incoming
+            .choices
+            .iter()
+            .any(|candidate| candidate.step.as_ref().map(|s| &s.pool)
+                == link.step.as_ref().map(|s| &s.pool))
+    );
     assert!(
         notes
             .iter()
             .chain(&entry.qualifications)
-            .all(|note| links[0].qualifications.contains(note))
+            .all(|note| link.qualifications.contains(note))
     );
 }
 
@@ -85,7 +90,13 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
         assert_eq!(view.qualifications, decisions.qualifications);
         assert_eq!(view.choices, decisions.choices);
         if matches!(provider, WIZARD | BARD) {
-            assert_eq!(view.choices.len(), 1);
+            assert_eq!(
+                view.choices
+                    .iter()
+                    .filter(|l| l.role == ProgressionLinkRole::Decision)
+                    .count(),
+                1
+            );
             let ProgressionResult::GraphRoot {
                 workspace_header, ..
             } = atlas.record(provider, None, ProgressionRead::GraphRoot {})
@@ -97,13 +108,12 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
                 Some(if provider == WIZARD { 68 } else { 49 })
             );
         }
-        let context = atlas.context(provider, None, None).unwrap();
-        let direct = context
-            .pools
+        let direct = view
+            .choices
             .iter()
             .filter(|link| {
-                link.section.as_deref() == Some("direct_options")
-                    && matches!(link.subject, ProgressionSubject::Requirement { .. })
+                matches!(link.subject, ProgressionSubject::Requirement { .. })
+                    && link.option_count == Some(count)
             })
             .collect::<Vec<_>>();
         assert_eq!(direct.len(), 1, "{provider}");
@@ -115,15 +125,8 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
         assert!(scope.is_some());
         assert_eq!(link.option_count, Some(count));
         assert!(view.qualifications.is_empty());
-        let mut page = view.direct_options.unwrap();
-        assert_eq!(page.instructions, link.qualifications);
-        let ProgressionResult::DirectOptions { page: first, .. } =
-            atlas.record(provider, None, ProgressionRead::DirectOptions { offset: 0 })
-        else {
-            unreachable!()
-        };
-        assert_eq!(first.instructions, page.instructions);
-        let rules = page.instructions.clone();
+        assert!(view.direct_options.is_none());
+        let rules = link.qualifications.clone();
         let ProgressionSubjectResult::ChoiceOverview {
             node,
             options: Some(mut options),
@@ -143,13 +146,8 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
         let mut seen = BTreeSet::new();
         let mut learned = BTreeSet::new();
         loop {
-            assert_eq!(page.next_offset, options.next_offset);
-            assert_eq!(page.entries.len(), options.entries.len());
-            for (entry, member) in page.entries.iter().zip(&options.entries) {
-                assert_eq!(entry.navigation, member.navigation);
-                assert_eq!(entry.routes, member.routes);
-                assert_eq!(entry.qualifications, member.qualifications);
-                assert_eq!(entry.option_count, member.option_count);
+            assert!(options.member_counts_complete);
+            for entry in &options.entries {
                 assert_eq!(entry.routes.len(), 1);
                 let route = &entry.routes[0];
                 assert!(matches!(
@@ -172,17 +170,10 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
                     learned.insert(route.target.clone());
                 }
             }
-            let Some(offset) = page.next_offset else {
+            let Some(offset) = options.next_offset else {
                 break;
             };
             assert_eq!(offset, seen.len());
-            let ProgressionResult::DirectOptions { page: next, .. } =
-                atlas.record(provider, None, ProgressionRead::DirectOptions { offset })
-            else {
-                unreachable!()
-            };
-            assert!(next.instructions.is_empty());
-            page = next;
             let ProgressionSubjectResult::ChoiceOptions { page: next, .. } = atlas
                 .subject(key, scope, ProgressionSubjectRead::ChoiceOptions { offset })
                 .unwrap()
@@ -210,5 +201,64 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
         if provider == EXPANSION {
             assert!(rules.iter().any(|s| s.contains("psychic")));
         }
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn finder_routes_use_the_actual_destination_in_both_directions() {
+    let atlas = Atlas::open();
+    let elf = "ancestries:PgKmsA2aKdbLU6O0";
+    let overview = list(&atlas, elf);
+    assert!(
+        !overview
+            .available_through
+            .choices
+            .iter()
+            .any(|l| l.title == "Choose an ancestry")
+    );
+    let forward = graph(&atlas, elf, Outgoing);
+    assert_eq!(overview.choices, forward.choices);
+    assert_eq!(forward.choices.len(), 2);
+    let feats = forward
+        .choices
+        .iter()
+        .find(|l| l.title == "Elf feats")
+        .unwrap();
+    assert_eq!(feats.option_count, Some(50));
+    let ProgressionSubject::Pool { key } = &feats.subject else {
+        panic!()
+    };
+    let ProgressionSubjectResult::ChoiceOverview {
+        options: Some(page),
+        ..
+    } = atlas
+        .subject(
+            key,
+            feats.visit_scope.as_deref(),
+            ProgressionSubjectRead::ChoiceOverview {},
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    let elven_lore = page
+        .entries
+        .iter()
+        .find(|r| r.title == "Elven Lore")
+        .unwrap();
+    let member = &elven_lore.navigation.record_key;
+    let incoming = graph(&atlas, member, Incoming);
+    assert!(incoming.choices.iter().any(|l| l.subject == feats.subject));
+    let back = list(&atlas, member);
+    assert_eq!(back.available_through.choices, incoming.choices);
+    for provider in [BARD, WIZARD, "heritages:Nd9hdX8rdYyRozw8"] {
+        let o = list(&atlas, provider);
+        assert!(o.direct_options.is_none(), "{provider}");
+        assert!(
+            o.choices
+                .iter()
+                .any(|l| l.role == ProgressionLinkRole::Pool)
+        );
     }
 }

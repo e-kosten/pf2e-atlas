@@ -26,6 +26,7 @@ export function GraphPathChooser({
   }
   return (
     <Popover
+      destroyOnHidden
       trigger="click"
       placement="bottomRight"
       title="Choose a path"
@@ -41,15 +42,17 @@ export function GraphPathChooser({
         }
       }}
       afterOpenChange={(next) => {
-        if (next)
-          choices.current
-            ?.querySelector<HTMLElement>("a[href], button")
-            ?.focus({ preventScroll: true });
+        const dialog = choices.current;
+        if (next && dialog)
+          (dialog.querySelector<HTMLElement>("a[href], button") ?? dialog).focus({
+            preventScroll: true,
+          });
       }}
       content={
         <section
           ref={choices}
           role="dialog"
+          tabIndex={-1}
           aria-label="Choose a path"
           className="progression-page__path-choices"
           onKeyDownCapture={(event) => {

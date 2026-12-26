@@ -236,41 +236,10 @@ impl SqliteIndexReader {
         if providers.is_empty() {
             return Ok(vec![]);
         }
-        self.spell_selections(Some(providers), None)
-    }
-
-    /// Only providers offering this precise member at acquisition. Earlier
-    /// or later rank unlocks remain separate qualified collection visits.
-    pub fn immediate_spell_providers(
-        &self,
-        member: &RecordKey,
-    ) -> Result<Vec<PoolOffer>, IndexError> {
-        self.count_statement();
-        let spell: bool = self
-            .native()?
-            .prepare_cached(
-                "SELECT EXISTS(
-                    SELECT 1 FROM records r
-                    JOIN spell_projection s ON s.root_record_id=r.record_id
-                    WHERE r.key=?1
-                )",
-            )?
-            .query_row([member.to_string()], |row| row.get(0))?;
-        if !spell {
-            return Ok(vec![]);
-        }
-        self.spell_selections(None, Some(&BTreeSet::from([member.clone()])))
-    }
-
-    fn spell_selections(
-        &self,
-        providers: Option<&BTreeSet<RecordKey>>,
-        members: Option<&BTreeSet<RecordKey>>,
-    ) -> Result<Vec<PoolOffer>, IndexError> {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(vec![]);
         };
-        let mut offers = self.spell_rules(providers, &packs)?;
+        let mut offers = self.spell_rules(Some(providers), &packs)?;
         offers.retain(|o| o.spell.as_ref().is_some_and(PoolSpell::is_immediate));
         let mut lists = BTreeMap::new();
         for offer in &mut offers {
@@ -279,7 +248,7 @@ impl SqliteIndexReader {
             let list = match lists.entry(tradition) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
-                    entry.insert(self.list_members(tradition, members, &packs, true)?)
+                    entry.insert(self.list_members(tradition, None, &packs, true)?)
                 }
             };
             list.apply(offer)?;

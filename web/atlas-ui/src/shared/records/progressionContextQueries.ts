@@ -34,11 +34,8 @@ export function isCollection(
   return (
     target?.kind === "pool" ||
     (target?.kind === "requirement" &&
-      !!context?.pools?.some(
-        (link) =>
-          link.role === "pool" &&
-          sameTarget(target, { ...link.subject, visit_scope: link.visit_scope }),
-      ))
+      !!context?.collection &&
+      sameTarget(target, { ...context.target, visit_scope: context.visit_scope }))
   );
 }
 

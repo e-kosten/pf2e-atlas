@@ -87,7 +87,7 @@ fn progression_page_limit(read: &ProgressionRead, list_page: bool) -> AppService
 
 #[derive(Default, Clone)]
 struct PageOptions {
-    // CLI access entries expose this flag. Flat Finder candidates don't expand.
+    // Retain dependent flags for ordinary access reads. Finder candidates are flat.
     include_access_dependents: bool,
     include_build_choices: bool,
     include_option_counts: bool,
@@ -112,7 +112,7 @@ impl AtlasAppService {
             request.read,
             Some(request.artifact_generation),
             PageOptions {
-                include_access_dependents: false,
+                include_access_dependents: !request.include_build_choices,
                 include_build_choices: request.include_build_choices,
                 include_option_counts: request.include_option_counts,
                 visit_scope: request.visit_scope,
@@ -200,18 +200,24 @@ impl AtlasAppService {
                         "Progression record not found.",
                     )
                 })?;
+            // A reverse offer may grant ancestry access even when the
+            // requested record is a feat and has no ancestry of its own.
+            let incoming = matches!(
+                read,
+                ProgressionRead::Overview { .. }
+                    | ProgressionRead::AvailableThrough { .. }
+                    | ProgressionRead::Graph {
+                        direction: ProgressionPathDirection::Incoming,
+                        offset: 0,
+                        scope: None,
+                    }
+            );
+            let ancestry = incoming
+                || options.visit_scope.is_some()
+                || record.source_type.as_value().is_some_and(|s| s == "ancestry");
             let mut projection = options
                 .include_build_choices
-                .then(|| {
-                    choices::ChoiceProjection::focused(
-                        retrieval,
-                        Some(&key),
-                        record
-                            .source_type
-                            .as_value()
-                            .is_some_and(|s| s == "ancestry"),
-                    )
-                })
+                .then(|| choices::ChoiceProjection::focused(retrieval, Some(&key), ancestry))
                 .transpose()?;
             let visit_scope = options.visit_scope.clone();
             let resolution = projection
@@ -257,7 +263,7 @@ impl AtlasAppService {
                     limit,
                 )?)),
                 ProgressionRead::Family {} => {
-                    ProgressionResult::Family(directory::family(retrieval, &record)?)
+                    ProgressionResult::Family(directory::family(retrieval, &record, options.include_build_choices)?)
                 }
                 ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
                     prerequisites: prerequisites(retrieval, &key)?,
@@ -480,6 +486,7 @@ fn overview(
     let ancestry_feat_pools = requirements
         .records
         .get(&record.key)
+        .filter(|_| projection.graph.choices.is_none())
         .into_iter()
         .flat_map(|progression| &progression.ancestry_access)
         .map(|access| ProgressionPoolView {
@@ -714,13 +721,11 @@ fn available_through(
     Ok(ProgressionAvailableThroughView {
         choices: Vec::new(),
         access_providers: access::reverse(projection, record, 0, limit)?,
-        ancestry_routes: access::ancestry_routes(
-            projection,
-            record,
-            0,
-            include_ancestry_evidence,
-            limit,
-        )?,
+        ancestry_routes: if projection.graph.choices.is_some() {
+            Default::default()
+        } else {
+            access::ancestry_routes(projection, record, 0, include_ancestry_evidence, limit)?
+        },
     })
 }
 

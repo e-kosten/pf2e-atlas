@@ -20,6 +20,7 @@ test("Ancestral Paragon keeps the picker in place when it is also visible at the
   await page.goto(
     "/characters/progression?record=" + encodeURIComponent(paragon) + "&view=list",
   );
+  await link(page, "Choose an ancestry feat").click();
   const path = page.getByRole("group", { name: "Current path", exact: true });
   const field = path.getByRole("button", { name: "Ancestry feat access", exact: true });
   await expect(path).toContainText("Leads to 531 options");
@@ -75,6 +76,7 @@ test("a paged ancestry picker keeps its position and keyboard focus through sear
   await page.goto(
     "/characters/progression?record=" + encodeURIComponent(paragon) + "&view=list",
   );
+  await link(page, "Choose an ancestry feat").click();
   const path = page.getByRole("group", { name: "Current path", exact: true });
   const trigger = path.getByRole("button", {
     name: "Ancestry feat access",
@@ -138,16 +140,8 @@ for (const mode of ["list", "graph", "explore"] as const) {
       test.setTimeout(60000);
       const search = Promise.withResolvers<void>();
       const update = Promise.withResolvers<void>();
-      // Open the picker before the inspector learns it needs direction links.
-      const directions = Promise.withResolvers<void>();
-      const outgoing = Promise.withResolvers<void>();
-      if (mode === "graph")
-        await page.route("**/api/records/progression", async (route) => {
-          const { read }: ProgressionRequest = route.request().postDataJSON();
-          if (read.kind === "graph" && read.scope !== "records")
-            await (read.direction === "incoming" ? directions : outgoing).promise;
-          await route.continue();
-        });
+      // Hold a later options page while the scoped picker is open.
+      const later = Promise.withResolvers<void>();
       const searches: string[] = [];
       await page.route("**/api/progression/subject", async (route) => {
         const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
@@ -156,6 +150,7 @@ for (const mode of ["list", "graph", "explore"] as const) {
           await search.promise;
         }
         if (read.kind === "path_context" && read.edit) await update.promise;
+        if (read.kind === "choice_options" && read.offset > 0) await later.promise;
         await route.continue();
       });
       await page.goto(
@@ -166,6 +161,7 @@ for (const mode of ["list", "graph", "explore"] as const) {
               "&view=" +
               mode,
       );
+      await link(page, "Choose an ancestry feat").click();
       const path = page.getByRole("group", { name: "Current path", exact: true });
       const field = path.getByRole("button", {
         name: "Ancestry feat access",
@@ -179,20 +175,10 @@ for (const mode of ["list", "graph", "explore"] as const) {
       await field.click();
       await expect(popup.getByText("Aiuvarin", { exact: true })).toBeVisible();
       const start = await field.boundingBox();
-      directions.resolve();
-      if (mode === "graph") {
-        await expect(
-          page.getByRole("button", { name: "Available through", exact: true }),
-        ).toBeVisible();
-        expect(Math.abs((await field.boundingBox())!.y - start!.y)).toBeLessThan(8);
-        outgoing.resolve();
-        await expect(
-          page.getByRole("button", { name: "Outgoing", exact: true }),
-        ).toBeVisible();
-        await expect
-          .poll(async () => Math.abs((await field.boundingBox())!.y - start!.y))
-          .toBeLessThan(8);
-      }
+      later.resolve();
+      await expect
+        .poll(async () => Math.abs((await field.boundingBox())!.y - start!.y))
+        .toBeLessThan(8);
       await searchField.fill("Human");
       await expect.poll(() => searches).toEqual(["Human"]);
       await expect(field).toHaveAttribute("aria-expanded", "true");
@@ -436,6 +422,7 @@ test.describe("narrow touch navigation", () => {
     await page.goto(
       "/characters/progression?record=ancestries%3Au1VJEXsVlmh3Fyx0&view=list",
     );
+    await link(page, "Vishkanya heritages").tap();
     const oldBlood = link(page, "Old-Blood Vishkanya");
     const row = oldBlood.locator("xpath=ancestor::li[1]");
     await expect(row.getByText("Leads to 2 options", { exact: true })).toBeVisible();
@@ -625,7 +612,7 @@ test("a scoped requirement keeps its fact and filtered choices across List and G
     .getByRole("navigation", { name: "On this page" })
     .getByRole("button", { name: "Options", exact: true });
   await expect(count).toHaveAttribute("aria-description", "419", { timeout: 20_000 });
-  await link(page, "View general choice").click();
+  await link(page, "View all sources").click();
   await expect(options(page)).toHaveCount(0);
   await avenger.click();
   await expect(count).toHaveAttribute("aria-description", "458", { timeout: 20_000 });
@@ -702,6 +689,9 @@ test("a failed Graph switch keeps the scoped record and retries its exact path",
   await page.goto("/characters/progression?record=" + bard + "&view=list");
   await link(page, "Choose a muse").click();
   await link(page, "Enigma").click();
+  await expect(
+    page.getByRole("heading", { name: "Enigma", exact: true, level: 1 }),
+  ).toBeVisible();
   const provider = page.getByText("Through Bard Dedication", { exact: true });
   const title = page.getByRole("heading", { name: "Enigma", exact: true });
   await expect(provider).toBeVisible();
@@ -879,14 +869,13 @@ test("the Elf title opens the feat pool and the book reads the ancestry", async 
   await expect(
     page.locator(".progression-graph__card").filter({ hasText: "Elf" }),
   ).toContainText("Leads to 50 options");
-  await expect(
-    panel.getByRole("link", { name: "Browse all Elf feats", exact: true }),
-  ).toHaveAttribute("href", /pool=[^&]+&view=graph/);
-  await panel
-    .getByRole("link", { name: "View full Elf progression", exact: true })
-    .click();
+  await expect(panel).not.toContainText("Browse all Elf feats");
+  await expect(panel).not.toContainText("View full Elf progression");
+  await panel.getByRole("link", { name: "Elf", exact: true }).click();
   await expect(page).toHaveURL(/record=ancestries[^&]+&view=graph/);
-  await expect(panel).toContainText("Heritage choices");
+  await expect(panel).toContainText("Elf heritages");
+  await expect(panel).toContainText("Elf feats");
+  await expect(panel).not.toContainText("Ancient Elf");
   await expect(panel).not.toContainText("Unable to load");
 });
 
@@ -937,6 +926,9 @@ test("removing a general Enigma branch preserves the drawn Bard Dedication refer
   await page.goto("/characters/progression?record=" + bard + "&view=list");
   await link(page, "Choose a muse").click();
   await link(page, "Enigma").click();
+  await expect(
+    page.getByRole("heading", { name: "Enigma", exact: true, level: 1 }),
+  ).toBeVisible();
   await expect(
     page.getByText("Through Bard Dedication", { exact: true }),
   ).toBeVisible();

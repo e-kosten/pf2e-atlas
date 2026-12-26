@@ -5,6 +5,7 @@ mod dependencies;
 pub(super) mod forward;
 mod inputs;
 pub(super) mod offers;
+pub(super) mod selector;
 pub(super) use decisions::{Continuation, compatible_cause, continuation, forward_decision};
 pub(super) mod contributions;
 
@@ -83,7 +84,9 @@ impl Path {
         match &self.target {
             ProgressionSubject::Record { record_key } => {
                 let key = RecordKey::parse(record_key).map_err(|_| invalid())?;
-                if let Some(scope) = &self.base {
+                if let Some(scope) = &self.base
+                    && reader.member_origin.is_none()
+                {
                     let binding = RecordBinding::resolve(reader, &key, scope)?;
                     let ordinary = binding.ordinary();
                     result.binding = Some(binding);
@@ -121,7 +124,6 @@ pub(super) struct Resolution {
     pub binding: Option<RecordBinding>,
     pub contributions: Contributions,
     pub allowed: Option<BTreeSet<RecordKey>>,
-    pub pools: BTreeSet<PoolKey>,
     excluded: BTreeSet<RecordKey>,
     exits: Vec<ProgressionLinkView>,
     controls: Vec<ProgressionInputView>,
@@ -143,7 +145,8 @@ impl Resolution {
         let mut allowed = BTreeSet::new();
         let mut filtered = false;
         for domain in domains {
-            let Some(values) = inputs::selector(domain).and_then(|role| answers.get(role)) else {
+            let Some(values) = selector::role(&domain.mechanism).and_then(|role| answers.get(role))
+            else {
                 allowed.extend(domain.members.iter().cloned());
                 continue;
             };
@@ -161,7 +164,6 @@ impl Resolution {
                         values.contains(&source.to_string()) && pools.contains(pool)
                     })
                 {
-                    self.pools.insert(pool.clone());
                     allowed.extend(members.iter().cloned());
                 }
             }
@@ -173,6 +175,17 @@ impl Resolution {
     }
 }
 
+fn member_origin(
+    reader: &ChoiceProjection<'_>,
+    owner: &RecordKey,
+    raw: &str,
+) -> AppServiceResult<Option<Box<ProgressionChoiceSourceView>>> {
+    if let Some(link) = selector::member_origin(reader, owner, raw)? {
+        return Ok(Some(link));
+    }
+    collections::member_origin(reader, owner, raw)
+}
+
 fn resolve(
     reader: &mut ChoiceProjection<'_>,
     path: &mut Path,
@@ -181,6 +194,10 @@ fn resolve(
 ) -> AppServiceResult<Resolution> {
     if !path.trace.is_empty() {
         forward::restore_trace(reader, path)?;
+    }
+    if let (ProgressionSubject::Record { record_key }, Some(raw)) = (&path.target, &path.base) {
+        let key = RecordKey::parse(record_key).map_err(|_| invalid())?;
+        reader.member_origin = member_origin(reader, &key, raw)?;
     }
     let mut result = Resolution::default();
     let Some(owner) = path.owner(reader, &mut result)? else {
@@ -195,7 +212,20 @@ fn resolve(
         }
         return Ok(result);
     }
-    let domains = reader.selection_domains(&owner)?;
+    let domains =
+        if !path.answers.is_empty() && matches!(path.target, ProgressionSubject::Record { .. }) {
+            reader.selection_domains(&owner)?
+        } else {
+            vec![]
+        };
+    let is_selector = |key: &str| {
+        domains
+            .iter()
+            .any(|d| selector::role(&d.mechanism) == Some(key))
+    };
+    if edit.is_some_and(|change| is_selector(&change.input)) {
+        return Err(invalid());
+    }
     let receipts = if matches!(path.target, ProgressionSubject::Record { .. })
         || !path.answers.is_empty() && matches!(path.target, ProgressionSubject::Choice { .. })
     {
@@ -245,6 +275,9 @@ fn resolve(
     };
     inputs::validate(&questions, &path.answers)?;
     for question in &questions {
+        if is_selector(&question.key) {
+            continue;
+        }
         if !question.editable {
             if let Some(picks) = path.answers.get(&question.key) {
                 result
@@ -295,6 +328,12 @@ pub(super) fn record(
     scope: Option<&str>,
 ) -> AppServiceResult<Resolution> {
     if !scope.is_some_and(|s| s.starts_with(PREFIX)) {
+        if let Some(raw) = scope
+            && let Some(link) = member_origin(reader, key, raw)?
+        {
+            reader.member_origin = Some(link);
+            return Ok(Resolution::default());
+        }
         return Ok(Resolution {
             binding: scope
                 .map(|text| RecordBinding::resolve(reader, key, text))
@@ -370,6 +409,58 @@ pub(super) fn choice(
     Ok(result)
 }
 
+fn restricts_record(
+    reader: &ChoiceProjection<'_>,
+    member: &RecordKey,
+    binding: &RecordBinding,
+) -> AppServiceResult<bool> {
+    if !binding.ordinary() {
+        return Ok(true);
+    }
+    // An ordinary member can still be limited to a specific acquisition
+    // role. Offer a way back only if that hides an actual consequence.
+    let route = binding.scope.active(&reader.catalog)?;
+    let Some(input) = contributions::Input::selected(route) else {
+        return Ok(false);
+    };
+    Ok(reader
+        .contributed_paths(member)?
+        .iter()
+        .any(|path| !input.permits(path)))
+}
+
+/// Navigation out of a restricted visit is useful only when there is
+/// information the current path cannot show.
+fn general(context: &mut ProgressionPathContextView, title: &str) {
+    context.exits.push(ProgressionLinkView {
+        proposition: None,
+        step: None,
+        offer_maximum: None,
+        subject: context.target.clone(),
+        title: title.into(),
+        witness: format!("general:{}", id(&context.target)),
+        role: ProgressionLinkRole::General,
+        visit_scope: None,
+        option_count: None,
+        qualifications: vec![],
+    });
+}
+
+fn input_options(
+    view: ProgressionInputView,
+    query: &str,
+    offset: usize,
+) -> ProgressionSubjectResult {
+    ProgressionSubjectResult::InputOptions {
+        input: view.key,
+        query: query.into(),
+        offset,
+        total: view.total,
+        options: view.options,
+        next_offset: view.next_offset,
+    }
+}
+
 pub(super) fn context(
     retrieval: &AtlasRetrievalService,
     request: &ProgressionSubjectRequest,
@@ -393,6 +484,13 @@ pub(super) fn context(
         return Err(invalid());
     }
     let mut path = Path::parse(target, request.visit_scope.as_deref())?;
+    if selector::is_key(&request.key) {
+        if !matches!(target, ProgressionSubject::Choice { .. }) {
+            return Err(invalid());
+        }
+        let reader = ChoiceProjection::focused(retrieval, None, false)?;
+        return selector::context(&reader, path, edit, query).map(Some);
+    }
     let root = match target {
         ProgressionSubject::Record { record_key } => {
             Some(RecordKey::parse(record_key).map_err(|_| invalid())?)
@@ -408,7 +506,7 @@ pub(super) fn context(
     };
     let ancestry = root
         .as_ref()
-        .is_some_and(|r| r.pack().as_str() == "ancestries")
+        .is_some_and(|r| r.pack().as_str() == "ancestries" || path.base.is_some())
         || request.key == BuildChoice::Ancestry.id()
         || matches!(target, ProgressionSubject::Pool { .. });
     let mut reader = ChoiceProjection::focused(retrieval, root.as_ref(), ancestry)?;
@@ -444,14 +542,7 @@ pub(super) fn context(
             .into_iter()
             .find(|c| c.key == input)
             .ok_or_else(invalid)?;
-        return Ok(Some(ProgressionSubjectResult::InputOptions {
-            input: input.into(),
-            query: query.into(),
-            offset,
-            total: view.total,
-            options: view.options,
-            next_offset: view.next_offset,
-        }));
+        return Ok(Some(input_options(view, query, offset)));
     }
     let mut context = ProgressionPathContextView {
         traced_member: None,
@@ -462,15 +553,31 @@ pub(super) fn context(
         controls: resolved.controls,
         option_count: None,
         anchor: None,
-        pools: vec![],
-        maximum_levels: vec![],
-        maximum_level: None,
+        collection: false,
+        levels: vec![],
+        level: None,
         offer_maximum: None,
         exits: resolved.exits,
         cleared: resolved.cleared,
         recovery: None,
     };
+    if let ProgressionSubject::Requirement { key } = target
+        && collections::key(key)?.is_none()
+        && let Some(raw) = path.base.as_deref()
+        && super::facts::scoped_requirement(raw)?
+    {
+        general(&mut context, "View general requirement");
+    }
     if let Some(key) = root {
+        if let Some(binding) = &resolved.binding
+            && restricts_record(&reader, &key, binding)?
+        {
+            general(&mut context, "View general progression");
+        } else if let Some(source) = &reader.member_origin
+            && choices::more_sources(&reader, &key, source)?
+        {
+            general(&mut context, "View all sources");
+        }
         let titles = record_summaries(&reader, [&key])?;
         let title = record_title(titles.get(&key).ok_or_else(invalid)?);
         // The picked spell owns its scoped continuation. It has no editable
@@ -495,7 +602,6 @@ pub(super) fn context(
                 proposition: None,
                 step: None,
                 offer_maximum: None,
-                section: None,
                 subject: target.clone(),
                 title,
                 witness: format!("origin:{key}"),
@@ -510,6 +616,24 @@ pub(super) fn context(
         && let Some(raw) = &path.base
     {
         let step = ChoiceScope::parse(raw)?;
+        if step.member.is_some() || step.fact.is_some() {
+            let unbound = ChoiceScope {
+                provider: None,
+                route: None,
+                prior: None,
+                member: None,
+                fact: None,
+                choice: step.choice,
+            };
+            let available = step.routes(&reader.catalog);
+            if unbound.routes(&reader.catalog).iter().any(|route| {
+                !available
+                    .iter()
+                    .any(|r| r.provider == route.provider && r.decision == route.decision)
+            }) {
+                general(&mut context, "View all sources");
+            }
+        }
         if step.provider.is_some() {
             if let Ok(route) = step.active(&reader.catalog) {
                 let n = step.candidates(&reader.catalog, route).len();
@@ -521,16 +645,20 @@ pub(super) fn context(
                         prior: None,
                         ..step.clone()
                     };
-                    let mut link = choices::link(&broad, None, None)?;
-                    link.title = "View all causes".into();
-                    context.exits.push(link);
+                    let count = broad.candidates(&reader.catalog, route).len();
+                    if count > n {
+                        let mut link = choices::link(&broad, None, Some(count))?;
+                        link.step = Some(broad.step(&reader.catalog, route, &path.answers)?);
+                        link.role = ProgressionLinkRole::Broader;
+                        link.title = "View all causes".into();
+                        context.exits.push(link);
+                    }
                 }
             } else if edit.is_some() {
                 context.recovery = Some(ProgressionLinkView {
                     proposition: None,
                     step: None,
                     offer_maximum: None,
-                    section: None,
                     witness: "earlier".into(),
                     role: ProgressionLinkRole::Reference,
                     title: "Return to the previous choice".into(),
@@ -548,14 +676,7 @@ pub(super) fn context(
         }
     }
     reader.answers = path.answers;
-    collections::describe(
-        &reader,
-        &mut context,
-        path.base.as_deref(),
-        resolved.binding.as_ref(),
-        &resolved.pools,
-        pool_edit,
-    )?;
+    collections::describe(&reader, &mut context, path.base.as_deref(), pool_edit)?;
     Ok(Some(ProgressionSubjectResult::PathContext {
         context: Box::new(context),
     }))

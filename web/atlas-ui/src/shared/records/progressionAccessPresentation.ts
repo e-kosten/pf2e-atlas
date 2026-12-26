@@ -223,6 +223,16 @@ export function levelGroupFacts(
   return skill ? [comparison.role, ...comparison.notes] : comparison.notes;
 }
 
+// The reverse collection link names the pool. Keep each way the selected
+// member enters it together, including exceptions to the printed level.
+export function memberRouteFacts(route: ProgressionAccessOccurrenceView) {
+  const comparison = providerComparison([route]);
+  return [
+    ...(comparison?.timing ? [comparison.timing] : []),
+    ...(levelGroupFacts(route, comparison) ?? accessRouteNotes(route)),
+  ];
+}
+
 export function selectorSummary(selector: ProgressionSelectorView): string[] {
   return [
     `Selector level ${selector.selector_level}`,

@@ -87,7 +87,12 @@ spell. Verify the continuation only on the selected cantrip. Compare all
 seven causes from Champion Dedication with the different sets of five reached
 through Sarenrae and Asmodeus. Check **View all causes** and Back, including
 the source and sanctification requirements. Exercise the Ancestral Paragon
-picker through scrolling, paging, failed searches and Retry.
+picker on **Choose an ancestry feat** through scrolling, paging, failed
+searches and Retry. Combine Human and Elf and compare against each alone.
+Check that Elf exposes separate heritages and feats. Trace Elven Lore back
+through the feat pool and the intermediate Adopted Ancestry choice. Verify
+Combat Grab at level 2 from Fighter and level 4 from Wrestler. Exercise
+both exact and maximum edits on a daily offer and check Back after widening.
 
 The service audits compare prepared providers and members against the
 checked declarations and source packs. They walk List and Graph relationships

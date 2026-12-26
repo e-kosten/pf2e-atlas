@@ -180,10 +180,7 @@ impl Builder<'_> {
                         humanoid,
                     )
                 {
-                    pool.offers.push(PoolOffer::new(
-                        route.provider.clone(),
-                        PoolSource::Decision(route.decision.clone()),
-                    ));
+                    pool.offers.push(PoolOffer::permission(route));
                 }
             }
         }

@@ -50,6 +50,7 @@ export function ProgressionInspectorGroup({
   grouped,
   total,
   shown,
+  rowCount,
   draw,
   drawLabel,
   remove,
@@ -64,6 +65,7 @@ export function ProgressionInspectorGroup({
   open: boolean;
   total?: number;
   shown: number;
+  rowCount?: number;
   draw?: Command;
   drawLabel?: string;
   remove?: Command;
@@ -73,7 +75,10 @@ export function ProgressionInspectorGroup({
 }) {
   const bodyId = useId();
   const Heading = subject ? "div" : "h6";
-  const progress = total ? `${shown} of ${total} on graph` : undefined;
+  const count = rowCount ?? total;
+  const progress = total
+    ? `${shown} of ${total}${count === total ? "" : " direct"} on graph`
+    : undefined;
   return (
     <>
       {grouped && (
@@ -91,7 +96,7 @@ export function ProgressionInspectorGroup({
             role={subject ? "heading" : undefined}
             aria-level={subject ? 6 : undefined}
             className="progression-graph__group-title"
-            aria-label={total ? `${label} (${total})` : label}
+            aria-label={count ? `${label} (${count})` : label}
             data-subject={subject ? "" : undefined}
           >
             <Button
@@ -106,9 +111,13 @@ export function ProgressionInspectorGroup({
               onClick={toggle}
             >
               {!subject && title}
-              {!subject && progress && (
+              {!subject && !!count && (
                 <span className="progression-graph__progress">
-                  {shown ? progress : `(${total})`}
+                  {count === total
+                    ? shown
+                      ? progress
+                      : `(${count})`
+                    : `(${count})${progress ? " · " + progress : ""}`}
                 </span>
               )}
             </Button>

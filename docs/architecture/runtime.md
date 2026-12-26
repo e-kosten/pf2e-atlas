@@ -599,31 +599,39 @@ faithfully, use a unique attributed passage or open the provider. See the
 [route audit](../development/validation.md#progression-route-audit) for checks
 when updating the source.
 
-A family read returns family-specific details and a `feat_pools` array. Each
-descriptor supplies the grouped request pool and ordered selections. The first
-selection covers all levels. An unlisted level is a separate selection. Class
-and ancestry feats use printed levels. Archetypes use offered levels. Heritage
-pools retain their own trait identity and source evidence. The browser owns
-section order, selected level and navigation. The embedded reader and CLI
-can discover access through the overview without fetching family details.
+The ordinary family API returns family details and descriptors for grouped
+feat reads. Finder opts into named destinations. Its family read keeps class
+advancement, parent and heritage identity while omitting member lists and
+group descriptors. Its record overview and first unsliced Graph page carry
+the same decisions. Search, CLI and the ordinary progression predicate retain
+their independent membership and relationship semantics.
 
-A collection and a decision can share members. The collection is a
-browsable domain such as wizard feats. The decision names what a particular
-source asks the player to choose. `atlas-index` derives domains, offers and
-their reverse memberships from the admitted selectors, class and ancestry
-families, archetype lists, reviewed decisions and spell predicates. A reverse
-trace narrows providers to witnesses for that member while the pool remains
-browsable. Membership alone does not enable a Progression shortcut or add
-a reverse section. The ordinary Has progression predicate and CLI keep
-their existing meaning.
+The index resolves candidate domains and occurrence evidence from admitted
+selectors, class and ancestry families, archetype journals, reviewed
+decisions and spells. The app service gives each declaration one owner.
+A shared question owns its answers. A selection from an established
+collection opens a qualified visit to that collection. A choice of class
+or ancestry access across several pools uses one selector visit for all
+applicable answers, even after narrowing to a single source. Only local
+alternatives without their own destination stay on the provider.
 
-The provider, source and independent selection slot identify an offer.
-Class, general and skill feat pools accept an optional maximum. The service
-prefills it from the checked selection terms. A lower maximum filters the
-qualified members by printed feat level before paging. A higher maximum or
-clearing a true cap starts an ordinary visit with the requested maximum.
-Only the visit contains this filter. The structural anchor, occurrence and
-underlying count remain stable across filters on the same offer.
+Reverse links trace an actual answer back to the supplying step. A trace
+can limit sources without shrinking the browsable set. For example, choosing
+Elf through Adopted Ancestry opens Elf feats. Tracing Elven Lore can identify
+both that feat and the ancestry answer. The ancestry record remains a
+reading destination. Revalidate the provider, occurrence, inputs and member
+before applying an arrival. Equal offers can share a display while the
+underlying visits keep distinct terms and receipts. A comparison to a
+narrower selector uses its own destination and supplies no access to the
+broader domain.
+
+Apply feat filters before paging. An exact level uses the archetype's offered
+levels where applicable and the printed level otherwise. Preserve multiple
+witnesses and an unlisted level. Class, general and skill pools also support
+a maximum prefilled from the offer. A tighter filter preserves the offer and
+its structural count. Widening beyond the cap or clearing it releases its
+dependent terms and opens an ordinary visit. The scoped path stores the
+display filter. Offer equality uses the underlying domain before filtering.
 
 The service checks a path against the same reference on every read. It
 resolves the applicable provider and typed inputs before paging. Class

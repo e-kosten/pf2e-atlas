@@ -6,6 +6,7 @@ import {
   presentation,
   groupedSections,
   withOutcomes,
+  optionInstructions,
   type OutcomeSection,
   section,
   featLevel,
@@ -36,7 +37,7 @@ import {
   requirementItemId,
   shownDependents,
   witnessId,
-  isGraphShortcut,
+  isComparison,
   type GraphChoice,
   type GraphContents,
   type GraphDirection,
@@ -72,7 +73,6 @@ export type InspectedChoice = {
   relatedOffers?: Offer[];
   occurrences?: Offer[];
   represented?: boolean;
-  matchedMember?: boolean;
 };
 export type GraphRelationship =
   | { kind: "connector"; id: string }
@@ -376,26 +376,24 @@ export function resolveChoices(
   inspected: readonly InspectedChoice[],
 ): InspectedChoice[] {
   const byPeer = new Map<string, InspectedChoice | null>();
-  const rows = inspected.map(
-    ({ choice, connector, via, matchedMember }): InspectedChoice => {
-      const row: InspectedChoice = { choice, connector, via, matchedMember };
-      if (choice.kind === "access" || choice.group) return row;
-      const source = directRecord(choice.clause);
-      if (!source) return row;
-      const target = graphItemId(choice.item)!;
-      if ((direction === "up" ? target : source) !== subject) return row;
-      const peer = direction === "up" ? source : target;
-      if (byPeer.has(peer)) {
-        const prior = byPeer.get(peer);
-        if (prior) prior.direct = undefined;
-        byPeer.set(peer, null);
-      } else {
-        row.direct = { source, target };
-        byPeer.set(peer, row);
-      }
-      return row;
-    },
-  );
+  const rows = inspected.map(({ choice, connector, via }): InspectedChoice => {
+    const row: InspectedChoice = { choice, connector, via };
+    if (choice.kind === "access" || choice.group) return row;
+    const source = directRecord(choice.clause);
+    if (!source) return row;
+    const target = graphItemId(choice.item)!;
+    if ((direction === "up" ? target : source) !== subject) return row;
+    const peer = direction === "up" ? source : target;
+    if (byPeer.has(peer)) {
+      const prior = byPeer.get(peer);
+      if (prior) prior.direct = undefined;
+      byPeer.set(peer, null);
+    } else {
+      row.direct = { source, target };
+      byPeer.set(peer, row);
+    }
+    return row;
+  });
   for (const row of rows) {
     const { choice } = row;
     if (choice.kind !== "access" || choice.route.kind !== "offer") continue;
@@ -679,7 +677,7 @@ export function inspectorGroups(
   inspected: readonly InspectedChoice[],
   {
     family,
-    optionInstructions,
+    optionInstructions: instructions,
     outcomePages = [],
   }: {
     family?: ProgressionFamilyView;
@@ -827,7 +825,7 @@ export function inspectorGroups(
   )
     providers.rows = [...orderProviderRows(providers.rows)];
   const direct = groups.find((group) => group.kind === "direct_options");
-  if (direct && optionInstructions?.length) direct.notes = optionInstructions;
+  if (direct && instructions?.length) direct.notes = instructions;
   const selectable = groups.find((group) => group.kind === "selectable");
   if (selectable) {
     selectable.notes = selectionInstructions(
@@ -839,7 +837,18 @@ export function inspectorGroups(
   return withOutcomes(
     groups.filter(({ rows }) => rows.length),
     outcomePages,
-    direct?.notes,
+    optionInstructions(
+      direction === "down"
+        ? access.flatMap(({ choice }) =>
+            choice.kind === "access" &&
+            choice.action &&
+            (choice.action.role === "decision" || choice.action.role === "pool")
+              ? [choice.action]
+              : [],
+          )
+        : [],
+      direct?.notes,
+    ),
   );
 }
 
@@ -985,9 +994,9 @@ export function sectionOptions(
       choice.kind === "access" && direction === "down"
         ? (choice.route.path?.answer ?? key)
         : key;
-    if (!isGraphShortcut(choice)) {
+    if (!isComparison(choice)) {
       answers.add(answer);
-      if (row.connector || row.matchedMember) drawn.add(answer);
+      if (row.connector) drawn.add(answer);
     }
     const prior = options.get(key);
     if (!prior) {
@@ -998,19 +1007,15 @@ export function sectionOptions(
       (prior.occurrences ??= [prior.choice]).push(choice);
       if (!row.connector) prior.connector = undefined;
     }
-    if (
-      (!row.matchedMember || row.connector) &&
-      !(choice.kind === "access" && choice.comparison)
-    )
-      choices.set(choice.id, choice);
+    if (!isComparison(choice)) choices.set(choice.id, choice);
   }
   // Non-choice relationships still report complete coverage of a provider,
   // including each declared occurrence. Qualified answers count once.
   for (const [key, option] of options)
-    if (!option.connector && !option.matchedMember && answers.has(key))
-      drawn.delete(key);
+    if (!option.connector && answers.has(key)) drawn.delete(key);
   return {
     total: answers.size,
+    rowCount: display.length,
     shown: drawn.size,
     choices: [...choices.values()],
     display,

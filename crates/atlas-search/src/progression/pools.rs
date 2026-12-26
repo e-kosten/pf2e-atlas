@@ -61,10 +61,4 @@ impl AtlasRetrievalService {
     ) -> Result<Vec<PoolOffer>, SearchError> {
         Ok(self.index.immediate_spell_offers(providers)?)
     }
-    pub fn immediate_spell_providers(
-        &self,
-        member: &RecordKey,
-    ) -> Result<Vec<PoolOffer>, SearchError> {
-        Ok(self.index.immediate_spell_providers(member)?)
-    }
 }

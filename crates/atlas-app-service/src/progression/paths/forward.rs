@@ -329,7 +329,6 @@ impl Destinations {
                     title: entry.title.clone(),
                     option_count: count,
                     visit_scope: Some(scope),
-                    section: None,
                     qualifications: vec![],
                 });
             }
@@ -512,10 +511,9 @@ pub(super) fn picked(
                 record_title(titles.get(&key).ok_or_else(invalid)?)
             ),
             witness: format!("continue:{owner}:{key}"),
-            role: ProgressionLinkRole::Decision,
+            role: ProgressionLinkRole::Continue,
             visit_scope: Some(address),
             option_count: count,
-            section: None,
             subject: ProgressionSubject::Record {
                 record_key: key.to_string(),
             },

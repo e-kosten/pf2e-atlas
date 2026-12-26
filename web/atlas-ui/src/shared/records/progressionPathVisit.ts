@@ -27,8 +27,6 @@ export function readListState(
     progressionVisitKey(visit, generation, selection, "view"),
   );
   const view = prior && {
-    featLevel: prior.featLevel,
-    heritageLevels: prior.heritageLevels,
     // A live List edit restores the picker itself. Replaying the stored
     // entry offset here would scroll away from it after the route renders.
     scroll: mode === "graph" ? { list: prior.scroll.list } : {},

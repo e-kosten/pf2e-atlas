@@ -3,8 +3,7 @@ use super::*;
 mod local;
 pub(super) use local::local_key;
 const PAGE: usize = 40;
-const CLASS: &str = "own-class";
-const ACCESS: &str = "ancestry-access";
+use selector::{ACCESS, CLASS};
 
 pub(super) struct Question {
     pub key: String,
@@ -95,15 +94,49 @@ impl Question {
     }
 }
 
-pub(super) fn selector(domain: &SelectionDomain) -> Option<&'static str> {
-    let AccessMechanism::Selectable { selection, .. } = domain.mechanism else {
-        return None;
+pub(super) fn selector_question(
+    reader: &ChoiceProjection<'_>,
+    domain: &SelectionDomain,
+) -> AppServiceResult<Question> {
+    let key = selector::role(&domain.mechanism).ok_or_else(invalid)?;
+    let mut input = if key == CLASS {
+        Question::new(key, "Your class", 1)
+    } else {
+        Question::new(key, "Ancestry feat access", 64)
     };
-    match selection {
-        AccessSelection::OwnClassFeat { .. } => Some(CLASS),
-        AccessSelection::ApplicableAncestryFeat { .. } => Some(ACCESS),
-        _ => None,
+    let mut classes = BTreeSet::new();
+    for pool in domain.pools.keys() {
+        match pool {
+            PoolKey::Class(key) => {
+                classes.insert(key.clone());
+            }
+            PoolKey::Ancestry(t) => {
+                let mut label = reader.trait_label(t).unwrap_or(t).to_owned();
+                if let Some(initial) = label.get_mut(..1) {
+                    initial.make_ascii_uppercase()
+                }
+                input.values.insert(t.clone(), label);
+            }
+            _ => {}
+        }
     }
+    input.records(reader, &classes)?;
+    if key == ACCESS {
+        let sources = domain
+            .providers
+            .iter()
+            .filter(|(_, pools)| pools.len() > 1)
+            .map(|(k, _)| k.clone())
+            .collect::<BTreeSet<_>>();
+        input.records(reader, &sources)?;
+        for source in sources {
+            if let Some(label) = input.values.get_mut(&source.to_string()) {
+                label.push_str(" (heritage)");
+            }
+        }
+        input.limit = input.values.len().max(2);
+    }
+    Ok(input)
 }
 
 pub(super) fn questions(
@@ -114,48 +147,12 @@ pub(super) fn questions(
     path: &Path,
 ) -> AppServiceResult<Vec<Question>> {
     let mut questions = vec![];
+    // Older record visits can carry a previously supplied filter. Check
+    // its values here, then expose it only on the named choice.
     for domain in domains {
-        let Some(key) = selector(domain) else {
-            continue;
-        };
-        let mut input = if key == CLASS {
-            Question::new(key, "Your class", 1)
-        } else {
-            Question::new(key, "Ancestry feat access", 64)
-        };
-        let mut classes = BTreeSet::new();
-        for pool in domain.pools.keys() {
-            match pool {
-                PoolKey::Class(key) => {
-                    classes.insert(key.clone());
-                }
-                PoolKey::Ancestry(t) => {
-                    let mut label = reader.trait_label(t).unwrap_or(t).to_owned();
-                    if let Some(initial) = label.get_mut(..1) {
-                        initial.make_ascii_uppercase()
-                    }
-                    input.values.insert(t.clone(), label);
-                }
-                _ => {}
-            }
+        if selector::role(&domain.mechanism).is_some_and(|role| path.answers.contains_key(role)) {
+            questions.push(selector_question(reader, domain)?);
         }
-        input.records(reader, &classes)?;
-        if key == ACCESS {
-            let sources = domain
-                .providers
-                .iter()
-                .filter(|(_, pools)| pools.len() > 1)
-                .map(|(k, _)| k.clone())
-                .collect::<BTreeSet<_>>();
-            input.records(reader, &sources)?;
-            for source in sources {
-                if let Some(label) = input.values.get_mut(&source.to_string()) {
-                    label.push_str(" (heritage)");
-                }
-            }
-            input.limit = input.values.len().max(2);
-        }
-        questions.push(input);
     }
     if matches!(path.target, ProgressionSubject::Record { .. }) {
         for route in reader.catalog.from_provider(owner) {

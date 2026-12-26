@@ -59,17 +59,26 @@ fn members(
         }
         result
     };
-    let direct = keys(page);
-    for pool in context
-        .pools
-        .iter()
-        .filter(|p| p.section.as_deref() == Some("direct_options"))
-    {
+    assert_eq!(list.choices, graph.choices, "{provider}");
+    let mut results = keys(page);
+    for pool in list.choices.iter().filter(|p| {
+        matches!(
+            collections::key(id(&p.subject)),
+            Ok(Some(PoolKey::Class(_)))
+        )
+    }) {
         let (_, page) = atlas.pool(pool);
-        assert_eq!(direct, keys(page), "{provider} pool");
-        assert_eq!(pool.option_count.unwrap_or_default(), direct.len());
+        assert_eq!(page.step, pool.step);
+        let members = keys(page);
+        assert_eq!(pool.option_count.unwrap_or_default(), members.len());
+        for (member, conditions) in members {
+            assert!(
+                results.insert(member, conditions).is_none(),
+                "{provider} duplicated a class option"
+            );
+        }
     }
-    direct
+    results
 }
 
 #[test]
@@ -186,7 +195,7 @@ fn local_conditions_use_their_checked_prior_domain() {
 
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
-fn qualified_choice_and_collection_issue_the_same_actions_on_every_page() {
+fn named_choices_retain_the_same_member_actions_on_every_page() {
     let atlas = Atlas::open();
     for (provider, input, op, prior, count) in [
         (
@@ -219,12 +228,27 @@ fn qualified_choice_and_collection_issue_the_same_actions_on_every_page() {
             .find(|link| link.option_count == Some(count))
             .expect("broad decision");
         let context = atlas.follow(&decision);
-        let pool = context
-            .pools
-            .iter()
-            .chain(&broad.pools)
-            .find(|link| link.option_count == Some(count))
-            .expect("broad pool");
+        assert_eq!(context.option_count, Some(count));
+        let ProgressionResult::Overview(list) = atlas.record(
+            provider,
+            None,
+            ProgressionRead::Overview {
+                include_first_pool: true,
+                include_entry_requirements: true,
+                include_ancestry_evidence: true,
+                include_workspace_header: true,
+            },
+        ) else {
+            panic!()
+        };
+        assert!(list.direct_options.is_none());
+        assert_eq!(
+            list.choices
+                .iter()
+                .filter(|l| l.option_count == Some(count))
+                .collect::<Vec<_>>(),
+            [&decision]
+        );
         let load = |link: &ProgressionLinkView, offset: usize| {
             let ProgressionSubjectResult::ChoiceOptions { page, .. } = atlas
                 .subject(
@@ -241,9 +265,24 @@ fn qualified_choice_and_collection_issue_the_same_actions_on_every_page() {
         let mut seen = BTreeSet::new();
         let mut offset = 0;
         loop {
-            let page = load(pool, offset);
-            let direct = load(&decision, offset);
-            assert_eq!(page.next_offset, direct.next_offset);
+            let page = load(&decision, offset);
+            let members = page
+                .entries
+                .iter()
+                .map(|row| row.navigation.record_key.clone())
+                .collect::<Vec<_>>();
+            let ProgressionSubjectResult::ChoiceMembers { page: direct, .. } = atlas
+                .subject(
+                    id(&decision.subject),
+                    decision.visit_scope.as_deref(),
+                    ProgressionSubjectRead::ChoiceMembers { members },
+                )
+                .unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(direct.step, decision.step);
+            assert_eq!(page.step, decision.step);
             assert_eq!(page.entries.len(), direct.entries.len());
             for (actual, expected) in page.entries.iter().zip(&direct.entries) {
                 assert_eq!(actual.navigation.record_key, expected.navigation.record_key);
@@ -261,7 +300,9 @@ fn qualified_choice_and_collection_issue_the_same_actions_on_every_page() {
                 .decisions
                 .unwrap()
                 .choices
-                .remove(0);
+                .into_iter()
+                .find(|link| link.subject == decision.subject && link.witness == first.witness)
+                .unwrap();
             assert_eq!(reverse.option_count, Some(count));
             let history = atlas.follow(&reverse);
             assert!(history.controls.is_empty());

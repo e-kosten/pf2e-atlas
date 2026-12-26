@@ -348,11 +348,12 @@ fn audit_progression_view_parity() {
         };
         assert_eq!(active.choice.visit_scope, visit_scope);
         assert_eq!(node.option_count, Some(expected));
+        assert!(decisions.direct_options.is_none());
         if choice == BuildChoice::Muse {
-            // Bard Dedication offers spells independently of its named muse choice.
-            assert!(decisions.direct_options.is_some());
-        } else {
-            assert!(decisions.direct_options.is_none());
+            assert!(decisions.choices.iter().any(|l| matches!(
+                l.subject,
+                ProgressionSubject::Requirement { .. }
+            ) && l.option_count == Some(40)));
         }
         let mut records = BTreeSet::new();
         let mut matched = false;
@@ -576,7 +577,6 @@ fn compare_views(
     let pages = |direction| {
         let mut offset = 0;
         let mut result = None;
-        let mut feats = BTreeSet::new();
         loop {
             let raw = graph::record_paths(
                 projection,
@@ -606,15 +606,7 @@ fn compare_views(
                         && page.dependents.is_empty()
                         && page.grants.is_empty()
                 );
-                for link in &page.links {
-                    let ProgressionSubject::Record { record_key } = &link.neighbor.subject else {
-                        panic!("unexpected ancestry link at {id}")
-                    };
-                    assert!(
-                        feats.insert(key(record_key)),
-                        "duplicate {record_key} at {id}"
-                    );
-                }
+                assert!(page.links.is_empty());
             } else {
                 verify_records(
                     projection,
@@ -637,9 +629,20 @@ fn compare_views(
             offset = next;
         }
         if ancestry_only && direction == Outgoing {
+            let choices = &result.as_ref().unwrap().choices;
+            assert_eq!(choices.len(), 1);
+            assert_eq!(choices[0].role, ProgressionLinkRole::Pool);
+            let provider = ChoiceScope::parse(scope.unwrap())
+                .unwrap()
+                .provider
+                .unwrap();
+            let native = &projection.catalog.native[id];
+            // A provider is never a route to selecting itself.
+            let eligible = native.iter().filter(|&k| k != &provider).count();
             assert_eq!(
-                feats, projection.catalog.native[id],
-                "ancestry feats only at {id}"
+                choices[0].option_count,
+                (eligible > 0).then_some(eligible),
+                "{id} from {provider}"
             );
         }
         *result.unwrap_or_default()
@@ -804,7 +807,77 @@ fn check_providers(
     let generation = reader.artifact_generation().unwrap();
     for provider in providers {
         let projected = compare_views(&projection, provider, None, None);
-        let mut local = spells.get(provider).cloned().unwrap_or_default();
+        let mut local = BTreeSet::new();
+        let offers = reader
+            .progression_pools(catalog, atlas_search::PoolQuery::Provider(provider))
+            .unwrap();
+        let mut covered = BTreeSet::new();
+        let mut seen_spells = BTreeSet::new();
+        for (pool, offer) in offers.from_provider(provider) {
+            let local =
+                matches!(&offer.source,atlas_search::PoolSource::Decision(d) if d.choice.is_none());
+            let spell = offer.spell.as_ref().is_some_and(|s| s.is_immediate());
+            if !(local || spell) {
+                continue;
+            }
+            let target = progression::collections::subject(pool).unwrap();
+            let link = projected
+                .choices
+                .iter()
+                .find(|l| {
+                    l.subject == target
+                        && l.option_count
+                            == (!offer.members.is_empty()).then_some(offer.members.len())
+                })
+                .unwrap_or_else(|| panic!("missing {pool:?} at {provider}"));
+            let request = |offset| ProgressionSubjectRequest {
+                key: match &target {
+                    ProgressionSubject::Pool { key } | ProgressionSubject::Requirement { key } => {
+                        key.clone()
+                    }
+                    _ => unreachable!(),
+                },
+                artifact_generation: generation.clone(),
+                include_build_choices: true,
+                include_option_counts: false,
+                visit_scope: link.visit_scope.clone(),
+                read: ProgressionSubjectRead::ChoiceOptions { offset },
+            };
+            let mut seen = BTreeSet::new();
+            loop {
+                let ProgressionSubjectResult::ChoiceOptions { page, .. } =
+                    progression::collections::read(&projection, pool.clone(), &request(seen.len()))
+                        .unwrap()
+                else {
+                    panic!()
+                };
+                assert_eq!(page.step, link.step);
+                for entry in page.entries {
+                    assert!(
+                        entry
+                            .routes
+                            .iter()
+                            .any(|r| r.provider == provider.to_string()
+                                && r.target == entry.navigation.record_key)
+                    );
+                    assert_eq!(entry.actions[0].witness, entry.id);
+                    assert!(seen.insert(key(&entry.navigation.record_key)));
+                }
+                let Some(next) = page.next_offset else { break };
+                assert_eq!(seen.len(), next);
+            }
+            assert_eq!(seen, offer.members);
+            checked += seen.len();
+            if spell {
+                seen_spells.extend(seen);
+            } else {
+                covered.extend(seen);
+            }
+        }
+        assert_eq!(
+            seen_spells,
+            spells.get(provider).cloned().unwrap_or_default()
+        );
         let mut decisions = 0;
         for route in catalog
             .from_provider(provider)
@@ -814,7 +887,9 @@ fn check_providers(
                 // Unmodified spell schools already expose their offers as
                 // ordinary edges, independently of local selections.
                 if route.decision.mode != Terms::Specialization || route.decision.via.is_some() {
-                    local.extend(route.candidates.iter().cloned());
+                    if !offers.from_provider(provider).any(|(_,offer)|matches!(&offer.source,atlas_search::PoolSource::Decision(d) if d==&route.decision)) {
+                        local.extend(route.candidates.iter().cloned());
+                    }else{assert!(route.candidates.iter().all(|k|k==provider||covered.contains(k)),"{provider} {:?}",route.decision);}
                 }
                 continue;
             };
@@ -874,7 +949,11 @@ fn check_providers(
             *counts.entry(choice).or_insert(0) += seen.len();
         }
         assert_eq!(
-            projected.choices.len(),
+            projected
+                .choices
+                .iter()
+                .filter(|l| l.role == ProgressionLinkRole::Decision)
+                .count(),
             decisions,
             "surplus decision at {provider}"
         );
@@ -904,15 +983,7 @@ fn check_providers(
                 {
                     check_reverse(&projection, &row, route);
                 } else {
-                    assert!(
-                        spells
-                            .get(provider)
-                            .is_some_and(|keys| keys.contains(&member))
-                    );
-                    assert!(row.routes.iter().any(|r| r.provider == provider.to_string()
-                        && r.target == row.navigation.record_key
-                        && !r.evidence.is_empty()));
-                    compare_views(&projection, &member, None, Some(&row));
+                    panic!("unexpected inline member {member} at {provider}")
                 }
                 assert!(seen.insert(member));
                 checked += 1;

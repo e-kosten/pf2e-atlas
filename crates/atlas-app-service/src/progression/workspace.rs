@@ -129,7 +129,9 @@ impl AtlasAppService {
                 .transpose()?;
             let mut result = if choice {
                 let reader = projection.as_mut().ok_or_else(not_found)?;
-                if let Some(key) = pool {
+                if super::paths::selector::is_key(&request.key) {
+                    super::paths::selector::read(reader, &request)?
+                } else if let Some(key) = pool {
                     super::collections::read(reader, key, &request)?
                 } else {
                     super::paths::choice(reader, &request)?
@@ -150,6 +152,21 @@ impl AtlasAppService {
                 }
                 subject_result(retrieval, &request)?
             };
+            // The member and its route can be identical in two slots from
+            // one source. Bind every returned row to the checked page owner.
+            use ProgressionSubjectResult::{ChoiceMembers, ChoiceOptions, ChoiceOverview};
+            if let ChoiceOverview {
+                options: Some(page),
+                ..
+            }
+            | ChoiceMembers { page, .. }
+            | ChoiceOptions { page, .. } = &mut result
+                && let Some(step) = page.step.as_ref().filter(|step| !step.offer.is_empty())
+            {
+                for entry in &mut page.entries {
+                    entry.member_offer = Some(step.offer.clone());
+                }
+            }
             if request.include_option_counts
                 && let Some(current) = &projection
             {

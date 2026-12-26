@@ -25,7 +25,8 @@ use serde::{Deserialize, Serialize};
 mod requirements;
 mod training;
 mod visits;
-use requirements::{access, annotate, available, entries, page};
+pub(super) use requirements::access;
+use requirements::{annotate, available, entries, page};
 pub(super) use visits::subject;
 #[cfg(test)]
 mod tests;
@@ -69,6 +70,13 @@ impl Binding {
         }
         Ok(result)
     }
+}
+
+/// A narrower requirement identity (such as worshipping an individual)
+/// already has its own related links. Only a bound member needs an exit.
+pub(super) fn scoped_requirement(raw: &str) -> AppServiceResult<bool> {
+    let binding = Binding::parse(Some(raw))?;
+    Ok(binding.member.is_some())
 }
 
 fn follows() -> Target {
@@ -211,7 +219,6 @@ fn requirement_link(
         )),
         step: None,
         offer_maximum: None,
-        section: None,
         witness: format!("fact:{}", key(target)?),
         role: ProgressionLinkRole::Fact,
         subject: ProgressionSubject::Requirement { key: subject },
@@ -519,7 +526,6 @@ fn contributions(
                 proposition: None,
                 step: None,
                 offer_maximum: None,
-                section: None,
                 witness: witness.clone(),
                 role: ProgressionLinkRole::Contribution,
                 subject: ProgressionSubject::Record {

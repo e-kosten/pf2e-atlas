@@ -53,7 +53,6 @@ pub(super) fn annotate(
                         proposition: None,
                         step: None,
                         offer_maximum: None,
-                        section: None,
                         witness: format!("fact:{subject}"),
                         role: ProgressionLinkRole::Fact,
                         subject: ProgressionSubject::Requirement {
@@ -169,7 +168,7 @@ pub(super) fn entries(
     Ok(())
 }
 
-pub(super) fn access(
+pub(in crate::progression) fn access(
     catalog: &BuildCatalog,
     entries: &mut [ProgressionAccessEntryView],
 ) -> AppServiceResult<()> {

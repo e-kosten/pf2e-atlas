@@ -49,7 +49,6 @@ fn reverse_path(
         proposition: None,
         step: None,
         offer_maximum: None,
-        section: None,
         witness: format!("fact:{}", key(target)?),
         role: ProgressionLinkRole::Decision,
         subject: ProgressionSubject::Choice {
@@ -204,7 +203,6 @@ fn describe(
             proposition: None,
             step: None,
             offer_maximum: None,
-            section: None,
             witness: format!("reference:{member}"),
             role: ProgressionLinkRole::Reference,
             subject: ProgressionSubject::Record {

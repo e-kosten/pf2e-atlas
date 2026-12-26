@@ -12,22 +12,16 @@ import type {
 } from "../../generated/atlas";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 import { ProgressionError } from "./ProgressionError";
-import { ListLink, ListLinks, Qualifications } from "./ProgressionListLinks";
-import {
-  ProgressionHeadingLinks,
-  ProgressionSections,
-  type ListPart,
-} from "./ProgressionListLayout";
+import { ListLink } from "./ProgressionListLinks";
+import { ProgressionSections, type ListPart } from "./ProgressionListLayout";
 import {
   ProgressionActivation,
   type SubjectActivation,
 } from "./ProgressionSubjectLink";
 import { optionSummary } from "./ProgressionRelationship";
-import { section } from "./progressionSections";
 import {
   inputOptionsQuery,
   progressionContextQuery,
-  sameTarget,
   type PathEdit,
 } from "./progressionContextQueries";
 
@@ -36,72 +30,16 @@ type Props = { target: ProgressionTarget; generation: string };
 export function ProgressionPathSections({
   parts,
   context,
-  visibleNotes,
   target,
   children,
   generation,
-  optionsFirst,
 }: {
   parts: readonly ListPart[];
-  visibleNotes?: readonly string[];
   target?: ProgressionTarget;
   children?: React.ReactNode;
   generation: string;
-  optionsFirst?: boolean;
   context?: ProgressionPathContextView;
 }) {
-  const sections = [...parts];
-  const headings = new Map<
-    string,
-    {
-      title: string;
-      link: React.ReactNode;
-      heading: React.ReactNode;
-      notes: React.ReactNode;
-    }[]
-  >();
-  const notesBySection = new Map<string, Set<string>>();
-  const pools = context?.pools?.filter((link) => {
-    if (
-      sameTarget(
-        { ...link.subject, visit_scope: link.visit_scope },
-        { ...context.target, visit_scope: context.visit_scope },
-      )
-    )
-      return false;
-    const key = link.section === "heritages" ? "heritage_choice" : link.section;
-    const part = key && parts.find((part) => part.key === key);
-    if (!key || !part) return true;
-    const values = headings.get(key) ?? [];
-    // Several collections can explain the same condition as the enclosing
-    // selector. Retain every distinct condition once next to that offer.
-    const seen =
-      notesBySection.get(key) ??
-      new Set([...(visibleNotes ?? []), ...(part.notes ?? [])]);
-    const notes = link.qualifications?.filter((note) => !seen.has(note));
-    notes?.forEach((note) => seen.add(note));
-    notesBySection.set(key, seen);
-    values.push({
-      title: part.title,
-      link: <ListLink key={link.witness} link={link} />,
-      heading: (
-        <ListLink key={link.witness} link={link}>
-          {part.title}
-        </ListLink>
-      ),
-      notes: <Qualifications key={link.witness} notes={notes} />,
-    });
-    headings.set(key, values);
-    return false;
-  });
-  if (pools?.length)
-    sections.push({
-      ...section(
-        "pools",
-        pools.every((l) => l.section === "feat_slots") ? "Choices" : undefined,
-      ),
-      body: <ListLinks links={pools} section="pools" />,
-    });
   // A summary introduces the path. Editable fields accompany the options
   // they narrow, after prerequisites and other incoming relationships.
   const controls = target && (
@@ -109,16 +47,12 @@ export function ProgressionPathSections({
   );
   const editable = !!context?.controls?.length;
   return (
-    <ProgressionHeadingLinks value={headings}>
+    <>
       {!editable && target?.kind !== "choice" && controls}
       {children}
       {!editable && target?.kind === "choice" && controls}
-      <ProgressionSections
-        parts={sections}
-        optionsFirst={optionsFirst}
-        beforeOptions={editable && controls}
-      />
-    </ProgressionHeadingLinks>
+      <ProgressionSections parts={parts} beforeOptions={editable && controls} />
+    </>
   );
 }
 

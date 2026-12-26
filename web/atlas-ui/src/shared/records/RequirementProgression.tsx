@@ -4,6 +4,7 @@ import { ChoiceList } from "./ChoiceProgression";
 import {
   ListLinks,
   ProgressionWays,
+  opensOptions,
   Qualifications,
   RequirementLink,
 } from "./ProgressionListLinks";
@@ -330,39 +331,31 @@ function RequirementList(props: RequirementListProps) {
   // providers with their exact terms. Keep the existing list until it arrives.
   const incoming = useRequirementParts("incoming", props, selfPool);
   const outgoing = useRequirementParts("outgoing", props, selfPool);
+  if (selfPool && target.kind === "requirement" && pool.data)
+    return (
+      <ChoiceList
+        visit={props.visit}
+        target={target}
+        generation={props.generation}
+        additional={outgoing}
+        overview={{ ...pool.data, node: props.overview.node }}
+        onReload={props.onReload}
+      />
+    );
   return (
     <div className="record-progression record-progression__compact-rows">
       <ProgressionPathSections
         generation={props.generation}
         target={target}
-        parts={selfPool && pool.data ? outgoing : [...incoming, ...outgoing]}
+        parts={[...incoming, ...outgoing]}
         context={path.data}
       >
         <Qualifications notes={props.overview.node.qualifications} />
-        {props.visitScope && !(selfPool && path.data?.exits?.length) && (
-          <p>
-            <ProgressionSubjectLink
-              subject={props.overview.node.subject}
-              label={props.overview.node.label}
-            >
-              View general requirement
-            </ProgressionSubjectLink>
-          </p>
-        )}
         <ListLinks links={props.overview.node.facts} />
         <ListLinks links={props.overview.node.related} />
       </ProgressionPathSections>
       {selfPool &&
-        target.kind === "requirement" &&
-        (pool.data ? (
-          <ChoiceList
-            visit={props.visit}
-            target={target}
-            generation={props.generation}
-            overview={pool.data}
-            onReload={props.onReload}
-          />
-        ) : pool.error ? (
+        (pool.error ? (
           <ProgressionError
             error={pool.error}
             retry={() => void pool.refetch()}
@@ -720,6 +713,7 @@ function DependentRecord({
                 }
               }
               label={entry.title}
+              openOptions={action && opensOptions(action)}
               visitScope={action ? action.visit_scope : entry.visit_scope}
               accessibleLabel={
                 caption?.disambiguates ? entry.title + " · " + caption.text : undefined

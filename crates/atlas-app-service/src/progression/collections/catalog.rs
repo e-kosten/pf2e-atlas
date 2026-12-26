@@ -4,14 +4,10 @@ use super::super::{access, occurrence, outcomes};
 use super::*;
 use atlas_domain::{Advancement, Capability, SpellAdvancementEffect, SpellTradition};
 use atlas_record::{
-    progression::{
-        self, AncestryFeatAccess,
-        access::{AccessMechanism, FeatAccess},
-        decisions::Terms,
-    },
+    progression::{self, AncestryFeatAccess, decisions::Terms},
     source_content::SourceContentLocator,
 };
-use atlas_search::{AtlasRetrievalService, BuildRoute, IndexedFeatAccess, NativeAncestryFeat};
+use atlas_search::{AtlasRetrievalService, BuildRoute, NativeAncestryFeat};
 use std::collections::BTreeMap;
 
 pub(super) fn spell_key(tradition: SpellTradition) -> AppServiceResult<String> {
@@ -97,17 +93,6 @@ pub(super) fn title(reader: &ChoiceProjection<'_>, key: &PoolKey) -> AppServiceR
         .get(key)
         .cloned()
         .ok_or_else(invalid)
-}
-
-pub(super) fn unrestricted(key: &PoolKey, offer: &PoolOffer) -> bool {
-    match &offer.source {
-        PoolSource::Native => true,
-        PoolSource::Spell { .. } => {
-            matches!(key, PoolKey::Spells(_))
-                && offer.spell.as_ref().is_some_and(|s| !s.is_selection())
-        }
-        _ => false,
-    }
 }
 
 pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
@@ -276,19 +261,7 @@ pub(super) fn occurrences(
                     .into_iter()
                     .collect());
             }
-            let AccessMechanism::Selectable { pool, .. } = mechanism.as_ref() else {
-                return Ok(vec![]);
-            };
-            let name = serde_json::to_value(pool).map_err(|_| invalid())?;
-            let access = IndexedFeatAccess {
-                occurrence_id: format!("choice:{}", name.as_str().ok_or_else(invalid)?),
-                fact: FeatAccess {
-                    source: source.clone(),
-                    target: member.clone(),
-                    mechanism: *mechanism.clone(),
-                },
-            };
-            return Ok(occurrence::explicit(&access, member, level)
+            return Ok(occurrence::selection(source, mechanism, member, level)?
                 .into_iter()
                 .collect());
         }

@@ -20,9 +20,48 @@ import {
   section,
   withOutcomes,
   orderSections,
+  optionRulesFor,
   featSection,
   type SectionKind,
 } from "./progressionSections";
+
+it("shows the offered limit only when the active picker no longer shows it", () => {
+  const fighter = "Fighter class feats";
+  const limit = "Up to level 8";
+  const subject = { kind: "pool" as const, key: "fighter" };
+  const offer = {
+    subject,
+    title: "First daily feat",
+    role: "pool" as const,
+    witness: "first",
+    step: {
+      purpose: "class",
+      provider: "classfeatures:flexibility",
+      offer: "first",
+      pool: "fighter",
+      pool_title: fighter,
+    },
+    qualifications: [fighter, limit, "Once per day."],
+  };
+  const context = {
+    target: subject,
+    offer_maximum: 8,
+    levels: [
+      { key: "exact:2", title: "At level 2" },
+      { key: "6", title: "Up to level 6" },
+      { key: "8", title: limit },
+    ],
+  };
+  expect(optionRulesFor(offer, { ...context, level: "8" }, [fighter, limit])).toEqual([
+    "Once per day.",
+  ]);
+  for (const level of ["exact:2", "6"]) {
+    expect(optionRulesFor(offer, { ...context, level })).toEqual([
+      limit,
+      "Once per day.",
+    ]);
+  }
+});
 
 // These fixtures define expected reading order independently of the production
 // ranks. Extending a generated union requires a placement or a nested use.
@@ -54,7 +93,6 @@ const sections = all<SectionKind>()(
   "referenced_by",
   "contributes_to",
   "choices",
-  "pools",
   "direct_options",
   "heritage_choice",
   "class_choices",
