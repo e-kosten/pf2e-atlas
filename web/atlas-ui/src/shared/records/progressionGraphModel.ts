@@ -585,8 +585,20 @@ export function graphContents(graph: GraphModel): GraphContents {
   // Derive comparison labels from surviving edges so removal never leaves
   // a shared card marked with a path that has just been disconnected.
   const labels = new Map<string, Set<string>>();
+  const sourceInPath = new Set<string>();
   for (const edge of relations.values()) {
     const source = items.get(edge.source);
+    // A choice or pool carries its provider to its members. The drawn
+    // parent already identifies that provider, even when the provider
+    // itself is outside the drawing. References do not establish access.
+    const provider = items.get(edge.target)?.visitSource;
+    if (
+      provider &&
+      !edge.reference &&
+      (edge.source === provider ||
+        (edge.access?.length && source?.visitSource === provider))
+    )
+      sourceInPath.add(edge.target);
     const owner = source && graphSubject(source);
     for (const route of edge.access ?? []) {
       // A contribution without a junction also has an input → provider
@@ -613,9 +625,8 @@ export function graphContents(graph: GraphModel): GraphContents {
           contexts.size > 2 ? contexts.size + " paths" : [...contexts].join(" · "),
       });
   }
-  // Suppress only a source already drawn next to its destination. A second
-  // scoped copy of that destination needs its source for comparison. Derive
-  // this on each canvas so pruning a branch also updates the remaining card.
+  // Scoped copies with identical captions still need their sources for
+  // comparison. Recompute after pruning so the remaining card updates.
   const unique = new Map<string, string | undefined>();
   for (const [id, item] of items) {
     const subject = graphSubject(item);
@@ -630,8 +641,7 @@ export function graphContents(graph: GraphModel): GraphContents {
   for (const id of unique.values()) {
     if (!id) continue;
     const item = items.get(id)!;
-    if (item.visitSource && relations.has(connectorKey(item.visitSource, id)))
-      items.set(id, { ...item, omitSourceOnCard: true });
+    if (sourceInPath.has(id)) items.set(id, { ...item, omitSourceOnCard: true });
   }
   return { items, relations, drawnWitnesses: graph.drawnWitnesses };
 }

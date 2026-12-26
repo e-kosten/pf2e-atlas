@@ -561,6 +561,26 @@ test("Champion causes keep their source when widening a deity path in Graph", as
   await expect(widen).toBeVisible();
   await expect(panel).toContainText("Causes available with Sarenrae.");
   await expect(panel).not.toContainText("Desecration");
+
+  const cards = page.locator("[data-graph-node]");
+  const drawnChoice = cards.filter({ hasText: "Choose a cause" });
+  const provider = "Through Champion Dedication";
+  await expect(drawnChoice).toContainText(provider);
+  await panel
+    .getByRole("button", { name: "Draw on graph for Options", exact: true })
+    .click();
+  await expect(cards).toHaveCount(6);
+  await expect(cards.filter({ hasText: provider })).toHaveCount(1);
+  await expect(drawnChoice).toContainText(provider);
+  await panel
+    .getByRole("button", { name: "Draw Champion Dedication in graph", exact: true })
+    .click();
+  await expect(cards).toHaveCount(7);
+  await expect(cards.filter({ hasText: provider })).toHaveCount(0);
+  await expect(panel).toContainText(provider);
+  await expect(cards.filter({ hasText: "Grandeur" })).toHaveAccessibleName(
+    "Grandeur, Level 1",
+  );
 });
 
 test("a scoped requirement keeps its fact and filtered choices across List and Graph", async ({
