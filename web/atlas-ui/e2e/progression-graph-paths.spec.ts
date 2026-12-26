@@ -197,6 +197,13 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
     await expect(card(page, name)).toContainText("Leads to " + count + " options");
   }
   await action(page, "Follow Second daily feat in graph").click();
+  // Both offers come from the same record. Their controls must retain
+  // the original limits even when the current filter is the same.
+  const offer = (level: number) => "Improved Flexibility · Up to level " + level;
+  for (const cap of [8, 14]) {
+    await expect(action(page, "Remove " + offer(cap) + " from graph")).toHaveCount(1);
+    await expect(action(page, "Follow " + offer(cap) + " in graph")).toHaveCount(1);
+  }
   await limit("Up to level 8");
   await expect(action(page, "Options, Level 10")).toHaveCount(0);
   await expect(card(page, "Second daily feat")).toContainText(
@@ -296,7 +303,7 @@ test("a direct member and the same member via its pool stay independently remova
   await action(page, "Draw Reach Spell in graph").click();
   await expect(action(page, "Follow Reach Spell in graph")).toBeVisible();
   await expect(reach).toHaveCount(1);
-  await action(page, "Follow Natural Ambition in graph").click();
+  await action(page, "Follow Natural Ambition · Up to level 1 in graph").click();
   await expect(currentPath(page)).toContainText("Leads to 5 options");
   await expect(group).toHaveAttribute("aria-description", "1 of 5 on graph");
   await action(page, "Remove Reach Spell from graph").click();
