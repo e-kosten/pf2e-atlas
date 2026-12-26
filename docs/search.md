@@ -503,8 +503,11 @@ choice to compare sources under **Available through**. Select **View options**
 to see the candidates and conditions for a particular source. If you already
 follow a deity, you can skip this choice.
 
-On **Champion Dedication**, select your **Current deity** to see which
-causes fit. Clear the selection to see **Choose a deity** again.
+Open **Choose a cause** from **Champion Dedication** to compare all seven
+causes. Each cause lists any holy or unholy sanctification it requires.
+If you follow **Choose a deity** to **Sarenrae** first, **Choose a cause**
+shows the five causes her followers can consider. **View all causes** restores
+all seven for the dedication.
 
 When a choice is the only decision, Atlas shows its candidates directly.
 In Graph, compare the counts in the side panel before drawing a connection.

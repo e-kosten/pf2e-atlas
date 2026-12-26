@@ -5698,6 +5698,8 @@ test("waits for later declared choices before counting providers and keeps true 
   page,
 }) => {
   const gate = Promise.withResolvers<void>();
+  // Keep the compact provider rows long enough to need the section outline.
+  await page.setViewportSize({ width: 1440, height: 720 });
   let rest: ProgressionView | undefined;
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();

@@ -5,7 +5,6 @@ mod dependencies;
 pub(super) mod forward;
 mod inputs;
 pub(super) mod offers;
-use decisions::cause_input;
 pub(super) use decisions::{Continuation, compatible_cause, continuation, forward_decision};
 pub(super) mod contributions;
 
@@ -195,12 +194,6 @@ fn resolve(
             return Err(invalid());
         }
         return Ok(result);
-    }
-    if let ProgressionSubject::Choice { key } = &path.target
-        && key == BuildChoice::Cause.id()
-        && path.base.is_some()
-    {
-        return cause_input(reader, &owner, path, edit, query);
     }
     let domains = reader.selection_domains(&owner)?;
     let receipts = if matches!(path.target, ProgressionSubject::Record { .. })
@@ -531,6 +524,17 @@ pub(super) fn context(
             if let Ok(route) = step.active(&reader.catalog) {
                 let n = step.candidates(&reader.catalog, route).len();
                 context.option_count = (n > 0).then_some(n);
+                // Followed deities narrow a cause, but are never questions
+                // on the cause itself. Keep the provider and any traced member.
+                if step.choice == BuildChoice::Cause && step.prior.is_some() {
+                    let broad = ChoiceScope {
+                        prior: None,
+                        ..step.clone()
+                    };
+                    let mut link = choices::link(&broad, None, None)?;
+                    link.title = "View all causes".into();
+                    context.exits.push(link);
+                }
             } else if edit.is_some() {
                 context.recovery = Some(ProgressionLinkView {
                     offer_maximum: None,

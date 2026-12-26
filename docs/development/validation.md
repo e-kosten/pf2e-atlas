@@ -75,8 +75,11 @@ For Improved Flexibility, compare the two offers and the ordinary Fighter
 class feats page at the same maximum. Check the visible members, original
 limits, drawn connections and Back separately. For Psychic Dedication,
 compare a mind alone, a first cantrip from that mind, and the ordinary
-spell. Verify the continuation only on the selected cantrip. Exercise
-long pickers through scrolling, paging, failed searches and Retry.
+spell. Verify the continuation only on the selected cantrip. Compare all
+seven causes from Champion Dedication with the different sets of five reached
+through Sarenrae and Asmodeus. Check **View all causes** and Back, including
+the source and sanctification requirements. Exercise the Ancestral Paragon
+picker through scrolling, paging, failed searches and Retry.
 
 The service audits compare prepared providers and members against the
 checked declarations and source packs. They walk List and Graph relationships

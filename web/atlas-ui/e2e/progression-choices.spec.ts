@@ -5,40 +5,40 @@ import type {
 } from "../src/generated/atlas";
 
 const cleric = "feats-srd:smCDaPlpRDA47xjK";
-const champion = "feats-srd:0YjetnLVIUz9zQt5";
+const paragon = "feats-srd:m7KjpkAAh9PptJsY";
 const bard = "feats-srd:dIH771mt4PcVTyAs";
 const link = (page: Page, name: string) =>
   page.getByRole("link", { name, exact: true });
 const options = (page: Page) =>
   page.getByRole("region", { name: "Options", exact: true });
 
-test("Champion Dedication keeps the picker in place when it is also visible at the top of a tall List", async ({
+test("Ancestral Paragon keeps the picker in place when it is also visible at the top of a tall List", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 1450, height: 1200 });
   await page.goto(
-    "/characters/progression?record=" + encodeURIComponent(champion) + "&view=list",
+    "/characters/progression?record=" + encodeURIComponent(paragon) + "&view=list",
   );
   const path = page.getByRole("group", { name: "Current path", exact: true });
-  const field = path.getByRole("button", { name: "Current deity", exact: true });
-  await expect(link(page, "Choose a deity")).toBeVisible();
+  const field = path.getByRole("button", { name: "Ancestry feat access", exact: true });
+  await expect(path).toContainText("Leads to 531 options");
   await expect(field).toBeInViewport();
   const pane = page.locator(".progression-page__main");
   await pane.evaluate((el) => {
-    el.scrollTop = 350;
+    el.scrollTop = 100;
   });
   const before = await field.boundingBox();
-  expect(await pane.evaluate((el) => el.scrollTop)).toBe(350);
+  expect(await pane.evaluate((el) => el.scrollTop)).toBe(100);
   await field.click();
   await page
     .getByRole("button", {
-      name: "Current deity: Abadar, activate to select",
+      name: "Ancestry feat access: Human, activate to select",
       exact: true,
     })
     .click();
-  await expect(path).toContainText("Leads to 7 options");
+  await expect(path).toContainText("Leads to 19 options");
   await expect(field).toBeFocused();
-  await expect(link(page, "Choose a deity")).toHaveCount(0);
+  await expect(link(page, "Natural Ambition")).toBeVisible();
   await page.evaluate(
     () =>
       new Promise<void>((resolve) =>
@@ -47,20 +47,20 @@ test("Champion Dedication keeps the picker in place when it is also visible at t
   );
   expect(Math.abs((await field.boundingBox())!.y - before!.y)).toBeLessThan(4);
   await path
-    .getByRole("button", { name: "Remove selected Abadar from Current deity" })
+    .getByRole("button", { name: "Remove selected Human from Ancestry feat access" })
     .click();
-  await expect(link(page, "Choose a deity")).toBeVisible();
+  await expect(path).toContainText("Leads to 531 options");
   await expect(field).toBeFocused();
   expect(Math.abs((await field.boundingBox())!.y - before!.y)).toBeLessThan(4);
 });
-test("a paged deity picker keeps its position and keyboard focus through search, Retry and removal", async ({
+test("a paged ancestry picker keeps its position and keyboard focus through search, Retry and removal", async ({
   page,
 }) => {
   test.setTimeout(60_000);
   let reject = true;
   await page.route("**/api/progression/subject", async (route) => {
     const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
-    if (read.kind !== "input_options" || read.query !== "Abadar" || !reject)
+    if (read.kind !== "input_options" || read.query !== "Human" || !reject)
       return route.continue();
     reject = false;
     await route.fulfill({
@@ -72,12 +72,15 @@ test("a paged deity picker keeps its position and keyboard focus through search,
     });
   });
   await page.goto(
-    "/characters/progression?record=" + encodeURIComponent(champion) + "&view=list",
+    "/characters/progression?record=" + encodeURIComponent(paragon) + "&view=list",
   );
   const path = page.getByRole("group", { name: "Current path", exact: true });
-  const trigger = path.getByRole("button", { name: "Current deity", exact: true });
+  const trigger = path.getByRole("button", {
+    name: "Ancestry feat access",
+    exact: true,
+  });
   await trigger.click();
-  const menu = page.getByRole("dialog", { name: "Current deity choices" });
+  const menu = page.getByRole("dialog", { name: "Ancestry feat access choices" });
   const search = menu.getByRole("textbox");
   await expect(search).toBeFocused();
   const initial = await menu.boundingBox();
@@ -91,41 +94,45 @@ test("a paged deity picker keeps its position and keyboard focus through search,
       })
       .toBeLessThan(3);
   const next = menu.getByRole("button", { name: "Next", exact: true });
-  for (const num of [2, 3]) {
-    await expect(next).toBeEnabled();
-    await next.press("Enter");
+  const previous = menu.getByRole("button", { name: "Previous", exact: true });
+  for (const [button, num] of [
+    [next, 2],
+    [previous, 1],
+  ] as const) {
+    await expect(button).toBeEnabled();
+    await button.press("Enter");
     await expect(menu).toContainText("Page " + num + " of");
-    await expect(next).toBeFocused();
+    await expect(button).toBeFocused();
     await stable();
   }
   await search.fill("nothing-matches-here");
   await expect(menu).toContainText("No matching options");
   await stable();
-  await search.fill("Abadar");
+  await search.fill("Human");
   const retry = menu.getByRole("button", { name: "Retry" });
   await expect(retry).toBeVisible();
   await stable();
   await retry.press("Enter");
-  const abadar = menu.getByRole("button", {
-    name: "Current deity: Abadar, activate to select",
+  const human = menu.getByRole("button", {
+    name: "Ancestry feat access: Human, activate to select",
     exact: true,
   });
-  await expect(abadar).toBeEnabled();
+  await expect(human).toBeEnabled();
   await expect(search).toBeFocused();
   await stable();
-  await abadar.click();
-  await expect(path).toContainText("Leads to 7 options");
+  await human.click();
+  await expect(path).toContainText("Leads to 19 options");
   await trigger.click();
   await menu
-    .getByRole("button", { name: /Abadar, selected.*activate to remove/ })
+    .getByRole("button", { name: /Human, selected.*activate to remove/ })
     .press("Enter");
-  await expect(path).toContainText("Select a deity");
-  await expect(path).toContainText("Leads to 8 options");
+  await expect(path).toContainText("Any ancestry");
+  await expect(path).toContainText("Leads to 531 options");
 });
 
 for (const mode of ["list", "graph", "explore"] as const) {
   test(
-    "a slow deity edit keeps the picker and the current offer together in " + mode,
+    "a slow ancestry edit keeps the picker and the current offer together in " + mode,
     async ({ page }) => {
       test.setTimeout(60000);
       const search = Promise.withResolvers<void>();
@@ -152,50 +159,63 @@ for (const mode of ["list", "graph", "explore"] as const) {
       });
       await page.goto(
         mode === "explore"
-          ? "/records/" + champion + "?record_view=explore&record_tab=progression"
+          ? "/records/" + paragon + "?record_view=explore&record_tab=progression"
           : "/characters/progression?record=" +
-              encodeURIComponent(champion) +
+              encodeURIComponent(paragon) +
               "&view=" +
               mode,
       );
       const path = page.getByRole("group", { name: "Current path", exact: true });
-      const field = path.getByRole("button", { name: "Current deity", exact: true });
-      const popup = page.getByRole("dialog", { name: "Current deity choices" });
-      const searchField = popup.getByRole("textbox", {
-        name: "Search current deity choices",
+      const field = path.getByRole("button", {
+        name: "Ancestry feat access",
+        exact: true,
       });
-      await expect(path).toContainText("Select a deity");
+      const popup = page.getByRole("dialog", { name: "Ancestry feat access choices" });
+      const searchField = popup.getByRole("textbox", {
+        name: "Search ancestry feat access choices",
+      });
+      await expect(path).toContainText("Any ancestry");
       await field.click();
-      await expect(popup.getByText("No deity", { exact: true })).toBeVisible();
+      await expect(popup.getByText("Aiuvarin", { exact: true })).toBeVisible();
       const start = await field.boundingBox();
       directions.resolve();
       if (mode === "graph") {
         await expect(
-          page.getByRole("button", { name: "Incoming", exact: true }),
+          page.getByRole("button", { name: "Available through", exact: true }),
         ).toBeVisible();
         expect(Math.abs((await field.boundingBox())!.y - start!.y)).toBeLessThan(8);
         outgoing.resolve();
-        await expect(link(page, "Choose a deity")).toBeVisible();
+        await expect(
+          page.getByRole("button", { name: "Outgoing", exact: true }),
+        ).toBeVisible();
         await expect
           .poll(async () => Math.abs((await field.boundingBox())!.y - start!.y))
           .toBeLessThan(8);
       }
-      await searchField.fill("Sarenrae");
-      await expect.poll(() => searches).toEqual(["Sarenrae"]);
+      await searchField.fill("Human");
+      await expect.poll(() => searches).toEqual(["Human"]);
       await expect(field).toHaveAttribute("aria-expanded", "true");
       await expect(popup).toBeVisible();
       await expect(popup).not.toContainText("No matching options");
       await searchField.press("Enter");
       await expect(searchField).toBeFocused();
-      await expect(searchField).toHaveValue("Sarenrae");
+      await expect(searchField).toHaveValue("Human");
       search.resolve();
-      await popup.getByText("Sarenrae", { exact: true }).click();
-      await expect(path).toContainText("Sarenrae…");
-      await expect(path).toContainText("Leads to 8 options");
-      await expect(link(page, "Choose a deity")).toBeVisible();
+      // Human is also on the first, unfiltered page. Wait for the search
+      // result before trying to scroll to or activate that row.
+      await expect(popup).toContainText("1 option");
+      await popup
+        .getByRole("button", {
+          name: "Ancestry feat access: Human, activate to select",
+          exact: true,
+        })
+        .click();
+      await expect(path.locator('[aria-busy="true"]')).toBeVisible();
+      await expect(path).toContainText("Leads to 531 options");
+      await expect(path).toContainText("Any ancestry");
       update.resolve();
-      await expect(path).toContainText("Leads to 7 options");
-      await expect(link(page, "Choose a deity")).toHaveCount(0);
+      await expect(path).toContainText("Leads to 19 options");
+      await expect(path).toContainText("Human");
       await expect(field).toBeFocused();
       await expect(field).toBeInViewport();
       await expect
@@ -204,11 +224,11 @@ for (const mode of ["list", "graph", "explore"] as const) {
       await field.press("Tab");
       await expect(
         path.getByRole("button", {
-          name: "Remove selected Sarenrae from Current deity",
+          name: "Remove selected Human from Ancestry feat access",
         }),
       ).toBeFocused();
       await page.goBack();
-      await expect(path).toContainText("Select a deity");
+      await expect(path).toContainText("Any ancestry");
       await expect(field).toBeInViewport();
     },
   );
@@ -433,6 +453,10 @@ test.describe("narrow touch navigation", () => {
     await page.goto(
       "/characters/progression?record=feats-srd%3A0YjetnLVIUz9zQt5&view=list",
     );
+    await expect(link(page, "Choose a cause")).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Current deity", exact: true }),
+    ).toHaveCount(0);
     await link(page, "Choose a deity").tap();
     await expect(page.getByText("Current path", { exact: true })).toBeVisible();
     const causes = [];
@@ -468,6 +492,25 @@ test.describe("narrow touch navigation", () => {
           () => document.documentElement.scrollWidth <= window.innerWidth,
         ),
       ).toBe(true);
+      await expect(
+        page.getByRole("button", { name: "Deity", exact: true }),
+      ).toHaveCount(0);
+      const widen = link(page, "View all causes");
+      await expect(link(page, "View general choice")).toHaveCount(0);
+      const narrowed = page.url();
+      await widen.tap();
+      await expect(link(page, excluded)).toBeVisible();
+      await expect(options(page).getByRole("listitem")).toHaveCount(7);
+      await expect(
+        page
+          .getByText("Current path", { exact: true })
+          .locator("xpath=ancestor::li[1]"),
+      ).toContainText("Champion Dedication");
+      await expect(widen).toHaveCount(0);
+      await page.goBack();
+      await expect(page).toHaveURL(narrowed);
+      await expect(widen).toBeFocused();
+      await expect(link(page, excluded)).toHaveCount(0);
       await page.goBack();
       await expect(choice).toBeFocused();
       await page.goBack();
@@ -475,6 +518,49 @@ test.describe("narrow touch navigation", () => {
     }
     expect(causes[0]).not.toBe(causes[1]);
   });
+});
+
+test("Champion causes keep their source when widening a deity path in Graph", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.goto(
+    "/characters/progression?record=feats-srd%3A0YjetnLVIUz9zQt5&view=list",
+  );
+  const direct = link(page, "Choose a cause");
+  const all = await direct.getAttribute("href");
+  await direct.click();
+  await expect(options(page).getByRole("listitem")).toHaveCount(7);
+  await expect(page.getByRole("button", { name: "Deity", exact: true })).toHaveCount(0);
+  await expect(link(page, "View all causes")).toHaveCount(0);
+  await page.goBack();
+  await link(page, "Choose a deity").click();
+  await link(page, "Sarenrae").click({ timeout: 20000 });
+  await link(page, "Choose a cause").click();
+  await expect(link(page, "View all causes")).toBeVisible();
+  await page.getByText("Graph", { exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Selected graph entry" });
+  const widen = panel.getByRole("link", { name: "View all causes", exact: true });
+  await expect(panel).toContainText("Causes available with Sarenrae.");
+  await expect(panel).toContainText("Requires holy sanctification.");
+  await expect(panel).not.toContainText("Desecration");
+  await expect(panel.getByRole("button", { name: "Deity", exact: true })).toHaveCount(
+    0,
+  );
+  const restricted = page.url();
+  await widen.click();
+  await expect(page).toHaveURL(
+    new URL(all!.replace("view=list", "view=graph"), restricted).href,
+  );
+  await expect(panel).toContainText("Through Champion Dedication");
+  await expect(panel).toContainText("Desecration");
+  await expect(panel).toContainText("Requires unholy sanctification.");
+  await expect(widen).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(restricted);
+  await expect(widen).toBeVisible();
+  await expect(panel).toContainText("Causes available with Sarenrae.");
+  await expect(panel).not.toContainText("Desecration");
 });
 
 test("a scoped requirement keeps its fact and filtered choices across List and Graph", async ({

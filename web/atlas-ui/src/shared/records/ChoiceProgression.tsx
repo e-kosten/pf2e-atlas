@@ -250,16 +250,19 @@ export function ChoiceList({
         ) : (
           <Qualifications notes={node.qualifications} />
         )}
-        {target.kind === "choice" && target.visit_scope && (
-          <p>
-            <ProgressionSubjectLink
-              subject={{ kind: "choice", key: target.key }}
-              label={node.label}
-            >
-              View general choice
-            </ProgressionSubjectLink>
-          </p>
-        )}
+        {target.kind === "choice" &&
+          target.visit_scope &&
+          !path.isPending &&
+          !path.data?.exits?.length && (
+            <p>
+              <ProgressionSubjectLink
+                subject={{ kind: "choice", key: target.key }}
+                label={node.label}
+              >
+                View general choice
+              </ProgressionSubjectLink>
+            </p>
+          )}
       </ProgressionPathSections>
     </div>
   );

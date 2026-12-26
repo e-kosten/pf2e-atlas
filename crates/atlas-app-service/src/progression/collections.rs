@@ -809,11 +809,7 @@ pub(super) fn describe(
                         (_, PoolKey::Archetype(_)) => "archetype_feats",
                         _ => "",
                     };
-                    let Some(inputs) =
-                        Inputs::from_offer(reader, offer, binding.map(|b| &b.scope))?
-                    else {
-                        continue;
-                    };
+                    let inputs = Inputs::from_offer(reader, offer, binding.map(|b| &b.scope))?;
                     let narrowed = inputs.members(reader, offer)?;
                     let route = Route {
                         inputs,
@@ -855,9 +851,7 @@ pub(super) fn describe(
                         && decision == &route.decision
                         && decision.choice != Some(BuildChoice::Ancestry)
                     {
-                        let Some(inputs) = Inputs::from_offer(reader, offer, Some(&s))? else {
-                            continue;
-                        };
+                        let inputs = Inputs::from_offer(reader, offer, Some(&s))?;
                         let narrowed = inputs.members(reader, offer)?;
                         let route = Route {
                             inputs,

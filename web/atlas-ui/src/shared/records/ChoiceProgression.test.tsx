@@ -321,6 +321,7 @@ it("offers later paths in the graph inspector without a mounted List", async () 
     },
   );
   setup("one", subject, "graph");
+  await screen.findByTestId("painted-graph", {}, { timeout: 5000 });
   (await screen.findByText("Other paths")).click();
   expect(
     await screen.findByRole("link", { name: "View options through Avenger" }),

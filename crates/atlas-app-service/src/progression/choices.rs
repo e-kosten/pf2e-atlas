@@ -1080,7 +1080,7 @@ pub(super) fn record(
                         Some(route),
                         counts.then_some(route.candidates.len()),
                     )?;
-                    super::paths::forward_decision(retrieval, route, &context, &mut next)?;
+                    super::paths::forward_decision(retrieval, route, &mut next)?;
                     view.choices.push(next);
                 }
             }

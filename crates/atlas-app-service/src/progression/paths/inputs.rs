@@ -6,8 +6,6 @@ const PAGE: usize = 40;
 const CLASS: &str = "own-class";
 const ACCESS: &str = "ancestry-access";
 
-pub(super) const FAITH: &str = "current-deity";
-
 pub(super) struct Question {
     pub key: String,
     pub(super) editable: bool,
@@ -59,9 +57,7 @@ impl Question {
         if offset > 0 && offset >= values.len() {
             return Err(invalid());
         }
-        // An explicit absence is a possible answer, distinct from leaving
-        // the field open. Keep it reachable before paging through records.
-        values.sort_by_key(|(id, name)| (id.as_str() != "none", name.to_lowercase(), *id));
+        values.sort_by_key(|(id, name)| (name.to_lowercase(), *id));
         let option = |key: &String, title: &String| ProgressionInputOptionView {
             key: key.clone(),
             title: title.clone(),
@@ -84,7 +80,6 @@ impl Question {
             placeholder: match self.key.as_str() {
                 ACCESS => "Any ancestry",
                 CLASS => "Any class",
-                FAITH => "Select a deity",
                 "dedication-mind" => "Any conscious mind",
                 _ => "Select…",
             }
@@ -162,44 +157,14 @@ pub(super) fn questions(
         }
         questions.push(input);
     }
-    for route in reader.catalog.from_provider(owner) {
-        let Some(choice) = route.decision.choice else {
-            if matches!(path.target, ProgressionSubject::Record { .. })
+    if matches!(path.target, ProgressionSubject::Record { .. }) {
+        for route in reader.catalog.from_provider(owner) {
+            if route.decision.choice.is_none()
                 && let Some(question) = local::question(reader, route)?
             {
                 questions.push(question);
             }
-            continue;
-        };
-        if let ProgressionSubject::Choice { key } = &path.target
-            && choice.id() != key
-        {
-            continue;
         }
-        // Ask about prior worship only when the deity determines a later
-        // choice. A conditional offer alone needs just its written terms.
-        let filters_causes = matches!(path.target, ProgressionSubject::Record { .. })
-            && choice == BuildChoice::Deity
-            && route.decision.mode == Terms::Champion
-            && reader.catalog.from_provider(owner).any(|candidate| {
-                candidate.decision.choice == Some(BuildChoice::Cause)
-                    && candidate.decision.mode == Terms::ExistingDeity
-            });
-        if !filters_causes || questions.iter().any(|q| q.key == FAITH) {
-            continue;
-        }
-        let mut question = Question::new(FAITH, "Current deity", 1);
-        let set = reader
-            .catalog
-            .members
-            .iter()
-            .filter(|(_, m)| m.families.contains(&choice))
-            .map(|(k, _)| k.clone())
-            .chain(route.candidates.iter().cloned())
-            .collect();
-        question.records(reader, &set)?;
-        question.values.insert("none".into(), "No deity".into());
-        questions.push(question);
     }
     contributions::questions(reader, receipts, &path.answers, &mut questions)?;
     Ok(questions)
@@ -292,48 +257,12 @@ pub(super) fn restrict(
     answers: &Answers,
     excluded: &mut BTreeSet<RecordKey>,
 ) {
-    let deity = answers
-        .get(FAITH)
-        .and_then(|s| s.first())
-        .and_then(|s| RecordKey::parse(s).ok());
-    let supported = deity.as_ref().map(|deity| {
-        reader
-            .catalog
-            .from_provider(owner)
-            .filter(|r| r.decision.choice == Some(BuildChoice::Cause))
-            .flat_map(|r| &r.candidates)
-            .filter(|k| compatible_cause(&reader.catalog, owner, deity, k))
-            .cloned()
-            .collect::<BTreeSet<_>>()
-    });
     for route in reader
         .catalog
         .routes
         .iter_mut()
-        .filter(|r| r.provider == *owner)
+        .filter(|route| route.provider == *owner && route.decision.choice.is_none())
     {
-        let Some(choice) = route.decision.choice else {
-            local::restrict(route, questions, answers, excluded);
-            continue;
-        };
-        let mode = route.decision.mode;
-        let inactive = choice == BuildChoice::Deity
-            && mode == Terms::Champion
-            && answers.get(FAITH).is_some_and(|s| !s.contains("none"));
-        let compatible = if choice == BuildChoice::Cause {
-            supported.as_ref()
-        } else {
-            None
-        };
-        let no_existing =
-            mode == Terms::ExistingDeity && answers.get(FAITH).is_some_and(|s| s.contains("none"));
-
-        route.candidates.retain(|key| {
-            if inactive || no_existing || compatible.is_some_and(|s| !s.contains(key)) {
-                excluded.insert(key.clone());
-                return false;
-            }
-            true
-        });
+        local::restrict(route, questions, answers, excluded);
     }
 }

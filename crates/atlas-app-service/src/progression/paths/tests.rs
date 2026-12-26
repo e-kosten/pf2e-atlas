@@ -1057,34 +1057,65 @@ fn independent_access_survives_a_stricter_selection() {
 fn audit_path_integrity() {
     let atlas = Atlas::open();
     let champion = "feats-srd:0YjetnLVIUz9zQt5";
-    let known = atlas
-        .context(
-            champion,
-            None,
-            Some(("current-deity", Set, "deities:BNycwu3I21dTh4D9")),
-        )
-        .unwrap();
-    let absent = atlas
-        .context(champion, None, Some(("current-deity", Set, "none")))
-        .unwrap();
     let initial = atlas.context(champion, None, None).unwrap();
-    let current = &initial.controls[0];
-    assert_eq!(current.placeholder, "Select a deity");
-    assert!(current.selected.is_empty());
-    assert_eq!(current.options[0].title, "No deity");
-    assert_eq!(absent.controls[0].selected[0].title, "No deity");
-    for context in [known, absent] {
-        let graph = atlas.graph(
-            champion,
-            context.visit_scope.as_deref(),
-            ProgressionPathDirection::Outgoing,
+    assert!(initial.controls.is_empty());
+    atlas.verify_headers(champion, &initial, 8);
+    for value in ["deities:BNycwu3I21dTh4D9", "none"] {
+        assert!(
+            atlas
+                .context(champion, None, Some(("current-deity", Set, value)))
+                .is_err()
         );
-        for link in graph.decisions.unwrap().choices {
-            let path = atlas.follow(&link);
-            let (_, options) = atlas.pool(&link);
-            assert_eq!(path.option_count, link.option_count);
-            assert!(!options.entries.is_empty());
-        }
+    }
+    let choices = atlas
+        .graph(champion, None, ProgressionPathDirection::Outgoing)
+        .decisions
+        .unwrap()
+        .choices;
+    let direct = choices
+        .iter()
+        .find(|l| id(&l.subject) == BuildChoice::Cause.id())
+        .unwrap();
+    assert!(atlas.follow(direct).controls.is_empty());
+    assert_eq!(atlas.pool(direct).1.entries.len(), 7);
+    let mut kinds = BTreeSet::new();
+    for (key, total) in [
+        ("deities:BNycwu3I21dTh4D9", 5), // Sarenrae, holy
+        ("deities:QRkcFciCOmFoxF1B", 5), // Asmodeus, unholy
+        ("deities:d56paSkcwvll2OhR", 7), // Abadar, either
+        ("deities:0xCttKr5oqjirGCe", 3), // Aakriti, neither
+    ] {
+        let mut scope = ChoiceScope::parse(direct.visit_scope.as_deref().unwrap()).unwrap();
+        scope.prior = Some(RecordKey::parse(key).unwrap());
+        let link = choices::link(&scope, None, Some(total)).unwrap();
+        let path = atlas.follow(&link);
+        assert!(path.controls.is_empty());
+        assert_eq!(path.option_count, Some(total));
+        assert_eq!(path.exits.len(), 1);
+        assert_eq!(path.exits[0].visit_scope, direct.visit_scope);
+        let names: BTreeSet<_> = atlas
+            .pool(&link)
+            .1
+            .entries
+            .into_iter()
+            .map(|e| e.title)
+            .collect();
+        assert_eq!(names.len(), total);
+        assert!(kinds.insert(names));
+        assert!(
+            atlas
+                .subject(
+                    id(&link.subject),
+                    link.visit_scope.as_deref(),
+                    ProgressionSubjectRead::InputOptions {
+                        subject: link.subject.clone(),
+                        input: "current-deity".into(),
+                        query: String::new(),
+                        offset: 0
+                    }
+                )
+                .is_err()
+        );
     }
     let wizard = atlas
         .context(

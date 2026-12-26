@@ -37,7 +37,7 @@ impl Inputs {
         reader: &ChoiceProjection<'_>,
         offer: &PoolOffer,
         bound: Option<&ChoiceScope>,
-    ) -> AppServiceResult<Option<Self>> {
+    ) -> AppServiceResult<Self> {
         let mut result = Self::default();
         if matches!(offer.source, PoolSource::Archetype)
             && let Some((origin, answers)) = forward::start(reader, &offer.provider)?
@@ -64,15 +64,6 @@ impl Inputs {
             if let Some(key) = inputs::local_key(&offer.provider, decision) {
                 carry(key);
             }
-            if decision.choice == Some(BuildChoice::Deity)
-                && decision.mode == Terms::Champion
-                && reader
-                    .answers
-                    .get(inputs::FAITH)
-                    .is_some_and(|v| !v.contains("none"))
-            {
-                return Ok(None);
-            }
             if let Some(route) = reader
                 .catalog
                 .from_provider(&offer.provider)
@@ -83,7 +74,7 @@ impl Inputs {
                     .extend(forward::choice_inputs(route, &reader.answers));
             }
         }
-        Ok(Some(result))
+        Ok(result)
     }
 
     pub(in crate::progression) fn members(

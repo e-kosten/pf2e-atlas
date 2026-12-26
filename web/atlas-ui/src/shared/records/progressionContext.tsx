@@ -110,8 +110,9 @@ export function ProgressionPathSections({
   const editable = !!context?.controls?.length;
   return (
     <ProgressionHeadingLinks value={headings}>
-      {!editable && controls}
+      {!editable && target?.kind !== "choice" && controls}
       {children}
+      {!editable && target?.kind === "choice" && controls}
       <ProgressionSections
         parts={sections}
         optionsFirst={optionsFirst}
@@ -421,7 +422,12 @@ export function ProgressionControls({
     (graph && selected ? "Current path" : undefined);
   if (!label && !controls?.length && !exits?.length && !empty_reason) return null;
   const pending = activation?.pending?.sourceId === id ? activation.pending : undefined;
-  const count = optionSummary(option_count);
+  // A choice with only a link back to its full set already has a total
+  // on Options. Keep that link next to the qualification it removes.
+  const count =
+    target.kind === "choice" && !controls?.length && !label
+      ? undefined
+      : optionSummary(option_count);
   return (
     <div
       className="progression-path"

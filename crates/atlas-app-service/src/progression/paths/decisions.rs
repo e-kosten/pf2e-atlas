@@ -2,7 +2,6 @@
 //! offer both a new deity and a cause conditional on an existing deity.
 use super::*;
 use atlas_search::{BuildCatalog, BuildRoute};
-use inputs::FAITH;
 
 pub(in crate::progression) fn compatible_cause(
     catalog: &BuildCatalog,
@@ -33,7 +32,6 @@ pub(in crate::progression) fn compatible_cause(
 pub(in crate::progression) fn forward_decision(
     reader: &ChoiceProjection<'_>,
     route: &BuildRoute,
-    scope: &ChoiceScope,
     link: &mut ProgressionLinkView,
 ) -> AppServiceResult<()> {
     let answers = forward::choice_inputs(route, &reader.answers);
@@ -41,13 +39,6 @@ pub(in crate::progression) fn forward_decision(
         let mut path = Path::parse(&link.subject, link.visit_scope.as_deref())?;
         path.answers = answers;
         link.visit_scope = path.encode()?;
-    } else if scope.choice == BuildChoice::Cause
-        && let Some(deity) = reader.answers.get(FAITH).and_then(|v| v.first())
-        && deity != "none"
-    {
-        let mut selected = scope.clone();
-        selected.prior = Some(RecordKey::parse(deity).map_err(|_| invalid())?);
-        link.visit_scope = Some(selected.encode()?);
     }
     Ok(())
 }
@@ -92,56 +83,4 @@ pub(in crate::progression) fn continuation(
     let active = scope.active(catalog).ok()?;
     let count = scope.candidates(catalog, active).len();
     Some(Continuation { scope, count })
-}
-
-pub(super) fn cause_input(
-    reader: &ChoiceProjection<'_>,
-    owner: &RecordKey,
-    path: &mut Path,
-    edit: Option<&ProgressionInputEdit>,
-    query: Option<(&str, &str, usize)>,
-) -> AppServiceResult<Resolution> {
-    if !path.answers.is_empty() || path.origin.is_some() {
-        return Err(invalid());
-    }
-    let mut scope = ChoiceScope::parse(path.base.as_deref().ok_or_else(invalid)?)?;
-    let mut result = Resolution::default();
-    let prior = reader
-        .catalog
-        .from_provider(owner)
-        .find(|r| r.decision.mode == Terms::Champion);
-    if scope.fact.is_some() || prior.is_none() {
-        if edit.is_some() {
-            return Err(invalid());
-        }
-        return Ok(result);
-    }
-    let mut question = inputs::Question::new(FAITH, "Deity", 1);
-    question.records(reader, &prior.ok_or_else(invalid)?.candidates)?;
-    let mut answers = Answers::new();
-    if let Some(earlier) = &scope.prior {
-        answers.insert(FAITH.into(), BTreeSet::from([earlier.to_string()]));
-    }
-    let questions = std::slice::from_ref(&question);
-    inputs::validate(questions, &answers)?;
-    if let Some(edit) = edit {
-        inputs::apply(edit, questions, &mut answers)?;
-        scope.prior = answers
-            .get(FAITH)
-            .and_then(|v| v.first())
-            .map(|s| RecordKey::parse(s).map_err(|_| invalid()))
-            .transpose()?;
-        path.base = Some(scope.encode()?);
-    }
-    let (_, search, offset) = query.unwrap_or((FAITH, "", 0));
-    let mut view = question.view(&answers, search, offset)?;
-    if scope.prior.is_some() {
-        let titles = record_summaries(reader, [owner])?;
-        view.origin = Some(format!(
-            "Through {}",
-            record_title(titles.get(owner).ok_or_else(invalid)?)
-        ));
-    }
-    result.controls.push(view);
-    Ok(result)
 }

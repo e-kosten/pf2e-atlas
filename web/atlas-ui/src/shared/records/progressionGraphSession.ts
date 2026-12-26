@@ -1009,16 +1009,21 @@ export async function prepareProgressionGraph(
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
   const target = rootTarget(root);
   const context = await client.fetchQuery(progressionContextQuery(target, generation));
-  // A graph root carries prerequisites and a header only. Do not replace
-  // a working comparison until its new answer group can be inspected.
+  // Both directions determine the position of the editor. Prepare their
+  // first pages together so a path edit cannot briefly remove the incoming
+  // section and jump the inspector. Later pages still load progressively.
   if (prior && target.kind === "record")
-    await client.fetchQuery(
-      progressionQuery(
-        target.record_key,
-        generation,
-        { kind: "graph", direction: "outgoing", offset: 0 },
-        false,
-        target.visit_scope,
+    await Promise.all(
+      (["incoming", "outgoing"] as const).map((direction) =>
+        client.fetchQuery(
+          progressionQuery(
+            target.record_key,
+            generation,
+            { kind: "graph", direction, offset: 0 },
+            false,
+            target.visit_scope,
+          ),
+        ),
       ),
     );
   const retained = transferGraph(prior?.(), target, context.anchor, generation);
