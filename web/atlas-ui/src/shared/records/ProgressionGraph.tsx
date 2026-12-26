@@ -1233,6 +1233,7 @@ function GraphWorkspace({
       {
         family: family.data?.result,
         outcomePages: downstream?.outcomePages,
+        optionInstructions: downstream?.optionInstructions,
       },
     ).map((section) =>
       downstream && !downstream.pending && !downstream.error
@@ -2173,6 +2174,9 @@ function GraphSection({
               group={group}
               direction={direction}
               {...rowHandlers}
+              visibleNotes={
+                new Set([...rowHandlers.visibleNotes, ...(group.notes ?? [])])
+              }
             />
           )}
           {group.notes?.map((note) => (

@@ -829,6 +829,7 @@ pub(super) fn candidate_page(
     }
     let end = offset + entries.len();
     let mut page = ProgressionAccessPageView {
+        instructions: Vec::new(),
         member_counts_complete: counts,
         step: binding
             .map(|(route, scope, answers)| scope.step(catalog, route, answers))
@@ -989,6 +990,20 @@ pub(super) fn record(
         vec![]
     };
     let paths = || retrieval.record_destinations(key, binding, &spells);
+    let instructions = |dest: &totals::Destinations| {
+        let mut instructions = Vec::new();
+        for rule in dest
+            .local
+            .iter()
+            .flat_map(|route| labels(route))
+            .chain(spells::notes(&spells))
+        {
+            if !instructions.contains(&rule) {
+                instructions.push(rule);
+            }
+        }
+        instructions
+    };
     let direct = |dest: &totals::Destinations, offset| {
         if !valid_offset(offset) || dest.direct.is_empty() && spells.is_empty() {
             return Err(invalid());
@@ -1022,7 +1037,7 @@ pub(super) fn record(
             };
             candidate_page(retrieval, keys, source, start, counts)
         };
-        if spells.is_empty() {
+        let mut page = if spells.is_empty() {
             ordinary(&dest.direct, offset)
         } else {
             spells::direct(
@@ -1033,7 +1048,11 @@ pub(super) fn record(
                 counts,
                 |visible| ordinary(visible, 0),
             )
+        }?;
+        if offset == 0 {
+            page.instructions = instructions(dest);
         }
+        Ok(page)
     };
     let incoming = || -> AppServiceResult<_> {
         // The selected member leads back to its actual decision. A general
@@ -1166,13 +1185,12 @@ pub(super) fn record(
                     view.choices.push(next);
                 }
             }
-            for route in &dest.local {
-                view.qualifications.extend(labels(route))
-            }
-            view.qualifications.extend(spells::notes(&spells));
             view.direct_choice = dest.inline_choice.map(|c| c.id().to_owned());
             if !spells.is_empty() || !dest.direct.is_empty() {
                 view.direct_options = Some(direct(&dest, 0)?);
+            } else {
+                // An empty path has no Options section to explain the restriction.
+                view.qualifications.extend(instructions(&dest));
             }
         }
         view.facts = super::facts::outcomes(retrieval, key, scope)?;

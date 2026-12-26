@@ -115,7 +115,16 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
         let scope = link.visit_scope.as_deref();
         assert!(scope.is_some());
         assert_eq!(link.option_count, Some(count));
-        assert_eq!(view.qualifications, link.qualifications);
+        assert!(view.qualifications.is_empty());
+        let mut page = view.direct_options.unwrap();
+        assert_eq!(page.instructions, link.qualifications);
+        let ProgressionResult::DirectOptions { page: first, .. } =
+            atlas.record(provider, None, ProgressionRead::DirectOptions { offset: 0 })
+        else {
+            unreachable!()
+        };
+        assert_eq!(first.instructions, page.instructions);
+        let rules = page.instructions.clone();
         let ProgressionSubjectResult::ChoiceOverview {
             node,
             options: Some(mut options),
@@ -132,7 +141,6 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
         if provider == WIZARD {
             assert_eq!(active.provider.option_count, Some(68));
         }
-        let mut page = view.direct_options.unwrap();
         let mut seen = BTreeSet::new();
         let mut learned = BTreeSet::new();
         loop {
@@ -155,12 +163,12 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
                 assert_eq!(route.evidence.len(), if trigger { 2 } else { 1 });
                 assert!(route.evidence.iter().all(|e| e.navigation.is_some()));
                 if seen.is_empty() {
-                    reverse(&atlas, entry, provider, &view.qualifications);
+                    reverse(&atlas, entry, provider, &rules);
                 }
                 assert!(seen.insert(route.target.clone()));
                 if entry.qualifications.iter().any(|q| q == LEARNED) {
                     if learned.is_empty() {
-                        reverse(&atlas, entry, provider, &view.qualifications);
+                        reverse(&atlas, entry, provider, &rules);
                     }
                     learned.insert(route.target.clone());
                 }
@@ -174,6 +182,7 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
             else {
                 unreachable!()
             };
+            assert!(next.instructions.is_empty());
             page = next;
             let ProgressionSubjectResult::ChoiceOptions { page: next, .. } = atlas
                 .subject(key, scope, ProgressionSubjectRead::ChoiceOptions { offset })
@@ -200,7 +209,7 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
             );
         }
         if provider == EXPANSION {
-            assert!(view.qualifications.iter().any(|s| s.contains("psychic")));
+            assert!(rules.iter().any(|s| s.contains("psychic")));
         }
     }
 }

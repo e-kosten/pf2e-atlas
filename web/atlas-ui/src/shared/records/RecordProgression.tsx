@@ -986,14 +986,20 @@ function ProgressionList({
       ...describeSection("choices"),
       body: <ListLinks links={otherChoices} section="choices" />,
     });
-  if (direct_options)
+  if (direct_options) {
+    const instructions = [
+      ...new Set([
+        ...(sole?.qualifications ?? []),
+        ...(direct_options.instructions ?? []),
+      ]),
+    ];
     fixed.push({
       ...describeSection("direct_options", sole?.title),
       titleLink: sole && <ListLink link={sole} />,
-      notes: sole?.qualifications,
+      notes: instructions,
       body: (
         <>
-          <Qualifications notes={sole?.qualifications} />
+          <Qualifications notes={instructions} />
           <DirectOptions
             first={direct_options}
             owner={{
@@ -1006,6 +1012,7 @@ function ProgressionList({
         </>
       ),
     });
+  }
   return (
     <div className="record-progression">
       <ProgressionPathSections

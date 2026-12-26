@@ -657,6 +657,7 @@ impl<'a> Visit<'a> {
         }
         let end = offset + entries.len();
         let mut options = ProgressionAccessPageView {
+            instructions: Vec::new(),
             member_counts_complete: counts,
             step: self
                 .active

@@ -353,6 +353,9 @@ pub struct ProgressionAccessContextView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAccessPageView {
+    /// Rules for the options in this section. The first page owns the instructions.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub instructions: Vec<String>,
     /// Omitted option counts are zero only after all members have been counted.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub member_counts_complete: bool,

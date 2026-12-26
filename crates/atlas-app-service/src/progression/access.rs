@@ -385,6 +385,7 @@ pub(super) fn native_ancestry_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
             prompts: Default::default(),
@@ -433,6 +434,7 @@ pub(super) fn heritage_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
             prompts: Default::default(),
@@ -658,6 +660,7 @@ fn project_groups(
         .collect::<Vec<_>>();
     if keys.is_empty() {
         return Ok(ProgressionAccessPageView {
+            instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
             prompts: Default::default(),
@@ -714,6 +717,7 @@ fn project_groups(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
             prompts: Default::default(),
@@ -784,6 +788,7 @@ pub(super) fn ancestry_routes(
         entries.push(entry);
     }
     Ok(ProgressionAccessPageView {
+        instructions: Vec::new(),
         member_counts_complete: false,
         step: None,
         prompts: inputs.prompts,
@@ -969,6 +974,7 @@ pub(super) fn reverse(
         projection.finish(&record.key, key, entry, &mut inputs);
     }
     Ok(ProgressionAccessPageView {
+        instructions: Vec::new(),
         member_counts_complete: false,
         step: None,
         prompts: inputs.prompts,
@@ -1182,6 +1188,7 @@ fn grant_page<'a>(
     projection.project(
         owner,
         ProgressionAccessPageView {
+            instructions: Vec::new(),
             member_counts_complete: false,
             step: None,
             prompts: Default::default(),
@@ -1289,6 +1296,7 @@ fn class_feat_page(
         record_keys: &page.entries,
     })?;
     let view = ProgressionAccessPageView {
+        instructions: Vec::new(),
         member_counts_complete: false,
         step: None,
         prompts: Default::default(),

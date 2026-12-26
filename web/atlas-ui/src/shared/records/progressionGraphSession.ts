@@ -483,6 +483,7 @@ export type BranchInspection = {
   choiceOverview?: ChoiceOverview;
   related?: ProgressionLinkView[];
   qualifications?: string[];
+  optionInstructions?: string[];
   pending: boolean;
   error?: Error;
 };
@@ -878,6 +879,7 @@ function scanBranch(
     choiceOverview,
     related,
     qualifications,
+    optionInstructions: options?.instructions,
     pending,
     error,
     reads,
@@ -1707,6 +1709,7 @@ export function useProgressionGraph(
             choiceOverview: scan.choiceOverview,
             related: scan.related,
             qualifications: scan.qualifications,
+            optionInstructions: scan.optionInstructions,
             pending: scan.pending,
             error: scan.error,
           });

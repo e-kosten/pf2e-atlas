@@ -7908,6 +7908,8 @@ export type ProgressionAccessPageViewPrompts = {[key: string]: Prompt[]};
 
 export interface ProgressionAccessPageView {
   entries: ProgressionAccessEntryView[];
+  /** Rules for the options in this section. The first page owns the instructions. */
+  instructions?: string[];
   /** Omitted option counts are zero only after all members have been counted. */
   member_counts_complete?: boolean;
   /**

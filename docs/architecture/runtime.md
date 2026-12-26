@@ -685,8 +685,11 @@ contribution retains the missing test and a related fact's dependents never
 enter the decision total. Search and CLI retain their own edge sets.
 
 The first unfiltered record Graph page carries the same decisions and facts
-as the corresponding List overview. A record card carries its own forward
-count even when reached in reverse. The role of the relationship determines
+as the corresponding List overview. Instructions for a local pick belong to
+the first page of its options. Render them once inside that section, including
+when a pool link repeats the rule. The record’s qualifications describe the
+visit itself. A record card carries its own forward count even when reached
+in reverse. The role of the relationship determines
 whether that number belongs on the comparison row. A card can represent several validated visits.
 The service compares selection purpose, effective constraints and the
 complete member set before paging or filtering by a browsing maximum.

@@ -588,6 +588,8 @@ test("Ancient Elf explains the class restriction without an inventory question",
   await page.goto(list("heritages:Nd9hdX8rdYyRozw8"));
   const rule = page.getByText(/^Choose a multiclass dedication for a different class/);
   await expect(rule).toHaveCount(1);
+  const options = page.getByRole("region", { name: "Options", exact: true });
+  await expect(options.locator(rule)).toBeVisible();
   await expect(link(page, "Wizard Dedication")).toBeVisible();
   await expect(picker(page, "Your class")).toHaveCount(0);
   await page.getByText("Graph", { exact: true }).click();
@@ -595,6 +597,7 @@ test("Ancient Elf explains the class restriction without an inventory question",
     page.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
   ).toBeVisible();
   await expect(rule).toHaveCount(1);
+  await expect(options.locator(rule)).toBeVisible();
   await expect(picker(page, "Your class")).toHaveCount(0);
 });
 

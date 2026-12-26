@@ -19918,6 +19918,13 @@
             },
             "type": "array"
           },
+          "instructions": {
+            "description": "Rules for the options in this section. The first page owns the instructions.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "member_counts_complete": {
             "description": "Omitted option counts are zero only after all members have been counted.",
             "type": "boolean"

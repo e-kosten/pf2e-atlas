@@ -290,6 +290,26 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
   }
 });
 
+test("Explore keeps the Dragon Spit rule with its cantrips in both views", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/feats-srd%3AUsJtnrqWOs7puRZa?record_view=explore&record_tab=progression",
+  );
+  const rule = page.getByText("Choose one innate arcane cantrip to cast at will.", {
+    exact: true,
+  });
+  const options = page.getByRole("region", { name: "Options", exact: true });
+  await expect(options.locator(rule)).toBeVisible();
+  await expect(options).toContainText("Electric Arc");
+  await expect(rule).toHaveCount(1);
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page.getByLabel("Selected graph entry")).toBeVisible();
+  await expect(options.locator(rule)).toBeVisible();
+  await expect(options).toContainText("Electric Arc");
+  await expect(rule).toHaveCount(1);
+});
+
 test("a dedication mind keeps both cantrip decisions without the class spell grants", async ({
   page,
 }) => {

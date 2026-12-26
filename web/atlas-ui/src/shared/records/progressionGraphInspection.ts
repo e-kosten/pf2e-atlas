@@ -679,9 +679,11 @@ export function inspectorGroups(
   inspected: readonly InspectedChoice[],
   {
     family,
+    optionInstructions,
     outcomePages = [],
   }: {
     family?: ProgressionFamilyView;
+    optionInstructions?: string[];
     outcomePages?: readonly ProgressionGraphPageView[];
   } = {},
 ) {
@@ -824,6 +826,8 @@ export function inspectorGroups(
     graphSubject(selectedItem)?.kind === "record"
   )
     providers.rows = [...orderProviderRows(providers.rows)];
+  const direct = groups.find((group) => group.kind === "direct_options");
+  if (direct && optionInstructions?.length) direct.notes = optionInstructions;
   const selectable = groups.find((group) => group.kind === "selectable");
   if (selectable) {
     selectable.notes = selectionInstructions(
