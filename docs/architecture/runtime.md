@@ -659,9 +659,10 @@ contributes its immediate candidates, except when a declaration offers
 independent slots with separate terms. Count each such offer once, even
 when the pools overlap. Repeated capacity within one offer leaves it a
 single offer. Preserve unrelated routes to the same members.
-A shared decision alongside other
-destinations contributes one link. A sole shared decision shows the distinct
-candidates on that path. Displayed levels, pick limits and independent
+A shared decision alongside other destinations contributes one link.
+For a sole shared decision, the source summary counts distinct candidates
+on that path. In both cases the source offers a named choice. Opening
+that choice supplies the candidates. Displayed levels, pick limits and independent
 qualifications stay on the corresponding route. A member's own count can
 change with its provider.
 
@@ -702,7 +703,9 @@ members against each participating offer and reads effects in their
 respective scopes. It combines the resulting evidence for display only.
 Adding a separate pool supplies no support for a member until that
 connection is drawn. Removing the last support retracts dependent effects.
-An inline decision and its expanded question share one selection chain.
+Graph counts the named choice once when drawing the source. Only the
+choice supplies a selection edge to a member. A direct offer on a record
+can independently reach the same member.
 Ordinary record links and related views of a fact are navigation. Actual
 prerequisites, conditional contributions and grants retain their evidence.
 

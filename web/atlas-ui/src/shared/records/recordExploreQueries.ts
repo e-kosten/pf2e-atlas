@@ -161,19 +161,11 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       Extract<ProgressionView["result"], { kind: "graph" }>["page"]["decisions"]
     >,
   ) {
-    const { choices, direct_choice, direct_options } = decisions;
-    if (choices?.some((link) => !validChoiceLink(link))) return false;
-    if (
-      direct_choice &&
-      (!direct_options ||
-        !choices?.some(
-          ({ subject }) => subject.kind === "choice" && subject.key === direct_choice,
-        ))
-    )
-      return false;
-    if (direct_options && !validRecordOptions(view, direct_options, 0, direct_choice))
-      return false;
-    return true;
+    const { choices, direct_options } = decisions;
+    return (
+      !choices?.some((link) => !validChoiceLink(link)) &&
+      (!direct_options || validRecordOptions(view, direct_options, 0))
+    );
   }
   function validSources(links?: ProgressionLinkView[]) {
     return !links?.some((link) =>
@@ -259,9 +251,7 @@ function matchesProgressionRead<Read extends ProgressionRead>(
         read.scope != null ||
         (read.direction === "outgoing"
           ? !validDecisions(decisions)
-          : decisions.direct_choice ||
-            decisions.direct_options ||
-            !validSources(decisions.choices)))
+          : decisions.direct_options || !validSources(decisions.choices)))
     )
       return false;
     const received = view.result.subject;
@@ -1085,7 +1075,6 @@ function validRecordOptions(
   view: ProgressionView,
   page: ProgressionAccessPageView,
   offset: number,
-  choice?: string,
 ) {
   // A scoped visit can offer a pick from its originating source. For
   // example, Order Explorer supplies the first-level pick on Leaf Order.
@@ -1093,17 +1082,11 @@ function validRecordOptions(
   const provider =
     view.visit_scope &&
     route &&
-    !choice &&
     route.mechanism.kind === "build_choice" &&
     !route.mechanism.choice
       ? route.provider
       : view.record.navigation.record_key;
-  // Continuations are checked against the initial decision in optionPagesQuery.
-  const expected =
-    offset && route?.mechanism.kind === "build_choice"
-      ? route.mechanism.choice
-      : choice;
-  return validOptions(page, offset, provider, expected);
+  return validOptions(page, offset, provider);
 }
 
 function validOptions(
@@ -1399,12 +1382,8 @@ async function readDecisionPage(
     const initial = first.entries[0]?.routes[0];
     if (
       initial?.mechanism.kind !== "build_choice" ||
-      !validOptions(
-        view.result.page,
-        offset,
-        provider ?? initial.provider,
-        initial.mechanism.choice,
-      )
+      initial.mechanism.choice !== undefined ||
+      !validOptions(view.result.page, offset, provider ?? initial.provider)
     )
       throw invalidProgressionResponse();
     return view.result.page;

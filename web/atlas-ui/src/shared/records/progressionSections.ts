@@ -40,6 +40,7 @@ type OutcomePage = Pick<
   "grants" | "source_notes" | "casting"
 >;
 export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
+  optionInstructions?: readonly string[];
   notes?: string[];
 };
 
@@ -48,6 +49,7 @@ export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
 export function withOutcomes<T>(
   groups: (Section & { rows: T[] })[],
   pages: readonly OutcomePage[],
+  optionInstructions?: readonly string[],
 ): (Section & OutcomeSection & { rows: T[] })[] {
   const grants = pages.flatMap((page) => page.grants ?? []);
   const notes = pages.flatMap((page) => page.source_notes ?? []);
@@ -71,6 +73,11 @@ export function withOutcomes<T>(
     if (!group.notes?.includes(note.text)) (group.notes ??= []).push(note.text);
     map.set(group.key, group);
   }
+  // Immediate spell selections can also have a Search link in Spellcasting.
+  // Leave their shared instruction with the options and retain other terms.
+  const castingSection = map.get("outcomes/spellcasting");
+  if (castingSection && optionInstructions?.length)
+    castingSection.optionInstructions = optionInstructions;
   return orderSections([...map.values()]);
 }
 

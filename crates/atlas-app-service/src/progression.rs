@@ -559,7 +559,6 @@ fn overview(
         choices: Vec::new(),
         facts: Vec::new(),
         qualifications: Vec::new(),
-        direct_choice: None,
         direct_options: None,
         workspace_header,
         prerequisites,

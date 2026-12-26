@@ -101,7 +101,7 @@ export function useInspectorBookmark(
       restoredPanel.current.identity !== identity
     ) {
       const previousIdentity = restoredPanel.current?.identity;
-      // A deliberate List jump owns both scroll and focus for this return.
+      // An explicit section jump takes precedence over an earlier bookmark.
       if (pendingTarget?.current?.explicit) restore.current = undefined;
       else if (previousIdentity !== identity) restore.current = bookmark;
       else restore.current ??= bookmark;

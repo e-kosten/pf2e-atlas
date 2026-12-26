@@ -84,7 +84,6 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
         assert_eq!(view.direct_options, decisions.direct_options, "{provider}");
         assert_eq!(view.qualifications, decisions.qualifications);
         assert_eq!(view.choices, decisions.choices);
-        assert!(view.direct_choice.is_none());
         if matches!(provider, WIZARD | BARD) {
             assert_eq!(view.choices.len(), 1);
             let ProgressionResult::GraphRoot {

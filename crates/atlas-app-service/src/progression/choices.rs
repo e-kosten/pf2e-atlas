@@ -67,8 +67,6 @@ impl<'a> ChoiceProjection<'a> {
         }
         Ok(ordinary)
     }
-    /// Context shortcuts and record rows must agree on which decision, if
-    /// any, owns the inline options. Counts alone cannot establish that.
     pub(super) fn record_destinations(
         &self,
         key: &RecordKey,
@@ -76,16 +74,12 @@ impl<'a> ChoiceProjection<'a> {
         spells: &[atlas_search::PoolOffer],
     ) -> AppServiceResult<totals::Destinations<'_>> {
         let ordinary = self.options_with_spells(&BTreeSet::from([key.clone()]), spells)?;
-        let mut dest = totals::destinations(
+        Ok(totals::destinations(
             &self.catalog,
             key,
             ordinary.get(key),
             binding.map(|b| &b.route),
-        );
-        if !spells.is_empty() {
-            dest.inline_choice = None;
-        }
-        Ok(dest)
+        ))
     }
     pub(super) fn focused(
         retrieval: &'a AtlasRetrievalService,
@@ -1009,7 +1003,6 @@ pub(super) fn record(
             return Err(invalid());
         }
         let ordinary = |keys: &BTreeSet<RecordKey>, start| {
-            let scope;
             let source = if let Some(route) = selected.filter(|r| {
                 matches!(
                     r.decision.mode,
@@ -1017,23 +1010,8 @@ pub(super) fn record(
                 )
             }) {
                 CandidateSource::Initial(route)
-            } else if !dest.local.is_empty() {
-                CandidateSource::Local(&dest.local)
             } else {
-                let mut shared = dest.shared.values().flatten();
-                let route = shared.next().ok_or_else(invalid)?;
-                if shared.next().is_some() {
-                    return Err(invalid());
-                }
-                scope = ChoiceScope {
-                    route: ChoiceScope::discriminator(catalog, route),
-                    prior: None,
-                    choice: route.decision.choice.ok_or_else(invalid)?,
-                    provider: Some(key.clone()),
-                    fact: None,
-                    member: None,
-                };
-                CandidateSource::Shared(route, &scope, &retrieval.answers)
+                CandidateSource::Local(&dest.local)
             };
             candidate_page(retrieval, keys, source, start, counts)
         };
@@ -1185,7 +1163,6 @@ pub(super) fn record(
                     view.choices.push(next);
                 }
             }
-            view.direct_choice = dest.inline_choice.map(|c| c.id().to_owned());
             if !spells.is_empty() || !dest.direct.is_empty() {
                 view.direct_options = Some(direct(&dest, 0)?);
             } else {
@@ -1264,7 +1241,6 @@ pub(super) fn record(
             view.choices = decisions.choices;
             view.facts = decisions.facts;
             view.qualifications = decisions.qualifications;
-            view.direct_choice = decisions.direct_choice;
             view.direct_options = decisions.direct_options;
         }
         ProgressionResult::GraphRoot {

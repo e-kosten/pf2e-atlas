@@ -656,7 +656,6 @@ function scanBranch(
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
   let choiceOverview: ChoiceOverview | undefined;
   let options: ProgressionAccessPageView | undefined;
-  let inline: ProgressionLinkView | undefined;
   let related: ProgressionLinkView[] | undefined;
   let qualifications: string[] | undefined;
   function cached(read: BranchRead, offset: number) {
@@ -738,10 +737,6 @@ function scanBranch(
       if (page.kind === "prerequisites") prerequisites = page.prerequisites;
       if (page.kind === "graph") {
         const decisions = page.page.decisions;
-        if (decisions?.direct_options?.step)
-          inline = decisions.choices?.find(
-            (c) => c.step?.offer === decisions.direct_options?.step?.offer,
-          );
         options ??= decisions?.direct_options;
         qualifications ??= page.page.decisions?.qualifications;
         if (
@@ -863,7 +858,7 @@ function scanBranch(
         page: {
           links: [],
           dependents: [],
-          decisions: { direct_options: page, choices: inline ? [inline] : undefined },
+          decisions: { direct_options: page },
         },
       });
       if (value.next_offset != null && value.next_offset <= offset) {

@@ -919,7 +919,12 @@ fn audit_path_shortcuts() {
         .graph("feats-srd:ihN8gkHSdPG9Trte", None, Outgoing)
         .decisions
         .unwrap();
-    let options = adopted.direct_options.unwrap();
+    assert!(adopted.direct_options.is_none());
+    let [choice] = adopted.choices.as_slice() else {
+        panic!("Expected one ancestry decision")
+    };
+    assert_eq!(choice.option_count, Some(54));
+    let (_, options) = atlas.pool(choice);
     let elf = &options
         .entries
         .iter()

@@ -385,6 +385,16 @@
   gap: var(--space-micro) var(--space-group);
   font-variant-numeric: tabular-nums;
 }
+.progression-choice-source.ant-btn {
+  height: auto;
+  max-width: 100%;
+  padding-inline: 0;
+  white-space: normal;
+  text-align: start;
+  font-size: inherit;
+  line-height: inherit;
+  overflow-wrap: anywhere;
+}
 .record-progression__meta {
   color: var(--muted);
   font-size: 0.875rem;

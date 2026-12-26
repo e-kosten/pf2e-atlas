@@ -84,8 +84,6 @@ export type GraphPath = {
   answer?: string;
   label?: string;
   pool?: "shortcut" | "choice";
-  inline?: ProgressionLinkView;
-  direct?: GraphPath;
   via?: GraphItem;
   viaOffer?: string;
   evidence?: Arrival & { kind: "offer" | "member" | "consequence" };
@@ -165,7 +163,6 @@ export type GraphChoice = {
       supplier?: ProgressionChoiceSourceView;
       comparison?: GraphItem;
       contribution?: GraphContribution;
-      inlineDecision?: boolean;
       optionRequirements?: Requirements;
     }
 );
@@ -179,9 +176,7 @@ export type GraphBranchPage = Extract<
 export function isGraphShortcut(choice: GraphChoice) {
   return (
     choice.kind === "access" &&
-    (choice.inlineDecision ||
-      !!choice.comparison ||
-      choice.route.path?.pool === "shortcut")
+    (!!choice.comparison || choice.route.path?.pool === "shortcut")
   );
 }
 
@@ -1166,17 +1161,6 @@ export function* branchChoices(
           view.kind === "graph" &&
             !!view.page.decisions?.direct_options?.member_counts_complete,
         );
-        if (
-          step &&
-          choice.route.path &&
-          parent?.kind === "record" &&
-          view.kind === "graph"
-        ) {
-          const inline = view.page.decisions?.choices?.find(
-            (c) => c.step?.offer === step.offer,
-          );
-          if (inline) choice.route.path.inline = inline;
-        }
         yield {
           ...choice,
           label: entry.title,
@@ -1248,14 +1232,12 @@ export function* branchChoices(
           next.visitLabel = incoming ? item.visitLabel : "Through " + item.label;
           next.visitSource = incoming ? item.visitSource : id;
         }
-        const inlineDecision =
-          target.kind === "choice" && target.key === decisions?.direct_choice;
         const relation = access(next, route, incoming, undefined, undefined, link);
         if (origin) {
           relation.id = origin.path.id;
           relation.route = { ...route, path: origin.path };
         }
-        yield { ...relation, inlineDecision };
+        yield relation;
       }
       for (const entry of decisions?.direct_options?.entries ?? [])
         yield* entryChoices(entry, false, decisions?.direct_options?.step);
@@ -1437,9 +1419,8 @@ export function choiceConnectors(graph: GraphContents) {
     }
     if (edge.reference) connectors.set(edge.id, edge.id);
     for (const route of edge.access ?? []) {
-      if (route.path?.direct) connectors.set(route.path.direct.id, edge.id);
       const proof = route.path?.evidence;
-      if (proof?.kind === "member" && !route.path?.inline)
+      if (proof?.kind === "member")
         connectors.set(
           JSON.stringify([
             "membership",
@@ -1510,107 +1491,6 @@ export function choiceConnector(
       ? connectors.get(connectorKey(choice.source, choice.target, true))
       : undefined)
   );
-}
-
-// The inline list is a shortcut for the same selection. Once the question
-// is explicit, keep the provider leg and the membership leg separately so
-// collapse, reverse discovery and drawing the shortcut agree in either order.
-function expandShortcuts(nodes: GraphModel["nodes"], access: GraphModel["access"]) {
-  function insert(
-    source: string,
-    target: string,
-    route: GraphRoute,
-    requirements?: Requirements,
-  ) {
-    const key = connectorKey(source, target);
-    const existing = access.get(key);
-    if (existing?.routes.some((r) => r.path?.id === route.path?.id)) {
-      if (route.path?.direct)
-        access.set(key, {
-          ...existing,
-          routes: existing.routes.map((r) =>
-            r.path && r.path.id === route.path?.id
-              ? { ...r, path: { ...r.path, direct: route.path.direct } }
-              : r,
-          ),
-        });
-      return;
-    }
-    access.set(key, {
-      source,
-      target,
-      routes: [...(existing?.routes ?? []), route],
-      optionRequirements: requirements ?? existing?.optionRequirements,
-    });
-  }
-  for (const [key, bundle] of access) {
-    const { source, target } = bundle;
-    const keep = bundle.routes.filter((route) => {
-      const path = route.path;
-      const link = path?.inline;
-      if (!link?.step || !path?.evidence) return true;
-      const middle = poolCard(link.step);
-      if (!nodes.has(middle) || middle === source || middle === target) return true;
-      const owner = linkedTarget(link);
-      const id = JSON.stringify([
-        source,
-        middle,
-        link.step.offer,
-        "offer",
-        link.witness,
-      ]);
-      insert(source, middle, {
-        kind: "build_link",
-        role: "decision",
-        id: link.witness,
-        label: "Choice",
-        notes: link.qualifications,
-        level: null,
-        evidence: null,
-        path: {
-          id,
-          witness: link.witness,
-          via: intermediate(link.step),
-          anchor: source,
-          owner: path.owner,
-          evidence: {
-            kind: "offer",
-            step: link.step,
-            label: path.evidence.label,
-            target: owner,
-            count: link.option_count,
-          },
-        },
-      });
-      const member = JSON.stringify([
-        middle,
-        target,
-        link.step.offer,
-        "member",
-        path.witness,
-      ]);
-      insert(
-        middle,
-        target,
-        {
-          ...route,
-          path: {
-            ...path,
-            direct: path,
-            id: member,
-            inline: undefined,
-            anchor: middle,
-            owner,
-          },
-        },
-        bundle.optionRequirements,
-      );
-      return false;
-    });
-    if (!keep.length) access.delete(key);
-    else if (keep.length !== bundle.routes.length)
-      access.set(key, { ...bundle, routes: keep });
-  }
 }
 
 export function addGraphChoices(
@@ -1721,7 +1601,6 @@ export function addGraphChoices(
     });
     changed = true;
   }
-  if (changed) expandShortcuts(nodes, access);
   return changed
     ? {
         ...graph,
@@ -1863,12 +1742,8 @@ export function collapseGraphBranch(
         ? target === id ||
           scope?.some((c) => c.kind === "access" && c.comparison && c.target === target)
         : source === id);
-    const cutDirect = (r: GraphRoute) =>
-      r.path?.direct && routeIds?.has(r.path.direct.id);
     const kept = !cut
-      ? routes.some(cutDirect)
-        ? routes.filter((r) => !cutDirect(r))
-        : routes
+      ? routes
       : routeIds
         ? routes.filter(
             (route) =>
@@ -1880,32 +1755,6 @@ export function collapseGraphBranch(
     if (kept.length !== routes.length) cutsAccess = true;
     if (!kept.length) continue;
     access.set(key, kept === routes ? bundle : { ...bundle, routes: kept });
-  }
-  // Collapsing an explicitly opened question can uncover an earlier
-  // direct draw. Removing its answer (or the supplier) cannot recreate it.
-  if (
-    direction === "down" &&
-    scope?.some((c) => c.kind === "access" && c.inlineDecision)
-  ) {
-    for (const edge of access.values())
-      for (const route of edge.routes) {
-        const direct = route.path?.direct;
-        if (
-          !direct ||
-          direct.anchor !== id ||
-          !scope.some(
-            (c) => c.kind === "access" && c.inlineDecision && c.target === edge.source,
-          )
-        )
-          continue;
-        const key = connectorKey(id, edge.target);
-        access.set(key, {
-          source: id,
-          target: edge.target,
-          routes: [...(access.get(key)?.routes ?? []), { ...route, path: direct }],
-          optionRequirements: edge.optionRequirements,
-        });
-      }
   }
   retractPaths(graph, access);
   for (const { source, target, routes } of access.values()) {

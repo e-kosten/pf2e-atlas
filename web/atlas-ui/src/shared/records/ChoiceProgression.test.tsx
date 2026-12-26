@@ -390,7 +390,12 @@ it("keeps a later active source available once and pages candidates only for tha
   );
   resume();
   expect(await screen.findByText("Torag")).toBeVisible();
-  expect(screen.getAllByText("Cleric")).toHaveLength(1);
+  expect(screen.getAllByRole("link", { name: "Cleric" })).toHaveLength(1);
+  expect(
+    within(screen.getByRole("region", { name: "Options" })).getByRole("button", {
+      name: "Show Cleric in Available through",
+    }),
+  ).toBeVisible();
   expect(screen.getAllByText("Current path")).toHaveLength(1);
 });
 
@@ -553,10 +558,12 @@ it("opens a scoped record directly in Graph without redirecting to List", async 
 });
 
 it.each(["deity", "bard-muse", undefined])(
-  "checks the original decision on a record continuation with choice %s",
+  "only admits local options on a record continuation with choice %s",
   async (choice) => {
     const owner = { kind: "record" as const, record_key: "classes:Cleric" };
-    const first = { entries: [candidate("Torag", cleric)], next_offset: 1 };
+    const local = candidate("Torag", cleric);
+    local.routes[0].mechanism = { kind: "build_choice", picks: 1 };
+    const first = { entries: [local], next_offset: 1 };
     const row = candidate("Cayden", cleric);
     row.routes[0].mechanism = { kind: "build_choice", picks: 1, choice };
     vi.mocked(getProgression).mockResolvedValueOnce({
@@ -573,7 +580,7 @@ it.each(["deity", "bard-muse", undefined])(
       optionPagesQuery(owner, generation, undefined, first),
     );
     const result = observer.fetchNextPage({ throwOnError: true });
-    if (choice === subject.key) {
+    if (choice === undefined) {
       expect((await result).data?.pages[1].entries).toEqual([row]);
     } else {
       await expect(result).rejects.toThrow("Invalid progression response");

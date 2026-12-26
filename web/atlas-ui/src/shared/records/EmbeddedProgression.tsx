@@ -64,7 +64,7 @@ export type EmbeddedHost = {
   back?: () => void;
   changeMode: (mode: ProgressionMode, target?: ProgressionTarget) => void;
   open: (visit: string, subject: ProgressionTarget, mode: ProgressionMode) => void;
-  follow: (snapshot: Snapshot) => void;
+  follow: (snapshot: Snapshot) => string;
   full: (trigger: HTMLElement, target?: ProgressionTarget) => void;
 };
 
@@ -389,6 +389,7 @@ function ReaderSubject({
       seed(id, "view", snapshot.view);
       seed(id, "expanded", snapshot.expanded);
       push(id, { subject, mode, previousIndex: index, followed: true });
+      return id;
     },
     full(trigger, target = subject) {
       if (!active || rejected || !trigger.isConnected) return;

@@ -260,7 +260,7 @@ export function inspectorRowPresentation(
         : undefined;
       const notes = renderedInOverview
         ? []
-        : route.notes?.filter(
+        : relationshipNotes(route, group?.optionInstructions).filter(
             (note) => !shared?.notes.includes(note) && !group?.notes?.includes(note),
           );
       const inherited = inheritedTiming(route);
@@ -839,6 +839,7 @@ export function inspectorGroups(
   return withOutcomes(
     groups.filter(({ rows }) => rows.length),
     outcomePages,
+    direct?.notes,
   );
 }
 

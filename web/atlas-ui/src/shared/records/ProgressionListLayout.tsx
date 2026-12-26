@@ -51,6 +51,13 @@ export function rememberModeScroll(
 }
 
 // Only a deliberate jump or a committed selection supersedes an existing visit.
+export function revealListSection(heading: HTMLElement) {
+  const previous = heading.closest("section")?.previousElementSibling;
+  const destination = previous?.matches(".progression-path") ? previous : heading;
+  destination.scrollIntoView?.({ block: "start" });
+  heading.focus({ preventScroll: true });
+}
+
 export function markListTarget(heading: HTMLElement | null) {
   const view = heading?.closest(".record-progression__view");
   if (!view || !heading) return;
@@ -504,10 +511,7 @@ export function ProgressionListLayout({
     focusKey.current = undefined;
     setOpen(false);
     markListTarget(target.node);
-    const previous = target.node.closest("section")?.previousElementSibling;
-    const destination = previous?.matches(".progression-path") ? previous : target.node;
-    destination.scrollIntoView({ block: "start" });
-    target.node.focus({ preventScroll: true });
+    revealListSection(target.node);
     setActive(target.node.id);
   }
 

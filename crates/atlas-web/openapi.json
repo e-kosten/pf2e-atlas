@@ -20208,10 +20208,6 @@
             },
             "type": "array"
           },
-          "direct_choice": {
-            "description": "Shared decision whose candidates are shown directly in this section.",
-            "type": "string"
-          },
           "direct_options": {
             "$ref": "#/components/schemas/ProgressionAccessPageView"
           },
@@ -21550,10 +21546,6 @@
               "$ref": "#/components/schemas/ProgressionLinkView"
             },
             "type": "array"
-          },
-          "direct_choice": {
-            "description": "Shared decision whose candidates are shown directly in this section.",
-            "type": "string"
           },
           "direct_options": {
             "$ref": "#/components/schemas/ProgressionAccessPageView"

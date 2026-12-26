@@ -2,7 +2,7 @@ import { isCollection } from "./progressionContextQueries";
 import { PoolMaximum } from "./ProgressionLevelPicker";
 import { ProgressionControls } from "./progressionContext";
 import { supportingPaths } from "./progressionGraphPaths";
-import { SourceRecord } from "./ChoiceProgression";
+import { ChoiceSourceJump, SourceRecord } from "./ChoiceProgression";
 import { Qualifications, ListLinks } from "./ProgressionListLinks";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
@@ -71,6 +71,7 @@ import {
   contributionEdgeId,
   graphNodeId,
   isGraphShortcut,
+  graphSubject,
   type GraphChoice,
   type GraphDirection,
   type GraphItem,
@@ -184,7 +185,7 @@ type GraphProps = {
   onReload?: () => void;
   reloadLabel?: string;
   onList: (event: MouseEvent<HTMLElement>) => void;
-  onFollow: (snapshot: GraphVisitSnapshot) => void;
+  onFollow: (snapshot: GraphVisitSnapshot) => string | void;
   onPrepared?: (error?: unknown, retry?: () => void) => void;
 };
 
@@ -332,7 +333,8 @@ function GraphWorkspace({
   incomingError?: Error | null;
   retryIncoming?: () => Promise<ProgressionGraphPageView | undefined>;
 }) {
-  const readerSelection = useContext(ProgressionActivation)?.readerSelection;
+  const activation = useContext(ProgressionActivation);
+  const readerSelection = activation?.readerSelection;
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
   const graph = useProgressionGraph(root, visit, surface, !!onPrepared, initialPage);
@@ -395,9 +397,21 @@ function GraphWorkspace({
   }>(() => ({ fullscreen: graph.bookmark?.fullscreen ?? false }));
   const fullscreenActive = useRef(placement.fullscreen);
   const ready = Boolean(frame && !onPrepared && !graph.staleError);
-  const pendingTarget = useRef<(ListTarget & { subject?: string }) | undefined>(
-    listTarget,
-  );
+  // A graph can mount after the workspace has committed the visit. Consume
+  // this one-time jump here so lazy loading cannot lose it or replay it on Back.
+  const pendingTarget = useRef<
+    (ListTarget & { subject?: string; keepCardFocus?: boolean }) | undefined
+  >(listTarget);
+  const takeGraphOptions = activation?.takeGraphOptions;
+  useLayoutEffect(() => {
+    if (ready && takeGraphOptions?.()) {
+      pendingTarget.current = {
+        section: "direct_options",
+        explicit: true,
+        subject: selected,
+      };
+    }
+  }, [ready, selected, takeGraphOptions]);
   const inspecting =
     !inspectionError &&
     ((root.kind === "record" && !root.recordRoot) ||
@@ -478,7 +492,7 @@ function GraphWorkspace({
       pendingTarget.current = undefined;
     }
     const controller = new AbortController();
-    for (const type of ["pointerdown", "wheel", "keydown"]) {
+    for (const type of ["pointerdown", "wheel", "keydown", "touchmove"]) {
       panel?.addEventListener(type, cancel, {
         signal: controller.signal,
         capture: true,
@@ -490,6 +504,14 @@ function GraphWorkspace({
     const target = pendingTarget.current;
     if (!target || !ready || !frame) return;
     const subject = target.subject ?? graph.rootId;
+    const choice = !!target.subject && target.section === "direct_options";
+    if (
+      choice &&
+      (subject !== selected || relationship || graph.ambiguous || inspectionError)
+    ) {
+      pendingTarget.current = undefined;
+      return;
+    }
     if (!frame.canvas.items.has(subject)) {
       pendingTarget.current = undefined;
       return;
@@ -502,7 +524,8 @@ function GraphWorkspace({
     const panel = entryScroller.current;
     if (
       !panel ||
-      (!target.focus &&
+      (!choice &&
+        !target.focus &&
         [...graph.inspection.values()].some((branch) => branch.pending)) ||
       (needsFamily && family.isPending)
     )
@@ -511,7 +534,12 @@ function GraphWorkspace({
     const stacked = pane !== panel;
     // A visible List heading is a hint for the side panel only. On a phone,
     // scrolling the reader to that heading would skip the drawing entirely.
-    if (stacked && !target.explicit) {
+    if (
+      stacked &&
+      (!target.explicit ||
+        (target.keepCardFocus &&
+          document.activeElement?.matches("[data-graph-node]:focus-visible")))
+    ) {
       pendingTarget.current = undefined;
       return;
     }
@@ -556,9 +584,10 @@ function GraphWorkspace({
     }
     pendingTarget.current = undefined;
     acceptEntryInput();
-    if (stacked || context) {
+    if (!target.keepCardFocus && (stacked || context || choice)) {
       const active = document.activeElement;
       if (
+        !choice &&
         !context &&
         active !== document.body &&
         !active?.closest(".record-progression__mode")
@@ -571,9 +600,15 @@ function GraphWorkspace({
       control.focus({ preventScroll: true });
     }
     const bounds = progressionScrollBounds(pane);
-    const targetBounds = destination.getBoundingClientRect();
+    const previous = destination.previousElementSibling;
+    const start =
+      choice && previous?.matches(".progression-path") ? previous : destination;
+    const targetBounds = start.getBoundingClientRect();
     // Keep the surrounding headings visible if the group is already in view.
-    if (targetBounds.top < bounds.top || targetBounds.bottom > bounds.bottom)
+    if (
+      targetBounds.top < bounds.top ||
+      destination.getBoundingClientRect().bottom > bounds.bottom
+    )
       pane.scrollBy(0, targetBounds.top - bounds.top);
   });
   const focusBeforeChange = useRef<{
@@ -816,7 +851,22 @@ function GraphWorkspace({
     trigger.focus({ preventScroll: true });
   }
 
-  function select(id: string) {
+  function opensChoice(id: string) {
+    if (!frame) return false;
+    const item = frame.canvas.items.get(id);
+    return (
+      item &&
+      graphSubject(item)?.kind === "choice" &&
+      [...frame.canvas.relations.values()].some(
+        (edge) =>
+          edge.source === selected &&
+          edge.target === id &&
+          edge.access?.some((route) => route.path?.evidence?.kind === "offer"),
+      )
+    );
+  }
+
+  function select(id: string, fromCard = false) {
     if (selected === id && !relationship) return;
     registerCameraIntent();
     entryBeforeConnection.current = undefined;
@@ -824,6 +874,13 @@ function GraphWorkspace({
     focusReturnedConnector.current = undefined;
     restoreConnectionJump.current = undefined;
     focusInspector.current = false;
+    if (fromCard && opensChoice(id))
+      pendingTarget.current = {
+        section: "direct_options",
+        explicit: true,
+        subject: id,
+        keepCardFocus: true,
+      };
     graph.select(id);
   }
 
@@ -837,7 +894,10 @@ function GraphWorkspace({
       placement.fullscreen ? inspectorOuterScroller()?.scrollTop : undefined,
       path,
     );
-    if (snapshot) onFollow(snapshot);
+    if (snapshot) {
+      const visit = onFollow(snapshot);
+      if (visit && opensChoice(id)) activation?.requestGraphOptions?.(visit);
+    }
   }
 
   function rememberFullscreenScroll(open: boolean) {
@@ -1168,6 +1228,13 @@ function GraphWorkspace({
   }
   const directions = collection ? (["down", "up"] as const) : (["up", "down"] as const);
   const activeProvider = upstream?.choiceOverview?.active;
+  const optionSource =
+    activeTarget?.kind === "choice" &&
+    !graph.ambiguous &&
+    downstream?.choiceOverview?.options
+      ? activeProvider
+      : undefined;
+  const optionRules = optionSource?.choice.qualifications;
   const sourceName = graph.ambiguous
     ? undefined
     : (graph.arrival?.label ?? activeProvider?.provider.label);
@@ -1177,6 +1244,7 @@ function GraphWorkspace({
     ...(collection ? (activeProvider?.choice.qualifications ?? []) : []),
   ]);
   if (through) qualifications.delete(through);
+  for (const rule of optionRules ?? []) qualifications.delete(rule);
   for (const arrival of item.arrivals ?? [])
     qualifications.delete("Through " + arrival.label);
   const countsDiffer =
@@ -1210,8 +1278,6 @@ function GraphWorkspace({
   const isPool = (row: InspectorRow) =>
     "choice" in row && row.choice.kind === "access" && row.choice.route.path?.pool;
   const hiding = graph.operation("hide");
-  const isHeading = (row: InspectorRow) =>
-    "choice" in row && row.choice.kind === "access" && row.choice.inlineDecision;
   const groups = {
     up: inspectorGroups(
       selected,
@@ -1229,11 +1295,11 @@ function GraphWorkspace({
       "down",
       contents,
       layout.edges,
-      downstream?.rows.filter((row) => !isHeading(row) && !isPool(row)) ?? [],
+      downstream?.rows.filter((row) => !isPool(row)) ?? [],
       {
         family: family.data?.result,
         outcomePages: downstream?.outcomePages,
-        optionInstructions: downstream?.optionInstructions,
+        optionInstructions: optionRules ?? downstream?.optionInstructions,
       },
     ).map((section) =>
       downstream && !downstream.pending && !downstream.error
@@ -1254,14 +1320,10 @@ function GraphWorkspace({
   const headings = new Map<string, InspectorRow[]>();
   const pools: InspectorRow[] = [];
   for (const row of downstream?.rows ?? []) {
-    if (!isHeading(row) && !isPool(row)) continue;
+    if (!isPool(row)) continue;
     const section =
       row.choice.kind === "access" ? row.choice.action?.section : undefined;
-    const key = isHeading(row)
-      ? "direct_options"
-      : section === "heritages"
-        ? "heritage_choice"
-        : section;
+    const key = section === "heritages" ? "heritage_choice" : section;
     if (key && groups.down.some((group) => group.key === key)) {
       const rows = headings.get(key) ?? [];
       rows.push(row);
@@ -1313,7 +1375,7 @@ function GraphWorkspace({
   const rowHandlers = {
     subject: item,
     tracedMember: graph.context?.traced_member,
-    visibleNotes: qualifications,
+    visibleNotes: new Set([...qualifications, ...(optionRules ?? [])]),
     onShow: (
       choice: GraphChoice,
       direction: GraphDirection,
@@ -1367,6 +1429,12 @@ function GraphWorkspace({
       onHighlight={setHighlightKey}
       operate={operate}
       headingRows={direction === "down" ? headings.get(section.key) : undefined}
+      introduction={
+        section.kind === "direct_options" &&
+        optionSource && (
+          <ChoiceSourceJump source={optionSource} onShow={jumpToDirection.up} />
+        )
+      }
       rowHandlers={rowHandlers}
       onReload={onReload}
       reloadLabel={reloadLabel}
@@ -1451,7 +1519,7 @@ function GraphWorkspace({
           ? inspectBranch(id, direction, trigger)
           : operate(id, direction, trigger)
       }
-      onSelect={select}
+      onSelect={(id) => select(id, true)}
       onSelectConnector={selectConnector}
       onCameraInput={registerCameraIntent}
       onExpansionOverflow={setExpansionOverflow}
@@ -1524,7 +1592,9 @@ function GraphWorkspace({
               .join(" · ")}
           </div>
         )}
-        {through && <div className="progression-graph__meta">{through}</div>}
+        {through && !optionSource && (
+          <div className="progression-graph__meta">{through}</div>
+        )}
         {(graph.ambiguous || countsDiffer) && (
           <div
             className="progression-graph__paths"
@@ -1997,6 +2067,7 @@ function GraphSection({
   onHighlight: setHighlightKey,
   operate,
   rowHandlers,
+  introduction,
   headingRows,
   onReload,
   reloadLabel,
@@ -2015,6 +2086,7 @@ function GraphSection({
     choice?: GraphChoice,
     scope?: GraphScope,
   ) => void;
+  introduction?: ReactNode;
   headingRows?: InspectorRow[];
   rowHandlers: Omit<Parameters<typeof InspectionRows>[0], "rows" | "direction">;
   onReload?: () => void;
@@ -2168,6 +2240,7 @@ function GraphSection({
               : undefined
           }
         >
+          {!level && introduction}
           {headingRows && !level && (
             <InspectionRows
               rows={headingRows}
@@ -2555,6 +2628,11 @@ function InspectionRows({
                   titleTarget ? (
                     <ProgressionSubjectLink
                       subject={titleTarget}
+                      openOptions={
+                        direction === "down" &&
+                        titleTarget.kind === "choice" &&
+                        access?.action?.role === "decision"
+                      }
                       mode="graph"
                       label={label}
                       accessibleLabel={qualifier ? actionLabel : undefined}

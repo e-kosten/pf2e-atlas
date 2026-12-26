@@ -8,7 +8,6 @@ pub(in crate::progression) struct Destinations<'a> {
     pub local: Vec<&'a BuildRoute>,
     pub direct: BTreeSet<RecordKey>,
     pub total: usize,
-    pub inline_choice: Option<BuildChoice>,
     pub continuation: Option<super::super::paths::Continuation>,
 }
 
@@ -53,7 +52,6 @@ pub(super) fn destinations<'a>(
             local,
             direct,
             total: available.len(),
-            inline_choice: None,
             continuation: None,
         };
     }
@@ -83,7 +81,6 @@ pub(super) fn destinations<'a>(
     others.remove(key);
     let continuation =
         selected.and_then(|route| super::super::paths::continuation(catalog, route, key));
-    let mut inline_choice = None;
     let offers = ordinary.map_or(0, |o| o.separate_offers);
     let total = if let Some(next) = &continuation {
         if offers == 0 && others.is_empty() && shared.is_empty() {
@@ -96,9 +93,9 @@ pub(super) fn destinations<'a>(
         && shared.len() == 1
         && let Some([route]) = shared.values().next().map(Vec::as_slice)
     {
-        inline_choice = route.decision.choice;
-        direct.clone_from(&route.candidates);
-        direct.len()
+        // Summarize the alternatives behind a sole decision. Its named
+        // destination still owns the members, even when nothing else follows.
+        route.candidates.len()
     } else {
         others.len() + shared.len()
     };
@@ -107,7 +104,6 @@ pub(super) fn destinations<'a>(
         local,
         direct,
         total: total + offers,
-        inline_choice,
         continuation,
     }
 }

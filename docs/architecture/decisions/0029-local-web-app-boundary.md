@@ -202,7 +202,11 @@ attachment exposes the history controls in the workspace header.
 
 Progression projects the same prepared decisions into browser and CLI JSON.
 Protocol revision 48 interprets a browsable multi-slot feat offer as
-separate destinations. A path edit can return an ordinary pool when a
+separate destinations. It also removes `direct_choice`. Follow the scoped
+link in `choices` and read the choice overview and subsequent choice
+pages even for a source with a single shared decision. The record's
+`direct_options` read is reserved for local alternatives, initial feat
+offers and immediate spell selections. A path edit can return an ordinary pool when a
 maximum widens past the offer. The response envelope echoes the request
 scope and the returned context identifies the resulting visit. Only
 projected inputs accept manual answers. A stale link that relies on a

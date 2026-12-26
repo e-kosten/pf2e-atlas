@@ -4,12 +4,7 @@ import { ProgressionWays } from "./ProgressionListLinks";
 import { comparesOptions } from "./progressionRoute";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
-import {
-  ListLink,
-  ListLinks,
-  Qualifications,
-  RequirementLink,
-} from "./ProgressionListLinks";
+import { ListLinks, Qualifications, RequirementLink } from "./ProgressionListLinks";
 import type { ProgressionLinkView } from "../../generated/atlas";
 import { useCompleteList, useFirstListPage } from "./progressionListReads";
 import { ProgressionAccessRows } from "./ProgressionAccessRows";
@@ -573,7 +568,7 @@ function RecordProgressionContent({
       graph,
     };
     if (transition.follow) return transition.follow(snapshot);
-    followProgressionVisit(
+    return followProgressionVisit(
       router,
       client,
       {
@@ -770,7 +765,12 @@ function ProgressionList({
       label: overview.data.record.title,
     },
   };
-  const connections = useRecordConnections(layout.connections, selection, root);
+  const connections = useRecordConnections(
+    layout.connections,
+    selection,
+    root,
+    overview.data?.result.direct_options?.instructions,
+  );
   const queries = [overview, family];
   const unavailable = queries.find(
     (query) => !query.data || isArtifactGenerationChanged(query.error),
@@ -804,7 +804,6 @@ function ProgressionList({
     choices,
     facts,
     direct_options,
-    direct_choice,
     qualifications,
   } = data.result;
   const shownDependents = additionalDependents
@@ -974,28 +973,15 @@ function ProgressionList({
       ...describeSection("facts"),
       body: <ListLinks links={facts} section="facts" />,
     });
-  const sole =
-    direct_options && direct_choice
-      ? choices?.find(
-          ({ subject }) => subject.kind === "choice" && subject.key === direct_choice,
-        )
-      : undefined;
-  const otherChoices = choices?.filter((choice) => choice !== sole);
-  if (otherChoices?.length)
+  if (choices?.length)
     fixed.push({
       ...describeSection("choices"),
-      body: <ListLinks links={otherChoices} section="choices" />,
+      body: <ListLinks links={choices} section="choices" />,
     });
   if (direct_options) {
-    const instructions = [
-      ...new Set([
-        ...(sole?.qualifications ?? []),
-        ...(direct_options.instructions ?? []),
-      ]),
-    ];
+    const { instructions } = direct_options;
     fixed.push({
-      ...describeSection("direct_options", sole?.title),
-      titleLink: sole && <ListLink link={sole} />,
+      ...describeSection("direct_options"),
       notes: instructions,
       body: (
         <>
@@ -1383,6 +1369,7 @@ function useRecordConnections(
   reads: ReturnType<typeof progressionListSelection>["connections"],
   selection: RecordNavigationView,
   context: ProgressionContext,
+  optionInstructions?: readonly string[],
 ) {
   const streams = [
     useConnectionRead(reads.native, selection, context),
@@ -1401,7 +1388,9 @@ function useRecordConnections(
         read.scope !== "native_ancestry" &&
         (query.isPending || query.isFetching || query.hasNextPage || query.isError),
     ),
-    parts: streams.flatMap((stream) => connectionParts(stream, context)),
+    parts: streams.flatMap((stream) =>
+      connectionParts(stream, context, optionInstructions),
+    ),
   };
 }
 
@@ -1430,6 +1419,7 @@ function connectionParts(
     options,
   }: ReturnType<typeof useConnectionRead>,
   context: ProgressionContext,
+  optionInstructions?: readonly string[],
 ): ListPart[] {
   const initial =
     direction === "outgoing" &&
@@ -1488,6 +1478,7 @@ function connectionParts(
       ),
     ],
     pages ?? [],
+    direction === "outgoing" ? optionInstructions : undefined,
   );
   if (!groups.length && !query.hasNextPage && !query.error) return [];
   if (!groups.length)
@@ -1618,7 +1609,9 @@ function connectionParts(
               )
                 facts.unshift(`Level ${route.level}`);
               facts.push(
-                ...relationshipNotes(route).filter((note) => !notes?.includes(note)),
+                ...relationshipNotes(route, group.optionInstructions).filter(
+                  (note) => !notes?.includes(note),
+                ),
               );
               const rowContext = {
                 ...context,
@@ -1963,6 +1956,7 @@ function AccessQualifications({
 }
 
 export function ChoiceOptions({
+  introduction,
   generation,
   owner,
   provider,
@@ -1972,6 +1966,7 @@ export function ChoiceOptions({
   reloadLabel,
 }: {
   generation: string;
+  introduction?: React.ReactNode;
   owner: Exclude<ProgressionTarget, { kind: "record" }>;
   provider?: string;
   visit: string;
@@ -1994,6 +1989,7 @@ export function ChoiceOptions({
       owner={owner}
       provider={provider}
       first={first}
+      introduction={introduction}
       tracedMember={path.data?.traced_member}
       maximum={
         path.data?.maximum_levels?.length ? (
@@ -2025,6 +2021,7 @@ export function ChoiceOptions({
 // Both a provider and the shared decision use the normal record branch.
 // Only a real prerequisite dependent can open the nested Required by list.
 function DirectOptions({
+  introduction,
   owner,
   provider,
   context,
@@ -2034,6 +2031,7 @@ function DirectOptions({
   level,
   onLevel,
 }: {
+  introduction?: React.ReactNode;
   owner: ProgressionTarget;
   maximum?: ReactNode;
   tracedMember?: string;
@@ -2188,6 +2186,7 @@ function DirectOptions({
         ))
       }
     >
+      {introduction}
       {body}
     </ProgressionListSection>
   );

@@ -14,7 +14,7 @@ import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
 import { progressionScroller, progressionScrollBounds } from "./progressionScroller";
 import "./progressionSubject.css";
-import { ProgressionListControls } from "./ProgressionListLayout";
+import { ProgressionListControls, revealListSection } from "./ProgressionListLayout";
 import { useRouterState } from "@tanstack/react-router";
 import { readerLocation } from "./recordExploreLocation";
 import {
@@ -517,7 +517,15 @@ export function ProgressionWorkspace({
     (revision: number) => serial.current.request === revision,
     [],
   );
-  const requestedFocus = useRef<string>(undefined);
+  // A forward activation only. A scoped address can also be opened directly,
+  // through a member, or from history, each with its own reading position.
+  const graphOptionsVisit = useRef<string>(undefined);
+  const takeGraphOptions = useCallback(() => {
+    if (!graphOptionsVisit.current || graphOptionsVisit.current !== visit) return false;
+    graphOptionsVisit.current = undefined;
+    return true;
+  }, [visit]);
+  const requestedFocus = useRef<{ subject: string; options: boolean }>(undefined);
   const initialEntry = useRef(entry);
   const focusedEntry = useRef<string>(undefined);
   const lastGraphEntry = useRef<{ href: string; followed: boolean }>(undefined);
@@ -568,7 +576,8 @@ export function ProgressionWorkspace({
     // A reference preview adds a same-address history step. Its drawer owns
     // focus until it returns to the original inspector link on this visit.
     if (inGraphPreview) return;
-    const target = requestedFocus.current;
+    const request = requestedFocus.current;
+    const target = request?.subject;
     const followed = Boolean(route.state.atlasProgressionFollow);
     const lastGraph = lastGraphEntry.current;
     lastGraphEntry.current =
@@ -623,6 +632,16 @@ export function ProgressionWorkspace({
         // after scrolling so later rows cannot restore its pre-edit position.
         field.focus({ preventScroll: true });
         return;
+      }
+      if (request?.options) {
+        if (currentMode === "graph") return;
+        const options = content.current?.querySelector<HTMLElement>(
+          '[data-list-section="direct_options"]',
+        );
+        if (options) {
+          revealListSection(options);
+          return;
+        }
       }
       heading.current?.focus({ preventScroll: true });
       if (embedded) heading.current?.scrollIntoView?.({ block: "nearest" });
@@ -738,6 +757,22 @@ export function ProgressionWorkspace({
     if (tab?.active === false) return;
     return onReferenceOpening(router, cancelActivation);
   }, [router, tab?.active, cancelActivation]);
+  // Let the reader move on while a decision is being prepared. An old
+  // response must not take the reader back to a choice they left.
+  useLayoutEffect(() => {
+    if (!openingSubject || !livePending?.openOptions) return;
+    const { trigger } = livePending;
+    const surface = trigger.closest(".progression-graph__body") ?? content.current;
+    if (!surface) return;
+    const listeners = new AbortController();
+    const stop = (event: Event) => {
+      if (event.type === "focusin" && event.target === trigger) return;
+      cancelActivation();
+    };
+    for (const type of ["focusin", "pointerdown", "keydown", "wheel", "touchmove"])
+      surface.addEventListener(type, stop, { capture: true, signal: listeners.signal });
+    return () => listeners.abort();
+  }, [cancelActivation, livePending, openingSubject]);
   const onReload = () => {
     cancelActivation();
     void reload();
@@ -1190,7 +1225,14 @@ export function ProgressionWorkspace({
           { origin: active.detail.selected.record_key, overrides: {} },
         );
       }
-      requestedFocus.current = identity(next.subject);
+      const options = Boolean(
+        intent.openOptions &&
+        next.kind === "choice" &&
+        next.overview.active &&
+        next.overview.options,
+      );
+      if (options && mode === "graph") graphOptionsVisit.current = nextVisit;
+      requestedFocus.current = { subject: identity(next.subject), options };
       const field =
         edit &&
         intent.trigger.querySelector<HTMLElement>("input, button[aria-haspopup]");
@@ -1432,6 +1474,10 @@ export function ProgressionWorkspace({
       value={{
         mode: finderOpen ? progressionPreferredMode(router) : currentMode,
         readerSelection: embedded?.readerSelection,
+        takeGraphOptions,
+        requestGraphOptions: (nextVisit) => {
+          graphOptionsVisit.current = nextVisit;
+        },
         pending: livePending,
         reload: onReload,
         activate: (intent) => void prepare(intent),

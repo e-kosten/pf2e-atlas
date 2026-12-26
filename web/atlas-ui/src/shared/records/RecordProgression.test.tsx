@@ -1800,7 +1800,6 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
               visit_scope: "training-path",
             },
           ],
-          direct_choice: "training",
           direct_options: {
             entries: [
               {
@@ -1843,7 +1842,7 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
                     label: "Choice",
                     provider: speaker.record_key,
                     target: training.record_key,
-                    mechanism: { kind: "build_choice", choice: "training", picks: 1 },
+                    mechanism: { kind: "build_choice", picks: 1 },
                   },
                 ],
               },
@@ -1871,17 +1870,17 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
     "href",
     expect.stringMatching(/record=.+&scope=.+&view=list/),
   );
-  const direct = screen.getByRole("region", { name: "Choose training" });
+  const direct = screen.getByRole("region", { name: "Options" });
+  const decisions = screen.getByRole("region", { name: "Choices" });
   expect(
     within(direct).getByRole("link", { name: buddingSpeaker.label }),
   ).toHaveAttribute("href", expect.stringMatching(/requirement=.+&scope=/));
   expect(
     within(direct).getByRole("link", { name: "Read " + buddingSpeaker.label }),
   ).toHaveAttribute("href", "/records/" + heritage.record_key);
-  expect(within(direct).getByRole("link", { name: "Choose training" })).toHaveAttribute(
-    "href",
-    expect.stringMatching(/choice=.+&scope=/),
-  );
+  expect(
+    within(decisions).getByRole("link", { name: "Choose training" }),
+  ).toHaveAttribute("href", expect.stringMatching(/choice=.+&scope=/));
   expect(
     within(direct).queryByRole("button", { name: "Expand Speaker Training" }),
   ).toBeNull();
@@ -1932,7 +1931,7 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
   expect(screen.queryByRole("link", { name: "Starting benefit" })).toBeNull();
 });
 
-it("rejects a reverse choice without its traced route and a mismatched linked options heading", async () => {
+it("rejects a reverse choice without its traced route and a shared member returned as a local option", async () => {
   const choices = [
     {
       witness: "test:decision",
@@ -1958,8 +1957,27 @@ it("rejects a reverse choice without its traced route and a mismatched linked op
   getProgression.mockImplementationOnce((request: ProgressionRequest) =>
     overview(request, {
       choices: [{ ...choices[0], visit_scope: "one" }],
-      direct_choice: "bloodline",
-      direct_options: { entries: [], next_offset: null },
+      direct_options: {
+        entries: [
+          {
+            id: "usual",
+            navigation: training,
+            title: "Training",
+            context: [],
+            requirements: { kind: "included", tree: [], witnesses: [] },
+            routes: [
+              {
+                kind: "offer",
+                id: "candidate",
+                label: "Choice",
+                provider: speaker.record_key,
+                target: training.record_key,
+                mechanism: { kind: "build_choice", choice: "muse", picks: 1 },
+              },
+            ],
+          },
+        ],
+      },
     }),
   );
   await expect(read()).rejects.toThrow("Invalid progression response");

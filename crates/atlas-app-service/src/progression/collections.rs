@@ -799,10 +799,8 @@ pub(super) fn describe(
                     // The ordinary spellcasting link already owns access to
                     // a complete list. Only an actual pick needs a shortcut.
                     if offer.spell.as_ref().is_some_and(|s| !s.is_selection())
-                        // A separate choice row leads to its own collection.
-                        // Only inline decisions need a shortcut here.
-                        || matches!(key, PoolKey::Decision(_)) && !selected.contains(key)
-                        || matches!(&offer.source, PoolSource::Decision(d) if d.choice == Some(BuildChoice::Ancestry))
+                        // Named decisions already lead to their own collection.
+                        || matches!(&offer.source, PoolSource::Decision(d) if d.choice.is_some())
                     {
                         continue;
                     }

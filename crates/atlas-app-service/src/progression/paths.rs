@@ -437,7 +437,7 @@ pub(super) fn context(
     } else {
         (edit, None)
     };
-    let mut resolved = resolve(&mut reader, &mut path, input_edit, query)?;
+    let resolved = resolve(&mut reader, &mut path, input_edit, query)?;
     if let Some((input, query, offset)) = query {
         let view = resolved
             .controls
@@ -475,23 +475,11 @@ pub(super) fn context(
         let title = record_title(titles.get(&key).ok_or_else(invalid)?);
         // The picked spell owns its scoped continuation. It has no editable
         // answers of its own and must keep its identity on a cold graph.
-        let contextual = !context.controls.is_empty() || !resolved.inherited.is_empty();
-        if contextual
-            || reader
-                .catalog
-                .from_provider(&key)
-                .any(|r| r.decision.choice.is_some())
-        {
+        if !context.controls.is_empty() || !resolved.inherited.is_empty() {
             let spells = reader.immediate_spell_offers(&BTreeSet::from([key.clone()]))?;
             let destinations =
                 reader.record_destinations(&key, resolved.binding.as_ref(), &spells)?;
-            if let Some(choice) = destinations.inline_choice {
-                resolved.pools.insert(PoolKey::Decision(choice));
-            }
-            context.option_count =
-                (contextual && destinations.total > 0).then_some(destinations.total);
-        }
-        if contextual {
+            context.option_count = (destinations.total > 0).then_some(destinations.total);
             if context.option_count.is_none()
                 && !path.answers.is_empty()
                 && (broad.flatten().is_some()

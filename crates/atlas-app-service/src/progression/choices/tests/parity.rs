@@ -25,7 +25,7 @@ fn audit_progression_view_parity() {
     let reader = super::super::super::qualification_audit::audit_reader(path);
     let generation = reader.artifact_generation().unwrap();
     let execution = ReadExecutionContext::uncancellable();
-    let read = |id: &str, scope: Option<&str>, read: ProgressionRead| {
+    let request = |id: &str, scope: Option<&str>, read: ProgressionRead| {
         let request = ProgressionRequest {
             record_key: id.to_owned(),
             artifact_generation: generation.clone(),
@@ -41,9 +41,21 @@ fn audit_progression_view_parity() {
             list_page: matches!(read, ProgressionRead::Overview { .. }),
             read,
         };
-        let view = app
-            .record_progression(request, &execution)
-            .unwrap_or_else(|e| panic!("{id} {scope:?}: {e:?}"));
+        app.record_progression(request, &execution)
+    };
+    for offset in [0, 72] {
+        // Deity (Champion) has a named choice and grants, but no local candidates.
+        assert!(
+            request(
+                "classfeatures:ehL7mnkqxN5wIkgu",
+                None,
+                ProgressionRead::DirectOptions { offset },
+            )
+            .is_err()
+        );
+    }
+    let read = |id: &str, scope: Option<&str>, read: ProgressionRead| {
+        let view = request(id, scope, read).unwrap_or_else(|e| panic!("{id} {scope:?}: {e:?}"));
         assert_eq!(view.visit_scope.as_deref(), scope);
         view.result
     };
@@ -87,7 +99,6 @@ fn audit_progression_view_parity() {
         assert_eq!(decisions.choices, list.choices, "{id}");
         assert_eq!(decisions.facts, list.facts, "{id}");
         assert_eq!(decisions.qualifications, list.qualifications, "{id}");
-        assert_eq!(decisions.direct_choice, list.direct_choice, "{id}");
         assert_eq!(decisions.direct_options, list.direct_options, "{id}");
         let reverse = graph(id, scope, Incoming);
         assert_eq!(reverse.choices, list.available_through.choices, "{id}");
@@ -337,10 +348,11 @@ fn audit_progression_view_parity() {
         };
         assert_eq!(active.choice.visit_scope, visit_scope);
         assert_eq!(node.option_count, Some(expected));
-        if let Some(inline) = decisions.direct_options
-            && decisions.direct_choice.is_some()
-        {
-            assert_eq!(inline, page);
+        if choice == BuildChoice::Muse {
+            // Bard Dedication offers spells independently of its named muse choice.
+            assert!(decisions.direct_options.is_some());
+        } else {
+            assert!(decisions.direct_options.is_none());
         }
         let mut records = BTreeSet::new();
         let mut matched = false;
@@ -639,10 +651,6 @@ fn compare_views(
     );
     let graph = pages(Outgoing);
     assert_eq!(list.choices, graph.choices, "decisions of {id}");
-    assert_eq!(
-        list.direct_choice, graph.direct_choice,
-        "inline decision of {id}"
-    );
     assert_eq!(list.facts, graph.facts, "facts of {id}");
     assert_eq!(list.qualifications, graph.qualifications, "terms of {id}");
     assert_eq!(
@@ -843,13 +851,6 @@ fn check_providers(
                     } => {
                         assert_eq!(active.choice.witness, link.witness);
                         assert_eq!(node.option_count, Some(route.candidates.len()));
-                        if projected.direct_choice.as_deref() == Some(choice.id()) {
-                            assert_eq!(
-                                projected.direct_options.as_ref(),
-                                Some(&page),
-                                "inline {provider}"
-                            );
-                        }
                         page
                     }
                     ProgressionSubjectResult::ChoiceOptions { offset, page } => {
@@ -877,15 +878,26 @@ fn check_providers(
             decisions,
             "surplus decision at {provider}"
         );
-        if projected.direct_choice.is_some() {
-            assert!(local.is_empty());
-            continue;
-        }
+        assert_eq!(
+            projected.direct_options.is_none(),
+            local.is_empty(),
+            "{provider}"
+        );
         let mut seen = BTreeSet::new();
         let mut current = projected.direct_options;
         while let Some(page) = current {
             for row in page.entries {
                 let member = key(&row.navigation.record_key);
+                assert!(
+                    row.routes.iter().all(|route| !matches!(
+                        route.mechanism,
+                        ProgressionAccessMechanismView::BuildChoice {
+                            choice: Some(_),
+                            ..
+                        }
+                    )),
+                    "shared decision leaked into local options at {provider}"
+                );
                 if let Some(route) = catalog
                     .from_provider(provider)
                     .find(|r| r.decision.choice.is_none() && r.candidates.contains(&member))

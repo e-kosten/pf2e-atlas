@@ -8,6 +8,7 @@ import type {
 } from "../../generated/atlas";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import {
+  revealListSection,
   ProgressionListCount,
   ProgressionReadStatus,
   type ListPart,
@@ -18,6 +19,7 @@ import {
   ReadRecord,
   optionSummary,
 } from "./ProgressionRelationship";
+import { Button } from "antd";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { useCompleteList } from "./progressionListReads";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
@@ -101,6 +103,7 @@ function SourceRow({
           <>
             <ListLink
               link={choice}
+              forward
               accessibleLabel={
                 choice.title + " through " + label + (via ? " via " + via.label : "")
               }
@@ -116,6 +119,30 @@ function SourceRow({
         ) : null}
       </ProgressionRelationshipIdentity>
     </li>
+  );
+}
+
+export function ChoiceSourceJump({
+  source: { provider, via },
+  onShow,
+}: {
+  source: ProgressionChoiceSourceView;
+  onShow: (button: HTMLElement) => void;
+}) {
+  const label =
+    provider.label + (via && via.label !== provider.label ? " via " + via.label : "");
+  return (
+    <div className="record-progression__meta">
+      <Button
+        type="link"
+        size="small"
+        className="progression-choice-source"
+        aria-label={"Show " + label + " in Available through"}
+        onClick={(event) => onShow(event.currentTarget)}
+      >
+        Through {label}
+      </Button>
+    </div>
   );
 }
 
@@ -136,6 +163,7 @@ export function ChoiceList({
   );
   const path = useQuery(progressionContextQuery(target, generation));
   const providers = sources;
+  const optionSource = target.kind === "choice" && options ? active : undefined;
   const notes = providers[0]?.choice.qualifications;
   const shared =
     !partial &&
@@ -157,7 +185,7 @@ export function ChoiceList({
             partial={partial}
           />
           {!active && !overview.options && <p>Select a path to view its options.</p>}
-          {shared && <Qualifications notes={notes} />}
+          {shared && !optionSource && <Qualifications notes={notes} />}
           <ul
             className="record-progression__relations"
             data-progression-pages={JSON.stringify(read.queryKey)}
@@ -172,7 +200,7 @@ export function ChoiceList({
                 source={source}
                 caption={captionFor(source.provider)}
                 notes={
-                  shared
+                  shared || source === optionSource
                     ? undefined
                     : source.choice.qualifications?.filter(
                         (note) =>
@@ -204,6 +232,7 @@ export function ChoiceList({
   if (options)
     parts.push({
       ...section("direct_options"),
+      notes: optionSource?.choice.qualifications,
       standalone: true,
       body: (
         <ChoiceOptions
@@ -212,6 +241,22 @@ export function ChoiceList({
           provider={active?.provider.navigation?.record_key}
           generation={generation}
           first={options}
+          introduction={
+            optionSource && (
+              <>
+                <ChoiceSourceJump
+                  source={optionSource}
+                  onShow={(button) => {
+                    const heading = button
+                      .closest(".record-progression")
+                      ?.querySelector<HTMLElement>('[data-list-section="providers"]');
+                    if (heading) revealListSection(heading);
+                  }}
+                />
+                <Qualifications notes={optionSource.choice.qualifications} />
+              </>
+            )
+          }
           onReload={onReload}
           reloadLabel={reloadLabel}
         />
@@ -228,7 +273,11 @@ export function ChoiceList({
         target={target.kind === "requirement" ? undefined : target}
         context={target.kind === "requirement" ? undefined : path.data}
       >
-        <Qualifications notes={node.qualifications} />
+        <Qualifications
+          notes={node.qualifications?.filter(
+            (note) => !optionSource?.choice.qualifications?.includes(note),
+          )}
+        />
         {target.kind === "choice" &&
           target.visit_scope &&
           !path.isPending &&

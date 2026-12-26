@@ -18,6 +18,7 @@ export type SubjectActivation = {
   mode?: ProgressionMode;
   link: ReturnType<typeof progressionDestination>;
   fromResults?: boolean;
+  openOptions?: boolean;
   trigger: HTMLElement;
   sourceId: string;
   focus?: ProgressionFocus;
@@ -27,6 +28,8 @@ export type SubjectActivation = {
 
 export const ProgressionActivation = createContext<{
   readerSelection?: RecordNavigationView;
+  takeGraphOptions?: () => boolean;
+  requestGraphOptions?: (visit: string) => void;
   mode?: ProgressionMode;
   pending?: SubjectActivation & { failed?: true; refresh?: boolean };
   activate: (intent: SubjectActivation) => void;
@@ -63,6 +66,7 @@ export function ProgressionSubjectLink({
   accessibleLabel,
   finderResult,
   fromResults,
+  openOptions,
   mode,
   focus,
   onActivate,
@@ -74,6 +78,7 @@ export function ProgressionSubjectLink({
   accessibleLabel?: string;
   finderResult?: boolean;
   fromResults?: boolean;
+  openOptions?: boolean;
   mode?: ProgressionMode;
   onActivate?: () => void;
   focus?: ProgressionFocus;
@@ -103,6 +108,7 @@ export function ProgressionSubjectLink({
             focus,
             link,
             fromResults,
+            openOptions,
             trigger: event.currentTarget,
             sourceId,
           });

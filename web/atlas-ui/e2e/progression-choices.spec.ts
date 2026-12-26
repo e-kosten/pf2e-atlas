@@ -357,6 +357,10 @@ test("Explore preserves a scoped choice, flat option rows and its restricted Gra
     release.resolve();
   }
   await expect(row).toContainText("Leads to 7 options");
+  await expect(
+    options(page).getByRole("heading", { name: "Options", exact: true }),
+  ).toBeFocused();
+  await expect(enigma).toBeInViewport();
   await page.goBack();
   await expect(switchPath).toBeFocused();
   await expect(row).toContainText("Leads to 8 options");
@@ -840,6 +844,9 @@ test("the Elf title opens the feat pool and the book reads the ancestry", async 
     "/characters/progression?record=feats-srd:ihN8gkHSdPG9Trte&view=list",
   );
   const feats = link(page, "Elf");
+  await expect(link(page, "Choose an ancestry")).toBeVisible();
+  await expect(feats).toHaveCount(0);
+  await link(page, "Choose an ancestry").click();
   await expect(feats).toHaveAttribute("href", /pool=.+&scope=.+&view=list/);
   await expect(link(page, "Read Elf")).toHaveAttribute(
     "href",
@@ -967,8 +974,10 @@ test("one deity selection has one chain and ordinary references stay navigable",
       inspector.getByRole("heading", { name, exact: true }).first(),
     ).toBeVisible();
   }
+  await expect(action("Draw Choose a deity in graph")).toBeVisible();
+  await expect(action("Draw Aminara in graph")).toHaveCount(0);
+  await follow("Choose a deity");
   await follow("Aminara");
-  await action("Draw Choose a deity in graph").click();
   await expect(
     page.locator("[data-graph-node]").filter({ hasText: "Choose a deity" }),
   ).toHaveCount(1);
@@ -1141,7 +1150,7 @@ test("a second source supports already drawn choices through the next shared poo
   await expect(card("Grandeur")).toHaveCount(1);
 });
 
-test("later inline options and a scoped reverse visit keep a single selection", async ({
+test("later choice pages and a scoped reverse visit keep a single selection", async ({
   page,
 }) => {
   test.setTimeout(60000);
@@ -1156,6 +1165,8 @@ test("later inline options and a scoped reverse visit keep a single selection", 
   await page.goto(root + "graph");
   await action("Draw Choose a deity in graph").click();
   await expect(card("Choose a deity")).toHaveCount(1);
+  await expect(action("Draw Torag in graph")).toHaveCount(0);
+  await action("Follow Choose a deity in graph").click();
   await action("Draw Torag in graph").click({ timeout: 25000 });
   await expect(action("Follow Torag in graph")).toBeVisible();
   await expect(card("Torag")).toHaveCount(1);
@@ -1178,4 +1189,147 @@ test("later inline options and a scoped reverse visit keep a single selection", 
   await expect(edges.filter({ hasText: /Choose a deity .* · Aminara$/ })).toHaveCount(
     1,
   );
+});
+
+test("a shared decision loads its own members and remembers manual reading on return", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (/\/api\/(records\/progression|progression\/subject)$/.test(request.url())) {
+      const { read } = request.postDataJSON() as
+        ProgressionRequest | ProgressionSubjectRequest;
+      requests.push(read.kind);
+    }
+  });
+  await page.goto(
+    "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=list",
+  );
+  const choice = link(page, "Choose a deity");
+  await expect(choice).toBeVisible();
+  await expect(link(page, "Deific Weapon")).toBeVisible();
+  await expect(link(page, "Champion's Aura")).toBeVisible();
+  await expect(choice.locator("xpath=ancestor::li[1]")).toContainText(
+    "Leads to 476 options",
+  );
+  await expect(options(page)).toHaveCount(0);
+  expect(
+    requests.filter((k) =>
+      ["direct_options", "choice_options", "choice_overview"].includes(k),
+    ),
+  ).toEqual([]);
+  await choice.press("Enter");
+  const title = options(page).getByRole("heading", { name: "Options", exact: true });
+  const source = options(page).getByRole("button", {
+    name: "Show Deity (Champion) in Available through",
+  });
+  await expect(title).toBeFocused();
+  await expect(source).toBeInViewport();
+  await expect(link(page, "Aakriti")).toBeInViewport();
+  await source.click();
+  const upstream = page.getByRole("heading", {
+    name: "Available through",
+    exact: true,
+  });
+  await expect(upstream).toBeFocused();
+  await expect(upstream).toBeInViewport();
+  const later = link(page, "Torag");
+  await later.scrollIntoViewIfNeeded({ timeout: 25000 });
+  await expect(later).toBeInViewport();
+  await page.goBack();
+  await expect(choice).toBeFocused();
+  await page.goForward();
+  await expect(later).toBeInViewport();
+  await expect(title).not.toBeInViewport();
+  await page.reload();
+  await expect(title).not.toBeFocused();
+});
+
+test("a delayed choice yields to another action and an explicit retry lands on Options", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const release = Promise.withResolvers<void>();
+  const failed = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const request: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (request.read.kind !== "choice_overview") return route.continue();
+    await release.promise;
+    await route.fulfill({
+      status: 503,
+      headers: {
+        "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+      },
+      json: { code: "invalid_request", message: "Choice unavailable." },
+    });
+    failed.resolve();
+  });
+  await page.goto(
+    "/characters/progression?record=feats-srd%3AihN8gkHSdPG9Trte&view=list",
+  );
+  const choice = link(page, "Choose an ancestry");
+  try {
+    await choice.press("Enter");
+    await expect(
+      page.getByText("Opening Choose an ancestry…", { exact: true }),
+    ).toBeVisible();
+    await choice.press("Tab");
+    await expect(
+      page.getByText("Opening Choose an ancestry…", { exact: true }),
+    ).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+  await failed.promise;
+  await expect(choice).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Could not open" }),
+  ).toHaveCount(0);
+  await choice.click();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
+  await page.unroute("**/api/progression/subject");
+  await retry.click();
+  await expect(
+    options(page).getByRole("heading", { name: "Options", exact: true }),
+  ).toBeFocused();
+  await expect(link(page, "Anadi")).toBeInViewport();
+});
+
+test("the Graph title and drawn choice card reveal the same offer without moving focus off the card", async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const root = "/characters/progression?record=feats-srd%3AihN8gkHSdPG9Trte&view=graph";
+  const panel = page.getByRole("complementary", { name: "Selected graph entry" });
+  const jump = panel.getByRole("button", {
+    name: "Show Adopted Ancestry in Available through",
+  });
+  const first = panel.getByRole("link", { name: "Anadi", exact: true });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(root);
+  await panel
+    .getByRole("link", { name: "Choose an ancestry", exact: true })
+    .press("Enter");
+  await expect(jump).toBeInViewport();
+  await expect(first).toBeInViewport();
+  await expect(panel.getByText(/The GM decides/)).toHaveCount(1);
+  await jump.press("Enter");
+  await expect(
+    panel.getByText("Available through", { exact: true }).first(),
+  ).toBeInViewport();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(root);
+  await panel.getByRole("button", { name: "Draw Choose an ancestry in graph" }).click();
+  const card = page
+    .locator("[data-graph-node]")
+    .filter({ hasText: "Choose an ancestry" });
+  await expect(card).toHaveCount(1);
+  await expect(first).toHaveCount(0);
+  await card.press("Enter");
+  await expect(first).toBeInViewport();
+  await expect(jump).toBeInViewport();
+  await expect(card).toBeFocused();
 });

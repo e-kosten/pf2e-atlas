@@ -356,6 +356,7 @@ test("Explore restores the scoped pool after losing its canvas and keeps both ex
   );
   const reader = page.url();
   const transfer = link(page, "Open this path in Characters");
+  await link(page, "Choose an ancestry").press("Enter");
   const choice = link(page, "Elf");
   const path = await choice.getAttribute("href");
   expect(path).toMatch(/pool=.+&scope=.+&view=list/);
@@ -650,6 +651,7 @@ test("Adopted Ancestry opens Elf feats without asserting ancestry or offering he
   page,
 }) => {
   await page.goto(list(adopted));
+  await link(page, "Choose an ancestry").click();
   await expect(link(page, "Human")).toBeVisible();
   await expect(controls(page)).toHaveCount(0);
   await link(page, "Elf").click();

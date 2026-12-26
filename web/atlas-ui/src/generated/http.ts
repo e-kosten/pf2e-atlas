@@ -8044,8 +8044,6 @@ export interface ProgressionContributionView {
 
 export interface ProgressionDecisionsView {
   choices?: ProgressionLinkView[];
-  /** Shared decision whose candidates are shown directly in this section. */
-  direct_choice?: string;
   direct_options?: ProgressionAccessPageView;
   facts?: ProgressionLinkView[];
   qualifications?: string[];
@@ -8526,8 +8524,6 @@ export interface ProgressionOverviewView {
   ancestry_feat_pools: ProgressionPoolView[];
   available_through: ProgressionAvailableThroughView;
   choices?: ProgressionLinkView[];
-  /** Shared decision whose candidates are shown directly in this section. */
-  direct_choice?: string;
   direct_options?: ProgressionAccessPageView;
   facts?: ProgressionLinkView[];
   incoming?: ProgressionGraphPageView | null;

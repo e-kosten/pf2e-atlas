@@ -10,16 +10,21 @@ import { ProgressionListCount } from "./ProgressionListLayout";
 
 export function ListLink({
   link,
+  forward,
   children,
   accessibleLabel,
 }: {
   link: ProgressionLinkView;
+  forward?: boolean;
   children?: ReactNode;
   accessibleLabel?: string;
 }) {
   return (
     <ProgressionSubjectLink
       subject={link.subject}
+      openOptions={
+        forward && link.role === "decision" && link.subject.kind === "choice"
+      }
       label={link.title}
       visitScope={link.visit_scope}
       accessibleLabel={accessibleLabel}
@@ -92,7 +97,7 @@ export function ListLinks({
             className="record-progression__relation"
           >
             <ProgressionRelationshipIdentity
-              title={<ListLink link={link} />}
+              title={<ListLink link={link} forward={section === "choices"} />}
               facts={link.section === "feat_slots" ? link.qualifications : undefined}
               optionCount={
                 section !== "providers" &&

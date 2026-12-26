@@ -2253,6 +2253,18 @@ and its evidence independently accessible. Keep option rows flat. Open the
 destination for grants and downstream links. Preserve prerequisite
 disclosures on ordinary record relationships.
 
+Show each shared decision as a named row in Choices, including a source
+whose only decision is shared. Its summary can count all available answers.
+Graph draws the decision once and leaves its members for the next step.
+Keep a local selection and its instructions together in Options on the source.
+
+When opening a named decision from a source, reveal Options with the
+current source, instructions and controls. Keep Available through reachable
+above it. Keep keyboard focus on the canvas when selecting a drawn card.
+Drawing alone leaves the inspector in place. Limit this jump to the
+forward action. Direct links, view switches and history restores keep their
+usual reading positions.
+
 Use the shared choice picker with explicit pages for long path inputs.
 Scrolling inside a page leaves the result set unchanged. Keep the short
 selector for finite sets. Place the service's maximum control beside the

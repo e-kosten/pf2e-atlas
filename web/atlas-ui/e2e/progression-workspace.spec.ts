@@ -1102,14 +1102,20 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await page.goto(
     "/characters/progression?record=feats-srd%3AihN8gkHSdPG9Trte&view=list",
   );
-  const choices = page.getByRole("region", {
-    name: "Choose an ancestry",
-    exact: true,
-  });
-  const elf = choices.getByRole("link", { name: "Elf", exact: true });
-  await expect(elf).toBeVisible();
-  const choice = choices.getByRole("link", { name: "Choose an ancestry", exact: true });
+  const choice = page.getByRole("link", { name: "Choose an ancestry", exact: true });
   await expect(choice).toHaveAttribute("href", /[?&]choice=.+&scope=.+&view=list/);
+  await expect(choice.locator("xpath=ancestor::li[1]")).toContainText(
+    "Leads to 54 options",
+  );
+  await expect(page.getByRole("link", { name: "Elf", exact: true })).toHaveCount(0);
+  await choice.press("Enter");
+  await expect(page).toHaveURL(/[?&]choice=.+&scope=.+&view=list/);
+  const choices = page.getByRole("region", { name: "Options", exact: true });
+  const elf = choices.getByRole("link", { name: "Elf", exact: true });
+  await expect(
+    choices.getByRole("heading", { name: "Options", exact: true }),
+  ).toBeFocused();
+  await expect(elf).toBeVisible();
   await expect(elf.locator("xpath=ancestor::li[1]")).toContainText(
     "Leads to 50 options",
   );
@@ -1120,9 +1126,7 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
     choices.getByRole("link", { name: "Adapted Cantrip", exact: true }),
   ).toHaveCount(0);
   await expect(elf).toHaveAttribute("href", /[?&]pool=.+&scope=.+&view=list/);
-  await choice.press("Enter");
-  await expect(page).toHaveURL(/[?&]choice=.+&scope=.+&view=list/);
-  const optionsList = page.getByRole("region", { name: "Options", exact: true });
+
   const source = page.getByRole("region", { name: "Available through", exact: true });
   await expect(source.getByText("Current path")).toBeVisible();
   await expect(
@@ -1131,24 +1135,21 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
       .filter({ hasText: "Current path" })
       .getByRole("link", { name: "Adopted Ancestry", exact: true }),
   ).toHaveCount(1);
-  await expect(
-    optionsList.getByRole("link", { name: "Elf", exact: true }),
-  ).toBeVisible();
+  await expect(choices.getByRole("link", { name: "Elf", exact: true })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Graph" })).toBeEnabled();
   await page.reload();
-  await expect(
-    optionsList.getByRole("link", { name: "Elf", exact: true }),
-  ).toBeVisible();
+  await expect(choices.getByRole("link", { name: "Elf", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "View general choice" }).click();
   await expect(page).toHaveURL(/[?&]choice=[^&]+&view=list/);
   await expect(
     source.getByRole("link", { name: / through Adopted Ancestry/ }),
   ).toBeVisible();
-  await expect(optionsList).toHaveCount(0);
+  await expect(choices).toHaveCount(0);
   await page.goBack();
-  await expect(optionsList).toBeVisible();
+  await expect(choices).toBeVisible();
   await page.goBack();
   await expect(choice).toBeVisible();
+  await choice.press("Enter");
   await elf.click();
   await expect(page).toHaveURL(/[?&]pool=.+&scope=.+&view=list/);
   await expect(
@@ -1183,7 +1184,7 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   });
   await expect(options).toBeVisible();
   await expect(
-    options.getByRole("link", { name: "Choose an ancestry", exact: true }),
+    inspector.getByRole("heading", { name: "Choose an ancestry", exact: true }).first(),
   ).toBeVisible();
   await expect(options.getByText(/The GM decides/)).toHaveCount(1);
   await expect(options.getByRole("link", { name: "Elf", exact: true })).toHaveAttribute(

@@ -336,4 +336,5 @@ export function followProgressionVisit<View, Graph>(
       hashScrollIntoView: false,
     })
     .then(pending.cancel, pending.cancel);
+  return token;
 }

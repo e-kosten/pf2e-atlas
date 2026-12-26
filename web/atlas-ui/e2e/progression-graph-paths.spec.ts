@@ -324,6 +324,9 @@ test("Explore draws the restricted Elf feats card as one adopted ancestry answer
   await page.getByText("Graph", { exact: true }).click();
   const graph = inspector(page);
   const elf = graph.getByRole("link", { name: "Elf", exact: true });
+  await action(page, "Draw Choose an ancestry in graph").press("Enter");
+  await expect(elf).toHaveCount(0);
+  await action(page, "Follow Choose an ancestry in graph").press("Enter");
   await expect(elf).toHaveAttribute("href", /[?&]pool=.+&scope=.+&view=graph/);
   const destination = await elf.getAttribute("href");
   await expect(
