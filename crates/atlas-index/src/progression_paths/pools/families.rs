@@ -79,7 +79,11 @@ impl Builder<'_> {
         ))?;
         while let Some(row) = rows.next()? {
             let key = PoolKey::Class(indexed_key(row.get(0)?)?);
-            let pool = self.result.pools.get_mut(&key).expect("verified class");
+            let pool = self
+                .result
+                .pools
+                .get_mut(&key)
+                .ok_or_else(|| IndexError::Invalid("missing class feat pool".into()))?;
             let member = row
                 .get::<_, Option<String>>(1)?
                 .map(indexed_key)
@@ -129,7 +133,7 @@ impl Builder<'_> {
             if let Some(member) = member {
                 pool.offers
                     .last_mut()
-                    .expect("verified selector")
+                    .ok_or_else(|| IndexError::Invalid("missing class feat offer".into()))?
                     .members
                     .insert(member);
             }

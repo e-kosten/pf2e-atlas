@@ -172,11 +172,11 @@ pub(super) fn occurrences(
     offer: &PoolOffer,
     member: &RecordKey,
     level: Option<u8>,
-) -> Vec<ProgressionAccessOccurrenceView> {
+) -> AppServiceResult<Vec<ProgressionAccessOccurrenceView>> {
     use ProgressionAccessMechanismView as Mechanism;
     use ProgressionRouteEvidenceKind as Evidence;
     if !offer.members.contains(member) {
-        return vec![];
+        return Ok(vec![]);
     }
     let provider = &offer.provider;
     let printed = Some(ProgressionRouteLevelView::Printed {});
@@ -193,16 +193,16 @@ pub(super) fn occurrences(
     };
     let one = match &offer.source {
         PoolSource::Archetype => {
-            return offer
+            return Ok(offer
                 .witnesses
                 .get(member)
                 .into_iter()
                 .flatten()
                 .filter_map(|access| occurrence::explicit(access, member, level))
-                .collect();
+                .collect());
         }
         PoolSource::Native if offer.ancestry.is_some() => {
-            let (slug, heritage) = offer.ancestry.as_ref().expect("native ancestry");
+            let (slug, heritage) = offer.ancestry.as_ref().ok_or_else(invalid)?;
             occurrence::native_ancestry(
                 &NativeAncestryFeat {
                     ancestry: provider.clone(),
@@ -237,7 +237,7 @@ pub(super) fn occurrences(
         ),
         PoolSource::Heritage(locator) => {
             let Some((trait_key, _)) = &offer.ancestry else {
-                return vec![];
+                return Ok(vec![]);
             };
             occurrence::heritage_feat(
                 provider,
@@ -256,7 +256,7 @@ pub(super) fn occurrences(
                     format!("/system/rules/{p}"),
                 )
             });
-            let id = serde_json::to_string(d).expect("checked decision");
+            let id = serde_json::to_string(d).map_err(|_| invalid())?;
             occurrence::occurrence(
                 provider,
                 member,
@@ -272,32 +272,32 @@ pub(super) fn occurrences(
         }
         PoolSource::Selector { source, mechanism } => {
             if let Some(selector) = &offer.selector {
-                return occurrence::explicit(selector, member, level)
+                return Ok(occurrence::explicit(selector, member, level)
                     .into_iter()
-                    .collect();
+                    .collect());
             }
             let AccessMechanism::Selectable { pool, .. } = mechanism.as_ref() else {
-                return vec![];
+                return Ok(vec![]);
             };
-            let name = serde_json::to_value(pool).expect("checked selector");
+            let name = serde_json::to_value(pool).map_err(|_| invalid())?;
             let access = IndexedFeatAccess {
-                occurrence_id: format!("choice:{}", name.as_str().expect("selector id")),
+                occurrence_id: format!("choice:{}", name.as_str().ok_or_else(invalid)?),
                 fact: FeatAccess {
                     source: source.clone(),
                     target: member.clone(),
                     mechanism: *mechanism.clone(),
                 },
             };
-            return occurrence::explicit(&access, member, level)
+            return Ok(occurrence::explicit(&access, member, level)
                 .into_iter()
-                .collect();
+                .collect());
         }
         PoolSource::Spell { part, step, effect } => {
             let Some(spell) = &offer.spell else {
-                return vec![];
+                return Ok(vec![]);
             };
             let Advancement::Spell(change) = &spell.advancement else {
-                return vec![];
+                return Ok(vec![]);
             };
             let picks = match change.effect {
                 SpellAdvancementEffect::SpellbookCantrips { count }
@@ -305,7 +305,7 @@ pub(super) fn occurrences(
                 | SpellAdvancementEffect::RepertoireAdditions { count }
                 | SpellAdvancementEffect::SpellbookAdditions { count }
                 | SpellAdvancementEffect::InnateCantrip { count, .. } => count,
-                _ => return vec![],
+                _ => return Ok(vec![]),
             };
             let id = format!("spell:{part}:{step}:{effect}");
             let source = spell.via.as_ref().unwrap_or(provider);
@@ -329,5 +329,5 @@ pub(super) fn occurrences(
             )
         }
     };
-    vec![one]
+    Ok(vec![one])
 }

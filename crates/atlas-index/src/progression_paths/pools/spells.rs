@@ -17,12 +17,21 @@ impl PoolSpell {
             && self.advancement.level().is_none()
             && self.trigger.as_ref().is_none_or(|s| s.level.is_none())
     }
-    pub fn tradition(&self) -> SpellTradition {
-        match self.advancement.target() {
+}
+
+impl PoolOffer {
+    fn spell_witness(&self) -> Result<&PoolSpell, IndexError> {
+        self.spell
+            .as_ref()
+            .ok_or_else(|| IndexError::Invalid("missing spell witness".into()))
+    }
+
+    fn spell_tradition(&self) -> Result<SpellTradition, IndexError> {
+        match self.spell_witness()?.advancement.target() {
             Capability::SpellList { tradition } | Capability::Spellcasting { tradition } => {
-                tradition
+                Ok(tradition)
             }
-            _ => unreachable!("checked spell capability"),
+            _ => Err(IndexError::Invalid("missing spell tradition".into())),
         }
     }
 }
@@ -175,19 +184,17 @@ impl SqliteIndexReader {
                 },
                 _ => continue,
             }
-            let mut offer = PoolOffer::new(provider, PoolSource::Spell { part, step, effect });
-            offer.spell = Some(PoolSpell {
+            let spell = PoolSpell {
                 condition: occurrence.condition.clone(),
                 advancement: *change.clone(),
                 via: None,
                 trigger: None,
-            });
-            rules.push(offer);
+            };
+            rules.push((provider, PoolSource::Spell { part, step, effect }, spell));
         }
         // A slot by itself never creates a pick. Match only a unique ongoing
         // addition for the same archetype, casting mode and tradition.
-        rules.retain_mut(|offer| {
-            let spell = offer.spell.as_mut().expect("spell witness");
+        rules.retain_mut(|(provider, _, spell)| {
             let Advancement::Spell(slot) = &spell.advancement else {
                 return true;
             };
@@ -205,14 +212,21 @@ impl SqliteIndexReader {
             if matched.next().is_some() {
                 return false;
             }
-            if source != &offer.provider {
+            if source != provider {
                 spell.via = Some(source.clone())
             }
             spell.trigger = Some(slot.clone());
             spell.advancement = Advancement::Spell((*addition).clone());
             true
         });
-        Ok(rules)
+        Ok(rules
+            .into_iter()
+            .map(|(provider, source, spell)| {
+                let mut offer = PoolOffer::new(provider, source);
+                offer.spell = Some(spell);
+                offer
+            })
+            .collect())
     }
 
     pub fn immediate_spell_offers(
@@ -260,11 +274,15 @@ impl SqliteIndexReader {
         offers.retain(|o| o.spell.as_ref().is_some_and(PoolSpell::is_immediate));
         let mut lists = BTreeMap::new();
         for offer in &mut offers {
-            let tradition = offer.spell.as_ref().expect("spell witness").tradition();
-            if let std::collections::btree_map::Entry::Vacant(entry) = lists.entry(tradition) {
-                entry.insert(self.list_members(tradition, members, &packs, true)?);
-            }
-            lists[&tradition].apply(offer);
+            let tradition = offer.spell_tradition()?;
+            use std::collections::btree_map::Entry;
+            let list = match lists.entry(tradition) {
+                Entry::Occupied(entry) => entry.into_mut(),
+                Entry::Vacant(entry) => {
+                    entry.insert(self.list_members(tradition, members, &packs, true)?)
+                }
+            };
+            list.apply(offer)?;
         }
         offers.retain(|o| !o.members.is_empty());
         Ok(offers)
@@ -272,11 +290,11 @@ impl SqliteIndexReader {
 }
 
 impl List {
-    fn apply(&self, offer: &mut PoolOffer) {
-        let spell = offer.spell.as_ref().expect("spell witness");
+    fn apply(&self, offer: &mut PoolOffer) -> Result<(), IndexError> {
+        let spell = offer.spell_witness()?;
         let Advancement::Spell(benefit) = &spell.advancement else {
             offer.members.clone_from(&self.members);
-            return;
+            return Ok(());
         };
         let mut candidates = if let Some(trigger) = &spell.trigger
             && let Benefit::SpellSlot { rank, .. } = trigger.effect
@@ -300,6 +318,7 @@ impl List {
             _ => {}
         }
         offer.members = candidates;
+        Ok(())
     }
 }
 
@@ -307,7 +326,7 @@ impl Builder<'_> {
     pub(super) fn spells(&mut self) -> Result<(), IndexError> {
         let mut offers = BTreeMap::<_, Vec<_>>::new();
         for offer in self.reader.spell_rules(self.scope.records, self.packs)? {
-            let tradition = offer.spell.as_ref().expect("spell witness").tradition();
+            let tradition = offer.spell_tradition()?;
             offers.entry(tradition).or_default().push(offer);
         }
         for tradition in TRADITIONS {
@@ -327,7 +346,7 @@ impl Builder<'_> {
             )?;
             if self.scope.records.is_none() {
                 for offer in &mut paths {
-                    list.apply(offer);
+                    list.apply(offer)?;
                 }
             }
             let pool = self.result.pools.entry(key).or_default();

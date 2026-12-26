@@ -200,7 +200,7 @@ impl Builder<'_> {
                 self.result
                     .pools
                     .get_mut(&key)
-                    .expect("checked selector pool")
+                    .ok_or_else(|| IndexError::Invalid("missing selectable feat pool".into()))?
                     .offers
                     .push(offer);
             }

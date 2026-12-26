@@ -51,7 +51,7 @@ pub(in crate::progression) fn providers(
     let mut links = vec![];
     for offer in &offers {
         let record = summaries.get(&offer.provider).ok_or_else(invalid)?;
-        for occurrence in catalog::occurrences(offer, member, None) {
+        for occurrence in catalog::occurrences(offer, member, None)? {
             links.push(ProgressionLinkView {
                 offer_maximum: None,
                 section: None,
@@ -142,7 +142,7 @@ pub(in crate::progression) fn direct(
             }
         };
         for offer in offers.iter().filter(|o| o.members.contains(key)) {
-            let mut routes = catalog::occurrences(offer, key, entry.level);
+            let mut routes = catalog::occurrences(offer, key, entry.level)?;
             qualify(
                 offer,
                 key,

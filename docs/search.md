@@ -498,10 +498,14 @@ between two feats counts both, even if you can take only one. Automatic grants
 and later steps in a chain add nothing to the number.
 
 When a decision appears alongside other options, it counts once. For example,
-**Cleric Dedication** leads to six feats and **Choose a deity**. If you already
-follow a deity, skip that choice. On **Champion Dedication**, select your
-**Current deity** to see which causes fit. Open **Choose a deity** to compare
-the sources under **Available through**. Select **View options** to see the candidates and conditions for a particular source.
+**Cleric Dedication** leads to six feats and **Choose a deity**. Open that
+choice to compare sources under **Available through**. Select **View options**
+to see the candidates and conditions for a particular source. If you already
+follow a deity, you can skip this choice.
+
+On **Champion Dedication**, select your **Current deity** to see which
+causes fit. Clear the selection to see **Choose a deity** again.
+
 When a choice is the only decision, Atlas shows its candidates directly.
 In Graph, compare the counts in the side panel before drawing a connection.
 Cards with known next choices show the same positive count. **2 of 6 on graph** tells you

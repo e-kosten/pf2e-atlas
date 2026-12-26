@@ -399,7 +399,7 @@ impl<'a> Visit<'a> {
                 offer.members.len(),
                 choices::labels(decision),
             )?;
-            link.witness = choices::membership_witness(decision, member);
+            link.witness = choices::membership_witness(decision, member)?;
             return Ok(link);
         }
         let route = if equivalent && matches!(self.key, PoolKey::Spells(_)) {
@@ -498,7 +498,7 @@ impl<'a> Visit<'a> {
                 notes,
             )?;
             choice.witness =
-                choices::membership_witness(route, scope.member.as_ref().ok_or_else(invalid)?);
+                choices::membership_witness(route, scope.member.as_ref().ok_or_else(invalid)?)?;
             return Ok(Some(Box::new(ProgressionChoiceSourceView {
                 provider,
                 via: None,
@@ -583,16 +583,14 @@ impl<'a> Visit<'a> {
             // Level overrides belong to membership of this particular
             // archetype even on the unbound or reverse collection page.
             if self.active.is_none() && matches!(self.key, PoolKey::Archetype(_)) {
-                routes.extend(
-                    self.collection
-                        .offers
-                        .iter()
-                        .filter(|o| matches!(o.source, PoolSource::Archetype))
-                        .flat_map(|o| catalog::occurrences(o, key, level)),
-                );
+                for offer in &self.collection.offers {
+                    if matches!(offer.source, PoolSource::Archetype) {
+                        routes.extend(catalog::occurrences(offer, key, level)?);
+                    }
+                }
             }
             if let Some(offer) = self.active {
-                routes = catalog::occurrences(offer, key, level);
+                routes = catalog::occurrences(offer, key, level)?;
                 // On level-filterable pools, selection happens at the feat's
                 // level. The provider's grant level only describes the offer.
                 if levels::supported(self.key) {

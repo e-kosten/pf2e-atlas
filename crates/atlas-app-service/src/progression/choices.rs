@@ -389,26 +389,23 @@ pub(super) fn labels(route: &BuildRoute) -> Vec<String> {
     labels
 }
 
-fn membership(route: &BuildRoute, member: &RecordKey) -> String {
-    let provider = &route.provider;
-    let choice = route.decision.choice;
-    if choice.is_none() {
-        return serde_json::to_string(&route.decision).expect("checked decision");
+fn membership(route: &BuildRoute, member: &RecordKey) -> AppServiceResult<String> {
+    if let Some(choice) = route.decision.choice {
+        Ok(format!("{}:{}:{}", route.provider, choice.id(), member))
+    } else {
+        serde_json::to_string(&route.decision).map_err(|_| invalid())
     }
-    format!(
-        "{}:{}:{}",
-        provider,
-        choice.map_or("local", BuildChoice::id),
-        member
-    )
 }
 
-pub(super) fn membership_witness(route: &BuildRoute, member: &RecordKey) -> String {
-    super::occurrence::occurrence_id(
+pub(super) fn membership_witness(
+    route: &BuildRoute,
+    member: &RecordKey,
+) -> AppServiceResult<String> {
+    Ok(super::occurrence::occurrence_id(
         &route.provider.to_string(),
         &member.to_string(),
-        &membership(route, member),
-    )
+        &membership(route, member)?,
+    ))
 }
 
 pub(super) fn link(
@@ -705,7 +702,7 @@ pub(super) fn candidate_page(
         let routes = support
             .into_iter()
             .map(|route| {
-                let id = membership(route, &key);
+                let id = membership(route, &key)?;
                 let evidence = route.decision.positions.iter().map(|position| {
                     let source = atlas_record::source_content::SourceContentLocator {
                         record: route
@@ -722,7 +719,7 @@ pub(super) fn candidate_page(
                         None,
                     )
                 });
-                super::occurrence::occurrence(
+                Ok(super::occurrence::occurrence(
                     provider,
                     &key,
                     &id,
@@ -733,9 +730,9 @@ pub(super) fn candidate_page(
                     },
                     Some(ProgressionRouteLevelView::Printed {}),
                     evidence,
-                )
+                ))
             })
-            .collect::<Vec<_>>();
+            .collect::<AppServiceResult<Vec<_>>>()?;
         let id = if let [single] = routes.as_slice() {
             single.id.clone()
         } else {
@@ -746,19 +743,22 @@ pub(super) fn candidate_page(
             has_prerequisite_dependents: false,
             option_count: None,
             actions: scope_key
-                .map(|visit_scope| ProgressionLinkView {
-                    offer_maximum: None,
-                    section: None,
-                    subject: ProgressionSubject::Record {
-                        record_key: key.to_string(),
-                    },
-                    witness: membership_witness(route, &key),
-                    title: record_title(record),
-                    role: ProgressionLinkRole::Decision,
-                    visit_scope: Some(visit_scope),
-                    option_count: None,
-                    qualifications: vec![],
+                .map(|visit_scope| -> AppServiceResult<_> {
+                    Ok(ProgressionLinkView {
+                        offer_maximum: None,
+                        section: None,
+                        subject: ProgressionSubject::Record {
+                            record_key: key.to_string(),
+                        },
+                        witness: membership_witness(route, &key)?,
+                        title: record_title(record),
+                        role: ProgressionLinkRole::Decision,
+                        visit_scope: Some(visit_scope),
+                        option_count: None,
+                        qualifications: vec![],
+                    })
                 })
+                .transpose()?
                 .into_iter()
                 .collect(),
             qualifications,
@@ -990,7 +990,7 @@ pub(super) fn record(
                 Some(route),
                 counts.then(|| active.candidates(catalog, route).len()),
             )?;
-            origin.witness = membership_witness(route, key);
+            origin.witness = membership_witness(route, key)?;
             super::paths::forward::return_to_choice(retrieval, &mut origin)?;
             return Ok(vec![origin]);
         }
@@ -1010,7 +1010,7 @@ pub(super) fn record(
             choices.push(ProgressionLinkView {
                 offer_maximum: None,
                 section: None,
-                witness: membership_witness(route, key),
+                witness: membership_witness(route, key)?,
                 role: ProgressionLinkRole::Provider,
                 subject: ProgressionSubject::Record {
                     record_key: route.provider.to_string(),
