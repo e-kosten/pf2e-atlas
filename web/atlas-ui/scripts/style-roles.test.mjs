@@ -61,3 +61,41 @@ test("check complete rarity names including typos, without treating interpolatio
     ["--rarity-raer-bg", "--rarity-rare-border"],
   );
 });
+
+test("keep neutral raised selection in the theme while permitting geometry", () => {
+  const style = (s) => roleViolations("src/example.css", s);
+  assert.match(
+    style(".ant-segmented-item-selected {background: var(--action-fill)}")[0],
+    /example.css:1: Segmented/,
+  );
+  assert.equal(
+    style(".atlas-segmented label:has(input:checked) { box-shadow: none }").length,
+    1,
+  );
+  assert.deepEqual(style(".ant-segmented-item-label {width:40px}"), []);
+  assert.deepEqual(style(".ant-segmented-thumb {transition: none}"), []);
+  assert.equal(
+    check('import {darkNeutralRamp as stops} from "../themeDefinitions"').length,
+    1,
+  );
+  assert.deepEqual(check('import type {AtlasPalette} from "../themeDefinitions"'), []);
+});
+test("palette stops are ordered, unique and used through valid roles", () => {
+  const validate = (source) =>
+    roleViolations("src/shared/theme/themeDefinitions.ts", source);
+  const scale =
+    'const brass=["#ffffff","#eeeeee","#dddddd","#cccccc","#bbbbbb","#aaaaaa"]';
+  assert.deepEqual(
+    validate(
+      scale + '; const lightAccents={sage:{text:"#123456"}}; const title=brass[5]',
+    ),
+    [],
+  );
+  assert.match(validate(scale.replace("#eeeeee", "#111111"))[0], /light to dark/);
+  assert.match(
+    validate(scale.replace("#eeeeee", "#FFFFFF")).join(" "),
+    /reuse the original/,
+  );
+  assert.match(validate('const chip="#abcdab"')[0], /functional accent/);
+  assert.match(validate("const chip=neutral[14]")[0], /valid palette stop/);
+});

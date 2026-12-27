@@ -566,12 +566,12 @@ inherit those metrics and offer a visible keyboard focus indicator in every
 host. Use the semantic rarity colors at the same weight as other chips.
 Keep kind and level as a separate semibold label alongside the title.
 
-Use a thin, subdued solid underline for navigation links embedded in rules
-prose, including sentences in lists. Strengthen the underline on hover and
-keyboard focus. Structured references such as languages, attack effects and spell
-names, and linked headings such as ability titles, use the reference color at
-rest. Underline them on hover or keyboard focus and show a visible keyboard focus
-indicator.
+Use the [shared title and control roles](theme-design.md#choosing-a-role).
+Apply Fine rules once at a principal heading, with no left stripe. Keep body
+and reference ink together. Mark prose links, linked trait names, structured
+references and linked ability headings with a persistent thin solid underline.
+Strengthen it on hover or keyboard focus and preserve a distinct focus ring.
+Keep button-like actions and whole interactive rows in their control styles.
 
 For a phrase that opens a small context popover, such as a save DC in a sentence,
 keep the original words as the trigger and use a subtle dotted underline. Keep

@@ -56,10 +56,10 @@ for (const file of walk(sourceRoot)) {
   for (const match of contents.matchAll(cssVariableUse)) {
     variableUses.push({ name: match[1], file: relativePath, offset: match.index });
   }
+  violations.push(...roleViolations(relativePath, contents));
   if (relativePath === "src/shared/theme/themeDefinitions.ts") {
     continue;
   }
-  violations.push(...roleViolations(relativePath, contents));
   const lines = withoutFallback(relativePath, contents).split(/\r?\n/);
   lines.forEach((line, index) => {
     const namedPattern = file.endsWith(".css") ? cssColorProperty : quotedColorProperty;

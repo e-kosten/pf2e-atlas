@@ -55,7 +55,9 @@ and its [design principles](../web/atlas-ui/docs/frontend-guidelines.md#design-p
   icon buttons may stay borderless. See the [frontend control-group guidance](../web/atlas-ui/docs/frontend-guidelines.md#padding-and-control-group-ownership).
 - Use the [shared action and selection roles](../web/atlas-ui/docs/theme-design.md#choosing-a-role).
   Distinguish the current choice from a hovered peer and preserve it under
-  keyboard focus. Reserve solid red for the final destructive action.
+  keyboard focus. Use a raised neutral choice for view switches, brass for
+  the primary action and solid red for the final destructive action. A linked
+  trait keeps its ordinary chip and underlines only the name.
 - Keep encounter workflows visually stable. Do not use expanding disclosures as
   the default container for unrelated controls or introduce animated layout shifts
   around frequently used actions. Place contextual information beside its action;

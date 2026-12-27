@@ -159,7 +159,11 @@ Follow the [shared theme roles](../web/atlas-ui/docs/theme-design.md#choosing-a-
 `prepare-bootstrap.mjs` projects the web palette into setup and the injected
 opening cover. Regenerate with `node desktop/prepare-bootstrap.mjs` from the
 repository root. Check both schemes and the handoff when the stored appearance
-differs from the system preference.
+differs from the system preference. Keep the canvas in `bootstrap/opening.css`,
+`src-tauri/src/tab_links.js` and `src-tauri/src/appearance.rs` aligned with the
+shared background. Opening and setup progress use the control accent. Run
+`node --test desktop/bootstrap.test.mjs desktop/release-config.test.mjs` from
+the repository root to check the startup mirrors.
 
 ## Test with a disposable workspace
 
