@@ -14,8 +14,9 @@ the footer in both pending and settled states.
 
 The macOS captures used Playwright 1.65.1 on macOS 27.2.1 arm64 across all
 four projects. The source was 477bb1078, with the two phone WebKit preview
-frames recaptured using the footer spacing in b43874195. Review compared each
-pair with main at 5b2860e23, including the fallback after removal, recovery
+frames recaptured using the footer spacing in b43874195. The four precedence
+editor frames include the inset keyboard outline on the reorder handle added
+after 07fbbbc3b. Only the grip area changed. Review compared each pair with main at 5b2860e23, including the fallback after removal, recovery
 anchor, Quickened restrictions and turn damage. Ordinary runs retain exact
 pixel comparisons and the interaction checks.
 
