@@ -218,11 +218,19 @@ test("Graph draws only the requested scheduled pick and keeps its source after f
 }) => {
   await openClass(page, rogue, "graph");
   const n = "General feat · Level 3";
+  const revealFirstLevel = async () => {
+    const level = inspector(page).getByRole("button", {
+      name: "Options, Level 1",
+      exact: true,
+    });
+    if ((await level.getAttribute("aria-expanded")) === "false") await level.click();
+  };
   await draw(page, n);
   await expect(page.locator("[data-graph-node]")).toHaveCount(2);
   await card(page, n).click();
   await toggle(page).click();
   await expect(inspector(page)).toContainText(/Options\s*\(39\)/);
+  await revealFirstLevel();
   await draw(page, "Battle Medicine");
   await expect(card(page, "Rogue")).toHaveCount(1);
   await expect(card(page, n)).toHaveCount(1);
@@ -240,6 +248,7 @@ test("Graph draws only the requested scheduled pick and keeps its source after f
   await card(page, "Rogue").click();
   await draw(page, skill);
   await card(page, skill).click();
+  await revealFirstLevel();
   await draw(page, "Battle Medicine");
   await expect(page.locator("[data-graph-node]")).toHaveCount(4);
   await expect(card(page, "Battle Medicine")).toHaveCount(1);
@@ -260,6 +269,7 @@ test("Graph draws only the requested scheduled pick and keeps its source after f
   }
   await paths.getByRole("button", { name: "Rogue · " + skill, exact: true }).click();
   await card(page, skill).click();
+  await revealFirstLevel();
   await inspector(page)
     .getByRole("button", { name: "Remove Battle Medicine from graph", exact: true })
     .click();
