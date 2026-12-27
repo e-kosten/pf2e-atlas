@@ -19,6 +19,12 @@ changed from that parent. The phone projects were recaptured on b970b534d
 with narrower horizontal button padding to accommodate wider Linux fonts.
 Only footer buttons changed in the eight affected phone frames.
 
+The [Linux capture](https://github.com/e-kosten/pf2e-atlas/actions/runs/52172084578)
+used the fixture from [PR #593 CI](https://github.com/e-kosten/pf2e-atlas/actions/runs/52171403504),
+merge commit 6bbab22a59941140b0e53f5712ba6063689bdc20 for head f8cbab1a0
+on Ubuntu 24.04 x64 with Playwright 1.65.1. All 12 interaction tests passed
+during capture across the four projects.
+
 Review against main at 5b2860e23 also covered the inset grip focus, fallback
 after removal, recovery anchor, Quickened restrictions and turn damage.
 Ordinary runs retain exact pixel comparisons and the interaction checks.
