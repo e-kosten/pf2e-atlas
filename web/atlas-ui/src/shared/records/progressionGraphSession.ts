@@ -1219,6 +1219,7 @@ function selectEntry(
   saved: GraphVisitSnapshot,
   id: string,
   rootId: string,
+  path?: GraphPath,
 ): GraphVisitSnapshot {
   const next = storeRelationship(saved);
   if ((saved.selected ?? rootId) === id) return next;
@@ -1228,7 +1229,7 @@ function selectEntry(
     ...next,
     selected: id,
     poolVisits,
-    active: followVisit(saved, id),
+    active: followVisit(saved, id, path),
     bookmark: {
       ...next.bookmark,
       entry: { inspectorTop: 0 },
@@ -2003,7 +2004,19 @@ export function useProgressionGraph(
   function select(id: string) {
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
       if (!old || old.staleError || !old.frame?.canvas.items.has(id)) return old;
-      return selectEntry(old, id, rootId);
+      // Selecting a drawn member follows the same verified row as Follow.
+      // After widening a filter the row can cover several drawn occurrences.
+      const row = inspection
+        .get("down")
+        ?.rows.find(
+          ({ choice, connector }) =>
+            connector &&
+            choice.kind === "access" &&
+            choice.target === id &&
+            choice.route.path?.evidence?.kind === "member",
+        );
+      const path = row?.choice.kind === "access" ? row.choice.route.path : undefined;
+      return selectEntry(old, id, rootId, path);
     });
   }
 

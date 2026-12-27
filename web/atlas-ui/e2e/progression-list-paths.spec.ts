@@ -938,12 +938,19 @@ test("filtered offers keep their own connections as the level changes", async ({
     .getByRole("button", { name: "Follow Chelaxian Scion archetype feats in graph" })
     .click();
   await expect(panel).toContainText("At level 8");
+  const returnToPool = panel.getByRole("button", {
+    name: "Follow Chelaxian Scion archetype feats in graph",
+  });
   await card.click();
   await expect(origin).toContainText("Charthagnion");
   await expect(origin).not.toContainText("Leroung");
-  await panel
-    .getByRole("button", { name: "Follow Chelaxian Scion archetype feats in graph" })
-    .click();
+  await returnToPool.click();
+  await filter("Any level", ["Leroung", "Charthagnion"]);
+  await card.click();
+  await expect(origin).toContainText("Offered level 4 · Leroung");
+  await expect(origin).toContainText("Offered level 8 · Charthagnion");
+  await returnToPool.click();
+  await filter("At level 8", ["Charthagnion"]);
   await remove.click();
   await expect(draw).toBeVisible();
   await expect(card).toHaveCount(1);

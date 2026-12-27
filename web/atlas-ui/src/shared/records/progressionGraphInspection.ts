@@ -327,7 +327,14 @@ export function inspectorRowPresentation(
   const facts = (summaries[0] ?? []).filter((fact) =>
     summaries.every((summary) => summary.includes(fact)),
   );
-  if (groupKind === "direct_options" && occurrences) {
+  const reverseMember =
+    direction === "up" &&
+    choice?.kind === "access" &&
+    choice.action?.step?.member_routes?.length;
+  if (
+    occurrences &&
+    (groupKind === "direct_options" || (reverseMember && !comparison))
+  ) {
     for (const route of routes) {
       if (route.kind !== "offer") continue;
       const detail = [routeLevelFact(route), ...relationshipNotes(route)]
