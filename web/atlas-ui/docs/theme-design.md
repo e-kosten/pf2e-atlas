@@ -125,9 +125,9 @@ wording and accessible name available independently of color.
 | Healthy / bloodied / critical HP           | #327942 / #AC6108 / O2      | #75B475 / #E39B36 / #EB7059 |
 
 Use `--focus` for keyboard focus and `--selection-border` for a persistent
-selection. Focus reuses sage ink through its own role. For example, a selected
-Progression node keeps its Sealing wax edge when focus moves away. When the
-node has keyboard focus, inset the 2px sage ring with a gap so both cues show.
+selection. Focus reuses sage ink through its own role. A selected Progression
+node keeps its Sealing wax fill. Keyboard focus replaces the wax edge with
+one inset sage ring. Restore the wax edge when focus moves away.
 
 Use `HitPointMeter` for HP and shields. Keep Vivid fills, a 1px neutral edge
 at every value, and solid purple temporary HP (the light plum border or dark

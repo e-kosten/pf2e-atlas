@@ -2522,10 +2522,15 @@ test("Graph distinguishes persistent selection from keyboard focus in both theme
     await expect(node).toHaveCSS("outline-color", cssRgb(selection.border));
     await fullscreen.press("Tab");
     await expect(card).toBeFocused();
+    await expect(node).toHaveCSS("background-color", cssRgb(selection.background));
     await expect(node).toHaveCSS("outline", "2px solid " + cssRgb(focus));
-    await expect(node).toHaveCSS("border-top-color", cssRgb(selection.border));
+    await expect(node).toHaveCSS("outline-offset", "-3px");
+    await expect(node).toHaveCSS("background-clip", "padding-box");
+    await expect(node).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    await expect(node).toHaveCSS("box-shadow", "none");
     await page.keyboard.press("Shift+Tab");
     await expect(node).toHaveCSS("outline-color", cssRgb(selection.border));
+    await expect(node).toHaveCSS("outline-offset", "-2px");
   }
 });
 
