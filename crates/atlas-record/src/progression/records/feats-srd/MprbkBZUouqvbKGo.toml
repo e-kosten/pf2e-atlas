@@ -1,0 +1,6 @@
+# Folktales Lore
+owner = "feats-srd:MprbkBZUouqvbKGo"
+
+[lore.restricted]
+name = "Folktales Lore"
+clause = "you can't increase your proficiency rank in Folktales Lore by any other means."

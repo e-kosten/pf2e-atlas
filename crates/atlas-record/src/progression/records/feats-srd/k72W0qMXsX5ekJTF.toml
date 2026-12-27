@@ -1,0 +1,12 @@
+# Reflect Spell
+owner = "feats-srd:k72W0qMXsX5ekJTF"
+
+[[prerequisite]]
+clause = "Counterspell"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "feats-srd:EpBG4CFMNSZQx7vI", title = "Counterspell (Prepared)", family = "feat", implicit = true },
+    { kind = "record", target = "feats-srd:deoHKUzpzT7iwWhL", title = "Counterspell (Spontaneous)", family = "feat", implicit = true },
+]

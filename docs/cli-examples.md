@@ -196,10 +196,67 @@ atlas filters values --field traits --text deadly
 atlas record definition trait:deadly-d8
 ```
 
+## Find possible benefits
+
+```sh
+atlas search --kind ancestry_feat --where 'proficiency_grants.exists(g, g.subject == "deception" && g.rank == "expert")'
+atlas search --where 'proficiency_grants.exists(g, g.subject == "deception" && g.timing == "acquisition")'
+atlas search --kind ancestry_feat --where 'proficiency_grants.exists(g, g.subject == "deception" && g.earliest_level <= 9)'
+atlas search --where 'progression_effects.exists(e, e.target == "darkvision" && e.operation == "grant")'
+atlas record progression 'Expert Longevity' --direction outgoing-connections --json
+atlas record progression 'Haunting Memories' --direction outgoing-connections --json
+atlas record progression 'Skill Mastery' --direction outgoing-connections --json
+atlas record progression 'Golden League Xun Dedication' --direction outgoing-connections --json
+```
+
+**Level / Rank** filters the record. **Timing** describes an opportunity
+under its stated conditions. **When acquired** uses the acquisition trigger.
+**At level**, **By level** and **After level** compare the earliest supported
+character level with `==`, `<=` and `>`. A missing level fails these comparisons.
+For example, Twilight Talon Dedication is level 4. Its daily Lore choice
+can reach Expert when Espionage Lore reaches Master at level 7, then Master
+when Espionage Lore reaches Legendary at level 15. The daily benefit lasts
+until the next preparations. **Duration** filters that last part. Existing `g.level` filters still test the explicit stage printed in the
+rule, shown as **Explicit stage level**.
+
+Use one `exists` clause to require a subject, rank and duration on the same
+outcome. Use `g.rank >= "expert"` for Expert or better. The usual Search
+result shape is unchanged. Open the provider’s Progression connections for
+conditions and timing.
+
+For an effect route, read `route.outcome.selection` and
+`route.outcome.effect`. The effect's `kind` distinguishes `proficiency`,
+`advancement` and `receive`. A focused proficiency keeps its rank, change,
+prior-rank conditions and lifetime in `effect.value`. An increase to Trained
+starts at Untrained. A rank floor can apply to several starting ranks.
+
+Check `route.outcome.condition` for a conditional advancement. For example,
+Nocturnal Senses requires low-light vision while raging. The route's notes
+give the readable restriction.
+
+An unknown duration cannot establish permanent training.
+For a temporary proficiency, check `lifetime.expires`, `prohibited` and
+`permission` together. Haunting Memories bars use for permanent options
+while allowing the paired temporary skill feat. An empty prohibition list
+means Atlas found no explicit bar. It does not establish eligibility.
+
+Skill Mastery increases one skill from Expert to Master and another
+from Trained to Expert. Both effects use `increase_one`. A choice that
+sets a minimum rank uses `grant_minimum`, even when it checks a prior rank.
+
+Read `route.outcome.timing` for the trigger and earliest supported level. An unknown earliest level is `null`. The nightly JSON keeps grouping and headings
+under `route.outcome.presentation`. Use `heading.kind` and `reverse_heading.kind`
+to group rows and their `label` fields for display.
+Read the optional summary on the provider grant. The former nullable
+route presentation summary has been removed. Other route types have no outcome.
+The route’s `notes` explain the conditions in words. A connection ID identifies a witness within that reference
+generation. Use the record key or subject link to return after a refresh.
+
 ## Explore feat progression
 
 ```bash
 atlas record progression 'Medic Dedication'
+atlas record progression 'Enhanced Familiar' --json
 atlas record progression 'Battle Medicine' --direction required-by --json
 atlas record progression 'Medic Dedication' --direction prerequisites
 atlas record progression 'Medic Dedication' --direction pool --pool archetype-feats
@@ -211,6 +268,11 @@ atlas record progression 'Inventor Dedication' --direction pool --pool fixed-gra
 atlas record progression 'Raging Intimidation' --direction outgoing-connections
 atlas record progression 'Willowshore Urchin' --direction outgoing-connections --json
 atlas record progression Clown --direction outgoing-connections --json
+atlas record progression 'Captivator Dedication' --direction outgoing-connections
+atlas record progression 'Memory of Skill' --direction outgoing-connections --json
+atlas record progression 'Catfolk Lore' --direction outgoing-connections --json
+atlas record progression 'Wild Hunter Dedication' --direction outgoing-connections
+atlas record progression 'Wizard Dedication' --direction outgoing-connections --json
 ```
 
 The overview shows prerequisites, direct dependents, routes to the selected record,
@@ -224,6 +286,64 @@ extra requirements for the stated route. For example, Inventor Dedication grants
 Inventor with its usual prerequisite waived, and Raging Intimidation shows when
 it grants Intimidating Glare. Open the destination's prerequisite read for its full
 normal requirement tree.
+
+For Captivator, compare the results for Deception and Diplomacy at your
+current rank. Memory of Skill instead lets you increase one skill temporarily.
+In nightly connection JSON, each item in `page.grants` describes one grant.
+Follow `grant.steps` in order. Each step has timing and one or more effects.
+If present, `step.option` selects an alternative in `grant.choice.options`.
+Read its `picks`, `distinct` and `slots` together. The step's `slot` points
+into that alternative. A fixed award requires no pick. A prompt referenced
+by several awards has the same producer number within that provider.
+Look up its definition in `page.prompts` by provider key and producer number.
+A focused proficiency includes `outcome.rank_context` for its grant key,
+alternative, availability and any earlier pick.
+
+Golden League Xun Dedication offers two of four listed skills. If you’re
+already an expert in the listed skills, you can choose two other trained
+skills. A `replacement.scope` of `whole` means the two picks must come from
+the same alternative. For Android Lore, `affected` means the replacement
+applies only to the skill you would automatically learn. Keep the other award.
+
+For Catfolk Lore, look for the Catfolk Lore subject. Its initial training is a
+minimum. The increases at levels 3, 7 and 15 apply to that same Lore skill.
+
+Wild Hunter Dedication grants Hunting Lore through Additional Lore.
+Taking the dedication at level 8 gives you Master immediately and Legendary
+at level 15. In JSON, `grant.inherited_from` identifies the source record.
+The `inheritance` object supplies the source link and the earlier routes
+covered by the displayed rank. A scheduled route shows the earliest level
+this provider can supply the rank. Its effect retains the original threshold.
+Use `grant.steps` for the full schedule.
+
+Wizard Dedication trains you in Arcana. If you already have that training,
+you can choose a different skill. The substitute still depends on Arcana,
+even if you found the dedication through Deception.
+
+Bard Dedication grants Performance and Occultism. Each skill you already
+know can give you a replacement. In JSON, follow the original subject in
+each replacement slot’s `availability` test. Two routes to the same substitute
+can have different conditions.
+
+Armor Proficiency checks your armor training when you take the feat.
+The level 13 benefit advances that same armor category. Read `eligibility`
+on the rank separately from `condition` on its step or focused outcome.
+
+For Skill Mastery, one trained skill becomes expert and a different expert
+skill becomes master. Both picks belong to the same alternative.
+
+The grant's `destinations` and table cells reference route IDs in `page.links`.
+An open choice can have no direct links. Count it once when paging forward.
+Use the returned `next_args` instead of computing offsets from the number of links.
+
+To find ways to get a familiar, run the Enhanced Familiar example above.
+The record’s `companion_acquisition` directory groups options by provider.
+Each connection shows the immediate provider in `companion_provider`.
+Follow that record to see its upstream choices. For the full path in the
+directory, start at the first item in `routes[].steps`. Each later step’s
+`incoming.kind` tells you how to reach it. The `terminal` edge leads to the
+provider’s `record`. A `special_choice` carries its own selection level. For
+example, Leshy Familiar has ordinary paths and a Pathfinder Society option.
 
 For JSON access rows, the default `requirements.kind` is `omitted`. Add
 `--include-entry-requirements` to overview, pool or available-through reads
@@ -244,7 +364,8 @@ The feat itself is level 6. Each offer has its own notes and evidence and
 can link to a specific passage.
 
 For example, Dendrologist grants Terrain Expertise once. Both declarations
-appear in `evidence`. Its `grant_choices` contains a literal `forest` for
+appear in `evidence`. The choices in `award.receipt.declaration.choices` include
+a literal `forest` for
 the `terrain` flag. A `from_choice` selection identifies the producing rule
 and its candidate values. For Clown, the literal value `comedy` tells you
 which performance the background grants. It makes no promise about whether
@@ -256,8 +377,8 @@ character's kinetic elements. For `unresolved`, follow the rule evidence.
 The `allow_duplicate` flag describes automation and cannot by itself tell
 you how many awards the source grants.
 
-Check the grant's `mechanism.declaration.expression` separately for its
-trigger. For example, Lantern Surki grants Lantern Beam while the
+Read `award.condition` for the trigger and `award.timing` for when the
+award applies. A receipt that depends on a prior choice includes `earlier`. For example, Lantern Surki grants Lantern Beam while the
 `evolution` option with value `lantern-beam` is selected. Lantern Strobe
 has its own evolution. The two references have different occurrence paths
 within one source section.
@@ -265,6 +386,13 @@ within one source section.
 Read `qualification.route_requirements` for the route alone. When taking the
 provider normally, use `normal_entry` if present. It appears only when that
 changes the result. An omitted qualification means the read skipped this step.
+
+For example, a Fighter gets Bravery at level 3, before Resounding Bravery at
+level 8. The Fighter offer can therefore show `normal_entry.kind` as
+`covered` while the feat still lists Bravery. Follow `entry_evidence` on the
+qualification for the original clause path, supporting record, level and
+source field. A `prior_companion_grant` explains how a Witch can get a
+familiar. Enhanced Familiar still requires you to have one.
 
 | Result | How to read it |
 | --- | --- |
@@ -279,10 +407,9 @@ such as “a bloodline that corresponds with a creature trait”. A leaf with
 `body.kind` set to `unavailable` lacks intact wording. Mechanical leaves carry
 typed facts. Each leaf retains its clause path and source location.
 
-For declared grants, `mechanism.declaration` contains Foundry automation
-flags, timing and an optional expression. A null declaration means the source
-could not be checked. An absent expression on a checked declaration means
-there is no predicate. Automation flags alone establish neither a character
+For declared grants, `award.receipt.declaration` contains Foundry automation
+flags and evaluation timing when a declaration could be checked. Read
+`award.condition` for its predicate. Automation flags alone establish neither a character
 prerequisite nor a tabletop duration. For Willowshore Urchin, the expression
 for Charming Liar preserves the choice between No Adjustment and Family →
 Typical. The option identities and parent selection are separate from the
@@ -302,14 +429,74 @@ atlas search --where 'feat.skill_prerequisites.exists(p, p.skill == "medicine" &
 atlas search --trait dedication --where 'feat.attribute_prerequisites.exists(p, p.attribute == "charisma" && p.minimum == 2)'
 # Find records at least two prerequisite steps downstream of Battle Medicine.
 atlas search --where 'progression_from("feats-srd:wYerMk6F1RZb0Fwt", ["prerequisites"], "indirect")'
+# Find the actions Advanced Deed grants depending on your gunslinger way.
+atlas search --where 'progression_from("classfeatures:3JLW5vPshsJf3nCY", ["conditional_grants"], "direct")'
 ```
 
 `progression_from` takes an exact starting record key, a nonempty list of
-connection types (`prerequisites`, `offers`, `grants`, `required_dedications`),
-and a depth (`direct`, `any_depth`, or `indirect`). Each step can use any
-of the selected types. The indirect mode matches records whose shortest path
+connection types (`prerequisites`, `offers`, `grants`, `conditional_grants`,
+`required_dedications`), and a depth (`direct`, `any_depth`, or `indirect`).
+Use `grants` for automatic awards, including scheduled features. Use
+`conditional_grants` for awards that depend on a condition or an earlier
+choice. Use `offers` for options you can choose, including choices unlocked
+by an earlier decision. Each step can use any of the selected types. The indirect mode matches records whose shortest path
 under those types takes at least two steps. Prerequisites includes a verified
 class selection as one step from the selected option.
+
+Use `progression_with` to find a direct award from a contributor. For
+example, The Tangible Dream supplies the cantrip options for Psi Development.
+The first command finds offers involving that mind. The second limits the
+offers to Psi Development. The third finds the providers that offer Imaginary
+Weapon with The Tangible Dream.
+
+```bash
+atlas search --where 'progression_with("classfeatures:8dAm3ULUqaK4N5a7", "offers")'
+atlas search --where 'progression_with("classfeatures:8dAm3ULUqaK4N5a7", "offers", "feats-srd:HkbP5zbN2meRiP7w")'
+atlas search --where 'progression_effects.exists(e, e.operation == "deferred_grant" && e.selection == "named" && e.target == "spells-srd:sUr5KCpeE6AXfvPp" && e.contributor == "classfeatures:8dAm3ULUqaK4N5a7")'
+```
+
+The arguments are a contributor key, `offers` or `conditional_grants`, and an
+optional provider key. Both records must participate in the same award.
+Use `conditional_grants` for a benefit that applies without a new pick, such
+as Second Adept. Its effect selection is `automatic`. Effects without a
+contributor have `e.availability["contributor"] == "missing"`.
+
+Use `--detail=preview` or `--detail=full` with Search to see the provider,
+contributor and result on each matching path. For Similar, use `--explain`.
+When a result has more than three paths, run its printed `atlas graph
+occurrences --progression` command. JSON output includes the same command
+as `progression_matches.next_args` on that row. It keeps the original filter,
+result key, workspace and reference generation.
+
+Compare Parallel Breakthrough with the spells The Tangible Dream grants
+to a psychic. The first search offers Imaginary Weapon but excludes Astral
+Rain. The second includes both. The last command shows the psychic’s daily
+totals and the rules for its rank 10 slot.
+
+```bash
+atlas search --where 'progression_with("classfeatures:8dAm3ULUqaK4N5a7", "offers", "feats-srd:KgD26HpSrKyciB8f")'
+atlas search --where 'progression_from("classfeatures:8dAm3ULUqaK4N5a7", ["grants"], "direct")'
+atlas record progression classfeatures:iXwqJyBsjJNrKJae --direction outgoing-connections
+```
+
+An offer can also add a spell to the cleric list. For Sarenrae, inspect
+the `cleric_list` benefit and its rank on each receipt. To browse a whole
+tradition, filter the spells themselves.
+
+```bash
+atlas record progression deities:BNycwu3I21dTh4D9 --direction outgoing-connections --json
+atlas search --where 'kind == "cantrip" && "occult" in spell.traditions && spell.focus == false'
+```
+
+Find features that give access to the primal spell list. Use `fixed`
+for Druid Spellcasting and `automatic` for access that depends on a
+bloodline, patron or eidolon. The last query browses the base list.
+
+```bash
+atlas search --where 'progression_effects.exists(e, e.operation == "grant" && e.target == "primal spells" && e.selection == "fixed")'
+atlas search --where 'progression_effects.exists(e, e.operation == "grant" && e.target == "primal spells" && e.selection == "automatic")'
+atlas search --where 'kind in ["cantrip", "spell"] && "primal" in spell.traditions && spell.focus == false'
+```
 
 Use `feat.casting_prerequisites` to find authored casting requirements.
 Match the exact spell key and its access route in one condition. The

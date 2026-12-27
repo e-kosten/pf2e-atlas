@@ -141,6 +141,8 @@ it("keeps occurrence failure local and delegates generation recovery to the sear
     "Previously loaded links remain below.",
   );
   expect(screen.getByRole("link", { name: "Goblin" })).toBeVisible();
+  expect(screen.getByRole("textbox")).toHaveValue("1");
+  expect(screen.getByRole("button", { name: "Next links page" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Refresh results" }));
   await waitFor(() => expect(view.refresh).toHaveBeenCalledOnce());
   expect(api).toHaveBeenCalledOnce();
@@ -204,7 +206,7 @@ it("resets evidence paging and retained content when the exact relationship chan
   );
   expect(await screen.findByRole("link", { name: "New exact evidence" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Old evidence page" })).toBeNull();
-  expect(screen.getByRole("textbox", { name: "Go to" })).toHaveValue("1");
+  expect(screen.getByRole("textbox", { name: "Current links page" })).toHaveValue("1");
   expect(api).toHaveBeenCalledOnce();
 });
 

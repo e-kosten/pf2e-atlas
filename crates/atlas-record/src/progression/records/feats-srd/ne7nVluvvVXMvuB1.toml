@@ -1,0 +1,15 @@
+# Wandering Heart
+owner = "feats-srd:ne7nVluvvVXMvuB1"
+
+[[prerequisite]]
+clause = "arctic elf, cavern elf, desert elf, woodland elf, or any other elf heritage based on adapting to an environment"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "heritages:1dYDucCIaZpCJqBc", title = "Arctic Elf", family = "heritage" },
+    { kind = "record", target = "heritages:NfIAGatB1KIzt8G7", title = "Cavern Elf", family = "heritage" },
+    { kind = "record", target = "heritages:kiKxnKd7Dfegk9dM", title = "Desert Elf", family = "heritage" },
+    { kind = "record", target = "heritages:nW1gi13E62Feto2w", title = "Woodland Elf", family = "heritage" },
+    { kind = "text", parts = ["any other elf heritage based on adapting to an environment"] },
+]

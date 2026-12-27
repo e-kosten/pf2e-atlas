@@ -1,0 +1,8 @@
+# Draconic Sight
+owner = "feats-srd:8JyyB66LK0pOpnYv"
+
+[capability]
+kind = "sense"
+sense = "low-light-vision"
+clause = "You gain low-light vision, or you gain darkvision if your ancestry already grants you low-light vision."
+condition = { prior_vision = { ancestry_low_light = true, prior_low_light = false, repeat = false, otherwise = true } }

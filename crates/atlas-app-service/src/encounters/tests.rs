@@ -1150,6 +1150,7 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
         Some(8.into())
     );
     let source_request = RecordDetailRequest {
+        include_build_choices: false,
         include_section_rendering: false,
         expected_artifact_generation: None,
         spell_rank: None,
@@ -2980,6 +2981,7 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
             condition_id: None,
             artifact_generation: current.artifact_generation.clone().unwrap(),
             selection: RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: None,

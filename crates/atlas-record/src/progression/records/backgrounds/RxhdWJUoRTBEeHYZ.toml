@@ -1,0 +1,7 @@
+# Night Watch
+owner = "backgrounds:RxhdWJUoRTBEeHYZ"
+
+[lore.alternative]
+clause = "You're trained in the Intimidation skill and either Legal Lore or the Lore skill for your home settlement."
+name = "Legal Lore"
+restriction = "the Lore skill for your home settlement"

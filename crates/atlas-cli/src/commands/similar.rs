@@ -1,5 +1,6 @@
 use super::{
     filters::{resolve_filter, resolve_reference},
+    followup::{EvidenceDetail, OccurrenceArgs, filter_args, workspace_args},
     product::{
         app_result, print_relationship_evidence, print_search_matches, print_summary,
         report_app_error,
@@ -184,10 +185,26 @@ pub(crate) fn run_similar(o: SimilarOptions) -> Result<ExitCode, String> {
         std::ops::ControlFlow::Continue(value) => value,
         std::ops::ControlFlow::Break(exit) => return Ok(exit),
     };
+    let workspace = workspace_args(o.path_mode, o.index.as_deref());
+    let filters = filter_args(&o.filter_options);
+    let continuation = OccurrenceArgs {
+        workspace: workspace.as_deref().ok(),
+        filter: &filters,
+        generation: &result.artifact_generation,
+        json: o.json,
+        detail: EvidenceDetail::Full,
+    };
     if o.json {
-        write_json_data(super::search::locators::page(&result))?;
+        let mut page = super::search::locators::page(&result);
+        for (index, row) in result.rows.iter().enumerate() {
+            if let Some(paths) = &row.progression_matches {
+                page["rows"][index]["progression_matches"] =
+                    continuation.progression_json(&row.record.record_key, paths);
+            }
+        }
+        write_json_data(page)?;
     } else {
-        print_results(&result, o.explain);
+        print_results(&result, o.explain, &continuation);
     }
     Ok(ExitCode::SUCCESS)
 }
@@ -263,7 +280,7 @@ fn invalid(message: impl Into<String>) -> AppError {
     AppError::new(AppErrorCode::InvalidRequest, message)
 }
 
-fn print_results(result: &SearchResultsPage, explain: bool) {
+fn print_results(result: &SearchResultsPage, explain: bool, continuation: &OccurrenceArgs<'_>) {
     if let SearchModeSummary::SimilarRecords { seed, .. } = &result.mode {
         println!("Similar to {}", seed.title);
     }
@@ -330,9 +347,14 @@ fn print_results(result: &SearchResultsPage, explain: bool) {
             print_summary(&row.record);
             print_evidence(evidence, explain);
             print_relationship_evidence(&row.relationship_evidence);
-            println!();
         } else {
             print_search_matches(std::slice::from_ref(row));
+        }
+        if let Some(paths) = &row.progression_matches {
+            continuation.print_progression(&row.record.record_key, paths);
+        }
+        if row.similarity.is_some() {
+            println!();
         }
     }
     super::product::print_search_page_count(result);

@@ -1,0 +1,8 @@
+# Bounty Hunter Dedication
+owner = "feats-srd:tKaesXO5nlZ2sspx"
+
+[evidence]
+reason = "The same predicate here grants a feat. The Survival upgrade conflicts with the description."
+clause = "If you already have Hunt Prey, you gain the Monster Hunter feat in addition to the other benefits of this feat."
+rule.kind = "guarded_skill"
+rule.effects = [{ effect = 4, skill = "Survival", rank = "expert", guard = "grants-hunt-prey", above = 1, conflict = true }]

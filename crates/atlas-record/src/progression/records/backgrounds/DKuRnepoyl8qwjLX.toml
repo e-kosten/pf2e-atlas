@@ -1,0 +1,7 @@
+# Party Scholar
+owner = "backgrounds:DKuRnepoyl8qwjLX"
+
+[lore.alternative]
+clause = "You're also trained in the Alcohol Lore skill or a Lore skill associated with your school."
+name = "Alcohol Lore"
+restriction = "a Lore skill associated with your school"

@@ -476,10 +476,16 @@ Parties and Progression. Keep the Characters trigger active on these routes and
 mark the corresponding current page in its menu. The directories and details
 use their contextual navigation for records, sheets and rosters. In standalone
 Progression, keep one finder whose query, results position and focus follow its
-visit. Use the finder pane's width to lay out skill groups and the workspace's
-width to decide when the finder and subject fit side by side. Keep persistent
-controls outside the results scroll area. Make subject navigation, graph
-inspection, and contextual record reading distinct actions. On a compact selected-party view, put
+visit. Align the category index with the title and search with the directory.
+On compact panes, use category and group menus. Keep group jumps, selected
+rows and focus intact through a resize. Selecting a category clears search.
+Use the directory group key and complete set of entries to decide which
+facts can move into a shared heading. Keep skill rank and rules links
+individually accessible. On short screens let the controls scroll with
+the results. Keep subject navigation, graph inspection and contextual
+record reading distinct actions.
+
+On a compact selected-party view, put
 the roster identity and Add PC ahead of the roster. Keep New party in the
 directory view. Add PC identifies its menu with a chevron and transfers keyboard
 focus into the chosen editor. On compact rosters, put level and reference source
@@ -1467,7 +1473,7 @@ Standalone Progression uses the contextual Drawer for both directory and
 subject rules links. An ordinary activation keeps the current finder or
 subject in place. Native links still open the exact journal page.
 
-Within the loaded Atlas tab, a successful switch to List or Graph sets the
+In standalone Progression, a successful switch to List or Graph sets the
 default for the next selection from Results. The switch works after browser
 Back as well as after the Results breadcrumb. A full reload starts with List.
 Existing subject visits and explicit links carry their own presentation. Keep
@@ -2186,41 +2192,187 @@ authored spell tables in the class chapter where Atlas can verify their
 destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
 
+Use the same daily spell table in class advancement, the spellcasting
+feature and the inspector. Label each track, level and rank in the cell
+context. Keep horizontal scrolling local to the table. Restore the open
+bordered disclosure with the Progression visit. Keep the source link
+beside the first track heading. Place the rule notes below the last
+table, outside the scrolling area. Keep the casting feature in the class advancement rows
+and avoid linking a feature back to itself. Use ordinary subject links
+and Graph controls for spell lists. Put the editable Search action on
+the list subject and its selected graph node. For a cantrip pool, keep
+the editable Search action with its restrictions and source.
+
 ### Standalone Progression
 
-Use the shared List section and relationship row components for records and
-requirements. Put the title and Read action together, with level and qualifying
-facts below. Keep choice conditions visible. Keep the class advancement table
-as a table. Keep Available through, rank increases and Required by separate in reading order. Place the
-dedicated feat browsers after the other sections so reading or expanding a feat
-list keeps earlier sections in place.
+Share the subject view with Explore. Only the standalone page owns the finder,
+results, page title and Characters menu return. Explore uses the reader’s
+reference handler and scroll container. Measure the available pane width
+separately from the scroll viewport. Keep the Explore frame and view switch
+in place across List and Graph. Center the List and any outline within that
+frame. Prepare the selected subject and mode before replacing a usable tab
+or view. Cancel preparation on departure.
+
+Titles and **Explore from here** change the subject in the current host.
+Keep native progression destinations and expose a separate Read action for
+each available record. In Explore, **Read document** and sibling tabs stay
+with the original selection. Omit duplicate Read and rules actions when the
+reader header already offers the same destination. **Open this path in
+Characters** starts an independent standalone visit. Keep the current Explore
+subject visible until that page mounts. During import review, open full-page
+destinations in new tabs.
+
+In Explore, place the single Progression toolbar beside the tabs when it
+fits. Let the toolbar wrap as a unit. Preserve the tab strip’s keyboard
+order and available width. Show the active subject on a pivot, another
+inspector selection or in fullscreen. Avoid repeating the reader title
+when it already identifies the subject.
+
+On List comparison rows and Graph inspector rows, show the service’s positive
+`option_count` alongside the level as **Leads to 1 option** or **Leads to 5
+options**. Keep it visible before and after drawing. A card shows its own
+forward count, even if it was drawn from an upstream relationship. Keep
+section progress separate. Measure card metadata in the same layout used on
+the live canvas. Keep the count in the accessible description and the title
+in the accessible name.
+
+Preserve `visit_scope` across links, view switches, history, loading and
+pagination in both hosts. A choice can have different candidates or benefits
+under different sources. Keep the sources together under **Available
+through**. List names the destination and identifies the current path.
+Graph offers Draw and Follow beside each provider, with an explicit
+comparison action for a different pool. Keep its title and Read link
+separate. Preserve authored intermediate features.
+
+Use the service's comparison keys to share a card while retaining each
+exact read and the steps that support its outcomes. Show a source on the
+first differing outcome. A selection traces only the supporting paths.
+Do not qualify an outcome from incomplete reads. A draw preserves the
+inspected route. Resolve an ambiguous visit when a single path is needed
+for an edit, link or List transfer. Test Back and delayed changes,
+including focus on the original link. For multiple ways to take a member keep each action
+and its evidence independently accessible. Keep option rows flat. Open the
+destination for grants and downstream links. Preserve prerequisite
+disclosures on ordinary record relationships.
+
+Show each shared decision as a named row in Choices, including a source
+whose only decision is shared. Its summary can count all available answers.
+Graph draws the decision once and leaves its members for the next step.
+Keep a local selection and its instructions together in Options on the source.
+
+When opening a named decision from a source, reveal Options with the
+current source, instructions and controls. Keep Available through reachable
+above it. Keep keyboard focus on the canvas when selecting a drawn card.
+Drawing alone leaves the inspector in place. Limit this jump to the
+forward action. Direct links, view switches and history restores keep their
+usual reading positions.
+
+Use the shared choice picker with explicit pages for long path inputs.
+Scrolling inside a page leaves the result set unchanged. Keep the short
+selector for finite sets. Place the level controls beside Options. When a
+pool supports exact and maximum levels, pair **At level** and **Up to**
+with a number picker. Keep the number on a mode switch and give each
+option its full accessible label. For exact levels alone, use one picker.
+The visit supplies the current value, supported values and offer limit.
+Keep an uncommitted mode local until the user picks a number.
+
+List has one active path. Place controls with the choices they affect.
+Prepare the next visit before committing history, retain the current
+answers through a failed edit and ignore superseded results. Keep the
+embedded reader's outer URL stable. In both hosts, selecting a card or using
+Follow keeps the drawing's address and bookmarks the inspected path. If the
+drawing expires, recover the inspected path when unambiguous for that visit
+and reference generation. If the path is ambiguous, reopen the root.
+
+Graph can retain several paths through a shared source. Use the service
+anchor and the resolved visit for distinct purposes. Drawing a connection
+records its path and witness. Changing an answer changes the inspector
+without redrawing the canvas. A named offer participates in ordinary group
+progress and drawing. Add its members only on the destination. A comparison
+draws the other provider and its actual offer. Only a verified membership
+can support a connection to a previously drawn answer. Keep the ambiguous
+state explicit when arrivals converge without a selected path. Test
+switching views before drawing the alternative, removing
+one path to a shared member and returning with Back. A maximum edit can
+move the inspector from an offer to an undrawn general pool. Keep the
+existing frame and camera. Draw adds that origin only when needed.
+
+Register new relationships in `progressionSections.ts` by semantic role and
+direction. Use a stable destination, including the trait key for a heritage
+pool. Compose sections from the actual results before ordering List and Graph.
+Start with parent or rank context, then prerequisites, access, incoming
+effects, direct results, dependents and choices. Show catalogs as named
+choices. Keep active terms and controls beside their options.
+Keep advancement tables, conditional groups and qualifications together.
+Keep provider order consistent with List when Graph has the corresponding
+typed timing and provider keys. Preserve source order within the other
+groups and whenever the comparison is uncertain. Test the new placement against mixed
+roles arriving in reverse order, including the outline and compact jumps.
+
+Align headings, ordinary rows, notes and the first table column at one
+leading edge. Indent actual children. Put level labels beside their entries
+when space permits. Test a singleton beside a group, a link beside a plain
+row and a wrapped fact at both widths. Keep a record’s Read action beside
+its name. Compare role and timing in aligned columns or stack them with
+the row. Distinguish printed, offer, grant and selector levels. Keep separate
+conditions and source evidence even when a provider has several routes.
+
+On a cold List, measure the first pages and outline together. Show the
+available sections when those reads settle or the loading feedback delay
+elapses. A slow optional read cannot block the rest of the page. Keep
+prepared views, later pages and retries readable. Never infer that a
+pending section is empty or show a final count before all contributors finish.
+
+Open embedded Progression at its final width so the toolbar, List anchors
+and Graph camera agree on the layout from the first frame. In the inspector,
+keep drawn relationships available. Group newly discovered rows and actions
+by direction on first display, releasing partial results at the same feedback
+delay or on error. Keep individual actions usable during slower reads.
+Preserve the visible row’s position when a late group or action arrives.
 
 Use the shared feat browser for all four feat families. Start a new visit at
 Any level, keep the exact and unlisted selections distinct, and restore the
 displayed selection and page when returning to an opener. Show group labels
-beside rows in a wide subject pane and above them in a narrow pane. Load one
-bounded page in the selected view and offer a continuation when it has more
-entries. Keep previous rows readable during a compatible selection change and
-retain them on retryable page failures with one retry control.
+beside rows in a wide subject pane and above them in a narrow pane. Complete
+the selected level and open List branches automatically using the next offset
+from each bounded page. Pause new demand on inactive tabs. Keep previous rows
+readable during a compatible selection change and retain them on retryable
+page failures with one local retry control. Reserve **More results** for the finder.
 
 Use the mounted section headings for **On this page**. Long Lists show a sticky
 right outline when the subject pane has sufficient width and height. Smaller
-panes put the same destinations in the subject header's compact popover. A jump
-scrolls the subject pane and focuses its heading. Keep printed and offered feat
-levels distinct and leave the displayed level and rows readable while another
-selection loads.
+panes put the same destinations in the subject header's compact popover. Show
+complete counts in the outline or in parentheses beside headings when there
+is no persistent outline. For a section with a level picker, keep the
+completed count beside its heading at every width. It describes the selected
+level and does not repeat in the outline. Keep shortcuts for large groups
+even in a single-section List. A jump scrolls the subject pane and focuses its
+heading. Keep printed and offered feat levels distinct and leave the displayed
+level and rows readable while another selection loads.
 
 List and the selected Graph entry share relationship headings and level semantics.
 Use the real pool for heritage-specific feats. Preserve distinct offers, grants
 and prerequisites when they share a connector. Group controls browse the rows
-independently of the canvas. Only enable bulk actions once every contributing
-page is available. Collapse removes the selected relationships and detached
+independently of the canvas. Attach each heading and its disclosure to the
+controlled rows. Only enable bulk actions once every contributing page is
+available. **Remove from graph** removes the selected relationships and detached
 branches while keeping shared paths and complete prerequisite expressions.
 
-Carry an explicit List jump or committed feat level into the matching Graph
-section. Otherwise restore an existing visit, including inspector disclosures,
-selection and camera. Highlight drawn group members on hover and keyboard focus.
-Keep the same actions available on touch screens.
+Use the service's one-step evidence for exact, mandatory prerequisites. Keep
+direct rows intact and show **Also requires** for a partial overlap. When a
+child has no new facts, omit its disclosure from the first frame. Preserve
+uncertain or conditional cases in full. Graph may use the same evidence to
+show a proven chain between cards already present. Keep both source
+requirements accessible and allow the direct line to be drawn separately.
+
+Carry a List jump into the matching Graph section when both views share
+that section. A jump to Choices, Options or Facts stays in List. Keep the
+committed feat level with the visit in both views. Restore the inspector
+disclosures, selection and camera when returning to an existing drawing.
+Highlight drawn group members on hover and keyboard focus.
+Keep the same actions available on touch screens. When the drawing and
+inspector stack, let the host scroll both together. Restore the active row
+and its control when returning from details or changing orientation.
 
 ### Character sheets
 

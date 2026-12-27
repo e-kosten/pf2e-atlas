@@ -1,0 +1,8 @@
+# Crossbow Infiltrator Dedication
+owner = "feats-srd:NwMiszlcqNZWtezq"
+
+[capability]
+kind = "weapon"
+weapon = "repeating-hand-crossbow"
+category = "martial"
+clause = "treating the repeating hand crossbow as a martial weapon for the purposes of proficiency"

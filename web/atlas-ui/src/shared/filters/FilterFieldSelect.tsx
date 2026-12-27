@@ -39,9 +39,14 @@ export function FilterFieldSelect<Value, Option extends DefaultOptionType>({
         Math.floor(Math.min(preferredWidth, alignRight ? leftward : rightward)),
       );
       const placement = alignRight ? "bottomRight" : "bottomLeft";
-      const listHeight = Math.min(
-        420,
-        Math.max(144, Math.floor((viewport?.height ?? window.innerHeight) * 0.56)),
+      // Ant flips the popup above the field when there is more room there.
+      // Reserve room for its padding and the gap beside the trigger.
+      const top = viewport?.offsetTop ?? 0;
+      const height = viewport?.height ?? window.innerHeight;
+      const space = Math.max(anchor.top - top, top + height - anchor.bottom);
+      const listHeight = Math.max(
+        1,
+        Math.floor(Math.min(420, height * 0.56, space - 2 * gutter)),
       );
       setPopup((previous) =>
         previous.width === width &&

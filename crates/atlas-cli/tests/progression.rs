@@ -1,3 +1,6 @@
+#[path = "progression/substitution.rs"]
+mod substitution;
+
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -70,6 +73,23 @@ impl Fixture {
             let name = format!("Dependent {n:02}");
             write_feat(&key, &name, 4, &["Battle Medicine"]);
         }
+        // One record is both a named prerequisite and a source of a grant.
+        fs::write(root.join("packs/feats/mentor.json"), json!({
+            "_id":"mentor0000000001", "name":"Mentor", "type":"feat",
+            "system": {
+                "category":"general", "level":{"value":1},
+                "rules":[{"key":"GrantItem","uuid":"Compendium.pf2e.feats.Item.apprentice000001"}]
+            }
+        }).to_string()).unwrap();
+        write_feat(
+            "apprentice000001",
+            "Apprentice",
+            2,
+            &["Mentor", "trained in Religion"],
+        );
+        write_feat("journeyman000001", "Journeyman", 4, &["Mentor"]);
+        write_feat("master0000000001", "Master Artisan", 6, &["Mentor"]);
+        write_feat("teacher000000001", "Teacher", 8, &["Mentor"]);
         let index = directory.path().join("workspace.sqlite");
         let output = command()
             .args(["index", "build", "--no-embeddings", "--json", "--source"])
@@ -400,4 +420,105 @@ fn entry_evidence_is_an_explicit_access_json_option() {
         .as_array()
         .unwrap();
     assert!(!continuation.contains(&json!("--include-entry-requirements")));
+}
+
+#[test]
+fn text_counts_each_neighbor_once_across_grants_and_named_prerequisites() {
+    let fixture = Fixture::new();
+    let read = |record: &str, direction: &str| {
+        let output = fixture.run(&["record", "progression", record, "--direction", direction]);
+        assert!(output.status.success(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for direction in ["overview", "outgoing-connections"] {
+        let rendered = read("Mentor", direction);
+        let (_, rows) = rendered.split_once("Outgoing connections").unwrap();
+        assert_eq!(
+            rows.matches("[feats:apprentice000001]").count(),
+            1,
+            "{rows}"
+        );
+        assert!(rows.contains("Apprentice · General Feat"), "{rows}");
+        assert!(!rows.contains("Apprentice · Level 2"), "{rows}");
+        assert_eq!(rows.matches("Printed level 2").count(), 1, "{rows}");
+        assert!(rows.contains("Declared grant"), "{rows}");
+        assert!(rows.contains("Trained in Religion"), "{rows}");
+        assert!(
+            rows.contains("Journeyman") && rows.contains("Master Artisan"),
+            "{rows}"
+        );
+        assert_eq!(
+            rows.contains("Teacher"),
+            direction == "outgoing-connections",
+            "{rows}"
+        );
+    }
+    let incoming = read("Apprentice", "incoming-connections");
+    assert_eq!(
+        incoming.matches("[feats:mentor0000000001]").count(),
+        1,
+        "{incoming}"
+    );
+    assert!(
+        incoming.contains("Mentor · Level 1 · General Feat"),
+        "{incoming}"
+    );
+    assert!(
+        incoming.contains("Declared grant") && incoming.contains("Named prerequisite"),
+        "{incoming}"
+    );
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS with pinned progression records"]
+fn progression_search_proofs_continue_in_the_original_workspace() {
+    let index = std::env::var("ATLAS_PROGRESSION_CORPUS").unwrap();
+    let filter = r#"progression_effects.exists(e, e.target in ["spells-srd:sUr5KCpeE6AXfvPp","spells-srd:TVKNbcgTee19PXZR","spells-srd:0zU8CPejjQFnhZFI","spells-srd:pwzdSlJgYqN7bs2w"])"#;
+    let search = |detail: &str| {
+        let mut cmd = command();
+        cmd.args([
+            "search", "--where", filter, "--index", &index, "--detail", detail,
+        ]);
+        cmd
+    };
+    for detail in ["preview", "full"] {
+        let output = search(detail).arg("--json").output().unwrap();
+        let data = successful_data(&output);
+        let result = data["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["record"]["record_key"] == "feats-srd:HkbP5zbN2meRiP7w")
+            .unwrap();
+        let paths = &result["progression_matches"];
+        assert_eq!(paths["page"]["total"], 4);
+        assert_eq!(paths["actions"].as_array().unwrap().len(), 3);
+        let mut args = paths["next_args"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .skip(1)
+            .map(|arg| arg.as_str().unwrap().to_owned())
+            .collect::<Vec<_>>();
+        let next = successful_data(&command().args(&args).output().unwrap());
+        assert_eq!(next["artifact_generation"], data["artifact_generation"]);
+        assert_eq!(next["page"]["number"], 2);
+        assert_eq!(next["actions"].as_array().unwrap().len(), 1);
+        assert!(next["next_args"].is_null());
+        assert!(
+            !paths["actions"]
+                .as_array()
+                .unwrap()
+                .contains(&next["actions"][0])
+        );
+        *args
+            .iter_mut()
+            .find(|arg| arg.starts_with("--artifact-generation="))
+            .unwrap() = "--artifact-generation=stale".into();
+        assert!(!command().args(&args).output().unwrap().status.success());
+    }
+    let output = search("preview").output().unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("Psi Development with The Tangible Dream offers"));
+    assert!(text.contains("--progression"));
 }

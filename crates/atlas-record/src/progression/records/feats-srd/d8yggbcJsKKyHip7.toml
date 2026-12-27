@@ -1,0 +1,6 @@
+# Consume Spell
+owner = "feats-srd:d8yggbcJsKKyHip7"
+
+[[prerequisite]]
+clause = "Counterspell"
+aliases."counterspell" = { target = "feats-srd:deoHKUzpzT7iwWhL", title = "Counterspell (Spontaneous)" }

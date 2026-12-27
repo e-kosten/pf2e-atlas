@@ -7,6 +7,9 @@ use atlas_domain::{QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, 
 use atlas_foundry_model::generated::reference_definitions::SENSE_RULES;
 use rusqlite::types::Value;
 
+mod award_proofs;
+pub use award_proofs::{AwardProof, has_award_filter};
+
 #[derive(Debug, Clone)]
 pub(crate) struct CompiledPredicate {
     pub expression: String,
@@ -144,11 +147,54 @@ pub(crate) fn bound_field(d: &Descriptor, scope: Option<&str>) -> BoundField {
                 state: format!("c.{column}_state"),
                 owner_id: "c.id".to_owned(),
             },
-            Binding::Prerequisites(_) | Binding::HasProgression => BoundField {
+            Binding::Prerequisites(_)
+            | Binding::ProficiencyGrants
+            | Binding::ProgressionEffects
+            | Binding::HasProgression => BoundField {
                 value: "NULL".to_owned(),
                 state: "'value'".to_owned(),
                 owner_id: "r.record_id".to_owned(),
             },
+            // Use the unique award address. A target can have multiple
+            // contributors, including under a single provider and decision.
+            Binding::OutcomeMember {
+                column: "contributor",
+            } => {
+                let value = "(SELECT input.key FROM progression_edges a
+                    JOIN records input ON input.record_id=a.contributor_record_id
+                    WHERE a.kind='award' AND c.operation='deferred_grant'
+                    AND a.owner_record_id=c.owner_record_id AND a.grant_part=c.grant_part
+                    AND a.step_index=c.step_index AND a.effect_index=c.effect_index
+                    AND a.member_index=c.member_index)";
+                BoundField {
+                    value: value.into(),
+                    state: format!("CASE WHEN {value} IS NULL THEN 'missing' ELSE 'value' END"),
+                    owner_id: "c.owner_record_id".into(),
+                }
+            }
+            Binding::OutcomeMember { column } => {
+                let value = if *column == "rank" {
+                    let ranks = atlas_record::source_record::PROFICIENCY_RANKS
+                        .iter()
+                        .enumerate()
+                        .skip(1)
+                        .map(|(rank, label)| format!("WHEN {rank} THEN '{label}'"))
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    format!("CASE c.rank {ranks} END")
+                } else {
+                    format!("c.{column}")
+                };
+                BoundField {
+                    value,
+                    state: if matches!(*column, "level" | "earliest_level") {
+                        format!("CASE WHEN c.{column} IS NULL THEN 'missing' ELSE 'value' END")
+                    } else {
+                        "'value'".into()
+                    },
+                    owner_id: "c.owner_record_id".into(),
+                }
+            }
             Binding::PrerequisiteMember { column } => {
                 let value = format!("json_extract(c.value, '$.{column}')");
                 let state = if matches!(*column, "spell" | "access" | "category") {
@@ -327,7 +373,7 @@ fn spell_effect_state(value: &str) -> String {
     format!("CASE WHEN ({value}) IS NULL THEN 'missing' ELSE 'value' END")
 }
 
-pub(super) fn family_applicability(d: &Descriptor, scope: Option<&str>) -> Option<String> {
+pub(crate) fn family_applicability(d: &Descriptor, scope: Option<&str>) -> Option<String> {
     (!d.definition.family_types.is_empty()).then(|| {
         let families = d
             .definition
@@ -339,6 +385,44 @@ pub(super) fn family_applicability(d: &Descriptor, scope: Option<&str>) -> Optio
         format!("{}.source_type IN ({families})", source_alias(scope))
     })
 }
+fn outcome_operation(binding: &Binding, alias: &str) -> Option<String> {
+    match binding {
+        Binding::ProficiencyGrants => Some(format!(
+            "{alias}.operation IN ('proficiency_floor','proficiency_increase')"
+        )),
+        Binding::ProgressionEffects => {
+            let operations = crate::progression_outcomes::EFFECT_OPERATIONS.join("','");
+            Some(format!("{alias}.operation IN ('{operations}')"))
+        }
+        _ => None,
+    }
+}
+
+/// Both eligibility and nullable truth bind the same single occurrence.
+/// The outer record alias is attached only by the correlated form.
+pub(super) struct ProjectedMembers {
+    pub owner: String,
+    pub relation: String,
+}
+
+pub(super) fn projected_members(d: &Descriptor, alias: &str) -> Option<ProjectedMembers> {
+    if let Binding::Prerequisites(kind) = d.binding {
+        return Some(ProjectedMembers {
+            owner: "leaf.target_record_id".into(),
+            relation: format!(
+                "progression_edges leaf CROSS JOIN json_each(leaf.search_members_json) {alias}
+                 WHERE leaf.kind='prerequisite' AND leaf.search_family='{}'",
+                kind.family()
+            ),
+        });
+    }
+    let operation = outcome_operation(&d.binding, alias)?;
+    Some(ProjectedMembers {
+        owner: format!("{alias}.owner_record_id"),
+        relation: format!("progression_outcomes {alias} WHERE {operation}"),
+    })
+}
+
 pub(crate) fn member_relation(
     d: &Descriptor,
     scope: Option<&str>,
@@ -357,8 +441,11 @@ pub(crate) fn member_relation(
     if matches!(d.binding, Binding::Traits) {
         return Ok(trait_relation(alias, scope));
     }
-    if let Binding::Prerequisites(kind) = d.binding {
-        return Ok(super::prerequisites::member_relation(kind, alias));
+    if let Some(members) = projected_members(d, alias) {
+        return Ok(format!(
+            "{} AND {}=r.record_id",
+            members.relation, members.owner
+        ));
     }
     if matches!(d.binding, Binding::SpellCastActions) {
         return Ok(format!(
@@ -450,7 +537,13 @@ pub(crate) fn compile_predicate(
     let mut parameters = Vec::new();
     let tree = compile_tree(query.predicate(), None, reader, &mut parameters)?;
     let mut proofs = Vec::new();
-    tree.positive_proofs(true, "1", &mut proofs);
+    tree.positive_leaves(true, "1", &mut |predicate, guard, truth| {
+        if matches!(predicate.expression, QueryExpression::Relationship { .. })
+            && let Some(id) = &predicate.clause_id
+        {
+            proofs.push((id.clone(), format!("({guard}) AND ({truth}) IS TRUE")));
+        }
+    });
     let expression = tree.truth;
     Ok(CompiledPredicate {
         expression: format!("(r.document_kind!='Macro' AND ({expression}))"),
@@ -465,16 +558,21 @@ enum BooleanNode {
     Not,
     Leaf,
 }
-struct CompiledTruth {
+struct CompiledTruth<'a> {
     truth: String,
     kind: BooleanNode,
-    children: Vec<CompiledTruth>,
-    relationship_id: Option<String>,
+    children: Vec<CompiledTruth<'a>>,
+    predicate: &'a QueryPredicate,
 }
-impl CompiledTruth {
-    fn positive_proofs(&self, required: bool, guard: &str, out: &mut Vec<(String, String)>) {
+impl<'a> CompiledTruth<'a> {
+    fn positive_leaves(
+        &self,
+        required: bool,
+        guard: &str,
+        visit: &mut impl FnMut(&'a QueryPredicate, &str, &str),
+    ) {
         match self.kind {
-            BooleanNode::Not => self.children[0].positive_proofs(!required, guard, out),
+            BooleanNode::Not => self.children[0].positive_leaves(!required, guard, visit),
             BooleanNode::All | BooleanNode::Any => {
                 for child in &self.children {
                     let alternative = matches!(self.kind, BooleanNode::All) && !required
@@ -488,15 +586,12 @@ impl CompiledTruth {
                     } else {
                         guard.into()
                     };
-                    child.positive_proofs(required, &guard, out);
+                    child.positive_leaves(required, &guard, visit);
                 }
             }
             BooleanNode::Leaf => {
-                if required && let Some(id) = &self.relationship_id {
-                    out.push((
-                        id.clone(),
-                        format!("({guard}) AND ({}) IS TRUE", self.truth),
-                    ));
+                if required {
+                    visit(self.predicate, guard, &self.truth);
                 }
             }
         }
@@ -552,17 +647,50 @@ fn comparison_field(
     Ok(field)
 }
 
-fn compile_tree(
-    p: &QueryPredicate,
+fn compile_tree<'a>(
+    p: &'a QueryPredicate,
     scope: Option<&str>,
     reader: Option<&crate::SqliteIndexReader>,
     parameters: &mut Vec<Value>,
-) -> Result<CompiledTruth, crate::IndexError> {
+) -> Result<CompiledTruth<'a>, crate::IndexError> {
     let mut children_trees = Vec::new();
     let guarded = |state: String, value: String| {
+        // Always-present fields (in particular a projected outcome subject)
+        // can use their index directly. SQL NULL still propagates unchanged.
+        if state == "'value'" && matches!(scope, Some("proficiency_grants" | "progression_effects"))
+        {
+            return value;
+        }
         format!("CASE WHEN ({state})='value' THEN ({value}) ELSE NULL END")
     };
     let truth = match &p.expression {
+        QueryExpression::ProgressionContributorAnchor { role } => {
+            let role = role.as_str();
+            format!(
+                "r.record_id IN (SELECT contributor_record_id FROM progression_edges
+                WHERE contributor_record_id IS NOT NULL AND kind='award' AND role='{role}')"
+            )
+        }
+        QueryExpression::ProgressionWith {
+            contributor,
+            provider,
+            role,
+        } => {
+            let role = role.as_str();
+            let input = parameter(parameters, contributor.to_string().into());
+            let source = provider
+                .as_ref()
+                .map(|key| {
+                    let key = parameter(parameters, key.to_string().into());
+                    format!(" AND source_record_id=(SELECT record_id FROM records WHERE key={key})")
+                })
+                .unwrap_or_default();
+            format!(
+                "r.record_id IN (SELECT target_record_id FROM progression_edges
+                WHERE contributor_record_id=(SELECT record_id FROM records WHERE key={input})
+                  AND kind='award' AND role='{role}'{source})"
+            )
+        }
         QueryExpression::ProgressionFromAnchor { link_types } => {
             crate::progression_paths::compile_progression_from_anchor(
                 reader, link_types, parameters,
@@ -724,11 +852,19 @@ fn compile_tree(
             } else {
                 child
             };
-            // The true witness wins regardless of child order or other unknown
-            // witnesses, matching CEL specification rather than cel's interpreter.
-            format!(
-                "CASE WHEN ({state}) IS NOT 'value' THEN NULL WHEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS TRUE) THEN 1 WHEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS NULL) THEN NULL ELSE 0 END"
-            )
+            if outcome_operation(&d.binding, "c").is_some() {
+                // Negation means no indexed opportunity matched. A missing
+                // stage threshold cannot establish a level-specific match.
+                format!(
+                    "CASE WHEN ({state})='value' THEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS TRUE) ELSE NULL END"
+                )
+            } else {
+                // The true witness wins regardless of child order or other unknown
+                // witnesses, matching CEL specification rather than cel's interpreter.
+                format!(
+                    "CASE WHEN ({state}) IS NOT 'value' THEN NULL WHEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS TRUE) THEN 1 WHEN EXISTS(SELECT 1 FROM {relation} AND ({child}) IS NULL) THEN NULL ELSE 0 END"
+                )
+            }
         }
         QueryExpression::AllOf { children } | QueryExpression::AnyOf { children } => {
             let op = if matches!(p.expression, QueryExpression::AllOf { .. }) {
@@ -767,11 +903,7 @@ fn compile_tree(
         truth,
         kind,
         children: children_trees,
-        relationship_id: if matches!(p.expression, QueryExpression::Relationship { .. }) {
-            p.clause_id.clone()
-        } else {
-            None
-        },
+        predicate: p,
     })
 }
 pub(super) fn checked_descriptor(

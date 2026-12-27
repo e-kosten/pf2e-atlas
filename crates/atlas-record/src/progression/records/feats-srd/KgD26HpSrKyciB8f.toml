@@ -1,0 +1,9 @@
+# Parallel Breakthrough, Dark Archive (Remastered). The written rule limits
+# this pick to a common or surface cantrip of a different mind. The Foundry
+# selector also matches deeper and deepest spells by trait. The written
+# restriction excludes those spells, including Astral Rain.
+owner = "feats-srd:KgD26HpSrKyciB8f"
+
+[psychic]
+kind = "parallel_breakthrough"
+description = "8dbfec0b6111be0767578f4897d4ccf2bb81e373df8f4291f16aa3c61ccdf26c"

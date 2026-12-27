@@ -6,9 +6,21 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
     }
     use atlas_domain::query::{
         ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITES, COMPANION_PREREQUISITES,
-        SKILL_PREREQUISITES,
+        PROFICIENCY_GRANTS, PROGRESSION_EFFECTS, SKILL_PREREQUISITES,
     };
     let label = match (scope, path) {
+        (_, PROGRESSION_EFFECTS) => "Progression effect",
+        (Some(PROGRESSION_EFFECTS), "target") => "Target",
+        (Some(PROGRESSION_EFFECTS), "contributor") => "Contributed by",
+        (Some(PROGRESSION_EFFECTS), "operation") => "Change",
+        (_, PROFICIENCY_GRANTS) => "Grants proficiency",
+        (Some(PROFICIENCY_GRANTS), "subject") => "Proficiency",
+        (Some(PROFICIENCY_GRANTS), "rank") => "Granted rank",
+        (Some(PROFICIENCY_GRANTS | PROGRESSION_EFFECTS), "selection") => "Selection",
+        (Some(PROFICIENCY_GRANTS | PROGRESSION_EFFECTS), "duration") => "Duration",
+        (Some(PROFICIENCY_GRANTS | PROGRESSION_EFFECTS), "level") => "Explicit stage level",
+        (Some(PROFICIENCY_GRANTS | PROGRESSION_EFFECTS), "timing") => "Timing",
+        (Some(PROFICIENCY_GRANTS | PROGRESSION_EFFECTS), "earliest_level") => "Earliest level",
         (_, SKILL_PREREQUISITES) => "Skill prerequisite",
         (Some(SKILL_PREREQUISITES), "skill") => "Skill",
         (Some(SKILL_PREREQUISITES), "rank") => "Required rank",
@@ -45,7 +57,7 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
         (_, "has_progression") => "Has progression",
         (_, "background.restricted_attribute_boosts") => "Restricted attribute boost",
         (_, "background.has_free_attribute_boost") => "Has a free attribute boost",
-        (_, "background.skill_training") => "Skill training option",
+        (_, "background.skill_training") => "Starting skill",
         (_, "ancestry.vision") => "Base vision",
         (_, "ancestry.land_speed") => "Base land Speed",
         (_, "ancestry.starting_hp") => "Starting ancestry HP",

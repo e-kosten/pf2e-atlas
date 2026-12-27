@@ -11,18 +11,29 @@ use atlas_foundry_model::generated::{
     WeaponSystemSourceGroup as Group, WeaponSystemSourceUsageValue as Usage,
 };
 
-fn weapon_groups(groups: &[Group], usage: Option<Usage>) -> Subject {
-    Subject::WeaponsInGroups {
-        any_of: groups.to_vec(),
-        usage,
-    }
+fn weapon_groups<const N: usize>(groups: [Group; N], usage: Option<Usage>) -> Option<Subject> {
+    Some(Subject::WeaponsInGroups {
+        any_of: groups
+            .into_iter()
+            .map(super::catalog_key)
+            .collect::<Option<_>>()?,
+        usage: match usage {
+            Some(value) => Some(super::catalog_key(value)?),
+            None => None,
+        },
+    })
 }
 
-fn staff_acrobat_weapons() -> Subject {
-    Subject::WeaponsByBaseOrGroup {
-        bases: [Weapon::Staff, Weapon::BoStaff, Weapon::HalflingSlingStaff],
-        groups: [Group::Spear, Group::Polearm],
-    }
+fn staff_acrobat_weapons() -> Option<Subject> {
+    use super::catalog_key;
+    Some(Subject::WeaponsByBaseOrGroup {
+        bases: [
+            catalog_key(Weapon::Staff)?,
+            catalog_key(Weapon::BoStaff)?,
+            catalog_key(Weapon::HalflingSlingStaff)?,
+        ],
+        groups: [catalog_key(Group::Spear)?, catalog_key(Group::Polearm)?],
+    })
 }
 
 fn qualified_rank(minimum: ProficiencyRank, subject: Subject, label: &str) -> Expression {
@@ -63,7 +74,7 @@ impl ClauseParser<'_> {
                     self.atom(fragment.sub(0, skill.len()))?,
                     qualified_rank(
                         Trained,
-                        weapon_groups(&[Group::Firearm], None),
+                        weapon_groups([Group::Firearm], None)?,
                         &format!("trained in {firearm}"),
                     ),
                 ]));
@@ -100,34 +111,37 @@ impl ClauseParser<'_> {
             .or_else(|| tail.strip_prefix("with "))?;
         let subject = match subject {
             "clan daggers" => Subject::WeaponBase {
-                base: Weapon::ClanDagger,
+                base: super::catalog_key(Weapon::ClanDagger)?,
             },
             "butterfly swords" => Subject::WeaponBase {
-                base: Weapon::ButterflySword,
+                base: super::catalog_key(Weapon::ButterflySword)?,
             },
             "sawtooth sabers" | "sawtooth sabres" => Subject::WeaponBase {
-                base: Weapon::SawtoothSaber,
+                base: super::catalog_key(Weapon::SawtoothSaber)?,
             },
             "hellknight plate" => Subject::ArmorBases {
-                any_of: vec![Armor::HellknightPlate],
+                any_of: vec![super::catalog_key(Armor::HellknightPlate)?],
             },
             "hellknight breastplate" => Subject::ArmorBases {
-                any_of: vec![Armor::HellknightBreastplate],
+                any_of: vec![super::catalog_key(Armor::HellknightBreastplate)?],
             },
             "hellknight half plate or hellknight plate" => Subject::ArmorBases {
-                any_of: vec![Armor::HellknightHalfPlate, Armor::HellknightPlate],
+                any_of: vec![
+                    super::catalog_key(Armor::HellknightHalfPlate)?,
+                    super::catalog_key(Armor::HellknightPlate)?,
+                ],
             },
-            "at least one type of firearm" => weapon_groups(&[Group::Firearm], None),
+            "at least one type of firearm" => weapon_groups([Group::Firearm], None)?,
             "at least one type of one-handed firearm" => {
-                weapon_groups(&[Group::Firearm], Some(Usage::HeldInOneHand))
+                weapon_groups([Group::Firearm], Some(Usage::HeldInOneHand))?
             }
             "at least one weapon from the bow or crossbow weapon group" => {
-                weapon_groups(&[Group::Bow, Group::Crossbow], None)
+                weapon_groups([Group::Bow, Group::Crossbow], None)?
             }
             "at least one type of weapon in the bow or firearm groups" => {
-                weapon_groups(&[Group::Bow, Group::Firearm], None)
+                weapon_groups([Group::Bow, Group::Firearm], None)?
             }
-            "a spear or polearm" => weapon_groups(&[Group::Spear, Group::Polearm], None),
+            "a spear or polearm" => weapon_groups([Group::Spear, Group::Polearm], None)?,
             "any kind of weapon or unarmed attack" | "any kind of weapon or unarmed attacks" => {
                 Subject::AnyWeaponOrUnarmed
             }
@@ -140,7 +154,7 @@ impl ClauseParser<'_> {
             | "your staff"
                 if self.owner_archetype == Some("staff-acrobat") =>
             {
-                staff_acrobat_weapons()
+                staff_acrobat_weapons()?
             }
             _ => return None,
         };

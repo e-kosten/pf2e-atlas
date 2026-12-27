@@ -1,0 +1,11 @@
+# Syu Tak-nwa's Hexed Locks
+owner = "feats-srd:3xD4LtEgpGZU0MNx"
+
+[[prerequisite]]
+clause = "Living Hair"
+
+[prerequisite.require]
+kind = "item_choice"
+choice = "witch_living_hair"
+target = "feats-srd:XHaxSBOaFMnBbBKt"
+title = "Witch's Armaments"

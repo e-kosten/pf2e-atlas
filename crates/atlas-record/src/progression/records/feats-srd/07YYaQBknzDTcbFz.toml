@@ -1,0 +1,6 @@
+# Directed Poison
+owner = "feats-srd:07YYaQBknzDTcbFz"
+
+[[prerequisite]]
+clause = "ability to cast cloudkill"
+aliases."cloudkill" = { target = "spells-srd:MlpbeZ61Euhl0d60", title = "Toxic Cloud" }

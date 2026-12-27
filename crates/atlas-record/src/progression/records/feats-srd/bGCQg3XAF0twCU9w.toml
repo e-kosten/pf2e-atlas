@@ -1,0 +1,6 @@
+# Advanced Efficient Alchemy
+owner = "feats-srd:bGCQg3XAF0twCU9w"
+
+[[prerequisite]]
+clause = "Efficient Alchemy"
+aliases."efficient alchemy" = { target = "feats-srd:c7jNms3ZQ8eaMUqv", title = "Efficient Alchemy (Alchemist)" }

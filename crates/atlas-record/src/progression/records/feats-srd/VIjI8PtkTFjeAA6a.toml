@@ -1,0 +1,6 @@
+# Ricochet Feint
+owner = "feats-srd:VIjI8PtkTFjeAA6a"
+
+[[prerequisite]]
+clause = "Ricochet Stance"
+aliases."ricochet stance" = { target = "feats-srd:RsNvCSrCN7czHC0G", title = "Ricochet Stance (Rogue)" }

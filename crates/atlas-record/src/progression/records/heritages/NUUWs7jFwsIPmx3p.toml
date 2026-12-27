@@ -1,0 +1,6 @@
+# Sage Jotunborn
+owner = "heritages:NUUWs7jFwsIPmx3p"
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for a lore skill of your choice."
+via = "grant"

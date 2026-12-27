@@ -1,0 +1,6 @@
+# Specialized Companion (Ranger)
+owner = "feats-srd:Fai5VMyrtOrYC5JL"
+
+[[prerequisite]]
+clause = "Incredible Companion"
+aliases."incredible companion" = { target = "feats-srd:U52NMdeSNbjSSRHE", title = "Incredible Companion (Ranger)" }

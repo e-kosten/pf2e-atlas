@@ -1,0 +1,12 @@
+# Minion Guise
+owner = "feats-srd:rAbfuZ1mc3lUYH41"
+
+[[prerequisite]]
+clause = "animal companion or familiar"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "companion", companion = "animal_companion", phrase = "animal companion" },
+    { kind = "companion", companion = "familiar", phrase = "familiar" },
+]

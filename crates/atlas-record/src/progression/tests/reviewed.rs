@@ -1,4 +1,5 @@
 use super::*;
+use crate::progression::{EntryConditionExt, EntryTest};
 
 fn spell(pack: &str, id: &str, name: &str) -> SourceBackedRecord {
     record(
@@ -7,7 +8,7 @@ fn spell(pack: &str, id: &str, name: &str) -> SourceBackedRecord {
     )
 }
 
-fn expression(owner: &SourceBackedRecord, index: &ProgressionIndex) -> PrerequisiteExpression {
+fn expression(owner: &SourceBackedRecord, index: &ProgressionIndex) -> EntryCondition {
     progression(owner, index, &SourceReferenceIndex::default())
         .unwrap()
         .requirements
@@ -37,9 +38,9 @@ fn scoped_spell_alias_requires_the_exact_owner_kind_key_and_current_title() {
         index.insert(&decoy, "decoy.json");
         assert_eq!(
             expression(&owner, &index),
-            PrerequisiteExpression::Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: written.to_owned()
-            }
+            })
         );
     }
     let target = spell("spells-srd", key, "Telekinetic Hand");
@@ -53,11 +54,11 @@ fn scoped_spell_alias_requires_the_exact_owner_kind_key_and_current_title() {
     );
     assert!(matches!(
         expression(&stranger, &index),
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     assert!(matches!(
         expression(&bare, &index),
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
 }
 
@@ -74,11 +75,11 @@ fn reanimator_ties_spell_slot_access_to_summon_undead() {
     index.insert(&summon, "summon-undead.json");
     assert!(matches!(
         expression(&owner, &index),
-        PrerequisiteExpression::Casting {
+        EntryCondition::Test(EntryTest::Casting{
             requirement: CastingRequirement::NamedSpell {
                 ref record_key, access: Some(NamedSpellAccess::FromSpellSlot), ..
-            }
-        } if record_key == summon.key()
+            }, ..
+        }) if record_key == summon.key()
     ));
 }
 
@@ -104,18 +105,18 @@ fn shared_counterspell_never_retargets_the_single_written_name_inline() {
     );
     let mut index = ProgressionIndex::new().unwrap();
     index.insert(&prepared, "prepared.json");
-    let PrerequisiteExpression::AnyOf { children } = expression(&owner, &index) else {
+    let EntryCondition::Any(children) = expression(&owner, &index) else {
         panic!("shared name must remain an alternative");
     };
     assert_eq!(children[0].linked_record(), Some((prepared.key(), None)));
     assert_eq!(
         children[1],
-        PrerequisiteExpression::Unresolved {
+        EntryCondition::Test(EntryTest::Unresolved {
             text: "Counterspell (Spontaneous)".into()
-        }
+        })
     );
     index.insert(&spontaneous, "spontaneous.json");
-    let PrerequisiteExpression::AnyOf { children } = expression(&owner, &index) else {
+    let EntryCondition::Any(children) = expression(&owner, &index) else {
         panic!("shared name must remain an alternative");
     };
     assert_eq!(children[1].linked_record(), Some((spontaneous.key(), None)));
@@ -142,30 +143,30 @@ fn legacy_necromancer_route_keeps_class_choice_qualification_and_unknown_alterna
     for option in [&cleric, &oracle, &bones] {
         index.insert(option, "option.json");
     }
-    let PrerequisiteExpression::AnyOf { children } = expression(&owner, &index) else {
+    let EntryCondition::Any(children) = expression(&owner, &index) else {
         panic!("legacy routes must remain alternatives");
     };
     assert!(matches!(
-        children[0], PrerequisiteExpression::AllOf { children: ref requirements }
+        children[0], EntryCondition::All(ref requirements)
             if requirements[0].linked_record().is_some_and(|(key, _)| key == cleric.key())
-            && matches!(requirements[1], PrerequisiteExpression::BuildCondition {
+            && matches!(requirements[1], EntryCondition::Test(EntryTest::BuildCondition{
                 condition: BuildCondition::Divine(DivineRequirement::HasFont { font: DivineFont::Harm }), ..
-            })
+            }))
     ));
     assert!(matches!(
-        children[1], PrerequisiteExpression::AllOf { children: ref requirements }
+        children[1], EntryCondition::All(ref requirements)
             if requirements[0].linked_record().is_some_and(|(key, _)| key == oracle.key())
-            && matches!(requirements[1], PrerequisiteExpression::BuildCondition {
+            && matches!(requirements[1], EntryCondition::Test(EntryTest::BuildCondition{
                 condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
                     selector: SelectedClassOption::OracleMystery, ref option,
                 }), ..
-            } if &option.record_key == bones.key())
+            }) if &option.record_key == bones.key())
     ));
     assert_eq!(
         children[2],
-        PrerequisiteExpression::Unresolved {
+        EntryCondition::Test(EntryTest::Unresolved {
             text: "necromancer wizard".into()
-        }
+        })
     );
 }
 
@@ -177,12 +178,12 @@ fn living_hair_requires_the_checked_choice_and_its_unarmed_grant() {
         "Demon's Hair",
         &["Living Hair"],
     );
-    let make_armaments = |choice, predicate: &str| {
+    let make_armaments = |category, choice, predicate: &str| {
         record(
             "feats-srd",
             json!({
                 "_id": "XHaxSBOaFMnBbBKt", "type": "feat", "name": "Witch's Armaments",
-                "system": { "category": "class", "rules": [
+                "system": { "category": category, "rules": [
                     {"key": "ChoiceSet", "rollOption": "witchs-armaments",
                      "choices": [{"value": choice}]},
                     {"key": "Strike", "category": "unarmed", "predicate": [predicate]},
@@ -190,26 +191,30 @@ fn living_hair_requires_the_checked_choice_and_its_unarmed_grant() {
             }),
         )
     };
-    for (choice, predicate) in [
-        ("teeth", "witchs-armaments:hair"),
-        ("hair", "witchs-armaments:nails"),
+    for (category, choice, predicate) in [
+        ("class", "teeth", "witchs-armaments:hair"),
+        ("class", "hair", "witchs-armaments:nails"),
+        ("ancestry", "hair", "witchs-armaments:hair"),
     ] {
         let mut index = ProgressionIndex::new().unwrap();
-        index.insert(&make_armaments(choice, predicate), "witchs-armaments.json");
+        index.insert(
+            &make_armaments(category, choice, predicate),
+            "witchs-armaments.json",
+        );
         assert!(matches!(
             expression(&owner, &index),
-            PrerequisiteExpression::Unresolved { .. }
+            EntryCondition::Test(EntryTest::Unresolved { .. })
         ));
     }
-    let source = make_armaments("hair", "witchs-armaments:hair");
+    let source = make_armaments("class", "hair", "witchs-armaments:hair");
     let mut index = ProgressionIndex::new().unwrap();
     index.insert(&source, "witchs-armaments.json");
     assert!(
-        matches!(expression(&owner, &index), PrerequisiteExpression::BuildCondition {
+        matches!(expression(&owner, &index), EntryCondition::Test(EntryTest::BuildCondition{
         condition: BuildCondition::Selection(SelectionRequirement::ItemChoice {
             source: ref key, choice: ItemChoiceRequirement::WitchLivingHair, ..
         }), ..
-    } if key == source.key())
+    }) if key == source.key())
     );
 }
 
@@ -236,7 +241,7 @@ fn reviewed_alternatives_keep_unavailable_class_as_prose_instead_of_linking_a_na
     let mut index = ProgressionIndex::new().unwrap();
     index.insert(&decoy, "unrelated-cleric.json");
     index.insert(&animist, "embodiment-of-the-balance.json");
-    let PrerequisiteExpression::AnyOf { children } = expression(&owner, &index) else {
+    let EntryCondition::Any(children) = expression(&owner, &index) else {
         panic!("the authored alternative should survive a missing target");
     };
     assert!(
@@ -246,9 +251,9 @@ fn reviewed_alternatives_keep_unavailable_class_as_prose_instead_of_linking_a_na
     );
     assert_eq!(
         children[1],
-        PrerequisiteExpression::Unresolved {
+        EntryCondition::Test(EntryTest::Unresolved {
             text: "Cleric".into()
-        }
+        })
     );
 }
 
@@ -263,8 +268,85 @@ fn unavailable_champion_cause_retains_its_authored_qualifier() {
     let index = ProgressionIndex::new().unwrap();
     assert_eq!(
         expression(&owner, &index),
-        PrerequisiteExpression::Unresolved {
+        EntryCondition::Test(EntryTest::Unresolved {
             text: "redeemer cause".into()
+        })
+    );
+}
+
+#[test]
+fn a_whole_title_cannot_replace_a_reviewed_casting_requirement() {
+    let catalog = prerequisite_mappings().unwrap();
+    for (key, claims) in &catalog.records {
+        for claim in claims {
+            if claim.require.is_some() || !claim.clause.starts_with("ability to cast ") {
+                continue;
+            }
+            let written = claim.clause.as_str();
+            let owner = feat("feats-srd", key.id().as_str(), "Owner", &[written]);
+            let alias =
+                &claim.aliases[&normalize_title(written.trim_start_matches("ability to cast "))];
+            let decoy = feat("feats-srd", "UnrelatedFeat001", written, &[]);
+            for title in [None, Some("Renamed"), Some(alias.title.as_str())] {
+                let mut index = ProgressionIndex::new().unwrap();
+                index.insert(&decoy, "decoy.json");
+                if let Some(title) = title {
+                    index.insert(
+                        &spell("spells-srd", alias.target.id().as_str(), title),
+                        "spell.json",
+                    );
+                }
+                let result = expression(&owner, &index);
+                if title == Some(alias.title.as_str()) {
+                    assert_eq!(result.linked_record().unwrap().0, &alias.target);
+                } else {
+                    assert!(
+                        matches!(result, EntryCondition::Test(EntryTest::Unresolved { .. })),
+                        "{written}: {result:?}"
+                    );
+                }
+            }
         }
+    }
+}
+
+#[test]
+fn reviewed_group_resolves_each_member_even_when_the_whole_title_exists() {
+    let clause = "Scampering Sabotage or Scurry!";
+    let owner = feat(
+        "feats-srd",
+        "T4fzPM7BHasKlI6P",
+        "Gremlin Scuttle",
+        &[clause],
+    );
+    let ordinary = feat("feats-srd", "OrdinaryFeat0001", "Other", &[clause]);
+    let decoy = feat("feats-srd", "UnrelatedFeat001", clause, &[]);
+    let first = feat("feats-srd", "RNnqhhMLPBFVeIyx", "Scampering Sabotage", &[]);
+    let second = feat("feats-srd", "mzSKb12YVNN8U0NC", "Scurry! (Gremlin)", &[]);
+    let mut index = ProgressionIndex::new().unwrap();
+    index.insert(&decoy, "decoy.json");
+    index.insert(&first, "first.json");
+    let EntryCondition::Any(children) = expression(&owner, &index) else {
+        panic!()
+    };
+    assert_eq!(children[0].linked_record().unwrap().0, first.key());
+    assert!(matches!(
+        children[1],
+        EntryCondition::Test(EntryTest::Unresolved { .. })
+    ));
+    index.insert(&second, "second.json");
+    let EntryCondition::Any(children) = expression(&owner, &index) else {
+        panic!()
+    };
+    assert_eq!(
+        children
+            .iter()
+            .map(|c| c.linked_record().unwrap().0)
+            .collect::<Vec<_>>(),
+        [first.key(), second.key()]
+    );
+    assert_eq!(
+        expression(&ordinary, &index).linked_record().unwrap().0,
+        decoy.key()
     );
 }

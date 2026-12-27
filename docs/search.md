@@ -104,7 +104,7 @@ For **Base Type**, search with a readable name such as “Chain Mail,” or use
 
 Choose **Kind** to start browsing with an empty search box or narrow your
 current search. Search brings frequently used filters into the quick row.
-**Background** shows **Restricted boost** and **Skill training**. **All spells**
+**Background** shows **Restricted boost** and **Starting skill**. **All spells**
 shows **Rank**, **Tradition**, **Cast actions**, and **Defense**.
 
 For a selection of several kinds, quick filters generally cover the entire
@@ -148,6 +148,51 @@ separate condition. For example, combine **Duration** of at least 10 minutes
 with **Sustained** set to **No**. The spell page shows the original duration,
 including any conditions in the rules text.
 
+### Find a feat that improves a proficiency
+
+Choose **Ancestry Feat** in **Kind**, then open **Advanced → Add condition**
+and choose **Grants proficiency**. Select **Deception** and **Expert**.
+Open **Expert Longevity** and select **Progression** to see the conditions.
+During daily preparations, Ancestral Longevity trains you in one skill.
+Expert Longevity lets you also become an expert in a skill you’re already
+trained in, such as Deception. Both benefits end at your next daily preparations.
+
+**Memory of Skill** can also raise Deception from Trained to Expert.
+It lasts one minute when you use the action. A temporary rank can appear
+in results even when it cannot qualify you for a permanent feat.
+
+Clear **Ancestry Feat** to include **Captivator Dedication**. It lets you
+choose Deception or Diplomacy. You become trained in your chosen skill,
+or an expert if you’re already trained in it.
+
+For a different example, change the rank to **Trained**. Wizard Dedication
+can give you training in Deception if you’re already trained in Arcana.
+Open **Progression** to see which skill the condition checks.
+
+To find backgrounds that can grant Trained in Deception, choose **Background**
+in **Kind**. With **Selection** set to **Open choice**, you can find
+**Mechanical Symbiosis**. The GM chooses a skill the clockwork entity
+knows well. Its separate Arcana training is fixed. Use **Choose from a list**
+for explicitly named alternatives.
+
+Clear **Kind** and **Selection** and switch back to **Expert** to find
+**Golden League Xun Dedication**. You choose
+two skills from Athletics, Deception, Intimidation and Stealth. If you’re
+already an expert in the listed skills, you can choose two other skills
+you’re trained in instead.
+
+For a saving throw, try **Fortitude** and **Master**. Perfection’s Path
+lets you raise one save from Expert to Master when you take the feat.
+**Timing** describes when a benefit can start. **Duration** describes how
+long it lasts.
+
+**Expert** matches an explicit Expert stage. Choose **at least** to include
+higher ranks. Selection, duration and level in one condition must describe
+the same benefit. Two separate conditions can match alternatives that you
+can’t take together. Use **Progression effect** to find other changes such as
+darkvision or a spell slot. Excluding either condition removes records with
+a matching indexed outcome. Atlas can miss exceptions written only in prose.
+
 ### Find feats and dedications by prerequisite
 
 To focus on feats, choose **Character Advancement** in **Kind**. For skill and
@@ -189,14 +234,21 @@ of a starting record. Choose which connections to follow.
   Ambushing Knockdown. A selection can be one alternative in a larger
   requirement. A mention alone adds no match. Existing saved searches
   include these selections after the reference refresh.
-- **Offers** follows options you can choose. Wrestler Dedication offers Combat
+- **Offers** follows options you can choose and spells added to a class list.
+  For example, Sarenrae makes Fireball available to her clerics at rank 3.
+  This leaves Fireball’s own traditions unchanged. Wrestler Dedication offers Combat
   Grab at level 4. Combat Grab has printed level 2 for the Search Level filter.
   Ancestries and versatile heritages offer feats from their verified feat pools.
-- **Grants** follows records automatically granted by their providers.
+- **Automatic grants** follows records you gain when you take the option or
+  reach a scheduled level. For example, Charlatan grants Charming Liar.
+- **Conditional grants** follows records you gain if a condition is met.
+  Advanced Deed grants Finish the Job if you chose Way of the Drifter.
 - **Required dedications** follows class archetypes to their required dedication.
 
-All four are selected by default. Each step can use any selected connection
-type, including a different type from the preceding step.
+New conditions start with **Automatic grants**. Select any combination.
+Each step can use a different selected connection type. Saved filters keep
+their selections. To include conditional grants in an older filter, select
+**Conditional grants** explicitly.
 
 **Direct only** follows one connection. **Direct and indirect** follows the
 whole chain. **Indirect only** finds records whose shortest path under the
@@ -204,17 +256,40 @@ selected connection types has at least two steps. Other filters apply to the
 end of the path. For example, a level 4 filter still finds Doctor’s Visitation
 downstream of Battle Medicine through the level 2 Medic Dedication.
 
+To find the cantrips **Psi Development** offers with **The Tangible Dream**,
+choose **Offers** alone and **Direct only**. Choose Psi Development as the
+starting record and The Tangible Dream under **Contributed by**. The results
+include Figment, Shield and Imaginary Weapon. Leave the starting record
+empty to find offers from any provider using that mind.
+
+To see why a result matches, open **Search settings** and set **Match
+display** to **Matching sections** or **Detailed**. Select Imaginary Weapon,
+then open **View choice** to see which cantrip your earlier pick rules out.
+
+You can also use **Contributed by** with **Conditional grants** alone.
+For example, Second Adept grants the remaining adept benefit. Choose
+**View conditions** to read when it applies. Saved filters keep their
+connection types. Second Adept and Intense Implement now match conditional
+grants instead of offers.
+
+To work backwards, choose **Progression effect** and set its target to
+Imaginary Weapon. Use **Add contributor** to limit the results to providers
+with a matching mind on that same effect. **Psi Development** and **Parallel
+Breakthrough** both offer Imaginary Weapon, under different conditions.
+When several paths match the selected result, **Matching progression** shows
+up to three at a time. Use the page controls below the paths to see the rest.
+A path that satisfies several clauses appears once.
+
 The picker shows starting records with at least one outgoing connection of any selected
 type. Open the result’s Progression Graph to see the connections and how each
 route works. Qualified spell and build condition references appear on their
 requirement cards.
 
-To compare Gnome heritages, select Gnome in Graph and choose **Show all**
-beside **Heritage choices**. Open **Ancestry feats** and choose **Show all**
-beside **Level 5** to add just that level. Opening a heading alone lets you
-browse without changing the drawing. **Expand all** under **Downstream
-connections** adds every direct option for the selected entry. **Collapse**
-removes that group’s connections and branches that depend entirely on them.
+Select **Gnome** in Graph. Draw **Gnome heritages** to add a single card.
+Follow it and draw the heritages you want to compare. For fifth-level feats,
+open **Gnome feats** instead and select **At level 5**. Inspecting these
+choices leaves the drawing intact. Drawing members adds the visible choices.
+Removing a group removes the connections supported only by that group.
 Entries connected through another path remain visible.
 
 In Search and Saved Lists, the **Common** group in **Advanced** offers these progression
@@ -241,6 +316,38 @@ Dedication, which accepts Nature or Society. Open a result to read its full
 prerequisites. Skill filtering covers named standard skills and unrestricted
 skill requirements. Requirements tied to groups such as Recall Knowledge
 remain in the feat’s rules.
+
+### Compare spell choices with class grants
+
+Open **The Tangible Dream** in Progression. A psychic with that conscious
+mind gains Figment, Shield and Imaginary Weapon at level 1, Astral Rain at
+level 6 and Hologram Cage at level 10. Look under **Contributes to** to
+compare the choices that use this mind.
+
+| Choice | How The Tangible Dream qualifies | Options |
+| --- | --- | --- |
+| Psychic Dedication | You choose this mind | Figment or Shield |
+| Psi Development | You chose this mind at dedication | The other standard cantrip or Imaginary Weapon |
+| Parallel Breakthrough | Your own conscious mind is different | Figment, Shield or Imaginary Weapon |
+
+In Graph, draw a choice to see the feat, mind and spell together. Open
+**Imaginary Weapon** to follow the same routes back. Astral Rain is a
+deeper cantrip, so neither level 6 feat offers it.
+
+For a broader choice, open **Cantrip Expansion** and follow **Browse
+occult cantrips**. You can edit the Search filters. The psychic option
+adds two cantrips to your repertoire. Browsing leaves the graph unchanged.
+
+Open **Druid Spellcasting** and follow **Primal spells** to see which
+features give access to that list. In Graph, draw the same connection.
+Druid gives access at level 1. For a sorcerer, witch or summoner, check
+the bloodline, patron or eidolon condition on the route. **Browse primal
+spells** opens the base list in Search. Individual spell awards have
+their own routes.
+
+Open a class or its spellcasting feature and expand **Daily cantrips and
+spell slots** to compare levels. Each row gives the total for that level.
+For an animist, check the prepared and apparition tables separately.
 
 ### Compare results in a table
 
@@ -276,10 +383,11 @@ with **Charisma** and **Has a free attribute boost** with **Yes** inside the
 group. A background can match by offering Charisma in a limited slot or by
 offering a free slot that you can use for Charisma.
 
-To also require Medicine, add **Skill training option** with **Medicine**
+To also require Medicine, add **Starting skill** with **Medicine**
 outside that group and keep the outer group set to **All conditions match**.
-Skill training includes named skills offered as a choice. Check the background
-description for any prerequisites and special benefits.
+A background matches if it grants that training or lets you choose it, including
+through an open skill choice. Two matches can be alternatives within one choice.
+Check the background’s skill options for restrictions.
 
 ## Find similar options
 
@@ -368,22 +476,188 @@ also browse classes, archetypes, ancestries, and companions, or search for a nam
 like **Medicine**. Enter up to 180 characters. Search includes records and requirements, such as
 **Dispel Magic** and **Dispel Magic in your spell repertoire**.
 
-Select a connected subject in List to explore it. **Read record** opens its rules
-in the reader, and closing the reader returns you to that connection. In Graph,
-select a card to inspect it and choose **Explore from here** to make it the
-starting point. Use **Back to results** to reopen the finder where you left it.
-Returning through the Characters menu resumes the last subject and view in the
-tab. The link control beside the subject copies the current Progression destination.
+Choose a category to browse its directory. This clears any search text.
+In a long directory, jump to a group or a range of initials. On narrow
+screens, use the menus above the results. A skill’s four rank links each
+open a different requirement.
 
-From a rules entry, open **Battle Medicine** and choose **Progression** to see
-which feats use it as a prerequisite. Open **Medic Dedication** to see Battle Medicine alongside
-the Medicine proficiency it requires. Expand a branch to see its other
-requirements. For an alternative, Atlas shows the branch and the surrounding
-requirements together.
+From a record, choose **Explore related records → Progression** or use the
+**Progression** shortcut when available. For example, start from **Battle
+Medicine** and select **Medic Dedication** in the List. Medic requires both
+**Trained in Medicine** and **Battle Medicine**. Since Battle Medicine only
+requires that same training, there is nothing more to expand on its row.
+Expand other rows to see additional requirements. Atlas keeps alternatives
+and their surrounding conditions together.
 
-Open **Aiuvarin** to browse the ancestry feat pools it opens. In an elf
-ancestry feat's progression view, **Available through** shows heritage
-routes when Atlas has source evidence for them.
+In List and Graph, **Leads to 5 options** on Medic Dedication counts distinct next
+choices. Open **Medic archetype feats** to see the five feats. **Required
+by** shows feats that name the dedication as a prerequisite. A choice
+between two feats counts both, even if you can take only one. Automatic grants
+and later steps in a chain add nothing to the number.
+
+When a decision appears alongside other options, it counts once. For example,
+**Cleric Dedication** leads to six feats and **Choose a deity**. Open that
+choice to compare sources under **Available through**. Each source lists
+its conditions and links to the options it offers. If you already
+follow a deity, you can skip this choice.
+
+Open **Choose a cause** from **Champion Dedication** to compare all seven
+causes. Each cause lists any holy or unholy sanctification it requires.
+If you follow **Choose a deity** to **Sarenrae** first, **Choose a cause**
+shows the five causes her followers can consider. **View all causes** restores
+all seven for the dedication.
+
+When a named choice is the only decision, the count includes its candidates.
+On **Adopted Ancestry**, open **Choose an ancestry** to see them.
+
+In Graph, compare the counts in the side panel before drawing a connection.
+Cards with known next choices show the same positive count. **2 of 6 on graph** tells you
+how many of that group's connections you have drawn. Drawing or removing
+connections leaves the option counts unchanged. For a limited feat offer, the
+card shows its original maximum level. The side panel shows the source and
+lets you change the level for browsing.
+
+Open **Choose a class feat** on **Natural Ambition**. Leave **Your class**
+open to see the possible
+class feats, or choose **Wizard** to compare the five wizard options.
+Check any remaining prerequisites on a feat. Atlas shows possibilities
+without checking your entire character. Access to wizard feats through
+another class doesn't make Wizard your class.
+
+In **Ancestral Paragon**, open **Choose an ancestry feat**. Add **Human**
+and **Elf** under **Ancestry feat
+access** to see both sets together. A feat in both counts once. Remove a
+tag to keep the other set. **Clear** returns to the broader list. When a
+path already supplies an answer, you can see where it came from.
+
+In **Psychic Dedication**, use **Conscious mind** to filter the cantrips.
+Select **The Tangible Dream**. Open **Psychic archetype feats** and
+follow **Psi Development** to compare three cantrips. Or open **Shield** from
+the dedication and follow **Continue to Psi Development**. That leaves
+**Figment** and **Imaginary Weapon**. Opening Shield from Search has no
+effect on the choice. Changing the mind clears an earlier pick that no
+longer fits. **Back** restores the previous visit.
+
+On **Ancient Elf**, follow **Multiclass dedications**. The rules above
+the options explain which prerequisites you can ignore. Follow the same
+collection from **Multitalented** to compare its different rules.
+
+On **Elf**, open **Elf heritages** or **Elf feats**. To see what adopting
+an ancestry gives you, start from **Adopted Ancestry** instead. Open
+**Choose an ancestry** and select **Elf**. The title opens **Elf feats**.
+The book opens the ancestry rules. This path grants access to the feats
+only. Under **Available through**, open **Elf** to see the other options
+available to an elf.
+
+In Graph, the downstream arrow on **Improved Flexibility** draws **Ultimate
+Flexibility** and both daily feat choices. Follow **First daily feat** or **Second daily
+feat** to **Fighter class feats**. The maximum starts at 8 for the first
+and 14 for the second. Lower it to compare feats up to a particular level.
+Choose **At level** to see only feats of the selected level. Switch back to
+**Up to** to include lower levels. Both modes keep the number you picked.
+Class, general and skill feats use these controls in both views.
+
+Raising the level past the offer or choosing **Any** opens the ordinary
+pool. For example, selecting **At level** and **6** keeps the first daily
+offer. Choosing **14** leaves that offer. **Back** restores it.
+
+List follows one path at a time. In Graph, draw **Reach Spell** from the
+Wizard choices, then try **Fighter**. You can return to the Wizard path and
+keep both branches on the canvas. Drawing a pool adds its card. Draw members
+separately. **Follow** locates a drawn destination and **Explore from here**
+starts a new graph. Changing views keeps your path. Drawing a connection
+leaves your answers unchanged.
+
+Open **Natural Ambition** and follow **Human feats** under **Available
+through**. Several sources grant access to this same pool. In List, follow
+**Human feats through Cultural Adaptability** to see which feats you
+can take immediately. The other feats remain available for later.
+
+Some sources change which options you can see. Open **Choose a deity**
+from **Cleric Dedication**. In List, use **Choose a
+deity through Avenger** to follow that path. In Graph, draw Avenger to see
+its smaller pool alongside the original. Draw Vindicator to see how both
+sources lead to the same smaller pool.
+
+Draw Aminara from either choice, then from the other. Select **Trained in
+Nature** to trace the paths that supply that benefit. A source can offer
+the same deity without granting the same training. Use **Undo graph change**
+to restore the previous drawing. Switching to List follows the path you
+took. If several paths fit, choose the one you want to read.
+
+A copied progression link includes the answers that qualify that visit.
+Anyone with the link can see those answers. Open it to explore the same
+subject with a fresh canvas.
+
+On **Shield**, the three feats under **Required by** share **Can cast Shield**.
+Follow that condition to compare their other prerequisites. Search the
+Progression finder for **Summon Undead** to see why a slot matters. A
+requirement to cast it from a spell slot is separate from the general
+ability to cast it. The older name **Animate Dead** also finds the slot
+requirement.
+
+From **Natural Ambition**, follow **Human feats** to see its sources.
+**Available through** lists other ways to get the feat. Follow a requirement
+such as worshipping a deity to compare ways to meet it and the options that
+require it.
+
+A feat’s printed level can differ from the level at which a particular
+archetype offers it. For example, **Combat Grab** is a level 2 feat that
+**Wrestler Dedication** offers at level 4. A selector level describes the
+feat that lets you make a choice. Check the choice’s own level limit too.
+
+Medic’s graph starts with **Trained in Medicine → Battle Medicine → Medic
+Dedication**. Select Medic to see both of its direct prerequisites. Choose
+**Draw direct line** on the training row to show that connection separately.
+In a larger collection, expand a level under **Options** to browse
+its members. Draw individual options or choose **Draw remaining** to add the
+rest. Folding the level leaves the drawing intact. **Remove from graph**
+removes that group’s connections while keeping paths used elsewhere.
+
+In Explore, **Read document** returns to the original record. After you
+choose another record as your subject, use **Read record** to open it in a
+drawer. If the record header already links to the class or archetype rules,
+use that link.
+
+Use **Open this path in Characters** to continue on the larger page.
+In the same tab, Atlas keeps your filters and expanded branches or graph
+position. During a Pathbuilder import it opens a new tab so your draft
+stays in place. New tabs start with the subject, its path restrictions
+and the List or Graph view. To share a subject you reached inside Explore,
+use the copy button beside the view controls. The browser address still
+identifies the original record.
+
+In **Characters → Progression**, use **Back to results** to reopen the finder
+where you left it. Returning through the Characters menu resumes the last
+standalone subject and view in the tab.
+
+For **Enhanced Familiar**, select **a familiar** to see what grants one.
+Select **Familiar** to see how you can get that feat. Each page shows the
+immediate choices and their restrictions.
+You can also search for **familiar** in Progression and choose the requirement
+or the feat. A link to general animal companion options from a more specific
+requirement like a horse does not establish that a particular option qualifies.
+
+Use **On this page** to jump to **Required by**, or expand **Multiclass** to
+compare options by dedication. Atlas fills in the current subject’s
+relationships automatically and shows counts when each section is complete.
+The number beside a feat heading counts the feats at the selected level.
+Choose **Any level** to see the total across levels.
+The subject finder still offers **More results** for longer searches.
+**On normal entry** explains
+which prerequisites a class already supplies. An **Earlier grant** can help
+you find a familiar, but you still need to have one.
+
+For **Adopted Ancestry**, choose an ancestry to browse its feats by level.
+You need a common ancestry or access to the ancestry you choose. Your GM
+decides which feats depend on physical features you lack.
+
+Open **Elven Lore** and expand the Elf Lore training schedule to see when
+each rank takes effect. Select a rank to compare other sources.
+
+From **Elven Lore**, follow **Elf feats** to see which ancestries,
+heritages and choices can provide access. From **Aiuvarin**, follow
+**Elf feats** to make the same trip in the other direction.
 
 Atlas keeps written prerequisites visible when their meaning or destination
 is unclear. After upgrading, run [setup](setup-and-maintenance.md) to prepare

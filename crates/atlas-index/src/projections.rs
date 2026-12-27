@@ -8,11 +8,12 @@ use crate::{
         ProjectionRow,
     },
 };
-use atlas_domain::{OwnedContentLocator, RecordKey};
+use atlas_domain::OwnedContentLocator;
 use atlas_foundry_model::{
     SourcePresence,
     generated::{DamageKind, SkillSlug, SpellSource, SpellSystemSourceDamage},
 };
+use atlas_record::progression::CreationProjection;
 use atlas_record::source_record::{
     ActorIwrKind, ActorIwrType, ActorQueryView, ActorSave, ClassProficiency, ItemSourceView,
     SourceFieldView, SourceNodeView, SourceQueryView, hazard_disable_skills,
@@ -219,6 +220,7 @@ pub(crate) fn root_rows(
     pack_label: &str,
     record_id: i64,
     ids: &mut ProjectionIds,
+    creation: &CreationProjection<'_>,
 ) -> Result<Vec<ProjectionRow>, IndexError> {
     let q = SourceQueryView::new(
         input.record.source(),
@@ -245,7 +247,7 @@ pub(crate) fn root_rows(
     rows.push(r);
     match q.source {
         SourceNodeView::Item(i) => {
-            creation_rows(i, input.record.key(), record_id, ids, &mut rows)?;
+            creation_rows(i, creation, record_id, ids, &mut rows)?;
             item_rows(i, Some(record_id), None, ids, &mut rows)?;
         }
         SourceNodeView::Actor(_) => {
@@ -506,7 +508,7 @@ fn root_family_row(
 
 fn creation_rows(
     item: ItemSourceView<'_>,
-    key: &RecordKey,
+    creation: &CreationProjection<'_>,
     root: i64,
     ids: &mut ProjectionIds,
     rows: &mut Vec<ProjectionRow>,
@@ -515,10 +517,10 @@ fn creation_rows(
         ItemSourceView::BackgroundSource(_) => {
             let (mut row, id) = root_family_row("background_projection", root, ids)?;
             let boosts = item.background_boosts();
-            let skills = item.background_skill_options(key);
+            let skills = &creation.skill_training;
             state(&boosts.restricted).collection(&mut row, "restricted_boosts_state");
             boolean(boosts.has_free)?.field(&mut row, "has_free_boost");
-            state(&skills).collection(&mut row, "skill_training_state");
+            state(skills).collection(&mut row, "skill_training_state");
             rows.push(row);
             if let SourceFieldView::Value(attributes) = boosts.restricted {
                 sets(
@@ -537,7 +539,7 @@ fn creation_rows(
                     "background_skill_training",
                     "background_id",
                     id,
-                    enum_name,
+                    |slug| Ok(slug.clone()),
                 )?;
             }
         }
@@ -569,10 +571,13 @@ fn creation_rows(
         }
         ItemSourceView::ClassSource(_) => {
             let (mut row, id) = root_family_row("class_projection", root, ids)?;
-            let attributes = item.class_key_attributes().map(Vec::as_slice);
+            let attributes = creation.key_attributes;
             state(&attributes).collection(&mut row, "key_attributes_state");
             for (_, column, proficiency) in CLASS_PROFICIENCIES {
-                text(item.class_starting_proficiency(*proficiency))?.field(&mut row, column);
+                text(creation.category(*proficiency).map(|state| {
+                    atlas_record::source_record::PROFICIENCY_RANKS[usize::from(state.value())]
+                }))?
+                .field(&mut row, column);
             }
             rows.push(row);
             sets(

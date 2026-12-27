@@ -1,0 +1,6 @@
+# Pathfinder Hopeful
+owner = "backgrounds:j9v38iHA0sVy59SR"
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] skill feat."
+via = "written"

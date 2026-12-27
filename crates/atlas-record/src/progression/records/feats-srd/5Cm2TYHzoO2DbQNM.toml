@@ -1,0 +1,11 @@
+# Reanimator Dedication
+owner = "feats-srd:5Cm2TYHzoO2DbQNM"
+
+[[prerequisite]]
+clause = "able to cast animate dead with a spell slot"
+aliases."animate dead" = { target = "spells-srd:9WGeBwIIbbUuWKq0", title = "Summon Undead" }
+
+[prerequisite.require]
+kind = "spell"
+phrase = "animate dead"
+access = "slot"

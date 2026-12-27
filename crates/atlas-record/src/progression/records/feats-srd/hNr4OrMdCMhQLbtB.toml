@@ -1,0 +1,6 @@
+# Wyrmling Flight
+owner = "feats-srd:hNr4OrMdCMhQLbtB"
+
+[[prerequisite]]
+clause = "Hatchling Flight"
+aliases."hatchling flight" = { target = "feats-srd:kBnsLuh3eBLjwGpN", title = "Winglet Flight" }

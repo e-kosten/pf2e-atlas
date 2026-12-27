@@ -41,6 +41,8 @@ pub(crate) struct GraphOccurrencesOptions {
         help = "Positive link clause ID; optional when exactly one exists"
     )]
     pub(crate) clause_id: Option<String>,
+    #[arg(long, conflicts_with_all = ["clause_id", "limit"], help = "Page matching progression paths for this result across all positive conditions")]
+    pub(crate) progression: bool,
     #[arg(long, help = "Exact artifact generation returned by search")]
     pub(crate) artifact_generation: String,
     #[arg(

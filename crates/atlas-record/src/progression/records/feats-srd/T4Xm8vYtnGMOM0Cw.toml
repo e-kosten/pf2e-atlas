@@ -1,0 +1,13 @@
+# Echoing Channel
+owner = "feats-srd:T4Xm8vYtnGMOM0Cw"
+
+[[prerequisite]]
+clause = "Embodiment of Balance or Cleric"
+aliases."embodiment of balance" = { target = "feats-srd:8Y9DCalsSnXHDCeV", title = "Embodiment of the Balance" }
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "alias", phrase = "Embodiment of Balance" },
+    { kind = "record", target = "classes:EizrWvUPMS67Pahd", title = "Cleric", family = "class" },
+]

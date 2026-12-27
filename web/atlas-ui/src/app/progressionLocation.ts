@@ -1,12 +1,23 @@
 import type { ProgressionBrowseCategory, ProgressionSubject } from "../generated/atlas";
 import type { AtlasSearchParams } from "./urlState";
 
+export type ProgressionFocus = {
+  provider: string;
+  contributor: string;
+  decision: string;
+  role: "offers" | "conditional_grants";
+  target: string;
+};
+
 export type ProgressionMode = "list" | "graph";
+
+// The same scoped target is used by both views and both hosts.
+export type ProgressionTarget = ProgressionSubject & { visit_scope?: string };
 
 export type ProgressionResults = { text: string; category: ProgressionBrowseCategory };
 export type ProgressionResultsOrigin = { visit: string; results: ProgressionResults };
 
-const browseCategories = [
+export const browseCategories = [
   "skills",
   "classes",
   "archetypes",
@@ -40,8 +51,9 @@ export function progressionResultsSearch(
 
 export type ProgressionLocation =
   | {
-      subject?: ProgressionSubject;
+      subject?: ProgressionTarget;
       mode?: ProgressionMode;
+      focus?: ProgressionFocus;
       results?: ProgressionResults;
       invalid?: false;
     }
@@ -50,55 +62,118 @@ export type ProgressionLocation =
 const subjectByteLimit = 4096;
 const urlAlphabet = /^[A-Za-z0-9_-]+$/;
 
-function encodeRequirement(key: string) {
+function encodeKey(key: string) {
   const bytes = new TextEncoder().encode(key);
+  if (!bytes.length || bytes.length > subjectByteLimit)
+    throw new RangeError("Invalid progression key length");
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
     .replace(/=+$/, "");
 }
 
+function decodeKey(encoded: unknown) {
+  if (
+    typeof encoded !== "string" ||
+    encoded.length > Math.ceil((subjectByteLimit * 4) / 3) ||
+    !urlAlphabet.test(encoded)
+  )
+    return;
+  try {
+    const raw = atob(encoded.replace(/-/g, "+").replace(/_/g, "/"));
+    if (raw.length > subjectByteLimit) return;
+    const key = new TextDecoder("utf-8", { fatal: true }).decode(
+      Uint8Array.from(raw, (character) => character.charCodeAt(0)),
+    );
+    if (encodeKey(key) === encoded) return key;
+  } catch {
+    return;
+  }
+}
+
 export function progressionSearch(
-  subject: ProgressionSubject,
+  subject: ProgressionTarget,
   mode?: ProgressionMode,
+  focus?: ProgressionFocus,
 ): AtlasSearchParams {
   return {
     ...(subject.kind === "record"
       ? { record: subject.record_key }
-      : { requirement: encodeRequirement(subject.key) }),
+      : { [subject.kind]: encodeKey(subject.key) }),
+    ...(subject.visit_scope ? { scope: encodeKey(subject.visit_scope) } : {}),
     ...(mode ? { view: mode } : {}),
+    ...(focus && subject.kind === "record" && subject.record_key === focus.provider
+      ? {
+          contributor: focus.contributor,
+          decision: focus.decision,
+          role: focus.role,
+          target: focus.target,
+        }
+      : {}),
   };
 }
 
 export function progressionLocation(search: AtlasSearchParams): ProgressionLocation {
-  const { record, requirement, view } = search;
-  if (view !== undefined && view !== "graph" && view !== "list")
-    return { invalid: true };
-  if (record !== undefined) {
+  const {
+    record,
+    requirement,
+    choice,
+    pool,
+    scope,
+    view,
+    decision,
+    contributor,
+    role,
+    target,
+  } = search;
+  let focus: ProgressionFocus | undefined;
+  if ([decision, contributor, role, target].some((value) => value !== undefined)) {
+    const validKey = (key: unknown): key is string =>
+      typeof key === "string" &&
+      key.length <= subjectByteLimit &&
+      /^[^:/\s]+:[^:/\s]+$/.test(key);
     if (
-      requirement !== undefined ||
-      typeof record !== "string" ||
-      !/^[^:/\s]+:[^:/\s]+$/.test(record)
+      !validKey(record) ||
+      !validKey(contributor) ||
+      !validKey(target) ||
+      new Set([record, contributor, target]).size !== 3 ||
+      typeof decision !== "string" ||
+      decision.length > subjectByteLimit ||
+      !/^\/[A-Za-z0-9_/-]+$/.test(decision) ||
+      (role !== "offers" && role !== "conditional_grants")
     )
       return { invalid: true };
-    return { subject: { kind: "record", record_key: record }, mode: view };
+    focus = { provider: record, contributor, target, decision, role };
   }
-  if (requirement === undefined) return { results: progressionResults(search) };
-  if (
-    typeof requirement !== "string" ||
-    requirement.length > Math.ceil((subjectByteLimit * 4) / 3) ||
-    !urlAlphabet.test(requirement)
-  )
+  if (view !== undefined && view !== "graph" && view !== "list")
     return { invalid: true };
-  try {
-    const raw = atob(requirement.replace(/-/g, "+").replace(/_/g, "/"));
-    if (raw.length > subjectByteLimit) return { invalid: true };
-    const key = new TextDecoder("utf-8", { fatal: true }).decode(
-      Uint8Array.from(raw, (character) => character.charCodeAt(0)),
-    );
-    if (encodeRequirement(key) !== requirement) return { invalid: true };
-    return { subject: { kind: "requirement", key }, mode: view };
-  } catch {
-    return { invalid: true };
+  const subjects = [record, requirement, choice, pool].filter(
+    (value) => value !== undefined,
+  );
+  if (!subjects.length && scope === undefined)
+    return { results: progressionResults(search) };
+  if (subjects.length !== 1) return { invalid: true };
+  const context = scope === undefined ? undefined : decodeKey(scope);
+  if (scope !== undefined && !context) return { invalid: true };
+  const binding = context ? { visit_scope: context } : {};
+  if (record !== undefined) {
+    if (
+      typeof record !== "string" ||
+      !/^[^:/\s]+:[^:/\s]+$/.test(record) ||
+      new TextEncoder().encode(record).length > subjectByteLimit
+    )
+      return { invalid: true };
+    return {
+      subject: { kind: "record", record_key: record, ...binding },
+      mode: view,
+      ...(focus ? { focus } : {}),
+    };
   }
+  const key = decodeKey(subjects[0]);
+  if (!key) return { invalid: true };
+  if (pool !== undefined)
+    return { subject: { kind: "pool", key, ...binding }, mode: view };
+  if (choice !== undefined)
+    return { subject: { kind: "choice", key, ...binding }, mode: view };
+  return { subject: { kind: "requirement", key, ...binding }, mode: view };
 }

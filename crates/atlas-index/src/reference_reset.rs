@@ -45,6 +45,7 @@ pub(crate) fn clear(connection: &Connection) -> Result<(), IndexError> {
          DELETE FROM verified_aliases;
          DELETE FROM reference_component_digests;
          DELETE FROM progression_edges;
+         DELETE FROM progression_outcomes;
          DELETE FROM record_progression;
          DELETE FROM relationship_occurrences;
          DELETE FROM developer_diagnostics;

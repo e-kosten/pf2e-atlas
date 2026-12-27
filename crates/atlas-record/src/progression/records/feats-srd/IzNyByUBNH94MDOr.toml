@@ -1,0 +1,8 @@
+# Fey Ascension
+owner = "feats-srd:IzNyByUBNH94MDOr"
+
+[evidence]
+reason = "The selected branch automates only initial training, omitting the conditional Expert outcome."
+clause = "<strong>Unicorn</strong> You become trained in Medicine, or an expert if you were already trained."
+rule.kind = "guarded_skill"
+rule.effects = [{ effect = 2, skill = "Medicine", rank = "trained", guard = "fey-influence:unicorn", expert_if_trained = true }]

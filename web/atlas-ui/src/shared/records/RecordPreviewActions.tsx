@@ -1,3 +1,4 @@
+import { useContextualReader } from "./recordExploreLocation";
 import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { isPrimaryActivation } from "../../app/navigation";
 import { Button } from "antd";
@@ -22,6 +23,7 @@ export function RecordPreviewActions({
   fullPageDisabled?: boolean;
   readingHistory?: RecordPreviewContentProps["readingHistory"];
 }) {
+  const contextual = useContextualReader();
   return (
     <div className="record-preview-toolbar">
       {contextActions}
@@ -42,6 +44,8 @@ export function RecordPreviewActions({
             aria-label="Open reference full page"
             icon={<ExternalLink size={16} aria-hidden="true" />}
             href={fullPageHref}
+            target={contextual ? "_blank" : undefined}
+            rel={contextual ? "noopener" : undefined}
             disabled={fullPageDisabled}
             onClick={(event) => {
               if (fullPageHref && !isPrimaryActivation(event)) return;

@@ -2,13 +2,24 @@ use crate::{ProficiencyRank, TraitKey};
 use serde::{Deserialize, Serialize};
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Ord, PartialOrd, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SpellTradition {
     Arcane,
     Divine,
     Occult,
     Primal,
+}
+
+impl SpellTradition {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Arcane => "arcane",
+            Self::Primal => "primal",
+            Self::Occult => "occult",
+            Self::Divine => "divine",
+        }
+    }
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

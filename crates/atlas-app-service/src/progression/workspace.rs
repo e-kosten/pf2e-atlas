@@ -6,20 +6,21 @@ use super::{
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, ProgressionBrowseCategory as Category,
-    ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView, ProgressionMatchView,
-    ProgressionPathDirection, ProgressionSubject, ProgressionSubjectRead,
-    ProgressionSubjectRequest, ProgressionSubjectResponse, ProgressionSubjectResult,
-    ProgressionSubjectView,
+    ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView,
+    ProgressionGraphPageView, ProgressionMatchView, ProgressionPathDirection, ProgressionSubject,
+    ProgressionSubjectRead, ProgressionSubjectRequest, ProgressionSubjectResponse,
+    ProgressionSubjectResult, ProgressionSubjectView,
 };
 use atlas_domain::{
-    QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey, SourceRecordSummary,
-    normalize_record_name,
+    CompanionCapability, QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey,
+    SourceRecordSummary, normalize_record_name,
 };
+use atlas_record::progression::EntryTest;
 use atlas_record::progression::{
-    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability,
-    companions::catalogs, skill_rank, skill_rank_subject_key,
+    ProficiencyRank, ProficiencySubject, STANDARD_SKILLS, companion_capability, proficiency_rank,
+    skill_rank, skill_rank_subject_key,
 };
-use atlas_search::{AtlasRetrievalService, GetRecordsRequest};
+use atlas_search::AtlasRetrievalService;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl AtlasAppService {
@@ -50,6 +51,14 @@ impl AtlasAppService {
                             .collect(),
                         _ => {
                             groups = directory::build(retrieval, category)?;
+                            if request.include_option_counts && category == Category::Ancestries {
+                                super::choices::totals::directory(
+                                    &super::choices::ChoiceProjection::focused(
+                                        retrieval, None, false,
+                                    )?,
+                                    &mut groups,
+                                )?;
+                            }
                             Vec::new()
                         }
                     };
@@ -76,50 +85,151 @@ impl AtlasAppService {
         }
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
-            let key = request.key;
-            let result = match request.read {
-                ProgressionSubjectRead::Overview {} => {
-                    let candidate = resolve_requirement(retrieval, &key)?;
-                    let titles =
-                        finder_summaries(retrieval, candidate.context_owner.iter().cloned())?;
-                    let context = candidate.context(&titles);
-                    ProgressionSubjectResult::Overview {
-                        node: Box::new(candidate.into_node(retrieval)),
-                        context,
-                        incoming: graph::requirement_page(
-                            retrieval,
-                            &key,
-                            ProgressionPathDirection::Incoming,
-                            0,
-                            None,
-                        )?,
-                        outgoing: graph::requirement_page(
-                            retrieval,
-                            &key,
-                            ProgressionPathDirection::Outgoing,
-                            0,
-                            None,
-                        )?,
-                    }
-                }
-                ProgressionSubjectRead::Connections {
-                    direction,
-                    offset,
-                    scope,
-                } => ProgressionSubjectResult::Connections {
-                    direction,
-                    offset,
-                    scope,
-                    page: graph::requirement_page(retrieval, &key, direction, offset, scope)?,
-                },
+            if let Some(result) = super::paths::context(retrieval, &request)? {
+                return Ok(ProgressionSubjectResponse {
+                    visit_scope: request.visit_scope,
+                    artifact_generation: generation,
+                    canonical_key: None,
+                    key: request.key,
+                    result,
+                });
+            }
+            let canonical_key = resolve_legacy_key(retrieval, &request.key)?;
+            let mut request = request;
+            let original = canonical_key
+                .as_ref()
+                .map(|key| std::mem::replace(&mut request.key, key.clone()));
+            let choice = matches!(
+                request.read,
+                ProgressionSubjectRead::ChoiceOverview {}
+                    | ProgressionSubjectRead::ChoiceMembers { .. }
+                    | ProgressionSubjectRead::ChoiceSources { .. }
+                    | ProgressionSubjectRead::ChoiceOptions { .. }
+            );
+            if request.include_option_counts && !request.include_build_choices {
+                return Err(AppServiceError::invalid_request(
+                    "The choice view is required.",
+                ));
+            }
+            let pool = if choice {
+                super::collections::key(&request.key)?
+            } else {
+                None
             };
+            let mut projection = request
+                .include_build_choices
+                .then(|| {
+                    super::choices::ChoiceProjection::focused(
+                        retrieval,
+                        None,
+                        matches!(pool, Some(atlas_search::PoolKey::Ancestry(_)))
+                            || choice && request.key == atlas_domain::BuildChoice::Ancestry.id(),
+                    )
+                })
+                .transpose()?;
+            let mut result = if choice {
+                let reader = projection.as_mut().ok_or_else(not_found)?;
+                if super::paths::selector::is_key(&request.key) {
+                    super::paths::selector::read(reader, &request)?
+                } else if let Some(key) = pool {
+                    super::collections::read(reader, key, &request)?
+                } else {
+                    super::paths::choice(reader, &request)?
+                }
+            } else if let Some(current) = &projection
+                && let Some(result) = super::collections::spell_subject(current, &request)?
+            {
+                result
+            } else if let Some(current) = &projection
+                && let Some(result) = super::facts::subject(current, &request)?
+            {
+                result
+            } else {
+                if request.visit_scope.is_some() {
+                    return Err(AppServiceError::invalid_request(
+                        "Invalid requirement context.",
+                    ));
+                }
+                subject_result(retrieval, &request)?
+            };
+            // The member and its route can be identical in two slots from
+            // one source. Bind every returned row to the checked page owner.
+            use ProgressionSubjectResult::{ChoiceMembers, ChoiceOptions, ChoiceOverview};
+            if let ChoiceOverview {
+                options: Some(page),
+                ..
+            }
+            | ChoiceMembers { page, .. }
+            | ChoiceOptions { page, .. } = &mut result
+                && let Some(step) = page.step.as_ref().filter(|step| !step.offer.is_empty())
+            {
+                for entry in &mut page.entries {
+                    entry.member_offer = Some(step.offer.clone());
+                }
+            }
+            if request.include_option_counts
+                && let Some(current) = &projection
+            {
+                super::choices::totals::subject(current, &mut result)?;
+            }
             Ok(ProgressionSubjectResponse {
+                visit_scope: request.visit_scope,
                 artifact_generation: generation,
-                key,
+                canonical_key,
+                key: original.unwrap_or(request.key),
                 result,
             })
         })
     }
+}
+
+pub(super) fn subject_overview(
+    retrieval: &AtlasRetrievalService,
+    visit: &graph::SubjectVisit<'_>,
+    incoming: ProgressionGraphPageView,
+    outgoing: ProgressionGraphPageView,
+) -> AppServiceResult<ProgressionSubjectResult> {
+    let candidate = resolve_requirement(retrieval, visit)?;
+    let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
+    let context = candidate.context(&titles);
+    Ok(ProgressionSubjectResult::Overview {
+        attribute: attribute_context(retrieval, visit.key)?.map(Box::new),
+        general_companion: general_companion(candidate.node.fact.as_ref())?,
+        node: Box::new(candidate.into_node(retrieval)),
+        context,
+        incoming: Box::new(incoming),
+        outgoing: Box::new(outgoing),
+    })
+}
+
+pub(super) fn subject_result(
+    retrieval: &AtlasRetrievalService,
+    request: &ProgressionSubjectRequest,
+) -> AppServiceResult<ProgressionSubjectResult> {
+    let key = &request.key;
+    let result = match request.read.clone() {
+        ProgressionSubjectRead::Overview {} => {
+            let visit = graph::subject_visit(retrieval, key, None)?.ok_or_else(not_found)?;
+            subject_overview(
+                retrieval,
+                &visit,
+                graph::subject_paths(&visit, ProgressionPathDirection::Incoming, 0)?,
+                graph::subject_paths(&visit, ProgressionPathDirection::Outgoing, 0)?,
+            )?
+        }
+        ProgressionSubjectRead::Connections {
+            direction,
+            offset,
+            scope,
+        } => ProgressionSubjectResult::Connections {
+            direction,
+            offset,
+            scope,
+            page: graph::requirement_page(retrieval, key, direction, offset, scope)?,
+        },
+        _ => return Err(AppServiceError::invalid_request("Expected a requirement.")),
+    };
+    Ok(result)
 }
 
 fn check_generation(retrieval: &AtlasRetrievalService, expected: &str) -> AppServiceResult<String> {
@@ -231,11 +341,11 @@ fn find(
         .skip(offset)
         .take(PAGE_SIZE)
         .collect::<Vec<_>>();
-    let summaries = finder_summaries(
+    let summaries = super::record_summaries(
         retrieval,
         selected.iter().filter_map(|(_, matched)| match matched {
-            FinderMatch::Record(key) => Some(key.clone()),
-            FinderMatch::Requirement(candidate) => candidate.context_owner.clone(),
+            FinderMatch::Record(key) => Some(key),
+            FinderMatch::Requirement(candidate) => candidate.context_owner.as_ref(),
             FinderMatch::Skill(_) => None,
         }),
     )?;
@@ -263,22 +373,6 @@ enum FinderMatch {
     Skill(ProgressionMatchView),
 }
 
-fn finder_summaries(
-    retrieval: &AtlasRetrievalService,
-    keys: impl Iterator<Item = RecordKey>,
-) -> AppServiceResult<BTreeMap<RecordKey, SourceRecordSummary>> {
-    let keys = keys
-        .collect::<BTreeSet<_>>()
-        .into_iter()
-        .collect::<Vec<_>>();
-    Ok(retrieval
-        .get_records(GetRecordsRequest { record_keys: &keys })?
-        .records
-        .into_iter()
-        .map(|record| (record.key.clone(), record))
-        .collect())
-}
-
 fn name_match(query: &str, name: &str) -> Option<u8> {
     if name == query {
         Some(0)
@@ -298,21 +392,14 @@ fn record_match(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
 ) -> ProgressionMatchView {
-    let source = record
-        .publication_title
-        .as_value()
-        .unwrap_or(&record.pack_label);
-    let kind = crate::projection::kind_label(
-        record
-            .root_kind
-            .as_deref()
-            .or_else(|| record.source_type.as_value().map(String::as_str))
-            .unwrap_or("record"),
-    );
-    let description = format!("{kind} · {source}");
+    let node = graph::record_node(retrieval, record);
+    let description = node
+        .identity
+        .as_ref()
+        .map(|identity| format!("{} · {}", identity.kind, identity.source));
     ProgressionMatchView::Subject {
-        node: Box::new(graph::record_node(retrieval, record)),
-        description: Some(description),
+        node: Box::new(node),
+        description,
     }
 }
 
@@ -371,7 +458,12 @@ struct RequirementCandidate {
 
 impl RequirementCandidate {
     fn new(node: ProgressionSubjectView) -> Self {
-        let names = BTreeSet::from([node.label.clone()]);
+        let mut names = BTreeSet::from([node.label.clone()]);
+        if let Some(atlas_app_model::ProgressionRequirementBody::Companion { capability }) =
+            &node.fact
+        {
+            names.insert(companion_label(*capability).to_owned());
+        }
         Self {
             node,
             context_owner: None,
@@ -420,34 +512,141 @@ impl RequirementCandidate {
     }
 }
 
+fn general_companion(
+    fact: Option<&atlas_app_model::ProgressionRequirementBody>,
+) -> AppServiceResult<Option<Box<ProgressionSubjectView>>> {
+    use atlas_app_model::ProgressionRequirementBody;
+    use atlas_domain::{CompanionCapability, CompanionKind};
+    let Some(ProgressionRequirementBody::Condition {
+        condition:
+            atlas_domain::BuildCondition::QualifiedCompanion(
+                atlas_domain::QualifiedCompanionRequirement::Has {
+                    companion,
+                    qualification: Some(_),
+                },
+            ),
+    }) = fact
+    else {
+        return Ok(None);
+    };
+    let capability = match companion {
+        CompanionKind::Animal => CompanionCapability::AnimalCompanion,
+        CompanionKind::Construct => CompanionCapability::ConstructCompanion,
+        _ => return Ok(None),
+    };
+    // These canonical subjects always resolve, even without a local provider.
+    graph::companion_node(capability).map(Box::new).map(Some)
+}
+
+fn companion_label(capability: atlas_domain::CompanionCapability) -> &'static str {
+    use atlas_domain::CompanionCapability::*;
+    match capability {
+        Familiar => "Familiar",
+        AnimalCompanion => "Animal companion",
+        ConstructCompanion => "Construct companion",
+    }
+}
+
 fn companion_nodes(browse: bool) -> AppServiceResult<Vec<ProgressionSubjectView>> {
-    catalogs()
-        .map_err(graph::invalid_artifact)?
-        .keys()
-        .map(|capability| {
-            let mut node = graph::companion_node(*capability)?;
-            if browse {
-                use atlas_domain::CompanionCapability::*;
-                node.label = match capability {
-                    Familiar => "Familiar",
-                    AnimalCompanion => "Animal companion",
-                    ConstructCompanion => "Construct companion",
+    [
+        CompanionCapability::Familiar,
+        CompanionCapability::AnimalCompanion,
+        CompanionCapability::ConstructCompanion,
+    ]
+    .iter()
+    .map(|capability| {
+        let mut node = graph::companion_node(*capability)?;
+        if browse {
+            node.label = companion_label(*capability).to_owned();
+        }
+        Ok(node)
+    })
+    .collect()
+}
+
+fn attribute_context(
+    retrieval: &AtlasRetrievalService,
+    key: &str,
+) -> AppServiceResult<Option<atlas_app_model::ProgressionAttributeView>> {
+    let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) else {
+        return Ok(None);
+    };
+    let mut modifiers = retrieval.attribute_modifiers(attribute)?;
+    modifiers.insert(minimum, key.into());
+    Ok(Some(atlas_app_model::ProgressionAttributeView {
+        title: format!("{} prerequisites", super::attribute_name(attribute)),
+        minimum,
+        modifiers: modifiers
+            .into_iter()
+            .map(|(minimum, key)| atlas_app_model::ProgressionModifierView { minimum, key })
+            .collect(),
+    }))
+}
+
+/// Historical spell/element keys each project to exactly one possible
+/// destination. Require a byte-for-byte witness at an indexed leaf there.
+/// Never treat a user-supplied owner or spell qualifier as a new fact.
+fn resolve_legacy_key(
+    retrieval: &AtlasRetrievalService,
+    request: &str,
+) -> AppServiceResult<Option<String>> {
+    use atlas_record::progression::{legacy_subject_candidate, legacy_subject_key};
+    if request.len() > 4096 {
+        return Err(not_found());
+    }
+    let Some(key) = legacy_subject_candidate(request) else {
+        return Ok(None);
+    };
+    let evidence = retrieval.progression_subject_evidence(Some(&key))?;
+    let owners = evidence.occurrences.keys().cloned().collect::<Vec<_>>();
+    for (owner, record) in retrieval.read_progressions(&owners)? {
+        let Some(paths) = evidence.occurrences.get(&owner) else {
+            continue;
+        };
+        for (index, clause) in record.requirements.iter().enumerate() {
+            let mut witnessed = false;
+            clause.visit_nodes(index, |expression, path, _, _| {
+                if paths.contains_key(path)
+                    && legacy_subject_key(&owner, expression).as_deref() == Some(request)
+                {
+                    witnessed = true;
                 }
-                .into();
+            });
+            if witnessed {
+                return Ok(Some(key));
             }
-            Ok(node)
-        })
-        .collect()
+        }
+    }
+    Err(not_found())
 }
 
 fn resolve_requirement(
     retrieval: &AtlasRetrievalService,
-    key: &str,
+    visit: &graph::SubjectVisit<'_>,
 ) -> AppServiceResult<RequirementCandidate> {
-    if !graph::known_subject(retrieval, key)? {
-        return Err(not_found());
+    let key = visit.key;
+    if let Some((attribute, minimum)) = atlas_record::progression::attribute_minimum(key) {
+        let expression =
+            atlas_record::progression::EntryCondition::Test(EntryTest::AttributeMinimum {
+                attribute,
+                minimum,
+            });
+        return Ok(RequirementCandidate::new(ProgressionSubjectView {
+            related: vec![],
+            spell_search: None,
+            visit_scope: None,
+            option_count: None,
+            qualifications: Vec::new(),
+            facts: Vec::new(),
+            subject: ProgressionSubject::Requirement { key: key.into() },
+            identity: None,
+            label: format!("{} {minimum:+}", super::attribute_name(attribute)),
+            fact: Some(super::requirement_facts::body(&expression)),
+            level: None,
+            navigation: None,
+        }));
     }
-    if let Some((skill, rank)) = skill_rank(key) {
+    if let Some((skill, rank)) = proficiency_rank(key) {
         return Ok(RequirementCandidate::new(graph::rank_node(
             key, &skill, rank,
         )));
@@ -472,8 +671,19 @@ fn requirement_candidates(
     // Resolve virtual subjects once per key, even when many leaves use them.
     let mut authored = evidence.subjects;
     authored.retain(|key| {
-        if let Some((skill, _)) = skill_rank(key) {
+        if let Some((skill, rank)) = skill_rank(key) {
+            if matches!(&skill,ProficiencySubject::Lore{name} if evidence.restricted_lore.contains(name)){
+               candidates.insert(key.clone(), RequirementCandidate::new(graph::rank_node(key,&skill,rank)));
+               return false;
+            }
             skills.insert(skill_name(&skill).to_owned(), skill);
+            return false;
+        }
+        if let Some((subject, rank)) = proficiency_rank(key) {
+            candidates.insert(
+                key.clone(),
+                RequirementCandidate::new(graph::rank_node(key, &subject, rank)),
+            );
             return false;
         }
         companion_capability(key).is_none()
@@ -504,6 +714,13 @@ fn requirement_candidates(
         let candidate = accumulate_requirement(&mut candidates, &key, label);
         candidate.context_owner = owner;
     }
+    for key in authored {
+        if let Some(target) = atlas_record::progression::capability(&key) {
+            candidates.entry(key.clone()).or_insert_with(|| {
+                RequirementCandidate::new(graph::capability_node(&key, &target))
+            });
+        }
+    }
     Ok(candidates)
 }
 
@@ -519,6 +736,13 @@ fn accumulate_requirement<'a>(
     );
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
         let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
+            related: vec![],
+            spell_search: None,
+            visit_scope: None,
+            option_count: None,
+            qualifications: Vec::new(),
+            facts: Vec::new(),
+            identity: None,
             subject: ProgressionSubject::Requirement {
                 key: key.to_owned(),
             },
@@ -532,8 +756,274 @@ fn accumulate_requirement<'a>(
         candidate
     });
     candidate.names.insert(label);
+    candidate.names.extend(node.alias);
     if node.target.is_some() {
         candidate.names.insert(node.label);
     }
     candidate
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atlas_search::test_support::{input, open_input_fixture, record};
+    use serde_json::json;
+
+    #[test]
+    fn a_renamed_spell_is_findable_under_both_names_with_its_access_condition() {
+        let mut data = input(
+            vec![
+                record(
+                    "spells-srd",
+                    "Item",
+                    json!({
+                        "_id":"9WGeBwIIbbUuWKq0","type":"spell","name":"Summon Undead","system":{}
+                    }),
+                ),
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"5Cm2TYHzoO2DbQNM","type":"feat","name":"Reanimator Dedication",
+                        "system":{"category":"class","prerequisites":{"value":[
+                            {"value":"able to cast animate dead with a spell slot"}
+                        ]}}
+                    }),
+                ),
+                record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":"OtherSummon00001","type":"feat","name":"Other Summoner",
+                        "system":{"category":"class","prerequisites":{"value":[
+                            {"value":"ability to cast summon undead"}
+                        ]}}
+                    }),
+                ),
+            ],
+            false,
+        );
+        data.context.reference_preparation = Some(super::super::graph_preparation());
+        let hash = data.context.preparation_sha256().unwrap();
+        for entry in &mut data.records {
+            entry.preparation_context_hash.clone_from(&hash);
+        }
+        let (mut reader, _artifact) = open_input_fixture(data).unwrap();
+        let mut matches = |query| {
+            find(&mut reader, query, 0)
+                .unwrap()
+                .0
+                .into_iter()
+                .filter_map(|m| match m {
+                    ProgressionMatchView::Subject { node, .. }
+                        if matches!(node.subject, ProgressionSubject::Requirement { .. }) =>
+                    {
+                        Some(node.label)
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let slot = "Can cast Summon Undead from a spell slot";
+        assert_eq!(matches("Summon Undead"), ["Can cast Summon Undead", slot]);
+        assert_eq!(matches("animate dead"), [slot]);
+    }
+
+    #[test]
+    fn shared_subjects_retain_every_witness_and_only_admit_verified_old_links() {
+        use atlas_app_model::ProgressionRequirementBody as Body;
+        use atlas_domain::{CastingRequirement, SpellQualification};
+        use atlas_record::progression::legacy_subject_key;
+        let shield = "spells-srd:TVKNbcgTee19PXZR";
+        for reverse in [false, true] {
+            let mut entries = vec![record(
+                "spells-srd",
+                "Item",
+                json!({
+                    "_id":"TVKNbcgTee19PXZR","type":"spell","name":"Shield",
+                    "system":{"traits":{"value":["cantrip"]}}
+                }),
+            )];
+            let mut old_keys = Vec::new();
+            for (index, clause) in [
+                "ability to cast shield",
+                "you can cast the shield cantrip",
+                "exactly one kinetic element",
+                "exactly one kinetic element",
+                "two or more kinetic elements",
+            ]
+            .iter()
+            .enumerate()
+            {
+                let id = format!("feat{:012}", if reverse { 4 - index } else { index });
+                old_keys.push(format!("feats-srd:{id}").parse::<RecordKey>().unwrap());
+                entries.push(record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id":id, "type":"feat","name":format!("Example {index}"),
+                        "system":{"category":"class","traits":{"value":["kineticist"]},
+                            "prerequisites":{"value":[{"value":clause}]}}
+                    }),
+                ));
+            }
+            let mut data = input(entries, false);
+            data.context.reference_preparation = Some(super::super::graph_preparation());
+            let hash = data.context.preparation_sha256().unwrap();
+            for entry in &mut data.records {
+                entry.preparation_context_hash.clone_from(&hash);
+            }
+            let (reader, _artifact) = open_input_fixture(data).unwrap();
+            let subjects = requirement_candidates(&reader, None).unwrap();
+            let previous = |i: usize| {
+                let owner = &old_keys[i];
+                let clause = &reader
+                    .read_progression(owner)
+                    .unwrap()
+                    .unwrap()
+                    .requirements[0];
+                legacy_subject_key(owner, &clause.expression).unwrap()
+            };
+            let resolve = |old: &str| resolve_legacy_key(&reader, old).unwrap().unwrap();
+            let old = previous(1);
+            let spell = resolve(&old);
+            assert!(resolve_legacy_key(&reader, &spell).unwrap().is_none());
+            let candidate = &subjects[&spell];
+            assert_eq!(candidate.node.label, "Can cast Shield");
+            assert!(candidate.names.contains("Can cast the Shield cantrip"));
+            assert!(matches!(
+                &candidate.node.fact,
+                Some(Body::Casting {
+                    requirement: CastingRequirement::NamedSpell {
+                        qualification: None,
+                        ..
+                    }
+                })
+            ));
+            let page = |key: &str, direction| {
+                graph::requirement_page(&reader, key, direction, 0, None).unwrap()
+            };
+            let incoming = page(&spell, ProgressionPathDirection::Incoming);
+            assert_eq!(incoming.links.len(), 1);
+            assert_eq!(
+                incoming.links[0].neighbor.subject,
+                ProgressionSubject::Record {
+                    record_key: shield.into()
+                }
+            );
+            let outgoing = page(&spell, ProgressionPathDirection::Outgoing);
+            assert_eq!(outgoing.dependents.len(), 2);
+            let mut qualifiers = Vec::new();
+            for dependent in outgoing.dependents {
+                let leaf = &dependent.requirements[0];
+                assert_eq!(leaf.subject_key.as_ref(), Some(&spell));
+                assert_eq!(leaf.label, "Can cast Shield");
+                assert!(leaf.source_location.is_some());
+                let Body::Casting {
+                    requirement: CastingRequirement::NamedSpell { qualification, .. },
+                } = &leaf.body
+                else {
+                    panic!("expected spell evidence")
+                };
+                qualifiers.push(*qualification);
+            }
+            assert!(qualifiers.contains(&None));
+            assert!(qualifiers.contains(&Some(SpellQualification::Cantrip)));
+            let one = resolve(&previous(2));
+            assert_eq!(one, resolve(&previous(3)));
+            assert_ne!(one, resolve(&previous(4)));
+            assert!(subjects[&one].context_owner.is_none());
+            assert_eq!(
+                page(&one, ProgressionPathDirection::Outgoing)
+                    .dependents
+                    .len(),
+                2
+            );
+            for fabricated in [
+                old.replace("cantrip", "focus"),
+                format!("{old} "),
+                previous(2).replace(&old_keys[2].to_string(), &old_keys[4].to_string()),
+            ] {
+                assert!(resolve_legacy_key(&reader, &fabricated).is_err());
+            }
+        }
+    }
+
+    #[test]
+    fn only_direct_qualified_companions_link_to_a_general_subject() {
+        use atlas_app_model::ProgressionRequirementBody as Fact;
+        use atlas_domain::CompanionQualification as Qualification;
+        use atlas_domain::{CompanionCapability, CompanionKind::*};
+        let condition = |companion, qualification| Fact::Condition {
+            condition: atlas_domain::BuildCondition::QualifiedCompanion(
+                atlas_domain::QualifiedCompanionRequirement::Has {
+                    companion,
+                    qualification,
+                },
+            ),
+        };
+        let horse = condition(Animal, Some(Qualification::Horse {}));
+        assert_eq!(
+            *general_companion(Some(&horse)).unwrap().unwrap(),
+            graph::companion_node(CompanionCapability::AnimalCompanion).unwrap()
+        );
+        let construct = condition(Construct, Some(Qualification::Advanced {}));
+        assert_eq!(
+            *general_companion(Some(&construct)).unwrap().unwrap(),
+            graph::companion_node(CompanionCapability::ConstructCompanion).unwrap()
+        );
+        for fact in [
+            condition(Animal, None),
+            condition(Pet, Some(Qualification::Wings {})),
+            condition(Eidolon, Some(Qualification::Wings {})),
+            condition(DragonAnimal, Some(Qualification::Mature {})),
+            Fact::AnyOf { children: vec![] },
+        ] {
+            assert!(general_companion(Some(&fact)).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn short_companion_names_rank_with_exact_records_before_prefixes_and_do_not_repeat() {
+        let entries = (0..=PAGE_SIZE).map(|n| {
+            let title = if n == 0 { "Familiar".to_owned() } else { format!("Familiar option {n}") };
+            record("feats-srd", "Item", json!({
+                "_id": format!("feat{n:012}"), "type": "feat", "name": title,
+                "system": {"category":"skill","prerequisites":{"value":[{"value":"trained in Medicine"}]}}
+            }))
+        }).collect();
+        let mut fixture = input(entries, false);
+        fixture.context.reference_preparation = Some(super::super::graph_preparation());
+        let hash = fixture.context.preparation_sha256().unwrap();
+        for entry in &mut fixture.records {
+            entry.preparation_context_hash.clone_from(&hash);
+        }
+        let (mut retrieval, _artifact) = open_input_fixture(fixture).unwrap();
+        let mut labels = |query, offset| {
+            let (page, more) = find(&mut retrieval, query, offset).unwrap();
+            let names = page
+                .into_iter()
+                .map(|entry| match entry {
+                    ProgressionMatchView::Subject { node, .. } => node.label,
+                    _ => panic!("expected a subject"),
+                })
+                .collect::<Vec<_>>();
+            (names, more)
+        };
+        let (first, next) = labels("familiar", 0);
+        assert_eq!(&first[..2], ["Familiar", "A familiar"]);
+        let (rest, end) = labels("familiar", next.unwrap());
+        assert_eq!(end, None);
+        assert_eq!(
+            first.into_iter().chain(rest).collect::<BTreeSet<_>>().len(),
+            PAGE_SIZE + 2
+        );
+        for (query, expected) in [
+            ("a familiar", "A familiar"),
+            ("animal companion", "An animal companion"),
+            ("construct companion", "A construct companion"),
+        ] {
+            assert_eq!(labels(query, 0).0[0], expected);
+        }
+    }
 }

@@ -11,11 +11,13 @@
 .progression-page {
   container: progression-workspace / inline-size;
   display: flex;
+  gap: var(--space-group);
   flex-direction: column;
   block-size: 100%;
 }
 
 .progression-page__panes {
+  container: progression-pane / size;
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   flex: 1;
@@ -31,386 +33,340 @@
   min-block-size: 0;
 }
 
-.progression-page > .directory-header {
-  flex: none;
-  inline-size: min(100%, 96rem);
+.progression-page:has(.progression-page__finder) {
+  max-inline-size: 74rem;
   margin-inline: auto;
+  inline-size: 100%;
 }
-
-.progression-page__detail {
-  --progression-reading-width: var(--document-measure);
-  container: progression-detail / inline-size;
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-group);
-  min-block-size: 0;
-  min-inline-size: 0;
-}
-
-.progression-page__main {
-  flex: 1 1 auto;
-  min-inline-size: 0;
-  min-block-size: 0;
-  overflow: auto;
-}
-
-.progression-page__detail[data-mode="list"] > .progression-page__main {
-  scrollbar-gutter: stable both-edges;
-  padding-block: var(--space-group) var(--space-section);
-}
-
-.progression-page__detail[data-mode="list"]
-  :is(.progression-page__subject, .progression-page__list-controls) {
-  inline-size: min(100%, var(--progression-reading-width));
-  margin-inline: auto;
-}
-
-.progression-page__detail[data-mode="list"]:has(
-    .progression-list-layout[data-outline="true"]
-  )
-  > .progression-page__subject {
-  inline-size: min(
-    100%,
-    calc(var(--progression-reading-width) + 13rem + var(--space-section))
-  );
-}
-
-.progression-page__main:has(
-  > .record-progression__view > .progression-graph--workspace
-),
-.progression-page__main
-  > .record-progression__view:has(> .progression-graph--workspace) {
-  display: flex;
-  flex-direction: column;
-}
-
-.progression-page__main
-  > .record-progression__view:has(> .progression-graph--workspace) {
-  flex: 1 1 0;
-  min-block-size: 0;
-}
-
-.progression-page__subject {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: var(--space-control) var(--space-group);
-  padding-block-end: var(--space-control);
-  border-block-end: 1px solid var(--line);
-}
-
-.progression-page__subject h1,
-.progression-page__subject p {
-  margin: 0;
-}
-
-.progression-page__subject h1 {
-  font-size: 1.5rem;
-  color: var(--heading-color);
-  line-height: 1.2;
-}
-
-.progression-page__identity {
-  flex: 1 1 16rem;
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-}
-
-.progression-page__subject-actions {
-  column-gap: var(--space-group);
-}
-
-@container progression-detail (max-width: 48rem) {
-  .progression-page__subject-actions {
-    inline-size: 100%;
-  }
-}
-
-.progression-preparation-status {
-  position: absolute;
-  inset-inline-end: 0;
-  inset-block-start: 100%;
-  max-inline-size: 100%;
-  overflow: hidden;
-  color: var(--muted);
-  font-size: var(--font-size-small);
-  line-height: var(--space-group);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  pointer-events: none;
-}
-
 .progression-finder {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-group);
-  flex: 1 1 auto;
-  min-block-size: 0;
-}
-
-.progression-finder__controls {
-  position: relative;
   display: grid;
-  gap: var(--space-control);
-  inline-size: min(100%, 96rem);
-  margin-inline: auto;
-}
-
-.progression-finder__controls
-  > :is(
-    .ant-input-affix-wrapper,
-    .progression-finder__category-caption,
-    .progression-finder__categories
-  ) {
-  max-inline-size: 44rem;
-}
-
-.progression-finder__category-caption {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  gap: var(--space-micro) var(--space-control);
-  color: var(--muted);
-  font-size: var(--font-size-small);
-}
-
-.progression-finder__category-caption [aria-hidden="true"] {
-  visibility: hidden;
-}
-
-.progression-finder__categories,
-.progression-finder__ranks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-control);
-}
-
-.progression-finder__results {
+  grid-template-areas: "title query" "index results";
+  grid-template-columns: 13.25rem minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: var(--space-section) clamp(1.5rem, 4cqi, 2.75rem);
+  flex: 1;
   min-block-size: 0;
+}
+.progression-finder > .directory-header {
+  grid-area: title;
+  align-self: center;
+}
+.progression-finder h1 {
+  font-size: 1.5rem;
+  line-height: 1.875rem;
+}
+.progression-finder__controls {
+  grid-area: query;
+  position: relative;
+  min-inline-size: 0;
+}
+.progression-finder__controls .ant-input-affix-wrapper {
+  padding-block: var(--space-control);
+  font-size: 1rem;
+}
+.progression-finder__index {
+  grid-area: index;
   overflow: auto;
-  padding: 0 var(--space-micro) var(--space-control);
-  scrollbar-gutter: stable both-edges;
+  min-inline-size: 0;
 }
-
-.progression-finder__results
-  > :is(.progression-directory, .progression-finder__matches) {
-  inline-size: min(100%, 96rem);
-  margin-inline: auto;
+.progression-finder__index p {
+  color: var(--muted);
+  margin: 0 var(--space-control) var(--space-group);
 }
-
-.progression-finder__matches {
-  list-style: none;
-  margin: 0 0 var(--space-control);
-  padding: 0;
-  border-block-start: 1px solid var(--line);
-}
-
-.progression-finder__match {
+.progression-finder__categories,
+.progression-directory__jumps,
+.progression-directory__jumps nav {
   display: grid;
   gap: var(--space-micro);
-  padding-block: var(--space-control);
-  border-block-end: 1px solid var(--line);
 }
-
-.progression-finder__matches--skills {
+.progression-finder__index button.ant-btn {
+  justify-content: flex-start;
+  padding-inline: var(--space-control);
+  height: auto;
+  min-height: var(--control-height);
+  white-space: normal;
+  text-align: start;
+}
+.progression-finder__categories button.ant-btn {
+  min-block-size: 2.625rem;
+  gap: calc(3 * var(--space-micro));
+  padding-inline: calc(3 * var(--space-micro));
+  font-size: 0.9375rem;
+  font-weight: 500;
+}
+.progression-finder__categories button[aria-pressed="true"],
+.progression-directory__jumps button[aria-current] {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+  font-weight: 650;
+}
+.progression-directory__jumps {
+  margin-block-start: var(--space-group);
+  border-block-start: 1px solid var(--line);
+  padding-block-start: var(--space-group);
+}
+.progression-directory__jumps nav {
+  padding-inline-start: var(--space-group);
+}
+.progression-finder__menus {
+  display: none;
+}
+.progression-finder__results {
+  grid-area: results;
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: auto;
+  padding-block-end: var(--space-section);
+  scrollbar-gutter: stable;
+}
+.progression-finder__results :is(h2, h3) {
+  font-size: 1.125rem;
+  line-height: 1.5rem;
+  margin: 0 0 var(--space-control);
+}
+.progression-finder__results h3 {
+  font-size: 1rem;
+}
+.progression-finder__matches {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.progression-finder__match,
+.progression-directory__entry,
+.progression-directory__columns {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
-  column-gap: var(--space-group);
-  border-block-start: 0;
+  align-items: center;
+  gap: var(--space-group);
+  grid-template-columns: var(--directory-columns, minmax(0, 1fr));
+  padding: var(--space-control);
+  border-block-end: 1px solid var(--split);
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  overflow-wrap: anywhere;
 }
-
+.progression-finder__match {
+  gap: var(--space-micro);
+}
+.progression-finder__match .record-progression__facts {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+.progression-finder__results
+  :is(.progression-finder__match, .progression-directory__entry):is(
+    :hover,
+    :focus-within
+  ) {
+  background: var(--panel-subtle);
+}
+.progression-finder__results :is(.record-progression__name, strong) {
+  font-size: 1rem;
+  line-height: 1.375rem;
+  font-weight: 600;
+}
+.progression-finder__results [data-finder-result]:focus-visible,
+.progression-directory :is(h2, h3):focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 0;
+}
+.progression-finder__matches--skills,
+.progression-directory__skills {
+  --directory-columns: minmax(9.375rem, 0.75fr) minmax(0, 2fr);
+}
 .progression-finder__matches--skills > li {
   padding-block: var(--space-micro);
+  gap: var(--space-group);
 }
-
-.progression-finder__match [data-finder-result]:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+.progression-finder__ranks {
+  display: flex;
+  align-items: center;
+  max-inline-size: 34rem;
+  gap: var(--space-control);
 }
-
-.progression-finder__match strong a,
-.progression-finder__ranks a {
+.progression-finder__ranks span {
+  display: flex;
+  align-items: center;
+  gap: var(--space-control);
+}
+.progression-finder__ranks span:not(:last-child) {
+  flex: auto;
+}
+.progression-finder__ranks span:not(:last-child)::after {
+  content: "";
+  block-size: 1px;
+  flex: auto;
+  background: var(--line);
+}
+.progression-finder__ranks a,
+.progression-finder__results a[data-finder-result] {
   display: inline-flex;
   align-items: center;
   min-block-size: var(--control-height);
 }
-
-.progression-subject-feedback {
+.progression-finder__ranks a {
+  font-weight: 500;
+}
+.progression-directory,
+.progression-directory__group {
+  display: grid;
+  gap: var(--space-section);
+  grid-template-columns: minmax(0, 1fr);
+}
+.progression-directory__group:has(> h2) {
+  row-gap: var(--space-group);
+}
+.progression-directory__group > h2 {
+  margin: 0;
+}
+.progression-directory__table {
+  --directory-columns: 1.08fr 0.93fr 1.22fr;
+}
+.progression-directory__table[data-category="ancestries"] {
+  --directory-columns: 1fr 0.65fr 1.6fr;
+}
+.progression-directory__table[data-category="archetypes"] {
+  --directory-columns: 1.16fr 0.31fr 1fr;
+}
+.progression-directory__table[data-category="archetypes"][data-uniform] {
+  --directory-columns: 1.47fr 1fr;
+}
+.progression-directory__table[data-category="ancestries"][data-heritage] {
+  --directory-columns: 1.65fr 1.6fr;
+}
+.progression-directory__title {
   display: flex;
   align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
   flex-wrap: wrap;
-  gap: var(--space-control);
+  margin-block-end: var(--space-control);
 }
-
-.progression-page__list-controls:empty {
+.progression-directory__title :is(h2, h3) {
+  margin: 0;
+}
+.progression-directory__title span,
+.progression-directory__source,
+.progression-directory__dedication {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.progression-directory__table[data-category="ancestries"]
+  .progression-directory__title
+  span {
+  margin-inline-start: auto;
+}
+.progression-directory__columns {
+  background: var(--panel-subtle);
+  border-color: var(--line);
+  font-size: 0.875rem;
+  color: var(--muted);
+  font-weight: 550;
+  padding-block: calc(1.5 * var(--space-micro));
+}
+.progression-directory__entry {
+  padding-block: calc(1.5 * var(--space-micro));
+}
+.progression-directory__fact span {
   display: none;
 }
-
-.progression-list-layout {
-  --progression-outline-space: 65dvh;
-  display: grid;
-  inline-size: min(100%, var(--progression-reading-width));
-  margin-inline: auto;
-}
-
-.progression-list-layout[data-outline="true"] {
-  grid-template-columns: minmax(0, var(--progression-reading-width)) 13rem;
-  gap: var(--space-section);
-  inline-size: min(
-    100%,
-    calc(var(--progression-reading-width) + 13rem + var(--space-section))
-  );
-  align-items: start;
-}
-
-.progression-list-reading {
-  grid-column: 1;
-  grid-row: 1;
-  min-inline-size: 0;
-}
-
-.progression-list-outline {
-  position: sticky;
-  inset-block-start: 0;
-  grid-column: 2;
-  grid-row: 1;
-  border-inline-start: 1px solid var(--line);
-  padding-inline-start: var(--space-group);
-  max-block-size: min(var(--progression-outline-space), 30rem);
-  overflow: auto;
-}
-.progression-list-jump ul {
-  max-block-size: min(50dvh, 20rem);
-  overflow: auto;
-}
-
-.progression-list-outline ul,
-.progression-list-jump ul {
-  list-style: none;
-  padding: 0;
-  margin-block: var(--space-micro) 0;
-}
-
-.progression-list-outline button,
-.progression-list-jump li button {
-  white-space: normal;
-  text-align: start;
-  height: auto;
-  min-height: var(--control-height);
-  padding-inline: 0;
-}
-
-.progression-list-layout h2[id] {
-  scroll-margin-block-start: var(--space-section);
-}
-
-.progression-directory {
-  display: grid;
-  gap: var(--space-group);
-}
-
-.progression-directory__group {
-  min-width: 0;
-}
-
-.progression-directory__group h3 {
-  margin-block: 0 var(--space-group);
-}
-
-.progression-directory__entries {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-  column-gap: var(--space-group);
-}
-
-.progression-directory__entry {
-  min-inline-size: 0;
-  overflow-wrap: anywhere;
-  padding-block: var(--space-control);
-  border-block-start: 1px solid var(--line);
-}
-
-.progression-directory__entry .record-progression__name a:not(.inline-icon-action) {
-  font-weight: 600;
-}
-
 @media (pointer: coarse) {
-  .progression-directory__rules.ant-btn.ant-btn-icon-only {
+  .progression-directory__rules.ant-btn.ant-btn-icon-only,
+  .progression-finder__ranks a {
     min-inline-size: 44px;
     min-block-size: 44px;
   }
 }
-
-.progression-directory__jumps {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-micro) var(--space-control);
-}
-
-.progression-directory__group > .progression-directory__jumps {
-  margin-block-end: var(--space-control);
-}
-
-.progression-directory__range > h4 {
-  margin-block: 0 var(--space-micro);
-}
-
-.progression-directory :is(h3, h4)[tabindex] {
-  scroll-margin-block-start: var(--space-control);
-}
-
-.progression-finder__matches--companions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-micro) var(--space-group);
-  border-block-start: 0;
-}
-
-.progression-finder__matches--companions .progression-finder__match {
-  padding-block: 0;
-  border-block-end: 0;
-}
-
-.progression-finder__matches--companions a {
-  display: inline-flex;
-  align-items: center;
-  min-block-size: var(--control-height);
-}
-
-.progression-page__breadcrumb a {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-micro);
-}
-
-.progression-page .record-progression__feat-level-group {
-  gap: var(--space-micro) var(--space-group);
-}
-
-@container progression-detail (min-width: 32rem) {
-  .progression-page .record-progression__feat-level-group:has(> h3) {
-    grid-template-columns: 5rem minmax(0, 1fr);
-    align-items: start;
+@container progression-finder (width < 56rem) {
+  .progression-finder {
+    grid-template-areas: "title" "query" "index" "results";
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto auto auto minmax(0, 1fr);
+    row-gap: var(--space-group);
   }
-
-  .progression-page .record-progression__feat-level-group > h3 {
+  .progression-finder__index {
+    overflow: visible;
+  }
+  .progression-directory__jumps,
+  .progression-finder__categories {
+    display: none;
+  }
+  .progression-finder__menus {
+    display: flex;
+    gap: var(--space-control);
+    flex-wrap: wrap;
+  }
+  .progression-finder__menus .ant-select {
+    flex: 1 1 8rem;
+    min-inline-size: 0;
+    max-inline-size: 16rem;
+  }
+  .progression-finder__index p {
+    margin: 0 0 var(--space-control);
+  }
+}
+@container progression-finder (width < 37rem) {
+  .progression-directory__columns {
+    display: none;
+  }
+  .progression-finder__matches--skills > li,
+  .progression-directory__entry {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-micro);
     padding-block: var(--space-control);
   }
-
-  .progression-page .record-progression__feat-level-group:has(> h3) > :not(h3) {
-    grid-column: 2;
+  .progression-directory__fact:empty,
+  .progression-directory__source:empty {
+    display: none;
+  }
+  .progression-directory__fact span {
+    display: inline;
+  }
+  .progression-finder__ranks {
+    flex-wrap: wrap;
+    gap: 0 var(--space-group);
+  }
+  .progression-finder__ranks span:not(:last-child) {
+    flex: none;
+  }
+  .progression-finder__ranks span:not(:last-child)::after {
+    display: none;
+  }
+  .progression-directory__table[data-category="ancestries"]
+    .progression-directory__title
+    span {
+    margin: 0;
+  }
+}
+@container progression-pane (height < 24rem) {
+  .progression-finder {
+    overflow: auto;
+    grid-template-rows: auto;
+  }
+  .progression-finder__results,
+  .progression-finder__index {
+    overflow: visible;
+    scrollbar-gutter: auto;
   }
 }
 
-.progression-page .record-progression__requirements > li + li {
-  margin-block-start: var(--space-micro);
+.progression-finder__results .record-progression__name a[data-finder-result] {
+  font-size: inherit;
+  line-height: inherit;
+  font-weight: inherit;
 }
-
-.progression-page .record-progression__requirements .record-progression__relation {
-  min-block-size: 0;
+.progression-finder__ranks a {
+  font-size: 0.9375rem;
+}
+@container progression-pane (height >= 24rem) and (width >= 37rem) {
+  .progression-directory__header,
+  .progression-directory__skills {
+    position: sticky;
+    inset-block-start: 0;
+    z-index: 1;
+    background: var(--panel);
+  }
+  .progression-finder__results [data-finder-result],
+  .progression-directory__rules {
+    scroll-margin-block-start: 5rem;
+  }
 }

@@ -1,0 +1,6 @@
+# Wing Rider
+owner = "feats-srd:RkaE55TeCvwmQq7E"
+
+[[prerequisite]]
+clause = "Winged Leap"
+aliases."winged leap" = { target = "feats-srd:YtL4Q55dAM1GzdDh", title = "Winged Leap" }

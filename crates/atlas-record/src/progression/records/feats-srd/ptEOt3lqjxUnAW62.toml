@@ -1,0 +1,11 @@
+# Ancient Memories
+owner = "feats-srd:ptEOt3lqjxUnAW62"
+
+[evidence]
+reason = "The prompt checks eligibility. The description limits duration and prerequisite use."
+clause = "During your daily preparations, you can explore your memories of your past lives to become trained in one skill of your choice. This proficiency lasts until you prepare again. Since this proficiency is temporary, you can't use it as a prerequisite for a skill increase or a permanent character option like a feat."
+rule.kind = "daily_choice"
+rule.option = "ancient-memories"
+rule.rank = "trained"
+rule.expiry = "This proficiency lasts until you prepare again."
+rule.prohibited = ["skill_increase", "permanent_option"]

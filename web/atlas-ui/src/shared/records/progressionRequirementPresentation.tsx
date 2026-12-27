@@ -2,19 +2,9 @@ import {
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
+import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { Fragment, type ReactNode } from "react";
 import type { ProgressionRequirementView } from "../../generated/atlas";
-
-export function flatPrerequisites(entries: ProgressionRequirementView[]) {
-  const [first] = entries;
-  if (entries.length !== 1) return;
-  if (first.body.kind === "all_of") {
-    if (first.body.children.every((entry) => requirementChildren(entry).length === 0))
-      return first.body.children;
-  } else if (requirementChildren(first).length === 0) {
-    return entries;
-  }
-}
 
 export function requirementPhrase(
   nodes: ProgressionRequirementView[],
@@ -27,7 +17,7 @@ export function requirementPhrase(
     const children =
       item.label_is_summary &&
       !Array.from(walkProgressionRequirements(members)).some(
-        (child) => child.subject_key || child.navigation,
+        (child) => child.subject_key || child.navigation || child.destination,
       )
         ? []
         : members;
@@ -55,4 +45,61 @@ export function requirementPhrase(
       </Fragment>
     );
   });
+}
+
+/** Keep each leaf navigable. Only collapse a direct conjunction of
+ * an attribute and a single group of skills at the same rank. */
+export function attributeAndSkills(entries: ProgressionRequirementView[]) {
+  const [root] = entries;
+  if (
+    entries.length !== 1 ||
+    root.body.kind !== "all_of" ||
+    root.body.children.length !== 2
+  )
+    return;
+  const [attribute, group] = root.body.children;
+  if (
+    attribute.body.kind !== "attribute_minimum" ||
+    !attribute.subject_key ||
+    attribute.navigation ||
+    (group.body.kind !== "all_of" && group.body.kind !== "any_of")
+  )
+    return;
+  const [first, ...rest] = group.body.children;
+  if (!rest.length || first.body.kind !== "proficiency") return;
+  const rank = first.body;
+  const skills = [];
+  for (const item of group.body.children) {
+    const { body } = item;
+    if (
+      body.kind !== "proficiency" ||
+      body.subject.kind !== "skill" ||
+      body.minimum !== rank.minimum ||
+      item.navigation ||
+      !item.subject_key ||
+      item.link_suffix
+    )
+      return;
+    skills.push(
+      <ProgressionSubjectLink
+        key={item.path}
+        subject={
+          item.destination?.subject ?? { kind: "requirement", key: item.subject_key }
+        }
+        visitScope={item.destination?.visit_scope}
+        label={item.label}
+        accessibleLabel={item.label}
+      >
+        {body.subject.name}
+      </ProgressionSubjectLink>,
+    );
+  }
+  const word = group.body.kind === "any_of" ? "or" : "and";
+  const links = skills.map((link, i) => (
+    <Fragment key={link.key}>
+      {i > 0 && (i === skills.length - 1 ? " " + word + " " : ", ")}
+      {link}
+    </Fragment>
+  ));
+  return { attribute, rank: rank.rank_label, links };
 }

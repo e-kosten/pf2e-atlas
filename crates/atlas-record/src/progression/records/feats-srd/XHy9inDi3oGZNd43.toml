@@ -1,0 +1,10 @@
+# No! No! I Created You!
+owner = "feats-srd:XHy9inDi3oGZNd43"
+
+[[prerequisite]]
+clause = "construct companion"
+
+[prerequisite.require]
+kind = "companion"
+companion = "construct_companion"
+phrase = "construct companion"

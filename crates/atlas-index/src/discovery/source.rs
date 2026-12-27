@@ -8,7 +8,9 @@ use crate::{
     IndexError,
     query::{ValidatedQuery, validate_query},
 };
-use atlas_domain::query::CASTING_PREREQUISITE_SPELL;
+use atlas_domain::query::{
+    CASTING_PREREQUISITE_SPELL, PROGRESSION_EFFECT_CONTRIBUTOR, PROGRESSION_EFFECT_TARGET,
+};
 use atlas_domain::{
     FacetUnavailableReason, QueryFacetOutcome, QueryVocabulary, QueryVocabularyBasis,
     QueryVocabularyOption, RecordKey,
@@ -104,10 +106,14 @@ fn compile_eligibility(
     query: &ValidatedQuery,
     context: &QueryFacetContext,
 ) -> Result<CompiledPredicate, IndexError> {
-    let (eligible, parameters) =
-        crate::read_units::eligible_sql(query, context.eligible_keys.as_deref(), reader)?;
+    let (expression, parameters) = crate::read_units::eligible_record_predicate_sql(
+        query,
+        context.eligible_keys.as_deref(),
+        reader,
+        crate::query::RootScope::Broad,
+    )?;
     Ok(CompiledPredicate {
-        expression: format!("r.record_id IN ({eligible})"),
+        expression,
         parameters,
         proofs: Vec::new(),
     })
@@ -148,9 +154,12 @@ fn occurrences(d: &crate::query::catalog::Descriptor) -> Result<(String, String)
         Some(scope) => {
             let collection = descriptor(None, scope)?
                 .ok_or_else(|| IndexError::Invalid("missing catalog collection".into()))?;
+            let applicable = crate::query::compiler::family_applicability(collection, None)
+                .map(|guard| format!("({guard}) AND "))
+                .unwrap_or_default();
             Ok((
                 format!(
-                    "records r, {} AND ",
+                    "records r, {} AND {applicable}",
                     member_relation(collection, None, "c")?
                 ),
                 scope.to_owned(),
@@ -536,9 +545,9 @@ pub(crate) fn field_value_counts(
     let total_values = values.len() as u64;
     let clause_id = request.clause_id.as_deref();
     let selection = selected(target.as_ref());
-    let options = if !values.is_empty() && is_prerequisite_choice(d) {
-        validate_prerequisite_replacements(d, &request.query, clause_id, &values)?;
-        let counts = grouped_prerequisite_counts(
+    let options = if !values.is_empty() && is_grouped_string_member(d) {
+        validate_member_replacements(d, &request.query, clause_id, &values)?;
+        let counts = grouped_member_counts(
             connection,
             reader,
             d,
@@ -621,12 +630,14 @@ fn facet_value_context(
     }
 }
 
-fn is_prerequisite_choice(d: &Descriptor) -> bool {
-    matches!(d.binding, Binding::PrerequisiteMember { .. })
-        && d.definition.field_type == QueryFieldType::String
+fn is_grouped_string_member(d: &Descriptor) -> bool {
+    matches!(
+        d.binding,
+        Binding::PrerequisiteMember { .. } | Binding::OutcomeMember { .. }
+    ) && d.definition.field_type == QueryFieldType::String
 }
 
-fn grouped_prerequisite_counts(
+fn grouped_member_counts(
     connection: &Connection,
     reader: Option<&crate::SqliteIndexReader>,
     d: &Descriptor,
@@ -650,7 +661,7 @@ fn grouped_prerequisite_counts(
         .unwrap_or_else(|| "1".to_owned());
     // The self-excluded root query preserves other collection clauses. Applying
     // the remaining member predicate here keeps the value and its rank or
-    // modifier on the same prerequisite, even if multiple members match a root.
+    // modifier on the same member, even if multiple members match a root.
     let sql = format!(
         "SELECT {value}, COUNT(DISTINCT r.record_id) FROM {from} ({eligible}) AND ({member})
          AND ({state})='value' AND ({value}) IS NOT NULL GROUP BY 1",
@@ -666,7 +677,7 @@ fn grouped_prerequisite_counts(
         .collect::<Result<_, _>>()?)
 }
 
-fn validate_prerequisite_replacements(
+fn validate_member_replacements(
     d: &Descriptor,
     query: &ValidatedQuery,
     clause_id: Option<&str>,
@@ -769,13 +780,6 @@ fn count_options(
             .collect::<Result<BTreeMap<_, _>, _>>()?;
         return Ok(string_count_options(values, selected, &counts));
     }
-    if matches!(d.binding, Binding::HasProgression)
-        && values.len() > 1
-        && context.eligible_keys.is_none()
-        && let Some(reader) = reader
-    {
-        reader.reuse_full_progression_membership()?;
-    }
     let mut options = Vec::new();
     for value in values {
         let accepted = with_choice(&value)?;
@@ -853,8 +857,11 @@ fn matches_value_text(
     }
 }
 
-fn casting_spell_choices(
+// Search titles before paging, but leave literal identity and case intact.
+// Effect targets also include capability tokens with no associated record.
+fn record_choice_values(
     connection: &Connection,
+    field: &str,
     values: &mut Vec<QueryLiteral>,
     selected: &[QueryLiteral],
     text: Option<&str>,
@@ -863,10 +870,14 @@ fn casting_spell_choices(
         serde_json::to_string(values).map_err(|error| IndexError::Invalid(error.to_string()))?;
     let mut statement = connection.prepare(
         "SELECT r.key, r.name FROM json_each(?1) keys JOIN records r ON r.key=keys.value
-         WHERE r.source_type='spell' AND r.name_state='value'",
+         WHERE r.document_kind='Item' AND r.name_state='value'
+           AND (r.source_type='spell'
+                OR (NOT ?2 AND ((r.pack_id='classfeatures' AND r.source_type='feat')
+                             OR (r.pack_id='actionspf2e' AND r.source_type='action'))))",
     )?;
+    let spells = field == CASTING_PREREQUISITE_SPELL;
     let names = statement
-        .query_map([keys], |row| {
+        .query_map(rusqlite::params![keys, spells], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?.to_lowercase(),
@@ -885,9 +896,13 @@ fn casting_spell_choices(
     values.sort_by_cached_key(|value| match value {
         QueryLiteral::String(key) => {
             let name = names.get(key);
-            (name.is_none(), name, key.clone())
+            (
+                spells && name.is_none(),
+                name.cloned().unwrap_or_else(|| key.to_lowercase()),
+                key.clone(),
+            )
         }
-        _ => (true, None, String::new()),
+        _ => (true, String::new(), String::new()),
     });
     Ok(())
 }
@@ -915,9 +930,9 @@ pub(crate) fn field_values(
     let kind_counts = matches!(d.binding, Binding::RootKind)
         .then(|| kind_counts(connection, reader, &base, &request.context))
         .transpose()?;
-    let prerequisite_counts = is_prerequisite_choice(d)
+    let member_counts = is_grouped_string_member(d)
         .then(|| {
-            grouped_prerequisite_counts(
+            grouped_member_counts(
                 connection,
                 reader,
                 d,
@@ -927,7 +942,7 @@ pub(crate) fn field_values(
             )
         })
         .transpose()?;
-    let mut values = match kind_counts.as_ref().or(prerequisite_counts.as_ref()) {
+    let mut values = match kind_counts.as_ref().or(member_counts.as_ref()) {
         Some(counts) => counts.keys().cloned().map(QueryLiteral::String).collect(),
         None => enumerate_values(
             connection,
@@ -969,8 +984,17 @@ pub(crate) fn field_values(
         }
     }
     let selected = selected(target.as_ref());
-    if request.field == CASTING_PREREQUISITE_SPELL {
-        casting_spell_choices(connection, &mut values, &selected, request.text.as_deref())?;
+    if matches!(
+        request.field.as_str(),
+        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
+    ) {
+        record_choice_values(
+            connection,
+            &request.field,
+            &mut values,
+            &selected,
+            request.text.as_deref(),
+        )?;
     } else {
         super::value_order::sort_values(&d.definition.path, &mut values);
         if let Some(text) = &request.text {
@@ -998,8 +1022,8 @@ pub(crate) fn field_values(
     }
     let options = if let Some(counts) = kind_counts {
         kind_options(d, &base, page, &selected, &counts)?
-    } else if let Some(counts) = prerequisite_counts {
-        validate_prerequisite_replacements(d, &request.query, clause_id, &page)?;
+    } else if let Some(counts) = member_counts {
+        validate_member_replacements(d, &request.query, clause_id, &page)?;
         string_count_options(page, &selected, &counts)
     } else {
         count_options(
@@ -1158,8 +1182,17 @@ pub(crate) fn field_vocabulary(
         eligible_keys: request.eligible_keys.clone(),
     };
     let mut values = enumerate_values(connection, None, d, &base, &context, None)?;
-    if request.field == CASTING_PREREQUISITE_SPELL {
-        casting_spell_choices(connection, &mut values, &[], request.text.as_deref())?;
+    if matches!(
+        request.field.as_str(),
+        CASTING_PREREQUISITE_SPELL | PROGRESSION_EFFECT_TARGET | PROGRESSION_EFFECT_CONTRIBUTOR
+    ) {
+        record_choice_values(
+            connection,
+            &request.field,
+            &mut values,
+            &[],
+            request.text.as_deref(),
+        )?;
     } else {
         if let Some(text) = &request.text {
             let text = text.to_lowercase();

@@ -1,0 +1,6 @@
+# Implausible Purchase (Rogue)
+owner = "feats-srd:zCASpQconMmtJKQN"
+
+[[prerequisite]]
+clause = "Predictive Purchase"
+aliases."predictive purchase" = { target = "feats-srd:Yw0qVCDu94Y5TgxQ", title = "Predictive Purchase (Rogue)" }

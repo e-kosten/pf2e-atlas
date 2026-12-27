@@ -1,0 +1,348 @@
+use crate::test_support::open_reader;
+use std::collections::BTreeMap;
+
+/// Compare the paged reader to one ordered scan. Group the rows here without
+/// the reader's neighbor CTE so an early LIMIT or lost witness is observable.
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn reverse_pages_resolve_every_witness_in_provider_order() {
+    let path = std::env::var("ATLAS_AUDIT_INDEX").unwrap();
+    let reader = open_reader(path).unwrap();
+    let db = reader.native().unwrap();
+    let mut inventory = BTreeMap::<String, Vec<_>>::new();
+    let mut scan=db.prepare(
+        "SELECT o.target_subject,r.key,o.ordinal,o.timing,o.earliest_level,
+                min(o.selection='open' AND o.rank IS NOT NULL) OVER (PARTITION BY o.target_subject,r.key) AS broad
+           FROM progression_outcomes o
+           JOIN records r ON r.record_id=o.owner_record_id
+           LEFT JOIN progression_edges a ON a.kind='award' AND a.owner_record_id=o.owner_record_id
+             AND a.grant_part=o.grant_part AND a.step_index=o.step_index AND a.effect_index=o.effect_index
+             AND a.member_index=o.member_index
+           WHERE a.lane IS NULL OR a.lane='outcome'
+           ORDER BY o.target_subject,broad,r.level IS NULL,r.level,r.name_lookup_key,r.key,o.ordinal"
+    ).unwrap();
+    let mut rows = scan.query([]).unwrap();
+    while let Some(row) = rows.next().unwrap() {
+        inventory.entry(row.get(0).unwrap()).or_default().push((
+            row.get::<_, String>(1).unwrap(),
+            row.get::<_, usize>(2).unwrap(),
+            super::read_timing(row, 3).unwrap(),
+            row.get::<_, bool>(5).unwrap(),
+        ));
+    }
+    assert!(!inventory.is_empty());
+    let start = std::time::Instant::now();
+    let mut page_count = 0;
+    let mut witness_count = 0;
+    let mut with_lookahead = 0;
+    for (subject, witnesses) in &inventory {
+        let providers = witnesses.chunk_by(|a, b| a.0 == b.0).collect::<Vec<_>>();
+        for width in [25, 7] {
+            for offset in (0..providers.len())
+                .step_by(width)
+                .chain([providers.len() + 1])
+            {
+                reader.reset_read_metrics();
+                let page = reader
+                    .read_outcome_paths(None, Some(subject), offset, width)
+                    .unwrap();
+                let metrics = reader.read_metrics();
+                assert_eq!(metrics.source_body_decodes, 0);
+                assert!(metrics.sql_statements <= 3, "{metrics:?}");
+                let expected = providers
+                    .iter()
+                    .skip(offset)
+                    .take(width)
+                    .flat_map(|g| g.iter())
+                    .cloned()
+                    .collect::<Vec<_>>();
+                assert_eq!(page.has_more, offset + width < providers.len());
+                let actual = page
+                    .entries
+                    .iter()
+                    .map(|row| {
+                        assert_eq!(&row.subject, subject);
+                        (
+                            row.record.to_string(),
+                            row.ordinal,
+                            row.timing,
+                            row.broad_only,
+                        )
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(actual, expected, "{subject} at {offset}");
+                if width == 25 && !expected.is_empty() {
+                    page_count += 1;
+                    witness_count += expected.len();
+                    with_lookahead +=
+                        expected.len() + providers.get(offset + width).map_or(0, |v| v.len());
+                }
+            }
+        }
+    }
+    eprintln!(
+        "{} subjects, {page_count} pages of 25, {witness_count} visible witnesses, {with_lookahead} with lookahead. Both widths and empty pages took {:?}",
+        inventory.len(),
+        start.elapsed()
+    );
+}
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn mixed_options_and_schedules_share_their_stored_decision() {
+    use atlas_domain::{ActivationCondition, Effect, GuardTest};
+    use atlas_record::progression::awards::GrantPart;
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let db = reader.native().unwrap();
+    let grants = |key| {
+        db.prepare(
+            "SELECT p.grant_json FROM records r JOIN record_progression p USING(record_id)
+                    WHERE r.key=? AND p.part>0 ORDER BY p.part",
+        )
+        .unwrap()
+        .query_map([key], |r| r.get::<_, String>(0))
+        .unwrap()
+        .map(|s| {
+            let part = serde_json::from_str::<GrantPart>(&s.unwrap()).unwrap();
+            assert!(part.valid());
+            part
+        })
+        .collect::<Vec<_>>()
+    };
+    let threshold = grants("classfeatures:vEiENk0IzuzRQesp");
+    let gate = &threshold[0].grant;
+    let kinetic = gate
+        .prompts
+        .iter()
+        .find(|p| matches!(p.domain, atlas_domain::Domain::KineticElement))
+        .unwrap();
+    assert!(kinetic.availability.is_some());
+    assert_eq!(kinetic.availability, gate.steps[0].condition);
+    let background = grants("backgrounds:0tVUXurNRQEyXKfs");
+    assert_eq!(background.len(), 2); // Independent Lore stays separate.
+    let mixed = &background[0].grant.steps;
+    assert_eq!(mixed.len(), 2);
+    for (index, step) in mixed.iter().enumerate() {
+        let Some(ActivationCondition::Test(GuardTest::Choice {
+            producer, option, ..
+        })) = &step.condition
+        else {
+            panic!("missing shared option");
+        };
+        let [Effect::Proficiency(skill), Effect::Receive(receipt)] = step.effects.as_slice() else {
+            panic!("a skill and its feat must be awarded together");
+        };
+        assert_eq!(*option, index);
+        assert_eq!(skill.producer.zip(skill.option), Some((*producer, *option)));
+        let rank = background[0].grant.rank(step, skill).unwrap();
+        assert!(rank.activation.is_none());
+        assert!(receipt.declaration.is_some());
+        let award = background[0].award(index, 1).unwrap();
+        assert_eq!(&award.receipt, receipt.as_ref());
+        assert_eq!(award.condition, step.condition);
+        assert_eq!(award.timing, step.timing);
+        assert!(award.proof.declaration.is_some());
+    }
+    let mut tome = grants("classfeatures:oADE2kM43wpF7MT5");
+    let pair = tome.iter_mut().find(|g| g.grant.steps.len() == 8).unwrap();
+    pair.grant.choice.as_mut().unwrap().options[0].picks = 1;
+    assert!(!pair.valid(), "second pick requires a two-slot choice");
+    let familiar = grants("classfeatures:yksPhweBZYVCsE1A");
+    let formula = familiar
+        .iter()
+        .filter(|g| g.grant.key == "/system/rules/0")
+        .collect::<Vec<_>>();
+    assert_eq!(formula.len(), 1);
+    assert_eq!(formula[0].grant.steps.len(), 4);
+    let bard = grants("feats-srd:NSyzjkDdQU2A75mX");
+    assert_eq!(bard.len(), 2); // Repertoire rule plus one sourced schedule.
+    assert_eq!(
+        bard[1]
+            .grant
+            .steps
+            .iter()
+            .map(|s| s.effects.len())
+            .collect::<Vec<_>>(),
+        [1, 2, 1]
+    );
+}
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn spell_lists_share_one_subject_per_tradition_and_replay_the_same_guards() {
+    use atlas_domain::{
+        Capability, CapabilityGuard, ClassTraditionSource, Condition, Effect, GuardTest,
+        SpellTradition::*,
+    };
+    use atlas_record::progression::capability_key;
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let mut features = std::collections::BTreeSet::new();
+    for (tradition, fixed) in [(Arcane, 2), (Divine, 3), (Occult, 3), (Primal, 1)] {
+        let list = Capability::SpellList { tradition };
+        let subject = capability_key(list.clone()).unwrap();
+        assert_ne!(
+            subject,
+            capability_key(Capability::Spellcasting { tradition }).unwrap()
+        );
+        let reverse = reader
+            .read_outcome_paths(None, Some(&subject), 0, 25)
+            .unwrap();
+        assert!(!reverse.has_more);
+        assert_eq!(reverse.entries.len(), fixed + 3);
+        let mut conditional = vec![];
+        for path in reverse.entries {
+            features.insert(path.record.clone());
+            assert_eq!(path.timing.earliest_level, Some(1));
+            assert!(path.picks.is_none());
+            let Effect::Advancement(change) = &path.outcome else {
+                panic!("list was a receipt")
+            };
+            assert_eq!(change.target(), list);
+            if let Some(condition) = &path.condition {
+                let Condition::Test(GuardTest::Capability {
+                    test:
+                        CapabilityGuard::ClassTradition {
+                            source,
+                            tradition: required,
+                        },
+                }) = condition
+                else {
+                    panic!("unexpected list condition")
+                };
+                assert_eq!(*required, tradition);
+                conditional.push(*source);
+            }
+            let forward = reader
+                .read_outcome_paths(Some(&path.record), None, 0, 25)
+                .unwrap();
+            let matches = forward
+                .entries
+                .iter()
+                .filter(|other| other.subject == subject)
+                .collect::<Vec<_>>();
+            let [route] = matches.as_slice() else {
+                panic!("missing or duplicate list for {}", path.record)
+            };
+            assert_eq!(route.condition, path.condition);
+            assert_eq!(route.outcome, path.outcome);
+            assert_eq!(route.timing, path.timing);
+        }
+        assert_eq!(conditional.len(), 3);
+        use ClassTraditionSource::*;
+        for choice in [Bloodline, Patron, Eidolon] {
+            assert!(conditional.contains(&choice));
+        }
+    }
+    assert_eq!(features.len(), 12);
+}
+
+#[test]
+#[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
+fn contributed_decisions_are_atomic_in_every_direction() {
+    let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    let key = |s: &str| atlas_domain::RecordKey::parse(s).unwrap();
+    let psi = key("feats-srd:HkbP5zbN2meRiP7w");
+    let dream = key("classfeatures:8dAm3ULUqaK4N5a7");
+    let imaginary = key("spells-srd:sUr5KCpeE6AXfvPp");
+    let adept = key("classfeatures:Obm4ItMIIr0whYeO");
+    let second = key("classfeatures:ZEUxZ4Ta1kDPHiq5");
+    let regalia = key("classfeatures:DhdLzrcMvB93Rjmt");
+    for (owner, n, groups, pick) in [
+        (&psi, 18, 6, true),
+        (&key("feats-srd:KgD26HpSrKyciB8f"), 18, 6, true),
+        (&key("feats-srd:OW3W2vMARiojda7e"), 12, 6, true),
+        (&adept, 11, 11, true),
+        (&second, 11, 11, false),
+    ] {
+        let mut offset = 0;
+        let page = loop {
+            let page = reader
+                .read_outcome_paths(Some(owner), None, offset, 1)
+                .unwrap();
+            if page.grants.values().any(|g| !g.contributions().is_empty()) {
+                break page;
+            }
+            assert!(page.has_more, "missing contributed decision on {owner}");
+            offset += 1;
+        };
+        assert_eq!(page.entries.len(), n);
+        assert_eq!(page.grants.len(), 1);
+        let body = page.grants.values().next().unwrap();
+        assert_eq!(body.contributions().len(), groups);
+        assert_eq!(
+            body.choice.as_ref().map(|choice| choice.options[0].picks),
+            pick.then_some(1)
+        );
+        if page.has_more {
+            assert!(
+                reader
+                    .read_outcome_paths(Some(owner), None, offset + 1, 1)
+                    .unwrap()
+                    .grants
+                    .values()
+                    .all(|g| g.contributions().is_empty())
+            );
+        }
+        for member in &page.entries {
+            let incoming = reader
+                .read_outcome_paths(None, Some(&member.subject), 0, 12)
+                .unwrap();
+            let reverse = incoming
+                .entries
+                .iter()
+                .find(|p| p.record == *owner && p.ordinal == member.ordinal)
+                .unwrap();
+            assert_eq!(member.condition, reverse.condition);
+            assert_eq!(member.outcome, reverse.outcome);
+        }
+    }
+    let (focused, more) = reader
+        .contributed_outcomes(
+            &dream,
+            Some((
+                &psi,
+                "/system/rules/1/choices",
+                atlas_domain::query::ContributionRole::Offers,
+                &imaginary,
+            )),
+            0,
+            1,
+        )
+        .unwrap();
+    assert!(!more);
+    assert_eq!(focused.len(), 3);
+    assert_eq!(focused.iter().filter(|p| p.condition.is_some()).count(), 2);
+    assert!(
+        focused
+            .iter()
+            .any(|p| p.subject == imaginary.to_string() && p.condition.is_none())
+    );
+    assert!(
+        reader
+            .contributed_outcomes(
+                &regalia,
+                Some((
+                    &psi,
+                    "/system/rules/1/choices",
+                    atlas_domain::query::ContributionRole::Offers,
+                    &imaginary
+                )),
+                0,
+                1
+            )
+            .unwrap()
+            .0
+            .is_empty()
+    );
+    let mut providers = std::collections::BTreeSet::new();
+    for offset in 0..4 {
+        let page = reader
+            .read_outcome_paths(Some(&regalia), None, offset, 1)
+            .unwrap();
+        assert_eq!(page.contributions.len(), 1);
+        providers.insert(page.contributions[0].record.clone());
+    }
+    assert_eq!(providers.len(), 4);
+    assert!(providers.contains(&adept) && providers.contains(&second));
+    assert!(!providers.contains(&key("classfeatures:QEtgbY8N2V4wTbsI")));
+}

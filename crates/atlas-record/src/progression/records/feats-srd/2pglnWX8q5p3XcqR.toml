@@ -1,0 +1,11 @@
+# Syu Tak-nwa's Skillful Tresses
+owner = "feats-srd:2pglnWX8q5p3XcqR"
+
+[[prerequisite]]
+clause = "Living Hair"
+
+[prerequisite.require]
+kind = "item_choice"
+choice = "witch_living_hair"
+target = "feats-srd:XHaxSBOaFMnBbBKt"
+title = "Witch's Armaments"

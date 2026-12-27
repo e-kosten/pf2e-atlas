@@ -1,0 +1,7 @@
+# Convocation Scout
+owner = "backgrounds:gyqIA8jb50AnYCvw"
+
+[lore.alternative]
+clause = "You're also trained in the Politics Lore skill or a Lore skill associated with your school."
+name = "Politics Lore"
+restriction = "a Lore skill associated with your school"

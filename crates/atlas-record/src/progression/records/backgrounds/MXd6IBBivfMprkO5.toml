@@ -1,0 +1,7 @@
+# Ghostwriter
+owner = "backgrounds:MXd6IBBivfMprkO5"
+
+[lore.alternative]
+clause = "You're also trained in the Scribing Lore skill or a Lore skill associated with your school."
+name = "Scribing Lore"
+restriction = "a Lore skill associated with your school"

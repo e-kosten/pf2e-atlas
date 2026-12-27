@@ -1,0 +1,6 @@
+# Bardic Lore
+owner = "feats-srd:uVXEZblPRuCyPRua"
+
+[lore.restricted]
+name = "Bardic Lore"
+clause = "you can't increase your proficiency rank in Bardic Lore by any other means."

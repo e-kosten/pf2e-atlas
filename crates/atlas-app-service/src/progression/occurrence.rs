@@ -1,13 +1,46 @@
 use super::ProgressionAccessKind;
 use atlas_app_model::{
     ProgressionAccessMechanismView as Mechanism, ProgressionAccessOccurrenceView as Occurrence,
-    ProgressionAccessRole as Role, ProgressionPrerequisiteLevelView,
-    ProgressionRouteEvidenceKind as EvidenceKind, ProgressionRouteEvidenceView,
-    ProgressionRouteLevelView as Level, ProgressionSelectorView,
+    ProgressionAccessRole as Role, ProgressionRouteEvidenceKind as EvidenceKind,
+    ProgressionRouteEvidenceView, ProgressionRouteLevelView as Level, ProgressionSelectorView,
 };
 use atlas_domain::RecordKey;
 use atlas_record::{progression::access::AccessMechanism, source_content::SourceContentLocator};
 use atlas_search::{AtlasRetrievalService, IndexedFeatAccess};
+
+/// Add all matching native pools to the selected routes, in one lookup per page.
+/// A direct ancestry destination has no matching feat memberships.
+pub(super) fn describe_ancestry_access<'a>(
+    retrieval: &AtlasRetrievalService,
+    endpoints: impl Iterator<Item = (&'a mut Occurrence, &'a RecordKey)>,
+) -> crate::AppServiceResult<()> {
+    let targets = endpoints
+        .filter(|(route, _)| {
+            matches!(
+                route.mechanism,
+                Mechanism::Selectable {
+                    selection: atlas_domain::AccessSelection::AdoptedAncestryFeat { .. },
+                }
+            )
+        })
+        .collect::<Vec<_>>();
+    if targets.is_empty() {
+        return Ok(());
+    }
+    let memberships = retrieval
+        .ancestry_feat_memberships(&targets.iter().map(|(_, key)| *key).collect::<Vec<_>>())?;
+    for (route, target) in targets {
+        if let Some(traits) = memberships.get(target) {
+            for key in traits {
+                let label = retrieval.trait_label(key).unwrap_or(key);
+                route.label.push_str(&format!(" · {label} feat pool"));
+            }
+        } else {
+            route.label = "Ancestry choice".into();
+        }
+    }
+    Ok(())
+}
 
 pub(super) fn indexed_selector(route: &IndexedFeatAccess) -> Option<Box<ProgressionSelectorView>> {
     selector(
@@ -37,25 +70,72 @@ fn selector(
     else {
         return None;
     };
+    let mut facts = vec![];
+    let mut restrictions = vec![];
+    if let Some(maximum) = maximum_feat_level {
+        facts.push(format!("Choose a feat of level {maximum} or lower"));
+    }
+    for slug in excluded_traits {
+        let fact = format!("Excludes feats with the {slug} trait");
+        restrictions.push(fact.clone());
+        facts.push(fact);
+    }
+    if let Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel { authored_text }) =
+        effective_level
+    {
+        facts.push(authored_text.clone());
+    }
+    if *repeatable {
+        facts.push("Can be selected more than once".into());
+    }
+    if matches!(
+        option_tag,
+        Some(atlas_domain::SelectedClassOption::BardMuse)
+    ) {
+        let fact = "Choose a muse through Bard Dedication to access its feats.";
+        restrictions.push(fact.into());
+        facts.push(fact.into());
+    }
     Some(Box::new(ProgressionSelectorView {
         class: class.to_string(),
         dedication: dedication.to_string(),
+        dedication_title: None,
         selector_level: *selector_level,
         maximum_feat_level: *maximum_feat_level,
         excluded_traits: excluded_traits.clone(),
-        // The checked selector reader populates this field only for its verified
-        // half-character-level prerequisite template.
-        prerequisite_level: effective_level.as_ref().map(|text| {
-            ProgressionPrerequisiteLevelView::HalfCharacterLevel {
-                authored_text: text.clone(),
-            }
-        }),
+        prerequisite_level: effective_level.clone(),
         repeatable: *repeatable,
-        requires_bard_muse: option_tag.as_deref() == Some("bard-muse"),
+        option_tag: *option_tag,
+        facts,
+        restrictions,
         authored_notes: notes.clone(),
         occurrence_id: occurrence_id.to_owned(),
         evidence: evidence_view(EvidenceKind::MulticlassSelector, locator, None),
     }))
+}
+
+/// The prepared selection address is the same whether a member is reached
+/// through a named selector or through an individual qualified pool.
+pub(super) fn selection(
+    source: &SourceContentLocator,
+    mechanism: &AccessMechanism,
+    member: &RecordKey,
+    level: Option<u8>,
+) -> crate::AppServiceResult<Option<Occurrence>> {
+    let AccessMechanism::Selectable { pool, .. } = mechanism else {
+        return Ok(None);
+    };
+    let invalid = || crate::AppServiceError::invalid_request("This selection is unavailable.");
+    let name = serde_json::to_value(pool).map_err(|_| invalid())?;
+    let access = IndexedFeatAccess {
+        occurrence_id: format!("choice:{}", name.as_str().ok_or_else(invalid)?),
+        fact: atlas_record::progression::access::FeatAccess {
+            source: source.clone(),
+            target: member.clone(),
+            mechanism: mechanism.clone(),
+        },
+    };
+    Ok(explicit(&access, member, level))
 }
 
 pub(super) fn explicit(
@@ -92,20 +172,50 @@ fn explicit_facts(
     occurrence_id: &str,
 ) -> Option<Facts> {
     let (mechanism, route_level, evidence) = match mechanism {
+        AccessMechanism::Selectable {
+            level,
+            selection,
+            witnesses,
+            offered,
+            ..
+        } => {
+            let mut evidence = vec![evidence_view(EvidenceKind::Selection, locator, None)];
+            for field in witnesses {
+                let mut source = locator.clone();
+                source.field.clone_from(field);
+                evidence.push(evidence_view(EvidenceKind::Selection, &source, None));
+            }
+            return Some((
+                Mechanism::Selectable {
+                    selection: *selection,
+                },
+                offered.then_some(Level::Offered { level: *level }),
+                evidence,
+            ));
+        }
         AccessMechanism::ArchetypeFeat {
             level,
             skill,
             evidence,
+            listing,
             ..
-        } => (
-            Mechanism::ArchetypeFeat { skill_feat: *skill },
-            Some(Level::Offered { level: *level }),
-            evidence_view(
-                EvidenceKind::ArchetypeListing,
-                &evidence.field,
-                Some(&evidence.path),
-            ),
-        ),
+        } => {
+            let evidence = std::iter::once(evidence)
+                .chain(&listing.supporting)
+                .map(|citation| {
+                    evidence_view(
+                        EvidenceKind::ArchetypeListing,
+                        &citation.field,
+                        Some(&citation.path),
+                    )
+                })
+                .collect();
+            return Some((
+                Mechanism::ArchetypeFeat { skill_feat: *skill },
+                Some(Level::Offered { level: *level }),
+                evidence,
+            ));
+        }
         AccessMechanism::ClassOption { level } => (
             Mechanism::ClassChoice {},
             Some(Level::Offered { level: *level }),
@@ -198,6 +308,14 @@ pub(super) fn evidence_view(
     }
 }
 
+pub(super) fn occurrence_id(provider: &str, target: &str, identity: &str) -> String {
+    format!(
+        "{}:{provider}{}:{target}{identity}",
+        provider.len(),
+        target.len()
+    )
+}
+
 pub(super) fn occurrence(
     provider: &RecordKey,
     target: &RecordKey,
@@ -209,12 +327,9 @@ pub(super) fn occurrence(
 ) -> Occurrence {
     let provider = provider.to_string();
     let target = target.to_string();
-    let id = format!(
-        "{}:{provider}{}:{target}{occurrence_id}",
-        provider.len(),
-        target.len()
-    );
+    let id = self::occurrence_id(&provider, &target, occurrence_id);
     let (kind, label) = match &mechanism {
+        Mechanism::BuildChoice { .. } => (Role::Offer, "Potential choice"),
         Mechanism::ClassFeat {} => (Role::Offer, "Class feat"),
         Mechanism::ArchetypeFeat {
             skill_feat: true, ..
@@ -224,6 +339,10 @@ pub(super) fn occurrence(
         Mechanism::ClassArchetypeChoice { .. } => (Role::Offer, "Class archetype"),
         Mechanism::RequiredDedication { .. } => (Role::RequiredDedication, "Required dedication"),
         Mechanism::MulticlassFeat { .. } => (Role::Offer, "Multiclass feat"),
+        Mechanism::Selectable {
+            selection: atlas_domain::AccessSelection::AdoptedAncestryFeat { .. },
+        } => (Role::Offer, "Conditional access"),
+        Mechanism::Selectable { .. } => (Role::Offer, "Potential choice"),
         Mechanism::AncestryFeat { .. } => (Role::Offer, "Ancestry feat"),
         Mechanism::ScheduledGrant { .. } => (Role::Grant, "Scheduled grant"),
         Mechanism::FixedGrant { .. } => (Role::Grant, "Granted by dedication"),
@@ -238,8 +357,7 @@ pub(super) fn occurrence(
         target,
         printed_level,
         route_level,
-        grant_choices: Vec::new(),
-        allow_duplicate: None,
+        award: None,
         mechanism,
         evidence: evidence.into_iter().collect(),
         qualification: None,
@@ -303,6 +421,7 @@ pub(super) fn heritage_feat(
 pub(super) fn native_ancestry(
     feat: &atlas_search::NativeAncestryFeat,
     heritage: &RecordKey,
+    pool: Option<&str>,
 ) -> Occurrence {
     let evidence = [
         (heritage, "/system/ancestry/slug"),
@@ -325,7 +444,7 @@ pub(super) fn native_ancestry(
         "native-ancestry-feat",
         feat.level,
         Mechanism::AncestryFeat {
-            pool: None,
+            pool: pool.map(str::to_owned),
             trait_key: feat.trait_key.clone(),
         },
         Some(Level::Printed {}),

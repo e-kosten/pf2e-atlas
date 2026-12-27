@@ -1,0 +1,8 @@
+# Nocturnal Senses
+owner = "feats-srd:k0NNa5Ko4XhDdBYB"
+
+[capability]
+kind = "sense"
+sense = "darkvision"
+clause = "While raging, if you have low-light vision you gain darkvision, and if you have scent the range of your imprecise scent increases to 60 feet."
+condition = { restriction = { text = "Only while raging and only if you have low-light vision." } }

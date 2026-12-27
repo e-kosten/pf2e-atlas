@@ -1,10 +1,11 @@
+import type { ProgressionTarget } from "./progressionLocation";
 import {
   progressionSearch,
   progressionResultsSearch,
   type ProgressionResults,
   type ProgressionMode,
+  type ProgressionFocus,
 } from "./progressionLocation";
-import type { ProgressionSubject } from "../generated/atlas";
 import { linkOptions } from "@tanstack/react-router";
 import type { RecordNavigationView } from "../generated/atlas";
 import {
@@ -213,12 +214,13 @@ export function characterDestination(
 }
 
 export function progressionDestination(
-  subject: ProgressionSubject,
+  subject: ProgressionTarget,
   mode?: ProgressionMode,
+  focus?: ProgressionFocus,
 ) {
   return linkOptions({
     to: "/characters/progression",
-    search: progressionSearch(subject, mode),
+    search: progressionSearch(subject, mode, focus),
   });
 }
 

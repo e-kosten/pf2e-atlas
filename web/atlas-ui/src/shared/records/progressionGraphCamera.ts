@@ -48,6 +48,15 @@ function union(a: Box, b: Box): Box {
   };
 }
 
+function containsBox(bounds: Box, box: Box) {
+  return (
+    box.x >= bounds.x &&
+    box.y >= bounds.y &&
+    box.x + box.width <= bounds.x + bounds.width &&
+    box.y + box.height <= bounds.y + bounds.height
+  );
+}
+
 function closestTranslation(start: number, size: number, inset: number, space: number) {
   if (size > space) return (space - size) / 2 + inset - start;
   return Math.max(inset - start, Math.min(0, inset + space - start - size));
@@ -67,6 +76,23 @@ export function revealGraphCard(
   view: GraphViewport,
 ) {
   return revealBox(screenBox(nodeBox(node), view), viewportBounds(viewport), view);
+}
+
+// Fresh visits keep the selected card legible. Explicit Fit and restored
+// cameras never use this minimum.
+export function initialGraphView(
+  selected: ProgressionNode,
+  viewport: CardSize,
+  fitted: GraphViewport,
+) {
+  const zoom = Math.min(0.9, focusGraphCard(selected, viewport).zoom);
+  if (fitted.zoom >= zoom) return fitted;
+  const scale = zoom / fitted.zoom;
+  return revealGraphCard(selected, viewport, {
+    zoom,
+    x: viewport.width / 2 + (fitted.x - viewport.width / 2) * scale,
+    y: viewport.height / 2 + (fitted.y - viewport.height / 2) * scale,
+  });
 }
 
 export function reorientGraphCamera(
@@ -179,18 +205,18 @@ export function frameGraphExpansion(
     (box, node) => union(box, screenBox(nodeBox(node), view)),
     anchorBox,
   );
-  const oversized = region.width > bounds.width || region.height > bounds.height;
-  const next = revealBox(oversized ? anchorBox : region, bounds, view);
-  const offscreen =
-    oversized &&
-    byExpansion.some((node) => {
-      const box = screenBox(nodeBox(node), next);
-      return (
-        box.x < bounds.x ||
-        box.y < bounds.y ||
-        box.x + box.width > bounds.x + bounds.width ||
-        box.y + box.height > bounds.y + bounds.height
-      );
-    });
+  // If the whole branch fits, let it use the gutter before hiding cards.
+  // revealBox centers a region that exceeds the padded bounds on either axis.
+  const oversized = region.width > viewport.width || region.height > viewport.height;
+  if (!oversized) return { view: revealBox(region, bounds, view), offscreen: false };
+
+  // A restored or fullscreen camera can leave the card inside the gutter.
+  // When the branch cannot fit, pan only if the card itself is clipped.
+  const next = containsBox({ x: 0, y: 0, ...viewport }, anchorBox)
+    ? view
+    : revealBox(anchorBox, bounds, view);
+  const offscreen = byExpansion.some(
+    (node) => !containsBox(bounds, screenBox(nodeBox(node), next)),
+  );
   return { view: next, offscreen };
 }

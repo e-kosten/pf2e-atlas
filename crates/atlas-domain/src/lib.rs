@@ -1,22 +1,63 @@
 #![deny(unsafe_code)]
 
+mod access;
+pub use access::{AccessSelection, PrerequisiteLevel};
+mod advancement;
 pub mod categories;
+pub use advancement::{
+    Advancement, Capability, CapabilityChange, CapabilityGuard, ChangeOperation,
+    ClassTraditionSource, DarkvisionExclusion, Movement,
+};
+mod proficiency;
+pub use proficiency::{
+    Expiration, GrantLifetime, ProficiencyChange, ProficiencyState, ProhibitedUse,
+    ScopedPermission, SelectionPool,
+};
+mod build_choice;
+pub use build_choice::BuildChoice;
+mod decision;
+pub use decision::{
+    BoundRank, Choice, ContributionGroup, Domain, Effect, EffectAddress, Grant, Literal,
+    OptionTerms, Prompt, RankContext, RankRef, Slot, Step, Training,
+};
+mod outcomes;
+pub use outcomes::{
+    FeatSubstitution, OutcomeDuration, OutcomeSelection, OutcomeTiming, OutcomeTrigger,
+    ProficiencyDecision, ProficiencyEquipment, ProficiencyGate, ProficiencyOutcome,
+    ProficiencyReplacement, ProficiencyStage, ReplacementScope, SkillBinding, SkillPickRef,
+};
+mod prerequisites;
+pub use prerequisites::{
+    BuildCondition, BuildFact, CastingRequirement, CharacterRequirement, CompanionQualification,
+    ConditionReference, CountRequirement, CountedBuildFacts, DivineRequirement, FeatCategory,
+    QualifiedCompanionRequirement, QualifiedProficiencySubject, Sanctification,
+    SelectionRequirement, Size,
+};
 mod progression;
 pub use progression::{
-    ActorSave, AttackScope, Attribute, BuildCapability, ChampionReactionEffect, ClassProficiency,
+    ActorSave, AttackScope, Attribute, ChampionReactionEffect, ClassProficiency,
     CompanionAttackName, CompanionKind, DistinctSkillSet, DivineFont, Element, ElementalPhilosophy,
     ItemChoiceRequirement, KitsuneForm, MagaambyanBranch, NecromancerSelector, ProficiencyRank,
-    ProficiencySubject, SelectedClassOption, SkillGroup, TraditionSelector, TraditionSkillSource,
-    UnarmedAttack, Werecreature,
+    ProficiencySubject, ProgressionRoutePrerequisitePolicy, SelectedClassOption, SkillGroup,
+    TraditionSelector, TraditionSkillSource, UnarmedAttack, Werecreature,
 };
+mod spell_advancement;
+pub use spell_advancement::{SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence};
 mod casting;
 pub use casting::{
     CastingCriterion, CastingMode, InnateSpellOrigin, NamedSpellAccess, RankComparison, SpellGrant,
     SpellQualification, SpellTradition,
 };
+mod deferred;
+pub use deferred::{ContributionMember, Contributor, DeferredGrantScope, PriorPrompt};
+mod receipt;
+pub use receipt::{
+    AwardDeclaration, PsiCantripRole, Receipt, ReceiptLane, ReceiptRole, SpellBenefit,
+};
 mod grant;
 pub use grant::{
-    GrantChoice, GrantComparison, GrantExpression, GrantOption, UnsupportedGrantReason,
+    ActivationCondition, Condition, GrantChoice, GrantComparison, GrantOption, GuardTest,
+    ProgressionGrantTriggerTiming, UnsupportedGrantReason,
 };
 
 mod name_lookup;

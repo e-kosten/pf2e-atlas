@@ -1,17 +1,17 @@
+use crate::progression::EntryTest;
 mod build_conditions;
 mod build_selections;
 mod casting;
-pub(super) mod mixed;
+mod declared;
 mod qualified_companions;
 mod qualified_proficiency;
 mod remaining_build_facts;
-mod reviewed;
 mod skill_groups;
 
 use super::{
-    Attribute, ClassChoice, PrerequisiteEvidence, PrerequisiteExpression as Expression,
-    ProficiencyRank, ProficiencySubject, ProgressionIndex, Qualification, TextRange,
-    is_prerequisite_family, is_standalone_casting_operand, normalize_title,
+    Attribute, ClassChoice, EntryCondition as Expression, PrerequisiteEvidence, ProficiencyRank,
+    ProficiencySubject, ProgressionIndex, Qualification, TextRange, is_prerequisite_family,
+    is_standalone_casting_operand, normalize_title,
 };
 use crate::source_content::{
     ContentReferenceKind, ContentReferenceOccurrence, ContentReferenceResolution,
@@ -29,7 +29,7 @@ pub(super) struct ClauseParser<'a> {
     pub owner_archetype: Option<&'a str>,
     pub owner_class_traits: &'a [String],
     pub owner_traits: &'a [String],
-    pub assurance_skill_scope: bool,
+    pub declaration: Option<&'a super::mappings::Clause>,
     pub index: &'a ProgressionIndex,
 }
 
@@ -64,9 +64,9 @@ impl<'a> Fragment<'a> {
     }
 
     fn unresolved(self) -> Expression {
-        Expression::Unresolved {
+        Expression::Test(EntryTest::Unresolved {
             text: self.text.to_owned(),
-        }
+        })
     }
 }
 
@@ -79,8 +79,8 @@ enum Operator {
 impl Operator {
     fn group(self, children: Vec<Expression>) -> Expression {
         match self {
-            Self::And => Expression::AllOf { children },
-            Self::Or => Expression::AnyOf { children },
+            Self::And => Expression::All(children),
+            Self::Or => Expression::Any(children),
         }
     }
 }
@@ -91,7 +91,19 @@ impl ClauseParser<'_> {
             text: self.source.trim_start(),
             start: self.source.len() - self.source.trim_start().len(),
         };
-        let fragment = source.sub(0, source.text.trim_end_matches(['.', ' ']).len());
+        let fragment = source.sub(0, super::title::clause_body(self.source).len());
+        if let Some(claim) = self.declaration {
+            // A reviewed operand reserves its clause, even if a record later takes
+            // the whole clause as its title or the intended target disappears.
+            let result = if let Some(input) = &claim.require {
+                self.bind(fragment, input)
+            } else if let Some(alias) = self.alias(fragment.text) {
+                self.aliased_record(fragment, alias)
+            } else {
+                self.casting(fragment, None)
+            };
+            return result.unwrap_or_else(|| self.unresolved());
+        }
         // Complete written conditions reserve their meaning ahead of bare-title
         // lookup. Explicit references and reviewed mappings keep priority.
         if !looks_like_reference(fragment.text)
@@ -99,8 +111,7 @@ impl ClauseParser<'_> {
             && !self.source.contains('<')
             && self.source.len() <= 1024
             && let Some(expression) = self
-                .reviewed_clause(fragment)
-                .or_else(|| self.build_condition(fragment))
+                .build_condition(fragment)
                 .or_else(|| self.qualified_casting(fragment))
                 .or_else(|| self.qualified_proficiency(fragment))
                 .or_else(|| self.qualified_companion(fragment))
@@ -126,7 +137,7 @@ impl ClauseParser<'_> {
         if let Some((operator, parts)) = &group
             && let Some(expression) = self.group(*operator, parts)
         {
-            if matches!(&expression, Expression::AnyOf { children } if standalone_casting_alternative(children))
+            if matches!(&expression, Expression::Any(children) if standalone_casting_alternative(children))
                 && let Some(casting) = self.casting(fragment, group.as_ref())
             {
                 return casting;
@@ -169,7 +180,7 @@ impl ClauseParser<'_> {
             .collect();
         let known_count = children
             .iter()
-            .filter(|child| !matches!(child, Expression::Unresolved { .. }))
+            .filter(|child| !matches!(child, Expression::Test(EntryTest::Unresolved { .. })))
             .count();
         // An unmatched operand can carry a shared qualifier, as in
         // "Medium or Small size". Only preserve partial parsing for a known
@@ -191,12 +202,12 @@ impl ClauseParser<'_> {
     ) -> Expression {
         let reference = super::ConditionReference {
             record_key: option.key.clone(),
-            name_range: name.range(),
         };
-        Expression::BuildCondition {
+        Expression::Test(EntryTest::BuildCondition {
             condition: super::BuildCondition::Selection(selector.selection(reference)),
+            name_range: Some(name.range()),
             label: label.to_owned(),
-        }
+        })
     }
 
     fn class_choice(
@@ -209,6 +220,17 @@ impl ClauseParser<'_> {
         }
         let title = normalize_title(fragment.text);
         let choice = ClassChoice::for_requirement(&title, self.owner_class_traits)?;
+        // A literal title already passed through named_reference, including
+        // its ambiguity checks. The order grammar supports only full names
+        // and the reviewed alternatives in build_selections.
+        if choice.selects_by_title()
+            && group.is_none()
+            && (self.index.candidates.contains_key(&title)
+                || choice.selector
+                    == super::class_choice::Selector::Class(super::SelectedClassOption::DruidOrder))
+        {
+            return None;
+        }
         if self.index.mappings.contains_key(&title) {
             return None;
         }
@@ -313,9 +335,27 @@ impl ClauseParser<'_> {
 
     fn unresolved(&self) -> Expression {
         // The canonical visible text is retained for unsupported markup too.
-        Expression::Unresolved {
+        Expression::Test(EntryTest::Unresolved {
             text: self.visible.trim().to_owned(),
-        }
+        })
+    }
+
+    fn aliased_record(
+        &self,
+        fragment: Fragment<'_>,
+        mapping: &super::mappings::Alias,
+    ) -> Option<Expression> {
+        let candidate = self.index.mapped_candidate(mapping).filter(|candidate| {
+            candidate.family == "feat"
+                && matches!(candidate.key.pack().as_str(), "feats-srd" | "classfeatures")
+                && (candidate.key.pack().as_str() != "classfeatures" || candidate.class_feature)
+        })?;
+        Some(Expression::Test(EntryTest::Record {
+            record_key: candidate.key.clone(),
+            label: fragment.text.to_owned(),
+            evidence: PrerequisiteEvidence::qualified(&candidate.key),
+            text_range: Some(fragment.range()),
+        }))
     }
 
     fn atom(&self, fragment: Fragment<'_>) -> Option<Expression> {
@@ -333,10 +373,10 @@ impl ClauseParser<'_> {
         if let Some((rank, subject)) = proficiency_parts(fragment.text)
             && let Some(subject) = proficiency_subject(subject)
         {
-            return Some(Expression::Proficiency {
+            return Some(Expression::Test(EntryTest::Proficiency {
                 subject,
                 minimum: rank,
-            });
+            }));
         }
         if let Some(attribute) = attribute_minimum(fragment.text) {
             return Some(attribute);
@@ -350,25 +390,11 @@ impl ClauseParser<'_> {
                     ProficiencySubject::SkillGroup { group },
                 ));
             }
-            if let Some(capability) = companion_capability(fragment.text, self.owner) {
-                return Some(Expression::Companion {
+            if let Some(capability) = companion_capability(fragment.text) {
+                return Some(Expression::Test(EntryTest::Companion {
                     capability,
                     label: fragment.text.to_owned(),
-                });
-            }
-            if let Some(mapping) = self.index.scoped_mapping(self.owner, fragment.text) {
-                let candidate = self.index.mapped_candidate(mapping).filter(|candidate| {
-                    candidate.family == "feat"
-                        && matches!(candidate.key.pack().as_str(), "feats-srd" | "classfeatures")
-                        && (candidate.key.pack().as_str() != "classfeatures"
-                            || candidate.class_feature)
-                })?;
-                return Some(Expression::Record {
-                    record_key: candidate.key.clone(),
-                    label: fragment.text.to_owned(),
-                    evidence: PrerequisiteEvidence::qualified(&candidate.key),
-                    text_range: Some(fragment.range()),
-                });
+                }));
             }
         }
         self.named_reference(fragment)
@@ -402,7 +428,7 @@ impl ClauseParser<'_> {
         if key == self.owner {
             return None;
         }
-        Some(Expression::Record {
+        Some(Expression::Test(EntryTest::Record {
             record_key: key.clone(),
             label: label
                 .or(reference.label.target_name.as_deref())
@@ -410,7 +436,7 @@ impl ClauseParser<'_> {
                 .to_owned(),
             evidence: PrerequisiteEvidence::AuthoredReference,
             text_range: None,
-        })
+        }))
     }
 
     fn named_reference(&self, fragment: Fragment<'_>) -> Option<Expression> {
@@ -431,11 +457,13 @@ impl ClauseParser<'_> {
                             is_prerequisite_family(candidate.family)
                         }
                 })?;
-            return (&candidate.key != self.owner).then(|| Expression::Record {
-                record_key: candidate.key.clone(),
-                label: fragment.text.to_owned(),
-                evidence: PrerequisiteEvidence::ReviewedMapping,
-                text_range: Some(fragment.range()),
+            return (&candidate.key != self.owner).then(|| {
+                Expression::Test(EntryTest::Record {
+                    record_key: candidate.key.clone(),
+                    label: fragment.text.to_owned(),
+                    evidence: PrerequisiteEvidence::ReviewedMapping,
+                    text_range: Some(fragment.range()),
+                })
             });
         }
         if ambiguous_record_title(&normalized) {
@@ -446,7 +474,26 @@ impl ClauseParser<'_> {
             .resolve(fragment.text, Qualification::Unqualified)
             && &candidate.key != self.owner
         {
-            return Some(Expression::Record {
+            // A class feat may name its selected option by the exact feature
+            // title, including inside an alternative. Explicit references,
+            // mappings and qualified possession retain record semantics.
+            if self.owner.pack().as_str() == "feats-srd"
+                && let Some(choice) =
+                    ClassChoice::for_requirement(&normalized, self.owner_class_traits)
+                && choice.selects_by_title()
+                && candidate.class_choices.as_slice() == [choice.selector]
+            {
+                let (bare, qualified) = choice.required_names(fragment.text, true)?;
+                self.index
+                    .resolve_class_choice([&bare, &qualified], choice.selector)?;
+                return Some(Self::selected_option(
+                    candidate,
+                    choice.selector,
+                    fragment,
+                    fragment.text,
+                ));
+            }
+            return Some(Expression::Test(EntryTest::Record {
                 record_key: candidate.key.clone(),
                 label: fragment.text.to_owned(),
                 evidence: if candidate.dedication
@@ -458,7 +505,7 @@ impl ClauseParser<'_> {
                     PrerequisiteEvidence::ExactTitle
                 },
                 text_range: Some(fragment.range()),
-            });
+            }));
         }
 
         for (suffix, qualification) in [
@@ -476,12 +523,12 @@ impl ClauseParser<'_> {
             if &candidate.key == self.owner {
                 return None;
             }
-            return Some(Expression::Record {
+            return Some(Expression::Test(EntryTest::Record {
                 record_key: candidate.key.clone(),
                 label: fragment.text.to_owned(),
                 evidence: PrerequisiteEvidence::qualified(&candidate.key),
                 text_range: Some(fragment.range()),
-            });
+            }));
         }
         None
     }
@@ -495,15 +542,17 @@ impl ClauseParser<'_> {
             title + " dedication"
         };
         let candidate = self.index.resolve(&title, Qualification::Family("feat"))?;
-        (candidate.dedication && &candidate.key != self.owner).then(|| Expression::Record {
-            record_key: candidate.key.clone(),
-            label: fragment.text.to_owned(),
-            evidence: if written {
-                PrerequisiteEvidence::ExactTitle
-            } else {
-                PrerequisiteEvidence::qualified(&candidate.key)
-            },
-            text_range: Some(fragment.range()),
+        (candidate.dedication && &candidate.key != self.owner).then(|| {
+            Expression::Test(EntryTest::Record {
+                record_key: candidate.key.clone(),
+                label: fragment.text.to_owned(),
+                evidence: if written {
+                    PrerequisiteEvidence::ExactTitle
+                } else {
+                    PrerequisiteEvidence::qualified(&candidate.key)
+                },
+                text_range: Some(fragment.range()),
+            })
         })
     }
 }
@@ -512,22 +561,12 @@ fn dedication_title(text: &str) -> bool {
     normalize_title(text).ends_with(" dedication")
 }
 
-fn companion_capability(text: &str, owner: &RecordKey) -> Option<CompanionCapability> {
+fn companion_capability(text: &str) -> Option<CompanionCapability> {
     use CompanionCapability::*;
     match normalize_title(text).as_str() {
         "a familiar" | "you have a familiar" => Some(Familiar),
         "an animal companion" => Some(AnimalCompanion),
         "a construct companion" => Some(ConstructCompanion),
-        bare if owner.pack().as_str() == "feats-srd" => match (bare, owner.id().as_str()) {
-            ("familiar", "GkPbsX5RZWyI0qFj" | "espST21gwaZQFxpw" | "rAbfuZ1mc3lUYH41") => {
-                Some(Familiar)
-            }
-            ("animal companion", "mXNwdRSM9kZrT2Um" | "rAbfuZ1mc3lUYH41") => Some(AnimalCompanion),
-            ("construct companion", "XHy9inDi3oGZNd43" | "cTR67ZKDD1EKntXw") => {
-                Some(ConstructCompanion)
-            }
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -570,12 +609,12 @@ fn strip_either(text: &str) -> &str {
 
 fn standalone_casting_alternative(children: &[Expression]) -> bool {
     let ([
-        Expression::AttributeMinimum { .. },
-        Expression::Unresolved { text },
+        Expression::Test(EntryTest::AttributeMinimum { .. }),
+        Expression::Test(EntryTest::Unresolved { text }),
     ]
     | [
-        Expression::Unresolved { text },
-        Expression::AttributeMinimum { .. },
+        Expression::Test(EntryTest::Unresolved { text }),
+        Expression::Test(EntryTest::AttributeMinimum { .. }),
     ]) = children
     else {
         return false;
@@ -658,10 +697,10 @@ fn shared_rank(operator: Operator, parts: &[Fragment<'_>]) -> Option<Vec<Express
         .chain(parts.iter().skip(1).map(|part| part.text))
         .map(proficiency_subject)
         .map(|subject| {
-            Some(Expression::Proficiency {
+            Some(Expression::Test(EntryTest::Proficiency {
                 subject: subject?,
                 minimum: rank,
-            })
+            }))
         })
         .collect()
 }
@@ -675,16 +714,19 @@ fn proficiency_parts(text: &str) -> Option<(ProficiencyRank, &str)> {
     Some((rank, subject.trim()))
 }
 
-fn rank_prefix(text: &str) -> Option<(ProficiencyRank, &str)> {
+pub(super) fn rank_prefix(text: &str) -> Option<(ProficiencyRank, &str)> {
     let (rank, tail) = text.split_once(char::is_whitespace)?;
-    let rank = match rank.to_ascii_lowercase().as_str() {
+    Some((rank_word(rank)?, tail.trim_start()))
+}
+
+pub(super) fn rank_word(rank: &str) -> Option<ProficiencyRank> {
+    Some(match rank.to_ascii_lowercase().as_str() {
         "trained" => ProficiencyRank::Trained,
         "expert" => ProficiencyRank::Expert,
         "master" => ProficiencyRank::Master,
         "legendary" => ProficiencyRank::Legendary,
         _ => return None,
-    };
-    Some((rank, tail.trim_start()))
+    })
 }
 
 fn core_skill_subject(value: &str) -> Option<ProficiencySubject> {
@@ -703,28 +745,13 @@ pub(super) fn proficiency_subject(value: &str) -> Option<ProficiencySubject> {
     if value.eq_ignore_ascii_case("perception") {
         return Some(ProficiencySubject::Perception);
     }
-    // A specific Lore subject uses a named qualifier, as opposed to a choice of
-    // Lore or a proficiency requirement qualified by further prose.
-    let subject = value.strip_suffix(" Lore")?;
-    if !subject.is_empty()
-        && subject.split_whitespace().count() <= 4
-        && subject.split_whitespace().all(|word| {
-            word.chars().next().is_some_and(char::is_uppercase)
-                && word
-                    .chars()
-                    .all(|c| c.is_alphabetic() || matches!(c, '\'' | '’' | '-'))
-        })
-        && !matches!(subject, "Any" | "Specific" | "One" | "Your" | "A")
-    {
-        return Some(ProficiencySubject::Lore {
-            name: value.to_owned(),
-        });
-    }
-    None
+    super::skills::is_named_lore(value).then(|| ProficiencySubject::Lore {
+        name: value.to_owned(),
+    })
 }
 
 fn rank_requirement(minimum: ProficiencyRank, subject: ProficiencySubject) -> Expression {
-    Expression::Proficiency { subject, minimum }
+    Expression::Test(EntryTest::Proficiency { subject, minimum })
 }
 
 fn extended_rank_atom(text: &str) -> Option<Expression> {
@@ -832,16 +859,16 @@ fn category_subject(subject: &str) -> Option<ProficiencySubject> {
 fn shared_attribute(parts: &[Fragment<'_>]) -> Option<Vec<Expression>> {
     let (last, leading) = parts.split_last()?;
     let last = attribute_minimum(last.text)?;
-    let Expression::AttributeMinimum { minimum, .. } = last else {
+    let Expression::Test(EntryTest::AttributeMinimum { minimum, .. }) = last else {
         return None;
     };
     let mut requirements = leading
         .iter()
         .map(|part| {
-            Some(Expression::AttributeMinimum {
+            Some(Expression::Test(EntryTest::AttributeMinimum {
                 attribute: attribute_name(part.text)?,
                 minimum,
-            })
+            }))
         })
         .collect::<Option<Vec<_>>>()?;
     requirements.push(last);
@@ -854,10 +881,10 @@ fn attribute_minimum(text: &str) -> Option<Expression> {
     if modifier.is_empty() || !modifier.bytes().all(|byte| byte.is_ascii_digit()) {
         return None;
     }
-    Some(Expression::AttributeMinimum {
+    Some(Expression::Test(EntryTest::AttributeMinimum {
         attribute: attribute_name(name)?,
         minimum: modifier.parse().ok()?,
-    })
+    }))
 }
 
 fn attribute_name(name: &str) -> Option<Attribute> {
@@ -870,4 +897,12 @@ fn attribute_name(name: &str) -> Option<Attribute> {
         "charisma" | "cha" => Attribute::Charisma,
         _ => return None,
     })
+}
+
+/// Produce keys only from admitted Foundry vocabulary values.
+fn catalog_key(value: impl serde::Serialize) -> Option<String> {
+    serde_json::to_value(value)
+        .ok()?
+        .as_str()
+        .map(str::to_owned)
 }

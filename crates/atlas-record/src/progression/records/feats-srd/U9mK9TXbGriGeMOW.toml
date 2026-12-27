@@ -1,0 +1,6 @@
+# Wild Mimic Dedication
+owner = "feats-srd:U9mK9TXbGriGeMOW"
+
+[lore.restricted]
+name = "Wild Mimic Lore"
+clause = "you can't increase your proficiency in Wild Mimic Lore by any other means."

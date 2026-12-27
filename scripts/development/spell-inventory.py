@@ -1,0 +1,540 @@
+#!/usr/bin/env python3
+"""Audit spell access in a local Atlas publication using Python 3.11 or newer.
+
+Run from the repository root, with the PF2e checkout used by this workspace.
+
+  python3 scripts/development/spell-inventory.py snapshot .atlas/workspace.sqlite "$ATLAS_PF2E_SOURCE" > .atlas/spell-inventory.json
+  python3 scripts/development/spell-inventory.py compare BEFORE.json AFTER.json
+  python3 scripts/development/test-spell-inventory.py
+
+Each snapshot checks the admitted source bytes, scans the authored text and
+links, then reconciles the reviewed declarations with the published receipts.
+Read 'issues' first. Review 'leads' in context before proposing a declaration.
+Patterns only generate leads. 'reviewed' contains the separate source decisions.
+Use --check on a full snapshot to fail on missing or changed acceptance cases.
+No generated inventory or source excerpts belong in version control.
+"""
+import argparse
+from collections import Counter, defaultdict
+from contextlib import closing
+from hashlib import sha256
+from html import unescape
+import json
+from pathlib import Path
+import re
+import sqlite3
+import sys
+import tomllib
+
+
+CATALOG = Path(__file__).resolve().parents[2] / "crates/atlas-record/src/progression/records"
+DESCRIPTION = "/system/description/value"
+MEDIC = "familiar-abilities:ReIgBsaM95BTvHpN"
+DREAM = "classfeatures:8dAm3ULUqaK4N5a7"
+DEDICATION = "feats-srd:OW3W2vMARiojda7e"
+DEVELOPMENT = "feats-srd:HkbP5zbN2meRiP7w"
+PARALLEL = "feats-srd:KgD26HpSrKyciB8f"
+HARROWER = "feats-srd:0i4zOM1p0rFxnc5m"
+EXPANSION = "feats-srd:A7ofsoPva0UtjqrX"
+OTHERWORLDLY = "feats-srd:Pat4H0VbmApblZxc"
+PREFIX = "Compendium.pf2e.spells-srd."
+LINK = re.compile(r"@(?:UUID|Embed)\[(Compendium\.pf2e\.spells-srd\.[^\]]+)\]")
+BREAK = re.compile(r"</(?:p|li|h[1-6]|tr)>", re.I)
+SPELL = re.compile(r"\b(?:spells?|cantrips?|rituals?|repertoire|spellbook|spellcasting)\b", re.I)
+LEAD = re.compile(
+    r"\b(?:gain|gains|cast|learn|learned|choose|select|add|adds|prepare|prepared|know|"
+    r"grant(?:s|ed)?|repertoire|spell list|spellbook|bloodline spells|sorcerous gifts|"
+    r"muse spell|initial revelation|(?:standard|unique) psi cantrips)\b", re.I)
+POOL = re.compile(r"\b(?:spell list|tradition|cantrips? of your choice|any (?:common )?spell)\b", re.I)
+EXAMPLE = re.compile(r"\b(?:for example|for instance|such as|e\.g\.)", re.I)
+QUALIFIER = re.compile(r"\b(?:if|unless|only|when|provided|as long as)\b.{0,150}", re.I)
+INTENTS = {
+    "slots": re.compile(r"\bspell slots?\b", re.I),
+    "preparation": re.compile(r"\bprepar(?:e|ed|ation)\b", re.I),
+    "repertoire": re.compile(r"\brepertoire\b", re.I),
+    "list": re.compile(r"\bspell list\b", re.I),
+    "learning": re.compile(r"\blearn(?:s|ed)?\b", re.I),
+    "casting": re.compile(r"\bcan cast\b", re.I),
+    "grant": re.compile(r"\b(?:gain|grant)(?:s|ed)?\b", re.I),
+}
+
+
+def declarations(root):
+    result = {}
+    for path in sorted(root.glob("*/*.toml")):
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
+        for family in ("spells", "psychic"):
+            if family in data:
+                owner = data["owner"]
+                if owner in result:
+                    raise ValueError(f"Repeated spell declaration for {owner}")
+                result[owner] = data[family]
+    return result
+
+
+def admitted(db, root):
+    """Use the publication for admission and identity, the pin for independent evidence."""
+    root = root.resolve()
+    for row in db.execute("""
+        SELECT key, source_path, content_hash, name, source_type, publication_title,
+               publication_remaster
+        FROM records
+        WHERE source_type IN ('feat','class','ancestry','background','heritage','deity','spell')
+           OR pack_id='journals' OR key=?
+        ORDER BY key
+    """, (MEDIC,)):
+        key, path, digest, name, kind, book, remaster = row
+        source = (root / path).resolve()
+        if not source.is_relative_to(root):
+            raise ValueError(f"Source path outside the supplied checkout for {key}")
+        raw = source.read_bytes()
+        if sha256(raw).hexdigest() != digest:
+            raise ValueError(f"Source hash differs from the workspace for {key} at {path}")
+        data = json.loads(raw)
+        if data["_id"] != key.split(":")[1]:
+            raise ValueError(f"Wrong source identity for {key}")
+        edition = {1: "remaster", 0: "legacy", None: "unspecified"}[remaster]
+        yield key, dict(name=name, path=path, kind=kind or "journal", book=book, edition=edition), data
+
+
+def fields(data):
+    system = data.get("system", {})
+    yield DESCRIPTION, system.get("description", {}).get("value", "")
+    for i, prerequisite in enumerate(system.get("prerequisites", {}).get("value", [])):
+        yield f"/system/prerequisites/value/{i}/value", prerequisite.get("value", "")
+    for page in data.get("pages", []):
+        yield f"/pages/{page['_id']}/text/content", page.get("text", {}).get("content", "")
+
+
+def resolve(uuid, index):
+    if not uuid.startswith(PREFIX):
+        return None
+    token = uuid.removeprefix(PREFIX).removeprefix("Item.")
+    keys = index.get(token, ())
+    return next(iter(keys)) if len(keys) == 1 else None
+
+
+def discover(field, markup, index):
+    """Scan prose even when no spell resolves or no Atlas declaration exists."""
+    digest = sha256((markup or "").encode()).hexdigest()
+    for part, paragraph in enumerate(BREAK.split(markup or "")):
+        text = " ".join(unescape(re.sub(r"<[^>]+>", " ", paragraph)).split())
+        references = list(LINK.finditer(text))
+        candidate = SPELL.search(text) and LEAD.search(text)
+        prerequisite = field.startswith("/system/prerequisites/")
+        if not references and not candidate and not (prerequisite and SPELL.search(text)):
+            continue
+        for n, match in enumerate(references or [None]):
+            uuid = match[1] if match else None
+            if match and match[0].startswith("@Embed["):
+                # Embed attributes follow an ID. A UUID name can contain spaces.
+                uuid = uuid.split(" ", 1)[0]
+            target = resolve(uuid, index) if uuid else None
+            if uuid and not target:
+                meaning = "unresolved"
+            elif prerequisite:
+                meaning = "prerequisite"
+            elif EXAMPLE.search(text):
+                meaning = "example"
+            elif not uuid and POOL.search(text):
+                meaning = "open_pool"
+            elif candidate:
+                meaning = "future_lead"
+            else:
+                meaning = "reference"
+            start = max(0, match.start() - 100) if match else 0
+            qualifier = QUALIFIER.search(text)
+            yield dict(field=field, digest=digest, paragraph=part, occurrence=n, excerpt=text[start:start + 280],
+                       authored=uuid, target=target, proposed=meaning, review="pending",
+                       signals=[label for label, pattern in INTENTS.items() if pattern.search(text)],
+                       conditions=qualifier[0] if qualifier else None,
+                       disposition=meaning)
+
+
+def published(db):
+    receipts = defaultdict(list)
+    pools = defaultdict(list)
+    lists = {}
+    for owner, raw, schedule in db.execute("""
+        SELECT r.key, p.grant_json, p.advancement_json FROM record_progression p
+        JOIN records r USING(record_id)
+        WHERE p.grant_json LIKE '%spells-srd:%' OR p.grant_json LIKE '%"spell"%'
+           OR p.grant_json LIKE '%"spell_list"%' OR p.advancement_json IS NOT NULL
+        ORDER BY r.key, p.part
+    """):
+        if schedule:
+            table = json.loads(schedule)
+            if table.get("spell_lists"):
+                casting = table.get("casting")
+                feature = casting.get("table", {}).get("feature") if isinstance(casting, dict) else None
+                lists[table["slug"]] = dict(access=table["spell_lists"], feature=feature)
+        if not raw:
+            continue
+        for step in json.loads(raw)["steps"]:
+            for effect in step["effects"]:
+                value = effect["value"]
+                if effect["kind"] == "receive" and value["target"].startswith("spells-srd:"):
+                    contributor = value.get("contributor", {})
+                    receipts[owner].append(dict(
+                        target=value["target"], field=value["field"], role=value["role"],
+                        lane=value["lane"], benefit=value.get("spell"), timing=step["timing"],
+                        condition=step.get("condition"), producer=contributor.get("producer"),
+                        scope=contributor.get("scope")))
+                elif effect["kind"] == "advancement" and value["kind"] == "spell":
+                    pools[owner].append(dict(grant=value["value"], condition=step.get("condition")))
+                elif effect["kind"] == "advancement" and value["kind"] == "capability":
+                    grant = value["value"]
+                    if grant["target"]["kind"] == "spell_list":
+                        pools[owner].append(dict(grant=grant, timing=step["timing"], condition=step.get("condition")))
+    return receipts, pools, lists
+
+
+# The exclusions and symbolic access cases are reviewed separately because they
+# should never generate a personal receipt to an individual spell.
+BOUNDARIES = {
+    MEDIC: "The familiar can cast Heal on its owner once per day.",
+    "feats-srd:IsQEDgcyM10kyHTq": "Awaken Others keeps the display-only Awaken Animal reference.",
+    "feats-srd:Gu8IAYxwNdQM603P": "Read the Land keeps the display-only Commune reference.",
+    "feats-srd:RDVkxam8T6khP1XX": "Undead Creator keeps the display-only Create Undead reference.",
+    "feats-srd:zAJY8rLvZjzOK0Mt": "Sin Reservoir grants a daily slot for a curriculum spell.",
+}
+OPEN = {
+    EXPANSION: "Psychic can add two occult repertoire cantrips.",
+    OTHERWORLDLY: "One arcane innate cantrip at will, heightened with level.",
+    "classfeatures:fEOj0eOBe34qYdAa": "Bard repertoire uses the occult tradition.",
+    "classfeatures:gmnx7e1g08bppbqt": "Sorcerer repertoire uses the bloodline's tradition.",
+}
+PROVIDERS = {
+    DEDICATION: ("psychic_first_cantrip", "Standard of the selected dedication mind."),
+    DEVELOPMENT: ("psychic_dedication", "Same dedication mind. Exclude the first standard pick."),
+    PARALLEL: ("different_mind", "Standard or surface of a different conscious mind."),
+}
+MEANINGS = {
+    "devotion": "Learn Lay on Hands as a divine devotion spell.",
+    "learn_ritual": "Learn Harrowing once, with both written and literal support.",
+    "arcane_sense": "At will, arcane innate. Rank 1, then 3 at master Arcana and 4 at legendary.",
+}
+
+
+def expected(owner, review, minds, system, index):
+    if owner.startswith("deities:"):
+        for rank, uuid in sorted(system.get("spells", {}).items()):
+            target = resolve(uuid, index)
+            yield dict(field=f"/system/spells/{rank}", target=target, authored=uuid,
+                       proposed="cleric_list", rank=int(rank), conditions="Cleric of this deity.")
+        return
+    if owner in OPEN or owner in BOUNDARIES:
+        yield dict(field=DESCRIPTION, target=None, conditions=(OPEN | BOUNDARIES)[owner],
+                   proposed="open_pool" if owner in OPEN else "excluded")
+        return
+    if not review:
+        return
+    kind = review["kind"]
+    if kind == "devotion_choice":
+        for target in review["targets"]:
+            font = review.get("requires_font", {}).get(target)
+            condition = f"Deity allows {font}." if font else "Unrestricted."
+            yield dict(field=DESCRIPTION, target=target, proposed=kind, conditions=condition, requires_font=font)
+    if kind in MEANINGS:
+        for target in review["targets"]:
+            yield dict(field=DESCRIPTION, target=target, proposed=kind, conditions=MEANINGS[kind])
+    if kind == "mind":
+        roster = review["roster"]
+        for role in ("standard", "surface", "deeper", "deepest"):
+            spells = roster[role] if role == "standard" else [roster[role]]
+            for spell in spells:
+                yield dict(field=DESCRIPTION, target=spell["target"], proposed="psi_cantrip",
+                           role=role, level={"deeper": 6, "deepest": 10}.get(role, 1),
+                           conditions="Psychic with this conscious mind.")
+        for rank, spell in enumerate(roster["repertoire"], 1):
+            yield dict(field=DESCRIPTION, target=spell["target"], proposed="repertoire",
+                       rank=rank, level=2 * rank - 1, conditions="Psychic with this conscious mind.")
+    if owner in PROVIDERS:
+        scope, condition = PROVIDERS[owner]
+        for mind, roster in minds.items():
+            for spell in roster["standard"]:
+                yield dict(field=DESCRIPTION, target=spell["target"], producer=mind, scope=scope,
+                           exclude=spell["name"].lower().replace(" ", "-") if owner == DEVELOPMENT else None,
+                           proposed="psi_cantrip", role="standard", conditions=condition)
+            if owner != DEDICATION:
+                yield dict(field=DESCRIPTION, target=roster["surface"]["target"], producer=mind,
+                           scope=scope, proposed="psi_cantrip", role="surface", conditions=condition)
+
+
+def psychic_guard(condition):
+    return condition == dict(kind="test", value=dict(kind="option", family="class", value="psychic", producer=None))
+
+
+def compatible(event, receipt):
+    kind = event["proposed"]
+    benefit = receipt["benefit"] or {}
+    category = {"arcane_sense": "arcane_innate_at_will", "learn_ritual": "ritual",
+                "devotion_choice": "devotion"}.get(kind, kind)
+    offered = kind in ("cleric_list", "devotion_choice") or "producer" in event
+    if "producer" in event:
+        guard = None
+        if event.get("exclude"):
+            earlier = dict(kind="prior_selection", providers=[event["producer"]],
+                           flag="dedicationCantrip", value=event["exclude"])
+            guard = dict(kind="not", value=dict(kind="test", value=earlier))
+        if receipt["condition"] != guard:
+            return False
+    elif kind in ("psi_cantrip", "repertoire") and not psychic_guard(receipt["condition"]):
+        return False
+    if kind == "devotion_choice":
+        font = {"spells-srd:zNN9212H2FGfM7VS": "heal", "spells-srd:jFmWSIpJGGebim6y": "harm"}
+        required = font.get(event["target"])
+        if benefit.get("requires_font") != required or event["requires_font"] != required:
+            return False
+    if kind == "arcane_sense" and benefit != dict(
+        kind=category, rank=1, master_arcana=3, legendary_arcana=4
+    ):
+        return False
+    return (receipt["target"] == event["target"] and receipt["producer"] == event.get("producer")
+            and receipt["scope"] == event.get("scope") and benefit.get("kind") == category
+            and receipt["role"] == ("offer" if offered else "automatic")
+            and ("role" not in event or event["role"] == benefit.get("role"))
+            and ("rank" not in event or event["rank"] == benefit.get("rank"))
+            and ("level" not in event or event["level"] == receipt["timing"]["earliest_level"]))
+
+
+def reconcile(owner, events, receipts, ranks, structured, issues):
+    matched = set()
+    for event in events:
+        target = event["target"]
+        if target is None and event["proposed"] != "cleric_list":
+            event.update(review="reviewed", disposition=event["proposed"])
+            continue
+        event["structured_overlap"] = [s["field"] for s in structured if s["target"] == target]
+        matches = [i for i, row in enumerate(receipts) if compatible(event, row)]
+        if not target or target not in ranks:
+            event.update(review="unresolved", disposition="unresolved")
+        elif len(matches) == 1 and matches[0] not in matched:
+            matched.add(matches[0])
+            disposition = "list_access" if event["proposed"] == "cleric_list" else "supported_grant"
+            event.update(review="reviewed", disposition=disposition)
+        else:
+            event.update(review="receipt_mismatch", disposition="unresolved")
+        if event["disposition"] == "unresolved":
+            issues.append([owner, event["field"], target, event["review"]])
+        if "rank" in event:
+            event["base_rank"] = ranks.get(target)
+    for i, receipt in enumerate(receipts):
+        if i not in matched and receipt["role"] != "display_only":
+            issues.append([owner, receipt["field"], receipt["target"], "unexpected_receipt"])
+
+
+def snapshot(db, root, catalog):
+    (context,) = db.execute("SELECT context_json FROM artifact_context WHERE singleton=1").fetchone()
+    context = json.loads(context)
+    source = context.get("source_revision") or context["source_fingerprint"]
+    receipts, pools, lists = published(db)
+    scanned = Counter()
+    counts = Counter()
+    index = defaultdict(set)
+    ranks, owners, records = {}, {}, {}
+    issues = []
+    for key, meta, data in admitted(db, root):
+        scanned[meta["kind"]] += 1
+        if meta["kind"] == "spell":
+            index[key.split(":")[1]].add(key)
+            index[meta["name"]].add(key)
+            ranks[key] = data["system"]["level"]["value"]
+        else:
+            owners[key] = meta, data
+    minds = {owner: entry["roster"] for owner, entry in catalog.items() if entry["kind"] == "mind"}
+    for owner in sorted(set(catalog).union(receipts, OPEN, BOUNDARIES, PROVIDERS).difference(owners)):
+        issues.append([owner, "missing_owner"])
+    for key, (meta, data) in owners.items():
+        system = data.get("system", {})
+        review = catalog.get(key)
+        leads = [row for field, markup in fields(data) for row in discover(field, markup, index)]
+        if review and sha256(system["description"]["value"].encode()).hexdigest() != review["description"]:
+            issues.append([key, DESCRIPTION, "changed_reviewed_wording"])
+            review = None
+        structured = []
+        for i, rule in enumerate(system.get("rules", [])):
+            uuid = rule.get("uuid", "")
+            if rule.get("key") == "GrantItem" and uuid.startswith(PREFIX):
+                structured.append(dict(field=f"/system/rules/{i}/uuid", authored=uuid,
+                                       target=resolve(uuid, index)))
+        events = list(expected(key, review, minds, system, index))
+        if not (leads or events or review or structured or receipts[key] or pools[key]):
+            continue
+        for event in events:
+            if event["proposed"] == "cleric_list":
+                structured.append({k: event[k] for k in ("target", "field", "authored")})
+            elif event["target"] and "producer" not in event and not any(
+                row["field"] == event["field"] and row["target"] == event["target"] for row in leads
+            ):
+                issues.append([key, event["target"], "missing_written_reference"])
+        reconcile(key, events, receipts[key], ranks, structured, issues)
+        for lead in leads:
+            lead["structured_overlap"] = [item["field"] for item in structured
+                                          if lead["target"] and item["target"] == lead["target"]]
+            if key in BOUNDARIES and lead["field"] == DESCRIPTION:
+                lead.update(review="reviewed", disposition="excluded", conditions=BOUNDARIES[key])
+                continue
+            if not lead["target"] or lead["field"] != DESCRIPTION or lead["proposed"] in ("example", "unresolved"):
+                continue
+            for event in events:
+                if event["target"] == lead["target"] and "producer" not in event:
+                    lead.update(review=event["review"], disposition=event["disposition"],
+                                conditions=event["conditions"])
+                    break
+        counts.update(event.get("scope", event["proposed"]) for event in events)
+        records[key] = dict(**meta, declaration=review and review["kind"], leads=leads,
+                            structured=structured, reviewed=events, receipts=receipts[key],
+                            symbolic=pools[key])
+    dispositions = Counter(lead["disposition"] for record in records.values() for lead in record["leads"])
+    return dict(format=1, source=source, scanned=scanned, counts=counts, dispositions=dispositions, records=records,
+                spell_lists=lists, issues=issues)
+
+
+def acceptance(report):
+    """Independent release examples. A new pin can still be inventoried before review."""
+    records = report["records"]
+    problems = []
+    rows = [(key, item) for key, record in records.items() for item in record["reviewed"]]
+    counts = Counter()
+    routes = defaultdict(set)
+    for key, item in rows:
+        if item["target"]:
+            routes[key].add(item["target"])
+        if item["proposed"] == "cleric_list":
+            counts["lists"] += 1
+            if item["rank"] != item["base_rank"]:
+                counts["list_differences"] += 1
+        elif key in PROVIDERS:
+            counts[key] += 1
+        elif item["proposed"] in ("psi_cantrip", "repertoire"):
+            counts[item["proposed"]] += 1
+    expected_counts = {"lists": 1478, "list_differences": 12, "psi_cantrip": 30, "repertoire": 54,
+                       DEDICATION: 12, DEVELOPMENT: 18, PARALLEL: 18}
+    if counts != expected_counts:
+        problems.append(["review_counts", counts, expected_counts])
+    if report["scanned"].get("class") != 29:
+        problems.append(["class_count", report["scanned"].get("class")])
+    for owner in BOUNDARIES:
+        record = records.get(owner, {})
+        if not record.get("leads") or any(row["role"] != "display_only" for row in record["receipts"]):
+            problems.append([owner, "excluded_recipient"])
+    for owner, targets in {
+        HARROWER: ["ofAQyLtLEGnOIs3N"],
+        "feats-srd:eBdajOzs8kiJDic2": ["zNN9212H2FGfM7VS"],
+        "classfeatures:Q1VfQZp49hkhY0HY": ["ZL97DcoJ8us6EwAF", "zNN9212H2FGfM7VS", "jFmWSIpJGGebim6y"],
+        "feats-srd:blMeVamjGz4ODWxq": ["gpzpAAAJ1Lza2JVl"],
+    }.items():
+        if routes[owner] != {"spells-srd:" + target for target in targets}:
+            problems.append([owner, "reviewed_target_set"])
+    ritual = records.get(HARROWER, {}).get("reviewed", [])
+    if len(ritual) != 1 or ritual[0].get("structured_overlap") != ["/system/rules/1/uuid"]:
+        problems.append([HARROWER, "literal_and_written_overlap"])
+    standards = {"spells-srd:0zU8CPejjQFnhZFI", "spells-srd:TVKNbcgTee19PXZR"}
+    surface = {"spells-srd:sUr5KCpeE6AXfvPp"}
+    for owner in PROVIDERS:
+        dream = {item["target"] for key, item in rows if key == owner and item["producer"] == DREAM}
+        if dream != (standards if owner == DEDICATION else standards | surface):
+            problems.append([owner, "dream_choices"])
+    for owner, target, rank, base in [
+        ("deities:BNycwu3I21dTh4D9", "spells-srd:sxQZ6yqTn0czJxVd", 3, 3),
+        ("deities:7zyxg8TlXCDzHGMf", "spells-srd:PngDCmU0MXZkbu0v", 7, 9),
+        ("deities:HtRxo4J3elFteIqu", "spells-srd:5BbU1V6wGSGbrmRD", 5, 6),
+    ]:
+        if not any(key == owner and item["target"] == target
+                   and item.get("rank") == rank and item.get("base_rank") == base
+                   for key, item in rows):
+            problems.append([owner, "list_rank"])
+    for owner, tradition, kind, count in [
+        (EXPANSION, "occult", "repertoire_cantrips", 2),
+        (OTHERWORLDLY, "arcane", "innate_cantrip", 1),
+    ]:
+        pools = records.get(owner, {}).get("symbolic", [])
+        if len(pools) != 1 or pools[0]["grant"]["tradition"] != tradition or any(
+            pools[0]["grant"]["effect"].get(k) != v for k, v in (("kind", kind), ("count", count))
+        ):
+            problems.append([owner, "symbolic_pool"])
+        elif owner == EXPANSION and not psychic_guard(pools[0]["condition"]):
+            problems.append([owner, "psychic_branch"])
+        elif owner == OTHERWORLDLY and pools[0]["grant"]["effect"].get("at_will") is not True:
+            problems.append([owner, "innate_at_will"])
+    problems.extend(check_spell_lists(report["spell_lists"], records))
+    return problems
+
+
+def check_spell_lists(lists, records):
+    """Reconcile base lists, feature binding and activation separately from named spells."""
+    fixed = {"animist": "divine", "bard": "occult", "cleric": "divine", "druid": "primal",
+             "magus": "arcane", "necromancer": "occult", "oracle": "divine", "psychic": "occult",
+             "wizard": "arcane"}
+    variable = {"sorcerer": "bloodline", "summoner": "eidolon", "witch": "patron"}
+    problems = []
+    actual = {key: [row for row in record["symbolic"] if row["grant"].get("target", {}).get("kind") == "spell_list"]
+              for key, record in records.items()}
+    actual = {key: rows for key, rows in actual.items() if rows}
+    if set(lists) != set(fixed) | set(variable):
+        problems.append(["unexpected_casting_classes", sorted(lists)])
+    for slug in fixed | variable:
+        source = variable.get(slug)
+        expected = {"Choice": source} if source else {"Fixed": fixed[slug].title()}
+        schedule = lists.get(slug, {})
+        feature = schedule.get("feature")
+        if schedule.get("access") != expected or not feature:
+            problems.append([slug, "spell_lists"])
+        rows = actual.pop(feature, [])
+        traditions = ["arcane", "divine", "occult", "primal"] if source else [fixed[slug]]
+        if sorted(row["grant"]["target"]["tradition"] for row in rows) != traditions:
+            problems.append([slug, feature, "spell_list_targets"])
+        for row in rows:
+            tradition = row["grant"]["target"]["tradition"]
+            test = {"class_tradition": {"source": source, "tradition": tradition}}
+            guard = {"kind": "test", "value": {"kind": "capability", "test": test}} if source else None
+            if (row["condition"] != guard or row["grant"]["operation"] != {"kind": "grant"}
+                    or row["timing"] != {"trigger": "acquisition", "earliest_level": 1}):
+                problems.append([slug, feature, tradition, "spell_list_grant"])
+    for key in actual:
+        problems.append([key, "unexpected_spell_list"])
+    return problems
+
+
+def compare(before, after):
+    if before["format"] != 1 or after["format"] != 1:
+        raise ValueError("Regenerate snapshots with the same spell inventory format")
+    left, right = before["records"], after["records"]
+    changes = {}
+    for key in sorted(left.keys() | right.keys()):
+        old, new = left.get(key), right.get(key)
+        if old != new:
+            changes[key] = dict(before=old, after=new)
+    return dict(before=before["source"], after=after["source"], changes=changes,
+                summary={k: [before[k], after[k]] for k in ("counts", "scanned", "dispositions", "issues", "spell_lists")
+                         if before[k] != after[k]})
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(dest="command", required=True)
+    scan = commands.add_parser("snapshot")
+    scan.add_argument("workspace", type=Path)
+    scan.add_argument("source", type=Path)
+    scan.add_argument("--check", action="store_true")
+    diff = commands.add_parser("compare")
+    diff.add_argument("before", type=Path)
+    diff.add_argument("after", type=Path)
+    args = parser.parse_args()
+    if args.command == "compare":
+        result = compare(json.loads(args.before.read_bytes()), json.loads(args.after.read_bytes()))
+    else:
+        uri = args.workspace.resolve().as_uri() + "?mode=ro"
+        with closing(sqlite3.connect(uri, uri=True)) as db:
+            db.execute("BEGIN")
+            result = snapshot(db, args.source, declarations(CATALOG))
+        result["issues"].extend(acceptance(result))
+    json.dump(result, sys.stdout, ensure_ascii=False, sort_keys=True, indent=2)
+    print()
+    if args.command == "snapshot" and args.check and result["issues"]:
+        sys.exit(f"{len(result['issues'])} spell inventory issues. See 'issues' in the report.")
+
+
+if __name__ == "__main__":
+    main()

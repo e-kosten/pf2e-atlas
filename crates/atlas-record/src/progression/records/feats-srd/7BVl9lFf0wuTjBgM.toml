@@ -1,0 +1,7 @@
+# Elf Atavism
+owner = "feats-srd:7BVl9lFf0wuTjBgM"
+
+[selection]
+pool = "elf_atavism"
+level = 1
+description = "2df961c8bde5a7d5db1e78cdf5476f52075f6540ef00174649d5afd504bc68d0"

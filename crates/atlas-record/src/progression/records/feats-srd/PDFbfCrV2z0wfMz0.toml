@@ -1,0 +1,11 @@
+# Demon's Hair
+owner = "feats-srd:PDFbfCrV2z0wfMz0"
+
+[[prerequisite]]
+clause = "Living Hair"
+
+[prerequisite.require]
+kind = "item_choice"
+choice = "witch_living_hair"
+target = "feats-srd:XHaxSBOaFMnBbBKt"
+title = "Witch's Armaments"

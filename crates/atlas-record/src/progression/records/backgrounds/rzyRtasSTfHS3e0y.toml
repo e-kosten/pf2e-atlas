@@ -1,0 +1,7 @@
+# Returned
+owner = "backgrounds:rzyRtasSTfHS3e0y"
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Diehard] feat and the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Boneyard Lore."
+via = "background"
+topics = ["Boneyard Lore"]

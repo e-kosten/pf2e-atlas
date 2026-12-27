@@ -1,0 +1,8 @@
+# Blessed One Dedication
+owner = "feats-srd:eBdajOzs8kiJDic2"
+
+[spells]
+kind = "devotion"
+level = 2
+description = "dca4dc441434957854026304eca7df8979613eae7f63df7ec96fc3e8b8ed7e93"
+targets = ["spells-srd:zNN9212H2FGfM7VS"]

@@ -15,7 +15,7 @@ import {
   API_CONTRACT_HEADER,
   clearCompatibilityFailure,
 } from "./compatibility";
-import { totalPages } from "../features/search/pageMetrics";
+import { totalPages } from "../shared/search/pageMetrics";
 import type { RecordPresentationView } from "../generated/atlas";
 
 const fetchMock = vi.fn();

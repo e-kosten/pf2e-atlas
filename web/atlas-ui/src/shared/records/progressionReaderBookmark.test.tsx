@@ -11,6 +11,7 @@ import { progressionVisitKey, scopeProgressionVisit } from "./progressionVisit";
 
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
+  getProgressionSubject: (await import("../../test/progression")).emptyPathContext,
   getProgression: (request: ProgressionRequest): Promise<ProgressionView> =>
     Promise.resolve({
       record: { title: "Record", navigation: detail.selected },
@@ -81,6 +82,17 @@ it.each(["leave", "scroll"] as const)(
           <RouterTestContext router={router}>
             <RecordProgression
               detail={recordProgressionRoot(detail)}
+              workspace={{
+                visit: location.state.__TSR_key ?? location.href,
+                fillPane: false,
+                transition: {
+                  mode: "list",
+                  request: vi.fn(),
+                  cancel: vi.fn(),
+                  retry: vi.fn(),
+                },
+                renderLayout: (_, body) => body,
+              }}
               onReference={() => {}}
             />
           </RouterTestContext>

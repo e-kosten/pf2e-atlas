@@ -84,7 +84,20 @@ Record List preparation and rendering share section definitions that specify the
 initial pool and connection reads. List and Graph use their own record reads at
 the same reference generation. Graph's first scoped
 connection page keeps its own loading and retry state.
-Embedded Progression keeps its own reading-visit mode. Local owners keep bounded
+Embedded Progression keeps its own reading-visit mode. A pivot adds a
+same-address step identified by an opaque visit marker. Follow adds a separate
+inspection step within the current subject. The reader retains its exact
+record selection and owns tab changes. The subject and compatible snapshots
+belong to the bounded visit cache. A fresh record URL starts at its addressed
+record. Copy and full-page links use the active typed subject and mode.
+A same-tab handoff seeds a separate standalone visit.
+
+Import review uses its contextual history for these steps. A desktop draft
+guard can allow adjacent traversal only when the live review or its nested
+preview verifies the exact frame and base. Full-page exits open a new tab so
+the draft stays with the importer.
+
+Local owners keep bounded
 positions, focus, drafts and the state required to restore an eligible view.
 List history restores the displayed feat selection and its paginated opener
 within the same visit and reference generation. URL updates restore only changed

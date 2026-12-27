@@ -41,7 +41,7 @@ transaction.
 ### Release schema and migration admission
 
 Fresh workspaces apply the frozen schema 42 baseline and subsequent migrations
-through schema 57. Schema 42 is the minimum direct upgrade. The schema 42 checksum
+through schema 60. Schema 42 is the minimum direct upgrade. The schema 42 checksum
 still binds the original domain SQL and the retired cutover inputs, including
 the schema 41 ledger fingerprint and bridge identity. Earlier builds can
 upgrade an older workspace to schema 42.
@@ -180,6 +180,91 @@ an inference session, whose lifetime ends with its profile. New/forced values ar
 staged, while published values remain stable input/checksum handles. Compact
 capture/resolver identities, live sets and component digests grow with corpus size;
 model memory and observed process RSS remain separate measurements.
+
+### Progression outcome storage
+
+Schema 58 separates generated outcomes from prerequisite and feat-access
+edges. An outcome can have a target rank, selection, duration, explicit
+threshold, timing trigger and earliest supported level, while a prerequisite needs an exact expression path. Separate
+constraints keep those checks local to each relationship. In a private
+comparison of 1,933 outcomes on the same source, the dedicated table used
+220 KiB less than the tuned combined table. Exact search tied and forward
+paging was slower. The separate table keeps a compact `WITHOUT ROWID`
+owner sequence. These measurements describe the comparison corpus.
+
+In an earlier PF2e 8.7.0 benchmark, the table and its two indexes
+used 1,304 KiB for 3,734 occurrences across 1,379 providers. SQLite used the primary key for
+provider reads, the subject and rank index for exact filters, and the target
+index for reverse navigation. A fresh build and a schema 57 upgrade agreed
+on the occurrences and the 7,585 retained relationship witnesses.
+
+The index keeps those finite lookup rows. Direct index probes serve exact
+filters, facet counts and reverse reads without decoding sets or combining
+overlapping membership predicates. The source grant owns the decision.
+Schema 59 keeps the finite index and stores each complete provider decision
+once, in a keyed part of `record_progression`. Reads select the requested
+parts and use exact effect addresses. Replaying source interpretation on
+each visit made linked evidence and declarations a second read-time policy.
+A single document per provider would require decoding every grant to display
+one page. Keyed parts avoid both costs. An inbound-only target can use the
+reverse index without a provider header.
+
+Keeping a prompt on its sole grant makes that grant independently readable.
+A prompt shared by several grants needs a single definition on the provider.
+For example, Stargazer passes the chosen skill to Assurance. A page containing
+only Assurance must still describe the eligible choices without loading the
+training grant. A producer ordinal identifies the definition even if an
+unrelated prompt was omitted.
+
+Directed awards use the existing edge table. A condition can govern several
+effects together and stays on the prepared decision. Readers retain the
+effect address through presentation because identical ranks can belong to
+different stages or alternatives. Only preparation consults source declarations,
+including for schedules displayed as tables. Indexing each finite
+result separately keeps exact filters and neighbor discovery inexpensive.
+Publication checks the complete projection. A normal page resolves only
+its requested witnesses. Deep validation detects damage outside those pages.
+
+Schema 60 adds the optional immediate contributor to an award. A provider
+can offer one choice whose members come from several other records. For
+example, Psi Development offers a second cantrip, and The Tangible Dream
+supplies Imaginary Weapon as one possibility. The pick belongs to the
+provider. The contributor and member restriction belong to the addressed
+receipt. A selector in the source can implement a conditional award without
+creating a new pick. See the [Second Adept ruling](../../development/progression-rulings.md#second-adept).
+
+A partial index on contributed awards lets Search constrain both records on
+one occurrence and lets Progression page the decisions a record contributes
+to. Matching against grant JSON would require decoding unrelated grants.
+Adding another directed edge would make ordinary traversal imply access
+through the contributor alone. The outcome and its award already share an
+address, so the outcome needs no second copy of the contributor.
+
+Keep `SpellList` separate from `Spellcasting` even when both mention the
+same tradition. An innate cantrip, a repertoire increase and a slot benefit
+can all target a casting tradition without granting access to its list.
+The class feature grants the list once. An earlier option can determine
+which list applies. The typed condition travels with the outcome in both
+directions. The spell catalog supplies no award witnesses.
+
+Keep the spell benefit on the receipt. For example, a cleric list offer
+has a list rank and no decision slot. An innate grant can instead carry
+rank changes tied to proficiency. Putting these facts on the target would
+change unrelated routes to the same spell. Similarly, store each class’s
+daily totals once on its schedule. The casting feature resolves that
+schedule by its verified binding. Treating the table cells as additional
+awards would overcount slots and obscure ranks a class loses.
+
+Schema 58 accepts destination ranks 1 through 4 for both floors and
+increases. The operation determines whether a prior state is implied.
+This lets a temporary increase start at Untrained without adding a
+zero-rank grant or a separate policy table. Detailed permitted uses are
+retained in the prepared grant. The migration checksum includes this constraint.
+
+Source preparation owns these facts. A choice in an individual build would
+need its own occurrence identity and the facts applicable at that point.
+The generated ordinal is local to a reference publication. The saved-domain
+schema and archive contain no choice history.
 
 ## Saved-domain integrity
 

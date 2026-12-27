@@ -1,0 +1,8 @@
+# Stargazer's Eyes
+owner = "feats-srd:5KXJkEs39y1gaPEm"
+
+[capability]
+kind = "sense"
+sense = "low-light-vision"
+clause = "If you don't have low-light vision or darkvision, you gain low-light vision, or if you already have low-light vision, you gain darkvision."
+condition = { prior_vision = { exclude_darkvision = "any", ancestry_low_light = false, prior_low_light = true, repeat = true, otherwise = true } }

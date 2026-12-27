@@ -7,8 +7,8 @@ use crate::source_content::{
     ContentReferenceResolution, ContentReferenceTarget, SourceContentLocator,
 };
 use crate::source_record::{
-    ItemSourceView, SourceBackedRecord, SourceContentOutcome, SourceContentStatus, SourceNodeView,
-    SourceRelationshipKind, SourceRelationshipOccurrence,
+    ItemSourceView, SourceContentOutcome, SourceContentStatus, SourceNodeView,
+    SourceRelationshipOccurrence,
 };
 use atlas_domain::RecordKey;
 use std::collections::{BTreeMap, BTreeSet};
@@ -34,16 +34,19 @@ struct Feat {
     multiclass: Option<String>,
     linked_pages: Vec<SourceContentLocator>,
     selector: Option<(String, ClassSelector)>,
-    option_tag: Option<String>,
+    option_tag: Option<atlas_domain::SelectedClassOption>,
+    rules: Vec<super::qualification::ListingRule>,
 }
 
 impl AccessPreparation {
     pub fn observe(
         &mut self,
-        record: &SourceBackedRecord,
+        rules: &crate::progression::RuleInputs<'_>,
+        hash: &str,
         outcomes: &[SourceContentOutcome],
         relationships: &[SourceRelationshipOccurrence],
     ) -> Result<(), String> {
+        let record = rules.record;
         let key = record.key();
         let mut prepared = outcomes.iter().filter_map(|outcome| match &outcome.status {
             SourceContentStatus::Prepared(content) => Some(content),
@@ -67,15 +70,10 @@ impl AccessPreparation {
                     .or_default()
                     .push(key.clone());
             }
-            for occurrence in relationships {
-                if occurrence.kind == SourceRelationshipKind::DeclaredGrant
-                    && occurrence.locator.owners.is_empty()
-                    && let Some(level) = super::class_grant_level(record, &occurrence.locator.field)
-                    && let ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
-                        key,
-                    }) = &occurrence.resolution
-                {
-                    self.scheduled.entry(key.clone()).or_default().insert(level);
+            let links = crate::progression::ProficiencyLink::prepared(&[], relationships);
+            for slot in crate::progression::class_sources::checked_slots(record, hash, &links) {
+                if let Some(level) = slot.level {
+                    self.scheduled.entry(slot.target).or_default().insert(level);
                 }
             }
         }
@@ -84,7 +82,7 @@ impl AccessPreparation {
                 content.locator.field == description() && content.locator.owners.is_empty()
             }) {
                 self.class_archetypes
-                    .observe_feature(record, content, relationships);
+                    .observe_feature(rules, content, relationships);
             }
             if let Some((tags, traits)) = native_option(record) {
                 for tag in tags {
@@ -94,7 +92,7 @@ impl AccessPreparation {
                         .push((key.clone(), traits.clone()));
                 }
             }
-            if let Some((field, tag)) = class_choice(record)
+            if let Some((field, tag)) = class_choice(rules)
                 && let Some(traits) = item.traits().value()
             {
                 self.choices
@@ -150,7 +148,7 @@ impl AccessPreparation {
                     .into_iter()
                     .find_map(|prefix| class.strip_prefix(prefix))?;
                 let class = class.split_once(" feat")?.0;
-                ClassSelector::read(record, content, class, level, &mut self.unbound_selectors)
+                ClassSelector::read(rules, content, class, level, &mut self.unbound_selectors)
                     .map(|selector| (class.to_owned(), selector))
             })
         } else {
@@ -171,8 +169,11 @@ impl AccessPreparation {
                 multiclass,
                 linked_pages,
                 selector,
+                rules: root
+                    .map(|page| super::qualification::listing_rules(&page.html, &page.references))
+                    .unwrap_or_default(),
                 option_tag: dedication
-                    .then(|| root.and_then(|content| option_permission(item, content)))
+                    .then(|| root.and_then(|content| option_permission(rules, content)))
                     .flatten(),
             },
         );
@@ -180,27 +181,50 @@ impl AccessPreparation {
     }
 
     pub fn routes(&self) -> Result<(Vec<FeatAccess>, usize, usize), serde_json::Error> {
-        let mut facts = Vec::new();
-        let mut seen = BTreeSet::new();
+        // Include the section and every effective term in the identity. Repeated
+        // headings and embeds may contribute addresses to the same application.
+        let mut facts = BTreeMap::<String, FeatAccess>::new();
         let mut write = |fact: FeatAccess| -> Result<(), serde_json::Error> {
-            // Repeated journal heading and embed declarations of the same unconditional offering are one route.
             let identity = match &fact.mechanism {
                 AccessMechanism::ArchetypeFeat {
                     level,
                     skill,
                     notes,
-                    ..
+                    listing,
+                    evidence,
                 } => serde_json::to_string(&(
-                    &fact.source.record,
+                    &fact.source,
                     &fact.target,
                     level,
                     skill,
                     notes,
+                    &evidence.field,
+                    listing,
                 ))?,
-                _ => serde_json::to_string(&(&fact.source, &fact.target, &fact.mechanism))?,
+                _ => serde_json::to_string(&fact)?,
             };
-            if seen.insert(identity) {
-                facts.push(fact);
+            match facts.entry(identity) {
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(fact);
+                }
+                std::collections::btree_map::Entry::Occupied(mut entry) => {
+                    if let (
+                        AccessMechanism::ArchetypeFeat {
+                            evidence, listing, ..
+                        },
+                        AccessMechanism::ArchetypeFeat { evidence: next, .. },
+                    ) = (&mut entry.get_mut().mechanism, fact.mechanism)
+                    {
+                        let mut addresses = std::mem::take(&mut listing.supporting);
+                        addresses.extend([evidence.clone(), next]);
+                        addresses.sort_by(|a, b| {
+                            (&a.path, &a.authored_target).cmp(&(&b.path, &b.authored_target))
+                        });
+                        addresses.dedup();
+                        *evidence = addresses.remove(0);
+                        listing.supporting = addresses;
+                    }
+                }
             }
             Ok(())
         };
@@ -253,6 +277,7 @@ impl AccessPreparation {
                     mechanism: AccessMechanism::ArchetypeFeat {
                         level: member.level.unwrap_or(feat.level),
                         skill: feat.skill,
+                        listing: checked_listing(&dedication.rules, member),
                         evidence: member.evidence.clone(),
                         notes: member.notes.clone(),
                     },
@@ -270,9 +295,13 @@ impl AccessPreparation {
                             selector_level: selector.level,
                             maximum_feat_level: selector.maximum,
                             excluded_traits: selector.excluded_traits.clone(),
-                            effective_level: selector.effective.clone(),
+                            effective_level: selector.effective.clone().map(|authored_text| {
+                                atlas_domain::PrerequisiteLevel::HalfCharacterLevel {
+                                    authored_text,
+                                }
+                            }),
                             repeatable: selector.repeatable,
-                            option_tag: dedication.option_tag.clone(),
+                            option_tag: dedication.option_tag,
                             notes: selector.notes.clone(),
                         },
                     })?;
@@ -308,7 +337,7 @@ impl AccessPreparation {
         }) {
             write(route)?;
         }
-        Ok((facts, missing_owners, unavailable))
+        Ok((facts.into_values().collect(), missing_owners, unavailable))
     }
 }
 
@@ -317,5 +346,173 @@ fn root_field(key: &RecordKey, field: &str) -> SourceContentLocator {
         record: key.clone(),
         owners: Vec::new(),
         field: field.into(),
+    }
+}
+
+fn checked_listing(
+    rules: &[super::qualification::ListingRule],
+    member: &super::JournalMember,
+) -> super::ListingTerms {
+    let mut terms = super::ListingTerms {
+        additional: member.additional,
+        ..Default::default()
+    };
+    for rule in rules
+        .iter()
+        .filter(|rule| rule.matches(&member.target, &member.evidence.field, member.additional))
+    {
+        if let Some(path) = &rule.occurrence {
+            terms.exceptions.push(path.clone());
+        }
+        if terms
+            .exception
+            .as_ref()
+            .is_some_and(|other| other != &rule.rule)
+        {
+            terms.uncertain = true;
+        }
+        terms.exception = Some(rule.rule.clone());
+    }
+    if terms.uncertain {
+        terms.exception = None;
+    }
+    terms.exceptions.sort();
+    terms.exceptions.dedup();
+    terms
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::progression::access::{
+        JournalEvidence, JournalMember,
+        qualification::{AuthoredPrerequisiteRule, Clause, listing_rules},
+    };
+    use crate::source_content::{
+        ContentReferenceKind, ContentReferenceLabel, ContentReferenceOccurrence,
+    };
+    use atlas_domain::{OwnedContentIdentity, OwnedContentLocator};
+
+    #[test]
+    fn listing_policy_precedes_equivalence_and_addresses_are_stable() {
+        let owner = RecordKey::parse("feats-srd:dedication000001").unwrap();
+        let target = RecordKey::parse("feats-srd:offeredfeat00001").unwrap();
+        let muse = RecordKey::parse("classfeatures:4ripp6EfdVpS0d60").unwrap();
+        let journal = RecordKey::parse(ARCHETYPES_JOURNAL).unwrap();
+        let page = |id: &str| SourceContentLocator {
+            record: journal.clone(),
+            owners: vec![OwnedContentLocator {
+                collection: "pages".into(),
+                identity: OwnedContentIdentity::Stable(id.into()),
+            }],
+            field: "/text/content".into(),
+        };
+        let linked = page("attached");
+        let other = page("other");
+        let reference = |ordinal, name: &str, target| ContentReferenceOccurrence {
+            ordinal,
+            path: format!("/references/{ordinal}"),
+            kind: ContentReferenceKind::Uuid,
+            authored_target: name.into(),
+            resolution: ContentReferenceResolution::Resolved(target),
+            visible: true,
+            audiences: vec![],
+            label: ContentReferenceLabel {
+                explicit: false,
+                block: String::new(),
+                target_name: Some(name.into()),
+                item_family: None,
+            },
+        };
+        let references = [
+            reference(
+                0,
+                "Loremaster",
+                ContentReferenceTarget::OwnedNode {
+                    key: journal.clone(),
+                    owners: linked.owners.clone(),
+                },
+            ),
+            reference(
+                1,
+                "Enigma",
+                ContentReferenceTarget::Record { key: muse.clone() },
+            ),
+        ];
+        let rules = listing_rules(
+            r#"<p>You can take feats in the Loremaster's additional feats entry even if you don't meet the <span data-atlas-reference="1">Enigma</span> prerequisite.</p>"#,
+            &references,
+        );
+        assert_eq!(rules.len(), 1);
+        let feat = |dedication, rules| Feat {
+            name: String::new(),
+            level: 4,
+            archetype: true,
+            skill: false,
+            dedication,
+            multiclass: None,
+            option_tag: None,
+            rules,
+            linked_pages: vec![linked.clone(), other.clone()],
+            selector: None,
+        };
+        let mut input = AccessPreparation::default();
+        input.feats.insert(owner, feat(true, rules));
+        input.feats.insert(target.clone(), feat(false, vec![]));
+        let member = |field: &SourceContentLocator, path: &str, additional| JournalMember {
+            target: target.clone(),
+            level: Some(4),
+            additional,
+            notes: vec![],
+            evidence: JournalEvidence {
+                field: field.clone(),
+                path: path.into(),
+                authored_target: "Selected".into(),
+            },
+        };
+        input.journal.push(JournalOffers {
+            field: linked.clone(),
+            unavailable: 0,
+            members: vec![
+                member(&linked, "/b", true),
+                member(&linked, "/native", false),
+                member(&linked, "/a", true),
+            ],
+        });
+        input.journal.push(JournalOffers {
+            field: other.clone(),
+            unavailable: 0,
+            members: vec![member(&other, "/a", true)],
+        });
+        let (forward, missing, unavailable) = input.routes().unwrap();
+        input.journal.reverse();
+        for page in &mut input.journal {
+            page.members.reverse();
+        }
+        assert_eq!(input.routes().unwrap().0, forward);
+        assert_eq!((missing, unavailable, forward.len()), (0, 0, 3));
+        let mut scoped = 0;
+        for row in forward {
+            let AccessMechanism::ArchetypeFeat {
+                listing, evidence, ..
+            } = row.mechanism
+            else {
+                panic!("not an archetype listing")
+            };
+            if listing.additional && evidence.field == linked {
+                scoped += 1;
+                assert_eq!(
+                    listing.exception,
+                    Some(AuthoredPrerequisiteRule::Waive(Clause::Muse(muse.clone())))
+                );
+                assert_eq!(evidence.path, "/a");
+                assert_eq!(listing.supporting, [member(&linked, "/b", true).evidence]);
+                assert_eq!(listing.exceptions, ["/references/1"]);
+            } else {
+                assert_eq!(listing.exception, None);
+                assert!(listing.supporting.is_empty());
+            }
+        }
+        assert_eq!(scoped, 1);
     }
 }

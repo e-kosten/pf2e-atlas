@@ -1,0 +1,7 @@
+# Wild Hunter Dedication
+owner = "feats-srd:3urmaBBJ1obyU90b"
+
+[lore.inherit]
+clause = "You speak and understand Fey, gain darkvision, and gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] feat for Hunting Lore."
+via = "written"
+topics = ["Hunting Lore"]

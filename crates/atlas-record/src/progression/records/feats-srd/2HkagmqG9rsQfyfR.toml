@@ -1,0 +1,6 @@
+# Wisdom from Another Life
+owner = "feats-srd:2HkagmqG9rsQfyfR"
+
+[lore.inherit]
+clause = "You gain the trained proficiency rank in one skill of your choice and the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] skill feat as a bonus feat."
+via = "grant"

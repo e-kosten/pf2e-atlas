@@ -36,6 +36,10 @@ import { BrowsePaneHeader } from "./BrowsePaneHeader";
 import { ReaderFooterContext } from "./ReaderFooterContext";
 import { useRecordExploreLocation } from "./recordExploreLocation";
 import { journalPageNavigation, readingNavigationForUrl } from "./readingUrlNavigation";
+// Direct progression matches leave the reader via a native link. Use the
+// same bookmark as matches that open an exact passage in this reader.
+const progressionMatch = ".reader-match-context a[data-progression-subject]";
+
 export type ReaderFooter = {
   expanded: boolean;
   content: ReactNode;
@@ -105,7 +109,13 @@ export function ReferenceReader({
     owner.current = selectedRecordKey;
     if (previewOpen && (changed || !active || !hasRequest)) closePreview();
   }, [active, closePreview, hasRequest, previewOpen, selectedRecordKey]);
-  const { mode, tab } = useRecordExploreLocation();
+  const { mode, tab, contextual } = useRecordExploreLocation();
+  const registerNested = contextual?.registerNested;
+  useLayoutEffect(
+    () => registerNested?.(preview.ownsTraversal),
+    [registerNested, preview.ownsTraversal],
+  );
+
   const localPositions = useBrowsePositions();
   const saved = positions ?? localPositions;
   const readerRef = useRef<HTMLElement>(null);
@@ -341,6 +351,8 @@ export function ReferenceReader({
     if (footerExpanded) return;
     const focused = backRef.current?.ownerDocument.activeElement;
     const rules = readerRef.current;
+    if (focused && rules?.contains(focused) && focused.matches(progressionMatch))
+      return;
     if (
       readerFooter &&
       focused instanceof HTMLElement &&
@@ -508,6 +520,8 @@ export function ReferenceReader({
         <PaneIconLink
           outlined
           label="Open full page"
+          target={contextual ? "_blank" : undefined}
+          rel={contextual ? "noopener" : undefined}
           icon={<ExternalLink size={16} aria-hidden="true" />}
           href={destinationHref(fullRoute)}
           onClick={(event) => {
@@ -575,6 +589,11 @@ export function ReferenceReader({
         className="reference-reader__scroll"
         hidden={footerExpanded}
         {...contentFocus}
+        onClickCapture={(event) => {
+          if (!(event.target instanceof Element) || !isPrimaryActivation(event)) return;
+          const link = event.target.closest<HTMLAnchorElement>(progressionMatch);
+          if (link && event.currentTarget.contains(link)) rememberPosition(link);
+        }}
         onScroll={() => rememberPosition()}
       >
         <ReaderMatchNavigation.Provider value={navigateToMatch}>

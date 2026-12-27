@@ -1,0 +1,16 @@
+# Memory of Skill
+owner = "feats-srd:7UDWeLq8OAL04gHR"
+
+[grant]
+digest = "1fca36453558266d11a1ec9d4d0693e92973ffe5cc4ae0ab55638bae838f7fd1"
+reason = "The activation, adjacent increases and cap appear only in the description."
+field = "/system/description/value"
+clause = "You temporarily increase your proficiency rank with that skill by one step for 1 minute (from untrained to trained, trained to expert, and expert to master)."
+restrictions = []
+[grant.effect]
+kind = "temporary"
+key = "increase"
+target = { kind = "one_skill" }
+trigger = "event"
+expires = { kind = "minutes", minutes = 1 }
+ranks = { kind = "increase", cap = "master" }

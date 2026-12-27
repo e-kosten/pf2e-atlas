@@ -738,6 +738,7 @@ export function useRecordPreview(
   const refreshRequired = generationChanged || reloadState?.kind === "failed";
 
   return {
+    ownsTraversal: contextual.ownsTraversal,
     anchor,
     close,
     backToOwner: () => {

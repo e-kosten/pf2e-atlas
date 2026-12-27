@@ -1,0 +1,21 @@
+# Bright Lion Dedication
+owner = "feats-srd:rJ1XxUEACaQA9Lyo"
+
+[training]
+digest = "dccf78124eb82eb6b562f8188f9bbad58c427baa36645bc4f7e004e3e9818cb4"
+
+[[training.award]]
+key = "1:0:1"
+clause = "You become trained in your choice of Deception or Diplomacy and in Mzali Lore; if you were already trained, you become an expert instead."
+claim = ["system.skills.{item|flags.system.rulesSelections.skill}.rank"]
+prompts = ["skill"]
+picks = 1
+grant = [
+    { subjects = ["Deception"], selection = "named", source = 0, prompt = "skill", option = 0, rank = "trained_or_expert" },
+    { subjects = ["Diplomacy"], selection = "named", source = 0, prompt = "skill", option = 1, rank = "trained_or_expert" },
+]
+
+[[training.award]]
+key = "1:0:0"
+clause = "You become trained in your choice of Deception or Diplomacy and in Mzali Lore; if you were already trained, you become an expert instead."
+grant = [{ subjects = ["Mzali Lore"], selection = "automatic", rank = "trained_or_expert" }]

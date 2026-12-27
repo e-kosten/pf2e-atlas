@@ -1,0 +1,13 @@
+# Avenger
+owner = "classfeatures:ONKUKCdsbGwhVoUb"
+
+[evidence]
+reason = "The light armor features set the ceiling for medium armor. The racket supplies initial training separately in the text."
+clause = "When you gain light armor expertise, you also gain expert proficiency in medium armor, and when you gain light armor mastery, you also gain master proficiency in medium armor."
+rule.kind = "armor_ranks"
+rule.training.kind = "separate"
+rule.targets = [{ category = "medium", digest = "4253be7ae75ff33d38d03624cf7bd14d310d66f9c62c8ee13c254eb9cc8df9db" }]
+rule.from = ["light"]
+rule.through = "master"
+rule.trigger.kind = "class_feature"
+rule.training.clause = "You're trained in your deity's divine skill and medium armor; if you're already trained in your deity's divine skill, you are instead trained in another skill of your choice."

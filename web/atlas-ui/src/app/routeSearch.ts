@@ -169,7 +169,7 @@ export function canonicalRouteSearch(
     const state = progressionLocation(search);
     if (state.invalid) return search;
     return state.subject
-      ? progressionSearch(state.subject, state.mode)
+      ? progressionSearch(state.subject, state.mode, state.focus)
       : progressionResultsSearch(state.results);
   }
   if (kind === "character") return characterAbilitySearch(characterAbilityView(search));

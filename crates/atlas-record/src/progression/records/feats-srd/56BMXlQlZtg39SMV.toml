@@ -1,0 +1,12 @@
+# Lasting Doubt
+owner = "feats-srd:56BMXlQlZtg39SMV"
+
+[[prerequisite]]
+clause = "redeemer cause"
+
+[prerequisite.require]
+kind = "class_option"
+select = "champion_cause"
+target = "classfeatures:UyuwFp0jQqYL2AdF"
+title = "Redemption"
+phrase = "redeemer"

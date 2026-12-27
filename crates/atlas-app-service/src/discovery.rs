@@ -5,7 +5,9 @@ use atlas_app_model::{
     FilterOperatorView,
 };
 use atlas_domain::query::{
-    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, SKILL_PREREQUISITES,
+    ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, PROFICIENCY_GRANTS,
+    PROGRESSION_EFFECT_CONTRIBUTOR, PROGRESSION_EFFECT_TARGET, PROGRESSION_EFFECTS,
+    SKILL_PREREQUISITES,
 };
 use atlas_domain::{QueryCapability, QueryFieldDefinition, QueryFieldType, QueryLiteral};
 use std::collections::BTreeMap;
@@ -200,7 +202,7 @@ pub(crate) fn filter_editor_view(
             "has_description" => Some("Includes a record’s own description, creature background, or journal text. Carried spells, equipment, and other embedded mechanics don’t count.".into()),
             "background.restricted_attribute_boosts" => Some("An attribute offered by a fixed or limited-choice boost.".into()),
             "background.has_free_attribute_boost" => Some("A standard boost slot that offers all six attributes.".into()),
-            "background.skill_training" => Some("Includes named skills granted directly or offered as a choice. Some choices have prerequisites.".into()),
+            "background.skill_training" => Some("Includes starting skills granted directly or available as a choice. Some choices have restrictions.".into()),
             "class.key_attributes" => Some("Uses attributes on the base class. Class feature choices are separate.".into()),
             "hazard.disable_skills" => Some("Uses skill checks tagged in the visible Disable section.".into()),
             "spell.cast_range" => Some("Uses explicit distances. Touch alternatives can also match Has touch range.".into()),
@@ -260,9 +262,14 @@ pub(crate) fn filter_editor_view(
         let field = FilterEditorFieldView {
             applicable: true,
             unit_fields,
-            short_choices: matches!(definition.id.as_str(), "kind" | "rarity")
-                || (!choices.is_empty() && choices.len() <= 12),
+            short_choices: matches!(
+                definition.id.as_str(),
+                "kind" | "rarity" | "progression_effects[].operation"
+            ) || (!choices.is_empty() && choices.len() <= 12),
             allow_custom_values: (definition.id == "actions"
+                || definition.id == "proficiency_grants[].subject"
+                || definition.id == PROGRESSION_EFFECT_TARGET
+                || definition.id == PROGRESSION_EFFECT_CONTRIBUTOR
                 || definition.id == "deity.favored_weapons"
                 || definition.id == CASTING_PREREQUISITE_SPELL)
                 .then_some(false),
@@ -346,7 +353,7 @@ fn product_group(d: &QueryFieldDefinition) -> ProductGroup {
     match path.split('.').next().unwrap_or("") {
         "body" | "abilities" | "skills" | "actions" => ProductGroup::Creatures,
         "level" | "has_description" | "has_prerequisites" | "has_dependents"
-        | "has_progression" => ProductGroup::Common,
+        | "has_progression" | PROFICIENCY_GRANTS | PROGRESSION_EFFECTS => ProductGroup::Common,
         "hazard" => ProductGroup::Hazards,
         "physical" | "ammo" | "weapon" | "armor" | "shield" | "consumable" | "equipment"
         | "backpack" | "treasure" => ProductGroup::Equipment,
@@ -366,6 +373,33 @@ fn product_group(d: &QueryFieldDefinition) -> ProductGroup {
 }
 pub(crate) fn field_choice_label(path: &str, value: &str) -> Option<String> {
     let label = match (path, value) {
+        ("operation", "grant") => "Grants",
+        ("operation", "choose") => "Offers a choice",
+        ("operation", "inherit_category") => "Uses another proficiency rank",
+        ("operation", "speed_floor") => "Sets a minimum Speed",
+        ("operation", "base_capacity") => "Sets base capacity",
+        ("operation", "additional_capacity") => "Adds capacity",
+        ("operation", "suppress") => "Suppresses",
+        ("operation", "replace") => "Replaces",
+        ("operation", "spellbook_cantrips") => "Adds cantrips to a spellbook",
+        ("operation", "prepare_cantrips") => "Prepares cantrips",
+        ("operation", "repertoire_cantrips") => "Adds cantrips to a repertoire",
+        ("operation", "spellbook_additions") => "Adds spells to a spellbook",
+        ("operation", "repertoire_additions") => "Adds spells to a repertoire",
+        ("operation", "spell_slot") => "Grants a spell slot",
+        ("operation", "slot_capacity") => "Changes spell slot capacity",
+        ("operation", "innate_cantrip") => "Grants an innate cantrip",
+        ("operation", "signature_spell") => "Adds a signature spell",
+        ("operation", "deferred_grant") => "Grants after an earlier choice",
+        ("timing", "acquisition") => "When acquired",
+        ("timing", "level") => "At a later level",
+        ("timing", "daily_preparations") => "During daily preparations",
+        ("timing", "event") => "During an event",
+        ("timing", "unknown") => "Unknown",
+        ("selection", "fixed") => "Specified by the source",
+        ("selection", "automatic") => "Determined by a condition",
+        ("selection", "named") => "Choose from a list",
+        ("selection", "open") => "Open choice",
         ("kind", _) => return Some(crate::projection::kind_label(value)),
         (
             "background.restricted_attribute_boosts"

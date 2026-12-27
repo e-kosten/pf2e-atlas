@@ -1,0 +1,6 @@
+# Incredible Companion (Ranger)
+owner = "feats-srd:U52NMdeSNbjSSRHE"
+
+[[prerequisite]]
+clause = "Mature Animal Companion"
+aliases."mature animal companion" = { target = "feats-srd:tpkJXDpSuGznfzGJ", title = "Mature Animal Companion (Ranger)" }

@@ -1,0 +1,7 @@
+# Surki Lore
+owner = "feats-srd:P9KuYKeaH2Scpkgy"
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Surki Lore."
+via = "schedule"
+topics = ["Surki Lore"]

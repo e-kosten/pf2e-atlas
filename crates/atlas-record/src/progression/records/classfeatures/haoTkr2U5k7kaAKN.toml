@@ -1,0 +1,11 @@
+# Third Path to Perfection
+owner = "classfeatures:haoTkr2U5k7kaAKN"
+
+[evidence]
+reason = "Either earlier feature can supply the selected save."
+clause = "Choose one of the saving throws you selected for path to perfection or second path to perfection."
+rule.kind = "prior_selection"
+rule.flag = "pathToPerfection"
+rule.token = "self:path-to-perfection"
+rule.exclude = false
+rule.providers = ["classfeatures:1K6m6AVmn3r8XZ9d", "classfeatures:y6qnbUc8y0815QNE"]

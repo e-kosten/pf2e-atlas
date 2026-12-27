@@ -8,7 +8,7 @@ import {
   failedFilterTransport,
   searchPage as urlSearchPage,
 } from "../../app/routeSearch";
-import { totalPages } from "./pageMetrics";
+import { totalPages } from "../../shared/search/pageMetrics";
 import { searchDestination } from "../../app/destinations";
 import {
   useEffect,

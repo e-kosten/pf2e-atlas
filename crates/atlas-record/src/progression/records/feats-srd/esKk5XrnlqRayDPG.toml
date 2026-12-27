@@ -1,0 +1,14 @@
+# Celestial Magic
+owner = "feats-srd:esKk5XrnlqRayDPG"
+
+[[prerequisite]]
+clause = "Angelkin, Lawbringer, Musetouched, or another lineage feat associated with celestials"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "feats-srd:ydgCsYsgqSkFWEDK", title = "Angelkin", family = "feat" },
+    { kind = "record", target = "feats-srd:g3oJlWGHc74qX2z5", title = "Lawbringer", family = "feat" },
+    { kind = "record", target = "feats-srd:eSP2938INGUG9b3w", title = "Musetouched", family = "feat" },
+    { kind = "text", parts = ["another lineage feat associated with celestials"] },
+]

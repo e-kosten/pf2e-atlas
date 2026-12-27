@@ -18,7 +18,11 @@ import { useModalLayout, type ModalLayout, type ModalWorkArea } from "./useModal
 export type AtlasModalProps = Omit<ModalProps, "centered"> & {
   layout?: ModalLayout;
   workArea?: ModalWorkArea;
-  confirmDiscard?: { when: () => boolean; onDiscard: () => void };
+  confirmDiscard?: {
+    when: () => boolean;
+    onDiscard: () => void;
+    retainsDraft?: import("../../../app/contextualBack").DraftTraversal;
+  };
 };
 
 export function AtlasModal({
@@ -48,7 +52,7 @@ export function AtlasModal({
           : undefined
       : undefined;
   useTabCloseGuard(guard);
-  useDesktopHistoryGuard(guard);
+  useDesktopHistoryGuard(guard, confirmDiscard?.retainsDraft);
   const [field, expand] = useState<ExpandedField | null>(null);
   const collapseIcon = useRef<SVGSVGElement>(null);
   const returnFocus = useRef<HTMLButtonElement | null>(null);

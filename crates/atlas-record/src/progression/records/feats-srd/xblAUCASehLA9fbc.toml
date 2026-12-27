@@ -1,0 +1,6 @@
+# Sin Counterspell
+owner = "feats-srd:xblAUCASehLA9fbc"
+
+[[prerequisite]]
+clause = "Counterspell"
+aliases."counterspell" = { target = "feats-srd:EpBG4CFMNSZQx7vI", title = "Counterspell (Prepared)" }

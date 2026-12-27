@@ -1,0 +1,10 @@
+# Fell Rider
+owner = "feats-srd:mXNwdRSM9kZrT2Um"
+
+[[prerequisite]]
+clause = "animal companion"
+
+[prerequisite.require]
+kind = "companion"
+companion = "animal_companion"
+phrase = "animal companion"

@@ -901,6 +901,15 @@ impl<'a> ItemSourceView<'a> {
             .filter(|value| *value >= 0)
     }
 
+    pub fn deity_spells(self) -> SourceFieldView<'a, &'a RecordNumberItemUUID> {
+        match self {
+            Self::DeitySource(s) => {
+                SourceFieldView::from(&s.system).and_then(|s| (&s.spells).into())
+            }
+            _ => SourceFieldView::NotApplicable,
+        }
+    }
+
     pub fn deity_fonts(self) -> SourceFieldView<'a, &'static [&'static str]> {
         match self {
             Self::DeitySource(s) => SourceFieldView::from(&s.system)

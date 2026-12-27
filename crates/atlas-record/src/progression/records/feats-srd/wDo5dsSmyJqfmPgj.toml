@@ -1,0 +1,12 @@
+# Signifer Armor Expertise
+owner = "feats-srd:wDo5dsSmyJqfmPgj"
+
+[evidence]
+reason = "The written prerequisite includes any armor or unarmored defense. The automation checks only light armor and unarmored defense."
+clause = "If you have expert proficiency in any armor or unarmored defense, you also gain expert proficiency in medium and heavy armor."
+rule.kind = "armor_ranks"
+rule.training.kind = "none"
+rule.targets = [{ category = "medium", digest = "dfc6ed337f0ac65fc315b9b45af08e40212b3f0a418c389be60ec79aee5a3b16" }, { category = "heavy", digest = "006882fa7bc92980c951d52bf7f9f14ce30b2ff372280d360f903ea030818448" }]
+rule.from = ["light", "medium", "heavy", "unarmored"]
+rule.through = "expert"
+rule.trigger.kind = "prior_rank"

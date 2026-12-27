@@ -1,0 +1,6 @@
+# Aura of Vengeance
+owner = "feats-srd:Ice8oNOTbPFXyOww"
+
+[[prerequisite]]
+clause = "Exalt"
+aliases."exalt" = { target = "classfeatures:uptzvOLrZ3fctrl2", title = "Exalted Reaction" }

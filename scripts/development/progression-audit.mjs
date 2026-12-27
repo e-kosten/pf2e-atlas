@@ -3,6 +3,9 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
+// Older snapshots could omit published links and report zero alias uses.
+const snapshotFormat = 3;
+
 const targetTypes = new Set([
   "feat",
   "heritage",
@@ -13,16 +16,19 @@ const targetTypes = new Set([
 ]);
 
 function readClauses(db) {
+  // A prerequisite points to the owner. Its source is either a record or
+  // a requirement that can itself name a record, such as a specific spell.
   const published = new Map(
     db
       .prepare(
         `
     SELECT r.key AS owner, o.field_path AS field, o.occurrence_path AS path,
            target.key AS target
-    FROM relationship_occurrences o
-    JOIN records r ON r.record_id = o.record_id
-    JOIN records target ON target.record_id = o.target_record_id
-    WHERE o.kind = 'Prerequisite'
+    FROM progression_edges o
+    JOIN records r ON r.record_id = o.owner_record_id
+    JOIN records target
+      ON target.record_id = coalesce(o.source_record_id, o.referenced_record_id)
+    WHERE o.kind = 'prerequisite'
   `,
       )
       .all()
@@ -49,12 +55,27 @@ function readClauses(db) {
       const links = [];
       const unresolved = [];
       const prefix = `/requirements/${requirementIndex}/expression`;
-      function visit(node, path) {
+      function visit(condition, path) {
+        if (condition.kind === "all" || condition.kind === "any") {
+          condition.value.forEach((child, i) =>
+            visit(child, `${path}/children/${i}`),
+          );
+          return;
+        }
+        if (condition.kind === "not") {
+          visit(condition.value, `${path}/children/0`);
+          return;
+        }
+        if (condition.kind !== "test")
+          throw new Error("Expected a prepared prerequisite condition");
+        const node = condition.value;
+        if (node.kind === "casting" && !node.evidence)
+          throw new Error("Missing prepared casting evidence");
         const key = JSON.stringify([owner.owner, owner.field, prefix + path]);
         const target = published.get(key);
         if (target !== undefined) {
           published.delete(key);
-          const casting = node.kind === "casting" ? node.requirement : null;
+          const casting = node.kind === "casting" ? node.evidence : null;
           const authoredName = casting
             ? castingOperandName(casting)
             : undefined;
@@ -64,16 +85,13 @@ function readClauses(db) {
             label: casting ? casting.name : node.label,
             ...(authoredName === undefined ? {} : { authoredName }),
             evidence:
-              node.evidence ??
               node.requirement?.kind ??
+              node.evidence ??
               node.condition?.requirement?.kind ??
               node.kind,
           });
         }
         if (node.kind === "unresolved") unresolved.push(node.text);
-        node.children?.forEach((child, i) =>
-          visit(child, `${path}/children/${i}`),
-        );
       }
       visit(tree, "");
       return { ...owner, expression: tree, links, unresolved };
@@ -85,8 +103,8 @@ function readClauses(db) {
   return clauses;
 }
 
-function castingOperandName(requirement) {
-  const { label, operand_range: operand, text_range: name } = requirement;
+function castingOperandName(evidence) {
+  const { label, operand_range: operand, text_range: name } = evidence;
   if (
     typeof label !== "string" ||
     !operand ||
@@ -138,7 +156,7 @@ function readMappings(db, context, clauses, pairs) {
         globalUses.set(target, (globalUses.get(target) ?? 0) + 1);
       }
       const scope =
-        evidence === "qualified_title"
+        evidence === "qualified_title" || evidence === "qualified_identity"
           ? label
           : evidence === "named_spell"
             ? authoredName
@@ -262,7 +280,7 @@ function snapshot(path, catalogPath) {
     const mappings = readMappings(db, context, clauses, entries);
     db.exec("COMMIT");
     return {
-      format: 2,
+      format: snapshotFormat,
       source: {
         revision: context.source_revision ?? null,
         fingerprint: context.source_fingerprint,
@@ -301,8 +319,10 @@ function compare(beforePath, afterPath) {
   const [before, after] = [beforePath, afterPath].map((path) =>
     JSON.parse(readFileSync(path, "utf8")),
   );
-  if (before.format !== 2 || after.format !== 2)
-    throw new Error("Unsupported progression audit snapshot format");
+  if (before.format !== snapshotFormat || after.format !== snapshotFormat)
+    throw new Error(
+      "Unsupported progression audit snapshot format. Regenerate both snapshots with the script from each checkout.",
+    );
   const links = diff(
     linkRows(before.clauses),
     linkRows(after.clauses),

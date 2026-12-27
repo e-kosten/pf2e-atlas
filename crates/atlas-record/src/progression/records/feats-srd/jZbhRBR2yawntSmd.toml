@@ -1,0 +1,6 @@
+# Agile Hand
+owner = "feats-srd:jZbhRBR2yawntSmd"
+
+[[prerequisite]]
+clause = "ability to cast mage hand"
+aliases."mage hand" = { target = "spells-srd:pwzdSlJgYqN7bs2w", title = "Telekinetic Hand" }

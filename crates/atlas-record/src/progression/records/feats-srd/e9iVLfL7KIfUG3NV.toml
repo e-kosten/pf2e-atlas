@@ -1,0 +1,11 @@
+# Commander Dedication
+owner = "feats-srd:e9iVLfL7KIfUG3NV"
+
+[training]
+digest = "7454609aac6430f634c12dcde32b6a7f7c25063d588d79ccc47ae7574258ae10"
+
+[[training.award]]
+key = "0:452"
+clause = "You become trained in commander class DC and Warfare Lore; if you were already trained in Warfare Lore, you become trained in another Lore skill of your choice."
+grant = [{ subjects = ["Warfare Lore"] }]
+fallback = { condition = "you’re already trained in Warfare Lore", when = "trained", grant = [{ subjects = ["any_lore"], selection = "open" }] }

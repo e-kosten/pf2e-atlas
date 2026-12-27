@@ -250,6 +250,13 @@ test("cancels a pending screen and reports absent references in the destination 
   const requested = Promise.withResolvers<void>();
   await page.route("**/api/records/detail", async (route) => {
     const { record_key, embedded_path } = route.request().postDataJSON();
+    if (record_key === "journals:kzxu2dI7tFxv6Ix6") {
+      await route.fulfill({
+        status: 404,
+        json: { code: "record_not_found", message: "missing root" },
+      });
+      return;
+    }
     if (record_key !== "journals:S55aqwWIzpQRFhcq") {
       await route.continue();
       return;
@@ -268,12 +275,6 @@ test("cancels a pending screen and reports absent references in the destination 
     await held.promise;
     await route.continue();
   });
-  await page.route("**/api/records/journals%3Akzxu2dI7tFxv6Ix6", (route) =>
-    route.fulfill({
-      status: 404,
-      json: { code: "record_not_found", message: "missing root" },
-    }),
-  );
   await page.clock.install();
   try {
     await trigger.click();

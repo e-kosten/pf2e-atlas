@@ -13,6 +13,7 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 #[openapi(components(schemas(
     atlas_app_model::CastingEntryContextView,
     atlas_app_model::StaticSearchContext,
+    atlas_domain::GuardTest,
     atlas_domain::QueryExpression
 )))]
 struct OpenApiComponents;

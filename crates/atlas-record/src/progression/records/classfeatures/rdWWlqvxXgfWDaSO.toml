@@ -1,0 +1,27 @@
+# The Silent Whisper
+owner = "classfeatures:rdWWlqvxXgfWDaSO"
+
+[psychic]
+kind = "mind"
+description = "0f1765d5d37c293c36deed1d9bb1b3a1e9d90c714c5ac0e000d0beecb79b2c86"
+
+[psychic.roster]
+standard = [
+    { name = "Daze", target = "spells-srd:4gBIw4IDrSfFHik4" },
+    { name = "Message", target = "spells-srd:vLzFcIaSXs7YTIqJ" },
+]
+surface = { name = "Forbidden Thought", target = "spells-srd:lpoWfblSMLcJfxsZ" }
+deeper = { name = "Shatter Mind", target = "spells-srd:BqJAOPimCq5uCcEJ" }
+deepest = { name = "Contagious Idea", target = "spells-srd:Dby1eQ7y5dXBWlyc" }
+repertoire = [
+    { name = "Mindlink", target = "spells-srd:D442XMADp01qJ7Cs" },
+    { name = "Stupefy", target = "spells-srd:CQb8HtQ1BPeZmu9h" },
+    { name = "Heroism", target = "spells-srd:KqvqNAfGIE5a9wSv" },
+    { name = "Telepathy", target = "spells-srd:HqTI6wRrck1YXp3F" },
+    { name = "Synaptic Pulse", target = "spells-srd:BilnTGuXrof9Dt9D" },
+    # The Silent Whisper lists Sending at rank 6. Its spell record starts at rank 5.
+    { name = "Sending", target = "spells-srd:R9xqCBblkS5KE4y7", base_rank = 5 },
+    { name = "Visions of Danger", target = "spells-srd:jBGAYmR0BkkbpJvG" },
+    { name = "Uncontrollable Dance", target = "spells-srd:Jvyy6oVIQsD34MHB" },
+    { name = "Telepathic Demand", target = "spells-srd:ItZgGznUBhgWBwFG" },
+]

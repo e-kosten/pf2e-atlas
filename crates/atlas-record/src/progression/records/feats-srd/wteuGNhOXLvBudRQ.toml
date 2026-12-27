@@ -1,0 +1,13 @@
+# Ferocious Beasts
+owner = "feats-srd:wteuGNhOXLvBudRQ"
+
+[[prerequisite]]
+clause = "animal companion, Pet, or Bonded Animal"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "companion", companion = "animal_companion", phrase = "animal companion" },
+    { kind = "named", phrase = "Pet", target = "feats-srd:6yPrvbSDaa8glLjn" },
+    { kind = "named", phrase = "Bonded Animal", target = "feats-srd:pLjvgeqwHrYdg411" },
+]

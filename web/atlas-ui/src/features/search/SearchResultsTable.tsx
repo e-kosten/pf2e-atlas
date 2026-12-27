@@ -223,22 +223,11 @@ function SearchTableFactsCells({
               .join(", ")}
           </TableCell>
           <TableCell>
-            {facts.skill_choices.length ? (
-              <>
-                {facts.trained_skills.map((value) => value.label).join(", ")}
-                {facts.skill_choices.map((choice) => (
-                  <span
-                    key={JSON.stringify(choice)}
-                    className="search-results-table__secondary"
-                  >
-                    {choice.conditional ? "Conditional choice" : "Choose"}:{" "}
-                    {choice.skills.map((value) => value.label).join(" or ")}
-                  </span>
-                ))}
-              </>
-            ) : (
-              facts.trained_skills.map((value) => value.label).join(", ")
-            )}
+            {facts.skill_groups.length
+              ? facts.skill_groups.map((group, index) => (
+                  <div key={index}>{group.summary}</div>
+                ))
+              : null}
           </TableCell>
           <TableCell>{facts.lore.join(", ")}</TableCell>
         </>

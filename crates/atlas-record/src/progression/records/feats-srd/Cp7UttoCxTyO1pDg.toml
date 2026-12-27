@@ -1,0 +1,6 @@
+# Primal Howl
+owner = "feats-srd:Cp7UttoCxTyO1pDg"
+
+[[prerequisite]]
+clause = "Incredible Companion"
+aliases."incredible companion" = { target = "feats-srd:qgW8uHJXJGl3DKBS", title = "Incredible Companion (Druid)" }

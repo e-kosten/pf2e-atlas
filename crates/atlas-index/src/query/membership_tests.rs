@@ -275,6 +275,18 @@ fn production_membership_exposes_existing_scalar_and_trait_indexes() {
         ("defenses.ac>=25", "actor_ac"),
         ("level>=3", "records_level"),
         ("'fire' in traits", "trait_members_root_value"),
+        (
+            "proficiency_grants.exists(g,g.subject=='arcana' && g.rank>='expert')",
+            "progression_outcomes_proficiency",
+        ),
+        (
+            "progression_effects.exists(e,e.target=='darkvision')",
+            "progression_outcomes_proficiency",
+        ),
+        (
+            "feat.casting_prerequisites.exists(p,p.spell_slots==true)",
+            "progression_prerequisite_family",
+        ),
     ] {
         let steps = plan(&db, expression);
         assert!(
@@ -458,5 +470,107 @@ fn null_root_owners_from_embedded_only_matches_preserve_accepted_sets() {
         ),
     ] {
         assert_eq!(result(&db, expression), expected, "{expression}");
+    }
+}
+
+#[test]
+fn projected_collection_membership_agrees_with_nullable_truth_and_bound_owners() {
+    use super::tests::{casting, prerequisite};
+    use serde_json::json;
+    let db = database();
+    for id in 1..=6 {
+        root(&db, id, if id == 6 { "action" } else { "feat" }, "common");
+    }
+    let named = "test:0000000000000004";
+    for (id, expression) in [
+        (
+            1,
+            casting(json!({"kind":"named_spell","record_key":named,"qualification":null})),
+        ),
+        (2, casting(json!({"kind":"spell_slots"}))),
+        (3, casting(json!({"kind":"focus_pool"}))),
+        (6, casting(json!({"kind":"spell_slots"}))),
+    ] {
+        prerequisite(&db, id, expression);
+    }
+    for (id, ordinal, subject, rank, level) in [
+        (1, 0, "arcana", Some(2), None),
+        (1, 1, "arcana", Some(2), Some(7)),
+        (1, 2, "darkvision", None, None),
+        (2, 0, "arcana", Some(1), Some(1)),
+        (2, 1, "deception", Some(2), None),
+        (3, 0, "darkvision", None, Some(7)),
+        (6, 0, "arcana", Some(2), Some(7)),
+    ] {
+        db.execute("INSERT INTO progression_outcomes(owner_record_id,ordinal,field_path,target_subject,operation,subject,rank,selection,duration,level,timing,grant_part,step_index,effect_index,member_index)
+            VALUES(?1,?2,'/system/rules/0',?3,?4,?3,?5,'fixed','permanent',?6,'acquisition',1,0,?2,-1)",
+            rusqlite::params![id,ordinal,subject,if rank.is_some(){"proficiency_floor"}else{"grant"},rank,level]).unwrap();
+    }
+    for (expression, expected) in [
+        (
+            "proficiency_grants.exists(g,g.subject=='arcana' && g.rank>='expert')",
+            vec![1],
+        ),
+        (
+            "proficiency_grants.exists(g,g.subject=='arcana') && proficiency_grants.exists(g,g.subject=='deception')",
+            vec![2],
+        ),
+        (
+            "proficiency_grants.exists(g,g.subject=='arcana' && !(g.level==7))",
+            vec![2],
+        ),
+        ("!proficiency_grants.exists(g,g.level==7)", vec![2, 3, 4, 5]),
+        (
+            "progression_effects.exists(e,e.target=='darkvision' && (e.level==7 || e.availability['level']=='missing'))",
+            vec![1, 3],
+        ),
+        (
+            "feat.casting_prerequisites.exists(p,p.spell_slots==true)",
+            vec![2],
+        ),
+        (
+            "feat.casting_prerequisites.exists(p,p.access=='in_repertoire' || p.spell_slots==true)",
+            vec![2],
+        ),
+        (
+            "!feat.casting_prerequisites.exists(p,p.access=='in_repertoire')",
+            vec![4, 5],
+        ),
+        (
+            "feat.casting_prerequisites.exists(p,p.availability['spell']=='missing')",
+            vec![2, 3],
+        ),
+        (
+            "feat.casting_prerequisites.exists(p,p.spell_slots==true) || progression_effects.exists(e,e.level==7)",
+            vec![2, 3],
+        ),
+    ] {
+        let query = parse_where(expression).unwrap();
+        assert_eq!(
+            general_result(&db, &query),
+            expected,
+            "general {expression}"
+        );
+        assert_eq!(
+            eligible_result(&db, &query, None),
+            expected,
+            "broad {expression}"
+        );
+        for scope in [&[][..], &[1][..], &[2, 3, 6][..], &[4, 5][..]] {
+            let keys = scope
+                .iter()
+                .map(|id| format!("test:{id:016}").parse().unwrap())
+                .collect::<Vec<_>>();
+            let scoped = expected
+                .iter()
+                .filter(|id| scope.contains(id))
+                .copied()
+                .collect::<Vec<_>>();
+            assert_eq!(
+                eligible_result(&db, &query, Some(&keys)),
+                scoped,
+                "{scope:?} {expression}"
+            );
+        }
     }
 }

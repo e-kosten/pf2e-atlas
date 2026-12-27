@@ -126,6 +126,7 @@ export function countLinkConditions(filter: QueryPredicate | null): number {
   if (
     filter.kind === "relationship" ||
     filter.kind === "related_match" ||
+    filter.kind === "progression_with" ||
     filter.kind === "progression_from"
   )
     return 1;

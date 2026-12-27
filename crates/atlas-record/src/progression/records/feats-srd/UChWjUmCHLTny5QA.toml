@@ -1,0 +1,7 @@
+# Sister of the Golden Erinys Dedication
+owner = "feats-srd:UChWjUmCHLTny5QA"
+
+[lore.inherit]
+clause = "You gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Devil Lore."
+via = "grant"
+topics = ["Devil Lore"]

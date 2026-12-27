@@ -167,9 +167,10 @@ fn reverse_provider_fixture(
     else {
         unreachable!();
     };
-    *option_tag = Some("bard-muse".into());
-    *effective_level =
-        Some("For prerequisites, your bard level is half your character level.".into());
+    *option_tag = Some(atlas_domain::SelectedClassOption::BardMuse);
+    *effective_level = Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel {
+        authored_text: "For prerequisites, your bard level is half your character level.".into(),
+    });
     let mut alternate = offers[10].clone();
     alternate.source.field = "/system/rules/1/choices/filter".into();
     offers.extend([
@@ -238,7 +239,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             .pop()
             .unwrap();
         assert_eq!(
-            pools(&reader, &summary)
+            pools(&reader, &summary, Default::default())
                 .unwrap()
                 .iter()
                 .any(|pool| pool.kind == Pool::MulticlassFeats),
@@ -246,7 +247,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             "pool advertisement for selector {index}"
         );
         let first = from_pool(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
             &summary,
             Pool::MulticlassFeats,
             0,
@@ -257,7 +258,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             assert_eq!(first.entries.len(), 1);
             assert_eq!(first.entries[0].navigation.record_key, MEMBER);
             let exhausted = from_pool(
-                &mut Projection::new(&reader, true),
+                &mut Projection::new(&reader, true, Default::default()),
                 &summary,
                 Pool::MulticlassFeats,
                 PAGE_SIZE,
@@ -284,7 +285,13 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         .records
         .pop()
         .unwrap();
-    let first = reverse(&mut Projection::new(&reader, true), &summary, 0, PAGE_SIZE).unwrap();
+    let first = reverse(
+        &mut Projection::new(&reader, true, Default::default()),
+        &summary,
+        0,
+        PAGE_SIZE,
+    )
+    .unwrap();
     assert_eq!(first.next_offset, Some(PAGE_SIZE));
     assert_eq!(first.entries.len(), PAGE_SIZE);
     assert_eq!(
@@ -300,7 +307,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
     );
     assert_eq!(
         reader.read_metrics().source_body_decodes,
-        1,
+        0,
         "checked fixed grant"
     );
     let levels = first.entries[..3]
@@ -319,7 +326,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
         ],
     );
     let second = reverse(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &summary,
         PAGE_SIZE,
         PAGE_SIZE,
@@ -328,7 +335,7 @@ fn reverse_provider_rows_keep_ids_and_enrich_only_the_selected_page() {
     assert_eq!(second.next_offset, None);
     assert_eq!(
         reader.read_metrics().source_body_decodes,
-        1,
+        0,
         "typed muse context needs no source reload"
     );
 
@@ -384,14 +391,29 @@ fn full_access_matches_the_displayed_record_and_preserves_route_answers() {
     };
     let member = summary(MEMBER);
     for offset in [0, PAGE_SIZE] {
-        let mut compact = Projection::new(&reader, false);
-        let mut full = Projection::new(&reader, true);
+        let mut compact = Projection::new(&reader, false, Default::default());
+        let mut full = Projection::new(&reader, true, Default::default());
         let page = reverse(&mut compact, &member, offset, PAGE_SIZE).unwrap();
         let mut detailed = reverse(&mut full, &member, offset, PAGE_SIZE).unwrap();
+        let mut browser = Projection::new(
+            &reader,
+            false,
+            super::super::PageOptions {
+                omit_companion_acquisition: true,
+                ..Default::default()
+            },
+        );
+        assert_eq!(
+            reverse(&mut browser, &member, offset, PAGE_SIZE).unwrap(),
+            page
+        );
+        assert!(browser.capabilities.is_none());
         assert_eq!(compact.capabilities, full.capabilities);
         assert_eq!(
             compact
                 .capabilities
+                .as_ref()
+                .unwrap()
                 .contains(&CompanionCapability::Familiar),
             offset == 0
         );
@@ -422,7 +444,7 @@ fn full_access_matches_the_displayed_record_and_preserves_route_answers() {
     let muse = summary(MUSE);
     let read = |full| {
         from_pool(
-            &mut Projection::new(&reader, full),
+            &mut Projection::new(&reader, full, Default::default()),
             &muse,
             Pool::ClassChoices,
             0,
@@ -466,7 +488,13 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
         assert_eq!(providers.native_classes.len(), 1);
         assert_eq!(providers.multiclass.len(), matches);
         let graph = reader
-            .read_progression_paths(&member, SourceRelationshipDirection::Incoming, 0, 32)
+            .read_progression_paths(
+                &member,
+                SourceRelationshipDirection::Incoming,
+                (0, 32),
+                false,
+                None,
+            )
             .unwrap();
         let graph_routes = graph
             .entries
@@ -513,7 +541,7 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
 
 #[test]
 fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
-    use atlas_app_model::{ProgressionPathDirection, ProgressionPrerequisiteLevelView};
+    use atlas_app_model::ProgressionPathDirection;
     let (reader, _fixture, _) = reverse_provider_fixture(vec![]);
     let member = key(MEMBER);
     let selector_summary = reader
@@ -531,7 +559,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         .records
         .remove(0);
     let pool = from_pool(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &selector_summary,
         Pool::MulticlassFeats,
         0,
@@ -544,13 +572,23 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     let Mechanism::MulticlassFeat { selector: basic } = &route.mechanism else {
         panic!("wrong mechanism");
     };
+    assert_eq!(
+        basic.dedication_title.as_deref(),
+        Some("Fixture Dedication")
+    );
     assert_eq!(basic.maximum_feat_level, Some(4));
     assert!(basic.prerequisite_level.is_none());
 
     let reverse = [
-        reverse(&mut Projection::new(&reader, true), &summary, 0, PAGE_SIZE).unwrap(),
         reverse(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
+            &summary,
+            0,
+            PAGE_SIZE,
+        )
+        .unwrap(),
+        reverse(
+            &mut Projection::new(&reader, true, Default::default()),
             &summary,
             PAGE_SIZE,
             PAGE_SIZE,
@@ -570,6 +608,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
                 ProgressionPathDirection::Incoming,
                 page * PAGE_SIZE,
                 PAGE_SIZE,
+                Default::default(),
             )
             .unwrap()
             .entries
@@ -593,9 +632,17 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
     assert_eq!(advanced.maximum_feat_level, None);
     assert!(matches!(
         advanced.prerequisite_level,
-        Some(ProgressionPrerequisiteLevelView::HalfCharacterLevel { .. })
+        Some(atlas_domain::PrerequisiteLevel::HalfCharacterLevel { .. })
     ));
-    assert!(advanced.repeatable && advanced.requires_bard_muse);
+    assert!(advanced.repeatable);
+    assert_eq!(
+        advanced.option_tag,
+        Some(atlas_domain::SelectedClassOption::BardMuse)
+    );
+    assert_eq!(
+        advanced.facts.last().unwrap(),
+        "Choose a muse through Bard Dedication to access its feats."
+    );
 
     let other = super::super::path_page(
         &reader,
@@ -603,6 +650,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         ProgressionPathDirection::Incoming,
         0,
         PAGE_SIZE,
+        Default::default(),
     )
     .unwrap()
     .entries
@@ -633,6 +681,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
             source: source.clone(),
             target: selector(0),
             mechanism: AccessMechanism::ArchetypeFeat {
+                listing: Default::default(),
                 level: 4,
                 skill: false,
                 notes: vec![note.into()],
@@ -654,7 +703,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         .records
         .remove(0);
     let list = archetype_feat_page(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &summary,
         FeatLevelSelection::Level(Some(4)),
         0,
@@ -679,6 +728,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         atlas_app_model::ProgressionPathDirection::Outgoing,
         0,
         PAGE_SIZE,
+        Default::default(),
     )
     .unwrap();
     assert_eq!(
@@ -715,6 +765,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
         source: source.clone(),
         target: key(MEMBER),
         mechanism: AccessMechanism::ArchetypeFeat {
+            listing: Default::default(),
             level,
             skill,
             evidence: JournalEvidence {
@@ -737,7 +788,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
         .unwrap();
     let read = |selection, offset| {
         feat_groups(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
             &owner,
             ProgressionFeatGroupPool::Archetype {},
             selection,
@@ -749,7 +800,7 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
 
     reader.reset_read_metrics();
     let all = feat_groups(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &owner,
         ProgressionFeatGroupPool::Archetype {},
         ProgressionFeatGroupSelection::Any {},
@@ -827,7 +878,7 @@ fn grouped_class_pages_equal_exact_partitions_and_keep_unlisted_last() {
         .unwrap();
     let read = |selection, offset, limit| {
         feat_groups(
-            &mut Projection::new(&reader, true),
+            &mut Projection::new(&reader, true, Default::default()),
             &owner,
             ProgressionFeatGroupPool::Class {},
             selection,
@@ -909,7 +960,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         )
     };
     let ambition = key("feats-srd:NaturalAmbition1");
-    let mut records = vec![
+    let records = vec![
         class,
         record(
             "feats-srd",
@@ -948,18 +999,6 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
             json!([]),
         ),
     ];
-    let mut index = atlas_record::progression::ProgressionIndex::new().unwrap();
-    for record in &records {
-        index.insert(&record.record, &record.source_path);
-    }
-    for record in &mut records {
-        record.progression = atlas_record::progression::prepare(
-            &record.record,
-            &record.source_path,
-            &index,
-            &record.content,
-        );
-    }
     let mut input = input(records, false);
     let preparation = super::super::graph_preparation();
     input.context.reference_preparation = Some(preparation);
@@ -976,7 +1015,7 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         .records
         .remove(0);
     let page = class_list_feat_page(
-        &mut Projection::new(&reader, true),
+        &mut Projection::new(&reader, true, Default::default()),
         &owner,
         FeatLevelSelection::Level(Some(1)),
         0,
@@ -1114,12 +1153,11 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
     use atlas_app_model::{
         ProgressionConnectionScope, ProgressionPathAccessView, ProgressionPathDirection,
     };
-    use atlas_record::progression::{ProgressionIndex, prepare};
 
     let ancestry = key("ancestries:Automaton0000001");
     let heritage = key("heritages:Defensive0000001");
     let feat = key("feats-srd:Chassis000000001");
-    let mut records = vec![
+    let records = vec![
         record(
             "ancestries",
             "Item",
@@ -1147,14 +1185,11 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
             }),
         ),
     ];
-    let mut index = ProgressionIndex::new().unwrap();
-    for item in &records {
-        index.insert(&item.record, &item.source_path);
-    }
-    for item in &mut records {
-        item.progression = prepare(&item.record, &item.source_path, &index, &item.content);
-    }
     let mut input = input(records, false);
+    input
+        .context
+        .used_trait_labels
+        .insert("automaton".into(), "Automaton".into());
     input.context.reference_preparation = Some(super::super::graph_preparation());
     let hash = input.context.preparation_sha256().unwrap();
     for item in &mut input.records {
@@ -1169,7 +1204,7 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
         .records
         .remove(0);
     let page = native_ancestry_feat_page(
-        &mut Projection::new(&reader, false),
+        &mut Projection::new(&reader, false, Default::default()),
         &owner,
         FeatLevelSelection::Any,
         0,
@@ -1199,6 +1234,7 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
             0,
             Some(ProgressionConnectionScope::NativeAncestry),
             PAGE_SIZE,
+            Default::default(),
         )
         .unwrap();
         let mut offers = graph.links.iter().filter_map(|link| match &link.route {
@@ -1211,6 +1247,37 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
         assert_eq!(offer.provider, route.provider);
         assert_eq!(offer.qualification, route.qualification);
         assert_eq!(offer.evidence, route.evidence);
+        assert_eq!(offer.notes, ["Automaton ancestry feat pool"]);
+        assert!(matches!(
+            &offer.mechanism,
+            Mechanism::AncestryFeat { pool: None, .. }
+        ));
+        for scope in [None, Some(ProgressionConnectionScope::NativeAncestry)] {
+            let page = super::super::graph::record_paths(
+                &reader,
+                anchor,
+                direction,
+                0,
+                scope,
+                PAGE_SIZE,
+                super::super::graph::Options {
+                    native_pools: true,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            let native = page
+                .links
+                .iter()
+                .filter_map(|l| l.route.occurrence())
+                .find(|o| o.id == route.id)
+                .unwrap();
+            assert!(
+                matches!(&native.mechanism, Mechanism::AncestryFeat { pool, .. } if pool.as_deref() == Some("Automaton"))
+            );
+            assert!(native.notes.is_empty());
+            assert_eq!(native.evidence, offer.evidence);
+        }
     }
 }
 
@@ -1358,5 +1425,330 @@ fn embedded_ancestry_rows_separate_ordinary_requirements_and_route_navigation() 
                 ProgressionRequirementCoverage::Omitted => assert!(!full),
             }
         }
+    }
+}
+
+#[test]
+fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
+    use atlas_domain::{AccessSelection as Choice, ProgressionRoutePrerequisitePolicy as Policy};
+    // Reviewed source text is part of the selector witness. A changed
+    // exception or unmatched consumer must withdraw the candidate route.
+    let mut records = vec![
+        record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id": "D3SuA5MaKucO1flE",
+                "name": "General Training",
+                "type": "feat",
+                "system": {
+                    "level": {
+                        "value": 1
+                    },
+                    "category": "ancestry",
+                    "description": {
+                        "value": "<p>Your adaptability manifests in your mastery of a range of useful abilities. You gain a 1st-level general feat. You must meet the feat's prerequisites, but if you select this feat during character creation, you can select the feat later in the process in order to determine which prerequisites you meet.</p>\n<hr />\n<p><strong>Special</strong> You can select this feat multiple times, choosing a different feat each time.</p>"
+                    },
+                    "rules": [
+                        {
+                            "adjustName": false,
+                            "choices": {
+                                "filter": [
+                                    "item:level:1",
+                                    "item:trait:general"
+                                ],
+                                "itemType": "feat"
+                            },
+                            "flag": "feat",
+                            "key": "ChoiceSet",
+                            "prompt": "PF2E.SpecificRule.GeneralTraining.Prompt"
+                        },
+                        {
+                            "key": "GrantItem",
+                            "uuid": "{item|flags.system.rulesSelections.feat}"
+                        }
+                    ],
+                    "traits": {
+                        "rarity": "common",
+                        "value": [
+                            "human"
+                        ]
+                    }
+                }
+            }),
+        ),
+        record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id": "C80vQCKQBGRaqcmq",
+                "name": "Multitalented",
+                "type": "feat",
+                "system": {
+                    "level": {
+                        "value": 9
+                    },
+                    "category": "ancestry",
+                    "description": {
+                        "value": "<p>You've learned to split your focus between multiple classes with ease. You gain a 2nd-level multiclass dedication feat, even if you normally couldn't take another dedication feat until you take more feats from your current archetype.</p>\n<p>If you have the aiuvarin versatile heritage, you don't need to meet the feat's attribute modifier prerequisites.</p>"
+                    },
+                    "rules": [
+                        {
+                            "adjustName": false,
+                            "choices": {
+                                "filter": [
+                                    "item:level:2",
+                                    "item:category:class",
+                                    "item:trait:dedication",
+                                    "item:trait:multiclass"
+                                ],
+                                "itemType": "feat"
+                            },
+                            "flag": "multitalented",
+                            "key": "ChoiceSet",
+                            "prompt": "PF2E.SpecificRule.Multitalented.Prompt"
+                        },
+                        {
+                            "key": "GrantItem",
+                            "uuid": "{item|flags.system.rulesSelections.multitalented}"
+                        }
+                    ],
+                    "traits": {
+                        "rarity": "common",
+                        "value": [
+                            "human"
+                        ]
+                    }
+                }
+            }),
+        ),
+        record(
+            "classfeatures",
+            "Item",
+            json!({
+                "_id": "8g6HzARbhfcgilP8",
+                "name": "Combat Flexibility",
+                "type": "feat",
+                "system": {
+                    "level": {
+                        "value": 9
+                    },
+                    "category": "classfeature",
+                    "description": {
+                        "value": "<p>You can prepare your tactics to suit different situations. When you make your daily preparations, you gain one fighter feat of 8th level or lower that you meet the prerequisites for and don't already have. You can use that feat until your next daily preparations.</p>"
+                    },
+                    "rules": [],
+                    "traits": {
+                        "rarity": "common",
+                        "value": [
+                            "fighter"
+                        ]
+                    }
+                }
+            }),
+        ),
+        record(
+            "classfeatures",
+            "Item",
+            json!({
+                "_id": "W2rwudMNcAxs8VoX",
+                "name": "Improved Flexibility",
+                "type": "feat",
+                "system": {
+                    "level": {
+                        "value": 15
+                    },
+                    "category": "classfeature",
+                    "description": {
+                        "value": "<p>Your extensive experience gives you even greater ability to adapt to each day's challenges. When you use combat flexibility, you can gain two fighter feats instead of one. While the first feat must still be 8th level or lower, the second feat can be up to 14th level, and you can use the first feat to meet the prerequisites of the second feat. You must meet all of the feats' prerequisites.</p>"
+                    },
+                    "rules": [],
+                    "traits": {
+                        "rarity": "common",
+                        "value": [
+                            "fighter"
+                        ]
+                    }
+                }
+            }),
+        ),
+    ];
+    for (id, level, category, traits) in [
+        ("SkillCandidate01", 1, "skill", vec!["general", "skill"]),
+        ("GeneralMissing01", 1, "general", vec![]),
+        ("GeneralTooHigh01", 2, "general", vec!["general"]),
+        (
+            "DedicationTest01",
+            2,
+            "class",
+            vec!["dedication", "multiclass", "archetype"],
+        ),
+        ("DedicationTest02", 2, "class", vec!["dedication"]),
+        ("PickCandidate001", 8, "class", vec!["fighter"]),
+        ("PickCandidate002", 14, "class", vec!["fighter"]),
+        ("PickCandidate003", 16, "class", vec!["fighter"]),
+    ] {
+        records.push(record(
+            "feats-srd",
+            "Item",
+            json!({
+                "_id":id,"type":"feat","name":id,"system":{
+                    "category":category,"level":{"value":level},"traits":{"value":traits},
+                    "prerequisites":{"value":[{"value":"Strength +2"}]}
+                }
+            }),
+        ));
+    }
+    let mut input = input(records, false);
+    input.context.reference_preparation = Some(super::super::graph_preparation());
+    let hash = input.context.preparation_sha256().unwrap();
+    for entry in &mut input.records {
+        entry.preparation_context_hash.clone_from(&hash);
+    }
+    let (reader, _fixture) = open_input_fixture(input).unwrap();
+    let get = |value: &str| {
+        reader
+            .get_records(GetRecordsRequest {
+                record_keys: &[key(value)],
+            })
+            .unwrap()
+            .records
+            .remove(0)
+    };
+    let read = |value: &str, offset| {
+        from_pool(
+            &mut Projection::new(&reader, true, Default::default()),
+            &get(value),
+            Pool::Selectable,
+            offset,
+            1,
+        )
+        .unwrap()
+    };
+    let general = "feats-srd:D3SuA5MaKucO1flE";
+    let multi = "feats-srd:C80vQCKQBGRaqcmq";
+    let improved = "classfeatures:W2rwudMNcAxs8VoX";
+    // The same batch contains ordinary targets and independently named offers.
+    let counts = reader
+        .build_options(&BTreeSet::from([key(improved), key(multi)]))
+        .unwrap();
+    assert_eq!(counts[&key(improved)].separate_offers, 2);
+    assert_eq!(
+        counts[&key(multi)].elective,
+        BTreeSet::from([key("feats-srd:DedicationTest01")])
+    );
+    let skill = read(general, 0);
+    assert_eq!(skill.next_offset, None);
+    assert!(matches!(
+        skill.entries[0].routes[0].mechanism,
+        Mechanism::Selectable {
+            selection: Choice::GeneralFeat {
+                level: 1,
+                distinct_on_repeat: true
+            }
+        }
+    ));
+    assert_eq!(
+        skill.entries[0].navigation.record_key,
+        "feats-srd:SkillCandidate01"
+    );
+    let page = read(multi, 0);
+    assert_eq!(page.next_offset, None);
+    let route = &page.entries[0].routes[0];
+    assert_eq!(route.target, "feats-srd:DedicationTest01");
+    assert!(matches!(
+        route.mechanism,
+        Mechanism::Selectable {
+            selection: Choice::MulticlassDedication {
+                level: 2,
+                waive_prior_archetype_lock: true,
+                waive_attributes_if_aiuvarin: true
+            }
+        }
+    ));
+    let q = route.qualification.as_ref().unwrap();
+    assert_eq!(q.prerequisite_policy, Policy::Adjusted);
+    assert!(q.waived_requirements.is_empty());
+    let filter = QueryPredicate::new(QueryExpression::ProgressionFrom {
+        record_key: key(multi),
+        link_types: BTreeSet::from([ProgressionLinkType::Offers]),
+        mode: ProgressionDepth::Direct,
+    });
+    let matches = reader
+        .list_records(ListRecordsRequest::new(
+            Some(&filter),
+            SearchPage::default(),
+        ))
+        .unwrap();
+    assert_eq!(matches.record_keys, vec![key(&route.target)]);
+    let first = read(improved, 0);
+    assert_eq!(first.next_offset, Some(1));
+    let picks = &first.entries[0].routes;
+    assert_eq!(picks.len(), 2);
+    assert_ne!(picks[0].id, picks[1].id);
+    assert!(matches!(
+        picks[0].mechanism,
+        Mechanism::Selectable {
+            selection: Choice::DailyFighterFeat {
+                pick: 1,
+                maximum_level: 8,
+                may_use_first_pick: false,
+                expires_at_next_daily_preparations: true
+            }
+        }
+    ));
+    assert!(matches!(
+        picks[1].mechanism,
+        Mechanism::Selectable {
+            selection: Choice::DailyFighterFeat {
+                pick: 2,
+                maximum_level: 14,
+                may_use_first_pick: true,
+                expires_at_next_daily_preparations: true
+            }
+        }
+    ));
+    let next = read(improved, 1);
+    assert_eq!(next.next_offset, None);
+    assert_eq!(next.entries[0].routes.len(), 1);
+    assert_eq!(
+        next.entries[0].routes[0].target,
+        "feats-srd:PickCandidate002"
+    );
+    let first_key = &picks[0].target;
+    let providers = reverse(
+        &mut Projection::new(&reader, true, Default::default()),
+        &get(first_key),
+        0,
+        20,
+    )
+    .unwrap();
+    let provider = providers
+        .entries
+        .iter()
+        .find(|entry| entry.navigation.record_key == improved)
+        .unwrap();
+    assert_eq!(provider.routes, *picks);
+    let graph = reader
+        .read_progression_paths(
+            &key(first_key),
+            SourceRelationshipDirection::Incoming,
+            (0, 20),
+            false,
+            None,
+        )
+        .unwrap();
+    assert_eq!(
+        graph
+            .entries
+            .iter()
+            .find(|entry| entry.record_key == key(improved))
+            .unwrap()
+            .routes
+            .len(),
+        2
+    );
+    for id in [general, multi, improved, first_key] {
+        assert!(reader.record_has_progression(&key(id)).unwrap(), "{id}");
     }
 }

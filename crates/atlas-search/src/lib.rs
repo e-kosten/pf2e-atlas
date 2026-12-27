@@ -26,9 +26,11 @@ mod progression;
 #[cfg(any(test, feature = "read-metrics"))]
 mod read_metrics;
 pub use atlas_index::{
-    CheckedProgressionGrant, ClassFeatSelection, FeatLevelSelection, IndexedFeatAccess,
-    NativeAncestryFeat, PrerequisiteBranches, PrerequisiteDependent, ProgressionAccessKind,
-    ProgressionPage, ProgressionPathNeighbor, ProgressionPathRoute,
+    BuildCatalog, BuildOptions, BuildRoute, ClassFeatSelection, CompanionAnchor,
+    FeatLevelSelection, IndexedFeatAccess, NativeAncestryFeat, OutcomePath, PoolCatalog, PoolKey,
+    PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell, PrerequisiteBranches,
+    PrerequisiteDependent, ProgressionAccessKind, ProgressionAward, ProgressionPage,
+    ProgressionPathNeighbor, ProgressionPathRoute, SelectionDomain, facts,
 };
 mod records;
 #[cfg(feature = "search-recovery")]
@@ -105,6 +107,7 @@ pub use traits::{
     TraitMembershipResult,
 };
 
+pub use atlas_index::query::has_award_filter;
 pub use atlas_index::{RelationshipOccurrencePage, RelationshipOccurrencePageRequest};
 
 #[cfg(test)]
@@ -117,7 +120,7 @@ pub use atlas_index::SourceUnitPrice;
 mod result_order_tests;
 
 mod relationship_selection;
-pub use relationship_selection::CheckedRelationshipSelection;
+pub use relationship_selection::{AwardProofPage, CheckedRelationshipSelection};
 
 #[cfg(test)]
 mod core_search_tests;

@@ -2,6 +2,7 @@ import { DEFAULT_MATCH_DISPLAY, type MatchDisplay } from "../search/searchPrefer
 import { useContext } from "react";
 import { ReaderMatchNavigation } from "./ReaderMatchNavigation";
 import { Typography, theme } from "antd";
+import { ProgressionMatches } from "./ProgressionMatches";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import type {
@@ -47,7 +48,8 @@ export function SearchMatchContext({
           clauses?.some((clause) => clause.clause_id === item.clause_id),
         )
       : [];
-  if (!sections.length && !evidence.length && !similarity) return null;
+  const paths = generation && filter ? row.progression_matches : undefined;
+  if (!sections.length && !evidence.length && !similarity && !paths) return null;
   return (
     <div className="reader-match-context">
       {similarity && (
@@ -89,6 +91,21 @@ export function SearchMatchContext({
               </li>
             ))}
           </ul>
+        </section>
+      )}
+      {paths && filter && generation && (
+        <section aria-label="Matching progression">
+          <Typography.Title level={3} style={{ fontSize: token.fontSizeLG, margin: 0 }}>
+            Matching progression
+          </Typography.Title>
+          <ProgressionMatches
+            key={JSON.stringify([generation, filter, row.record.record_key])}
+            first={paths}
+            filter={filter}
+            generation={generation}
+            resultKey={row.record.record_key}
+            onRefresh={onRefresh}
+          />
         </section>
       )}
       {!!evidence.length && (

@@ -1,0 +1,6 @@
+# Paragon Companion
+owner = "feats-srd:R5hdEbfKdIVAQs24"
+
+[[prerequisite]]
+clause = "Incredible Companion"
+aliases."incredible companion" = { target = "feats-srd:58LYCoLrCzG2Ll8b", title = "Incredible Construct Companion" }

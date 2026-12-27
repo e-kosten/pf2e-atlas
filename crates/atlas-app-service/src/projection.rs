@@ -311,6 +311,7 @@ pub(crate) fn search_results_view(
                     }),
                     similarity: None,
                     relationship_evidence: vec![],
+                    progression_matches: None,
                     record: localized_summary_view(&r.record, retrieval),
                     matching_sections: if detail == atlas_domain::SearchResultDetail::Evidence {
                         crate::search_match_sections::matching_sections(&matches, &parent_headings)

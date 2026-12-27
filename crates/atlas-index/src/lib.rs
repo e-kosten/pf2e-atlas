@@ -87,15 +87,24 @@ mod progression_families;
 pub use progression_families::{
     NativeAncestryConnection, NativeAncestryFeat, ProgressionHeritage, ProgressionJournalLink,
 };
+mod prepared_progression;
 mod progression_grants;
-pub use progression_grants::CheckedProgressionGrant;
+pub use prepared_progression::ProgressionCreation;
+pub use progression_grants::ProgressionAward;
+mod progression_outcomes;
 mod progression_paths;
+pub use progression_paths::{BuildCatalog, BuildOptions, BuildRoute, facts};
+pub use progression_paths::{
+    PoolCatalog, PoolKey, PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell, SelectionDomain,
+};
 mod progression_subjects;
 pub use progression_paths::{
     ClassFeatProviders, ClassFeatSelection, ProgressionAccessKind, ProgressionPathNeighbor,
     ProgressionPathRoute,
 };
-pub use progression_subjects::{DeclaredGrantPath, ProgressionSubjectEvidence, SkillGrantPath};
+pub use progression_subjects::{
+    CompanionAnchor, CompanionChoice, OutcomePage, OutcomePath, ProgressionSubjectEvidence,
+};
 mod projections;
 mod publication_delta;
 pub mod query;

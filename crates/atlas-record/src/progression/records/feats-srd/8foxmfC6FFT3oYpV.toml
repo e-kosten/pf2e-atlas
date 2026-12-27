@@ -1,0 +1,11 @@
+# Sentinel Dedication
+owner = "feats-srd:8foxmfC6FFT3oYpV"
+
+[evidence]
+reason = "Prior training adds armor to the initial award. Class features determine later ranks."
+clause = "You become trained in light armor and medium armor. If you already were trained in light armor and medium armor, you gain training in heavy armor as well. Whenever you gain a class feature that grants you expert or greater proficiency in any type of armor (but not unarmored defense), you also gain that proficiency in the armor types granted to you by this feat. If you have a class feature that grants you expert proficiency in unarmored defense and you're 13th level or higher, you also become an expert in the armor types granted to you by this feat."
+rule.kind = "armor_training"
+rule.base = ["light", "medium"]
+rule.additional = ["heavy"]
+rule.requires = ["light", "medium"]
+rule.unarmored_expert_level = 13

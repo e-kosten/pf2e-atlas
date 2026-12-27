@@ -2,7 +2,7 @@
 //! vocabulary only. Bindings use the producer and literal option identities.
 use atlas_record::{progression::STANDARD_SKILLS, source_content::is_intact_prepared_text};
 
-pub(super) fn label(token: &str) -> Option<&str> {
+pub(in crate::progression) fn label(token: &str) -> Option<&str> {
     if let Some(skill) = token.strip_prefix("PF2E.Skill.") {
         return STANDARD_SKILLS.iter().copied().find(|&name| name == skill);
     }
@@ -24,6 +24,114 @@ pub(super) fn label(token: &str) -> Option<&str> {
 }
 
 const CAPTIONS: &[(&str, &str)] = &[
+    ("PF2E.Dragon.Adamantine", "Adamantine Dragon"),
+    ("PF2E.Dragon.Arcane", "Arcane Dragon"),
+    ("PF2E.Dragon.Barrage", "Barrage Dragon"),
+    ("PF2E.Dragon.Black", "Black Dragon"),
+    ("PF2E.Dragon.Blue", "Blue Dragon"),
+    ("PF2E.Dragon.Bog", "Bog Dragon"),
+    ("PF2E.Dragon.Brass", "Brass Dragon"),
+    ("PF2E.Dragon.Brine", "Brine Dragon"),
+    ("PF2E.Dragon.Bronze", "Bronze Dragon"),
+    ("PF2E.Dragon.Cinder", "Cinder Dragon"),
+    ("PF2E.Dragon.Cloud", "Cloud Dragon"),
+    ("PF2E.Dragon.Conspirator", "Conspirator Dragon"),
+    ("PF2E.Dragon.Copper", "Copper Dragon"),
+    ("PF2E.Dragon.Coral", "Coral Dragon"),
+    ("PF2E.Dragon.Crystal", "Crystal Dragon"),
+    ("PF2E.Dragon.Delight", "Delight Dragon"),
+    ("PF2E.Dragon.Despair", "Despair Dragon"),
+    ("PF2E.Dragon.Diabolic", "Diabolic Dragon"),
+    ("PF2E.Dragon.Divine", "Divine Dragon"),
+    ("PF2E.Dragon.Empyreal", "Empyreal Dragon"),
+    ("PF2E.Dragon.Executor", "Executor Dragon"),
+    ("PF2E.Dragon.Forest", "Forest Dragon"),
+    ("PF2E.Dragon.Fortune", "Fortune Dragon"),
+    ("PF2E.Dragon.Gold", "Gold Dragon"),
+    ("PF2E.Dragon.Green", "Green Dragon"),
+    ("PF2E.Dragon.Horned", "Horned Dragon"),
+    ("PF2E.Dragon.Magma", "Magma Dragon"),
+    ("PF2E.Dragon.Mirage", "Mirage Dragon"),
+    ("PF2E.Dragon.Mocking", "Mocking Dragon"),
+    ("PF2E.Dragon.Oath", "Oath Dragon"),
+    ("PF2E.Dragon.Occult", "Occult Dragon"),
+    ("PF2E.Dragon.Omen", "Omen Dragon"),
+    ("PF2E.Dragon.Phase", "Phase Dragon"),
+    ("PF2E.Dragon.Primal", "Primal Dragon"),
+    ("PF2E.Dragon.Red", "Red Dragon"),
+    ("PF2E.Dragon.Requiem", "Requiem Dragon"),
+    ("PF2E.Dragon.Resurrection", "Resurrection Dragon"),
+    ("PF2E.Dragon.Rime", "Rime Dragon"),
+    ("PF2E.Dragon.Rune", "Rune Dragon"),
+    ("PF2E.Dragon.Sage", "Sage Dragon"),
+    ("PF2E.Dragon.Sea", "Sea Dragon"),
+    ("PF2E.Dragon.Silver", "Silver Dragon"),
+    ("PF2E.Dragon.Sky", "Sky Dragon"),
+    ("PF2E.Dragon.Sovereign", "Sovereign Dragon"),
+    ("PF2E.Dragon.Stormcrown", "Stormcrown Dragon"),
+    ("PF2E.Dragon.Time", "Time Dragon"),
+    ("PF2E.Dragon.Umbral", "Umbral Dragon"),
+    ("PF2E.Dragon.Underworld", "Underworld Dragon"),
+    ("PF2E.Dragon.Vizier", "Vizier Dragon"),
+    ("PF2E.Dragon.Vorpal", "Vorpal Dragon"),
+    ("PF2E.Dragon.Wailing", "Wailing Dragon"),
+    ("PF2E.Dragon.Whisper", "Whisper Dragon"),
+    ("PF2E.Dragon.White", "White Dragon"),
+    ("PF2E.Dragon.Wish", "Wish Dragon"),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Aringeld",
+        "Clan Aringeld",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Breakiron",
+        "Clan Breakiron",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Firecask",
+        "Clan Firecask",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Gelderon",
+        "Clan Gelderon",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Grimmark",
+        "Clan Grimmark",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Ironfist",
+        "Clan Ironfist",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Molgrade",
+        "Clan Molgrade",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Oriddus",
+        "Clan Oriddus",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Runebinder",
+        "Clan Runebinder",
+    ),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Stonefist",
+        "Clan Stonefist",
+    ),
+    ("PF2E.SpecificRule.Dwarf.DwarvenClan.Tolorr", "Clan Tolorr"),
+    (
+        "PF2E.SpecificRule.Dwarf.DwarvenClan.Vanderholl",
+        "Clan Vanderholl",
+    ),
+    (
+        "PF2E.SpecificRule.WardenHuman.Fortitude",
+        "Expert in Fortitude saves",
+    ),
+    ("PF2E.SpecificRule.WardenHuman.HitPoints", "4 Hit Points"),
+    (
+        "PF2E.SpecificRule.WardenHuman.MediumArmor",
+        "Trained in Medium Armor",
+    ),
     (
         "PF2E.SpecificRule.Automaton.EnhanceableFeats.ReinforcedChassis",
         "Reinforced Chassis",
@@ -152,7 +260,17 @@ const CAPTIONS: &[(&str, &str)] = &[
         "Typical",
     ),
     ("PF2E.SpecificRule.SpellEffectTheFourHunters.South", "South"),
+    ("PF2E.SpecificRule.Orc.HoldMark.BurningSun", "Burning Sun"),
+    ("PF2E.SpecificRule.Orc.HoldMark.DeathsHead", "Death's Head"),
+    (
+        "PF2E.SpecificRule.Orc.HoldMark.DefiledCorpse",
+        "Defiled Corpse",
+    ),
+    ("PF2E.SpecificRule.Orc.HoldMark.EmptyHand", "Empty Hand"),
+    ("PF2E.TraitArcane", "Arcane"),
+    ("PF2E.TraitDivine", "Divine"),
     ("PF2E.TraitOccult", "Occult"),
+    ("PF2E.TraitPrimal", "Primal"),
     ("PF2E.Weapon.Base.clan-dagger", "Clan Dagger"),
     ("PF2E.condition.clumsy.name", "Clumsy"),
     ("PF2E.condition.dazzled.name", "Dazzled"),

@@ -1,0 +1,12 @@
+# Devotion Spells
+owner = "classfeatures:Q1VfQZp49hkhY0HY"
+
+[spells]
+kind = "devotion_choice"
+level = 1
+description = "0ef6724f586ac7dc615b8b110db8d433990ca6e3b68cefd7438973b824bac7fa"
+targets = ["spells-srd:ZL97DcoJ8us6EwAF", "spells-srd:zNN9212H2FGfM7VS", "spells-srd:jFmWSIpJGGebim6y"]
+
+[spells.requires_font]
+"spells-srd:zNN9212H2FGfM7VS" = "heal"
+"spells-srd:jFmWSIpJGGebim6y" = "harm"

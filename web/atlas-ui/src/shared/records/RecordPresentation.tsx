@@ -283,7 +283,7 @@ function NamedCreatureLinkRows({
 type JournalOverview =
   JournalHeaderLinkView | { kind: "class"; navigation: RecordNavigationView };
 
-function journalOverview(
+export function journalOverview(
   presentation: RecordPresentationView,
 ): JournalOverview | undefined {
   const { body } = presentation;
@@ -477,7 +477,7 @@ export function RecordIdentity({
           )}
           {dependentFeatsLink && (
             <div className="record-reference__context">
-              <p>Progression: {dependentFeatsLink}</p>
+              <p>{dependentFeatsLink}</p>
             </div>
           )}
           {canonicalRecord && (

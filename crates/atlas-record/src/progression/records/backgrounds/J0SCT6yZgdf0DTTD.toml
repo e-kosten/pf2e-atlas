@@ -1,0 +1,10 @@
+# Beast Seeker
+owner = "backgrounds:J0SCT6yZgdf0DTTD"
+
+[paired]
+flag = "choice"
+clause = "You're trained in either the Athletics or Thievery skill, as well as the Legendary Beast Lore skill. If you choose Athletics, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Titan Wrestler] skill feat. If you choose Thievery, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Dirty Trick] skill feat."
+options = [
+    { skill = "Athletics", target = "feats-srd:KxaYlC50zzHysJj8", uuid = "Compendium.pf2e.feats-srd.Item.Titan Wrestler" },
+    { skill = "Thievery", target = "feats-srd:5eNKs6738aykAhK2", uuid = "Compendium.pf2e.feats-srd.Item.Dirty Trick" },
+]

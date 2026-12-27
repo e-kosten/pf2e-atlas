@@ -1,0 +1,11 @@
+# Second Path to Perfection
+owner = "classfeatures:y6qnbUc8y0815QNE"
+
+[evidence]
+reason = "The excluded save comes from a selection in an earlier feature."
+clause = "Choose a different saving throw than the one you chose for your path to perfection."
+rule.kind = "prior_selection"
+rule.flag = "pathToPerfection"
+rule.token = "self:path-to-perfection"
+rule.exclude = true
+rule.providers = ["classfeatures:1K6m6AVmn3r8XZ9d"]

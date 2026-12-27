@@ -82,6 +82,8 @@ import {
   BOOLEAN_CONDITION,
   CASTING_PREREQUISITES,
   COMPANION_PREREQUISITES,
+  PROFICIENCY_GRANTS,
+  PROGRESSION_EFFECTS,
   LINK_CONDITION,
   PROGRESSION_FROM_CONDITION,
   RELATED_CONDITION,
@@ -139,6 +141,7 @@ import {
   RelatedEntrySummary,
   isEmbeddedEntryField,
 } from "./RelatedEntryEditor";
+import { OutcomeInput, compactOutcome } from "./OutcomeInput";
 import { CollectionValueInput, isCompactCollection } from "./CollectionValueInput";
 import {
   CastingPrerequisiteInput,
@@ -1583,6 +1586,7 @@ function StructuredBuilder({
             },
           } satisfies BuilderContext
         }
+        accessibleDescriptionGenerator={() => ""}
         translations={{
           addRule: { label: "Add condition", title: "Add condition" },
           addGroup: { label: "Add group", title: "Add group" },
@@ -1840,7 +1844,7 @@ function filterFieldGroups(
                       value: PROGRESSION_FROM_CONDITION,
                       label: "Progression from",
                       searchText:
-                        "Progression from prerequisite offers grants direct indirect dependents descendants",
+                        "Progression from prerequisite offers automatic grants conditional grants contributed by contributor required dedications direct indirect dependents descendants",
                     },
                   ]
                 : []),
@@ -2126,11 +2130,15 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
     field?.operators.filter(
       (operator) => operator.operator !== "state" || props.value === "state",
     ) ?? [];
+  const outcome =
+    props.field === PROFICIENCY_GRANTS || props.field === PROGRESSION_EFFECTS;
   const options = operators.map((operator) => ({
     value: operator.operator,
     label:
       operator.operator === "exists"
-        ? "has"
+        ? outcome
+          ? "matches"
+          : "has"
         : operator.operator === "excludes_any"
           ? "includes none"
           : operator.label,
@@ -2144,7 +2152,9 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
         value: "not:" + operator.operator,
         label:
           operator.operator === "exists"
-            ? "has no"
+            ? outcome
+              ? "doesn’t match"
+              : "has no"
             : operator.operator === "in"
               ? "is none of"
               : operator.operator === "eq"
@@ -2197,7 +2207,10 @@ function countOtherLinkRules(group: RuleGroupType, ruleId: string | undefined): 
     if ("rules" in node) return count + countOtherLinkRules(node, ruleId);
     if (node.id === ruleId) return count;
     if (node.field === LINK_CONDITION && node.value?.selection) return count + 1;
-    if (node.field === PROGRESSION_FROM_CONDITION && node.value?.recordKey)
+    if (
+      node.field === PROGRESSION_FROM_CONDITION &&
+      (node.value?.recordKey || node.value?.contributor)
+    )
       return count + 1;
     if (node.field === RELATED_CONDITION && node.value?.query) return count + 1;
     return count;
@@ -2215,7 +2228,7 @@ function BuilderValueEditor(props: ValueEditorProps) {
   );
   if (editing && props.field === PROGRESSION_FROM_CONDITION) {
     const { rule, replace } = editing;
-    const { recordKey, linkTypes } = rule.value ?? {};
+    const { recordKey, contributor, linkTypes } = rule.value ?? {};
     const key = typeof recordKey === "string" ? recordKey : "";
     const selectedLinkTypes =
       normalizeProgressionLinkTypes(linkTypes) ?? DEFAULT_PROGRESSION_LINK_TYPES;
@@ -2225,11 +2238,12 @@ function BuilderValueEditor(props: ValueEditorProps) {
     return (
       <ProgressionFromInput
         recordKey={key}
+        contributor={contributor ?? ""}
         linkTypes={selectedLinkTypes}
         mode={isProgressionDepth(rule.operator) ? rule.operator : "direct"}
-        presentation={
+        records={
           generation === editor.artifact_generation
-            ? editor.progression_from_records?.find((entry) => entry.record_key === key)
+            ? editor.progression_from_records
             : undefined
         }
         generation={generation}
@@ -2238,17 +2252,24 @@ function BuilderValueEditor(props: ValueEditorProps) {
         disabled={
           props.disabled ||
           (!key &&
+            !contributor &&
             countOtherLinkRules(query, rule.id) >= editor.limits.relationship_leaves)
         }
         excluded={!!rule.meta?.atlasExcluded}
-        onRecordChange={(value) =>
+        onRecordChange={(recordKey, contributor) =>
           replace(
-            { ...rule, value: { recordKey: value, linkTypes: selectedLinkTypes } },
+            {
+              ...rule,
+              value: { recordKey, contributor, linkTypes: selectedLinkTypes },
+            },
             false,
           )
         }
         onLinkTypesChange={(value) =>
-          replace({ ...rule, value: { recordKey: key, linkTypes: value } }, false)
+          replace(
+            { ...rule, value: { recordKey: key, contributor, linkTypes: value } },
+            false,
+          )
         }
         onModeChange={(operator) => replace({ ...rule, operator }, false)}
       />
@@ -2383,6 +2404,25 @@ function BuilderValueEditor(props: ValueEditorProps) {
   }
   if (props.operator === "exists") {
     const memberQuery = isBuilderGroup(props.value) ? props.value : emptyGroup();
+    if (compactOutcome(props.field, memberQuery)) {
+      return (
+        <div className="filter-rule-value filter-collection-condition">
+          <OutcomeInput
+            key={props.field}
+            field={field}
+            editor={editor}
+            workspace={workspace}
+            query={memberQuery}
+            canAddFacet={isAdditivePath(query, props.path)}
+            excluded={!!props.rule.meta?.atlasExcluded}
+            onChange={(value) => {
+              if (editing) editing.replace({ ...editing.rule, value }, false);
+              else props.handleOnChange(value);
+            }}
+          />
+        </div>
+      );
+    }
     if (props.field === COMPANION_PREREQUISITES) {
       const category = fields.find(
         ({ definition }) => definition.id === companionCategoryField,

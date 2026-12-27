@@ -1,0 +1,8 @@
+# Golden Legionnaire Dedication
+owner = "feats-srd:2z583cNP2e585eJC"
+
+[lore.inherit]
+clause = "You also gain the @UUID[Compendium.pf2e.feats-srd.Item.Additional Lore] general feat for Warfare Lore."
+via = "grant"
+topics = ["Warfare Lore"]
+extra = { when = "If you were already trained in Warfare Lore", recipient = "you also become", object = "trained in a Lore skill of your choice" }

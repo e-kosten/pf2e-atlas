@@ -1,0 +1,16 @@
+# Rose Warden Dedication
+owner = "feats-srd:LlV0KHIebzdczgyD"
+
+[training]
+digest = "2fad8b7d01c40143993274bea4989c4efbbb04d054b788251b5d0354a3340b98"
+
+[[training.award]]
+key = "training"
+clause = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth."
+grant = [{ subjects = ["Deception"] }]
+
+[[training.award]]
+key = "expert-choice"
+clause = "You become trained in Deception. If you're already trained in Deception, you become an expert in your choice of Deception or Stealth."
+picks = 1
+grant = [{ subjects = ["Deception", "Stealth"], rank = "expert", selection = "named", option = 0, also_trained = "Deception" }]

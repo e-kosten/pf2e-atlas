@@ -1,0 +1,14 @@
+# Slip Sideways
+owner = "feats-srd:rCajlx2KjGxzabAJ"
+
+[[prerequisite]]
+clause = "Grimspawn, Pitborn, or Hellspawn, or another lineage feat associated with fiends or the Maelstrom"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "feats-srd:nyhQ9xB0rkoAoNbf", title = "Grimspawn", family = "feat" },
+    { kind = "record", target = "feats-srd:gxQheZ4xuDWwyzy4", title = "Pitborn", family = "feat" },
+    { kind = "record", target = "feats-srd:EXVHePH8alsTZ5TB", title = "Hellspawn", family = "feat" },
+    { kind = "text", parts = ["another lineage feat associated with fiends or the Maelstrom"] },
+]

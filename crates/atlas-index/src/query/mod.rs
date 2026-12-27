@@ -3,6 +3,7 @@ mod actions;
 pub(crate) mod catalog;
 mod cel;
 pub(crate) mod compiler;
+pub use compiler::{AwardProof, has_award_filter};
 mod labels;
 mod membership;
 mod prerequisites;
@@ -10,7 +11,8 @@ pub mod root_kind;
 pub(crate) mod validation;
 pub use catalog::{QUERY_CAPABILITY_VERSION, query_capabilities};
 pub use cel::parse_where;
-pub(crate) use membership::{compile_root_membership, grouped_root_counts};
+pub(crate) use membership::{RootScope, compile_root_membership, grouped_root_counts};
+pub(crate) use prerequisites::prerequisite_members;
 pub use validation::{ValidatedQuery, validate_query};
 #[cfg(test)]
 mod cel_semantics;

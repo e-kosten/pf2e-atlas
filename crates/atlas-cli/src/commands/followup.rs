@@ -115,6 +115,48 @@ impl OccurrenceArgs<'_> {
         clause: &str,
         page: &atlas_app_model::SearchPageView,
     ) -> Option<Vec<String>> {
+        self.next_page(record, Some(clause), page)
+    }
+
+    pub fn progression_json(
+        &self,
+        record: &str,
+        paths: &atlas_app_model::ProgressionMatchesView,
+    ) -> serde_json::Value {
+        let mut value = serde_json::json!(paths);
+        if let Some(args) = self.next_page(record, None, &paths.page) {
+            value["next_args"] = serde_json::json!(args);
+        }
+        value
+    }
+
+    pub fn print_progression(&self, record: &str, paths: &atlas_app_model::ProgressionMatchesView) {
+        for path in &paths.actions {
+            let verb = match path.role {
+                atlas_domain::query::ContributionRole::Offers => "offers",
+                atlas_domain::query::ContributionRole::ConditionalGrants => "conditionally grants",
+            };
+            println!(
+                "  {} with {} {verb} {}",
+                path.provider_label, path.contributor_label, path.target_label
+            );
+        }
+        if let Some(args) = self.next_page(record, None, &paths.page) {
+            println!("  More progression paths: {}", shell_command(&args));
+        } else if paths.page.has_more {
+            println!(
+                "  {} of {} progression paths",
+                paths.page.count, paths.page.total
+            );
+        }
+    }
+
+    fn next_page(
+        &self,
+        record: &str,
+        clause: Option<&str>,
+        page: &atlas_app_model::SearchPageView,
+    ) -> Option<Vec<String>> {
         let next = page.next_page?;
         let workspace = self.workspace?;
         let mut args = vec![
@@ -122,11 +164,17 @@ impl OccurrenceArgs<'_> {
             "graph".into(),
             "occurrences".into(),
             record.into(),
-            format!("--clause-id={clause}"),
-            format!("--artifact-generation={}", self.generation),
-            format!("--page={next}"),
-            format!("--limit={}", page.size),
         ];
+        if let Some(id) = clause {
+            args.push(format!("--clause-id={id}"));
+        } else {
+            args.push("--progression".into());
+        }
+        args.push(format!("--artifact-generation={}", self.generation));
+        args.push(format!("--page={next}"));
+        if clause.is_some() {
+            args.push(format!("--limit={}", page.size));
+        }
         args.extend_from_slice(self.filter);
         args.extend_from_slice(workspace);
         if self.json {

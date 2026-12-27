@@ -181,7 +181,7 @@ The [runtime migration ledger](../../crates/atlas-runtime/src/release_history.rs
 orders subsequent scope-specific SQL.
 The [local-state release schema](../../crates/atlas-local-state/src/release/schema.sql)
 and its three saved-owner table definitions own saved-domain DDL. The production
-paths are direct creation at schema 57 and authenticated upgrades from schema 42 through 56
+paths are direct creation at schema 60 and authenticated upgrades from schema 42 through 59
 described in [ADR0051](./decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Migrations 1–41 are retained in Git history. Their descriptions here record
 the provenance of retained formats. FTS5, sqlite-vec, dynamic eligibility relations and validation
@@ -212,7 +212,7 @@ and non-null ownership, with owner-scoped slug uniqueness.
 | Trait membership and owned abilities | `trait_members` retains exact membership, lookup eligibility and source labels. Prepared trait definitions retain inline links. `owned_ability_evidence` records the reading target, declaration presence and matching general ability keys for an exact owner. |
 | Developer reports | `developer_diagnostics`: attributed admission/preparation/resolution/projection evidence. Product record responses do not expose these reports. |
 | Relationships | `relationship_occurrences`: attributed structured and visible content occurrences, preserving repeated links and resolved/unverified/unresolved/blocked status. |
-| Progression | `record_progression` stores typed root prerequisite expressions and literal ancestry feat-pool access. `progression_edges` indexes record and non-record subjects, exact prerequisite paths, explicit access routes, and checked fixed skill grants. Native class and multiclass pool membership is derived from indexed records. Declared grant evidence remains in `relationship_occurrences`. |
+| Progression | `record_progression` stores the header and complete grants for a record. `progression_edges` links prerequisites, feat access and addressed record awards. `progression_outcomes` indexes individual effect bindings. Literal source evidence remains in `relationship_occurrences`. |
 | Remaster context | `verified_aliases`, `remaster_pairs`, `record_remaster_context`: lookup aliases, explicit counterparts and compact per-record relationship/journal context. |
 | Selected sections | `selected_sections`: one canonical record/owner/field/ordinal, whole typed address and extent, body hash, role, labels, recipe and public selector. Address components are stored once in named columns. |
 | Precision lexical search | `lexical_units`, `lexical_fts`: root names, verified aliases, typed vocabulary, owned names, headings and structural definition labels. |
@@ -383,8 +383,118 @@ catalog refresh republishes the field definition and preserves saved work and
 compatible embeddings. Existing saved filters can match newly connected
 records.
 
-Background skill training covers authored named skills and finite choices with
-a verified skill-rank binding. Hazard Disable skills use the artifact audience
+Workspace migration 58 rebuilds `progression_edges` under its original name
+and preserves prerequisite and feat-access IDs and witnesses. The released
+migration 56 stays unchanged. Fixed skill rows lack the conditions needed
+for the new `progression_outcomes` table.
+
+Schema 60 adds a nullable contributor foreign key and a partial lookup index
+on generated awards. Existing rows start with no contributor. Run
+`atlas setup --check` and then `atlas setup` with compatible PF2e sources.
+Preparation advances to `record-progression/v18` and query catalog 27 while
+retaining `authored-query/v9`. It resolves the source input and rebuilds
+affected grants, preserving stable record IDs, saved work and compatible
+vectors. The upgrade archives saved work before applying the migration.
+A failed refresh leaves the reference stale until a successful retry.
+An older Atlas binary requires a consistent pre-upgrade backup. Restoring
+that backup also restores the saved state from that point in time.
+
+The same refresh consolidates spell prerequisites by spell and required access.
+A verified cantrip or focus trait stays in the source evidence. Kinetic element
+counts share a subject by comparison and count. Owner-relative requirements
+retain their context. Old requirement links resolve only when the indexed
+evidence supports the exact historical key. No saved identifiers are rewritten.
+
+Saved filter expressions survive. In the pinned source, Second Adept and
+Intense Implement move 22 results from Offers to Conditional grants. Their
+effect selection changes from `named` to `automatic`. Psychic Dedication
+adds 12 named possibilities, Psi Development and Parallel Breakthrough
+18 each. The six minds supply 84 separate class awards. The 1,478 deity
+list entries use the offer role with no pick. In `record-progression/v18`
+the 12 verified spellcasting features publish nine fixed list outcomes and
+12 guarded alternatives across three variable casters. The four shared
+list subjects are capability targets in the existing outcome index.
+Their members add no spell edges.
+
+Spell benefits and the checked source proof are fields in the existing
+prepared grant. Daily slot totals live once in the class advancement
+section. The linked casting feature reads those same totals. Neither
+requires a second migration or a change to the stored spell record.
+
+Schema 59 replaces all three generated layouts together. Run
+`atlas setup --check` followed by `atlas setup` with compatible PF2e sources.
+The source refresh advances `record-progression/v13` to
+`record-progression/v14`, `authored-query/v8` to `authored-query/v9` and
+the query catalog from 25 to 26. Setup preserves saved records, their stable
+IDs and compatible embeddings. A stale reference cannot serve reads.
+
+`record-progression/v19` adds reviewed decision routes and candidate
+properties to the existing selector header. The declaration catalog participates
+in reference freshness. Run `atlas setup --check` and `atlas setup` for the
+reference refresh. The workspace schema and saved data stay unchanged.
+Older binaries reject the refreshed reference.
+
+Migration retains populated legacy header sections and compatible record
+edges until preparation. An empty array becomes an absent section. Old
+outcome ordinals cannot identify a new effect, so migration discards all
+of them. Preparation replaces the previous generation before interpreting
+any of its payloads. Failed publication rolls back to the prior state.
+Use a consistent pre-upgrade workspace copy for a downgrade. Restoring a
+copy also restores its saved state as of that backup.
+
+A provider has one header at part zero and ordered complete grants at positive
+parts. Each nullable header section can be selected independently, including
+the entry clauses, access, shared prompts, creation supplements, class
+schedule, companion routes and restrictions. An inbound-only record needs
+no empty header. A grant records the decision, ordered steps and effects.
+A step carries its trigger and activation for proficiency, capability and
+record effects alike. Several effects can consume one selection, and a later
+step can refer back to that selection. A slot identifies a proficiency domain,
+an ordered set of records, literal options or a symbolic source of arguments.
+A local choice stays with its grant. When several grants use the same prompt,
+each references the original producer ordinal. The header's `choices_json`
+contains only these shared prompts, or SQL NULL when there are none.
+A grant part stores the public decision alongside private receipt evidence
+addressed by step and effect. Each receipt requiring proof has exactly one
+entry at that address. A missing or mismatched entry invalidates the part.
+Parent conditions determine prompt availability. Each restricted literal
+retains its eligibility, and unsupported entries preserve their positions.
+A background offering both a skill and
+a feat through separate prompts has two distinct choices. A pair awarded by
+one pick shares a step. A receipt records when its condition is evaluated.
+An unresolved evaluation cannot establish an automatic award.
+
+The lookup tables are projections of those facts.
+
+* A prerequisite edge retains its exact occurrence path, subject and eligible
+  Search members. Several independent occurrences may point at the same record.
+* An award edge runs from provider to recipient. Its role controls Search and
+  its section controls paging. A declaration supported by an earlier choice
+  occupies a single connection. It remains eligible for effect filtering.
+* Each finite binding has a lookup row. Owner, grant part, step, effect and
+  member address the exact result. An unbound effect uses member −1.
+  Ordinals order one generation only. A symbolic Lore choice can have a
+  provider block without an indexed rank. Positive ranks run from 1 to 4.
+  An increase to Trained starts at Untrained.
+* Stage level, earliest opportunity, trigger, duration and restrictions
+  describe different facts. A level 10 feat received at level 12 can grant
+  its initial benefit then. A later level 15 upgrade retains its own threshold.
+
+Publication and deep validation compare the complete prepared projections.
+They account for changed or removed dependencies even when a provider's own
+file is unchanged. Losing support for an inherited Additional Lore schedule
+withdraws its stages. Independent training survives. The reader selects
+bounded parts and resolves their addresses within one generation. It never
+runs the interpreter to reconstruct a grant. See the
+[storage decision](decisions/0051-persistent-workspace.md#progression-outcome-storage).
+
+An explicit `progression_from` list keeps its selected roles. New conditions
+start with automatic grants. Conditional grants have their own role.
+Background skill training includes eligible choices at creation, including
+open choices with restrictions. Those changes and newly verified providers
+can change saved results. Atlas leaves the authored filters intact.
+
+Hazard Disable skills use the artifact audience
 and explicit tagged check alternatives. Spell range recognizes whole-value
 distances and Touch, including an explicit Touch or distance alternative.
 Ancestry and class fields describe their base source entries. Deity

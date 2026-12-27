@@ -3147,8 +3147,6 @@ async fn related_request_transports_complete_selection_and_generation() {
 
 #[tokio::test]
 async fn progression_transport_projects_both_directions_and_alternative_witness() {
-    use atlas_record::progression::{ProgressionIndex, prepare};
-
     let make_feat = |id, name, requirements, level| {
         atlas_search::test_support::record(
             "feats",
@@ -3161,40 +3159,35 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     };
     let seed = make_feat("prerequisite0001", "Battle Medicine", json!([]), 1);
     let alternative = make_feat("prerequisite0002", "Steady Hands", json!([]), 1);
-    let mut dependent = make_feat(
+    let dependent = make_feat(
         "prerequisite0003",
         "Emergency Medic",
         json!([{"value":"Battle Medicine or Steady Hands"},{"value":"trained in Medicine"}]),
         2,
     );
-    let mut follow_up = make_feat(
+    let follow_up = make_feat(
         "prerequisite0004",
         "Aftercare",
         json!([{"value":"Emergency Medic"}]),
         4,
     );
-    let mut index = ProgressionIndex::new().unwrap();
-    for entry in [&seed, &alternative, &dependent, &follow_up] {
-        index.insert(&entry.record, &entry.source_path);
-    }
-    dependent.progression = prepare(
-        &dependent.record,
-        &dependent.source_path,
-        &index,
-        &dependent.content,
-    );
-    follow_up.progression = prepare(
-        &follow_up.record,
-        &follow_up.source_path,
-        &index,
-        &follow_up.content,
+    let training = atlas_search::test_support::record(
+        "feats",
+        "Item",
+        json!({
+            "_id":"trainingGrant001","name":"Skilled","type":"feat",
+            "system":{"category":"general","level":{"value":1},"rules":[
+              {"key":"ChoiceSet","rollOption":"benefit","choices":[{"value":"armor"},{"value":"save"}]},
+              {"key":"ActiveEffectLike","mode":"upgrade","path":"system.saves.fortitude.rank","value":2,"predicate":["benefit:save"]}
+            ]}
+        }),
     );
     let fixture = Fixture::with_reference_data(
         false,
         None,
         Some(true),
         16,
-        vec![seed, alternative, dependent, follow_up],
+        vec![seed, alternative, dependent, follow_up, training],
     );
 
     let (status, detail) = fixture
@@ -3210,6 +3203,46 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         "Battle Medicine"
     );
     let generation = &detail["artifact_generation"];
+    let (status, grant) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(json!({
+               "record_key":"feats:trainingGrant001","artifact_generation":generation,
+               "read":{"kind":"graph","direction":"outgoing","scope":"outcomes","offset":0}
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{grant}");
+    let route = &grant["result"]["page"]["links"][0]["route"];
+    let outcome = &route["outcome"];
+    assert_eq!(outcome["selection"], "named", "{grant}");
+    let rank = &outcome["effect"]["value"];
+    assert_eq!(rank["selection"], outcome["selection"]);
+    assert_eq!(outcome["rank_context"]["alternative"], 0);
+    assert!(rank.get("alternative").is_none());
+    assert!(rank.get("grant_key").is_none());
+    assert_eq!(route["kind"], "effect");
+    type Relation = atlas_app_model::ProgressionRelatedSubjectView;
+    serde_json::from_value::<Relation>(route.clone()).unwrap();
+    let mut wrong = route.clone();
+    wrong["kind"] = json!("reference");
+    assert!(serde_json::from_value::<Relation>(wrong).is_err());
+    let mut null = route.clone();
+    null["outcome"] = serde_json::Value::Null;
+    assert!(serde_json::from_value::<Relation>(null).is_err());
+    let mut missing = route.clone();
+    missing.as_object_mut().unwrap().remove("outcome");
+    assert!(
+        serde_json::from_value::<atlas_app_model::ProgressionRelatedSubjectView>(missing).is_err()
+    );
+    assert_eq!(outcome["effect"]["value"]["option"], 1);
+    assert_eq!(
+        outcome["timing"],
+        json!({"trigger":"acquisition","earliest_level":1})
+    );
+    assert!(outcome["presentation"].get("timing").is_none());
+    assert!(route.get("presentation").is_none());
     let (status, forward) = fixture
         .json(
             Method::POST,
@@ -3222,6 +3255,7 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{forward}");
+    assert!(forward.get("prerequisite_branches").is_none());
     let overview = &forward["result"];
     let cumulative = &overview["prerequisites"][0];
     assert_eq!(cumulative["body"]["kind"], "all_of");
@@ -3235,6 +3269,21 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(follow_up["title"], "Aftercare");
     assert!(follow_up.get("has_prerequisite_dependents").is_none());
     assert_eq!(follow_up["requirements"][0]["has_prerequisites"], true);
+    let (status, branch) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(json!({
+                "record_key": "feats:prerequisite0004", "artifact_generation": generation,
+                "read": {"kind": "graph_root"}, "include_prerequisite_branches": true,
+            })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{branch}");
+    assert_eq!(branch["result"]["prerequisites"][0]["shareable"], true);
+    // Emergency Medic includes an alternative, so the server cannot
+    // supply a list of interchangeable mandatory leaves.
+    assert_eq!(branch["prerequisite_branches"], json!([]));
     assert!(
         alternatives["body"]["children"][0]
             .get("has_prerequisites")
@@ -3290,6 +3339,128 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         alternatives["body"]["children"][0]["path"]
     );
     assert!(dependent.get("condensable_match").is_none());
+    assert!(dependent.get("option_count").is_none());
+    let request = json!({
+        "record_key":"feats:prerequisite0001","artifact_generation": generation,
+        "include_build_choices":true,"include_option_counts":true,"list_page":true,
+        "read":{"kind":"required_by","offset":0}
+    });
+    let (status, counted) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{counted}");
+    assert_eq!(counted["result"]["page"]["entries"][0]["option_count"], 1);
+    let mut graph = request.clone();
+    graph["read"] = json!({"kind":"graph_root"});
+    graph["include_prerequisite_branches"] = json!(true);
+    graph.as_object_mut().unwrap().remove("list_page");
+    let (status, root) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(graph.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{root}");
+    assert_eq!(root["result"]["workspace_header"]["has_progression"], true);
+    assert!(
+        root["result"]["workspace_header"]["option_count"]
+            .as_u64()
+            .is_some_and(|n| n > 0)
+    );
+    graph["visit_scope"] = json!("v1:{}");
+    let (status, _) = fixture
+        .json(Method::POST, "/api/records/progression", Some(graph))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    for (field, value) in [
+        ("include_build_choices", json!(false)),
+        ("visit_scope", json!("v1:{}")),
+        ("read", json!({"kind":"direct_options","offset":1})),
+        ("artifact_generation", json!("outdated")),
+    ] {
+        let mut rejected = request.clone();
+        rejected[field] = value;
+        let (status, response) = fixture
+            .json(Method::POST, "/api/records/progression", Some(rejected))
+            .await;
+        assert!(status.is_client_error(), "{field}: {response}");
+    }
+}
+
+#[tokio::test]
+async fn progression_directory_opt_out_preserves_the_familiar_requirement() {
+    use atlas_record::progression::{ProgressionIndex, prepare};
+    use atlas_search::test_support::record;
+    let provider = record(
+        "feats-srd",
+        "Item",
+        json!({
+            "_id":"bcxIg7wi8ZAhvhOD","type":"feat","name":"Familiar",
+            "system":{"category":"class","level":{"value":1}}
+        }),
+    );
+    let mut dependent = record(
+        "feats-srd",
+        "Item",
+        json!({
+            "_id":"familiarfixture1","type":"feat","name":"Enhanced Familiar",
+            "system":{"category":"class","level":{"value":2},"prerequisites":{"value":[{"value":"a familiar"}]}}
+        }),
+    );
+    let mut index = ProgressionIndex::new().unwrap();
+    for entry in [&provider, &dependent] {
+        index.insert(&entry.record, &entry.source_path);
+    }
+    dependent.progression = prepare(
+        &atlas_record::progression::RuleInputs::read(&dependent.record),
+        &dependent.source_path,
+        &index,
+        &dependent.content,
+    );
+    let fixture =
+        Fixture::with_reference_data(false, None, Some(true), 16, vec![provider, dependent]);
+    let key = "feats-srd:familiarfixture1";
+    let (status, detail) = fixture
+        .json(
+            Method::POST,
+            "/api/records/detail",
+            Some(json!({"record_key":key})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    for kind in ["overview", "graph_root", "prerequisites"] {
+        let mut expected = None;
+        for omit in [None, Some(false), Some(true)] {
+            let mut request = json!({"record_key":key,"artifact_generation":detail["artifact_generation"],"read":{"kind":kind}});
+            if let Some(value) = omit {
+                request["omit_companion_acquisition"] = json!(value);
+            }
+            let (status, mut view) = fixture
+                .json(Method::POST, "/api/records/progression", Some(request))
+                .await;
+            assert_eq!(status, StatusCode::OK, "{view}");
+            let directory = view
+                .as_object_mut()
+                .unwrap()
+                .remove("companion_acquisition");
+            if omit == Some(true) {
+                assert!(directory.is_none());
+            } else {
+                assert_eq!(
+                    directory.expect("default directory")[0]["providers"][0]["record"]["navigation"]
+                        ["record_key"],
+                    "feats-srd:bcxIg7wi8ZAhvhOD"
+                );
+            }
+            assert_eq!(view["result"]["prerequisites"].as_array().unwrap().len(), 1);
+            assert_eq!(expected.get_or_insert_with(|| view.clone()), &view);
+        }
+    }
 }
 
 #[tokio::test]
@@ -3322,6 +3493,22 @@ async fn progression_transport_checks_root_and_generation() {
     assert_eq!(view["result"]["required_by"], json!({"entries":[]}));
     assert_eq!(view["result"]["prerequisites"], json!([]));
     assert_eq!(view["record"]["navigation"]["record_key"], ACTION);
+
+    // Browsing choices changes only the decision that precedes an access pool.
+    // Omission and explicit booleans all preserve unrelated ordinary reads.
+    for choice in [json!(false), json!(true), Value::Null] {
+        let mut body = request(ACTION, generation, json!({"kind":"overview"}));
+        body["browse_selections"] = choice.clone();
+        let (status, response) = fixture
+            .json(Method::POST, "/api/records/progression", Some(body))
+            .await;
+        if choice.is_null() {
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+        } else {
+            assert_eq!(status, StatusCode::OK, "{response}");
+            assert_eq!(response, view);
+        }
+    }
 
     let (status, empty_graph_root) = fixture
         .json(
@@ -3385,6 +3572,11 @@ async fn progression_transport_checks_root_and_generation() {
     assert_eq!(
         view["result"]["page"]["links"][0]["neighbor"]["label"],
         "Expert in Medicine"
+    );
+    assert!(
+        view["result"]["page"]["links"][0]["route"]
+            .get("outcome")
+            .is_none()
     );
 
     for (offset, expected) in [(100, StatusCode::OK), (12, StatusCode::BAD_REQUEST)] {

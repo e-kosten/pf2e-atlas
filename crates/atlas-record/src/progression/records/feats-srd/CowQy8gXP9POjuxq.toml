@@ -1,0 +1,8 @@
+# Game Hunter Dedication
+owner = "feats-srd:CowQy8gXP9POjuxq"
+
+[evidence]
+reason = "The automation counts duplicate action grants. The rule requires prior possession."
+clause = "If you already have Hunt Prey, you become an expert in Survival."
+rule.kind = "guarded_skill"
+rule.effects = [{ effect = 4, skill = "Survival", rank = "expert", guard = "grants-hunt-prey", above = 1 }]

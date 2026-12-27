@@ -8,7 +8,7 @@ const nodeTests = [
   "apiContract.test.ts",
   "src/app/readingUrl.test.ts",
   "src/app/urlState.test.ts",
-  "src/features/search/pageMetrics.test.ts",
+  "src/shared/search/pageMetrics.test.ts",
   "src/shared/feedback/errorMessages.test.ts",
   "src/shared/filters/builderEdits.test.ts",
   "src/shared/filters/filterControls.test.ts",

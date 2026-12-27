@@ -1,0 +1,17 @@
+# Campfire Chronicler Dedication
+owner = "feats-srd:MFsCCVgU0z4N9bmY"
+
+[training]
+digest = "8e513c3539dacbb8b85c70b98903e0abaa0e03047dde54496b20106f835eb5ec"
+
+[[training.award]]
+key = "0:152:award:0"
+clause = "You become trained in Religion and Survival; for either of these skills in which you were already trained, you instead become trained in a skill of your choice."
+grant = [{ subjects = ["Religion"] }]
+fallback = { condition = "you’re already trained in Religion", when = "trained", grant = [{ subjects = ["any_skill"], selection = "open", except = ["Religion", "Survival"] }] }
+
+[[training.award]]
+key = "0:152:award:1"
+clause = "You become trained in Religion and Survival; for either of these skills in which you were already trained, you instead become trained in a skill of your choice."
+grant = [{ subjects = ["Survival"] }]
+fallback = { condition = "you’re already trained in Survival", when = "trained", grant = [{ subjects = ["any_skill"], selection = "open", except = ["Religion", "Survival"] }] }

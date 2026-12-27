@@ -1,0 +1,11 @@
+# Sixth Pillar Dedication
+owner = "feats-srd:cTeRwExCGhfwJbkl"
+
+[training]
+digest = "d308c17b7465a1fc9f9a941eaa94c2c4818324b2d1879aba7f8c9fa7e51ee227"
+
+[[training.award]]
+key = "0:313"
+clause = "You become an expert in Athletics, or in another trained skill if you were already expert in Athletics."
+grant = [{ subjects = ["Athletics"], rank = "expert" }]
+fallback = { condition = "you’re already an expert in Athletics", when = "expert", grant = [{ subjects = ["any_skill"], rank = "expert", selection = "open", requires = "trained" }] }

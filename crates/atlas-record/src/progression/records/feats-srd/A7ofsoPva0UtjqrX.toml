@@ -1,0 +1,7 @@
+# Cantrip Expansion
+owner = "feats-srd:A7ofsoPva0UtjqrX"
+
+[spells]
+kind = "psychic_expansion"
+level = 2
+description = "fef5eea76ff3c8e9018d0b4ca628daffe9cfeb1a73899640a6969093edf217a5"

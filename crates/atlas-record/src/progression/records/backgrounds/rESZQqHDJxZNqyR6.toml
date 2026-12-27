@@ -1,0 +1,7 @@
+# Working Student
+owner = "backgrounds:rESZQqHDJxZNqyR6"
+
+[lore.alternative]
+clause = "You're also trained in the Labor Lore skill or a Lore skill associated with your school."
+name = "Labor Lore"
+restriction = "a Lore skill associated with your school"

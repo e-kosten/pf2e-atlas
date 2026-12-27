@@ -653,3 +653,83 @@ it("retains a chosen action's label while searching and reopening its picker", a
   expect(remove).not.toBeInTheDocument();
   expect(trigger()).toHaveAttribute("aria-expanded", "false");
 });
+
+it("selects both capability names and exact deferred record keys as progression targets", async () => {
+  const field = editorFixture([
+    {
+      ...fieldFixture("progression_effects[].target", "string", "Target"),
+      scope: "progression_effects",
+      path: "target",
+    },
+  ]).groups[0].fields[0];
+  field.allow_custom_values = false;
+  const key = "classfeatures:MixedCaseKey0001";
+  const onChange = vi.fn();
+  api.discoverFilterValues.mockImplementation(async (request) => {
+    if (request.kind !== "vocabulary") throw new Error("Expected vocabulary");
+    return {
+      kind: "vocabulary",
+      artifact_generation: "generation-a",
+      scope: request.scope,
+      values: {
+        field: request.field_id,
+        selected_values: request.selected_values ?? [],
+        total_values: 2,
+        basis: "product_artifact",
+        options: [
+          {
+            value: key,
+            label: "Advanced Vials",
+            help: {
+              definition_key: null,
+              destination: { kind: "record", navigation: detailFixture(key).selected },
+            },
+          },
+          { value: "darkvision", label: "Darkvision" },
+        ],
+      },
+    };
+  });
+  function Target() {
+    const [value, setValue] = useState<unknown>(key);
+    return (
+      <FilterValueInput
+        field={field}
+        operator="eq"
+        value={value}
+        onChange={(next) => {
+          setValue(next);
+          onChange(next);
+        }}
+        scope={{ kind: "artifact" }}
+        countsEnabled={false}
+      />
+    );
+  }
+  render(
+    <RouterTestContext>
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <QueryClientProvider client={new QueryClient()}>
+          <Target />
+        </QueryClientProvider>
+      </ConfigProvider>
+    </RouterTestContext>,
+  );
+  expect(screen.queryByText(key)).toBeNull();
+  fireEvent.click(await screen.findByText("Advanced Vials"));
+  expect(await screen.findByRole("link", { name: /^Read/ })).toHaveAttribute(
+    "href",
+    "/records/" + key,
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: /Target: Darkvision, activate to select/ }),
+  );
+  expect(onChange).toHaveBeenLastCalledWith("darkvision");
+  fireEvent.click(await screen.findByText("Darkvision"));
+  fireEvent.click(
+    await screen.findByRole("button", {
+      name: /Target: Advanced Vials, activate to select/,
+    }),
+  );
+  expect(onChange).toHaveBeenLastCalledWith(key);
+});

@@ -37,13 +37,13 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     );
     CREATE TABLE record_progression(record_id, requirements_json);
     CREATE TABLE ability_projection(root_record_id, category);
-    CREATE TABLE relationship_occurrences(
-      record_id, field_path, occurrence_path, kind, target_record_id
+    CREATE TABLE progression_edges(
+      owner_record_id, field_path, occurrence_path, kind, source_record_id, referenced_record_id
     );
   `);
   const context = {
     source_fingerprint: "source",
-    progression_recipe: "record-progression/v3",
+    progression_recipe: "record-progression/v14",
     reference_preparation: { source_package: "pf2e" },
   };
   db.prepare("INSERT INTO artifact_context VALUES (1, ?)").run(
@@ -82,10 +82,9 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     label: "Older",
   };
   const prose = { kind: "unresolved", text: "Shield Block" };
+  const leaf = (value) => ({ kind: "test", value });
   function prepare(...expressions) {
-    db.exec(
-      "DELETE FROM record_progression; DELETE FROM relationship_occurrences",
-    );
+    db.exec("DELETE FROM record_progression; DELETE FROM progression_edges");
     db.prepare("INSERT INTO record_progression VALUES (1, ?)").run(
       JSON.stringify(
         expressions.map((expression, i) => ({
@@ -95,13 +94,14 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
       ),
     );
   }
-  function publish(index, target, path = "") {
+  function publish(index, { source = null, reference = null }, path = "") {
     db.prepare(
-      "INSERT INTO relationship_occurrences VALUES (1, ?, ?, 'Prerequisite', ?)",
+      "INSERT INTO progression_edges VALUES (1, ?, ?, 'prerequisite', ?, ?)",
     ).run(
       `/system/prerequisites/value/${index}/value`,
       `/requirements/${index}/expression${path}`,
-      target,
+      source,
+      reference,
     );
   }
   function snapshot(name) {
@@ -112,9 +112,18 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   const compare = (before, after) =>
     JSON.parse(invoke("compare", before, after));
 
-  prepare(prose, ordinary);
-  publish(1, 7);
+  prepare(leaf(prose), leaf(ordinary));
+  publish(1, { source: 7 });
   const before = snapshot("before");
+  const legacy = join(dir, "legacy.json");
+  writeFileSync(legacy, JSON.stringify({ format: 2 }));
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, [script, "compare", legacy, before], {
+        stdio: "pipe",
+      }),
+    /Regenerate both snapshots/,
+  );
   record.run(
     2,
     key,
@@ -124,8 +133,8 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     "feat",
     "shield-block.json",
   );
-  prepare({ kind: "any_of", children: [mapped, prose] }, prose);
-  publish(0, 2, "/children/0");
+  prepare({ kind: "any", value: [leaf(mapped), leaf(prose)] }, leaf(prose));
+  publish(0, { source: 2 }, "/children/0");
   const after = snapshot("after");
   const changes = compare(before, after);
   assert.deepEqual(changes.counts, { added: 1, removed: 1, changed: 0 });
@@ -165,13 +174,28 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     "fireball.json",
   );
   prepare(
-    { kind: "casting", requirement: { kind: "focus_pool" } },
-    {
+    leaf({
       kind: "casting",
-      requirement: { kind: "named_spell", record_key: spell, name: "Fireball" },
-    },
+      requirement: { kind: "focus_pool" },
+      evidence: { kind: "standard" },
+    }),
+    leaf({
+      kind: "casting",
+      requirement: {
+        kind: "named_spell",
+        record_key: spell,
+        qualification: null,
+      },
+      evidence: {
+        kind: "named_spell",
+        name: "Fireball",
+        label: null,
+        operand_range: { start: 0, end: 8 },
+        text_range: { start: 0, end: 8 },
+      },
+    }),
   );
-  publish(1, 8);
+  publish(1, { reference: 8 });
   const casting = compare(after, snapshot("casting"));
   assert.equal(casting.expressions.length, 2);
   assert.equal(
@@ -200,23 +224,27 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     }),
   );
   prepare({
-    kind: "any_of",
-    children: [
-      prose,
-      {
+    kind: "any",
+    value: [
+      leaf(prose),
+      leaf({
         kind: "casting",
         requirement: {
           kind: "named_spell",
           record_key: spell,
+          qualification: null,
+        },
+        evidence: {
+          kind: "named_spell",
           name: "Fireball",
           label: prefix + legacyName,
           operand_range: { start: offset, end },
           text_range: { start, end },
         },
-      },
+      }),
     ],
   });
-  publish(0, 8, "/children/1");
+  publish(0, { reference: 8 }, "/children/1");
   const spellMappings = () =>
     JSON.parse(invoke("snapshot", workspace, catalog)).mappings.filter(
       (entry) => entry.target === spell,
@@ -232,7 +260,7 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
       ["feats-srd:older", "present", 0],
     ].sort(),
   );
-  db.exec("DELETE FROM relationship_occurrences");
+  db.exec("DELETE FROM progression_edges");
   assert.ok(spellMappings().every(({ uses }) => uses === 0));
   db.exec("UPDATE records SET source_type = 'feat' WHERE record_id = 8");
   assert.ok(spellMappings().every(({ status }) => status === "ineligible"));
@@ -250,6 +278,7 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   const worship = {
     kind: "build_condition",
     label: "worships Example",
+    name_range: { start: 9, end: 16 },
     condition: {
       kind: "divine",
       requirement: { kind: "worships", deity: { record_key: deity } },
@@ -263,8 +292,8 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
       requirement: { kind: "does_not_worship", deity },
     },
   };
-  prepare({ kind: "any_of", children: [worship, exclusion] });
-  publish(0, 9, "/children/0");
+  prepare({ kind: "any", value: [leaf(worship), leaf(exclusion)] });
+  publish(0, { reference: 9 }, "/children/0");
   const conditions = JSON.parse(invoke("snapshot", workspace, catalog));
   assert.deepEqual(conditions.clauses[0].links, [
     {
@@ -276,7 +305,15 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   ]);
 
   db.prepare("UPDATE records SET source_type = 'spell' WHERE key = ?").run(key);
-  prepare(prose, prose);
+  prepare({
+    kind: "all",
+    value: [{ kind: "not", value: leaf(prose) }, leaf(ordinary)],
+  });
+  publish(0, { source: 7 }, "/children/1");
+  const nested = JSON.parse(invoke("snapshot", workspace, catalog));
+  assert.deepEqual(nested.clauses[0].unresolved, ["Shield Block"]);
+  assert.equal(nested.clauses[0].links[0].target, ordinary.record_key);
+  prepare(leaf(prose), leaf(prose));
   assert.equal(
     compare(after, snapshot("ineligible")).mappings[0].status,
     "ineligible",
@@ -385,13 +422,15 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
   writeScopedCatalog(scoped);
   const beforeScoped = snapshot("scoped-unused");
 
-  prepare({
-    kind: "record",
-    record_key: scoped[owner].companion.target,
-    label: "Companion",
-    evidence: "qualified_title",
-  });
-  publish(0, 11);
+  prepare(
+    leaf({
+      kind: "record",
+      record_key: scoped[owner].companion.target,
+      label: "Companion",
+      evidence: "qualified_title",
+    }),
+  );
+  publish(0, { source: 11 });
   db.prepare(
     "UPDATE records SET name_lookup_key = 'renamed' WHERE record_id = 12",
   ).run();
@@ -408,6 +447,19 @@ test("compares prerequisite links and notices new mapping competitors", (t) => {
     [owner]: ["present", 0, "present", 1],
     [secondOwner]: ["present", 0, "renamed", 0],
   });
+  prepare(
+    leaf({
+      kind: "record",
+      record_key: scoped[owner].companion.target,
+      label: "Companion",
+      evidence: "qualified_identity",
+    }),
+  );
+  publish(0, { source: 11 });
+  assert.deepEqual(
+    compare(afterScoped, snapshot("scoped-identity")).mappingChanges,
+    [],
+  );
   writeScopedCatalog({
     [secondOwner]: scoped[secondOwner],
     [owner]: scoped[owner],

@@ -1,17 +1,17 @@
 //! Source-backed progression expressions and their generated graph edges.
+use atlas_record::progression::{EntryConditionExt, EntryTest};
 
 use crate::{IndexError, SqliteIndexReader, progression_families::ANCESTRY_FEAT_LEVEL};
 use atlas_domain::RecordKey;
 use atlas_record::progression::{
-    AncestryFeatAccess, CastingRequirement, FixedSkillGrant, PrerequisiteClause,
-    PrerequisiteEvidence, PrerequisiteExpression, ProgressionRecord, ProgressionSubject,
-    is_standalone_casting_operand,
+    AncestryFeatAccess, CastingRequirement, EntryCondition, PrerequisiteClause,
+    PrerequisiteEvidence, ProgressionRecord, ProgressionSubject, is_standalone_casting_operand,
 };
 use atlas_record::source_record::{SourceBackedRecord, SourceContentOutcome, SourceContentStatus};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const PROGRESSION_RECIPE: &str = "record-progression/v12";
+pub const PROGRESSION_RECIPE: &str = "record-progression/v19";
 
 pub struct ProgressionPage<T> {
     pub entries: Vec<T>,
@@ -43,7 +43,7 @@ const ANCESTRY_FEAT_POOL_FROM: &str = "FROM trait_members tm
     WHERE tm.value=?1 AND tm.owners_json='[]' AND tm.lookup_member=1";
 pub(crate) const HAS_PREREQUISITES: &str = "EXISTS(
     SELECT 1 FROM record_progression p
-    WHERE p.record_id=r.record_id AND p.requirements_json IS NOT NULL
+    WHERE p.record_id=r.record_id AND p.part=0 AND p.requirements_json IS NOT NULL
 )";
 pub(crate) const HAS_PREREQUISITE_DEPENDENTS: &str = "EXISTS(
     SELECT 1 FROM progression_edges e WHERE e.kind='prerequisite'
@@ -85,7 +85,7 @@ impl SqliteIndexReader {
         read_persisted(
             self.native()?,
             "SELECT p.requirements_json,p.ancestry_access_json
-             FROM record_progression p JOIN records r USING(record_id) WHERE r.key=?",
+             FROM record_progression p JOIN records r USING(record_id) WHERE p.part=0 AND (p.requirements_json IS NOT NULL OR p.ancestry_access_json IS NOT NULL) AND r.key=?",
             [key.to_string()],
         )
     }
@@ -101,7 +101,7 @@ impl SqliteIndexReader {
         let mut statement = self.native()?.prepare_cached(
             "SELECT r.key,p.requirements_json,p.ancestry_access_json
              FROM record_progression p JOIN records r USING(record_id)
-             WHERE r.key IN (SELECT value FROM json_each(?1))",
+             WHERE p.part=0 AND (p.requirements_json IS NOT NULL OR p.ancestry_access_json IS NOT NULL) AND r.key IN (SELECT value FROM json_each(?1))",
         )?;
         let rows = statement.query_map([serde_json::to_string(keys)?], |row| {
             Ok((
@@ -295,7 +295,7 @@ impl SqliteIndexReader {
                 FROM record_progression pool
                 JOIN records heritage ON heritage.record_id=pool.record_id
                 JOIN records r ON r.key=?1
-                WHERE pool.ancestry_access_json IS NOT NULL
+                WHERE pool.part=0 AND pool.ancestry_access_json IS NOT NULL
                   AND {ANCESTRY_FEAT_MATCH} AND {CURRENT_SYSTEM_PACK}
                   AND EXISTS (
                       SELECT 1 FROM json_each(pool.ancestry_access_json) access
@@ -360,10 +360,11 @@ impl SqliteIndexReader {
 
 #[derive(Debug, PartialEq, Eq)]
 struct ProgressionEdge {
-    kind: &'static str,
+    is_class_option: bool,
+    search_family: Option<String>,
+    search_members: Option<String>,
     source_record: Option<RecordKey>,
     source_subject: Option<String>,
-    target_subject: Option<String>,
     referenced_record: Option<RecordKey>,
     field: String,
     occurrence_path: Option<String>,
@@ -372,7 +373,6 @@ struct ProgressionEdge {
 fn projected_edges(
     key: &RecordKey,
     progression: Option<&ProgressionRecord>,
-    grants: &[FixedSkillGrant],
 ) -> Result<Vec<ProgressionEdge>, IndexError> {
     let mut edges = Vec::new();
     for (index, clause) in progression
@@ -409,11 +409,22 @@ fn projected_edges(
                         "progression occurrence references its own record".into(),
                     ));
                 }
+                let (search_family, search_members) =
+                    crate::query::prerequisite_members(expression)
+                        .map(|(k, v)| (k.to_owned(), v))
+                        .unzip();
                 edges.push(ProgressionEdge {
-                    kind: "prerequisite",
+                    is_class_option: referenced_record.as_ref().is_some_and(|key| {
+                        source_subject
+                            .as_deref()
+                            .and_then(atlas_record::progression::selected_class_option)
+                            .as_ref()
+                            == Some(key)
+                    }),
+                    search_family,
+                    search_members,
                     source_record,
                     source_subject,
-                    target_subject: None,
                     referenced_record,
                     field: clause.locator.field.clone(),
                     occurrence_path: Some(path.into()),
@@ -423,32 +434,14 @@ fn projected_edges(
         });
         leaves?;
     }
-    for grant in grants {
-        let expression = PrerequisiteExpression::Proficiency {
-            subject: grant.subject.clone(),
-            minimum: grant.rank,
-        };
-        let Some(ProgressionSubject::Requirement(subject)) = expression.progression_subject(key)?
-        else {
-            return Err(IndexError::Invalid("skill grant has no subject".into()));
-        };
-        edges.push(ProgressionEdge {
-            kind: "skill_grant",
-            source_record: Some(key.clone()),
-            source_subject: None,
-            target_subject: Some(subject),
-            referenced_record: None,
-            field: grant.field.clone(),
-            occurrence_path: None,
-        });
-    }
     Ok(edges)
 }
 
 pub(crate) fn stored_roots(c: &Connection) -> Result<BTreeSet<i64>, IndexError> {
     let mut statement = c.prepare(
         "SELECT record_id FROM record_progression
-         UNION SELECT owner_record_id FROM progression_edges WHERE kind IN ('prerequisite','skill_grant')",
+         UNION SELECT owner_record_id FROM progression_edges WHERE kind IN ('prerequisite','award')
+         UNION SELECT owner_record_id FROM progression_outcomes",
     )?;
     Ok(statement
         .query_map([], |row| row.get(0))?
@@ -456,7 +449,7 @@ pub(crate) fn stored_roots(c: &Connection) -> Result<BTreeSet<i64>, IndexError> 
 }
 
 const READ_PROGRESSION_BY_ID: &str = "SELECT requirements_json,ancestry_access_json
-    FROM record_progression WHERE record_id=?";
+    FROM record_progression WHERE record_id=? AND part=0 AND (requirements_json IS NOT NULL OR ancestry_access_json IS NOT NULL)";
 
 fn read_persisted(
     c: &Connection,
@@ -496,47 +489,171 @@ fn decode_progression(
 }
 
 fn read_edges(c: &Connection, id: i64) -> Result<Vec<ProgressionEdge>, IndexError> {
-    let mut statement = c.prepare_cached(
-        "SELECT e.kind,s.key,e.source_subject,e.target_subject,ref.key,e.field_path,e.occurrence_path
+    let mut stmt = c.prepare_cached("SELECT e.ordinal,s.key,e.source_subject,ref.key,e.field_path,e.occurrence_path,e.search_family,e.search_members_json,e.is_class_option
          FROM progression_edges e
-         LEFT JOIN records s ON s.record_id=e.source_record_id
-         LEFT JOIN records ref ON ref.record_id=e.referenced_record_id
-         WHERE e.owner_record_id=? AND e.kind IN ('prerequisite','skill_grant') ORDER BY e.ordinal",
-    )?;
-    let rows = statement.query_map([id], |row| {
-        Ok((
-            row.get::<_, String>(0)?,
-            row.get::<_, Option<String>>(1)?,
-            row.get(2)?,
-            row.get(3)?,
-            row.get::<_, Option<String>>(4)?,
-            row.get(5)?,
-            row.get(6)?,
-        ))
-    })?;
-    rows.map(|row| {
-        let (kind, source, source_subject, target_subject, referenced, field, occurrence_path) =
-            row?;
-        let kind = match kind.as_str() {
-            "prerequisite" => "prerequisite",
-            "skill_grant" => "skill_grant",
-            _ => {
-                return Err(IndexError::Invalid(
-                    "invalid stored progression edge kind".into(),
-                ));
-            }
+         LEFT JOIN record_identity s ON s.id=e.source_record_id
+         LEFT JOIN record_identity ref ON ref.id=e.referenced_record_id
+         WHERE e.owner_record_id=? AND e.kind='prerequisite' ORDER BY e.ordinal")?;
+    let mut rows = stmt.query([id])?;
+    let mut result = vec![];
+    while let Some(row) = rows.next()? {
+        if row.get::<_, usize>(0)? != result.len() {
+            return Err(IndexError::Invalid("invalid prerequisite order".into()));
+        }
+        result.push(ProgressionEdge {
+            source_record: row
+                .get::<_, Option<String>>(1)?
+                .map(indexed_key)
+                .transpose()?,
+            source_subject: row.get(2)?,
+            referenced_record: row
+                .get::<_, Option<String>>(3)?
+                .map(indexed_key)
+                .transpose()?,
+            field: row.get(4)?,
+            occurrence_path: row.get(5)?,
+            search_family: row.get(6)?,
+            search_members: row.get(7)?,
+            is_class_option: row.get(8)?,
+        });
+    }
+    Ok(result)
+}
+
+use crate::prepared_progression::{Facts, Sections};
+use crate::progression_outcomes::Projection;
+
+fn sections_match(
+    c: &Connection,
+    id: i64,
+    has_header: bool,
+    facts: &Facts,
+) -> Result<bool, IndexError> {
+    let mut stmt = c.prepare_cached("SELECT part,choices_json,diagnostics_json,restrictions_json,unresolved_json,companions_json,
+       selectors_json,membership_json,advancement_json,creation_json,grant_json,has_proficiency
+       FROM record_progression WHERE record_id=? ORDER BY part")?;
+    let mut rows = stmt.query([id])?;
+    if has_header || !facts.is_empty() {
+        let Some(r) = rows.next()? else {
+            return Ok(false);
         };
-        Ok(ProgressionEdge {
-            kind,
-            source_record: source.map(indexed_key).transpose()?,
-            source_subject,
-            target_subject,
-            referenced_record: referenced.map(indexed_key).transpose()?,
-            field,
-            occurrence_path,
-        })
-    })
-    .collect()
+        let stored = Sections {
+            choices: r.get(1)?,
+            diagnostics: r.get(2)?,
+            restrictions: r.get(3)?,
+            unresolved: r.get(4)?,
+            companions: r.get(5)?,
+            selectors: r.get(6)?,
+            membership: r.get(7)?,
+            advancement: r.get(8)?,
+            creation: r.get(9)?,
+        };
+        if r.get::<_, usize>(0)? != 0 || stored != facts.sections {
+            return Ok(false);
+        }
+    }
+    for (index, grant) in facts.grants.iter().enumerate() {
+        let Some(r) = rows.next()? else {
+            return Ok(false);
+        };
+        if r.get::<_, usize>(0)? != index + 1
+            || r.get::<_, bool>(11)? != grant.grant.has_proficiency()
+            || r.get_ref(10)?
+                .as_bytes()
+                .map_err(|_| IndexError::Invalid("invalid grant document".into()))?
+                != serde_json::to_vec(grant)?
+        {
+            return Ok(false);
+        }
+    }
+    Ok(rows.next()?.is_none())
+}
+
+fn write_parts(
+    c: &Connection,
+    id: i64,
+    base: Option<&ProgressionRecord>,
+    facts: &Facts,
+) -> Result<(), IndexError> {
+    c.execute("DELETE FROM record_progression WHERE record_id=?", [id])?;
+    if base.is_none() && facts.is_empty() {
+        return Ok(());
+    }
+    let requirements = base
+        .filter(|p| !p.requirements.is_empty())
+        .map(|p| serde_json::to_string(&p.requirements))
+        .transpose()?;
+    let ancestry = base
+        .filter(|p| !p.ancestry_access.is_empty())
+        .map(|p| serde_json::to_string(&p.ancestry_access))
+        .transpose()?;
+    let h = &facts.sections;
+    c.prepare_cached("INSERT INTO record_progression(record_id,part,requirements_json,ancestry_access_json,choices_json,
+        diagnostics_json,restrictions_json,unresolved_json,companions_json,selectors_json,membership_json,advancement_json,creation_json)
+        VALUES (?,0,?,?,?,?,?,?,?,?,?,?,?)")?.execute(params![id,requirements,ancestry,h.choices,h.diagnostics,h.restrictions,h.unresolved,h.companions,
+           h.selectors,h.membership,h.advancement,h.creation])?;
+    let mut insert = c.prepare_cached("INSERT INTO record_progression(record_id,part,grant_json,has_proficiency) VALUES (?,?,?,?)")?;
+    for (index, grant) in facts.grants.iter().enumerate() {
+        insert.execute(params![
+            id,
+            index + 1,
+            serde_json::to_string(grant)?,
+            grant.grant.has_proficiency()
+        ])?;
+    }
+    Ok(())
+}
+
+/// Compare owner counts after pruning and the final access writes. A late
+/// delete can otherwise invalidate a root that already passed its row check.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub(crate) struct Published {
+    header: usize,
+    grants: usize,
+    requirements: usize,
+    awards: usize,
+    outcomes: usize,
+}
+
+pub(crate) fn verify_publication(
+    c: &Connection,
+    mut expected: BTreeMap<i64, Published>,
+) -> Result<(), IndexError> {
+    let mut query = c.prepare(
+        "WITH counts(owner,header,grants,requirements,awards,outcomes) AS (
+           SELECT record_id, SUM(part=0), SUM(part>0),0,0,0
+             FROM record_progression GROUP BY record_id
+           UNION ALL
+           SELECT owner_record_id,0,0,SUM(kind='prerequisite'),SUM(kind='award'),0
+             FROM progression_edges WHERE kind IN ('award','prerequisite') GROUP BY owner_record_id
+           UNION ALL
+           SELECT owner_record_id,0,0,0,0,COUNT(*)
+             FROM progression_outcomes GROUP BY owner_record_id)
+         SELECT owner,SUM(header),SUM(grants),SUM(requirements),SUM(awards),SUM(outcomes)
+           FROM counts GROUP BY owner",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let owner = row.get::<_, i64>(0)?;
+        let actual = Published {
+            header: row.get(1)?,
+            grants: row.get(2)?,
+            requirements: row.get(3)?,
+            awards: row.get(4)?,
+            outcomes: row.get(5)?,
+        };
+        if expected.remove(&owner) != Some(actual) {
+            return Err(IndexError::Invalid(format!(
+                "progression totals differ for record {owner}"
+            )));
+        }
+    }
+    if !expected.is_empty() {
+        return Err(IndexError::Invalid(
+            "missing published progression owners".into(),
+        ));
+    }
+    Ok(())
 }
 
 pub(crate) fn replace(
@@ -546,106 +663,113 @@ pub(crate) fn replace(
     key: &RecordKey,
     had_progression: bool,
     progression: Option<&ProgressionRecord>,
-    grants: &[FixedSkillGrant],
-) -> Result<(), IndexError> {
-    if progression.is_none() && grants.is_empty() && !had_progression {
-        return Ok(());
+    facts: &Facts,
+) -> Result<Option<Published>, IndexError> {
+    if progression.is_none() && facts.is_empty() && !had_progression {
+        return Ok(None);
     }
-    let edges = projected_edges(key, progression, grants)?;
-    if had_progression {
-        if read_persisted(c, READ_PROGRESSION_BY_ID, [id])?.as_ref() == progression
-            && read_edges(c, id)? == edges
-        {
-            return Ok(());
-        }
+    let expected = projected_edges(key, progression)?;
+    let projection = Projection::from_facts(facts)?;
+    let same_parts = had_progression
+        && read_persisted(c, READ_PROGRESSION_BY_ID, [id])?.as_ref() == progression
+        && sections_match(c, id, progression.is_some(), facts)?;
+    if !same_parts {
+        write_parts(c, id, progression, facts)?;
+    }
+    let same_links = had_progression && read_edges(c, id)? == expected;
+    if !same_links {
         c.execute(
-            "DELETE FROM progression_edges WHERE owner_record_id=? AND kind IN ('prerequisite','skill_grant')",
+            "DELETE FROM progression_edges WHERE owner_record_id=? AND kind='prerequisite'",
             [id],
         )?;
+        let mut insert = c.prepare_cached("INSERT INTO progression_edges(kind,owner_record_id,source_record_id,source_subject,
+            target_record_id,referenced_record_id,field_path,occurrence_path,ordinal,search_family,search_members_json,is_class_option)
+            VALUES ('prerequisite',?1,?2,?3,?1,?4,?5,?6,?7,?8,?9,?10)")?;
+        let record_id = |key: &RecordKey| crate::writer::product_id(ids, key);
+        for (ordinal, e) in expected.iter().enumerate() {
+            insert.execute(params![
+                id,
+                e.source_record.as_ref().map(record_id).transpose()?,
+                e.source_subject,
+                e.referenced_record.as_ref().map(record_id).transpose()?,
+                e.field,
+                e.occurrence_path,
+                ordinal,
+                e.search_family,
+                e.search_members,
+                e.is_class_option
+            ])?;
+        }
     }
-    if let Some(progression) = progression {
-        let requirements = (!progression.requirements.is_empty())
-            .then(|| serde_json::to_string(&progression.requirements))
-            .transpose()?;
-        let ancestry_access = (!progression.ancestry_access.is_empty())
-            .then(|| serde_json::to_string(&progression.ancestry_access))
-            .transpose()?;
-        c.execute(
-            "INSERT INTO record_progression(record_id,requirements_json,ancestry_access_json) VALUES(?1,?2,?3)
-             ON CONFLICT(record_id) DO UPDATE SET requirements_json=excluded.requirements_json,
-                 ancestry_access_json=excluded.ancestry_access_json
-             WHERE requirements_json IS NOT excluded.requirements_json
-                OR ancestry_access_json IS NOT excluded.ancestry_access_json",
-            params![id, requirements, ancestry_access],
-        )?;
-    } else {
-        c.execute("DELETE FROM record_progression WHERE record_id=?", [id])?;
+    let same_projection = had_progression && projection.matches(c, id)?;
+    if !same_projection {
+        projection.replace(c, id, ids)?;
     }
-    let mut insert = c.prepare_cached(
-        "INSERT INTO progression_edges(kind, owner_record_id, source_record_id, source_subject,
-            target_record_id, target_subject, referenced_record_id, field_path, occurrence_path, ordinal)
-         VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10)",
-    )?;
-    let record_id = |key: &RecordKey| crate::writer::product_id(ids, key);
-    for (ordinal, edge) in edges.into_iter().enumerate() {
-        insert.execute(params![
-            edge.kind,
-            id,
-            edge.source_record.as_ref().map(record_id).transpose()?,
-            edge.source_subject,
-            edge.target_subject.is_none().then_some(id),
-            edge.target_subject,
-            edge.referenced_record.as_ref().map(record_id).transpose()?,
-            edge.field,
-            edge.occurrence_path,
-            ordinal,
-        ])?;
+    if (!same_parts
+        && (read_persisted(c, READ_PROGRESSION_BY_ID, [id])?.as_ref() != progression
+            || !sections_match(c, id, progression.is_some(), facts)?))
+        || (!same_links && read_edges(c, id)? != expected)
+        || (!same_projection && !projection.matches(c, id)?)
+    {
+        return Err(IndexError::Invalid(format!(
+            "progression publication mismatch for {key}"
+        )));
     }
-    Ok(())
+    Ok(
+        (progression.is_some() || !facts.is_empty()).then_some(Published {
+            header: 1,
+            grants: facts.grants.len(),
+            requirements: expected.len(),
+            awards: projection.awards(),
+            outcomes: projection.len() - projection.awards(),
+        }),
+    )
 }
 
 // The published resolver intentionally omits excluded source envelopes. An
 // abstention from source preparation remains an abstention during standalone
 // validation. It cannot justify publishing a new or differently resolved edge.
 fn validates_expression(
-    stored: &PrerequisiteExpression,
-    replayed: &PrerequisiteExpression,
+    stored: &EntryCondition,
+    replayed: &EntryCondition,
     authored: Option<&str>,
 ) -> bool {
-    use PrerequisiteExpression::{AllOf, AnyOf, Unresolved};
     match (stored, replayed) {
-        (AllOf { children }, AllOf { children: expected })
-        | (AnyOf { children }, AnyOf { children: expected }) => {
+        (EntryCondition::All(children), EntryCondition::All(expected))
+        | (EntryCondition::Any(children), EntryCondition::Any(expected)) => {
             children.len() == expected.len()
                 && children
                     .iter()
                     .zip(expected)
                     .all(|(a, b)| validates_expression(a, b, authored))
         }
-        (Unresolved { text }, expected) if contains_unreviewed_record(expected) => {
+        (EntryCondition::Test(EntryTest::Unresolved { text }), expected)
+            if contains_unreviewed_record(expected) =>
+        {
             let written = expected.linked_record().and_then(|(_, range)| {
                 let range = range?;
                 authored?.get(range.start..range.end)
             });
             written == Some(text.as_str())
-                || matches!(expected, PrerequisiteExpression::Record { label, .. } if text == label)
+                || matches!(expected, EntryCondition::Test(EntryTest::Record{ label, .. }) if text == label)
         }
         _ => stored == replayed,
     }
 }
 
-fn contains_unreviewed_record(expression: &PrerequisiteExpression) -> bool {
+fn contains_unreviewed_record(expression: &EntryCondition) -> bool {
     match expression {
-        PrerequisiteExpression::Record { evidence, .. } => {
+        EntryCondition::Test(EntryTest::Record { evidence, .. }) => {
             *evidence != PrerequisiteEvidence::ReviewedMapping
         }
-        PrerequisiteExpression::Casting {
+        EntryCondition::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell { .. },
-        } => true,
-        PrerequisiteExpression::BuildCondition { condition, .. } => {
+            ..
+        }) => true,
+        EntryCondition::Test(EntryTest::BuildCondition { condition, .. }) => {
             condition.uses_record_resolution()
         }
-        PrerequisiteExpression::AllOf { children } | PrerequisiteExpression::AnyOf { children } => {
+        EntryCondition::All(children) | EntryCondition::Any(children) => {
             children.iter().any(contains_unreviewed_record)
         }
         _ => false,
@@ -664,19 +788,19 @@ fn validates_clause(
     if let Some(authored) = authored
         && let Some(operand) = partial_casting_operand(&replayed.expression, authored)
     {
-        if let PrerequisiteExpression::AnyOf { children } = &stored.expression
-            && let PrerequisiteExpression::AnyOf { children: expected } = &replayed.expression
+        if let EntryCondition::Any(children) = &stored.expression
+            && let EntryCondition::Any(expected) = &replayed.expression
             && children.len() == expected.len()
         {
             return children.iter().zip(expected).enumerate().all(|(i, (a, b))| {
                 a == b
                     || (i == operand.0
-                        && matches!(a, PrerequisiteExpression::Unresolved { text } if text == operand.1))
+                        && matches!(a, EntryCondition::Test(EntryTest::Unresolved{ text }) if text == operand.1))
             });
         }
         return false;
     }
-    if let PrerequisiteExpression::Unresolved { text } = &stored.expression
+    if let EntryCondition::Test(EntryTest::Unresolved{ text }) = &stored.expression
         && contains_unreviewed_record(&replayed.expression)
         // An excluded name can prevent a whole clause from resolving. Exact
         // reviewed keys are unaffected and cannot justify this fallback.
@@ -698,26 +822,35 @@ fn validates_clause(
 /// An excluded spell can leave the casting operand unresolved, while the
 /// earlier parser still retains the independent attribute threshold.
 fn partial_casting_operand<'a>(
-    expression: &PrerequisiteExpression,
+    expression: &EntryCondition,
     authored: &'a str,
 ) -> Option<(usize, &'a str)> {
-    use PrerequisiteExpression::{AnyOf, AttributeMinimum, Casting};
-    let AnyOf { children } = expression else {
+    let EntryCondition::Any(children) = expression else {
         return None;
     };
-    let ([AttributeMinimum { .. }, casting] | [casting, AttributeMinimum { .. }]) =
-        children.as_slice()
+    let ([
+        EntryCondition::Test(EntryTest::AttributeMinimum { .. }),
+        casting,
+    ]
+    | [
+        casting,
+        EntryCondition::Test(EntryTest::AttributeMinimum { .. }),
+    ]) = children.as_slice()
     else {
         return None;
     };
-    let Casting {
-        requirement: CastingRequirement::NamedSpell { operand_range, .. },
-    } = casting
+    let EntryCondition::Test(EntryTest::Casting {
+        requirement: CastingRequirement::NamedSpell { .. },
+        evidence: atlas_record::progression::CastingEvidence::NamedSpell { operand_range, .. },
+    }) = casting
     else {
         return None;
     };
     let text = authored.get(operand_range.start..operand_range.end)?;
-    let index = usize::from(matches!(children[0], AttributeMinimum { .. }));
+    let index = usize::from(matches!(
+        children[0],
+        EntryCondition::Test(EntryTest::AttributeMinimum { .. })
+    ));
     is_standalone_casting_operand(text).then_some((index, text))
 }
 
@@ -726,7 +859,7 @@ pub(crate) fn validate(
     id: i64,
     record: &SourceBackedRecord,
     expected: Option<&ProgressionRecord>,
-    grants: &[FixedSkillGrant],
+    facts: &Facts,
     content: &[SourceContentOutcome],
 ) -> Result<usize, IndexError> {
     let stored = read_persisted(c, READ_PROGRESSION_BY_ID, [id])?;
@@ -751,20 +884,28 @@ pub(crate) fn validate(
         _ => false,
     };
     let edges = read_edges(c, id)?;
-    if !matches || projected_edges(record.key(), stored.as_ref(), grants)? != edges {
+    let projection = Projection::from_facts(facts)?;
+    if !matches
+        || projected_edges(record.key(), stored.as_ref())? != edges
+        || !sections_match(c, id, stored.is_some(), facts)?
+        || !projection.matches(c, id)?
+    {
         return Err(IndexError::Invalid(
             "published progression expression or edge evidence differs".into(),
         ));
     }
-    Ok(edges.len())
+    Ok(edges.len() + projection.len())
 }
 
 #[cfg(test)]
 mod tests {
+    mod pools;
+    mod spells;
     use super::*;
     use crate::foundation_tests::{build, fixture, record, synchronize_fixture_terms};
     use crate::{SourceRelationshipDirection, SourceRelationshipRequest};
     use atlas_domain::{QueryRecordSelection, QueryRelationship, QueryRelationshipDirection};
+    use atlas_record::progression::RuleInputs;
     use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
     use serde_json::json;
 
@@ -779,8 +920,13 @@ mod tests {
              CREATE TABLE relationship_occurrences(kind TEXT);",
         )
         .unwrap();
-        db.execute_batch(include_str!("progression_edges.sql"))
-            .unwrap();
+        db.execute_batch(concat!(
+            include_str!("progression_edges.sql"),
+            include_str!("progression_outcomes.sql"),
+            include_str!("prepared_progression.sql"),
+            include_str!("progression_contributors.sql")
+        ))
+        .unwrap();
         for id in 1..=12 {
             db.execute(
                 "INSERT INTO records VALUES (?1, ?2, 'Item')",
@@ -799,14 +945,14 @@ mod tests {
             };
             if id <= 7 || id == 12 {
                 db.execute(
-                    "INSERT INTO record_progression VALUES (?1, ?2, NULL)",
+                    "INSERT INTO record_progression(record_id,part,requirements_json) VALUES (?1, 0, ?2)",
                     params![id, json!([{"expression": expression}]).to_string()],
                 )
                 .unwrap();
             }
         }
         db.execute(
-            "INSERT INTO record_progression VALUES (8, NULL, '[{}]')",
+            "INSERT INTO record_progression(record_id,part,ancestry_access_json) VALUES (8, 0, '[{}]')",
             [],
         )
         .unwrap();
@@ -900,7 +1046,7 @@ mod tests {
     fn excluded_operand_replays_against_authored_span_not_presentation_label() {
         use atlas_record::progression::TextRange;
         let authored = "abyssal or carcharodon merfolk heritage";
-        let expected = PrerequisiteExpression::Record {
+        let expected = EntryCondition::Test(EntryTest::Record {
             record_key: "heritages:AbyssalMerfolk01".parse().unwrap(),
             label: "Abyssal Merfolk".into(),
             evidence: PrerequisiteEvidence::QualifiedIdentity,
@@ -908,15 +1054,15 @@ mod tests {
                 start: 0,
                 end: "abyssal".len(),
             }),
-        };
-        let abstention = PrerequisiteExpression::Unresolved {
+        });
+        let abstention = EntryCondition::Test(EntryTest::Unresolved {
             text: "abyssal".into(),
-        };
+        });
         assert!(validates_expression(&abstention, &expected, Some(authored)));
         assert!(!validates_expression(
-            &PrerequisiteExpression::Unresolved {
+            &EntryCondition::Test(EntryTest::Unresolved {
                 text: "carcharodon".into()
-            },
+            }),
             &expected,
             Some(authored)
         ));
@@ -942,13 +1088,15 @@ mod tests {
         );
         let mut index = ProgressionIndex::new().unwrap();
         index.insert(&spell.record, &spell.source_path);
-        let replay = || prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let rules = RuleInputs::read(&owner.record);
+        let replay = || prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         let replayed = replay();
         let clause = &replayed.requirements[0];
         let mut modified = clause.clone();
-        let PrerequisiteExpression::Casting {
+        let EntryCondition::Test(EntryTest::Casting {
             requirement: CastingRequirement::NamedSpell { access, .. },
-        } = &mut modified.expression
+            ..
+        }) = &mut modified.expression
         else {
             panic!("expected a named spell with an access qualifier");
         };
@@ -962,7 +1110,7 @@ mod tests {
         ));
 
         index.exclude_name("spells-srd", "Dispel Magic");
-        let excluded = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let excluded = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         assert!(excluded.record_targets().is_empty());
         assert!(validates_clause(
             &excluded.requirements[0],
@@ -1005,17 +1153,16 @@ mod tests {
                 );
                 index.insert(&candidate.record, &candidate.source_path);
             }
-            let replayed =
-                prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+            let rules = RuleInputs::read(&owner.record);
+            let replayed = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
             assert!(replayed.record_targets().len() >= 2, "{clause}");
             index.exclude_name("items", excluded);
-            let mut stored =
-                prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+            let mut stored = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
             assert_eq!(
                 stored.requirements[0].expression,
-                PrerequisiteExpression::Unresolved {
+                EntryCondition::Test(EntryTest::Unresolved {
                     text: clause.into()
-                }
+                })
             );
             assert!(validates_clause(
                 &stored.requirements[0],
@@ -1023,9 +1170,9 @@ mod tests {
                 &owner.content,
                 None,
             ));
-            stored.requirements[0].expression = PrerequisiteExpression::Unresolved {
+            stored.requirements[0].expression = EntryCondition::Test(EntryTest::Unresolved {
                 text: clause.trim_end_matches('.').into(),
-            };
+            });
             assert!(!validates_clause(
                 &stored.requirements[0],
                 &replayed.requirements[0],
@@ -1041,7 +1188,7 @@ mod tests {
         let (_dir, path) = build(&input);
         let c = Connection::open(&path).unwrap();
         let mut old = input.context.clone();
-        old.progression_recipe = "record-progression/v11".into();
+        old.progression_recipe = "record-progression/v12".into();
         let old_json = serde_json::to_string(&old).unwrap();
         c.execute(
             "UPDATE artifact_context SET context_hash=?1, context_json=?2",
@@ -1085,17 +1232,18 @@ mod tests {
         );
         let mut index = ProgressionIndex::new().unwrap();
         index.insert(&deity.record, &deity.source_path);
-        let replayed = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
-        let edges = projected_edges(owner.record.key(), Some(&replayed), &[]).unwrap();
+        let rules = RuleInputs::read(&owner.record);
+        let replayed = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
+        let edges = projected_edges(owner.record.key(), Some(&replayed)).unwrap();
         assert!(edges[0].source_subject.is_some());
         assert!(edges[0].referenced_record.is_none());
         index.exclude_name("deities", "Walkena");
-        let stored = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let stored = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         assert_eq!(
             stored.requirements[0].expression,
-            PrerequisiteExpression::Unresolved {
+            EntryCondition::Test(EntryTest::Unresolved {
                 text: clause.into()
-            }
+            })
         );
         assert!(validates_clause(
             &stored.requirements[0],
@@ -1105,16 +1253,20 @@ mod tests {
         ));
 
         let mut tampered = replayed.requirements[0].clone();
-        let PrerequisiteExpression::BuildCondition { condition, .. } = &mut tampered.expression
+        let EntryCondition::Test(EntryTest::BuildCondition {
+            condition,
+            name_range,
+            ..
+        }) = &mut tampered.expression
         else {
             panic!("expected a typed deity exclusion");
         };
         *condition = BuildCondition::Divine(DivineRequirement::Worships {
             deity: ConditionReference {
                 record_key: deity.record.key().clone(),
-                name_range: TextRange { start: 20, end: 27 },
             },
         });
+        *name_range = Some(TextRange { start: 20, end: 27 });
         assert!(!validates_clause(
             &tampered,
             &replayed.requirements[0],
@@ -1143,11 +1295,11 @@ mod tests {
         );
         let mut index = ProgressionIndex::new().unwrap();
         index.insert(&spell.record, &spell.source_path);
-        let replayed = prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let rules = RuleInputs::read(&owner.record);
+        let replayed = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         assert_eq!(replayed.record_targets().len(), 1);
         index.exclude_name("spells-srd", "Fireball");
-        let mut stored =
-            prepare(&owner.record, &owner.source_path, &index, &owner.content).unwrap();
+        let mut stored = prepare(&rules, &owner.source_path, &index, &owner.content).unwrap();
         assert!(stored.record_targets().is_empty());
         let replay = |stored: &ProgressionRecord| {
             validates_clause(
@@ -1158,17 +1310,16 @@ mod tests {
             )
         };
         assert!(replay(&stored));
-        let PrerequisiteExpression::AnyOf { children } = &mut stored.requirements[0].expression
-        else {
+        let EntryCondition::Any(children) = &mut stored.requirements[0].expression else {
             panic!("expected the existing partial alternative");
         };
-        children[1] = PrerequisiteExpression::Unresolved {
+        children[1] = EntryCondition::Test(EntryTest::Unresolved {
             text: "fireball".into(),
-        };
+        });
         assert!(!replay(&stored));
-        stored.requirements[0].expression = PrerequisiteExpression::Unresolved {
+        stored.requirements[0].expression = EntryCondition::Test(EntryTest::Unresolved {
             text: clause.into(),
-        };
+        });
         assert!(!replay(&stored));
     }
 
@@ -1403,7 +1554,13 @@ mod tests {
         assert_eq!(matches(anchors), vec![ancestry.clone()]);
         assert!(
             reader
-                .read_progression_paths(&ancestry, SourceRelationshipDirection::Outgoing, 0, 12,)
+                .read_progression_paths(
+                    &ancestry,
+                    SourceRelationshipDirection::Outgoing,
+                    (0, 12),
+                    false,
+                    None
+                )
                 .unwrap()
                 .entries
                 .is_empty()
@@ -1456,12 +1613,18 @@ mod tests {
         );
     }
 
-    fn resolve_fixture_grants(input: &mut crate::IndexBuildInput) {
+    fn resolve_fixture_references(input: &mut crate::IndexBuildInput) {
         let mut resolver = atlas_record::source_record::SourceReferenceIndex::default();
         for source in &input.records {
             resolver.insert_source(source.record.key(), source.record.source());
         }
         for source in &mut input.records {
+            source.content = atlas_record::source_record::prepare_record_content(
+                &source.record,
+                input.context.audience,
+                None,
+                Some(&resolver),
+            );
             source.relationships = atlas_record::source_record::resolve_source_relationships(
                 &source.record,
                 Some(&resolver),
@@ -1554,7 +1717,7 @@ mod tests {
             ] {
                 reader.reset_read_metrics();
                 assert_eq!(from("['prerequisites']", depth), expected);
-                assert_eq!(reader.read_metrics().sql_statements, 2);
+                assert_eq!(reader.read_metrics().sql_statements, 1);
                 assert_eq!(reader.read_metrics().source_body_decodes, 0);
                 assert_eq!(from("['prerequisites','offers']", depth), expected);
             }
@@ -1562,7 +1725,13 @@ mod tests {
             assert!(reader.record_has_progression(&option).unwrap());
             assert!(
                 reader
-                    .read_progression_paths(&option, SourceRelationshipDirection::Outgoing, 0, 10)
+                    .read_progression_paths(
+                        &option,
+                        SourceRelationshipDirection::Outgoing,
+                        (0, 10),
+                        false,
+                        None
+                    )
                     .unwrap()
                     .entries
                     .is_empty()
@@ -1601,10 +1770,1156 @@ mod tests {
         }
     }
 
+    fn pinned_input(files: &[(&str, &str)], drift: bool) -> crate::IndexBuildInput {
+        let (mut input, hash) = progression_fixture(BTreeMap::new());
+        let pin = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+            .join("packs/pf2e");
+        for &(pack, file) in files {
+            let kind = if pack == "journals" {
+                "JournalEntry"
+            } else {
+                "Item"
+            };
+            if !input.packs.iter().any(|p| p.pack_id == pack) {
+                input.packs.push(crate::IndexBuildPack {
+                    pack_id: pack.into(),
+                    label: pack.into(),
+                    document_kind: kind.into(),
+                    declared_path: format!("packs/{pack}"),
+                });
+            }
+            let bytes = std::fs::read(pin.join(format!("{file}.json"))).unwrap();
+            let mut source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            if drift
+                && (pack == "actionspf2e"
+                    || matches!(
+                        file,
+                        "feats/skill/level-1/additional-lore" | "class-features/combat-flexibility"
+                    ))
+            {
+                source["system"]["description"]["value"] = json!("<p>Changed action.</p>");
+            }
+            let mut prepared = record(pack, kind, source);
+            // Class slots and casting features bind the original source bytes.
+            if pack == "classes" || (pack == "classfeatures" && !drift) {
+                prepared.content_hash = crate::codec::sha256(&bytes);
+            }
+            prepared.preparation_context_hash.clone_from(&hash);
+            input.records.push(prepared);
+        }
+        let packs: Vec<_> = input.packs.iter().map(|p| p.pack_id.clone()).collect();
+        input.inventory = crate::CompleteSourceInventory::checked(
+            &input.context.source_fingerprint,
+            packs.clone(),
+            packs,
+        )
+        .unwrap();
+        resolve_fixture_references(&mut input);
+        input
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn class_slot_preparation_retains_familiar_acquisition_routes() {
+        use atlas_domain::CompanionCapability::Familiar;
+        let sources = [
+            ("classes", "classes/witch"),
+            ("classfeatures", "class-features/familiar-witch"),
+        ];
+        let witch = RecordKey::parse("classes:bYDXk9HUMKOuym9h").unwrap();
+        let familiar = RecordKey::parse("classfeatures:yksPhweBZYVCsE1A").unwrap();
+        for with_class in [true, false] {
+            let files = if with_class {
+                &sources[..]
+            } else {
+                &sources[1..]
+            };
+            let (_dir, path) = build(&pinned_input(files, false));
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            if with_class {
+                let schedule = reader.class_schedule(&witch).unwrap().unwrap();
+                assert_eq!(schedule.ranks["advanced_weapons"].value, Some(0));
+                assert_eq!(schedule.ranks["unarmed_attacks"].value, Some(1));
+            }
+            let providers = reader.companion_providers(&[Familiar].into()).unwrap();
+            let provider = providers[&Familiar]
+                .iter()
+                .find(|p| p.key == familiar)
+                .unwrap();
+            assert_eq!(provider.paths.iter().any(|path| {
+                matches!(path.as_slice(), [step] if step.source == witch && step.target == familiar)
+            }), with_class);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn all_selector_pools_support_compound_paged_membership() {
+        use atlas_domain::{ResultSort, SortDirection, SortField};
+        let input = pinned_input(
+            &[
+                ("ancestries", "ancestries/elf"),
+                ("heritages", "heritages/elf/woodland-elf"),
+                ("feats-srd", "feats/ancestry/elf/level-1/woodcraft"),
+                (
+                    "feats-srd",
+                    "feats/ancestry/versatile-heritages/aiuvarin/elf-atavism",
+                ),
+                ("feats-srd", "feats/general/level-1/adopted-ancestry"),
+                ("feats-srd", "feats/general/level-3/ancestral-paragon"),
+                ("feats-srd", "feats/ancestry/human/level-1/general-training"),
+                ("feats-srd", "feats/ancestry/human/level-1/natural-ambition"),
+                ("feats-srd", "feats/ancestry/human/level-9/multitalented"),
+                ("classfeatures", "class-features/combat-flexibility"),
+                ("classfeatures", "class-features/improved-flexibility"),
+            ],
+            false,
+        );
+        let (_dir, path) = build(&input);
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let order = ResultSort::attribute(SortField::Name, SortDirection::Asc);
+        let key = |s: &str| RecordKey::parse(s).unwrap();
+        let elf = key("heritages:nW1gi13E62Feto2w");
+        let woodcraft = key("feats-srd:Y1bEisU8jVCsIYk3");
+        let providers = [
+            (key("feats-srd:7BVl9lFf0wuTjBgM"), &elf),
+            (key("feats-srd:ihN8gkHSdPG9Trte"), &woodcraft),
+            (key("feats-srd:m7KjpkAAh9PptJsY"), &woodcraft),
+        ];
+        let roles =
+            "['prerequisites','offers','grants','conditional_grants','required_dedications']";
+        reader.reset_read_metrics();
+        for (provider, target) in &providers {
+            let pool = reader
+                .selection_pool_page(provider, 0, 25, false, None)
+                .unwrap();
+            assert!(
+                pool.entries
+                    .iter()
+                    .flatten()
+                    .any(|entry| &entry.fact.target == *target),
+                "{provider}"
+            );
+            let query = crate::query::parse_where(&format!(
+                "has_progression==true && progression_from('{provider}',{roles},'any_depth')"
+            ))
+            .unwrap();
+            let page = reader
+                .eligible_keys(&query, None, order.clone(), 0, 25)
+                .unwrap();
+            assert!(page.keys.contains(target), "{provider}");
+            let beyond = reader
+                .eligible_keys(&query, None, order.clone(), 25, 25)
+                .unwrap();
+            assert!(beyond.keys.is_empty());
+            assert_eq!(beyond.total, page.total);
+        }
+        let indirect =
+            |i: usize| format!("progression_from('{}',{roles},'indirect')", providers[i].0);
+        let query =
+            crate::query::parse_where(&format!("{} || {}", indirect(0), indirect(1))).unwrap();
+        reader.eligible_keys(&query, None, order, 0, 25).unwrap();
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn improved_flexibility_needs_both_checked_descriptions() {
+        use atlas_record::progression::access::{AccessMechanism, selectable::Pool};
+        let files = [
+            ("classfeatures", "class-features/combat-flexibility"),
+            ("classfeatures", "class-features/improved-flexibility"),
+            ("feats-srd", "feats/class/fighter/level-1/double-slice"),
+        ];
+        let provider = "classfeatures:W2rwudMNcAxs8VoX".parse().unwrap();
+        for (sources, drift, expected) in [
+            (&files[..], false, true),
+            (&files[1..], false, false),
+            (&files[..], true, false),
+        ] {
+            let (_dir, path) = build(&pinned_input(sources, drift));
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let page = reader
+                .selection_pool_page(&provider, 0, 1, false, None)
+                .unwrap();
+            assert!(!page.has_more);
+            if expected {
+                let pools = page.entries[0]
+                    .iter()
+                    .map(|r| match r.fact.mechanism {
+                        AccessMechanism::Selectable { pool, .. } => pool,
+                        _ => panic!("expected selectable route"),
+                    })
+                    .collect::<Vec<_>>();
+                assert_eq!(
+                    pools,
+                    [
+                        Pool::ImprovedFlexibilityFirst,
+                        Pool::ImprovedFlexibilitySecond
+                    ]
+                );
+            } else {
+                assert!(page.entries.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn grants_page_atomically_and_reverse_prioritizes_named_sources() {
+        let input = pinned_input(
+            &[
+                (
+                    "feats-srd",
+                    "feats/archetype/captivator/level-2/captivator-dedication",
+                ),
+                (
+                    "feats-srd",
+                    "feats/ancestry/samsaran/level-9/memory-of-skill",
+                ),
+                ("feats-srd", "feats/archetype/loremaster/quick-study"),
+                (
+                    "feats-srd",
+                    "feats/archetype/pathfinder-agent/pathfinder-agent-dedication",
+                ),
+            ],
+            false,
+        );
+        let (_dir, path) = build(&input);
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let named: RecordKey = "feats-srd:IrxtH1BFlUOS0DnQ".parse().unwrap();
+        let broad: RecordKey = "feats-srd:7UDWeLq8OAL04gHR".parse().unwrap();
+        let agent: RecordKey = "feats-srd:QnB5ArlO4wlRXQ2E".parse().unwrap();
+        let lore: RecordKey = "feats-srd:aLJsBBZzlUK3G8MW".parse().unwrap();
+        let read =
+            |k: &RecordKey, offset| reader.read_outcome_paths(Some(k), None, offset, 1).unwrap();
+        let page = read(&named, 0);
+        assert_eq!(page.grants.len(), 1);
+        assert_eq!(page.entries.len(), 4);
+        assert_eq!(page.rank_routes.len(), 4);
+        for (&atlas_domain::EffectAddress(part, step, index), &link) in &page.rank_routes {
+            let grant = &page.grants[&part];
+            let atlas_domain::Effect::Proficiency(rank) = &grant.steps[step].effects[index] else {
+                panic!("link must address a rank")
+            };
+            let atlas_domain::Effect::Proficiency(linked) = &page.entries[link].outcome else {
+                panic!("expected rank route")
+            };
+            assert_eq!((&rank.subject, rank.rank), (&linked.subject, linked.rank));
+            assert_eq!(rank.option, linked.option);
+        }
+        assert!(page.has_more);
+        let next = read(&named, 1);
+        assert_eq!(next.entries.len(), 1);
+        assert!(!next.has_more);
+        let page = read(&broad, 0);
+        assert_eq!(page.grants.values().next().unwrap().ranks().count(), 3);
+        assert!(page.entries.is_empty() && !page.has_more);
+        assert!(reader.record_has_progression(&lore).unwrap());
+        let page = read(&lore, 0);
+        assert_eq!(page.grants.len(), 1);
+        assert!(page.entries.is_empty() && !page.has_more);
+        let page = read(&agent, 0);
+        assert!(page.has_more);
+        let next = read(&agent, 1);
+        assert!(!next.has_more);
+        assert_ne!(page.grants.keys().next(), next.grants.keys().next());
+        let target = atlas_record::progression::skill_rank_subject_key(
+            atlas_domain::ProficiencySubject::Skill {
+                name: "Deception".into(),
+            },
+            atlas_domain::ProficiencyRank::Expert,
+        )
+        .unwrap();
+        let reverse = |offset| {
+            reader
+                .read_outcome_paths(None, Some(&target), offset, 1)
+                .unwrap()
+        };
+        assert_eq!(reverse(0).entries[0].record, named);
+        assert!(!reverse(0).entries[0].broad_only);
+        assert!(reverse(1).entries[0].broad_only);
+        assert!(reverse(1).has_more);
+        assert_eq!(reverse(2).entries[0].record, broad);
+        assert!(!reverse(2).has_more);
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn shared_prompts_survive_one_entry_reads_without_sibling_training() {
+        use SourceRelationshipDirection::{Incoming, Outgoing};
+        use atlas_domain::{
+            ActivationCondition, Domain, GrantComparison, GuardTest, ProficiencyState,
+            ProficiencySubject,
+        };
+        let input = pinned_input(
+            &[
+                (
+                    "backgrounds",
+                    "backgrounds/adventure-paths/shades-of-blood/stargazer",
+                ),
+                (
+                    "backgrounds",
+                    "backgrounds/adventure-paths/kingmaker/brevic-noble",
+                ),
+                ("feats-srd", "feats/skill/level-1/assurance"),
+                ("feats-srd", "feats/skill/level-1/specialty-crafting"),
+                ("feats-srd", "feats/skill/level-1/multilingual"),
+                ("feats-srd", "feats/skill/level-1/underwater-marauder"),
+                ("feats-srd", "feats/skill/level-1/terrain-expertise"),
+                ("feats-srd", "feats/skill/level-1/group-impression"),
+                ("feats-srd", "feats/skill/level-1/charming-liar"),
+            ],
+            false,
+        );
+        let (_dir, path) = build(&input);
+        let stargazer: RecordKey = "backgrounds:HWOGbaRGXazklBMT".parse().unwrap();
+        let noble: RecordKey = "backgrounds:U8347JbRAjhowP1q".parse().unwrap();
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let focus = reader
+            .read_outcome_paths(Some(&stargazer), None, 0, 1)
+            .unwrap();
+        assert!(focus.has_more);
+        assert_eq!(focus.grants.len(), 1);
+        assert_eq!(focus.entries.len(), 3);
+        for entry in &focus.entries {
+            let atlas_domain::Effect::Proficiency(rank) = &entry.outcome else {
+                panic!("expected a skill")
+            };
+            let page = reader
+                .read_outcome_paths(None, Some(&entry.subject), 0, 1)
+                .unwrap();
+            assert_eq!(page.entries[0].record, stargazer);
+            assert_eq!(page.entries[0].prompts, entry.prompts);
+            let Domain::Literals(options) = &entry.prompts[0].domain else {
+                panic!("expected skill alternatives")
+            };
+            let option = options[rank.option.unwrap()].as_ref().unwrap();
+            assert_eq!(rank.eligibility, option.eligibility);
+            assert!(
+                matches!(&rank.subject,ProficiencySubject::Skill{name} if name.eq_ignore_ascii_case(&option.value))
+            );
+        }
+        drop(reader);
+        // The award page must not decode any sibling training to recover its prompt.
+        let db = Connection::open(&path).unwrap();
+        assert_eq!(
+            db.execute(
+                r#"UPDATE record_progression SET grant_json='{"steps":[{}]}' WHERE part=1
+            AND record_id IN (SELECT record_id FROM records WHERE key IN (?1,?2))"#,
+                [stargazer.to_string(), noble.to_string()],
+            )
+            .unwrap(),
+            2
+        );
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        for (key, count) in [(&stargazer, 1), (&noble, 6)] {
+            let mut seen = BTreeSet::new();
+            for offset in 0..count {
+                reader.reset_read_metrics();
+                let page = reader
+                    .read_declared_grant_paths(key, Outgoing, offset, 1)
+                    .unwrap();
+                let [entry] = page.entries.as_slice() else {
+                    panic!("missing entry for {key}")
+                };
+                assert_eq!(page.has_more, offset + 1 < count);
+                let award = &entry.award;
+                assert_eq!(reader.read_metrics().source_body_decodes, 0);
+                assert!(reader.read_metrics().sql_statements <= 2);
+                let [prompt] = award.prompts.as_slice() else {
+                    panic!("missing prompt for {key}")
+                };
+                assert_eq!(prompt.producer, 0);
+                let Domain::Literals(values) = &prompt.domain else {
+                    panic!("expected literal prompt")
+                };
+                let tokens: Vec<_> = values
+                    .iter()
+                    .map(|v| v.as_ref().unwrap().value.as_str())
+                    .collect();
+                if key == &stargazer {
+                    assert_eq!(tokens, ["arcana", "nature", "occultism"]);
+                    let declaration = award.receipt.declaration.as_ref().unwrap();
+                    assert!(
+                        matches!(declaration.choices.as_slice(), [atlas_domain::GrantChoice::FromChoice { flag, producer:0, values }] if flag=="assurance" && *values==tokens)
+                    );
+                    for (entry, skill) in values.iter().zip(["Arcana", "Nature", "Occultism"]) {
+                        assert_eq!(
+                            entry.as_ref().unwrap().eligibility,
+                            Some(ActivationCondition::Test(GuardTest::PriorRank {
+                                subject: ProficiencySubject::Skill { name: skill.into() },
+                                comparison: GrantComparison::Exact,
+                                rank: ProficiencyState::Untrained,
+                            }))
+                        );
+                    }
+                } else {
+                    assert_eq!(
+                        tokens,
+                        [
+                            "garess", "lebeda", "lodovka", "medvyed", "orlovsky", "surtova"
+                        ]
+                    );
+                    let Some(ActivationCondition::Test(GuardTest::Choice {
+                        producer: 0,
+                        option,
+                        value,
+                        ..
+                    })) = &award.condition
+                    else {
+                        panic!("expected a lineage")
+                    };
+                    assert_eq!(*value, tokens[*option]);
+                    assert!(seen.insert(*option));
+                }
+                let reverse = reader
+                    .read_declared_grant_paths(&award.receipt.target, Incoming, 0, 1)
+                    .unwrap();
+                assert_eq!(reverse.entries[0].owner, *key);
+                assert_eq!(reverse.entries[0].award, *award);
+            }
+        }
+        drop(reader);
+        // A missing definition or an unrelated producer at the same array offset
+        // must not satisfy a shared reference. Local Astronomy Lore still resolves.
+        let original: String = db
+            .query_row(
+                "SELECT choices_json FROM record_progression JOIN records USING(record_id)
+                 WHERE part=0 AND key=?1",
+                [stargazer.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut prompts: serde_json::Value = serde_json::from_str(&original).unwrap();
+        let duplicate = serde_json::json!([prompts[0], prompts[0]]);
+        prompts[0]["producer"] = 47.into();
+        for mutation in [Some(duplicate.to_string()), Some(prompts.to_string()), None] {
+            assert_eq!(
+                db.execute(
+                    "UPDATE record_progression SET choices_json=?2 WHERE part=0
+                     AND record_id=(SELECT record_id FROM records WHERE key=?1)",
+                    (stargazer.to_string(), mutation)
+                )
+                .unwrap(),
+                1
+            );
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            assert!(
+                reader
+                    .read_declared_grant_paths(&stargazer, Outgoing, 0, 1)
+                    .is_err()
+            );
+            let local = reader
+                .read_outcome_paths(Some(&stargazer), None, 1, 1)
+                .unwrap();
+            assert_eq!(local.entries.len(), 1);
+            assert!(local.entries[0].prompts.is_empty());
+            let reverse = reader
+                .read_outcome_paths(None, Some(&local.entries[0].subject), 0, 1)
+                .unwrap();
+            assert_eq!(reverse.entries[0].record, stargazer);
+            assert!(reverse.entries[0].prompts.is_empty());
+            assert!(
+                matches!(&local.entries[0].outcome, atlas_domain::Effect::Proficiency(p) if matches!(&p.subject,ProficiencySubject::Lore{name} if name=="Astronomy Lore"))
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn pinned_schedule_replay_checks_journal_admission() {
+        let files = [
+            (
+                "feats-srd",
+                "feats/archetype/wizard/level-4/basic-wizard-spellcasting",
+            ),
+            ("journals", "journals/archetypes"),
+        ];
+        for (present, admitted) in [(true, true), (false, false), (true, false)] {
+            let mut input = pinned_input(if present { &files } else { &files[..1] }, false);
+            if present && !admitted {
+                input
+                    .context
+                    .reference_preparation
+                    .as_mut()
+                    .unwrap()
+                    .pack_systems
+                    .insert("journals".into(), Some("sf2e".into()));
+                let hash = input.context.preparation_sha256().unwrap();
+                for prepared in &mut input.records {
+                    prepared.preparation_context_hash.clone_from(&hash);
+                }
+            }
+            let owner = input
+                .records
+                .iter()
+                .find(|p| p.record.key().pack().as_str() == "feats-srd")
+                .unwrap()
+                .record
+                .key()
+                .clone();
+            let (_dir, path) = build(&input);
+            crate::validate_artifact(&path).unwrap();
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let page = reader.read_outcome_paths(Some(&owner), None, 0, 1).unwrap();
+            assert_eq!(page.unresolved.is_empty(), admitted);
+            let slots = |entries: &[crate::OutcomePath]| {
+                entries.iter().filter(|row| matches!(
+                &row.outcome, atlas_domain::Effect::Advancement(a) if matches!(a.as_ref(),atlas_domain::Advancement::Spell(s) if s.journal.is_some())
+            )).count()
+            };
+            assert_eq!(slots(&page.entries) > 0, admitted);
+            for row in page.entries {
+                let reverse = reader
+                    .read_outcome_paths(None, Some(&row.subject), 0, 1)
+                    .unwrap();
+                assert!(
+                    reverse
+                        .entries
+                        .iter()
+                        .any(|e| e.record == owner && e.outcome == row.outcome)
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn pinned_linked_evidence_refresh_replays_both_directions() {
+        let files = [
+            (
+                "feats-srd",
+                "feats/archetype/loremaster/loremaster-dedication",
+            ),
+            (
+                "boons-and-curses",
+                "boons-and-curses/nocticula-moderate-curse",
+            ),
+            ("actionspf2e", "actions/skill/decipher-writing"),
+        ];
+        let owner: RecordKey = "feats-srd:lyD6eXl4wc7Pq61q".parse().unwrap();
+        let original = pinned_input(&files, false);
+        let (_dir, path) = build(&original);
+        let target = {
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let page = reader
+                .read_outcome_paths(Some(&owner), None, 0, 10)
+                .unwrap();
+            page.entries
+                .iter()
+                .find(|e| e.subject.contains("expert"))
+                .unwrap()
+                .subject
+                .clone()
+        };
+        let check = |db: &std::path::Path, supported: bool| {
+            crate::validate_artifact(db).unwrap();
+            let reader = crate::test_support::open_reader(db).unwrap();
+            let page = reader
+                .read_outcome_paths(Some(&owner), None, 0, 10)
+                .unwrap();
+            assert!(page.entries.iter().any(|e| e.subject.contains("trained")));
+            assert_eq!(page.entries.iter().any(|e| e.subject == target), supported);
+            assert!(!page.diagnostics.is_empty());
+            let reverse = reader
+                .read_outcome_paths(None, Some(&target), 0, 1)
+                .unwrap();
+            assert_eq!(reverse.entries.iter().any(|e| e.record == owner), supported);
+            let nocticula = "boons-and-curses:6Cpm04jBSzSwe2oC".parse().unwrap();
+            let page = reader
+                .read_outcome_paths(Some(&nocticula), None, 0, 1)
+                .unwrap();
+            assert!(page.entries.is_empty());
+            assert!(!page.diagnostics.is_empty());
+        };
+        check(&path, true);
+        for (input, supported) in [
+            (pinned_input(&files, true), false),
+            (pinned_input(&files[..2], false), false),
+            (original, true),
+        ] {
+            crate::test_support::publish_input(&path, &input).unwrap();
+            check(&path, supported);
+            let (_fresh, rebuilt) = build(&input);
+            check(&rebuilt, supported);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn linked_lore_refresh_includes_written_only_and_matching_automation() {
+        let files = [
+            (
+                "feats-srd",
+                "feats/archetype/wild-hunter/level-8/wild-hunter-dedication",
+            ),
+            ("feats-srd", "feats/ancestry/catfolk/level-1/catfolk-lore"),
+            ("feats-srd", "feats/skill/level-1/additional-lore"),
+        ];
+        let original = pinned_input(&files, false);
+        let (_dir, path) = build(&original);
+        let targets = ["feats-srd:3urmaBBJ1obyU90b", "feats-srd:eqBWab1J5Be24YAl"].map(|id| {
+            let key: RecordKey = id.parse().unwrap();
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let page = reader.read_outcome_paths(Some(&key), None, 0, 50).unwrap();
+            let subject = page
+                .entries
+                .iter()
+                .find(|e| e.subject.contains("expert") && e.subject.contains("Lore"))
+                .unwrap()
+                .subject
+                .clone();
+            (key, subject)
+        });
+        for (input, supported) in [
+            (pinned_input(&files, true), false),
+            (pinned_input(&files[..2], false), false),
+            (original, true),
+        ] {
+            crate::test_support::publish_input(&path, &input).unwrap();
+            crate::validate_artifact(&path).unwrap();
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            for (key, subject) in &targets {
+                let forward = reader.read_outcome_paths(Some(key), None, 0, 50).unwrap();
+                let reverse = reader
+                    .read_outcome_paths(None, Some(subject), 0, 10)
+                    .unwrap();
+                assert_eq!(
+                    forward.entries.iter().any(|e| e.subject == *subject),
+                    supported,
+                    "{key}"
+                );
+                assert_eq!(
+                    reverse.entries.iter().any(|e| e.record == *key),
+                    supported,
+                    "{key}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn pinned_selectable_membership_and_offer_levels_are_bidirectional() {
+        use crate::ProgressionPathRoute::Access;
+        use SourceRelationshipDirection::{Incoming, Outgoing};
+        let input = pinned_input(
+            &[
+                ("feats-srd", "feats/general/level-3/ancestral-paragon"),
+                ("feats-srd", "feats/general/level-1/adopted-ancestry"),
+                ("ancestries", "ancestries/elf"),
+                ("heritages", "heritages/elf/ancient-elf"),
+                ("heritages", "heritages/versatile-heritages/hungerseed"),
+                (
+                    "feats-srd",
+                    "feats/ancestry/versatile-heritages/hungerseed/hungry-eyes",
+                ),
+                (
+                    "feats-srd",
+                    "feats/ancestry/shared-ancestry-feats/level-1/caustic-nectar",
+                ),
+                ("feats-srd", "feats/ancestry/elf/level-17/demon-slayer"),
+            ],
+            false,
+        );
+        let (_dir, path) = build(&input);
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let id = |key: &str| format!("feats-srd:{key}").parse::<RecordKey>().unwrap();
+        let paragon = id("m7KjpkAAh9PptJsY");
+        for (target, valid) in [
+            (id("iW62jmvNlR5Y9cv3"), true),
+            (id("3wYqZuyaIredjSZ6"), false),
+        ] {
+            for (start, dir, end) in [(&paragon, Outgoing, &target), (&target, Incoming, &paragon)]
+            {
+                let page = reader
+                    .read_progression_paths(start, dir, (0, 20), false, None)
+                    .unwrap();
+                assert_eq!(page.entries.iter().any(|e| &e.record_key == end), valid);
+            }
+        }
+        let adoption = id("ihN8gkHSdPG9Trte");
+        let slayer = id("OLa87RacjBfMIVEQ");
+        for (start, dir, end) in [
+            (&adoption, Outgoing, &slayer),
+            (&slayer, Incoming, &adoption),
+        ] {
+            let page = reader
+                .read_progression_paths(start, dir, (0, 20), false, None)
+                .unwrap();
+            let found = page.entries.iter().find(|e| &e.record_key == end).unwrap();
+            assert!(
+                found.routes.iter().any(|r| matches!(
+                    r,
+                    Access {
+                        mechanism: Some(mechanism),
+                        target_level: Some(17),
+                        ..
+                    } if matches!(mechanism.as_ref(), atlas_record::progression::access::AccessMechanism::Selectable { offered: false, .. })
+                )),
+                "{:?}",
+                found.routes
+            );
+        }
+    }
+
+    #[test]
+    #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+    fn pinned_ambition_uses_source_slugs_before_paging_and_search() {
+        use SourceRelationshipDirection::{Incoming, Outgoing};
+        use atlas_domain::{ResultSort, SortDirection, SortField};
+        let mut input = pinned_input(
+            &[
+                ("feats-srd", "feats/ancestry/human/level-1/natural-ambition"),
+                ("classes", "classes/bard"),
+            ],
+            false,
+        );
+        let provider: RecordKey = "feats-srd:PodajLVxqYSAqVox".parse().unwrap();
+        let hash = input.context.preparation_sha256().unwrap();
+        let mut expected = Vec::new();
+        let mut membership = Vec::new();
+        for (id, name, slug, allowed) in [
+            (
+                "AmbitionSample01",
+                "Another Title",
+                Some("bardic-lore"),
+                false,
+            ),
+            (
+                "AmbitionSample02",
+                "Bardic Lore",
+                Some("new-class-feat"),
+                true,
+            ),
+            ("AmbitionSample03", "Leshy Familiar", None, false),
+            ("AmbitionSample04", "Versatile Defense", None, true),
+        ] {
+            let mut feat = json!({
+                "_id":id, "type":"feat", "name":name,
+                "system":{"level":{"value":1}, "category":"class", "traits":{"value":["bard"]}}
+            });
+            if let Some(slug) = slug {
+                feat["system"]["slug"] = json!(slug);
+            }
+            let mut prepared = record("feats-srd", "Item", feat);
+            prepared.preparation_context_hash.clone_from(&hash);
+            if allowed {
+                expected.push(prepared.record.key().clone());
+            }
+            membership.push((prepared.record.key().clone(), allowed));
+            input.records.push(prepared);
+        }
+        resolve_fixture_references(&mut input);
+        let (_dir, path) = build(&input);
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        // Exercise each focused read before materializing the complete pool.
+        for (key, allowed) in membership {
+            let reverse = reader
+                .read_progression_paths(&key, Incoming, (0, 10), false, None)
+                .unwrap();
+            assert_eq!(
+                reverse.entries.iter().any(|row| row.record_key == provider),
+                allowed
+            );
+        }
+        let outgoing = reader
+            .read_progression_paths(&provider, Outgoing, (0, 10), false, None)
+            .unwrap();
+        assert_eq!(
+            outgoing
+                .entries
+                .into_iter()
+                .map(|row| row.record_key)
+                .collect::<Vec<_>>(),
+            expected
+        );
+        for (offset, key) in expected.iter().enumerate() {
+            let page = reader
+                .selection_pool_page(&provider, offset, 1, false, None)
+                .unwrap();
+            assert_eq!(&page.entries[0][0].fact.target, key);
+            assert_eq!(page.has_more, offset == 0);
+        }
+        let filter = crate::query::parse_where(&format!(
+            "progression_from('{provider}', ['offers'], 'direct')"
+        ))
+        .unwrap();
+        let results = reader
+            .eligible_keys(
+                &filter,
+                None,
+                ResultSort::attribute(SortField::Name, SortDirection::Asc),
+                0,
+                10,
+            )
+            .unwrap();
+        assert_eq!(results.keys, expected);
+        assert!(reader.record_has_progression(&provider).unwrap());
+    }
+
+    #[test]
+    fn mixed_providers_keep_all_witnesses_before_the_open_only_page() {
+        let (mut input, hash) = progression_fixture(BTreeMap::new());
+        for (id, name) in [
+            ("trainingowner001", "A broad source"),
+            ("trainingowner002", "Z mixed source"),
+        ] {
+            let mut rules = vec![
+                json!({"key":"ChoiceSet","flag":"skill","choices":{"config":"skills","predicate":["skill:{choice|value}:rank:0"]}}),
+                json!({"key":"ActiveEffectLike","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","mode":"upgrade","value":1}),
+            ];
+            if id == "trainingowner002" {
+                rules.push(json!({"key":"ActiveEffectLike","path":"system.skills.deception.rank","mode":"upgrade","value":1}));
+            }
+            let mut prepared = record(
+                "feats-srd",
+                "Item",
+                json!({"_id":id,"name":name,"type":"feat","system":{"category":"skill","level":{"value":1},"rules":rules,"traits":{"value":[]},"prerequisites":{"value":[]}}}),
+            );
+            prepared.preparation_context_hash.clone_from(&hash);
+            input.records.push(prepared);
+        }
+        resolve_fixture_references(&mut input);
+        let (_dir, path) = build(&input);
+        let owner = RecordKey::parse("feats-srd:trainingowner002").unwrap();
+        let target = atlas_record::progression::skill_rank_subject_key(
+            atlas_domain::ProficiencySubject::Skill {
+                name: "Deception".into(),
+            },
+            atlas_domain::ProficiencyRank::Trained,
+        )
+        .unwrap();
+        {
+            let reader = crate::test_support::open_reader(&path).unwrap();
+            let first = reader
+                .read_outcome_paths(None, Some(&target), 0, 1)
+                .unwrap();
+            assert!(first.has_more);
+            assert_eq!(first.entries.len(), 2);
+            assert!(
+                first
+                    .entries
+                    .iter()
+                    .all(|e| e.record == owner && !e.broad_only)
+            );
+            let second = reader
+                .read_outcome_paths(None, Some(&target), 1, 1)
+                .unwrap();
+            assert!(!second.has_more);
+            assert_eq!(second.entries.len(), 1);
+            assert!(second.entries[0].broad_only);
+            let forward = reader.read_outcome_paths(Some(&owner), None, 0, 1).unwrap();
+            assert!(forward.has_more && forward.entries.is_empty());
+            assert_eq!(forward.grants.len(), 1);
+        }
+        // A request for page two still verifies page one's witness and
+        // rejects extra occurrences outside the projected grant spans.
+        let db = Connection::open(&path).unwrap();
+        let id: i64 = db
+            .query_row(
+                "SELECT record_id FROM records WHERE key=?1",
+                [owner.to_string()],
+                |row| row.get(0),
+            )
+            .unwrap();
+        db.execute_batch(
+            "CREATE TEMP TABLE original AS SELECT * FROM progression_outcomes WHERE ordinal=0",
+        )
+        .unwrap();
+        for mutation in [
+            "UPDATE progression_outcomes SET target_subject='stale' WHERE ordinal=0 AND owner_record_id=?1",
+            "INSERT INTO progression_outcomes(owner_record_id,ordinal,field_path,producer,option_index,target_subject,operation,subject,rank,selection,duration,level,grant_part,step_index,effect_index,member_index,timing,earliest_level)
+            SELECT owner_record_id,999,field_path,producer,option_index,target_subject,operation,subject,rank,selection,duration,level,grant_part,step_index,999,member_index,timing,earliest_level FROM original WHERE owner_record_id=?1",
+            "DELETE FROM progression_outcomes WHERE ordinal=0 AND owner_record_id=?1",
+        ] {
+            assert_eq!(db.execute(mutation,[id]).unwrap(),1);
+            {
+                let reader = crate::test_support::open_reader(&path).unwrap();
+                assert!(reader.read_outcome_paths(Some(&owner), None, 1, 1).is_ok());
+                assert!(crate::validation::validate_reference(&db).is_err());
+            }
+            db.execute("DELETE FROM progression_outcomes WHERE ordinal IN(0,999) AND owner_record_id=?1",[id]).unwrap();
+            db.execute("INSERT INTO progression_outcomes SELECT * FROM original WHERE owner_record_id=?1",[id]).unwrap();
+        }
+    }
+
+    #[test]
+    fn refresh_withdraws_an_outcome_only_owner_atomically() {
+        let providers = |withdraw: bool| {
+            let (mut input, hash) = progression_fixture(BTreeMap::new());
+            for (id, name) in [
+                ("trainingowner001", "First Training"),
+                ("trainingowner002", "Second Training"),
+            ] {
+                let mut rules = vec![
+                    json!({"key":"ActiveEffectLike","path":"system.skills.deception.rank","mode":"upgrade","value":1}),
+                ];
+                if withdraw && id == "trainingowner001" {
+                    rules.clear();
+                }
+                let mut prepared = record(
+                    "feats-srd",
+                    "Item",
+                    json!({
+                        "_id": id, "name": name, "type":"feat", "system":{
+                            "category":"skill","level":{"value":1},"rules": rules,
+                            "prerequisites":{"value":[]},"traits":{"value":[]}
+                        }
+                    }),
+                );
+                prepared.preparation_context_hash.clone_from(&hash);
+                input.records.push(prepared);
+            }
+            resolve_fixture_references(&mut input);
+            input
+        };
+        let (_dir, path) = build(&providers(false));
+        let db = Connection::open(&path).unwrap();
+        let owners = || {
+            db.prepare("SELECT r.key FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
+            JOIN record_progression p ON p.record_id=r.record_id AND p.part=0
+            JOIN record_progression g ON g.record_id=r.record_id AND g.part=o.grant_part AND g.has_proficiency=1
+            WHERE p.requirements_json IS NULL AND p.ancestry_access_json IS NULL AND o.subject='deception' ORDER BY r.key")
+            .unwrap().query_map([],|row|row.get::<_,String>(0)).unwrap().collect::<Result<Vec<_>,_>>().unwrap()
+        };
+        let before = owners();
+        assert_eq!(
+            before,
+            ["feats-srd:trainingowner001", "feats-srd:trainingowner002"]
+        );
+        let update = providers(true);
+        db.execute_batch(
+            "CREATE TRIGGER interrupt_refresh AFTER DELETE ON progression_outcomes
+            BEGIN SELECT RAISE(ABORT,'interrupted refresh'); END;",
+        )
+        .unwrap();
+        let error = crate::test_support::publish_input(&path, &update).unwrap_err();
+        assert!(error.to_string().contains("interrupted refresh"), "{error}");
+        assert_eq!(owners(), before);
+        db.execute_batch(
+            "DROP TRIGGER interrupt_refresh;
+             CREATE TRIGGER late_loss AFTER UPDATE ON reference_component_digests
+             BEGIN DELETE FROM progression_outcomes WHERE subject='deception'; END;",
+        )
+        .unwrap();
+        let error = crate::test_support::publish_input(&path, &update).unwrap_err();
+        assert!(error.to_string().contains("progression totals"), "{error}");
+        assert_eq!(owners(), before);
+        db.execute_batch("DROP TRIGGER late_loss").unwrap();
+        crate::test_support::publish_input(&path, &update).unwrap();
+        assert_eq!(owners(), ["feats-srd:trainingowner002"]);
+    }
+
+    #[test]
+    fn progression_from_keeps_receipt_roles_distinct_for_saved_and_recursive_search() {
+        use atlas_domain::{
+            ProgressionLinkType, QueryExpression, QueryPredicate, ResultSort, SortDirection,
+            SortField,
+        };
+        let (mut input, hash) = progression_fixture(BTreeMap::new());
+        let uuid = |n| format!("Compendium.pf2e.feats-srd.Item.TestReceipt{n:05}");
+        let key = |n| RecordKey::parse(&format!("feats-srd:TestReceipt{n:05}")).unwrap();
+        let first = uuid(3);
+        let second = uuid(4);
+        let root = json!([
+            {"key":"GrantItem","uuid":uuid(1)},
+            {"key":"GrantItem","uuid":uuid(2),"reevaluateOnUpdate":true,
+                "predicate":[{"gte":["skill:athletics:rank",3]}]},
+            {"key":"ChoiceSet","flag":"feat","choices":[{"value":first},{"value":second}]},
+            {"key":"GrantItem","uuid":"{item|flags.system.rulesSelections.feat}"},
+            {"key":"GrantItem","uuid":uuid(5),"ignored":true},
+            {"key":"GrantItem","uuid":uuid(6),"inMemoryOnly":true},
+            {"key":"GrantItem","uuid":uuid(7),"predicate":["opaque:unknown"]},
+            {"key":"GrantItem","uuid":uuid(8),"requiresEquipped":true},
+            {"key":"GrantItem","uuid":uuid(99)}
+        ]);
+        for n in 0..=9 {
+            let rules = match n {
+                0 => root.clone(),
+                2 => json!([{"key":"GrantItem","uuid":uuid(0)},{"key":"GrantItem","uuid":uuid(9)},
+                          {"key":"GrantItem","uuid":uuid(1)}]),
+                _ => json!([]),
+            };
+            let description = if n == 0 {
+                format!("<p>You gain your choice of @UUID[{first}] or @UUID[{second}].</p>")
+            } else {
+                String::new()
+            };
+            let mut source = record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":key(n).id().as_str(),"type":"feat","name":format!("Training {n}"),"system":{
+                        "category":"skill","level":{"value":2},"rules":rules,
+                        "description":{"value":description}
+                    }
+                }),
+            );
+            source.preparation_context_hash.clone_from(&hash);
+            input.records.push(source);
+        }
+        resolve_fixture_references(&mut input);
+        let (_dir, path) = build(&input);
+        // Add edge types whose authentic fixtures need a class archetype
+        // journal or an entry tree. Test traversal independently of ingest.
+        let db = Connection::open(&path).unwrap();
+        db.execute(
+            "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,occurrence_path,ordinal)
+             SELECT 'prerequisite',t.record_id,s.record_id,t.record_id,'/system/prerequisites','/requirements/0',0
+             FROM records s, records t WHERE s.key=? AND t.key=?",
+            params![key(1).to_string(), key(7).to_string()],
+        ).unwrap();
+        db.execute(
+            "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,mechanism_json,ordinal)
+             SELECT 'feat_access',s.record_id,s.record_id,t.record_id,'/system/description/value',
+             json_object('kind','class_archetype_dedication'),0
+             FROM records s, records t WHERE s.key=? AND t.key=?",
+            params![key(7).to_string(), key(8).to_string()],
+        ).unwrap();
+        drop(db);
+        use ProgressionLinkType::{
+            ConditionalGrants, Grants, Offers, Prerequisites, RequiredDedications,
+        };
+        let edges = [
+            (0, 1, Grants),
+            (0, 2, ConditionalGrants),
+            (0, 3, Offers),
+            (0, 4, Offers),
+            (2, 0, Grants),
+            (2, 9, Grants),
+            (2, 1, Grants),
+            (1, 7, Prerequisites),
+            (7, 8, RequiredDedications),
+        ];
+        let reader = crate::test_support::open_reader(&path).unwrap();
+        let keys = |query: &crate::ValidatedQuery, scope: Option<&[RecordKey]>| {
+            reader
+                .eligible_keys(
+                    query,
+                    scope,
+                    ResultSort::attribute(SortField::Name, SortDirection::Asc),
+                    0,
+                    50,
+                )
+                .unwrap()
+                .keys
+        };
+        let query = |types: &str, mode| {
+            crate::query::parse_where(&format!("progression_from('{}',{types},'{mode}')", key(0)))
+                .unwrap()
+        };
+        reader.reset_read_metrics();
+        // The two-hop path to 9 needs both roles. The return edge to 0
+        // never selects the anchor, and 1 is direct even when reachable via 2.
+        for mask in 1..1 << ProgressionLinkType::ALL.len() {
+            let selected = ProgressionLinkType::ALL
+                .iter()
+                .enumerate()
+                .filter_map(|(index, &role)| (mask & (1 << index) != 0).then_some(role))
+                .collect::<Vec<_>>();
+            let types = serde_json::to_string(&selected).unwrap();
+            let mut adjacency = BTreeMap::<_, BTreeSet<_>>::new();
+            for &(from, to, role) in &edges {
+                if selected.contains(&role) {
+                    adjacency.entry(from).or_default().insert(to);
+                }
+            }
+            let picker = crate::query::validate_query(&QueryPredicate::new(
+                QueryExpression::ProgressionFromAnchor {
+                    link_types: selected.iter().copied().collect(),
+                },
+            ))
+            .unwrap();
+            let scope = (0..=9).map(key).collect::<Vec<_>>();
+            assert_eq!(
+                keys(&picker, Some(&scope)),
+                adjacency.keys().copied().map(key).collect::<Vec<_>>(),
+                "{types}"
+            );
+            let direct = adjacency.get(&0).cloned().unwrap_or_default();
+            let mut seen = BTreeSet::from([0]);
+            let mut pending = vec![0];
+            while let Some(source) = pending.pop() {
+                for &next in adjacency.get(&source).into_iter().flatten() {
+                    if seen.insert(next) {
+                        pending.push(next);
+                    }
+                }
+            }
+            seen.remove(&0);
+            for mode in ["direct", "indirect", "any_depth"] {
+                let query = query(&types, mode);
+                let mut expected = seen
+                    .iter()
+                    .copied()
+                    .filter(|n| match mode {
+                        "direct" => direct.contains(n),
+                        "indirect" => !direct.contains(n),
+                        _ => true,
+                    })
+                    .map(key)
+                    .collect::<Vec<_>>();
+                assert_eq!(keys(&query, None), expected, "{types} {mode}");
+                let subset = [key(2), key(4), key(8)];
+                expected.retain(|k| subset.contains(k));
+                assert_eq!(keys(&query, Some(&subset)), expected, "{types} {mode}");
+                assert!(keys(&query, Some(&[])).is_empty());
+            }
+        }
+        let picker = crate::query::validate_query(&QueryPredicate::new(
+            QueryExpression::ProgressionFromAnchor {
+                link_types: [ProgressionLinkType::ConditionalGrants].into(),
+            },
+        ))
+        .unwrap();
+        assert!(keys(&picker, None).contains(&key(0)));
+        assert!(!keys(&picker, None).contains(&key(2)));
+        let conditional = query("['conditional_grants']", "direct");
+        assert!(crate::query::compiler::compile_predicate(&conditional, None).is_err());
+        let subset = atlas_storage::RecordMembership::bind(
+            reader.native().unwrap(),
+            "SELECT ?1 UNION ALL SELECT ?2",
+            params![key(1).to_string(), key(2).to_string()],
+        )
+        .unwrap();
+        for literal in [None, Some("Training")] {
+            assert_eq!(
+                reader
+                    .matching_member_keys(&conditional, &subset, literal)
+                    .unwrap(),
+                [key(2)]
+            );
+        }
+        assert!(
+            reader
+                .matching_member_keys(&conditional, &subset, Some("Missing"))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
+        for n in [0, 1, 2, 3, 4, 9] {
+            assert!(reader.record_has_progression(&key(n)).unwrap());
+        }
+        let display = reader
+            .read_progression_paths(
+                &key(0),
+                SourceRelationshipDirection::Outgoing,
+                (0, 10),
+                false,
+                None,
+            )
+            .unwrap();
+        // Declared awards are rendered by their dedicated reader. The generic
+        // Graph path cannot repeat them just because they became searchable.
+        assert!(display.entries.is_empty());
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
+    }
+
     #[test]
     fn progression_from_combines_a_named_requirement_with_a_checked_grant() {
         use crate::{ProgressionAccessKind, ProgressionPathRoute};
-        use std::sync::Arc;
         let (mut input, preparation_hash) = progression_fixture(BTreeMap::new());
         for (id, name, level, prerequisites, rules, traits) in [
             (
@@ -1671,7 +2986,7 @@ mod tests {
                 .clone_from(&preparation_hash);
             input.records.push(prepared);
         }
-        resolve_fixture_grants(&mut input);
+        resolve_fixture_references(&mut input);
         let (_dir, path) = build(&input);
         let reader = crate::test_support::open_reader(&path).unwrap();
         let anchor = "feats-srd:featdedication01".parse().unwrap();
@@ -1708,42 +3023,47 @@ mod tests {
         let facts = reader
             .checked_progression_grants(&anchor, SourceRelationshipDirection::Outgoing)
             .unwrap();
-        assert_eq!(reader.read_metrics().source_body_decodes, 1);
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
         assert_eq!(
             facts
                 .iter()
-                .map(|grant| grant.evidence.field.as_str())
+                .map(|grant| grant.award.receipt.field.as_str())
                 .collect::<Vec<_>>(),
             ["/system/rules/0/uuid", "/system/rules/2/uuid"],
         );
         assert!(facts.iter().all(|grant| {
-            grant.target == target
-                && grant.kind == ProgressionAccessKind::FixedGrant
-                && grant.level == Some(2)
-                && grant.evidence.record == anchor
+            grant.award.receipt.target == target
+                && grant.access_kind() == Some(ProgressionAccessKind::FixedGrant)
+                && grant.award.timing.earliest_level == Some(2)
+                && grant.owner == anchor
         }));
-        let metrics = reader.read_metrics();
-        assert!(Arc::ptr_eq(
-            &facts,
-            &reader
+        assert_eq!(
+            facts,
+            reader
                 .checked_progression_grants(&anchor, SourceRelationshipDirection::Outgoing)
                 .unwrap()
-        ));
+        );
         assert!(
             reader
                 .checked_progression_grants(root, SourceRelationshipDirection::Outgoing)
                 .unwrap()
                 .is_empty()
         );
-        assert_eq!(reader.read_metrics(), metrics);
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
         assert_eq!(
             search(&anchor, "['grants']", "direct").as_slice(),
             std::slice::from_ref(&target)
         );
-        assert_eq!(reader.read_metrics().source_body_decodes, 1);
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
 
         let graph = reader
-            .read_progression_paths(&anchor, SourceRelationshipDirection::Outgoing, 0, 10)
+            .read_progression_paths(
+                &anchor,
+                SourceRelationshipDirection::Outgoing,
+                (0, 10),
+                false,
+                None,
+            )
             .unwrap();
         assert_eq!(graph.entries.len(), 1);
         assert_eq!(graph.entries[0].record_key, target);
@@ -1751,13 +3071,13 @@ mod tests {
             ProgressionPathRoute::Access {
                 id: first,
                 kind: ProgressionAccessKind::FixedGrant,
-                level: Some(2),
+                receipt: Some(first_receipt),
                 ..
             },
             ProgressionPathRoute::Access {
                 id: second,
                 kind: ProgressionAccessKind::FixedGrant,
-                level: Some(2),
+                receipt: Some(second_receipt),
                 ..
             },
         ] = graph.entries[0].routes.as_slice()
@@ -1765,13 +3085,14 @@ mod tests {
             panic!("expected both authored fixed-grant witnesses");
         };
         assert_ne!(first, second);
-        assert_eq!(reader.read_metrics().source_body_decodes, 1);
+        assert_eq!(first_receipt.timing.earliest_level, Some(2));
+        assert_eq!(second_receipt.timing.earliest_level, Some(2));
+        assert_eq!(reader.read_metrics().source_body_decodes, 0);
         assert_eq!(
             reader
                 .checked_progression_grants(&target, SourceRelationshipDirection::Incoming)
-                .unwrap()
-                .as_ref(),
-            facts.as_ref()
+                .unwrap(),
+            facts
         );
 
         for types in ["['grants']", "['prerequisites']"] {
@@ -1833,7 +3154,7 @@ mod tests {
             let provider_key = provider.record.key().clone();
             let target_key = target.record.key().clone();
             input.records.extend([provider, target]);
-            resolve_fixture_grants(&mut input);
+            resolve_fixture_references(&mut input);
             let provider = input
                 .records
                 .iter()
@@ -2012,10 +3333,10 @@ mod tests {
         assert_eq!(progression.requirements.len(), 2);
         assert!(matches!(
             progression.requirements[0].expression,
-            PrerequisiteExpression::Record {
+            EntryCondition::Test(EntryTest::Record {
                 evidence: PrerequisiteEvidence::ReviewedMapping,
                 ..
-            }
+            })
         ));
         let page = reader.read_prerequisite_dependents(&target, 0, 1).unwrap();
         assert!(!page.has_more);
@@ -2106,8 +3427,8 @@ mod tests {
         corrupted.execute_batch(
             "UPDATE record_progression
              SET requirements_json = json_set(requirements_json, '$[0].expression',
-                 json('{\"kind\":\"unresolved\",\"text\":\"Shield Block\"}'))
-             WHERE record_id IN (SELECT owner_record_id FROM progression_edges WHERE kind='prerequisite');
+                 json('{\"kind\":\"test\",\"value\":{\"kind\":\"unresolved\",\"text\":\"Shield Block\"}}'))
+             WHERE part=0 AND record_id IN (SELECT owner_record_id FROM progression_edges WHERE kind='prerequisite');
              DELETE FROM progression_edges WHERE kind='prerequisite';",
         ).unwrap();
         let error = crate::validation::validate_reference(&corrupted).unwrap_err();

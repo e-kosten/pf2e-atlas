@@ -1,0 +1,10 @@
+# Dedicated Delver
+owner = "backgrounds:a57iBUZBQtXWZc36"
+
+[paired]
+flag = "dedicatedDiver"
+clause = "You're trained in either the Athletics skill or the Survival skill, and you're trained in the Cave Lore skill. If you selected Athletics, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Combat Climber] skill feat. If you chose Survival, you gain the @UUID[Compendium.pf2e.feats-srd.Item.Terrain Expertise]{Terrain Expertise (Underground)} skill feat."
+options = [
+    { skill = "Athletics", target = "feats-srd:09PurtIanNUPfNRq", uuid = "Compendium.pf2e.feats-srd.Item.Combat Climber" },
+    { skill = "Survival", target = "feats-srd:4tTkRyOQ0VuRBac3", uuid = "Compendium.pf2e.feats-srd.Item.Terrain Expertise" },
+]

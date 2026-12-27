@@ -1,0 +1,12 @@
+# Shared Sight
+owner = "feats-srd:vFa9crHKkNkPUjFl"
+
+[[prerequisite]]
+clause = "Soulsight"
+
+[prerequisite.require]
+kind = "any"
+of = [
+    { kind = "record", target = "feats-srd:DYc108IqRBP9N9W6", title = "Soulsight (Bard)", family = "feat", implicit = true },
+    { kind = "record", target = "feats-srd:YGBPIpHaOgCsa2qO", title = "Soulsight (Sorcerer)", family = "feat", implicit = true },
+]

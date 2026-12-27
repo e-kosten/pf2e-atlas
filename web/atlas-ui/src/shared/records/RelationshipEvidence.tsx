@@ -2,6 +2,7 @@ import { useAtlasRouter } from "../../app/router";
 import { referenceRecordTarget } from "./recordReferenceDestination";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { referenceQueryMeta } from "../queries/referenceQueries";
+import { EvidencePagination } from "./EvidencePagination";
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import {
   destinationHref,
@@ -9,8 +10,8 @@ import {
   navigateDestination,
 } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
-import { Button, Pagination, Space, Typography } from "antd";
-import { cloneElement, isValidElement, useState, type AriaAttributes } from "react";
+import { Button, Space, Typography } from "antd";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AtlasApiError, getRelationshipOccurrences } from "../../api/atlasApi";
 import type {
@@ -67,6 +68,7 @@ function EvidencePage({
   onNavigate,
 }: Parameters<typeof RelationshipEvidence>[0]) {
   const [page, setPage] = useState(1);
+  const [previous, setPrevious] = useState(evidence);
   const query = useQuery<RelationshipOccurrencesPage>({
     meta: referenceQueryMeta,
     queryKey: [
@@ -81,7 +83,6 @@ function EvidencePage({
     ],
     enabled: page !== 1,
     staleTime: Infinity,
-    placeholderData: (previous) => previous,
     queryFn: async ({ signal }) => {
       const response = await getRelationshipOccurrences(
         {
@@ -115,7 +116,7 @@ function EvidencePage({
     },
   });
   const changed = isArtifactGenerationChanged(query.error);
-  const displayed = page === 1 ? evidence : (query.data ?? evidence);
+  const displayed = page === 1 ? evidence : (query.data ?? previous);
   return (
     <div className="relationship-evidence__body" aria-busy={query.isFetching}>
       {query.error && (
@@ -163,24 +164,19 @@ function EvidencePage({
         })}
       </ul>
       {evidence.page.total > evidence.page.size && (
-        <Pagination
-          size="small"
-          simple
-          current={page}
-          pageSize={evidence.page.size}
-          total={evidence.page.total}
-          showSizeChanger={false}
-          itemRender={(_number, type, element) =>
-            (type === "prev" || type === "next") &&
-            isValidElement<AriaAttributes>(element)
-              ? cloneElement(element, {
-                  "aria-label":
-                    type === "prev" ? "Previous links page" : "Next links page",
-                })
-              : element
-          }
-          disabled={changed || query.isFetching}
-          onChange={setPage}
+        <EvidencePagination
+          page={displayed.page}
+          label="links"
+          loading={query.isFetching}
+          disabled={query.isError}
+          onChange={(next) => {
+            setPrevious({
+              clause_id: evidence.clause_id,
+              occurrences: displayed.occurrences,
+              page: displayed.page,
+            });
+            setPage(next);
+          }}
         />
       )}
       <Typography.Text type="secondary">

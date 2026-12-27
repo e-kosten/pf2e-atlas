@@ -1,9 +1,5 @@
 use super::*;
-use atlas_foundry_model::generated::{
-    ArmorSystemSourceBaseItem as Armor, WeaponSystemSourceBaseItem as Weapon,
-    WeaponSystemSourceGroup as Group, WeaponSystemSourceUsageValue as Usage,
-};
-
+use crate::progression::{EntryConditionExt, EntryTest};
 #[test]
 fn qualified_proficiency_keeps_the_exact_subject_rank_and_wording() {
     use QualifiedProficiencySubject as Subject;
@@ -12,15 +8,15 @@ fn qualified_proficiency_keeps_the_exact_subject_rank_and_wording() {
             "trained in at least one type of one-handed firearm",
             ProficiencyRank::Trained,
             Subject::WeaponsInGroups {
-                any_of: vec![Group::Firearm],
-                usage: Some(Usage::HeldInOneHand),
+                any_of: vec!["firearm".into()],
+                usage: Some("held-in-one-hand".into()),
             },
         ),
         (
             "expert with at least one type of firearm",
             ProficiencyRank::Expert,
             Subject::WeaponsInGroups {
-                any_of: vec![Group::Firearm],
+                any_of: vec!["firearm".into()],
                 usage: None,
             },
         ),
@@ -28,14 +24,14 @@ fn qualified_proficiency_keeps_the_exact_subject_rank_and_wording() {
             "trained in sawtooth sabres",
             ProficiencyRank::Trained,
             Subject::WeaponBase {
-                base: Weapon::SawtoothSaber,
+                base: "sawtooth-saber".into(),
             },
         ),
         (
             "expert in Hellknight half plate or Hellknight plate",
             ProficiencyRank::Expert,
             Subject::ArmorBases {
-                any_of: vec![Armor::HellknightHalfPlate, Armor::HellknightPlate],
+                any_of: vec!["hellknight-half-plate".into(), "hellknight-plate".into()],
             },
         ),
         (
@@ -69,10 +65,11 @@ fn qualified_proficiency_keeps_the_exact_subject_rank_and_wording() {
         assert!(clause.expression.linked_record().is_none());
         assert_eq!(
             clause.expression,
-            PrerequisiteExpression::BuildCondition {
+            EntryCondition::Test(EntryTest::BuildCondition {
+                name_range: None,
                 condition: BuildCondition::QualifiedProficiency { subject, minimum },
                 label: label.into(),
-            },
+            }),
         );
     }
 }
@@ -105,29 +102,34 @@ fn staff_acrobat_uses_one_source_defined_weapon_set_in_its_own_scope() {
     ) {
         assert_eq!(
             clause.expression,
-            PrerequisiteExpression::BuildCondition {
+            EntryCondition::Test(EntryTest::BuildCondition {
+                name_range: None,
                 condition: BuildCondition::QualifiedProficiency {
                     subject: QualifiedProficiencySubject::WeaponsByBaseOrGroup {
-                        bases: [Weapon::Staff, Weapon::BoStaff, Weapon::HalflingSlingStaff],
-                        groups: [Group::Spear, Group::Polearm],
+                        bases: [
+                            "staff".into(),
+                            "bo-staff".into(),
+                            "halfling-sling-staff".into()
+                        ],
+                        groups: ["spear".into(), "polearm".into()],
                     },
                     minimum,
                 },
                 label: label.into(),
-            },
+            }),
         );
     }
     let wrong_scope = progression(&source, &index, &resolver).unwrap();
-    assert!(
-        wrong_scope.requirements.iter().all(|clause| {
-            matches!(clause.expression, PrerequisiteExpression::Unresolved { .. })
-        })
-    );
+    assert!(wrong_scope.requirements.iter().all(|clause| {
+        matches!(
+            clause.expression,
+            EntryCondition::Test(EntryTest::Unresolved { .. })
+        )
+    }));
 }
 
 #[test]
 fn compound_ranks_keep_their_authored_boolean_scope() {
-    use PrerequisiteExpression::{AllOf, AnyOf, Proficiency};
     let source = feat(
         "feats-srd",
         "QualifiedRank003",
@@ -141,62 +143,59 @@ fn compound_ranks_keep_their_authored_boolean_scope() {
     let index = ProgressionIndex::new().unwrap();
     let resolver = SourceReferenceIndex::default();
     let result = progression(&source, &index, &resolver).unwrap();
-    let skill = |name: &str, minimum| Proficiency {
-        subject: ProficiencySubject::Skill { name: name.into() },
-        minimum,
+    let skill = |name: &str, minimum| {
+        EntryCondition::Test(EntryTest::Proficiency {
+            subject: ProficiencySubject::Skill { name: name.into() },
+            minimum,
+        })
     };
     use ProficiencyRank::{Legendary, Master, Trained};
     assert_eq!(
         result.requirements[0].expression,
-        AllOf {
-            children: vec![
-                Proficiency {
-                    subject: ProficiencySubject::ClassCategory {
-                        category: ClassProficiency::Martial
-                    },
-                    minimum: Trained,
+        EntryCondition::All(vec![
+            EntryCondition::Test(EntryTest::Proficiency {
+                subject: ProficiencySubject::ClassCategory {
+                    category: ClassProficiency::Martial
                 },
-                AnyOf {
-                    children: vec![skill("Diplomacy", Trained), skill("Intimidation", Trained)]
-                },
-            ]
-        },
+                minimum: Trained,
+            }),
+            EntryCondition::Any(vec![
+                skill("Diplomacy", Trained),
+                skill("Intimidation", Trained)
+            ]),
+        ]),
     );
     assert_eq!(
         result.requirements[1].expression,
-        AnyOf {
-            children: vec![
-                skill("Thievery", Legendary),
-                skill("Arcana", Master),
-                skill("Nature", Master),
-                skill("Occultism", Master),
-                skill("Religion", Master),
-            ]
-        },
+        EntryCondition::Any(vec![
+            skill("Thievery", Legendary),
+            skill("Arcana", Master),
+            skill("Nature", Master),
+            skill("Occultism", Master),
+            skill("Religion", Master),
+        ]),
     );
     assert_eq!(
         result.requirements[2].expression,
-        AllOf {
-            children: vec![
-                skill("Deception", Trained),
-                PrerequisiteExpression::BuildCondition {
-                    condition: BuildCondition::QualifiedProficiency {
-                        subject: QualifiedProficiencySubject::WeaponsInGroups {
-                            any_of: vec![Group::Firearm],
-                            usage: None,
-                        },
-                        minimum: Trained,
+        EntryCondition::All(vec![
+            skill("Deception", Trained),
+            EntryCondition::Test(EntryTest::BuildCondition {
+                name_range: None,
+                condition: BuildCondition::QualifiedProficiency {
+                    subject: QualifiedProficiencySubject::WeaponsInGroups {
+                        any_of: vec!["firearm".into()],
+                        usage: None,
                     },
-                    label: "trained in at least one firearm".into(),
+                    minimum: Trained,
                 },
-            ]
-        },
+                label: "trained in at least one firearm".into(),
+            }),
+        ]),
     );
 }
 
 #[test]
 fn qualified_companion_options_keep_qualifications_on_one_companion() {
-    use PrerequisiteExpression::{AnyOf, BuildCondition as Condition, Companion};
     let source = feat(
         "feats-srd",
         "QualifiedBeast01",
@@ -211,7 +210,7 @@ fn qualified_companion_options_keep_qualifications_on_one_companion() {
     let index = ProgressionIndex::new().unwrap();
     let resolver = SourceReferenceIndex::default();
     let result = progression(&source, &index, &resolver).unwrap();
-    let AnyOf { children } = &result.requirements[0].expression else {
+    let EntryCondition::Any(children) = &result.requirements[0].expression else {
         panic!("expected an animal/construct alternative");
     };
     assert_eq!(children.len(), 2);
@@ -219,41 +218,46 @@ fn qualified_companion_options_keep_qualifications_on_one_companion() {
         (CompanionKind::Animal, CompanionQualification::Mature),
         (CompanionKind::Construct, CompanionQualification::Advanced),
     ]) {
-        assert!(matches!(child, Condition {
+        assert!(
+            matches!(child, EntryCondition::Test(EntryTest::BuildCondition{
             condition: BuildCondition::QualifiedCompanion(QualifiedCompanionRequirement::Has {
                 companion: actual, qualification: Some(predicate),
             }), ..
-        } if *actual == companion && *predicate == qualification));
+        }) if *actual == companion && *predicate == qualification)
+        );
     }
     assert!(
-        matches!(&result.requirements[1].expression, AnyOf { children }
+        matches!(&result.requirements[1].expression, EntryCondition::Any(children)
             if matches!(children.as_slice(), [
-                Companion { capability: CompanionCapability::Familiar, .. },
-                Condition { condition: BuildCondition::QualifiedCompanion(
+                EntryCondition::Test(EntryTest::Companion{ capability: CompanionCapability::Familiar, .. }),
+                EntryCondition::Test(EntryTest::BuildCondition{ condition: BuildCondition::QualifiedCompanion(
                     QualifiedCompanionRequirement::Has {
                         companion: CompanionKind::Animal,
                         qualification: Some(CompanionQualification::NimbleOrSavage),
                     }), ..
-                },
+                }),
             ])
         )
     );
     assert!(matches!(
         &result.requirements[2].expression,
-        Condition {
+        EntryCondition::Test(EntryTest::BuildCondition {
+            name_range: None,
             condition: BuildCondition::QualifiedCompanion(QualifiedCompanionRequirement::Count {
                 companion: CompanionKind::Animal,
                 count: CountRequirement::AtLeast { count: 2 },
             }),
             ..
-        }
+        })
     ));
-    assert!(matches!(&result.requirements[3].expression, Condition {
+    assert!(
+        matches!(&result.requirements[3].expression, EntryCondition::Test(EntryTest::BuildCondition{
         condition: BuildCondition::QualifiedCompanion(QualifiedCompanionRequirement::Has {
             companion: CompanionKind::Animal,
             qualification: Some(CompanionQualification::UnarmedAttackTrait { any_of }),
         }), ..
-    } if any_of.iter().map(TraitKey::identifier).eq(["agile", "finesse"])));
+    }) if any_of.iter().map(TraitKey::identifier).eq(["agile", "finesse"]))
+    );
 }
 
 #[test]
@@ -280,22 +284,22 @@ fn companion_feat_alternatives_keep_exact_targets_and_spans() {
         index.insert(&feat("feats-srd", id, title, &[]), "fixture.json");
     }
     let result = progression(&source, &index, &resolver).unwrap();
-    let PrerequisiteExpression::AnyOf { children } = &result.requirements[0].expression else {
+    let EntryCondition::Any(children) = &result.requirements[0].expression else {
         panic!("expected the three authored alternatives");
     };
     assert!(matches!(
         children[0],
-        PrerequisiteExpression::Companion {
+        EntryCondition::Test(EntryTest::Companion {
             capability: CompanionCapability::AnimalCompanion,
             ..
-        }
+        })
     ));
     let text = "animal companion, Pet, or Bonded Animal";
     let namesake = feat("feats-srd", "QualifiedBeast02", "Other feat", &[text]);
     let unlinked = progression(&namesake, &index, &resolver).unwrap();
     assert_eq!(
         unlinked.requirements[0].expression,
-        PrerequisiteExpression::Unresolved { text: text.into() }
+        EntryCondition::Test(EntryTest::Unresolved { text: text.into() })
     );
     for (child, (id, name)) in children[1..].iter().zip([
         ("6yPrvbSDaa8glLjn", "Pet"),
@@ -310,7 +314,7 @@ fn companion_feat_alternatives_keep_exact_targets_and_spans() {
     let unlinked = progression(&animist, &index, &resolver).unwrap();
     assert!(matches!(
         unlinked.requirements[0].expression,
-        PrerequisiteExpression::Unresolved { .. }
+        EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
     index.insert(
         &feat(
@@ -357,12 +361,13 @@ fn mature_companion_milestones_preserve_named_feat_dependencies() {
     let qualified = progression(&chorus, &index, &resolver).unwrap();
     assert!(matches!(
         qualified.requirements[0].expression,
-        PrerequisiteExpression::BuildCondition {
+        EntryCondition::Test(EntryTest::BuildCondition {
+            name_range: None,
             condition: BuildCondition::QualifiedCompanion(QualifiedCompanionRequirement::Has {
                 companion: CompanionKind::Animal,
                 qualification: Some(CompanionQualification::Mature),
             }),
             ..
-        }
+        })
     ));
 }

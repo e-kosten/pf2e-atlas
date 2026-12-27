@@ -9,11 +9,15 @@ import {
   LocateFixed,
   Maximize,
   Minus,
-  PanelRightOpen,
+  ArrowLeftFromLine,
+  ArrowRightFromLine,
+  ArrowUpFromLine,
+  ArrowDownFromLine,
   Plus,
 } from "lucide-react";
 import {
   useEffectEvent,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useRef,
@@ -23,12 +27,14 @@ import {
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
+import { optionSummary } from "./ProgressionRelationship";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import {
   focusGraphCard,
   focusGraphConnector,
   frameGraphExpansion,
+  initialGraphView,
   reorientGraphCamera,
   reorientGraphConnector,
   revealGraphCard,
@@ -37,7 +43,7 @@ import {
   type GraphViewport,
   type PaintedGraph,
 } from "./progressionGraphCamera";
-import { cardLabel, cardMetadata } from "./progressionGraphCards";
+import { cardLabel } from "./progressionGraphCards";
 import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
 import {
   graphDirections,
@@ -45,6 +51,7 @@ import {
   type GraphDirection,
 } from "./progressionGraphModel";
 import {
+  cardContext,
   connectionStyles,
   connectionTreatment,
   downstreamConnections,
@@ -66,7 +73,7 @@ export type ProgressionCanvasActions = {
 
 export type ConnectorSelectionOrigin = "pointer" | "keyboard";
 type CameraActions = {
-  fit: () => void;
+  fit: (initial?: ProgressionNode) => void;
   by: (factor: number) => void;
   reveal: (node: ProgressionNode) => void;
   focus: (node: ProgressionNode) => void;
@@ -577,7 +584,7 @@ export function ProgressionGraphCanvas({
       gestures.scaleExtent([Math.min(zoomBounds[0], view.zoom), zoomBounds[1]]);
       move(view);
     }
-    function fit() {
+    function fit(initial?: ProgressionNode) {
       const { x, y, width, height } = instance.getContentArea({
         useCellGeometry: false,
       });
@@ -589,11 +596,18 @@ export function ProgressionGraphCanvas({
         Math.max(1, clientWidth - 2 * padding) / width,
         Math.max(1, clientHeight - 2 * padding) / height,
       );
-      restore({
+      const fitted = {
         x: (clientWidth - width * scale) / 2 - x * scale,
         y: (clientHeight - height * scale) / 2 - y * scale,
         zoom: scale,
-      });
+      };
+      const view = initial ? initialGraphView(initial, viewportSize(), fitted) : fitted;
+      restore(view);
+      if (initial) {
+        reportOverflow(
+          width * view.zoom > clientWidth || height * view.zoom > clientHeight,
+        );
+      }
     }
     function viewportSize() {
       return { width: element.clientWidth, height: element.clientHeight };
@@ -840,7 +854,8 @@ export function ProgressionGraphCanvas({
     const expansion = takeExpansion(frameVersion);
     if (fitOnMount.current) {
       fitOnMount.current = false;
-      camera.current?.fit();
+      const id = selectedCard();
+      camera.current?.fit(layout.nodes.find((node) => node.id === id));
     } else if (rearranged) {
       const connector = selectedConnector();
       if (connector) {
@@ -1202,10 +1217,16 @@ function ProgressionCard({
   onExpand: (direction: GraphDirection, trigger: HTMLElement, inspect: boolean) => void;
   onFocus: React.FocusEventHandler<HTMLButtonElement>;
 }) {
-  const metadata = cardMetadata(data);
+  const context = cardContext(data);
+  const summary = optionSummary(data.optionCount);
+  const descriptionId = useId();
   const hasDirections = graphSubject(data) !== undefined;
   const Prerequisites = orientation === "left-to-right" ? ChevronLeft : ChevronUp;
   const Dependents = orientation === "left-to-right" ? ChevronRight : ChevronDown;
+  const Incoming =
+    orientation === "left-to-right" ? ArrowLeftFromLine : ArrowUpFromLine;
+  const Outgoing =
+    orientation === "left-to-right" ? ArrowRightFromLine : ArrowDownFromLine;
   return (
     <div
       className="progression-graph__node"
@@ -1220,6 +1241,7 @@ function ProgressionCard({
         className="progression-graph__card"
         data-graph-node={id}
         aria-label={ariaLabel}
+        aria-describedby={summary ? descriptionId : undefined}
         aria-pressed={selected}
         onClick={onSelect}
         onFocus={onFocus}
@@ -1227,7 +1249,13 @@ function ProgressionCard({
         <span className="progression-graph__label" title={data.label}>
           {cardLabel(data)}
         </span>
-        {metadata && <span className="progression-graph__meta">{metadata}</span>}
+        {(context || summary) && (
+          <span className="progression-graph__meta">
+            {context}
+            {context && summary && " · "}
+            {summary && <span id={descriptionId}>{summary}</span>}
+          </span>
+        )}
       </button>
       {hasDirections && (
         <div className="progression-graph__directions">
@@ -1242,6 +1270,7 @@ function ProgressionCard({
               !inspect
             )
               return null;
+            const InspectIcon = direction === "up" ? Incoming : Outgoing;
             const action = inspect ? "Inspect" : retry ? "Retry" : "Expand";
             const directionLabel =
               direction === "up" ? "prerequisites" : downstreamConnections;
@@ -1257,7 +1286,7 @@ function ProgressionCard({
                 }
                 icon={
                   inspect ? (
-                    <PanelRightOpen size={14} />
+                    <InspectIcon size={14} />
                   ) : direction === "up" ? (
                     <Prerequisites size={15} />
                   ) : (

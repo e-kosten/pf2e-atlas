@@ -1,0 +1,16 @@
+# Avenging Runelord Dedication
+owner = "feats-srd:Af7vcTToxetHThj4"
+
+[training]
+digest = "f880bdcdb916c85c4e9a5c84f23bb687dea8841bca390df8934349246e25f333"
+
+[[training.award]]
+key = "0:157"
+clause = "You become trained in Arcana. If you are already trained in Arcana, you become trained in the skill of your choice."
+grant = [{ subjects = ["Arcana"] }]
+fallback = { condition = "you’re already trained in Arcana", when = "trained" }
+
+[[training.award]]
+key = "0:273"
+clause = "At 14th level, you gain expert proficiency in Arcana."
+grant = [{ subjects = ["Arcana"], rank = "expert", level = 14 }]

@@ -1,3 +1,4 @@
+import type { ProgressionRoute } from "./progressionRoute";
 import {
   isJoin,
   type GraphItem,
@@ -5,7 +6,8 @@ import {
   type GraphRelation,
 } from "./progressionGraphModel";
 import {
-  accessLabel,
+  describeAccess,
+  cardContext,
   connectionRoles,
   connectionTreatment,
   connectionStyles,
@@ -242,6 +244,14 @@ export async function layoutProgression(
     if (next && (!best || improvesPlacement(next, best, width))) return next.layout;
   }
   if (best) return best.layout;
+
+  // A separate comparison may occupy all the space beside the pinned
+  // card. Let ELK pack the components together before giving up.
+  if (component.size < graph.items.size) {
+    const packed = await elkPositions(graph, sizes);
+    alignPositions(packed, anchor, pinned);
+    return renderLayout(graph, packed, previousBoxes);
+  }
 
   // If ELK cannot fit a legal candidate, leave the prior frame usable on retry.
   throw new Error("Unable to arrange this progression branch.");
@@ -588,12 +598,13 @@ function renderLayout(
 ): GraphLayout {
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
     const { x, y, width, height } = boxes.get(id)!;
+    const context = cardContext(data);
     return {
       id,
       data,
       position: { x, y },
       size: { width, height },
-      ariaLabel: data.level != null ? `${data.label}, Level ${data.level}` : data.label,
+      ariaLabel: context ? `${data.label}, ${context}` : data.label,
     };
   });
   const edges = [...graph.relations.values()].map((relation): ProgressionEdge => {
@@ -603,13 +614,24 @@ function renderLayout(
       ? `${source.label} is an alternative for ${target.label}`
       : `${source.label} is required by ${target.label}`;
     const treatment = connectionTreatment(relation);
-    const routes =
-      relation.access
-        ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
-        .map(
-          (route) =>
-            `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`,
-        ) ?? [];
+    const describe = (route: ProgressionRoute) =>
+      describeAccess(source.label, route, target.label);
+    const routes = relation.contributions
+      ? relation.contributions.map(({ route, contribution }) => {
+          if (relation.leg === "input")
+            return `${source.label} · ${contribution.input_label} · Contributes to ${target.label}`;
+          if (relation.leg === "decision")
+            return `${source.label} · ${target.label} with ${contribution.input.label}`;
+          return `${describe(route)} with ${contribution.input.label}`;
+        })
+      : (relation.access
+          ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
+          .map(describe) ?? []);
+    const labels = [
+      ...new Set(
+        relation.access?.flatMap(({ path }) => (path?.label ? [path.label] : [])),
+      ),
+    ];
     const roles = connectionRoles(relation);
     const types =
       treatment === "multiple"
@@ -620,9 +642,13 @@ function renderLayout(
       data: {},
       ariaLabel: relation.reference
         ? `${target.label} references ${source.label}`
-        : [...types, ...(relation.accessOnly ? [] : [requirement]), ...routes].join(
-            ". ",
-          ),
+        : [
+            ...types,
+            ...(relation.distinction ? [relation.distinction] : []),
+            ...labels,
+            ...(relation.accessOnly ? [] : [requirement]),
+            ...new Set(routes),
+          ].join(". "),
       arrow: !relation.reference && !isJoin(target),
     };
   });

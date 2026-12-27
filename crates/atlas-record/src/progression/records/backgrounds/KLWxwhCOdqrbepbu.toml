@@ -1,0 +1,10 @@
+# Child Of Notoriety
+owner = "backgrounds:KLWxwhCOdqrbepbu"
+
+[paired]
+flag = "childOfNotoriety"
+clause = "Choose whether you've navigated your past through kindness or notoriety thus far. For the former, you're trained in the Diplomacy skill and the Genealogy Lore skill, and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Group Impression] skill feat. For the latter, you're trained in the Intimidation skill and the Underworld Lore skill, and you gain the @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] skill feat."
+options = [
+    { skill = "Diplomacy", target = "feats-srd:KpFetnUqTiweypZk", uuid = "Compendium.pf2e.feats-srd.Item.Group Impression", lore = "Genealogy Lore" },
+    { skill = "Intimidation", target = "feats-srd:xQMz6eDgX75WX2ce", uuid = "Compendium.pf2e.feats-srd.Item.Intimidating Glare", lore = "Underworld Lore" },
+]

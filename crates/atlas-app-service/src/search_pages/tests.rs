@@ -180,6 +180,7 @@ fn exact_journal_page_links_are_scoped_bounded_and_independent_of_passage_eviden
             assert!(link.navigation.field.is_none() && link.navigation.passage.is_none());
             if detail == SearchResultDetail::Records {
                 let mut open = atlas_app_model::RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: Some(page.artifact_generation.clone()),
                     spell_rank: None,
@@ -981,6 +982,7 @@ fn relationship_source_navigation_opens_structured_owner_and_precise_prose_field
         let opened = f
             .worker
             .record_detail_at(RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: navigation.spell_rank,
@@ -1299,6 +1301,7 @@ fn core_source_acknowledges_identity_and_prose_and_identity_navigation_opens_the
     let detail = fixture
         .worker
         .record_detail_at(atlas_app_model::RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -1524,6 +1527,7 @@ fn similarity_section_labels_preserve_authored_headings_and_navigate_checked_sou
             let detail = fixture
                 .worker
                 .record_detail_at(atlas_app_model::RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     spell_rank: None,
@@ -2172,4 +2176,58 @@ fn promoted_page_is_removed_before_counting_other_exact_links_on_its_journal() {
             atlas_domain::OwnedContentIdentity::Stable("HZHzpATOyhTjUDrR".into())
         );
     }
+}
+
+#[test]
+fn proficiency_search_filters_without_adding_result_explanations() {
+    let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
+        let mut fixture = input(
+            vec![record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"RankChoice000001","type":"feat","name":"A measured choice",
+                    "system":{"category":"ancestry","level":{"value":1},"rules":[
+                        {"key":"ChoiceSet","flag":"choice","choices":[
+                            {"label":"Perception","value":"system.perception.rank"},
+                            {"label":"Reflex","value":"system.saves.reflex.rank"}]},
+                        {"key":"ActiveEffectLike","mode":"upgrade","path":"{item|flags.system.rulesSelections.choice}",
+                        "value":"ternary(gte(@actor.level,17),3,2)"}
+                    ]}
+                }),
+            )],
+            false,
+        );
+        fixture.context.reference_preparation = Some(crate::progression::graph_preparation());
+        fixture.records[0].preparation_context_hash = fixture.context.preparation_sha256().unwrap();
+        Ok(open_input_fixture(fixture)?)
+    });
+    let f = fixture_worker_with_executor(executor);
+    let execution = crate::ReadExecutionContext::uncancellable();
+    let matches = |subject: &str, rank: &str| {
+        json!({
+            "kind":"exists","collection":"proficiency_grants","scope_id":subject,
+            "predicate":{"kind":"all_of","children":[
+                {"kind":"compare","field":"subject","op":"eq","value":subject},
+                {"kind":"compare","field":"rank","op":"eq","value":rank}
+            ]}
+        })
+    };
+    let filter = serde_json::from_value(json!({
+        "kind":"any_of","children":[matches("perception","master"),{
+            "kind":"all_of","children":[matches("reflex","expert"),
+                {"kind":"compare","field":"level","op":"gte","value":15}]
+        }]
+    }))
+    .unwrap();
+    let criteria = request(
+        SearchCriteria::ListRecords {
+            filter: Some(filter),
+        },
+        1,
+    );
+    let page = f.worker.search_page(criteria, &execution).unwrap();
+    assert_eq!(page.rows.len(), 1);
+    assert!(page.rows[0].matches.is_empty());
+    assert!(page.rows[0].relationship_evidence.is_empty());
 }

@@ -145,6 +145,10 @@ fn json_page(result: &SearchResultsPage, continuation: &OccurrenceArgs<'_>) -> V
     }
     for (index, row) in result.rows.iter().enumerate() {
         let entry = &mut data["rows"][index];
+        if let Some(paths) = &row.progression_matches {
+            entry["progression_matches"] =
+                continuation.progression_json(&row.record.record_key, paths);
+        }
         for (i, proof) in row.relationship_evidence.iter().enumerate() {
             if let Some(next) =
                 continuation.next(&row.record.record_key, &proof.clause_id, &proof.page)
@@ -185,6 +189,9 @@ fn print_page(result: &SearchResultsPage, continuation: &OccurrenceArgs<'_>) {
             if let Some(preview) = &witness.preview {
                 println!("  {}", product::match_preview_text(preview));
             }
+        }
+        if let Some(paths) = &row.progression_matches {
+            continuation.print_progression(&row.record.record_key, paths);
         }
         for proof in &row.relationship_evidence {
             for edge in &proof.occurrences {

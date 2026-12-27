@@ -1,0 +1,12 @@
+# Ghost Hunter Dedication
+owner = "feats-srd:mkp6lhBbTASEmKwY"
+
+[training]
+digest = "2068c6c378164e9e1d5c9e37067a229293b385110700ce41c8efeb600184d10c"
+
+[[training.award]]
+key = "0:99"
+clause = "Pick Spirit Lore or Haunt Lore; you become trained in this skill. If you were already trained in both skills, you become trained in a new Lore skill of your choice."
+picks = 1
+grant = [{ subjects = ["Spirit Lore", "Haunt Lore"], selection = "named", option = 0 }]
+fallback = { condition = "you’re already trained in both Spirit Lore and Haunt Lore", when = "trained", grant = [{ subjects = ["any_lore"], selection = "open" }] }

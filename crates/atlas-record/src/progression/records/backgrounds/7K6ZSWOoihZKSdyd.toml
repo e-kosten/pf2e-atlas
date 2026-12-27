@@ -1,0 +1,9 @@
+# Ruby Phoenix Enthusiast
+owner = "backgrounds:7K6ZSWOoihZKSdyd"
+
+[evidence]
+reason = "The single training slot misspells the written Lore subject."
+clause = "You're trained in the Athletics skill and the Gladiatorial Lore skill."
+rule.kind = "named_lore"
+rule.name = "Gladiatorial Lore"
+rule.replaces = "Gladatorial Lore"

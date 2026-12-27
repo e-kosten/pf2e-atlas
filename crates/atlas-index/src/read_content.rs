@@ -466,22 +466,38 @@ impl SqliteIndexReader {
             )?
             .collect::<Result<Vec<_>, _>>()?)
     }
-    /// Find distinct class roots that list this exact root feature. Two keys prove sharing.
-    pub fn declaring_classes(&self, feature: &RecordKey) -> Result<Vec<RecordKey>, IndexError> {
+    /// Navigation recognizes a declaration without asserting an automatic receipt.
+    /// Multiple declaring classes suppress the trait-only fallback.
+    pub fn class_feature_origin(
+        &self,
+        feature: &RecordKey,
+    ) -> Result<Option<RecordKey>, IndexError> {
         self.count_statement();
-        let mut statement = self.native()?.prepare_cached(
-            "SELECT DISTINCT class.key
-             FROM records target
-             JOIN relationship_occurrences o ON o.target_record_id=target.record_id
-             JOIN records class ON class.record_id=o.record_id
-             WHERE target.key=? AND o.origin='structured' AND o.kind='DeclaredGrant'
-               AND o.resolution='resolved_record' AND o.owners_json='[]'
-               AND o.field_path GLOB '/system/items/*/uuid'
-               AND class.document_kind='Item' AND class.source_type='class'
-             LIMIT 2",
-        )?;
-        let rows = statement.query_map([feature.to_string()], |row| row.get(0))?;
-        rows.map(|row| crate::read_units::parse_key(row?)).collect()
+        let mut statement=self.native()?.prepare_cached(
+            "WITH feature AS MATERIALIZED (
+                SELECT r.key,json_extract(p.membership_json,'$.class_trait') class_trait
+                FROM records r JOIN ability_projection a ON a.root_record_id=r.record_id
+                LEFT JOIN record_progression p ON p.record_id=r.record_id AND p.part=0
+                WHERE r.key=? AND a.category='classfeature'
+             ), classes AS MATERIALIZED (
+                SELECT r.key,h.advancement_json roster FROM class_projection c
+                CROSS JOIN records r ON r.record_id=c.root_record_id
+                CROSS JOIN record_progression h ON h.record_id=r.record_id AND h.part=0
+                WHERE h.advancement_json IS NOT NULL
+             ), listed AS MATERIALIZED (
+                SELECT DISTINCT c.key FROM feature f CROSS JOIN classes c
+                CROSS JOIN json_each(c.roster,'$.features.value') slot
+                WHERE json_extract(slot.value,'$.target')=f.key LIMIT 2
+             )
+             SELECT key FROM listed
+             UNION ALL SELECT c.key FROM feature f CROSS JOIN classes c
+             WHERE NOT EXISTS(SELECT 1 FROM listed) AND json_extract(c.roster,'$.slug')=f.class_trait LIMIT 2")?;
+        let mut rows = statement.query([feature.to_string()])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        let key = crate::read_units::parse_key(row.get(0)?)?;
+        Ok(rows.next()?.is_none().then_some(key))
     }
 
     pub fn read_relationships(

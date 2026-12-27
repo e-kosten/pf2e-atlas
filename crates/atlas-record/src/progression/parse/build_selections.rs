@@ -1,8 +1,9 @@
 use super::{
     ClauseParser, Expression, Fragment, Operator, PrerequisiteEvidence, Qualification,
-    build_conditions::{leaf, name_fragment},
+    build_conditions::{leaf, name_fragment, referenced_leaf},
     normalize_title,
 };
+use crate::progression::EntryTest;
 use crate::progression::{
     BuildCondition, ItemChoiceRequirement, KitsuneForm, SelectedClassOption, SelectionRequirement,
     SpellTradition, TraditionSelector,
@@ -138,20 +139,6 @@ impl ClauseParser<'_> {
                     "Startling Appearance (Vigilante)",
                     "feat",
                 ),
-            "scampering sabotage or scurry!" if self.owner_has("gremlin") => {
-                Operator::Or.group(vec![
-                    self.qualified_record(
-                        clause,
-                        "scampering sabotage",
-                        "Scampering Sabotage",
-                        "feat",
-                    ),
-                    clause.resolved_operand(
-                        "scurry!",
-                        name_fragment(clause, "scurry!").and_then(|fragment| self.atom(fragment)),
-                    ),
-                ])
-            }
             "flame stone storm or wave order" if self.owner_has("druid") => Operator::Or.group(
                 ["flame", "stone", "storm", "wave"]
                     .into_iter()
@@ -250,13 +237,13 @@ impl ClauseParser<'_> {
             None
         };
         source.item_choices.contains(&choice).then(|| {
-            leaf(
+            referenced_leaf(
                 BuildCondition::Selection(SelectionRequirement::ItemChoice {
                     source: source.key.clone(),
                     choice,
-                    name_range,
                 }),
                 clause.text,
+                name_range,
             )
         })
     }
@@ -306,11 +293,13 @@ impl ClauseParser<'_> {
                 _ => self.index.resolve(title, Qualification::Family(family))?,
             };
             let name = name_fragment(clause, written)?;
-            (&candidate.key != self.owner).then(|| Expression::Record {
-                record_key: candidate.key.clone(),
-                label: candidate.name.clone(),
-                evidence: PrerequisiteEvidence::qualified(&candidate.key),
-                text_range: Some(name.range()),
+            (&candidate.key != self.owner).then(|| {
+                Expression::Test(EntryTest::Record {
+                    record_key: candidate.key.clone(),
+                    label: candidate.name.clone(),
+                    evidence: PrerequisiteEvidence::qualified(&candidate.key),
+                    text_range: Some(name.range()),
+                })
             })
         })();
         clause.resolved_operand(written, resolved)
