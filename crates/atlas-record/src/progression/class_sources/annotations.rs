@@ -93,6 +93,7 @@ impl SpellLists {
 
 #[derive(Default)]
 pub struct ClassPreparation {
+    pub(super) feat_rules: crate::progression::feat_slots::Proof,
     pub(super) slots: BTreeMap<RecordKey, Vec<super::reading::ClassSlot>>,
     journal: bool,
     casting: super::casting::CastingPreparation,
@@ -103,6 +104,7 @@ pub struct ClassPreparation {
 impl ClassPreparation {
     pub fn observe(&mut self, rules: &crate::progression::RuleInputs<'_>, hash: &str) {
         let record = rules.record;
+        self.feat_rules.observe(record.key(), hash);
         let key = record.key().to_string();
         if key == JOURNAL_KEY {
             self.journal = hash == JOURNAL_SHA256;

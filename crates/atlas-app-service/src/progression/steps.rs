@@ -19,6 +19,24 @@ fn key(value: impl Serialize) -> AppServiceResult<String> {
     Ok(format!("{:x}", hash.finalize()))
 }
 
+pub(super) fn scheduled(
+    owner: &RecordKey,
+    occurrence: &str,
+    group: &str,
+    style: Option<&RecordKey>,
+    domain: &BTreeSet<RecordKey>,
+) -> AppServiceResult<Box<ProgressionStepView>> {
+    let mut step = project(
+        owner,
+        key(("scheduled", occurrence))?,
+        (group, style),
+        domain,
+        (occurrence, group, style),
+    )?;
+    step.independent = true;
+    Ok(step)
+}
+
 pub(super) fn selector(
     owner: &RecordKey,
     role: &str,
@@ -63,6 +81,7 @@ fn project(
     ))?;
     Ok(Box::new(ProgressionStepView {
         member_routes: vec![],
+        scheduled: None,
         purpose,
         pool,
         offer,

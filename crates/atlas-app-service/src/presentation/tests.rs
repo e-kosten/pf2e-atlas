@@ -2573,7 +2573,8 @@ fn modified_gunslinger_keeps_authored_weapon_training_and_omits_canonical_feat_s
     assert_eq!(choices[0].kind, ClassScheduleKind::ClassFeat);
     assert!(choices[0].search.is_none());
     assert_eq!(choices[1].kind, ClassScheduleKind::SkillFeat);
-    assert!(choices[1].search.is_some());
+    assert!(choices[1].search.is_none());
+    assert!(choices.iter().all(|c| c.progression.is_none()));
 }
 
 #[test]

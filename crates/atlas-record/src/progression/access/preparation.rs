@@ -105,10 +105,11 @@ impl AccessPreparation {
         let Some((level, skill, dedication, multiclass)) = feat_facts(record) else {
             return Ok(());
         };
-        let archetype = item
-            .traits()
-            .value()
-            .is_some_and(|traits| traits.iter().any(|trait_key| trait_key == "archetype"));
+        let archetype = dedication
+            || item
+                .traits()
+                .value()
+                .is_some_and(|traits| traits.iter().any(|trait_key| trait_key == "archetype"));
         let root = prepared
             .find(|value| value.locator.field == description() && value.locator.owners.is_empty());
         let linked_pages = root

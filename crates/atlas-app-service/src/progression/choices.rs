@@ -23,6 +23,7 @@ pub(super) struct ChoiceProjection<'a> {
     retrieval: &'a AtlasRetrievalService,
     pub catalog: BuildCatalog,
     pub member_origin: Option<Box<ProgressionChoiceSourceView>>,
+    pub skill_choice: Option<super::collections::slots::SkillChoice>,
     pub pool_titles: std::cell::RefCell<BTreeMap<atlas_search::PoolKey, String>>,
     pub answers: super::paths::Answers,
     pub trace: super::paths::Answers,
@@ -44,6 +45,7 @@ impl<'a> ChoiceProjection<'a> {
             excluded: Default::default(),
             pool_titles: Default::default(),
             member_origin: None,
+            skill_choice: None,
             catalog,
         }
     }
@@ -1204,6 +1206,10 @@ pub(super) fn record(
         };
         if ordinary || ancestry {
             view.choices = collections()?.forward(retrieval, key, binding)?;
+            if ordinary {
+                view.choices
+                    .extend(super::collections::slots::required(retrieval, key)?);
+            }
         }
         if ancestry {
             return Ok(view);
@@ -1363,7 +1369,13 @@ pub(super) fn record(
                     choices: incoming()?,
                     ..Default::default()
                 },
-                ProgressionPathDirection::Outgoing => outgoing()?,
+                ProgressionPathDirection::Outgoing => {
+                    let mut outgoing = outgoing()?;
+                    if ordinary && key.pack().as_str() == "classes" {
+                        outgoing.scheduled = super::collections::slots::schedule(retrieval, key)?;
+                    }
+                    outgoing
+                }
             };
             if decisions != ProgressionDecisionsView::default() {
                 page.decisions = Some(Box::new(decisions));

@@ -25,7 +25,7 @@ export type SubjectActivation = {
   sourceId: string;
   focus?: ProgressionFocus;
   edit?: { change: PathEdit; multiple: boolean; requestedTitle?: string };
-  recovery?: ProgressionLinkView;
+  recovery?: { sourceId: string; link: ProgressionLinkView };
 };
 
 export type PendingActivation = SubjectActivation & {

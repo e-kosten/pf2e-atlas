@@ -2186,8 +2186,9 @@ and link to the source rules for its options. Keep the full rules link with the
 introduction and the authored advancement table link with the level rows.
 
 The advancement table combines supplied feature grants and feat or skill choices
-by level. Feat slots can open editable Search criteria limited to that level or
-lower. Keep unavailable schedules and unplaced features visible. Link to the
+by level. Use each supplied Progression link for Class, General and Skill picks,
+including repeated picks at the same level. Keep the separate Browse class
+feats and ancestry Search links. Show unavailable schedules and unplaced features. Link to the
 authored spell tables in the class chapter where Atlas can verify their
 destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
@@ -2204,6 +2205,15 @@ the list subject and its selected graph node. For a cantrip pool, keep
 the editable Search action with its restrictions and source.
 
 ### Standalone Progression
+
+Feats opens the General, Skill and native class collections. In both hosts,
+use the same scheduled choice and filter controls in List and Graph. Keep
+**General only** and **Leads to options** beside the level controls. The
+inspector groups the schedule by kind and only draws a requested path.
+Keep the current drawing when switching the group, level, style or downstream
+filter. The server supplies applicable providers, distinct totals and checked
+members for each visit. An ordinary scheduled member needs no invented grant.
+An archetype member still needs the matching offered route.
 
 Share the subject view with Explore. Only the standalone page owns the finder,
 results, page title and Characters menu return. Explore uses the reader’s

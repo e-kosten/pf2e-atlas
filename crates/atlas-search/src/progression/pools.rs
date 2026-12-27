@@ -35,6 +35,25 @@ impl AtlasRetrievalService {
         Ok(self.index.contributed_receipts(producer)?)
     }
 
+    pub fn feat_slot_pools(
+        &self,
+        catalog: &BuildCatalog,
+        base: &PoolKey,
+    ) -> Result<PoolCatalog, SearchError> {
+        Ok(self.index.feat_slot_pools(catalog, base)?)
+    }
+    pub fn feat_role_keys(
+        &self,
+        role: atlas_record::progression::feat_slots::Role,
+    ) -> Result<BTreeSet<RecordKey>, SearchError> {
+        Ok(self.index.feat_role_keys(role)?)
+    }
+    pub fn skill_associations(
+        &self,
+        keys: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, BTreeSet<String>>, SearchError> {
+        Ok(self.index.skill_associations(keys)?)
+    }
     pub fn progression_pools(
         &self,
         catalog: &BuildCatalog,

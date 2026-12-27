@@ -2,6 +2,7 @@ use atlas_record::progression::{CastingEvidence, EntryConditionExt, EntryTest};
 mod access;
 pub(crate) mod choices;
 mod collections;
+pub(crate) use collections::slots::scheduled_link;
 mod directory;
 mod facts;
 mod graph;

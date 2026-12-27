@@ -3202,6 +3202,573 @@ export const ClassScheduleKind = {
   skill_increase: 'skill_increase',
 } as const;
 
+export type ProgressionLinkRole = typeof ProgressionLinkRole[keyof typeof ProgressionLinkRole];
+
+
+export const ProgressionLinkRole = {
+  general: 'general',
+  broader: 'broader',
+  continue: 'continue',
+  comparison: 'comparison',
+  pool: 'pool',
+  decision: 'decision',
+  provider: 'provider',
+  fact: 'fact',
+  contribution: 'contribution',
+  reference: 'reference',
+} as const;
+
+export type ContributionMember = typeof ContributionMember[keyof typeof ContributionMember];
+
+
+export const ContributionMember = {
+  standard: 'standard',
+  surface: 'surface',
+} as const;
+
+export interface PriorPrompt {
+  field: string;
+  flag: string;
+  owner: RecordKey;
+}
+
+export type DeferredGrantScope = typeof DeferredGrantScope[keyof typeof DeferredGrantScope];
+
+
+export const DeferredGrantScope = {
+  research_field: 'research_field',
+  doctrine: 'doctrine',
+  gunslinger_way: 'gunslinger_way',
+  thaumaturge_dedication: 'thaumaturge_dedication',
+  thaumaturge_implement: 'thaumaturge_implement',
+  remaining_implement: 'remaining_implement',
+  third_implement: 'third_implement',
+  adept_benefit: 'adept_benefit',
+  psychic_first_cantrip: 'psychic_first_cantrip',
+  psychic_dedication: 'psychic_dedication',
+  different_mind: 'different_mind',
+} as const;
+
+/**
+ * Verified immediate input to one receipt. Provider, target, trigger and
+ * occurrence belong to the enclosing grant.
+ */
+export interface Contributor {
+  member?: ContributionMember;
+  /** Authored actor property or exact feature token consumed by this provider. */
+  option: string;
+  /**
+     * The mind-hosted prompt is independent of the provider's local selector.
+     * It supplies the first pick at dedication and restricts a later pick.
+     */
+  prior?: PriorPrompt;
+  producer: RecordKey;
+  producer_field: string;
+  scope: DeferredGrantScope;
+  /**
+     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
+     * @minimum 0
+     * @nullable
+     */
+  selector: number | null;
+}
+
+export type ReceiptLane = typeof ReceiptLane[keyof typeof ReceiptLane];
+
+
+export const ReceiptLane = {
+  scheduled: 'scheduled',
+  fixed: 'fixed',
+  declared: 'declared',
+  outcome: 'outcome',
+} as const;
+
+export type ReceiptRole = typeof ReceiptRole[keyof typeof ReceiptRole];
+
+
+export const ReceiptRole = {
+  automatic: 'automatic',
+  conditional: 'conditional',
+  offer: 'offer',
+  display_only: 'display_only',
+} as const;
+
+export type PsiCantripRole = typeof PsiCantripRole[keyof typeof PsiCantripRole];
+
+
+export const PsiCantripRole = {
+  standard: 'standard',
+  surface: 'surface',
+  deeper: 'deeper',
+  deepest: 'deepest',
+} as const;
+
+/**
+ * What this particular route supplies. List access is neither an extra
+ * spell slot nor a choice of one item from the deity's list.
+ */
+export type SpellBenefit = {
+  kind: 'psi_cantrip';
+  role: PsiCantripRole;
+} | {
+  kind: 'repertoire';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'devotion';
+  requires_font: DivineFont | null;
+} | {
+  kind: 'arcane_innate_at_will';
+  /** @minimum 0 */
+  legendary_arcana: number;
+  /** @minimum 0 */
+  master_arcana: number;
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'ritual';
+} | {
+  kind: 'cleric_list';
+  /** @minimum 0 */
+  rank: number;
+};
+
+/**
+ * One acquisition alternative. The replacement feat and the training
+ * carrying this identity are awarded together. The condition is source text,
+ * not a predicate over a character.
+ */
+export interface FeatSubstitution {
+  condition: string;
+  original: RecordKey;
+  replacement: RecordKey;
+}
+
+export interface Receipt {
+  contributor?: Contributor;
+  declaration?: AwardDeclaration;
+  field: string;
+  lane: ReceiptLane;
+  occurrence?: string;
+  role: ReceiptRole;
+  /** The spell's printed rank and traditions remain properties of the target. */
+  spell?: SpellBenefit;
+  substitution?: FeatSubstitution;
+  target: RecordKey;
+}
+
+export interface OutcomeTiming {
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  earliest_level: number | null;
+  trigger: OutcomeTrigger;
+}
+
+export interface ProgressionAwardView {
+  condition?: Condition;
+  description?: string;
+  receipt: Receipt;
+  /** The class whose levels govern this spell award, when applicable. */
+  spell_class?: string;
+  timing: OutcomeTiming;
+}
+
+export type ProgressionRouteEvidenceKind = typeof ProgressionRouteEvidenceKind[keyof typeof ProgressionRouteEvidenceKind];
+
+
+export const ProgressionRouteEvidenceKind = {
+  archetype_listing: 'archetype_listing',
+  class_choice: 'class_choice',
+  class_archetype_rule: 'class_archetype_rule',
+  multiclass_selector: 'multiclass_selector',
+  selection: 'selection',
+  ancestry_pool: 'ancestry_pool',
+  grant: 'grant',
+  route_prerequisite_rule: 'route_prerequisite_rule',
+  training: 'training',
+} as const;
+
+/**
+ * Product content address; persisted source addresses retain their storage vocabulary.
+ */
+export interface ContentLocationView {
+  embedded_path: OwnedContentLocator[];
+  field: string;
+  record: RecordKey;
+}
+
+export interface ProgressionRouteEvidenceView {
+  kind: ProgressionRouteEvidenceKind;
+  location: ContentLocationView;
+  navigation?: RecordNavigationView;
+  /** @nullable */
+  occurrence?: string | null;
+}
+
+export type ProgressionAccessRole = typeof ProgressionAccessRole[keyof typeof ProgressionAccessRole];
+
+
+export const ProgressionAccessRole = {
+  offer: 'offer',
+  grant: 'grant',
+  required_dedication: 'required_dedication',
+  declared_grant: 'declared_grant',
+} as const;
+
+export type PrerequisiteLevel = {
+  authored_text: string;
+  kind: 'half_character_level';
+};
+
+export interface ProgressionSelectorView {
+  authored_notes: string[];
+  class: string;
+  dedication: string;
+  /** Caption for the exact dedication when projected on a route. */
+  dedication_title?: string;
+  evidence: ProgressionRouteEvidenceView;
+  excluded_traits: string[];
+  facts: string[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  maximum_feat_level?: number | null;
+  /** The checked selector declaration, distinct from any listing of the selector. */
+  occurrence_id: string;
+  option_tag?: SelectedClassOption | null;
+  prerequisite_level?: PrerequisiteLevel | null;
+  repeatable: boolean;
+  restrictions?: string[];
+  /** @minimum 0 */
+  selector_level: number;
+}
+
+export type ProgressionAccessMechanismView = {
+  choice?: string;
+  kind: 'build_choice';
+  /** @minimum 0 */
+  picks: number;
+} | {
+  kind: 'class_feat';
+} | {
+  kind: 'archetype_feat';
+  skill_feat: boolean;
+} | {
+  kind: 'class_choice';
+} | {
+  kind: 'class_archetype_choice';
+} | {
+  kind: 'required_dedication';
+} | {
+  kind: 'selectable';
+  selection: AccessSelection;
+} | {
+  kind: 'multiclass_feat';
+  selector: ProgressionSelectorView;
+} | {
+  kind: 'ancestry_feat';
+  /** The pool name on browser native ancestry links and opted-in reverse ancestry reads. */
+  pool?: string;
+  trait_key: string;
+} | {
+  kind: 'scheduled_grant';
+} | {
+  kind: 'fixed_grant';
+} | {
+  kind: 'declared_grant';
+};
+
+export type ProgressionEntryEvidenceKind = typeof ProgressionEntryEvidenceKind[keyof typeof ProgressionEntryEvidenceKind];
+
+
+export const ProgressionEntryEvidenceKind = {
+  scheduled_feature: 'scheduled_feature',
+  starting_skill: 'starting_skill',
+  prior_companion_grant: 'prior_companion_grant',
+} as const;
+
+export interface ProgressionEntryEvidenceView {
+  kind: ProgressionEntryEvidenceKind;
+  label: string;
+  /** @minimum 0 */
+  level: number;
+  path: string;
+  source: ContentLocationView;
+  support: RecordNavigationView;
+}
+
+export type ProgressionRecordQualification = typeof ProgressionRecordQualification[keyof typeof ProgressionRecordQualification];
+
+
+export const ProgressionRecordQualification = {
+  plain: 'plain',
+  qualified_identity: 'qualified_identity',
+  other: 'other',
+} as const;
+
+export type DistinctSkillSet = typeof DistinctSkillSet[keyof typeof DistinctSkillSet];
+
+
+export const DistinctSkillSet = {
+  arcana_or_nature: 'arcana_or_nature',
+  magical_traditions: 'magical_traditions',
+} as const;
+
+/**
+ * A companion capability referenced by a character option.
+ */
+export type CompanionCapability = typeof CompanionCapability[keyof typeof CompanionCapability];
+
+
+export const CompanionCapability = {
+  familiar: 'familiar',
+  animal_companion: 'animal_companion',
+  construct_companion: 'construct_companion',
+} as const;
+
+export type ProgressionRequirementBody = {
+  children: ProgressionRequirementView[];
+  kind: 'all_of';
+} | {
+  children: ProgressionRequirementView[];
+  kind: 'any_of';
+} | {
+  kind: 'authored_text';
+} | {
+  kind: 'unavailable';
+} | {
+  kind: 'record';
+  qualification: ProgressionRecordQualification;
+  record_key: string;
+} | {
+  kind: 'proficiency';
+  minimum: ProficiencyRank;
+  rank_label: string;
+  subject: ProficiencySubject;
+} | {
+  kind: 'distinct_skills';
+  /**
+     * @minItems 2
+     * @maxItems 2
+     */
+  minimums: ProficiencyRank[];
+  skills: DistinctSkillSet;
+} | {
+  attribute: Attribute;
+  kind: 'attribute_minimum';
+  minimum: number;
+} | {
+  kind: 'casting';
+  requirement: CastingRequirement;
+} | {
+  capability: CompanionCapability;
+  kind: 'companion';
+} | {
+  condition: BuildCondition;
+  kind: 'condition';
+} | {
+  class: string;
+  kind: 'class_is';
+};
+
+export type ProgressionSourceCategory = typeof ProgressionSourceCategory[keyof typeof ProgressionSourceCategory];
+
+
+export const ProgressionSourceCategory = {
+  character_background: 'character_background',
+  class: 'class',
+  class_feature: 'class_feature',
+  feat: 'feat',
+  ancestry: 'ancestry',
+  heritage: 'heritage',
+  other: 'other',
+} as const;
+
+export interface ProgressionRecordIdentityView {
+  category: ProgressionSourceCategory;
+  kind: string;
+  source: string;
+  /**
+     * Base rank of the record, independent of acquisition level and list rank.
+     * @minimum 0
+     */
+  spell_rank?: number;
+}
+
+export interface ProgressionRequirementView {
+  body: ProgressionRequirementBody;
+  destination?: ProgressionLinkView;
+  has_prerequisites?: boolean;
+  identity?: ProgressionRecordIdentityView;
+  label: string;
+  /** A readable rendering of this whole group is already present in label. */
+  label_is_summary?: boolean;
+  /** Authored text following the linked label, rendered outside the link. */
+  link_suffix?: string;
+  navigation?: RecordNavigationView;
+  /** @minimum 0 */
+  option_count?: number;
+  path: string;
+  /** This mandatory leaf can be matched by its exact subject and reading destination. */
+  shareable?: boolean;
+  source_location?: ContentLocationView;
+  /** Stable typed identity for graph traversal, separate from the authored path. */
+  subject_key?: string;
+}
+
+export type ProgressionRequirementDisposition = typeof ProgressionRequirementDisposition[keyof typeof ProgressionRequirementDisposition];
+
+
+export const ProgressionRequirementDisposition = {
+  applicable: 'applicable',
+  conditional: 'conditional',
+} as const;
+
+export type ProgressionResidualView = {
+  kind: 'covered';
+} | {
+  kind: 'waived';
+} | {
+  kind: 'required';
+  requirements: ProgressionRequirementView[];
+} | {
+  kind: 'conditional';
+  requirements: ProgressionRequirementView[];
+} | {
+  disposition: ProgressionRequirementDisposition;
+  kind: 'incomplete';
+  requirements: ProgressionRequirementView[];
+};
+
+export type ProgressionRoutePrerequisitePolicy = typeof ProgressionRoutePrerequisitePolicy[keyof typeof ProgressionRoutePrerequisitePolicy];
+
+
+export const ProgressionRoutePrerequisitePolicy = {
+  applies: 'applies',
+  waived: 'waived',
+  adjusted: 'adjusted',
+  unresolved: 'unresolved',
+} as const;
+
+export interface ProgressionRouteQualificationView {
+  /** Bound to this occurrence and to paths in its independent requirements. */
+  entry_evidence?: ProgressionEntryEvidenceView[];
+  evidence?: ProgressionRouteEvidenceView[];
+  /** Present only when normal entry into the provider supplies additional facts. */
+  normal_entry?: ProgressionResidualView;
+  prerequisite_policy: ProgressionRoutePrerequisitePolicy;
+  route_requirements: ProgressionResidualView;
+  waived_requirements?: ProgressionRequirementView[];
+}
+
+export type ProgressionRouteLevelView = {
+  kind: 'printed';
+} | {
+  kind: 'offered';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'granted';
+  /** @minimum 0 */
+  level: number;
+} | {
+  kind: 'required';
+  /** @minimum 0 */
+  level: number;
+};
+
+export interface ProgressionAccessOccurrenceView {
+  award?: ProgressionAwardView;
+  evidence?: ProgressionRouteEvidenceView[];
+  /** Opaque occurrence identity in the response's reference generation. */
+  id: string;
+  kind: ProgressionAccessRole;
+  label: string;
+  mechanism: ProgressionAccessMechanismView;
+  notes?: string[];
+  /**
+     * The target's level regardless of the direction of the read.
+     * @minimum 0
+     * @nullable
+     */
+  printed_level?: number | null;
+  provider: string;
+  /** Conditions for this occurrence. Omitted when the read did not project them. */
+  qualification?: ProgressionRouteQualificationView;
+  /** The level used by this route. Selectors carry their own level and limits. */
+  route_level?: ProgressionRouteLevelView;
+  target: string;
+}
+
+export interface ProgressionScheduledPickView {
+  /** Later feats have a real archetype offer in addition to the scheduled pick. */
+  archetype?: string;
+}
+
+export interface ProgressionRecordView {
+  identity?: ProgressionRecordIdentityView;
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  title: string;
+}
+
+export interface ProgressionStepView {
+  /** Independently assigned positions keep their own member occurrences. */
+  independent?: boolean;
+  /** Checked occurrences of the traced member on a reverse visit. */
+  member_routes?: ProgressionAccessOccurrenceView[];
+  /** One checked source and its relevant inputs, shared in both directions. */
+  offer: string;
+  /** Complete effective domain, before browsing or pagination. */
+  pool: string;
+  /** Shared destination name when an individual slot has its own title. */
+  pool_title?: string;
+  provider: string;
+  /** Equal only for the same choice role, independently of its suppliers. */
+  purpose: string;
+  scheduled?: ProgressionScheduledPickView;
+  /** An authored intermediate feature on a provider's outgoing choice. */
+  via?: ProgressionRecordView;
+}
+
+export type ProgressionSubject = {
+  key: string;
+  kind: 'pool';
+} | {
+  key: string;
+  kind: 'choice';
+} | {
+  kind: 'record';
+  record_key: string;
+} | {
+  key: string;
+  kind: 'requirement';
+};
+
+export interface ProgressionLinkView {
+  /**
+     * Original feat limit on a pool offer, independent of browsing filters.
+     * @minimum 0
+     */
+  offer_maximum?: number;
+  /** @minimum 0 */
+  option_count?: number;
+  /** The proposition, independently of the path supplying its proof. */
+  proposition?: string;
+  qualifications?: string[];
+  role: ProgressionLinkRole;
+  step?: ProgressionStepView;
+  subject: ProgressionSubject;
+  title: string;
+  visit_scope?: string;
+  /** Stable evidence within a pair of directed endpoints. Shared by both directions. */
+  witness: string;
+}
+
 /**
  * Only direct awards can have a contributing input. Walking those inputs
  * would turn contextual evidence into an ordinary progression path.
@@ -3353,6 +3920,7 @@ export type QueryPredicate = QueryExpression & {
 
 export interface ClassScheduleChoiceView {
   kind: ClassScheduleKind;
+  progression?: ProgressionLinkView;
   search?: QueryPredicate | null;
 }
 
@@ -3468,45 +4036,9 @@ export interface ClassReferenceView {
   will: FactViewString;
 }
 
-/**
- * A companion capability referenced by a character option.
- */
-export type CompanionCapability = typeof CompanionCapability[keyof typeof CompanionCapability];
-
-
-export const CompanionCapability = {
-  familiar: 'familiar',
-  animal_companion: 'animal_companion',
-  construct_companion: 'construct_companion',
-} as const;
-
 export interface CompanionOptionContextView {
   label: string;
   navigation?: RecordNavigationView;
-}
-
-export type ProgressionSourceCategory = typeof ProgressionSourceCategory[keyof typeof ProgressionSourceCategory];
-
-
-export const ProgressionSourceCategory = {
-  character_background: 'character_background',
-  class: 'class',
-  class_feature: 'class_feature',
-  feat: 'feat',
-  ancestry: 'ancestry',
-  heritage: 'heritage',
-  other: 'other',
-} as const;
-
-export interface ProgressionRecordIdentityView {
-  category: ProgressionSourceCategory;
-  kind: string;
-  source: string;
-  /**
-     * Base rank of the record, independent of acquisition level and list rank.
-     * @minimum 0
-     */
-  spell_rank?: number;
 }
 
 export type CompanionEdgeView = {
@@ -3962,15 +4494,6 @@ export interface ContentRollEncounterContext {
 }
 
 /**
- * Product content address; persisted source addresses retain their storage vocabulary.
- */
-export interface ContentLocationView {
-  embedded_path: OwnedContentLocator[];
-  field: string;
-  record: RecordKey;
-}
-
-/**
  * Selects an authored interaction, never a caller-supplied executable formula.
  */
 export interface ContentRollOffer {
@@ -4062,61 +4585,6 @@ export interface ContentRollOfferInputSchema {
 export interface ContentRollResultView {
   components: ContentRollComponentResultView[];
   damage_total?: ContentRollDamageTotalView;
-}
-
-export type ContributionMember = typeof ContributionMember[keyof typeof ContributionMember];
-
-
-export const ContributionMember = {
-  standard: 'standard',
-  surface: 'surface',
-} as const;
-
-export interface PriorPrompt {
-  field: string;
-  flag: string;
-  owner: RecordKey;
-}
-
-export type DeferredGrantScope = typeof DeferredGrantScope[keyof typeof DeferredGrantScope];
-
-
-export const DeferredGrantScope = {
-  research_field: 'research_field',
-  doctrine: 'doctrine',
-  gunslinger_way: 'gunslinger_way',
-  thaumaturge_dedication: 'thaumaturge_dedication',
-  thaumaturge_implement: 'thaumaturge_implement',
-  remaining_implement: 'remaining_implement',
-  third_implement: 'third_implement',
-  adept_benefit: 'adept_benefit',
-  psychic_first_cantrip: 'psychic_first_cantrip',
-  psychic_dedication: 'psychic_dedication',
-  different_mind: 'different_mind',
-} as const;
-
-/**
- * Verified immediate input to one receipt. Provider, target, trigger and
- * occurrence belong to the enclosing grant.
- */
-export interface Contributor {
-  member?: ContributionMember;
-  /** Authored actor property or exact feature token consumed by this provider. */
-  option: string;
-  /**
-     * The mind-hosted prompt is independent of the provider's local selector.
-     * It supplies the first pick at dedication and restricts a later pick.
-     */
-  prior?: PriorPrompt;
-  producer: RecordKey;
-  producer_field: string;
-  scope: DeferredGrantScope;
-  /**
-     * Local ChoiceSet supplying this grant from a pool of earlier contributions.
-     * @minimum 0
-     * @nullable
-     */
-  selector: number | null;
 }
 
 export type CoreFallbackReason = typeof CoreFallbackReason[keyof typeof CoreFallbackReason];
@@ -4719,14 +5187,6 @@ export type DiscoverFilterValuesRequest = {
   text?: string | null;
 };
 
-export type DistinctSkillSet = typeof DistinctSkillSet[keyof typeof DistinctSkillSet];
-
-
-export const DistinctSkillSet = {
-  arcana_or_nature: 'arcana_or_nature',
-  magical_traditions: 'magical_traditions',
-} as const;
-
 export interface EncounterDifficultyBudgetView {
   label: string;
   xp: number;
@@ -4886,17 +5346,6 @@ export interface ProficiencyStage {
   selector_level: number | null;
 }
 
-/**
- * One acquisition alternative. The replacement feat and the training
- * carrying this identity are awarded together. The condition is source text,
- * not a predicate over a character.
- */
-export interface FeatSubstitution {
-  condition: string;
-  original: RecordKey;
-  replacement: RecordKey;
-}
-
 export interface ProficiencyOutcome {
   change: ProficiencyChange;
   decision: ProficiencyDecision | null;
@@ -4930,79 +5379,6 @@ export interface ProficiencyOutcome {
   with_replacement?: FeatSubstitution;
   /** @nullable */
   written: string | null;
-}
-
-export type ReceiptLane = typeof ReceiptLane[keyof typeof ReceiptLane];
-
-
-export const ReceiptLane = {
-  scheduled: 'scheduled',
-  fixed: 'fixed',
-  declared: 'declared',
-  outcome: 'outcome',
-} as const;
-
-export type ReceiptRole = typeof ReceiptRole[keyof typeof ReceiptRole];
-
-
-export const ReceiptRole = {
-  automatic: 'automatic',
-  conditional: 'conditional',
-  offer: 'offer',
-  display_only: 'display_only',
-} as const;
-
-export type PsiCantripRole = typeof PsiCantripRole[keyof typeof PsiCantripRole];
-
-
-export const PsiCantripRole = {
-  standard: 'standard',
-  surface: 'surface',
-  deeper: 'deeper',
-  deepest: 'deepest',
-} as const;
-
-/**
- * What this particular route supplies. List access is neither an extra
- * spell slot nor a choice of one item from the deity's list.
- */
-export type SpellBenefit = {
-  kind: 'psi_cantrip';
-  role: PsiCantripRole;
-} | {
-  kind: 'repertoire';
-  /** @minimum 0 */
-  rank: number;
-} | {
-  kind: 'devotion';
-  requires_font: DivineFont | null;
-} | {
-  kind: 'arcane_innate_at_will';
-  /** @minimum 0 */
-  legendary_arcana: number;
-  /** @minimum 0 */
-  master_arcana: number;
-  /** @minimum 0 */
-  rank: number;
-} | {
-  kind: 'ritual';
-} | {
-  kind: 'cleric_list';
-  /** @minimum 0 */
-  rank: number;
-};
-
-export interface Receipt {
-  contributor?: Contributor;
-  declaration?: AwardDeclaration;
-  field: string;
-  lane: ReceiptLane;
-  occurrence?: string;
-  role: ReceiptRole;
-  /** The spell's printed rank and traditions remain properties of the target. */
-  spell?: SpellBenefit;
-  substitution?: FeatSubstitution;
-  target: RecordKey;
 }
 
 export type Effect = {
@@ -7036,15 +7412,6 @@ export interface Prompt {
   producer: number;
 }
 
-export interface OutcomeTiming {
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  earliest_level: number | null;
-  trigger: OutcomeTrigger;
-}
-
 export interface Step {
   condition?: Condition;
   effects: Effect[];
@@ -7473,11 +7840,6 @@ export interface PreparedPersistentDamageView {
   recovery_draft: PersistentRecoveryDraft | null;
 }
 
-export type PrerequisiteLevel = {
-  authored_text: string;
-  kind: 'half_character_level';
-};
-
 export interface PreviewEncounterDifficultyRequest {
   addition?: EncounterDifficultyAddition | null;
   expected_revision: number;
@@ -7501,361 +7863,6 @@ export interface ProgressionAccessContextView {
   navigation: RecordNavigationView;
   role?: string;
   title: string;
-}
-
-export type ProgressionLinkRole = typeof ProgressionLinkRole[keyof typeof ProgressionLinkRole];
-
-
-export const ProgressionLinkRole = {
-  general: 'general',
-  broader: 'broader',
-  continue: 'continue',
-  comparison: 'comparison',
-  pool: 'pool',
-  decision: 'decision',
-  provider: 'provider',
-  fact: 'fact',
-  contribution: 'contribution',
-  reference: 'reference',
-} as const;
-
-export interface ProgressionAwardView {
-  condition?: Condition;
-  description?: string;
-  receipt: Receipt;
-  /** The class whose levels govern this spell award, when applicable. */
-  spell_class?: string;
-  timing: OutcomeTiming;
-}
-
-export type ProgressionRouteEvidenceKind = typeof ProgressionRouteEvidenceKind[keyof typeof ProgressionRouteEvidenceKind];
-
-
-export const ProgressionRouteEvidenceKind = {
-  archetype_listing: 'archetype_listing',
-  class_choice: 'class_choice',
-  class_archetype_rule: 'class_archetype_rule',
-  multiclass_selector: 'multiclass_selector',
-  selection: 'selection',
-  ancestry_pool: 'ancestry_pool',
-  grant: 'grant',
-  route_prerequisite_rule: 'route_prerequisite_rule',
-  training: 'training',
-} as const;
-
-export interface ProgressionRouteEvidenceView {
-  kind: ProgressionRouteEvidenceKind;
-  location: ContentLocationView;
-  navigation?: RecordNavigationView;
-  /** @nullable */
-  occurrence?: string | null;
-}
-
-export type ProgressionAccessRole = typeof ProgressionAccessRole[keyof typeof ProgressionAccessRole];
-
-
-export const ProgressionAccessRole = {
-  offer: 'offer',
-  grant: 'grant',
-  required_dedication: 'required_dedication',
-  declared_grant: 'declared_grant',
-} as const;
-
-export interface ProgressionSelectorView {
-  authored_notes: string[];
-  class: string;
-  dedication: string;
-  /** Caption for the exact dedication when projected on a route. */
-  dedication_title?: string;
-  evidence: ProgressionRouteEvidenceView;
-  excluded_traits: string[];
-  facts: string[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  maximum_feat_level?: number | null;
-  /** The checked selector declaration, distinct from any listing of the selector. */
-  occurrence_id: string;
-  option_tag?: SelectedClassOption | null;
-  prerequisite_level?: PrerequisiteLevel | null;
-  repeatable: boolean;
-  restrictions?: string[];
-  /** @minimum 0 */
-  selector_level: number;
-}
-
-export type ProgressionAccessMechanismView = {
-  choice?: string;
-  kind: 'build_choice';
-  /** @minimum 0 */
-  picks: number;
-} | {
-  kind: 'class_feat';
-} | {
-  kind: 'archetype_feat';
-  skill_feat: boolean;
-} | {
-  kind: 'class_choice';
-} | {
-  kind: 'class_archetype_choice';
-} | {
-  kind: 'required_dedication';
-} | {
-  kind: 'selectable';
-  selection: AccessSelection;
-} | {
-  kind: 'multiclass_feat';
-  selector: ProgressionSelectorView;
-} | {
-  kind: 'ancestry_feat';
-  /** The pool name on browser native ancestry links and opted-in reverse ancestry reads. */
-  pool?: string;
-  trait_key: string;
-} | {
-  kind: 'scheduled_grant';
-} | {
-  kind: 'fixed_grant';
-} | {
-  kind: 'declared_grant';
-};
-
-export type ProgressionEntryEvidenceKind = typeof ProgressionEntryEvidenceKind[keyof typeof ProgressionEntryEvidenceKind];
-
-
-export const ProgressionEntryEvidenceKind = {
-  scheduled_feature: 'scheduled_feature',
-  starting_skill: 'starting_skill',
-  prior_companion_grant: 'prior_companion_grant',
-} as const;
-
-export interface ProgressionEntryEvidenceView {
-  kind: ProgressionEntryEvidenceKind;
-  label: string;
-  /** @minimum 0 */
-  level: number;
-  path: string;
-  source: ContentLocationView;
-  support: RecordNavigationView;
-}
-
-export type ProgressionRecordQualification = typeof ProgressionRecordQualification[keyof typeof ProgressionRecordQualification];
-
-
-export const ProgressionRecordQualification = {
-  plain: 'plain',
-  qualified_identity: 'qualified_identity',
-  other: 'other',
-} as const;
-
-export type ProgressionRequirementBody = {
-  children: ProgressionRequirementView[];
-  kind: 'all_of';
-} | {
-  children: ProgressionRequirementView[];
-  kind: 'any_of';
-} | {
-  kind: 'authored_text';
-} | {
-  kind: 'unavailable';
-} | {
-  kind: 'record';
-  qualification: ProgressionRecordQualification;
-  record_key: string;
-} | {
-  kind: 'proficiency';
-  minimum: ProficiencyRank;
-  rank_label: string;
-  subject: ProficiencySubject;
-} | {
-  kind: 'distinct_skills';
-  /**
-     * @minItems 2
-     * @maxItems 2
-     */
-  minimums: ProficiencyRank[];
-  skills: DistinctSkillSet;
-} | {
-  attribute: Attribute;
-  kind: 'attribute_minimum';
-  minimum: number;
-} | {
-  kind: 'casting';
-  requirement: CastingRequirement;
-} | {
-  capability: CompanionCapability;
-  kind: 'companion';
-} | {
-  condition: BuildCondition;
-  kind: 'condition';
-} | {
-  class: string;
-  kind: 'class_is';
-};
-
-export interface ProgressionRequirementView {
-  body: ProgressionRequirementBody;
-  destination?: ProgressionLinkView;
-  has_prerequisites?: boolean;
-  identity?: ProgressionRecordIdentityView;
-  label: string;
-  /** A readable rendering of this whole group is already present in label. */
-  label_is_summary?: boolean;
-  /** Authored text following the linked label, rendered outside the link. */
-  link_suffix?: string;
-  navigation?: RecordNavigationView;
-  /** @minimum 0 */
-  option_count?: number;
-  path: string;
-  /** This mandatory leaf can be matched by its exact subject and reading destination. */
-  shareable?: boolean;
-  source_location?: ContentLocationView;
-  /** Stable typed identity for graph traversal, separate from the authored path. */
-  subject_key?: string;
-}
-
-export type ProgressionRequirementDisposition = typeof ProgressionRequirementDisposition[keyof typeof ProgressionRequirementDisposition];
-
-
-export const ProgressionRequirementDisposition = {
-  applicable: 'applicable',
-  conditional: 'conditional',
-} as const;
-
-export type ProgressionResidualView = {
-  kind: 'covered';
-} | {
-  kind: 'waived';
-} | {
-  kind: 'required';
-  requirements: ProgressionRequirementView[];
-} | {
-  kind: 'conditional';
-  requirements: ProgressionRequirementView[];
-} | {
-  disposition: ProgressionRequirementDisposition;
-  kind: 'incomplete';
-  requirements: ProgressionRequirementView[];
-};
-
-export type ProgressionRoutePrerequisitePolicy = typeof ProgressionRoutePrerequisitePolicy[keyof typeof ProgressionRoutePrerequisitePolicy];
-
-
-export const ProgressionRoutePrerequisitePolicy = {
-  applies: 'applies',
-  waived: 'waived',
-  adjusted: 'adjusted',
-  unresolved: 'unresolved',
-} as const;
-
-export interface ProgressionRouteQualificationView {
-  /** Bound to this occurrence and to paths in its independent requirements. */
-  entry_evidence?: ProgressionEntryEvidenceView[];
-  evidence?: ProgressionRouteEvidenceView[];
-  /** Present only when normal entry into the provider supplies additional facts. */
-  normal_entry?: ProgressionResidualView;
-  prerequisite_policy: ProgressionRoutePrerequisitePolicy;
-  route_requirements: ProgressionResidualView;
-  waived_requirements?: ProgressionRequirementView[];
-}
-
-export type ProgressionRouteLevelView = {
-  kind: 'printed';
-} | {
-  kind: 'offered';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'granted';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'required';
-  /** @minimum 0 */
-  level: number;
-};
-
-export interface ProgressionAccessOccurrenceView {
-  award?: ProgressionAwardView;
-  evidence?: ProgressionRouteEvidenceView[];
-  /** Opaque occurrence identity in the response's reference generation. */
-  id: string;
-  kind: ProgressionAccessRole;
-  label: string;
-  mechanism: ProgressionAccessMechanismView;
-  notes?: string[];
-  /**
-     * The target's level regardless of the direction of the read.
-     * @minimum 0
-     * @nullable
-     */
-  printed_level?: number | null;
-  provider: string;
-  /** Conditions for this occurrence. Omitted when the read did not project them. */
-  qualification?: ProgressionRouteQualificationView;
-  /** The level used by this route. Selectors carry their own level and limits. */
-  route_level?: ProgressionRouteLevelView;
-  target: string;
-}
-
-export interface ProgressionRecordView {
-  identity?: ProgressionRecordIdentityView;
-  /** @minimum 0 */
-  level?: number;
-  navigation: RecordNavigationView;
-  title: string;
-}
-
-export interface ProgressionStepView {
-  /** Independently assigned positions keep their own member occurrences. */
-  independent?: boolean;
-  /** Checked occurrences of the traced member on a reverse visit. */
-  member_routes?: ProgressionAccessOccurrenceView[];
-  /** One checked source and its relevant inputs, shared in both directions. */
-  offer: string;
-  /** Complete effective domain, before browsing or pagination. */
-  pool: string;
-  /** Shared destination name when an individual slot has its own title. */
-  pool_title?: string;
-  provider: string;
-  /** Equal only for the same choice role, independently of its suppliers. */
-  purpose: string;
-  /** An authored intermediate feature on a provider's outgoing choice. */
-  via?: ProgressionRecordView;
-}
-
-export type ProgressionSubject = {
-  key: string;
-  kind: 'pool';
-} | {
-  key: string;
-  kind: 'choice';
-} | {
-  kind: 'record';
-  record_key: string;
-} | {
-  key: string;
-  kind: 'requirement';
-};
-
-export interface ProgressionLinkView {
-  /**
-     * Original feat limit on a pool offer, independent of browsing filters.
-     * @minimum 0
-     */
-  offer_maximum?: number;
-  /** @minimum 0 */
-  option_count?: number;
-  /** The proposition, independently of the path supplying its proof. */
-  proposition?: string;
-  qualifications?: string[];
-  role: ProgressionLinkRole;
-  step?: ProgressionStepView;
-  subject: ProgressionSubject;
-  title: string;
-  visit_scope?: string;
-  /** Stable evidence within a pair of directed endpoints. Shared by both directions. */
-  witness: string;
 }
 
 export interface ProgressionWitnessView {
@@ -7972,6 +7979,7 @@ export type ProgressionBrowseCategory = typeof ProgressionBrowseCategory[keyof t
 
 
 export const ProgressionBrowseCategory = {
+  feats: 'feats',
   skills: 'skills',
   classes: 'classes',
   ancestries: 'ancestries',
@@ -8053,11 +8061,18 @@ export interface ProgressionContributionView {
   role: ContributionRole;
 }
 
+/**
+ * Independent advancement occasions. They do not count as new grants.
+ */
+export type ProgressionDecisionsViewScheduled = {[key: string]: ProgressionLinkView[]};
+
 export interface ProgressionDecisionsView {
   choices?: ProgressionLinkView[];
   direct_options?: ProgressionAccessPageView;
   facts?: ProgressionLinkView[];
   qualifications?: string[];
+  /** Independent advancement occasions. They do not count as new grants. */
+  scheduled?: ProgressionDecisionsViewScheduled;
 }
 
 export interface ProgressionDirectoryEntryView {
@@ -8431,6 +8446,7 @@ export interface ProgressionInputOptionView {
 }
 
 export interface ProgressionInputView {
+  groups?: boolean;
   key: string;
   label: string;
   /** @minimum 0 */
@@ -8442,6 +8458,7 @@ export interface ProgressionInputView {
   origin?: string;
   placeholder: string;
   selected: ProgressionInputOptionView[];
+  toggle?: boolean;
   /** @minimum 0 */
   total: number;
 }

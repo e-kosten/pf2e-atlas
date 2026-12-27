@@ -190,6 +190,11 @@ impl Builder<'_> {
                 .collect();
             pool.offers.push(offer);
         }
+        self.bind_catalog_members();
+        Ok(())
+    }
+
+    pub(super) fn bind_catalog_members(&mut self) {
         for pool in self.result.pools.values_mut() {
             for offer in &mut pool.offers {
                 if matches!(
@@ -201,6 +206,5 @@ impl Builder<'_> {
                 }
             }
         }
-        Ok(())
     }
 }

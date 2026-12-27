@@ -451,6 +451,23 @@
   gap: var(--space-control);
   max-inline-size: 100%;
 }
+.record-progression__level-pair,
+.record-progression__feat-filters,
+.record-progression__leave-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control);
+  max-inline-size: 100%;
+}
+.record-progression__feat-heading:has(.record-progression__feat-filters) {
+  max-inline-size: 100%;
+  justify-content: flex-start;
+  column-gap: var(--space-group);
+}
+.record-progression__leave-pick {
+  flex-basis: 100%;
+}
 .record-progression__feat-level {
   inline-size: 9rem;
 }
@@ -480,7 +497,7 @@
     align-items: flex-start;
   }
   .record-progression__level-controls,
-  .record-progression__level-controls > [data-progression-input="level"]:first-child,
+  .record-progression__level-pair > [data-progression-input="level"]:first-child,
   .record-progression__feat-level {
     inline-size: 100%;
   }
@@ -818,4 +835,20 @@
 }
 .progression-page__path-choices .ant-btn-text {
   justify-content: flex-start;
+}
+
+.progression-path__groups {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.progression-path__groups {
+  display: grid;
+  gap: 0.375rem;
+}
+
+.progression-path__groups .ant-radio-group {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
 }

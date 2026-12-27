@@ -834,6 +834,11 @@ export function inspectorGroups(
         !selectedItem?.decision
       )
         return section("contributes_to");
+      if (!incoming && choice.scheduleGroup)
+        return {
+          ...section("choices", choice.scheduleGroup),
+          key: "schedule-" + choice.scheduleGroup,
+        };
       if (!incoming && choice.memberLevel !== undefined)
         return section("direct_options");
       return accessSection(choice.route, incoming, family, choice.fromLink);
@@ -986,15 +991,18 @@ export function levelSections(group: InspectorSection): InspectorSection[] {
   )
     return [];
   const levels = new Map<number | null, InspectorRow[]>();
+  let needsOfferedLevel = false;
   for (const row of group.rows) {
     if (!("choice" in row) || row.choice.kind !== "access") return [];
     const level = members ? row.choice.memberLevel : featLevel(row.choice.route);
     if (level === undefined) return [];
+    if (level != null && distinctPrintedLevel(row.choice.route) != null)
+      needsOfferedLevel = true;
     const rows = levels.get(level) ?? [];
     rows.push(row);
     levels.set(level, rows);
   }
-  if (members && levels.size < 2) return [];
+  if (members && levels.size < 2 && !needsOfferedLevel) return [];
   return [...levels]
     .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
     .map(([level, rows]) => ({

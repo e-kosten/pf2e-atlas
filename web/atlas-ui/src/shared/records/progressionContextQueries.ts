@@ -33,7 +33,7 @@ export function isCollection(
 ) {
   return (
     target?.kind === "pool" ||
-    (target?.kind === "requirement" &&
+    ((target?.kind === "requirement" || target?.kind === "choice") &&
       !!context?.collection &&
       sameTarget(target, { ...context.target, visit_scope: context.visit_scope }))
   );

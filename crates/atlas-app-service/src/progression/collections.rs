@@ -3,6 +3,7 @@
 mod catalog;
 mod levels;
 mod offers;
+pub(crate) mod slots;
 pub(super) use offers::{RecordOffers, member_origin};
 pub(in crate::progression) mod spells;
 #[cfg(test)]
@@ -69,6 +70,10 @@ pub(super) fn key(text: &str) -> AppServiceResult<Option<PoolKey>> {
 #[derive(Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Route {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    positive: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    general_only: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     exact: Option<levels::Exact>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -312,6 +317,20 @@ impl<'a> Visit<'a> {
             return_choice,
         };
         visit.filter(maximum, exact)?;
+        if visit.route.general_only {
+            if !matches!(key, PoolKey::General) || !visit.can_filter_options() {
+                return Err(invalid());
+            }
+            let general =
+                reader.feat_role_keys(atlas_record::progression::feat_slots::Role::General)?;
+            visit.filtered = Some(visit.members().intersection(&general).cloned().collect());
+        }
+        if visit.route.positive {
+            if !visit.can_filter_options() {
+                return Err(invalid());
+            }
+            visit.filtered = Some(choices::totals::positive(reader, visit.members())?);
+        }
         if visit
             .route
             .member
@@ -321,6 +340,9 @@ impl<'a> Visit<'a> {
             return Err(invalid());
         }
         Ok(visit)
+    }
+    fn can_filter_options(&self) -> bool {
+        levels::supported(self.key) && self.route.inputs.empty()
     }
     fn members(&self) -> &BTreeSet<RecordKey> {
         self.filtered.as_ref().unwrap_or_else(|| self.domain())
@@ -677,6 +699,10 @@ pub(super) fn read(
             if n == 0 {
                 qualifications.push(if visit.collection.members.is_empty() {
                     "This collection has no options in this reference.".into()
+                } else if visit.route.positive {
+                    "No feats lead to options with these filters.".into()
+                } else if visit.route.general_only {
+                    "No General feats match these filters.".into()
                 } else if visit.filtered.is_some() {
                     "No options match this level.".into()
                 } else {
@@ -742,12 +768,56 @@ pub(super) fn describe(
             let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
             let mut visit = Visit::bind(reader, &key, &pools, scope)?;
             if let Some(change) = edit {
-                ctx.visit_scope = visit.edit_level(change)?;
+                ctx.visit_scope =
+                    if matches!(change.input.as_str(), slots::POSITIVE | slots::GENERAL_ONLY)
+                        && visit.can_filter_options()
+                    {
+                        let mut route = visit.address();
+                        if change.input == slots::GENERAL_ONLY {
+                            if !matches!(key, PoolKey::General) {
+                                return Err(invalid());
+                            }
+                            route.general_only = slots::toggle(change)?;
+                        } else {
+                            route.positive = slots::toggle(change)?;
+                        }
+                        route.member = None;
+                        route.scope(&key)?
+                    } else {
+                        visit.edit_level(change)?
+                    };
                 visit = Visit::bind(reader, &key, &pools, ctx.visit_scope.as_deref())?;
             }
             visit.describe_level(reader, ctx)?;
+            if visit.can_filter_options() {
+                slots::filter_controls(
+                    &mut ctx.controls,
+                    &key,
+                    visit.route.general_only,
+                    visit.route.positive,
+                );
+            }
             ctx.collection = true;
             ctx.option_count = visit.count();
+            if let PoolKey::Class(owner) = &key
+                && visit.active.is_none()
+                && visit.group.is_none()
+            {
+                ctx.exits.push(ProgressionLinkView {
+                    title: "Explore scheduled feat choices".into(),
+                    subject: ProgressionSubject::Record {
+                        record_key: owner.to_string(),
+                    },
+                    role: ProgressionLinkRole::General,
+                    witness: format!("advancement:{owner}"),
+                    qualifications: vec![],
+                    option_count: None,
+                    proposition: None,
+                    step: None,
+                    offer_maximum: None,
+                    visit_scope: None,
+                });
+            }
             ctx.traced_member = visit.route.member.as_ref().map(ToString::to_string);
             if visit.route.member.as_ref().is_some_and(|member| {
                 visit
