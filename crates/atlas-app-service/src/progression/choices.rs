@@ -669,13 +669,13 @@ const NO_INITIAL_FEAT: &str =
 
 /// Only a shared decision issues scoped member links. A local offer
 /// can have several witnesses, and a bonus feat uses the incoming selection.
-pub(super) enum CandidateSource<'a> {
+enum CandidateSource<'a> {
     Local(&'a [&'a BuildRoute]),
     Initial(&'a BuildRoute),
     Shared(&'a BuildRoute, &'a ChoiceScope, &'a super::paths::Answers),
 }
 
-pub(super) fn candidate_page(
+fn candidate_page(
     retrieval: &ChoiceProjection<'_>,
     all: &BTreeSet<RecordKey>,
     source: CandidateSource<'_>,
