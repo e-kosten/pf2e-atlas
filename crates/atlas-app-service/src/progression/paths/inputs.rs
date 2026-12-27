@@ -5,17 +5,17 @@ pub(super) use local::local_key;
 const PAGE: usize = 40;
 use selector::{ACCESS, CLASS};
 
-pub(super) struct Question {
+pub(in crate::progression) struct Question {
     pub key: String,
     pub(super) editable: bool,
     label: String,
     limit: usize,
-    pub(super) values: BTreeMap<String, String>,
+    pub(in crate::progression) values: BTreeMap<String, String>,
     origin: Option<String>,
     restriction: Option<local::Restriction>,
 }
 impl Question {
-    pub(super) fn new(key: &str, label: &str, limit: usize) -> Self {
+    pub(in crate::progression) fn new(key: &str, label: &str, limit: usize) -> Self {
         Self {
             key: key.into(),
             editable: true,
@@ -26,7 +26,7 @@ impl Question {
             restriction: None,
         }
     }
-    pub(super) fn records(
+    pub(in crate::progression) fn records(
         &mut self,
         reader: &ChoiceProjection<'_>,
         keys: &BTreeSet<RecordKey>,
@@ -74,6 +74,8 @@ impl Question {
             .map(|(k, t)| option(k, t))
             .collect();
         Ok(ProgressionInputView {
+            toggle: false,
+            groups: false,
             key: self.key.clone(),
             label: self.label.clone(),
             placeholder: match self.key.as_str() {
@@ -155,6 +157,9 @@ pub(super) fn questions(
         }
     }
     if matches!(path.target, ProgressionSubject::Record { .. }) {
+        if let Some(choice) = &reader.skill_choice {
+            questions.push(choice.question());
+        }
         for route in reader.catalog.from_provider(owner) {
             if route.decision.choice.is_none()
                 && let Some(question) = local::question(reader, route)?
@@ -167,7 +172,10 @@ pub(super) fn questions(
     Ok(questions)
 }
 
-pub(super) fn validate(questions: &[Question], answers: &Answers) -> AppServiceResult<()> {
+pub(in crate::progression) fn validate(
+    questions: &[Question],
+    answers: &Answers,
+) -> AppServiceResult<()> {
     for (input, values) in answers {
         let question = questions
             .iter()
@@ -182,7 +190,7 @@ pub(super) fn validate(questions: &[Question], answers: &Answers) -> AppServiceR
     }
     Ok(())
 }
-pub(super) fn apply(
+pub(in crate::progression) fn apply(
     edit: &ProgressionInputEdit,
     questions: &[Question],
     answers: &mut Answers,

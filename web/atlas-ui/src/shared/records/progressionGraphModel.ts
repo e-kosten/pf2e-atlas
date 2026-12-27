@@ -169,6 +169,7 @@ export type GraphChoice = {
       memberLevel?: number | null;
       read?: RecordNavigationView;
       fromLink?: boolean;
+      scheduleGroup?: string;
       supplier?: ProgressionChoiceSourceView;
       comparison?: GraphItem;
       contribution?: GraphContribution;
@@ -743,7 +744,9 @@ export function selectionCard(
   step: ProgressionStepView | undefined,
   role: ProgressionLinkView["role"] | undefined,
 ) {
-  if (role === "pool" && !step?.independent)
+  // A scheduled pick is a distinct occasion, but its feat is shared.
+  // Each drawn edge retains its own scoped visit.
+  if (step?.scheduled || (role === "pool" && !step?.independent))
     return subjectId({ kind: "record", record_key: record });
   if (step) return JSON.stringify(["selection", step.purpose, record]);
 }
@@ -804,7 +807,9 @@ function insertIntermediates(
   }
 }
 
-export function poolCard(step: ProgressionStepView) {
+export function poolCard(step: ProgressionStepView, subject: ProgressionTarget) {
+  // Match the class schedule's lightweight link before any group is loaded.
+  if (step.scheduled) return subjectId({ ...subject, visit_scope: undefined });
   return "pool/" + step.pool;
 }
 
@@ -816,7 +821,7 @@ export function linkItem(link: ProgressionLinkView): GraphItem {
     label: link.title,
     displayKey:
       link.step && target.kind !== "record"
-        ? poolCard(link.step)
+        ? poolCard(link.step, link.subject)
         : link.proposition
           ? "fact/" + link.proposition
           : undefined,
@@ -1066,12 +1071,17 @@ export function* branchChoices(
               ? prior?.step.offer || member?.offer || undefined
               : undefined,
             kind: supplied ? "offer" : member || reverse ? "member" : "consequence",
-            label: supplied
-              ? (prior?.label ?? item.label)
-              : (prior?.label ??
-                offer?.providerLabel ??
-                item.sourceLabel ??
-                item.label),
+            label:
+              proof.scheduled && (member || reverse)
+                ? reverse
+                  ? neighbor.label
+                  : (offer?.providerLabel ?? item.label)
+                : supplied
+                  ? (prior?.label ?? item.label)
+                  : (prior?.label ??
+                    offer?.providerLabel ??
+                    item.sourceLabel ??
+                    item.label),
             target: reverse ? owner : next,
             count: reverse
               ? item.optionCount
@@ -1093,6 +1103,8 @@ export function* branchChoices(
         : (action?.witness ?? route.id);
     // For a scoped grant the endpoints already identify the exact path,
     // including edits. Its reverse read can precede the membership proof.
+    // An ordinary scheduled member and its reverse source carry distinct
+    // link witnesses. Their common identity is the pick offer and member.
     const occurrence = scopedGrant
       ? JSON.stringify([source, target, route.id])
       : evidence
@@ -1101,7 +1113,11 @@ export function* branchChoices(
             target,
             evidence.step.offer,
             evidence.kind,
-            witness,
+            evidence.step.scheduled &&
+            evidence.kind === "member" &&
+            !evidence.step.scheduled.archetype
+              ? evidence.step.offer
+              : witness,
             ...(evidence.predecessor ? [evidence.predecessor] : []),
           ])
         : contribution
@@ -1148,7 +1164,8 @@ export function* branchChoices(
     const member =
       "id" in entry && parent && parent.kind !== "record" ? entry : undefined;
     const memberLevel =
-      member && (parent?.kind === "choice" ? null : poolMemberLevel(member));
+      member &&
+      (parent?.kind === "choice" && !step?.scheduled ? null : poolMemberLevel(member));
     const options = entry.actions?.length ? entry.actions : [undefined];
     for (const action of options) {
       const next = entryItem(entry);
@@ -1255,10 +1272,16 @@ export function* branchChoices(
     case "graph": {
       const incoming = view.direction === "incoming";
       const decisions = view.page.decisions;
+      const scheduled = new Map(
+        Object.entries(decisions?.scheduled ?? {}).flatMap(([title, links]) =>
+          links.map((link) => [link, title] as const),
+        ),
+      );
       for (const link of [
         ...(view.page.facts ?? []),
         ...(decisions?.facts ?? []),
         ...(decisions?.choices ?? []),
+        ...scheduled.keys(),
       ]) {
         const origins =
           incoming && !link.step
@@ -1324,6 +1347,7 @@ export function* branchChoices(
           continue;
         }
         const relation = access(next, route, incoming, { action: link });
+        if (relation.kind === "access") relation.scheduleGroup = scheduled.get(link);
         if (origin) {
           relation.id = origin.path.id;
           relation.route = { ...route, path: origin.path };

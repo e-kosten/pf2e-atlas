@@ -221,7 +221,7 @@ impl Visit<'_> {
                     title: format!("At level {n}"),
                 });
             }
-            if self.valid_exact(Exact::Unlisted) {
+            if self.ceiling.is_none() && self.valid_exact(Exact::Unlisted) {
                 ctx.levels.push(ProgressionInputOptionView {
                     key: Exact::Unlisted.key(),
                     title: "Unlisted".into(),

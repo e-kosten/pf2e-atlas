@@ -201,6 +201,14 @@ attachment exposes the history controls in the workspace header.
 ## Browser/backend compatibility
 
 Progression projects the same prepared decisions into browser and CLI JSON.
+Protocol revision 49 adds scheduled feat choices to class advancement, a
+Feats finder category and grouped and toggle inputs. The class Graph can
+send lightweight schedule links without expanding their membership. A
+resolved scheduled step binds the selected member to that exact pick.
+When a later archetype feat is selected the service also supplies its
+archetype provider and matching offer. An older client cannot verify
+this distinction and must reload with the matching backend.
+
 Protocol revision 48 interprets a browsable multi-slot feat offer as
 separate destinations. It also removes `direct_choice`. Follow the scoped
 link in `choices` and read the choice overview and subsequent choice

@@ -129,7 +129,9 @@ impl AtlasAppService {
                 .transpose()?;
             let mut result = if choice {
                 let reader = projection.as_mut().ok_or_else(not_found)?;
-                if super::paths::selector::is_key(&request.key) {
+                if super::collections::slots::is_key(&request.key) {
+                    super::collections::slots::read(reader, &request)?
+                } else if super::paths::selector::is_key(&request.key) {
                     super::paths::selector::read(reader, &request)?
                 } else if let Some(key) = pool {
                     super::collections::read(reader, key, &request)?

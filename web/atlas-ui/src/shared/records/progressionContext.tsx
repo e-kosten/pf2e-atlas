@@ -1,5 +1,5 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { Button, Select, Space, Typography, type InputRef } from "antd";
+import { Button, Radio, Select, Space, Typography, type InputRef } from "antd";
 import { X } from "lucide-react";
 import { searchableSelectProps } from "../ui/pickers/searchableSelectProps";
 import { ChoicePicker } from "../ui/pickers/ChoicePicker";
@@ -138,6 +138,24 @@ function PathInput({
       },
       control.current,
       input.multiple ? undefined : titleFor(value),
+    );
+  }
+  if (input.groups) {
+    return (
+      <div
+        ref={control}
+        data-progression-input={input.key}
+        className="progression-path__groups"
+      >
+        <span id={id}>{input.label}</span>
+        <Radio.Group
+          aria-labelledby={id}
+          value={selected[0]}
+          options={choices}
+          disabled={disabled}
+          onChange={(event) => change(event.target.value)}
+        />
+      </div>
     );
   }
   const failure = page.error ? (
@@ -346,7 +364,8 @@ export function ProgressionControls({
       />
     );
   if (!result.data) return loading ? <div role="status">Loading path…</div> : null;
-  const { controls, option_count, exits, empty_reason } = result.data;
+  const { option_count, exits, empty_reason } = result.data;
+  const controls = result.data.controls?.filter((control) => !control.toggle);
   const selected = controls
     ?.flatMap((input) => input.selected.map((option) => option.title))
     .join(" · ");
@@ -356,11 +375,16 @@ export function ProgressionControls({
     (result.data.label !== selected ? result.data.label : undefined) ??
     (graph && selected ? "Current path" : undefined);
   if (!label && !controls?.length && !exits?.length && !empty_reason) return null;
+  const recovery =
+    activation?.pending?.recovery?.sourceId === id
+      ? activation.pending.recovery.link
+      : undefined;
   const pending = activation?.pending?.sourceId === id ? activation.pending : undefined;
   // A choice with only a link back to its full set already has a total
   // on Options. Keep that link next to the qualification it removes.
   const count =
-    target.kind === "choice" && !controls?.length && !label
+    (!graph && result.data.collection && !controls?.length) ||
+    (target.kind === "choice" && !controls?.length && !label)
       ? undefined
       : optionSummary(option_count);
   return (
@@ -413,10 +437,10 @@ export function ProgressionControls({
           {empty_reason}
         </span>
       )}
-      {pending?.recovery && (
+      {recovery && (
         <div role="status">
           This path is no longer available with those answers.{" "}
-          <ListLink link={pending.recovery} />{" "}
+          <ListLink link={recovery} />{" "}
           <Button size="small" onClick={activation?.cancel}>
             Cancel
           </Button>

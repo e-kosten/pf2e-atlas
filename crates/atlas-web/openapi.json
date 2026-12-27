@@ -4091,6 +4091,9 @@
           "kind": {
             "$ref": "#/components/schemas/ClassScheduleKind"
           },
+          "progression": {
+            "$ref": "#/components/schemas/ProgressionLinkView"
+          },
           "search": {
             "oneOf": [
               {
@@ -20081,6 +20084,7 @@
       },
       "ProgressionBrowseCategory": {
         "enum": [
+          "feats",
           "skills",
           "classes",
           "ancestries",
@@ -20234,6 +20238,19 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "scheduled": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/ProgressionLinkView"
+              },
+              "type": "array"
+            },
+            "description": "Independent advancement occasions. They do not count as new grants.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
           }
         },
         "type": "object"
@@ -21175,6 +21192,9 @@
       "ProgressionInputView": {
         "additionalProperties": false,
         "properties": {
+          "groups": {
+            "type": "boolean"
+          },
           "key": {
             "type": "string"
           },
@@ -21209,6 +21229,9 @@
               "$ref": "#/components/schemas/ProgressionInputOptionView"
             },
             "type": "array"
+          },
+          "toggle": {
+            "type": "boolean"
           },
           "total": {
             "minimum": 0,
@@ -23377,6 +23400,15 @@
           }
         ]
       },
+      "ProgressionScheduledPickView": {
+        "properties": {
+          "archetype": {
+            "description": "Later feats have a real archetype offer in addition to the scheduled pick.",
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
       "ProgressionSearchAction": {
         "properties": {
           "clause_id": {
@@ -23579,6 +23611,9 @@
           "purpose": {
             "description": "Equal only for the same choice role, independently of its suppliers.",
             "type": "string"
+          },
+          "scheduled": {
+            "$ref": "#/components/schemas/ProgressionScheduledPickView"
           },
           "via": {
             "$ref": "#/components/schemas/ProgressionRecordView",

@@ -26,6 +26,7 @@ pub use identity::{
     legacy_subject_key, proficiency_rank, selected_class_option, skill_rank,
     skill_rank_subject_key,
 };
+pub mod feat_slots;
 mod mappings;
 mod outcomes;
 mod parse;
@@ -89,12 +90,13 @@ static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
 
 /// Canonical inputs in reference fingerprint order. Preparation reads the
 /// same bytes lazily, without hashing TOML formatting or filesystem order.
-pub const REFERENCE_INPUTS: [&str; 5] = [
+pub const REFERENCE_INPUTS: [&str; 6] = [
     companions::CATALOG,
     MAPPING_INPUT,
     GRANT_EVIDENCE,
     GRANT_REVIEWS,
     decisions::DECLARATIONS,
+    feat_slots::DECLARATIONS,
 ];
 
 /// Identifies a reviewed mind for labeling an existing grant pool. Membership
@@ -399,6 +401,7 @@ impl ProgressionCandidate {
 impl ProgressionIndex {
     pub fn new() -> Result<Self, &'static str> {
         decisions::validate()?;
+        feat_slots::validate()?;
         let mappings = prerequisite_mappings()?;
         Ok(Self {
             mappings: &mappings.mappings,

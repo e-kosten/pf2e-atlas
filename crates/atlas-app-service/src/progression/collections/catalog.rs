@@ -176,7 +176,9 @@ impl Visit<'_> {
                     .filter(|_| self.matches(member, self.exact, None));
                 for access in offer.witnesses.get(member).into_iter().flatten() {
                     let mechanism = &access.fact.mechanism;
-                    if matches!(exact, Some(levels::Exact::At(n)) if n != mechanism.level()) {
+                    if matches!(exact, Some(levels::Exact::At(n)) if n != mechanism.level())
+                        || self.maximum.is_some_and(|limit| mechanism.level() > limit)
+                    {
                         continue;
                     }
                     let Some(route) = occurrence::explicit(access, member, level) else {

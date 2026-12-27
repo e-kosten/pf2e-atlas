@@ -330,6 +330,86 @@ impl<'a> Builder<'a> {
 }
 
 impl SqliteIndexReader {
+    /// Only build the base pools and journal offers needed by this selection.
+    /// The provider and witnesses remain authoritative at each offered level.
+    pub fn feat_slot_pools(
+        &self,
+        catalog: &BuildCatalog,
+        base: &PoolKey,
+    ) -> Result<PoolCatalog, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(PoolCatalog::default());
+        };
+        let keys = BTreeSet::from([base.clone(), PoolKey::Dedication]);
+        let mut b = Builder::new(
+            self,
+            catalog,
+            &packs,
+            Scope {
+                pools: Some(&keys),
+                records: None,
+            },
+        );
+        if matches!(base, PoolKey::Class(_)) {
+            b.classes()?;
+        }
+        b.facets()?;
+        if !matches!(base, PoolKey::General) {
+            b.scope.pools = None;
+            b.archetypes()?;
+        }
+        b.bind_catalog_members();
+        b.order()?;
+        Ok(b.result)
+    }
+
+    pub fn feat_role_keys(
+        &self,
+        role: atlas_record::progression::feat_slots::Role,
+    ) -> Result<BTreeSet<RecordKey>, IndexError> {
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT r.key FROM record_progression p JOIN records r USING(record_id)
+          WHERE p.part=0 AND json_extract(p.membership_json,'$.feat')=json_extract(?1,'$')",
+        )?;
+        stmt.query_map([serde_json::to_string(&role)?], |row| {
+            row.get::<_, String>(0)
+        })?
+        .map(|row| indexed_key(row?))
+        .collect()
+    }
+
+    pub fn skill_associations(
+        &self,
+        keys: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, BTreeSet<String>>, IndexError> {
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(
+            "SELECT r.key, p.requirements_json, json_extract(p.membership_json,'$.associations')
+            FROM json_each(?1) k JOIN records r ON r.key=k.value
+            JOIN record_progression p ON p.record_id=r.record_id AND p.part=0
+            WHERE json_extract(p.membership_json,'$.feat') IN ('skill','archetype_skill')",
+        )?;
+        let mut rows = stmt.query([serde_json::to_string(keys)?])?;
+        let mut result = BTreeMap::new();
+        while let Some(row) = rows.next()? {
+            let clauses: Vec<atlas_record::progression::PrerequisiteClause> = row
+                .get::<_, Option<String>>(1)?
+                .map(|s| serde_json::from_str(&s))
+                .transpose()?
+                .unwrap_or_default();
+            let exceptions = row
+                .get::<_, Option<String>>(2)?
+                .map(|s| serde_json::from_str(&s))
+                .transpose()?
+                .unwrap_or_default();
+            result.insert(
+                indexed_key(row.get(0)?)?,
+                atlas_record::progression::feat_slots::associations(&clauses, exceptions),
+            );
+        }
+        Ok(result)
+    }
     pub fn progression_pools(
         &self,
         catalog: &BuildCatalog,

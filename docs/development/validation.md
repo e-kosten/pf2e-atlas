@@ -58,6 +58,15 @@ cargo test --locked -p atlas-cli --test progression -- --include-ignored
 cargo test --locked -p atlas-app-service --lib progression:: -- --ignored --nocapture
 ```
 
+The record tests include `audit_feat_slot_declarations` against the source
+pin. The service tests include `audit_feat_slots` against the private index.
+Compare the class fields with every emitted occurrence and the positive
+filter with an exhaustive walk of unfiltered pages. Check native and
+archetype levels independently. In a browser, compare Rogue’s level 3
+General and Skill picks, then use the Feats finder to reach Battle Medicine
+and follow Medic Dedication beyond the starting maximum. Verify that
+changing a style or provider leaves other graph branches intact.
+
 For shared progression choices, compare the service grouping with the
 complete declared domains and check both directions. Draw a member before
 and after adding another source. Verify that a different pool requires a

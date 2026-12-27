@@ -188,6 +188,24 @@ use the same selector resolver. Discovery requires one supported selector and a
 matching first feat. A valid later page can be empty after the pool is exhausted.
 Scheduled and fixed grants share the same checked facts across Progression pages, record hints, and Search. During preparation, verified class slots establish scheduled levels. Readers
 use the published class schedule and directed award rows.
+The class schedule is also the authority for scheduled feat choices. The
+service checks the owning class, field, position and level before opening a
+pick. A class overview only lists the occurrences. Opening a pick resolves
+its groups in batches. A named archetype offer uses its own level and cost.
+Keep each supported witness, count distinct records across groups and apply
+the immediate downstream count filter before paging. A required dedication
+uses a checked class archetype entry. Changing an answer affects this visit
+alone. No scheduled pick adds a reverse grant or contributes to class totals.
+
+For restricted Skill picks, a positive skill proficiency in any branch
+can establish a discovery match. Keep the original ranks, other branches
+and access conditions. The reviewed exceptions and feature identities live
+in [the feat declarations](../../crates/atlas-record/src/progression/feat_slots.json).
+Skillful Lessons admits mental skills and Lore. All five verified methodology
+skills already qualify. Stylish Tricks admits Acrobatics plus the selected
+style skill. Without a style, show which styles support each possibility.
+A missing association cannot admit a feat to a restricted pick.
+
 Progression pages keep the offered level, printed feat level and selector
 level distinct. With `browse_selections`, Adopted Ancestry presents the
 verified ancestry choices before their native feat pools. The default read

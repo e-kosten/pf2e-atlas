@@ -19,6 +19,7 @@ export type ProgressionResultsOrigin = { visit: string; results: ProgressionResu
 
 export const browseCategories = [
   "skills",
+  "feats",
   "classes",
   "archetypes",
   "ancestries",

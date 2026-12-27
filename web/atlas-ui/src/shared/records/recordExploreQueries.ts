@@ -84,6 +84,8 @@ function sameOffer(expected: Step | undefined, actual: Step | undefined) {
     expected.pool === actual.pool &&
     expected.provider === actual.provider &&
     expected.purpose === actual.purpose &&
+    !!expected.scheduled === !!actual.scheduled &&
+    expected.scheduled?.archetype === actual.scheduled?.archetype &&
     !!expected.independent === !!actual.independent
   );
 }
@@ -1016,15 +1018,21 @@ function validMemberPage(
       if (!key || !id || seen.has(key) || requirements?.kind !== "included")
         return false;
       seen.add(key);
-      if (provider && !routes.length) return false;
+      // Ordinary scheduled picks are navigation, with no synthetic offer
+      // for each member. Later archetype feats retain the real provider.
+      const scheduled = expected?.scheduled;
+      if (scheduled && (!named || !expected?.independent)) return false;
+      if (scheduled && !scheduled.archetype && routes.length) return false;
+      if ((scheduled ? scheduled.archetype : provider) && !routes.length) return false;
       if (
         !routes.every(
           (route) =>
             route.id &&
             route.kind === "offer" &&
             route.target === key &&
-            (!provider || route.provider === provider) &&
+            (!provider || route.provider === (scheduled?.archetype ?? provider)) &&
             (!named ||
+              (scheduled?.archetype && route.mechanism.kind === "archetype_feat") ||
               (route.mechanism.kind === "build_choice" &&
                 route.mechanism.choice === owner.key) ||
               (route.mechanism.kind === "selectable" && route.id === id)),

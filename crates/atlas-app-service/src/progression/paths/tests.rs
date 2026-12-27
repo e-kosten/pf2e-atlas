@@ -797,7 +797,10 @@ fn audit_path_slots() {
     assert_ne!(first_step.pool, second_step.pool);
     assert_ne!(first_step.purpose, second_step.purpose);
     let general = atlas.offers("feats-srd:D3SuA5MaKucO1flE", None);
-    let general = general.iter().find(|p| p.option_count == Some(99)).unwrap();
+    let general = general
+        .iter()
+        .find(|p| p.option_count == Some(103))
+        .unwrap();
     let (sources, page) = atlas.pool(general);
     let human = sources
         .entries

@@ -86,6 +86,10 @@ export function followVisit(
       path: path.id,
       offer: path.inputOffer ?? path.evidence?.step.offer,
     };
+  const target = saved.poolVisits?.get(id);
+  if (target && (card?.step?.scheduled || !card?.arrivals?.length)) {
+    return { anchor: id, target };
+  }
   if (card?.arrivals?.length) {
     const prior = from && activeArrival(saved, from);
     const provider = from && graphSubject(from);
@@ -134,6 +138,4 @@ export function followVisit(
     };
   }
   if (path?.anchor === id) return { anchor: id, target: path.owner, path: path.id };
-  const target = saved.poolVisits?.get(id);
-  if (target) return { anchor: id, target };
 }
