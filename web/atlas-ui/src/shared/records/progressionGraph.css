@@ -347,7 +347,7 @@
 .progression-graph__node[data-connector-endpoint]:has(
     > .progression-graph__card:focus
   ) {
-  background: var(--selection-bg);
+  background-color: var(--selection-bg);
 }
 .progression-graph__node[data-selected],
 .progression-graph__node[data-connector-endpoint] {
