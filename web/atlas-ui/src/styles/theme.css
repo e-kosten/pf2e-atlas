@@ -25,7 +25,7 @@
   --action-border: #866124;
   --resource-fill: #654513;
   --resource-text: #fffdf7;
-  --focus: #385c36;
+  --focus: #185a83;
   --hover: #efe5d4;
   --field-border: #7c6b57;
   --inspected: #7c6b57;
@@ -95,7 +95,7 @@
   --hp-current-text: #385c36;
   --hp-bloodied-text: #654513;
   --hp-critical-text: #771d19;
-  --hp-temp: #855f97;
+  --hp-temp: #74877d;
   --hp-missing: #efe5d4;
   --radius-sm: 4px;
   --radius-md: 6px;

@@ -147,7 +147,7 @@ function checkPalette(file, source, report) {
     ["wax", 7],
   ]);
   const exceptions =
-    /^(?:(?:light|dark)Accents\.(?:sage|plum|teal)\.(?:text|border|background)|darkAccents\.critical|atlasPalettes\.(?:light|dark)\.hp\.(?:healthy|wounded))$/;
+    /^(?:(?:light|dark)Accents\.(?:sage|plum|teal)\.(?:text|border|background)|darkAccents\.critical|atlasPalettes\.(?:light|dark)\.(?:focus|hp\.(?:healthy|wounded|temporary)))$/;
   const seen = new Set();
   function luminance(hex) {
     const [r, g, b] = hex

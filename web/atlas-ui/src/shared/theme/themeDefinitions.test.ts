@@ -74,7 +74,7 @@ describe("shared control contrast", () => {
       }
       expect(contrast(p.resource.text, p.resource.fill)).toBeGreaterThanOrEqual(4.5);
       expect(p.hover).not.toBe(p.selection.background);
-      expect(p.focus).toBe(p.status.success.text);
+      expect(p.focus).not.toBe(p.status.success.text);
       expect(p.focus).not.toBe(p.selection.border);
       expect(antDesignTheme(scheme).components?.Dropdown?.colorPrimary).toBe(p.text);
     });
@@ -225,6 +225,7 @@ describe("Atlas product palette", () => {
         readable(badge.text, badge.background);
         readable(badge.border, badge.background, 3);
       }
+      expect(Object.values(p.rarity.unique)).not.toContain(p.hp.temporary);
       for (const fill of [p.hp.healthy, p.hp.wounded, p.hp.critical, p.hp.temporary])
         readable(fill, p.surface, 3);
       for (const fill of [p.xp.low, p.xp.moderate, p.xp.high]) {

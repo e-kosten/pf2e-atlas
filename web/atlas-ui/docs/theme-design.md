@@ -20,7 +20,7 @@ shared owner. Keep typography, geometry and behavior consistent between themes.
 | Introduce a principal title                  | Use DirectoryHeader, DocumentIdentityHeader or a titled AtlasModal form                                                                            | Fine rules adds one Lora title and a brass rule with a diamond. No title stripe. Skip nested headings, compact confirmations, graph nodes and toolbars.      |
 | Link to a definition                         | Use TraitBadge and ReferenceHelpLink with the supplied destination                                                                                 | Linked and static traits share one container. Only the linked name carries the solid underline. Dotted underlines open context help.                         |
 | Spend a finite turn resource                 | Reuse `EncounterTurnResources` and its `encounter-resource-slot` treatment                                                                         | Available slots stay filled, spent slots outlined. Preserve the glyph and Spend/Restore labels. Do not copy this treatment to arbitrary pressed controls.    |
-| Inspect a participant or move keyboard focus | Neutral inspection outline and sage `--focus` ring                                                                                                 | The current turn keeps its bar under inspection. Inset the ring where an ancestor clips it. Preserve graph selection under keyboard focus.                   |
+| Inspect a participant or move keyboard focus | Neutral inspection outline and blue `--focus` ring                                                                                                 | The current turn keeps its bar under inspection. Inset the ring where an ancestor clips it. Preserve graph selection under keyboard focus.                   |
 
 Author roles in `src/shared/theme/themeDefinitions.ts` and project them through
 `atlasTheme.ts`. Both the desktop tab host and AtlasLayout use
@@ -118,20 +118,22 @@ wording and accessible name available independently of color.
 
 | Intent                                     | Light                       | Dark                        |
 | ------------------------------------------ | --------------------------- | --------------------------- |
-| Focus                                      | #385C36                     | #B6CD9F                     |
+| Focus                                      | #185A83                     | #93CFEE                     |
 | Success and inclusion (text / fill / edge) | #385C36 / #E9EFDE / #537649 | #B6CD9F / #273126 / #82AA73 |
 | Information                                | #345C65 / #E5EEEB / #4E7078 | #A3C9CD / #233235 / #7CAEB7 |
 | Unique                                     | #63377D / #ECE0F2 / #855F97 | #D2AFE8 / #35283D / #A17EBE |
 | Healthy / bloodied / critical HP           | #327942 / #AC6108 / O2      | #75B475 / #E39B36 / #EB7059 |
+| Temporary HP                               | #74877D                     | #A39784                     |
 
 Use `--focus` for keyboard focus and `--selection-border` for a persistent
-selection. Focus reuses sage ink through its own role. A selected Progression
-node keeps its Sealing wax fill. Keyboard focus replaces the wax edge with
-one inset sage ring. Restore the wax edge when focus moves away.
+selection. A selected Progression node keeps its Sealing wax fill. Keyboard
+focus replaces the wax edge with one inset blue ring. Restore the wax edge
+when focus moves away.
 
 Use `HitPointMeter` for HP and shields. Keep Vivid fills, a 1px neutral edge
-at every value, and solid purple temporary HP (the light plum border or dark
-plum text) with a 2px panel divider. Keep the explicit bonus number. Check
+at every value, and solid neutral temporary HP with a 2px panel divider.
+Keep `--hp-temp` opaque to preserve contrast against missing HP, especially
+in light mode. Keep the explicit bonus number. Check
 empty, partial, full and single-point bonus states. The XP meter uses its own
 low, moderate and high roles (success ink, warning ink, then O3 or #EB7059).
 Only the projected XP addition uses stripes.
