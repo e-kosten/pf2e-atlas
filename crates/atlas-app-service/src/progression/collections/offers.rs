@@ -286,8 +286,7 @@ impl Visit<'_> {
         link.witness = witness(self.key, member)?;
         if matches!(offer.source, PoolSource::Archetype | PoolSource::Native) {
             let step = link.step.as_mut().ok_or_else(invalid)?;
-            step.member_routes =
-                member_occurrences(offer, member, self.collection.level(member), evidence)?;
+            step.member_routes = self.member_occurrences(offer, member, evidence)?;
         }
         Ok(())
     }
@@ -427,11 +426,6 @@ pub(in crate::progression) fn member_origin(
     let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
     let visit = Visit::bind(reader, &key, &pools, route.scope(&key)?.as_deref())?;
     let offer = visit.active.ok_or_else(invalid)?;
-    if !matches!(owner(offer), Owner::Collection | Owner::Permission)
-        || !visit.members().contains(member)
-    {
-        return Err(invalid());
-    }
     let mut origin = visit.chosen_source(reader)?.ok_or_else(invalid)?;
     let mut evidence = page::Selection::default();
     visit.bind_member(&mut origin.choice, offer, member, &mut evidence)?;

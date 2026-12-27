@@ -394,7 +394,7 @@ mod tests {
                 .selection_pool_page(&adoption, offset, 12, true, None)
                 .unwrap();
             let graph = reader
-                .read_progression_paths(&adoption, Outgoing, (offset, 12), true, None, None)
+                .read_progression_paths(&adoption, Outgoing, (offset, 12), true, None)
                 .unwrap();
             assert_eq!(direct.has_more, graph.has_more);
             assert!(
@@ -445,7 +445,7 @@ mod tests {
             }
         }
         let reverse = reader
-            .read_progression_paths(&lore, Incoming, (0, 72), true, None, None)
+            .read_progression_paths(&lore, Incoming, (0, 72), true, None)
             .unwrap();
         assert!(reverse.entries.iter().any(|e| e.record_key == adoption));
         eprintln!(

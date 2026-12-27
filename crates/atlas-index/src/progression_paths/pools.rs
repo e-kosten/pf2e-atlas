@@ -158,6 +158,10 @@ impl PoolOffer {
             PoolSource::Decision(route.decision.clone()),
         )
     }
+    pub fn grant_catalog(&mut self, members: &BTreeSet<RecordKey>) {
+        self.members.clone_from(members);
+        self.members.remove(&self.provider);
+    }
     fn new(provider: RecordKey, source: PoolSource) -> Self {
         Self {
             provider,

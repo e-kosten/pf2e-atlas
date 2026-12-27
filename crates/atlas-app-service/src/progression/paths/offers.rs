@@ -7,9 +7,9 @@ use atlas_search::{PoolOffer, PoolSource};
 #[serde(deny_unknown_fields)]
 pub(in crate::progression) struct Inputs {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub decision: Option<ChoiceScope>,
+    decision: Option<ChoiceScope>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub(in crate::progression) answers: Answers,
+    answers: Answers,
 }
 impl Inputs {
     pub(in crate::progression) fn empty(&self) -> bool {
@@ -45,33 +45,17 @@ impl Inputs {
             result.decision = Some(origin);
             result.answers = answers;
         }
-        let mut carry = |key: &str| {
-            if let Some(answer) = reader.answers.get(key) {
-                result.answers.insert(key.into(), answer.clone());
-            }
-        };
         if let PoolSource::Decision(decision) = &offer.source {
             if let Some(scope) = bound
-                && (decision.choice == Some(scope.choice)
-                    && scope.provider.as_ref() == Some(&offer.provider)
-                    || (scope.choice == BuildChoice::Gate
-                        && decision.choice.is_none()
-                        && scope.member.as_ref() == Some(&offer.provider)))
-                && (scope.fact.is_some() || scope.prior.is_some() || scope.member.is_some())
+                && scope.choice == BuildChoice::Gate
+                && scope.member.as_ref() == Some(&offer.provider)
             {
                 result.decision = Some(scope.clone());
             }
-            if let Some(key) = inputs::local_key(&offer.provider, decision) {
-                carry(key);
-            }
-            if let Some(route) = reader
-                .catalog
-                .from_provider(&offer.provider)
-                .find(|r| r.decision == *decision)
+            if let Some(key) = inputs::local_key(&offer.provider, decision)
+                && let Some(answer) = reader.answers.get(key)
             {
-                result
-                    .answers
-                    .extend(forward::choice_inputs(route, &reader.answers));
+                result.answers.insert(key.into(), answer.clone());
             }
         }
         Ok(result)
@@ -86,31 +70,9 @@ impl Inputs {
             return Ok(None);
         }
         let owner = &offer.provider;
-        if matches!(offer.source, PoolSource::Archetype) {
-            let mut current = ChoiceProjection::focused(reader, Some(owner), false)?;
-            let mut path = Path {
-                target: ProgressionSubject::Record {
-                    record_key: owner.to_string(),
-                },
-                base: None,
-                origin: None,
-                answers: self.answers.clone(),
-                trace: Answers::new(),
-            };
-            resolve(&mut current, &mut path, None, None)?;
-            current.answers = self.answers.clone();
-            let (expected, values) = forward::start(&current, owner)?.ok_or_else(invalid)?;
-            if self.decision.as_ref() != Some(&expected) || values != self.answers {
-                return Err(invalid());
-            }
-            return Ok(None);
-        }
-        let PoolSource::Decision(decision) = &offer.source else {
-            return Err(invalid());
-        };
         if let Some(step) = &self.decision
             && step.choice == BuildChoice::Gate
-            && decision.choice.is_none()
+            && matches!(&offer.source,PoolSource::Decision(d) if d.choice.is_none())
         {
             if step.member.as_ref() != Some(owner) || !self.answers.is_empty() {
                 return Err(invalid());
@@ -132,75 +94,42 @@ impl Inputs {
             ));
         }
         let mut projection = ChoiceProjection::focused(reader, Some(owner), false)?;
-        if decision.choice.is_none() {
-            // A local selector belongs to its exact record and rule. Rebuild
-            // the unfiltered domain before accepting a prior from a pool URL.
-            let key = inputs::local_key(owner, decision).ok_or_else(invalid)?;
-            if self.decision.is_some() || self.answers.len() != 1 || !self.answers.contains_key(key)
-            {
-                return Err(invalid());
-            }
-            let mut path = Path {
-                target: ProgressionSubject::Record {
-                    record_key: owner.to_string(),
-                },
-                base: None,
-                origin: None,
-                answers: self.answers.clone(),
-                trace: Answers::new(),
-            };
-            resolve(&mut projection, &mut path, None, None)?;
-            let local = projection
-                .catalog
-                .from_provider(owner)
-                .find(|r| &r.decision == decision)
-                .ok_or_else(invalid)?;
-            return Ok(Some(
-                offer
-                    .members
-                    .intersection(&local.candidates)
-                    .cloned()
-                    .collect(),
-            ));
-        }
-        let choice = decision.choice.ok_or_else(invalid)?;
-        let active = projection
-            .catalog
-            .from_provider(owner)
-            .find(|r| &r.decision == decision)
-            .ok_or_else(invalid)?;
-        let scope = self.decision.clone().unwrap_or_else(|| ChoiceScope {
-            choice,
-            provider: Some(owner.clone()),
-            route: ChoiceScope::discriminator(&projection.catalog, active),
-            prior: None,
-            fact: None,
-            member: None,
-        });
-        if scope.choice != choice
-            || scope.provider.as_ref() != Some(owner)
-            || scope.active(&projection.catalog)?.decision != *decision
-        {
-            return Err(invalid());
-        }
         let mut path = Path {
-            target: ProgressionSubject::Choice {
-                key: choice.id().into(),
+            target: ProgressionSubject::Record {
+                record_key: owner.to_string(),
             },
-            base: Some(scope.encode()?),
-            answers: self.answers.clone(),
+            base: None,
             origin: None,
+            answers: self.answers.clone(),
             trace: Answers::new(),
         };
         resolve(&mut projection, &mut path, None, None)?;
+        projection.answers = path.answers;
+        if matches!(offer.source, PoolSource::Archetype) {
+            let (expected, values) = forward::start(&projection, owner)?.ok_or_else(invalid)?;
+            if self.decision.as_ref() != Some(&expected) || values != self.answers {
+                return Err(invalid());
+            }
+            return Ok(None);
+        }
+        let PoolSource::Decision(decision) = &offer.source else {
+            return Err(invalid());
+        };
+        let key = inputs::local_key(owner, decision).ok_or_else(invalid)?;
+        if self.decision.is_some() || self.answers.len() != 1 || !self.answers.contains_key(key) {
+            return Err(invalid());
+        }
         let route = projection
             .catalog
             .from_provider(owner)
             .find(|r| &r.decision == decision)
             .ok_or_else(invalid)?;
-        let candidates = scope.candidates(&projection.catalog, route);
         Ok(Some(
-            offer.members.intersection(&candidates).cloned().collect(),
+            offer
+                .members
+                .intersection(&route.candidates)
+                .cloned()
+                .collect(),
         ))
     }
 }

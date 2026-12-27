@@ -612,7 +612,6 @@ impl SqliteIndexReader {
         window: (usize, usize),
         browse_selections: bool,
         choices: Option<&BuildCatalog>,
-        allowed: Option<&BTreeSet<RecordKey>>,
     ) -> Result<ProgressionPage<ProgressionPathNeighbor>, IndexError> {
         let (offset, limit) = window;
         let requested = query_limit(limit)?;
@@ -647,14 +646,6 @@ impl SqliteIndexReader {
                     "AND NOT (kind='class_option' AND {far} IN (SELECT r.record_id FROM json_each({keys}) k JOIN records r ON r.key=k.value))"
                 );
             }
-        }
-        if direction == SourceRelationshipDirection::Outgoing
-            && let Some(keys) = allowed
-        {
-            let keys = parameter(&mut parameters, serde_json::to_string(keys)?.into());
-            represented.push_str(&format!(
-                " AND (kind<>'selectable' OR target IN (SELECT r.record_id FROM json_each({keys}) k JOIN records r ON r.key=k.value))"
-            ));
         }
         let sql = format!(
             "WITH edges AS MATERIALIZED (

@@ -63,15 +63,7 @@ pub(super) fn titles<'a>(
             PoolKey::Lineage(t) => format!("{} lineage feats", trait_name(t)),
             PoolKey::Evolution => "Evolution feats".into(),
             PoolKey::Armor => "Armor modifications".into(),
-            PoolKey::Decision(choice) => match choice {
-                BuildChoice::Tactics => "Tactics",
-                BuildChoice::Deity => "Deities",
-                BuildChoice::Ancestry => "Ancestries",
-                BuildChoice::Lesson => "Witch lessons",
-                BuildChoice::SpellcastingArchetype => "Spellcasting archetypes",
-                _ => return Err(invalid()),
-            }
-            .into(),
+            PoolKey::Decision(_) => return Err(invalid()),
             PoolKey::Spells(t) => format!("{} spells", uppercase(t.as_str())),
         };
         result.insert(key.clone(), title);
@@ -98,9 +90,6 @@ pub(super) fn title(reader: &ChoiceProjection<'_>, key: &PoolKey) -> AppServiceR
 pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
     match &offer.source {
         PoolSource::Decision(decision) => {
-            if matches!(decision.mode, Terms::Tactical | Terms::TwoTactics) {
-                return vec![format!("Choose {} basic tactics.", decision.picks)];
-            }
             let mut labels = choices::labels(&BuildRoute {
                 provider: offer.provider.clone(),
                 decision: decision.clone(),
@@ -153,154 +142,185 @@ pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
     }
 }
 
-pub(super) fn occurrences(
-    offer: &PoolOffer,
-    member: &RecordKey,
-    level: Option<u8>,
-) -> AppServiceResult<Vec<ProgressionAccessOccurrenceView>> {
-    use ProgressionAccessMechanismView as Mechanism;
-    use ProgressionRouteEvidenceKind as Evidence;
-    if !offer.members.contains(member) {
-        return Ok(vec![]);
-    }
-    let provider = &offer.provider;
-    let printed = Some(ProgressionRouteLevelView::Printed {});
-    let evidence = |record: &RecordKey, field: String| {
-        occurrence::evidence_view(
-            Evidence::Selection,
-            &SourceContentLocator {
-                record: record.clone(),
-                owners: vec![],
-                field,
-            },
-            None,
-        )
-    };
-    let one = match &offer.source {
-        PoolSource::Archetype => {
-            return Ok(offer
-                .witnesses
-                .get(member)
-                .into_iter()
-                .flatten()
-                .filter_map(|access| occurrence::explicit(access, member, level))
-                .collect());
+impl Visit<'_> {
+    pub(super) fn member_occurrences(
+        &self,
+        offer: &PoolOffer,
+        member: &RecordKey,
+        selection: &mut page::Selection,
+    ) -> AppServiceResult<Vec<ProgressionAccessOccurrenceView>> {
+        let level = self.collection.level(member);
+        use ProgressionAccessMechanismView as Mechanism;
+        use ProgressionRouteEvidenceKind as Evidence;
+        if !offer.members.contains(member) {
+            return Ok(vec![]);
         }
-        PoolSource::Native if offer.ancestry.is_some() => {
-            let (slug, heritage) = offer.ancestry.as_ref().ok_or_else(invalid)?;
-            occurrence::native_ancestry(
-                &NativeAncestryFeat {
-                    ancestry: provider.clone(),
-                    target: member.clone(),
-                    trait_key: slug.clone(),
-                    level,
+        let provider = &offer.provider;
+        let printed = Some(ProgressionRouteLevelView::Printed {});
+        let evidence = |record: &RecordKey, field: String| {
+            occurrence::evidence_view(
+                Evidence::Selection,
+                &SourceContentLocator {
+                    record: record.clone(),
+                    owners: vec![],
+                    field,
                 },
-                heritage,
                 None,
             )
-        }
-        PoolSource::Native if offer.heritage_choice => occurrence::occurrence(
-            provider,
-            member,
-            "heritage",
-            level,
-            Mechanism::BuildChoice {
-                choice: None,
-                picks: 1,
-            },
-            printed,
-            [evidence(member, "/system/ancestry/uuid".into())],
-        ),
-        PoolSource::Native => occurrence::occurrence(
-            provider,
-            member,
-            "class",
-            level,
-            Mechanism::ClassFeat {},
-            printed,
-            [],
-        ),
-        PoolSource::Heritage(locator) => {
-            let Some((trait_key, _)) = &offer.ancestry else {
-                return Ok(vec![]);
-            };
-            occurrence::heritage_feat(
-                provider,
-                member,
-                &AncestryFeatAccess {
-                    trait_key: trait_key.clone(),
-                    locator: locator.clone(),
-                },
-                level,
-            )
-        }
-        PoolSource::Decision(d) => {
-            let fields = d.positions.iter().map(|p| {
-                evidence(
-                    d.via.as_ref().unwrap_or(provider),
-                    format!("/system/rules/{p}"),
-                )
-            });
-            let id = serde_json::to_string(d).map_err(|_| invalid())?;
-            occurrence::occurrence(
-                provider,
-                member,
-                &id,
-                level,
-                Mechanism::BuildChoice {
-                    choice: d.choice.map(|c| c.id().into()),
-                    picks: d.picks,
-                },
-                printed,
-                fields,
-            )
-        }
-        PoolSource::Selector { source, mechanism } => {
-            if let Some(selector) = &offer.selector {
-                return Ok(occurrence::explicit(selector, member, level)
-                    .into_iter()
-                    .collect());
+        };
+        let one = match &offer.source {
+            PoolSource::Archetype => {
+                let mut routes = Vec::new();
+                let exact = self
+                    .exact
+                    .filter(|_| self.matches(member, self.exact, None));
+                for access in offer.witnesses.get(member).into_iter().flatten() {
+                    let mechanism = &access.fact.mechanism;
+                    if matches!(exact, Some(levels::Exact::At(n)) if n != mechanism.level()) {
+                        continue;
+                    }
+                    let Some(route) = occurrence::explicit(access, member, level) else {
+                        continue;
+                    };
+                    if let atlas_record::progression::access::AccessMechanism::ArchetypeFeat {
+                        evidence,
+                        listing,
+                        ..
+                    } = mechanism
+                    {
+                        for citation in std::iter::once(evidence).chain(&listing.supporting) {
+                            if !selection.offers.contains(&citation.field) {
+                                selection.offers.push(citation.field.clone());
+                            }
+                        }
+                    }
+                    selection.terms.insert(
+                        route.id.clone(),
+                        page::Terms::Access(Box::new(mechanism.clone())),
+                    );
+                    routes.push(route);
+                }
+                return Ok(routes);
             }
-            return Ok(occurrence::selection(source, mechanism, member, level)?
-                .into_iter()
-                .collect());
-        }
-        PoolSource::Spell { part, step, effect } => {
-            let Some(spell) = &offer.spell else {
-                return Ok(vec![]);
-            };
-            let Advancement::Spell(change) = &spell.advancement else {
-                return Ok(vec![]);
-            };
-            let picks = match change.effect {
-                SpellAdvancementEffect::SpellbookCantrips { count }
-                | SpellAdvancementEffect::RepertoireCantrips { count }
-                | SpellAdvancementEffect::RepertoireAdditions { count }
-                | SpellAdvancementEffect::SpellbookAdditions { count }
-                | SpellAdvancementEffect::InnateCantrip { count, .. } => count,
-                _ => return Ok(vec![]),
-            };
-            let id = format!("spell:{part}:{step}:{effect}");
-            let source = spell.via.as_ref().unwrap_or(provider);
-            let fields = std::iter::once(evidence(source, change.field.clone())).chain(
-                spell
-                    .trigger
-                    .iter()
-                    .map(|trigger| evidence(provider, trigger.field.clone())),
-            );
-            occurrence::occurrence(
+            PoolSource::Native if offer.ancestry.is_some() => {
+                let (slug, heritage) = offer.ancestry.as_ref().ok_or_else(invalid)?;
+                occurrence::native_ancestry(
+                    &NativeAncestryFeat {
+                        ancestry: provider.clone(),
+                        target: member.clone(),
+                        trait_key: slug.clone(),
+                        level,
+                    },
+                    heritage,
+                    None,
+                )
+            }
+            PoolSource::Native if offer.heritage_choice => occurrence::occurrence(
                 provider,
                 member,
-                &id,
+                "heritage",
                 level,
                 Mechanism::BuildChoice {
                     choice: None,
-                    picks,
+                    picks: 1,
                 },
-                None,
-                fields,
-            )
-        }
-    };
-    Ok(vec![one])
+                printed,
+                [evidence(member, "/system/ancestry/uuid".into())],
+            ),
+            PoolSource::Native => occurrence::occurrence(
+                provider,
+                member,
+                "class",
+                level,
+                Mechanism::ClassFeat {},
+                printed,
+                [],
+            ),
+            PoolSource::Heritage(locator) => {
+                let Some((trait_key, _)) = &offer.ancestry else {
+                    return Ok(vec![]);
+                };
+                occurrence::heritage_feat(
+                    provider,
+                    member,
+                    &AncestryFeatAccess {
+                        trait_key: trait_key.clone(),
+                        locator: locator.clone(),
+                    },
+                    level,
+                )
+            }
+            PoolSource::Decision(d) => {
+                let fields = d.positions.iter().map(|p| {
+                    evidence(
+                        d.via.as_ref().unwrap_or(provider),
+                        format!("/system/rules/{p}"),
+                    )
+                });
+                let id = serde_json::to_string(d).map_err(|_| invalid())?;
+                occurrence::occurrence(
+                    provider,
+                    member,
+                    &id,
+                    level,
+                    Mechanism::BuildChoice {
+                        choice: d.choice.map(|c| c.id().into()),
+                        picks: d.picks,
+                    },
+                    printed,
+                    fields,
+                )
+            }
+            PoolSource::Selector { source, mechanism } => {
+                let occurrence = if let Some(selector) = &offer.selector {
+                    occurrence::explicit(selector, member, level)
+                } else {
+                    occurrence::selection(source, mechanism, member, level)?
+                };
+                if let Some(route) = &occurrence {
+                    selection
+                        .terms
+                        .insert(route.id.clone(), page::Terms::Access(mechanism.clone()));
+                }
+                return Ok(occurrence.into_iter().collect());
+            }
+            PoolSource::Spell { part, step, effect } => {
+                let Some(spell) = &offer.spell else {
+                    return Ok(vec![]);
+                };
+                let Advancement::Spell(change) = &spell.advancement else {
+                    return Ok(vec![]);
+                };
+                let picks = match change.effect {
+                    SpellAdvancementEffect::SpellbookCantrips { count }
+                    | SpellAdvancementEffect::RepertoireCantrips { count }
+                    | SpellAdvancementEffect::RepertoireAdditions { count }
+                    | SpellAdvancementEffect::SpellbookAdditions { count }
+                    | SpellAdvancementEffect::InnateCantrip { count, .. } => count,
+                    _ => return Ok(vec![]),
+                };
+                let id = format!("spell:{part}:{step}:{effect}");
+                let source = spell.via.as_ref().unwrap_or(provider);
+                let fields = std::iter::once(evidence(source, change.field.clone())).chain(
+                    spell
+                        .trigger
+                        .iter()
+                        .map(|trigger| evidence(provider, trigger.field.clone())),
+                );
+                occurrence::occurrence(
+                    provider,
+                    member,
+                    &id,
+                    level,
+                    Mechanism::BuildChoice {
+                        choice: None,
+                        picks,
+                    },
+                    None,
+                    fields,
+                )
+            }
+        };
+        Ok(vec![one])
+    }
 }

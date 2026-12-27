@@ -1,4 +1,5 @@
 mod contributions;
+use super::paths::contributions::Input;
 use super::{
     companion_record, dependents, display_level, navigation, occurrence, path_page,
     proficiency_rank_label, project_matched_page, qualification, record_summaries, record_title,
@@ -21,7 +22,7 @@ use atlas_record::{
     source_content::SourceContentLocator,
 };
 use atlas_search::{AtlasRetrievalService, CompanionAnchor, SourceRelationshipDirection};
-pub(super) use contributions::{Input, contribution_links};
+pub(super) use contributions::contribution_links;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionSubject::{Record, Requirement};

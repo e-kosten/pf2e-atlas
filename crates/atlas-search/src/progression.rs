@@ -166,16 +166,10 @@ impl AtlasRetrievalService {
         window: (usize, usize),
         browse_selections: bool,
         choices: Option<&atlas_index::BuildCatalog>,
-        allowed: Option<&BTreeSet<RecordKey>>,
     ) -> Result<ProgressionPage<atlas_index::ProgressionPathNeighbor>, SearchError> {
-        Ok(self.index.read_progression_paths(
-            key,
-            direction,
-            window,
-            browse_selections,
-            choices,
-            allowed,
-        )?)
+        Ok(self
+            .index
+            .read_progression_paths(key, direction, window, browse_selections, choices)?)
     }
 
     pub fn progression_subject_evidence(

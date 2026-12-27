@@ -31,15 +31,21 @@ pub(super) struct ChoiceProjection<'a> {
 impl<'a> ChoiceProjection<'a> {
     #[cfg(test)]
     pub(super) fn new(retrieval: &'a AtlasRetrievalService) -> AppServiceResult<Self> {
-        Ok(Self {
+        Ok(Self::with_catalog(
+            retrieval,
+            retrieval.build_catalog(None, None, true)?,
+        ))
+    }
+    fn with_catalog(retrieval: &'a AtlasRetrievalService, catalog: BuildCatalog) -> Self {
+        Self {
             retrieval,
             answers: Default::default(),
             trace: Default::default(),
             excluded: Default::default(),
             pool_titles: Default::default(),
             member_origin: None,
-            catalog: retrieval.build_catalog(None, None, true)?,
-        })
+            catalog,
+        }
     }
 
     pub(super) fn build_options(
@@ -90,15 +96,10 @@ impl<'a> ChoiceProjection<'a> {
         ancestry: bool,
     ) -> AppServiceResult<Self> {
         let keys = root.into_iter().cloned().collect();
-        Ok(Self {
+        Ok(Self::with_catalog(
             retrieval,
-            answers: Default::default(),
-            trace: Default::default(),
-            excluded: Default::default(),
-            pool_titles: Default::default(),
-            member_origin: None,
-            catalog: retrieval.build_catalog(Some(&keys), root, ancestry)?,
-        })
+            retrieval.build_catalog(Some(&keys), root, ancestry)?,
+        ))
     }
 }
 impl std::ops::Deref for ChoiceProjection<'_> {
@@ -1032,7 +1033,7 @@ impl RecordBinding {
     pub(super) fn restrict(&self, graph: &mut graph::Options<'_>) {
         graph.membership_only = self.membership_only;
         graph.ancestry_only = self.ancestry_only();
-        graph.input = graph::Input::selected(&self.route);
+        graph.input = super::paths::contributions::Input::selected(&self.route);
     }
 }
 

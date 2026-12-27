@@ -441,7 +441,6 @@ fn verify_records(
             (offset, progression::PAGE_SIZE),
             true,
             Some(&projection.catalog),
-            None,
         )
         .unwrap();
     if outgoing && membership_only {

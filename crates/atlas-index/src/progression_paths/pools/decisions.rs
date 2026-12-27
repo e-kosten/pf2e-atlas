@@ -197,8 +197,7 @@ impl Builder<'_> {
                     PoolSource::Native | PoolSource::Heritage(_) | PoolSource::Archetype
                 ) || matches!(&offer.source,PoolSource::Decision(d) if d.choice==Some(BuildChoice::Ancestry))
                 {
-                    offer.members.clone_from(&pool.members);
-                    offer.members.remove(&offer.provider);
+                    offer.grant_catalog(&pool.members);
                 }
             }
         }

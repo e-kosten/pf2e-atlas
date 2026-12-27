@@ -1559,7 +1559,6 @@ mod tests {
                     SourceRelationshipDirection::Outgoing,
                     (0, 12),
                     false,
-                    None,
                     None
                 )
                 .unwrap()
@@ -1731,7 +1730,6 @@ mod tests {
                         SourceRelationshipDirection::Outgoing,
                         (0, 10),
                         false,
-                        None,
                         None
                     )
                     .unwrap()
@@ -2436,7 +2434,7 @@ mod tests {
             for (start, dir, end) in [(&paragon, Outgoing, &target), (&target, Incoming, &paragon)]
             {
                 let page = reader
-                    .read_progression_paths(start, dir, (0, 20), false, None, None)
+                    .read_progression_paths(start, dir, (0, 20), false, None)
                     .unwrap();
                 assert_eq!(page.entries.iter().any(|e| &e.record_key == end), valid);
             }
@@ -2448,7 +2446,7 @@ mod tests {
             (&slayer, Incoming, &adoption),
         ] {
             let page = reader
-                .read_progression_paths(start, dir, (0, 20), false, None, None)
+                .read_progression_paths(start, dir, (0, 20), false, None)
                 .unwrap();
             let found = page.entries.iter().find(|e| &e.record_key == end).unwrap();
             assert!(
@@ -2519,7 +2517,7 @@ mod tests {
         // Exercise each focused read before materializing the complete pool.
         for (key, allowed) in membership {
             let reverse = reader
-                .read_progression_paths(&key, Incoming, (0, 10), false, None, None)
+                .read_progression_paths(&key, Incoming, (0, 10), false, None)
                 .unwrap();
             assert_eq!(
                 reverse.entries.iter().any(|row| row.record_key == provider),
@@ -2527,7 +2525,7 @@ mod tests {
             );
         }
         let outgoing = reader
-            .read_progression_paths(&provider, Outgoing, (0, 10), false, None, None)
+            .read_progression_paths(&provider, Outgoing, (0, 10), false, None)
             .unwrap();
         assert_eq!(
             outgoing
@@ -2911,7 +2909,6 @@ mod tests {
                 (0, 10),
                 false,
                 None,
-                None,
             )
             .unwrap();
         // Declared awards are rendered by their dedicated reader. The generic
@@ -3065,7 +3062,6 @@ mod tests {
                 SourceRelationshipDirection::Outgoing,
                 (0, 10),
                 false,
-                None,
                 None,
             )
             .unwrap();

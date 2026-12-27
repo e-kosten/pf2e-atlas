@@ -85,7 +85,7 @@ pub(super) fn decision(
         key((
             scope.choice,
             purpose(d),
-            super::graph::Input::implement_role(&route.provider, d),
+            super::paths::contributions::Input::implement_role(&route.provider, d),
         ))?,
         (d.level, d.mode == Terms::Patron, &scope.fact),
         domain,
@@ -101,26 +101,6 @@ pub(super) fn collection(
     limit: Option<u8>,
 ) -> AppServiceResult<Box<ProgressionStepView>> {
     let provider = &offer.provider;
-    if let (PoolKey::Decision(choice), PoolSource::Decision(d)) = (pool, &offer.source) {
-        let scope = inputs.decision.as_ref();
-        let fact = scope.and_then(|s| s.fact.as_ref());
-        return project(
-            provider,
-            key((
-                choice,
-                purpose(d),
-                super::graph::Input::implement_role(provider, d),
-            ))?,
-            (d.level, d.mode == Terms::Patron, fact),
-            domain,
-            (
-                d,
-                scope.and_then(|s| s.prior.as_ref()),
-                fact,
-                &inputs.answers,
-            ),
-        );
-    }
     let mut independent = false;
     let role = match &offer.source {
         PoolSource::Decision(d) if d.mode == Terms::Literal => key((provider, d))?,

@@ -362,6 +362,23 @@ fn audit_path_visits() {
             "{title}"
         );
     }
+    for choice in [
+        BuildChoice::Deity,
+        BuildChoice::Lesson,
+        BuildChoice::Tactics,
+        BuildChoice::SpellcastingArchetype,
+    ] {
+        let key = format!(
+            "pool:{}",
+            serde_json::to_string(&atlas_search::PoolKey::Decision(choice)).unwrap()
+        );
+        assert!(
+            atlas
+                .subject(&key, None, ProgressionSubjectRead::ChoiceOverview {})
+                .is_err(),
+            "{key}"
+        );
+    }
     let cleric = "feats-srd:smCDaPlpRDA47xjK";
     let ctx = atlas.context(cleric, None, None).unwrap();
     atlas.verify_headers(cleric, &ctx, 7);
@@ -630,7 +647,28 @@ fn audit_path_slots() {
             panic!()
         };
         let chosen = workspace_header.selection.unwrap().choice;
-        assert_eq!(chosen.step.unwrap().offer, step.offer);
+        assert_eq!(chosen.step.as_ref().unwrap().offer, step.offer);
+        let trace = chosen.visit_scope.as_ref().unwrap();
+        let original = r#""exact":{"at":2}"#;
+        assert!(trace.contains(original), "{trace}");
+        assert_eq!(atlas.follow(&chosen).traced_member.as_ref(), Some(key));
+        for mismatched in [r#""exact":{"at":4}"#, r#""maximum":1"#] {
+            let stale = trace.replace(original, mismatched);
+            for read in [
+                ProgressionSubjectRead::ChoiceOverview {},
+                ProgressionSubjectRead::PathContext {
+                    subject: chosen.subject.clone(),
+                    edit: None,
+                },
+            ] {
+                assert!(
+                    atlas
+                        .subject(id(&chosen.subject), Some(&stale), read)
+                        .is_err(),
+                    "{stale}"
+                );
+            }
+        }
         assert!(
             atlas
                 .context(key, scope, None)
@@ -664,6 +702,33 @@ fn audit_path_slots() {
         for bad in ["0", "21", "08", "a"] {
             assert!(edit(link, Some(bad)).is_err());
         }
+    }
+    let scion = atlas
+        .offers("feats-srd:U6rhukKZTA3TLWvf", None)
+        .into_iter()
+        .find(|l| l.title == "Chelaxian Scion archetype feats")
+        .unwrap();
+    for (level, condition) in [(4, "Leroung"), (8, "Charthagnion")] {
+        let exact = edit(&scion, Some(&format!("exact:{level}"))).unwrap();
+        let current = ProgressionLinkView {
+            visit_scope: exact.visit_scope,
+            option_count: exact.option_count,
+            ..scion.clone()
+        };
+        let page = atlas.pool(&current).1;
+        let feat = page
+            .entries
+            .iter()
+            .find(|e| e.navigation.record_key == "feats-srd:ZOr1FUlpJj1q6q3H")
+            .unwrap();
+        assert_eq!(feat.level, Some(6));
+        let [route] = feat.routes.as_slice() else {
+            panic!("wrong offers at level {level}")
+        };
+        assert!(
+            matches!(route.route_level, Some(ProgressionRouteLevelView::Offered {level: n}) if n==level)
+        );
+        assert!(serde_json::to_string(route).unwrap().contains(condition));
     }
     for (record, cap) in [
         ("feats-srd:6tDIVv2gafdO6GV4", 2),

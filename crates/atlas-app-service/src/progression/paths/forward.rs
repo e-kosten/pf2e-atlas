@@ -1,10 +1,9 @@
 //! Resolve forward continuations by matching a checked decision and its
 //! contributed outcomes. A reverse edge to the same record is not a choice.
-use super::super::graph::Input;
 use super::*;
 use atlas_domain::{DeferredGrantScope as Scope, Effect};
 use atlas_search::BuildRoute;
-use contributions::{PRIOR, role};
+use contributions::{Input, PRIOR, role};
 
 fn selected(route: &BuildRoute, answers: &Answers) -> Option<&'static str> {
     let kind = Input::selected(route)?;
@@ -45,7 +44,7 @@ pub(super) fn bind(
     }
 }
 
-fn decision(route: &BuildRoute, answers: &Answers) -> Answers {
+pub(in crate::progression) fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
     let Some(name) = selected(route, answers) else {
         return Answers::new();
     };
@@ -84,16 +83,10 @@ pub(super) fn start(
                 choice,
                 route: ChoiceScope::discriminator(&reader.catalog, route),
             },
-            decision(route, &reader.answers),
+            choice_inputs(route, &reader.answers),
         )));
     }
     Ok(None)
-}
-
-/// Project the actual inputs of this provider's decision onto its members.
-/// Keep these separate from the selected record's own local controls.
-pub(in crate::progression) fn choice_inputs(route: &BuildRoute, answers: &Answers) -> Answers {
-    decision(route, answers)
 }
 
 pub(in crate::progression) fn member(

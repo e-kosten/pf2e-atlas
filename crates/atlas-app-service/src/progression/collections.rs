@@ -38,6 +38,7 @@ fn encode<T: Serialize>(prefix: &str, value: &T) -> AppServiceResult<String> {
 
 pub(super) fn subject(key: &PoolKey) -> AppServiceResult<ProgressionSubject> {
     Ok(match key {
+        PoolKey::Decision(_) => return Err(invalid()),
         PoolKey::Spells(tradition) => ProgressionSubject::Requirement {
             key: catalog::spell_key(*tradition)?,
         },
@@ -53,7 +54,8 @@ pub(super) fn key(text: &str) -> AppServiceResult<Option<PoolKey>> {
     }
     if let Some(raw) = text.strip_prefix(PREFIX) {
         let key: PoolKey = serde_json::from_str(raw).map_err(|_| invalid())?;
-        if matches!(key, PoolKey::Spells(_)) || encode(PREFIX, &key)? != text {
+        if !matches!(subject(&key)?, ProgressionSubject::Pool {key: canonical} if canonical == text)
+        {
             return Err(invalid());
         }
         Ok(Some(key))
@@ -179,13 +181,7 @@ pub(super) fn ancestry_target(
 ) -> AppServiceResult<ProgressionLinkView> {
     let (key, route) = ancestry_pool(reader, member, scope)?;
     let mut offer = PoolOffer::permission(decision);
-    offer.members = reader
-        .catalog
-        .native
-        .get(member)
-        .cloned()
-        .ok_or_else(invalid)?;
-    offer.members.remove(&decision.provider);
+    offer.grant_catalog(reader.catalog.native.get(member).ok_or_else(invalid)?);
     visit_link(
         reader,
         &key,
@@ -195,50 +191,6 @@ pub(super) fn ancestry_target(
         &offer.members,
         vec![],
     )
-}
-
-/// Forward and inverse edges use identical qualification and journal evidence.
-fn member_occurrences(
-    offer: &PoolOffer,
-    key: &RecordKey,
-    level: Option<u8>,
-    selection: &mut page::Selection,
-) -> AppServiceResult<Vec<ProgressionAccessOccurrenceView>> {
-    let occurrences = catalog::occurrences(offer, key, level)?;
-    match &offer.source {
-        PoolSource::Selector { mechanism, .. } => {
-            for route in &occurrences {
-                selection
-                    .terms
-                    .insert(route.id.clone(), page::Terms::Access(mechanism.clone()));
-            }
-        }
-        PoolSource::Archetype => {
-            for (route, access) in occurrences
-                .iter()
-                .zip(offer.witnesses.get(key).into_iter().flatten())
-            {
-                if let atlas_record::progression::access::AccessMechanism::ArchetypeFeat {
-                    evidence,
-                    listing,
-                    ..
-                } = &access.fact.mechanism
-                {
-                    for citation in std::iter::once(evidence).chain(&listing.supporting) {
-                        if !selection.offers.contains(&citation.field) {
-                            selection.offers.push(citation.field.clone());
-                        }
-                    }
-                }
-                selection.terms.insert(
-                    route.id.clone(),
-                    page::Terms::Access(Box::new(access.fact.mechanism.clone())),
-                );
-            }
-        }
-        _ => {}
-    }
-    Ok(occurrences)
 }
 
 struct Visit<'a> {
@@ -266,21 +218,11 @@ impl<'a> Visit<'a> {
         let mut route = Route::parse(key, scope)?;
         let maximum = route.maximum.take();
         let exact = route.exact.take();
-        if let Some(member) = &route.member
-            && !collection.members.contains(member)
-        {
-            return Err(invalid());
-        }
         let mut active = None;
         if let Some((provider, source)) = &route.source {
             for offer in &collection.offers {
                 if &offer.provider == provider && encode("", &offer.source.identity())? == *source {
-                    if active.is_some()
-                        || route
-                            .member
-                            .as_ref()
-                            .is_some_and(|k| !offer.members.contains(k))
-                    {
+                    if active.is_some() {
                         return Err(invalid());
                     }
                     active = Some(offer);
@@ -290,14 +232,7 @@ impl<'a> Visit<'a> {
                 return Err(invalid());
             }
         }
-        // These are directories or intermediate choices, never direct
-        // acquisitions. A bare source must not bypass their owning step.
-        if active.is_some_and(|offer| {
-            matches!(
-                offers::owner(offer),
-                offers::Owner::Permission | offers::Owner::Selector | offers::Owner::Capability
-            )
-        }) {
+        if active.is_some_and(|o| offers::owner(o) != offers::Owner::Collection) {
             return Err(invalid());
         }
         let group = if let Some((owner, address)) = &route.group {
@@ -312,12 +247,7 @@ impl<'a> Visit<'a> {
                         && encode("", &o.source.identity()).as_ref().ok() == Some(address)
                 })
                 .ok_or_else(invalid)?;
-            if !offers::is_group(collection, key, seed)?
-                || route
-                    .member
-                    .as_ref()
-                    .is_some_and(|m| !seed.members.contains(m))
-            {
+            if !offers::is_group(collection, key, seed)? {
                 return Err(invalid());
             }
             Some(seed)
@@ -329,11 +259,6 @@ impl<'a> Visit<'a> {
         } else {
             route.inputs.members(reader, active.ok_or_else(invalid)?)?
         };
-        if let (Some(trace), Some(members)) = (&route.member, &qualified)
-            && !members.contains(trace)
-        {
-            return Err(invalid());
-        }
         let (choice, return_choice) = if let Some(raw) = &route.choice {
             let PoolKey::Ancestry(slug) = key else {
                 return Err(invalid());
@@ -370,13 +295,6 @@ impl<'a> Visit<'a> {
                         && matches!(&o.source,PoolSource::Decision(d) if *d == decision.decision)
                 })
                 .ok_or_else(invalid)?;
-            if route
-                .member
-                .as_ref()
-                .is_some_and(|k| !offer.members.contains(k))
-            {
-                return Err(invalid());
-            }
             active = Some(offer);
         }
         let mut visit = Self {
@@ -394,6 +312,14 @@ impl<'a> Visit<'a> {
             return_choice,
         };
         visit.filter(maximum, exact)?;
+        if visit
+            .route
+            .member
+            .as_ref()
+            .is_some_and(|m| !visit.members().contains(m))
+        {
+            return Err(invalid());
+        }
         Ok(visit)
     }
     fn members(&self) -> &BTreeSet<RecordKey> {
@@ -597,37 +523,6 @@ impl<'a> Visit<'a> {
         offset: usize,
         counts: bool,
     ) -> AppServiceResult<ProgressionAccessPageView> {
-        if let Some(offer) = self.active
-            && let PoolSource::Decision(decision) = &offer.source
-            && let Some(choice) = decision.choice
-            && choice != BuildChoice::Ancestry
-        {
-            let route = reader
-                .catalog
-                .from_provider(&offer.provider)
-                .find(|r| &r.decision == decision)
-                .ok_or_else(invalid)?;
-            let scope = self
-                .route
-                .inputs
-                .decision
-                .clone()
-                .unwrap_or_else(|| ChoiceScope {
-                    choice,
-                    provider: Some(offer.provider.clone()),
-                    route: ChoiceScope::discriminator(&reader.catalog, route),
-                    prior: None,
-                    fact: None,
-                    member: None,
-                });
-            return choices::candidate_page(
-                reader,
-                self.members(),
-                choices::CandidateSource::Shared(route, &scope, &self.route.inputs.answers),
-                offset,
-                counts,
-            );
-        }
         let immediate = self.active.and_then(offers::immediate_pick);
         let keys = self
             .ordered()
@@ -646,8 +541,7 @@ impl<'a> Visit<'a> {
                 Some(active) => std::ptr::eq(active, *o),
                 None => matches!(o.source, PoolSource::Archetype),
             }) {
-                let occurrences =
-                    member_occurrences(offer, key, self.collection.level(key), &mut selection)?;
+                let occurrences = self.member_occurrences(offer, key, &mut selection)?;
                 routes.extend(occurrences);
             }
             witnesses.push(routes);

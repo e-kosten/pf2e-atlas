@@ -603,10 +603,6 @@ fn path_page(
         (offset, limit),
         options.browse_selections,
         options.choices,
-        match direction {
-            ProgressionPathDirection::Outgoing => options.selection,
-            ProgressionPathDirection::Incoming => None,
-        },
     )?;
     // Continue after the raw slice, even when every grant on it is excluded.
     let next_offset = page.has_more.then_some(offset + page.entries.len());

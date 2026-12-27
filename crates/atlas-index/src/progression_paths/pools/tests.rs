@@ -118,33 +118,31 @@ fn pool_inventory() {
     ] {
         for browse in [false, true] {
             let page = reader
-                .read_progression_paths(anchor, direction, (0, 72), browse, Some(&catalog), None)
+                .read_progression_paths(anchor, direction, (0, 72), browse, Some(&catalog))
                 .unwrap();
             assert!(!page.has_more);
             assert!(page.entries.iter().all(|e| e.record_key != *other));
         }
     }
     // Raw traversal retains both selection witnesses for the same feat.
-    let graph = reader
-        .read_progression_paths(
-            &flex,
-            SourceRelationshipDirection::Outgoing,
-            (0, 12),
-            false,
-            None,
-            Some(&single),
-        )
-        .unwrap();
-    assert_eq!(
-        graph
-            .entries
-            .iter()
-            .find(|n| n.record_key == sudden)
-            .unwrap()
-            .routes
-            .len(),
-        2
-    );
+    let mut offset = 0;
+    loop {
+        let graph = reader
+            .read_progression_paths(
+                &flex,
+                SourceRelationshipDirection::Outgoing,
+                (offset, 72),
+                false,
+                None,
+            )
+            .unwrap();
+        if let Some(entry) = graph.entries.iter().find(|n| n.record_key == sudden) {
+            assert_eq!(entry.routes.len(), 2);
+            break;
+        }
+        assert!(graph.has_more);
+        offset += graph.entries.len();
+    }
     let allowed = &ambition.pools[&wizard];
     let first = reader
         .selection_pool_page(&natural, 0, 3, true, Some(allowed))

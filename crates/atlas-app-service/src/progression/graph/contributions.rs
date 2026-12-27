@@ -3,8 +3,6 @@ use super::*;
 use atlas_app_model::{ProgressionContributionView, ProgressionGrantView};
 use atlas_domain::{ContributionMember, DeferredGrantScope as Scope, Receipt};
 
-pub(in crate::progression) use super::super::paths::contributions::Input;
-
 struct Labels {
     instruction: &'static str,
     junction: &'static str,

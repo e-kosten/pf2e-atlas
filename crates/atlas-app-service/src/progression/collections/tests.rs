@@ -53,14 +53,39 @@ fn audit_pool_visits() {
     let (mut published, mut canonical, mut qualified) = (0, 0, 0);
     let mut largest = (0, 0);
     for (key, pool) in &pools.pools {
-        let general = Visit::bind(&reader, key, &pools, None).unwrap();
-        canonical += walk(&reader, &general, &pool.members);
         for member in &pool.members {
             expected_reverse
                 .entry(member.clone())
                 .or_default()
                 .insert(key.clone());
         }
+        if let PoolKey::Decision(choice) = key {
+            canonical += pool.members.len();
+            for offer in &pool.offers {
+                let PoolSource::Decision(d) = &offer.source else {
+                    panic!()
+                };
+                let route = reader
+                    .catalog
+                    .from_provider(&offer.provider)
+                    .find(|r| r.decision == *d)
+                    .unwrap();
+                let scope = ChoiceScope {
+                    choice: *choice,
+                    provider: Some(offer.provider.clone()),
+                    route: ChoiceScope::discriminator(&reader.catalog, route),
+                    member: None,
+                    prior: None,
+                    fact: None,
+                };
+                let link = choices::link(&scope, Some(route), None).unwrap();
+                qualified += walk_choice(&reader, offer, &link);
+                published += 1;
+            }
+            continue;
+        }
+        let general = Visit::bind(&reader, key, &pools, None).unwrap();
+        canonical += walk(&reader, &general, &pool.members);
         let mut offset = 0;
         let mut sources = 0;
         let mut catalogs = BTreeMap::new();
@@ -102,44 +127,7 @@ fn audit_pool_visits() {
                     );
                 }
                 if link.role == ProgressionLinkRole::Comparison {
-                    let ProgressionSubject::Choice { key: selector } = &link.subject else {
-                        panic!()
-                    };
-                    let mut seen = BTreeSet::new();
-                    loop {
-                        let read = ProgressionSubjectRead::ChoiceOptions { offset: seen.len() };
-                        let ProgressionSubjectResult::ChoiceOptions { page, .. } =
-                            crate::progression::paths::selector::read(
-                                &reader,
-                                &ProgressionSubjectRequest {
-                                    visit_scope: link.visit_scope.clone(),
-                                    include_build_choices: true,
-                                    include_option_counts: false,
-                                    artifact_generation: retrieval.artifact_generation().unwrap(),
-                                    key: selector.clone(),
-                                    read,
-                                },
-                            )
-                            .unwrap()
-                        else {
-                            panic!()
-                        };
-                        assert_eq!(page.step, link.step);
-                        for row in page.entries {
-                            assert!(
-                                seen.insert(RecordKey::parse(&row.navigation.record_key).unwrap())
-                            );
-                            assert!(
-                                row.routes
-                                    .iter()
-                                    .all(|r| r.provider == offer.provider.to_string())
-                            );
-                        }
-                        let Some(next) = page.next_offset else { break };
-                        assert_eq!(seen.len(), next);
-                    }
-                    assert_eq!(seen, offer.members, "{key:?} {}", offer.provider);
-                    qualified += seen.len();
+                    qualified += walk_choice(&reader, offer, &link);
                     sources += 1;
                     published += 1;
                     continue;
@@ -207,6 +195,52 @@ fn catalog_cap(offer: &PoolOffer) -> Option<Option<u8>> {
         },
         _ => None,
     }
+}
+
+fn walk_choice(
+    reader: &ChoiceProjection<'_>,
+    offer: &PoolOffer,
+    link: &ProgressionLinkView,
+) -> usize {
+    let ProgressionSubject::Choice { key } = &link.subject else {
+        panic!()
+    };
+    let mut seen = BTreeSet::new();
+    loop {
+        let request = ProgressionSubjectRequest {
+            visit_scope: link.visit_scope.clone(),
+            include_build_choices: true,
+            include_option_counts: false,
+            artifact_generation: reader.artifact_generation().unwrap(),
+            key: key.clone(),
+            read: ProgressionSubjectRead::ChoiceOptions { offset: seen.len() },
+        };
+        let result = if crate::progression::paths::selector::is_key(key) {
+            crate::progression::paths::selector::read(reader, &request)
+        } else {
+            choices::subject(reader, &request)
+        };
+        let ProgressionSubjectResult::ChoiceOptions { page, .. } = result.unwrap() else {
+            panic!()
+        };
+        if let Some(step) = &link.step {
+            assert_eq!(page.step.as_deref(), Some(step.as_ref()));
+        }
+        for row in page.entries {
+            assert!(seen.insert(RecordKey::parse(&row.navigation.record_key).unwrap()));
+            assert!(
+                !row.routes.is_empty()
+                    && row
+                        .routes
+                        .iter()
+                        .all(|r| r.provider == offer.provider.to_string())
+            );
+        }
+        let Some(next) = page.next_offset else { break };
+        assert_eq!(next, seen.len());
+    }
+    assert_eq!(seen, offer.members, "{key} {}", offer.provider);
+    seen.len()
 }
 
 fn id(s: &ProgressionSubject) -> &str {

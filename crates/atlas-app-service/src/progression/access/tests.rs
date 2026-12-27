@@ -494,7 +494,6 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
                 (0, 32),
                 false,
                 None,
-                None,
             )
             .unwrap();
         let graph_routes = graph
@@ -1727,7 +1726,6 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
             SourceRelationshipDirection::Incoming,
             (0, 20),
             false,
-            None,
             None,
         )
         .unwrap();
