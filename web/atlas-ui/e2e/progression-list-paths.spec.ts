@@ -891,6 +891,7 @@ test("a shared archetype member shows both offers with one action in Graph", asy
 test("filtered offers keep their own connections as the level changes", async ({
   page,
 }) => {
+  test.setTimeout(60_000);
   await page.goto(list("feats-srd:ZOr1FUlpJj1q6q3H"));
   await link(page, "Chelaxian Scion archetype feats").click();
   await expect(page.getByRole("combobox", { name: "Feat level" })).toBeVisible();
@@ -922,6 +923,27 @@ test("filtered offers keep their own connections as the level changes", async ({
   await expect(draw).toBeVisible();
   await draw.click();
   await expect(card).toHaveCount(1);
+  await panel
+    .getByRole("button", { name: "Follow Knowledge is Power in graph" })
+    .click();
+  const origin = page.getByRole("region", { name: "Available through", exact: true });
+  await expect(origin).toContainText("Charthagnion");
+  await expect(origin).not.toContainText("Leroung");
+  await page.getByText("List", { exact: true }).click();
+  await expect(page).toHaveURL(/view=list/);
+  await expect(origin).toContainText("Charthagnion");
+  await expect(origin).not.toContainText("Leroung");
+  await page.getByText("Graph", { exact: true }).click();
+  await panel
+    .getByRole("button", { name: "Follow Chelaxian Scion archetype feats in graph" })
+    .click();
+  await expect(panel).toContainText("At level 8");
+  await card.click();
+  await expect(origin).toContainText("Charthagnion");
+  await expect(origin).not.toContainText("Leroung");
+  await panel
+    .getByRole("button", { name: "Follow Chelaxian Scion archetype feats in graph" })
+    .click();
   await remove.click();
   await expect(draw).toBeVisible();
   await expect(card).toHaveCount(1);

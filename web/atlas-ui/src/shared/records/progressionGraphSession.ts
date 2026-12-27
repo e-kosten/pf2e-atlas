@@ -739,11 +739,9 @@ function scanBranch(
       (owner) =>
         rootSubjectScope(root, owner) ? undefined : knownPrerequisites(root, owner),
       {
-        // A level filter changes the visible set, never the member witness.
-        owner:
-          context?.anchor && context.levels?.length
-            ? linkedTarget(context.anchor)
-            : subject,
+        // Keep the exact visit for navigation. The edge witness identifies
+        // the occurrence independently of the current level filter.
+        owner: subject,
         arrival,
         providerLabel: choiceOverview?.active?.provider.label,
         label: context?.label,

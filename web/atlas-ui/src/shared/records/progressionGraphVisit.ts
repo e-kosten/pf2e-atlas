@@ -96,13 +96,29 @@ export function followVisit(
             : path?.evidence && !unresolvedVisits(saved)
               ? card.arrivals.find((a) => a.step.offer === path.evidence?.step.offer)
               : undefined;
-    if (selected)
-      return {
-        anchor: id,
-        offer: selected.step.offer,
-        target: arrivalTarget(saved, selected),
-      };
-    return;
+    if (!selected) return;
+    // Several offered levels can share one supplier and card. Prefer the
+    // row being followed, or the drawn occurrence for the inspected pool.
+    const owner = from?.step && graphReadTarget(saved);
+    const occurrence =
+      path?.evidence ??
+      (owner &&
+        card.origins?.find(
+          ({ path }) =>
+            path.evidence?.step.offer === selected.step.offer &&
+            sameTarget(path.owner, owner),
+        )?.path.evidence);
+    const member =
+      occurrence?.kind === "member" &&
+      occurrence.step.offer === selected.step.offer &&
+      occurrence.target.kind === "record" &&
+      selected.target.kind === "record" &&
+      occurrence.target.record_key === selected.target.record_key;
+    return {
+      anchor: id,
+      offer: selected.step.offer,
+      target: member ? occurrence.target : arrivalTarget(saved, selected),
+    };
   }
   if (path?.anchor === id) return { anchor: id, target: path.owner, path: path.id };
   const target = saved.poolVisits?.get(id);
