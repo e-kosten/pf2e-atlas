@@ -1331,6 +1331,7 @@ function GraphWorkspace({
       {
         family: family.data?.result,
         outcomePages: downstream?.outcomePages,
+        options: downstream?.choiceOverview?.options,
         optionInstructions: graph.ambiguous ? undefined : optionRules,
       },
     ).map((section) =>
@@ -1885,21 +1886,6 @@ function GraphWorkspace({
               } else if (withControls) {
                 const index = sections.findIndex(isOptionSection);
                 rows.splice(index < 0 ? rows.length : index, 0, controls);
-                // Only an empty result needs a standalone level picker. While
-                // loading, wait for its permanent home in the Options header.
-                if (
-                  complete &&
-                  activeTarget &&
-                  graph.context?.levels?.length &&
-                  !sections.some((s) => s.kind === "direct_options")
-                )
-                  rows.push(
-                    <ProgressionPoolLevel
-                      key="levels"
-                      target={activeTarget}
-                      context={graph.context}
-                    />,
-                  );
               }
               return (
                 <DirectionSection

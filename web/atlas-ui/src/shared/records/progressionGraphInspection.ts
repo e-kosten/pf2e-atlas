@@ -14,6 +14,7 @@ import {
   type Section,
 } from "./progressionSections";
 import type {
+  ProgressionAccessPageView,
   ProgressionFamilyView,
   ProgressionContributionView,
   ProgressionGraphPageView,
@@ -677,10 +678,12 @@ export function inspectorGroups(
   inspected: readonly InspectedChoice[],
   {
     family,
+    options,
     optionInstructions: instructions,
     outcomePages = [],
   }: {
     family?: ProgressionFamilyView;
+    options?: ProgressionAccessPageView;
     optionInstructions?: string[];
     outcomePages?: readonly ProgressionGraphPageView[];
   } = {},
@@ -824,7 +827,14 @@ export function inspectorGroups(
     graphSubject(selectedItem)?.kind === "record"
   )
     providers.rows = [...orderProviderRows(providers.rows)];
-  const direct = groups.find((group) => group.kind === "direct_options");
+  const visible = groups.filter(({ rows }) => rows.length);
+  let direct = visible.find((group) => group.kind === "direct_options");
+  // An empty page still owns the filter and the reason nothing matched.
+  // Pending reads have no page yet.
+  if (!direct && options?.entries.length === 0 && options.next_offset == null) {
+    direct = { ...section("direct_options"), rows: [] };
+    visible.push(direct);
+  }
   if (direct && instructions?.length) direct.notes = instructions;
   const selectable = groups.find((group) => group.kind === "selectable");
   if (selectable) {
@@ -835,7 +845,7 @@ export function inspectorGroups(
     );
   }
   return withOutcomes(
-    groups.filter(({ rows }) => rows.length),
+    visible,
     outcomePages,
     optionInstructions(
       direction === "down"

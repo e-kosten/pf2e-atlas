@@ -3046,6 +3046,10 @@ test("switches at 320 px in short fullscreen and returns with the same selection
       name: "Werecreature Dedication, Level 2",
     });
     const layout = dialog.getByRole("radiogroup", { name: "Graph layout" });
+    // Return from the scrolled inspector before tapping the toolbar. A single
+    // scroll-and-tap can hit the old inspector position on a touch screen.
+    await layout.scrollIntoViewIfNeeded();
+    await expect(layout).toBeInViewport();
     await layout.getByRole("radio", { name: "Top down" }).locator("..").tap();
     await expect(canvas).toHaveAttribute("data-orientation", "top-down");
     await expect(selected).toBeInViewport({ ratio: 0.999999 });

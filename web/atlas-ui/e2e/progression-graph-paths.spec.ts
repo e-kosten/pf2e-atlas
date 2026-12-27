@@ -208,7 +208,13 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
     await expect(action(page, "Remove " + offer(cap) + " from graph")).toHaveCount(1);
     await expect(action(page, "Follow " + offer(cap) + " in graph")).toHaveCount(1);
   }
+  await limit("At level 3");
+  const empty = inspector(page).getByRole("region", { name: "Options", exact: true });
+  await expect(empty).toContainText("No options match this level.");
+  await expect(empty.getByRole("combobox", { name: "Feat level" })).toHaveCount(1);
   await limit("Up to level 8");
+  await expect(action(page, "Options, Level 8")).toBeVisible();
+  await expect(inspector(page)).not.toContainText("No options match this level.");
   await expect(action(page, "Options, Level 10")).toHaveCount(0);
   await expect(card(page, "Second daily feat")).toContainText(
     "Up to level 14 · Leads to 102 options",
@@ -270,7 +276,13 @@ test("a widened pool and its original offer support independent drawing and remo
   });
   const level = inspector(page).getByRole("combobox", { name: "Feat level" });
   try {
+    const context = page.waitForEvent("requestfinished", (request) => {
+      if (!request.url().endsWith("/api/progression/subject")) return false;
+      const { read }: ProgressionSubjectRequest = request.postDataJSON();
+      return read.kind === "path_context" && read.subject.kind === "pool";
+    });
     await action(page, "Follow First daily feat in graph").click();
+    await context;
     await expect(
       inspector(page).getByRole("status", { name: "Checking members…" }),
     ).toBeVisible();
