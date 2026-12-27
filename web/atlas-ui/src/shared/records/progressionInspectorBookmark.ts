@@ -55,23 +55,31 @@ function rowHeading(row: HTMLElement) {
   );
 }
 
-function readingPosition(panel: HTMLElement | null): InspectorPosition {
+function readingPosition(
+  panel: HTMLElement | null,
+  trigger?: HTMLElement,
+): InspectorPosition {
   if (!panel) return {};
   const owner = progressionScrollOwner(panel);
   const { top, bottom } = progressionScrollBounds(owner);
-  const first = [...panel.querySelectorAll<HTMLElement>("[data-inspector-row]")].find(
-    (row) => {
-      const bounds = rowHeading(row).getBoundingClientRect();
-      return bounds.bottom > top + 1 && bounds.top < bottom;
-    },
-  );
+  const visible = (row: HTMLElement) => {
+    const bounds = rowHeading(row).getBoundingClientRect();
+    return bounds.bottom > top + 1 && bounds.top < bottom;
+  };
+  // A new group can land between the first visible row and the followed
+  // row while the reader is away. Preserve the actual point of departure.
+  const source = trigger?.closest<HTMLElement>("[data-inspector-row]");
+  const anchor =
+    source && panel.contains(source) && visible(source)
+      ? source
+      : [...panel.querySelectorAll<HTMLElement>("[data-inspector-row]")].find(visible);
   return {
     inspectorTop: panel.scrollTop,
     outerTop: owner !== panel ? owner.scrollTop : undefined,
-    row: first?.dataset.inspectorRow
+    row: anchor?.dataset.inspectorRow
       ? {
-          id: first.dataset.inspectorRow,
-          offset: rowHeading(first).getBoundingClientRect().top - top,
+          id: anchor.dataset.inspectorRow,
+          offset: rowHeading(anchor).getBoundingClientRect().top - top,
         }
       : undefined,
   };
@@ -85,6 +93,7 @@ export function useInspectorBookmark(
   fullscreen: boolean,
   identity?: string,
   pendingTarget?: RefObject<ListTarget | undefined>,
+  onReaderJump?: () => void,
 ) {
   const scroller = useRef<HTMLDivElement>(null);
   const restoredPanel = useRef<
@@ -130,6 +139,9 @@ export function useInspectorBookmark(
             : saved.outerTop;
       const maxScroll = pane.scrollHeight - pane.clientHeight;
       if (top != null && pendingRows && top > maxScroll + 1) return;
+      // In a stacked reader this row takes precedence over the old page
+      // offset. An independent inspector or modal has its own scroller.
+      if (row && !fullscreen && pane !== panel) onReaderJump?.();
       if (top != null && Math.abs(pane.scrollTop - top) > 0.5) pane.scrollTop = top;
       const focus = saved.focus;
       const owner = inspectorOwner(panel);
@@ -180,7 +192,7 @@ export function useInspectorBookmark(
 
   function rememberLink(element: HTMLElement) {
     const focus = focusIdentity(element);
-    remember({ ...readingPosition(scroller.current), focus });
+    remember({ ...readingPosition(scroller.current, element), focus });
     return JSON.stringify(focus);
   }
 
@@ -189,7 +201,7 @@ export function useInspectorBookmark(
     rememberFocus,
     rememberLink,
     snapshot: (element?: HTMLElement) => ({
-      ...readingPosition(scroller.current),
+      ...readingPosition(scroller.current, element),
       focus: element ? focusIdentity(element) : undefined,
     }),
     restoreOnReveal: (position: InspectorPosition) => {

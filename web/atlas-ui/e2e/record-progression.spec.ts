@@ -1054,6 +1054,7 @@ test("keeps a fullscreen Follow destination through a record drawer and full pag
     exact: true,
   });
   await expect(origin).toBeVisible();
+  await expect(graph.locator("[data-inspecting]")).toHaveCount(0);
   const modalBody = graph.locator(".ant-modal-body");
   await modalBody.evaluate((element) => element.scrollTo(0, element.scrollHeight));
   const scroll = () => modalBody.evaluate((element) => element.scrollTop);
@@ -2475,6 +2476,7 @@ test("scrolls the stacked inspector and drawing together in the reader", async (
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
   const entries = inspector.getByRole("region", { name: "Required by" });
   await expect(entries.getByRole("listitem")).toHaveCount(28);
+  await expect(inspector.locator("[data-inspecting]")).toHaveCount(0);
   await page.getByRole("button", { name: "Jump to details", exact: true }).click();
 
   const sections = inspector.locator(".progression-graph__sections");
@@ -2598,6 +2600,66 @@ for (const { key, label, inspect, draw, focusSection, title } of [
   });
 }
 
+test("Back keeps the followed phone row in place when earlier groups arrive during the visit", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    viewport: { width: 320, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+    reducedMotion: "reduce",
+  });
+  const gate = Promise.withResolvers<void>();
+  try {
+    const page = await context.newPage();
+    await page.route("**/api/records/progression", async (route) => {
+      const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+      if (
+        record_key === WERECREATURE &&
+        read.kind === "graph" &&
+        read.direction === "outgoing"
+      ) {
+        await gate.promise;
+      }
+      await route.continue();
+    });
+    await page.goto(
+      `/records/${WERECREATURE}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+    );
+    await page
+      .getByRole("button", {
+        name: "Inspect downstream connections for Werecreature Dedication",
+      })
+      .tap();
+    const inspector = graphEntry(page);
+    await showGraphRoute(inspector, "Animal Fleetness", "touch");
+    const follow = inspector.getByRole("button", {
+      name: "Follow Animal Fleetness in graph",
+    });
+    await follow.evaluate((button) => button.scrollIntoView({ block: "center" }));
+    await expect(inspector.locator("[data-inspecting]")).toBeVisible();
+    const position = () =>
+      follow.evaluate((button) => button.getBoundingClientRect().top);
+    const before = await position();
+    await follow.tap();
+    await expect(
+      inspector.getByRole("heading", { name: "Animal Fleetness" }),
+    ).toBeFocused();
+    gate.resolve();
+    await page.goBack();
+    await expect(follow).toBeFocused();
+    await expect(inspector.locator("[data-inspecting]")).toHaveCount(0);
+    await expect
+      .poll(async () => Math.abs((await position()) - before))
+      .toBeLessThanOrEqual(1);
+  } finally {
+    gate.resolve();
+    await context.close();
+  }
+});
+
 test("inspects an oversized phone branch and returns to the graph after drawing one route", async ({
   browser,
   baseURL,
@@ -2651,6 +2713,9 @@ test("inspects an oversized phone branch and returns to the graph after drawing 
       name: "Follow Animal Fleetness in graph",
       exact: true,
     });
+    // The delayed case above checks the row position as content changes.
+    // With a settled pane the exact page offset should round-trip too.
+    await expect(inspector.locator("[data-inspecting]")).toHaveCount(0);
     await follow.scrollIntoViewIfNeeded();
     const outerScroll = () => page.evaluate(() => document.scrollingElement!.scrollTop);
     const followedFrom = await outerScroll();
@@ -2675,6 +2740,7 @@ test("inspects an oversized phone branch and returns to the graph after drawing 
     });
     await expect(selectedCard).toHaveAttribute("aria-pressed", "true");
     await expect(selectedCard).toBeInViewport({ ratio: 1 });
+    await expect(inspector.locator("[data-inspecting]")).toHaveCount(0);
     const destinationCamera = await graphCamera(canvas);
     const destinationScroll = await outerScroll();
     await page.goBack();

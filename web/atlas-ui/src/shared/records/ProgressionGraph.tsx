@@ -441,6 +441,7 @@ function GraphWorkspace({
     placement.fullscreen,
     selected,
     pendingTarget,
+    onReaderJump,
   );
   const entryReading = useRef<ReturnType<typeof trackProgressionReading>>(undefined);
   useLayoutEffect(() => {
