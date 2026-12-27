@@ -149,19 +149,22 @@
 }
 .ant-btn:is(.atlas-primary-action, .atlas-destructive-confirm):not(
     :disabled,
-    [aria-disabled="true"],
     .ant-btn-disabled
   ) {
-  background: var(--solid-bg);
-  border-color: var(--solid-edge);
-  color: var(--solid-ink);
   font-weight: 600;
-  &:hover {
+  /* A pending control can retain both focus and hover while saving. */
+  &,
+  &:is(:hover, :active)[aria-disabled="true"] {
+    background: var(--solid-bg);
+    border-color: var(--solid-edge);
+    color: var(--solid-ink);
+  }
+  &:not([aria-disabled="true"]):hover {
     background: var(--solid-hover);
     color: var(--solid-ink);
     border-color: var(--solid-edge);
   }
-  &:active {
+  &:not([aria-disabled="true"]):active {
     background: var(--solid-pressed);
   }
 }
@@ -278,6 +281,29 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+/* Inline links need a persistent cue wherever they share body ink. Keep
+   navigation, directory rows and button links outside this treatment. */
+.markdown-document a[href],
+:is(
+    p,
+    [role="status"],
+    [role="alert"],
+    .ant-message,
+    .reference-search-entry__source,
+    .search-settings__part-choice
+  )
+  a.ant-typography[href],
+.prepared-content a[href],
+.actor-activity__name > a[href],
+:is(.detail-panel, .record-reference, .record-explore__task) a.ant-typography[href],
+a.effect-reference-link[href],
+a.reference-name[href] {
+  text-decoration: underline solid var(--link-decoration) 1px;
+  text-underline-offset: 0.16em;
+  &:is(:hover, :focus-visible) {
+    text-decoration-thickness: 2px;
+  }
+}
 /* Cover native controls and keyboard-scrollable regions. Component focus
    treatments take precedence, including controls with a separate visible host. */
 :where(:focus-visible),
@@ -286,6 +312,10 @@ a:focus-visible {
   outline-offset: 2px;
 }
 @media (forced-colors: active) {
+  .atlas-segmented:has(input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
   .atlas-segmented label:has(input:checked) {
     outline: 1px solid Highlight;
     outline-offset: -2px;

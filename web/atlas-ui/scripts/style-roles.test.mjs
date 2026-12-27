@@ -80,6 +80,29 @@ test("keep neutral raised selection in the theme while permitting geometry", () 
   );
   assert.deepEqual(check('import type {AtlasPalette} from "../themeDefinitions"'), []);
 });
+test("check the Segmented owner without confusing unrelated item styles", () => {
+  assert.match(
+    check('<Segmented styles={{item:{background:"var(--action-fill)"}}}/>')[0],
+    /feature.tsx:1: background .*shared neutral Segmented/,
+  );
+  assert.equal(check("const components={Segmented:{itemSelectedBg:fill}}").length, 1);
+  assert.deepEqual(
+    check(
+      "const components={Menu:{itemSelectedBg:fill}}; <Segmented styles={{item:{width:40}}}/>",
+    ),
+    [],
+  );
+  assert.deepEqual(check("<><Other styles={{item:{color:text}}}/><Segmented/></>"), []);
+});
+test("namespace imports can access roles without picking raw palette stops", () => {
+  const imported = 'import * as palette from "../themeDefinitions";\n';
+  assert.match(
+    check(imported + "palette.darkNeutralRamp.surface")[0],
+    /feature.tsx:2: darkNeutralRamp/,
+  );
+  assert.match(check(imported + 'palette["darkNeutralRamp"]')[0], /semantic role/);
+  assert.deepEqual(check(imported + "palette.atlasPalettes.light"), []);
+});
 test("palette stops are ordered, unique and used through valid roles", () => {
   const validate = (source) =>
     roleViolations("src/shared/theme/themeDefinitions.ts", source);

@@ -213,6 +213,18 @@ test("appearance selection keeps its raised edge on hover and keyboard changes",
     await light.press("ArrowLeft");
     await expect(system).toBeChecked();
     await expectRaisedSegment(system, atlasPalettes.dark.segment);
+
+    await page.emulateMedia({ forcedColors: "active" });
+    const group = page.locator(".atlas-segmented").filter({ has: system });
+    const selected = system.locator("xpath=ancestor::label");
+    await expect(system).toBeFocused();
+    await expect(selected).toHaveCSS("outline-offset", "-2px");
+    await expect(group).toHaveCSS("outline-style", "solid");
+    await expect(group).toHaveCSS("outline-width", "2px");
+    await system.blur();
+    await expect(group).toHaveCSS("outline-style", "none");
+    await expect(system).toBeChecked();
+    await expect(selected).toHaveCSS("outline-style", "solid");
   }
 });
 

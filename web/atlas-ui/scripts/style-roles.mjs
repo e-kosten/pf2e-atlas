@@ -72,23 +72,43 @@ export function roleViolations(file, source) {
     return problems;
 
   const tree = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true);
-  function visit(node, inTheme = false) {
+  const ramps = new Set(["darkNeutralRamp", "neutral", "brass", "wax"]);
+  const namespaces = new Set();
+  for (const statement of tree.statements) {
     if (
-      ts.isImportDeclaration(node) &&
-      node.moduleSpecifier.text?.endsWith("themeDefinitions")
-    ) {
-      const bindings = node.importClause?.namedBindings;
-      if (bindings && ts.isNamedImports(bindings)) {
-        for (const item of bindings.elements) {
-          const imported = (item.propertyName ?? item.name).text;
-          if (["darkNeutralRamp", "neutral", "brass", "wax"].includes(imported))
-            report(
-              item.getStart(tree),
-              imported,
-              "use a semantic role from the theme owner",
-            );
-        }
+      !ts.isImportDeclaration(statement) ||
+      !statement.moduleSpecifier.text?.endsWith("themeDefinitions")
+    )
+      continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (bindings && ts.isNamespaceImport(bindings)) namespaces.add(bindings.name.text);
+    if (bindings && ts.isNamedImports(bindings))
+      for (const item of bindings.elements) {
+        const imported = (item.propertyName ?? item.name).text;
+        if (ramps.has(imported))
+          report(
+            item.getStart(tree),
+            imported,
+            "use a semantic role from the theme owner",
+          );
       }
+  }
+  function visit(node, inTheme = false, inSegmentStyles = false) {
+    if (
+      namespaces.size &&
+      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+      ts.isIdentifier(node.expression) &&
+      namespaces.has(node.expression.text)
+    ) {
+      const member = ts.isPropertyAccessExpression(node)
+        ? node.name
+        : node.argumentExpression;
+      if (ramps.has(member.text))
+        report(
+          member.getStart(tree),
+          member.text,
+          "use a semantic role from the theme owner",
+        );
     }
     if (ts.isJsxAttribute(node)) {
       const name = node.name.getText(tree);
@@ -97,6 +117,8 @@ export function roleViolations(file, source) {
         node.parent.parent.tagName.getText(tree) === "ConfigProvider"
       )
         inTheme = true;
+      if (name === "styles" && node.parent.parent.tagName.getText(tree) === "Segmented")
+        inSegmentStyles = true;
       const value = node.initializer;
       if (ink.test(name) && value) {
         const expression = ts.isJsxExpression(value) ? value.expression : value;
@@ -107,7 +129,16 @@ export function roleViolations(file, source) {
     if (ts.isPropertyAssignment(node)) {
       const name = node.name.text;
       const value = node.initializer.getText(tree);
-      if (!inTheme && name === "itemSelectedBg" && source.includes("Segmented"))
+      const owner = node.parent.parent;
+      const slot = ts.isPropertyAssignment(owner) ? owner.name.text : undefined;
+      if (
+        (!inTheme && slot === "Segmented" && /^itemSelected(Bg|Color)$/.test(name)) ||
+        (inSegmentStyles &&
+          slot === "item" &&
+          /^(background|backgroundColor|border|borderColor|boxShadow|color)$/.test(
+            name,
+          ))
+      )
         report(node.getStart(tree), name, "use the shared neutral Segmented selection");
       if (ink.test(name) && fill.test(value))
         report(node.getStart(tree), value, inkHint);
@@ -122,7 +153,7 @@ export function roleViolations(file, source) {
           "project shared control colors in atlasTheme.ts",
         );
     }
-    ts.forEachChild(node, (child) => visit(child, inTheme));
+    ts.forEachChild(node, (child) => visit(child, inTheme, inSegmentStyles));
   }
   visit(tree);
   return problems;

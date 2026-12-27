@@ -677,18 +677,6 @@
   cursor: pointer;
   text-decoration: underline;
 }
-/* Reference ink follows the surrounding reading state, even in comparisons. */
-.prepared-content a[href],
-.actor-activity__name > a[href],
-:is(.detail-panel, .record-reference, .record-explore__task) a.ant-typography[href],
-a.effect-reference-link[href],
-a.reference-name[href] {
-  text-decoration: underline solid var(--link-decoration) 1px;
-  text-underline-offset: 0.16em;
-  &:is(:hover, :focus-visible) {
-    text-decoration-thickness: 2px;
-  }
-}
 .prepared-content :is(a, [role="button"]):focus-visible,
 .actor-activity__name > a[href]:focus-visible,
 :is(.detail-panel, .record-reference, .record-explore__task)

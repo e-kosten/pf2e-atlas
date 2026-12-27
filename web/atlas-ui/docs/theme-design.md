@@ -22,6 +22,11 @@ shared owner. Keep typography, geometry and behavior consistent between themes.
 | Spend a finite turn resource                 | Reuse `EncounterTurnResources` and its `encounter-resource-slot` treatment                                                                         | Available slots stay filled, spent slots outlined. Preserve the glyph and Spend/Restore labels. Do not copy this treatment to arbitrary pressed controls.    |
 | Inspect a participant or move keyboard focus | Neutral inspection outline and blue `--focus` ring                                                                                                 | The current turn keeps its bar under inspection. Inset the ring where an ancestor clips it. Preserve graph selection under keyboard focus.                   |
 
+Use `AtlasLink` or `Typography.Link` for links in paragraphs, alerts and status
+messages. The shared rule in `theme.css` underlines inline links at rest, including
+links in Markdown. Check the underline before hovering. Keep navigation rows,
+button links and compact directories distinct from prose.
+
 Author roles in `src/shared/theme/themeDefinitions.ts` and project them through
 `atlasTheme.ts`. Both the desktop tab host and AtlasLayout use
 `atlasControlDefaults` for Ant controls and popups. `src/styles/theme.css` owns
