@@ -920,6 +920,7 @@ fn check_providers(
                 })
                 .map(|access| access.fact.target)
                 .collect::<BTreeSet<_>>();
+            let mut occurrences = BTreeSet::new();
             let mut found = BTreeSet::new();
             for link in projected
                 .choices
@@ -929,6 +930,7 @@ fn check_providers(
                 let ProgressionSubject::Choice { key: id } = &link.subject else {
                     panic!("missing pick at {provider}")
                 };
+                assert!(occurrences.insert(id), "duplicate pick {id} at {provider}");
                 let request = ProgressionSubjectRequest {
                     visit_scope: link.visit_scope.clone(),
                     include_build_choices: true,
