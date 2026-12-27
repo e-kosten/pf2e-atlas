@@ -686,53 +686,56 @@ test("keeps grant and offer levels distinct from the target's printed level", as
     name: "Available through",
     exact: true,
   });
-  async function inspect(
-    provider: string,
-    timing: string,
-    printed: number,
-    note?: string,
-  ) {
-    const caption = timing.replace("Offers at", "Offered at");
-    const action = note
-      ? `Details for ${provider} · ${timing}`
-      : `Details for ${provider}`;
-    const row = providers
-      .getByRole("listitem")
-      .filter({
-        has: page.getByRole("button", { name: action, exact: true }),
-      })
-      .filter({ has: page.getByText(caption, { exact: true }) });
-    const printedFact = `Printed level ${printed}`;
-    if (note) {
-      await expect(
-        page.getByText(`Class Feat ${printed}`, { exact: true }),
-      ).toBeVisible();
-      await expect(row.getByText(note, { exact: true })).toBeVisible();
-      await expect(row.getByText(printedFact, { exact: true })).toHaveCount(0);
-    } else {
-      await expect(row.getByText(printedFact, { exact: true })).toBeVisible();
-    }
-    await row.getByRole("button", { name: action, exact: true }).press("Enter");
-    const details = page.getByRole("complementary", {
-      name: "Selected graph connection",
-    });
-    for (const fact of [timing, printedFact, ...(note ? [note] : [])]) {
-      await expect(details.getByText(fact, { exact: true })).toBeVisible();
-    }
-    await details.getByRole("button", { name: "Back to graph entry" }).press("Enter");
-  }
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  const back = details.getByRole("button", { name: "Back to graph entry" });
   const view =
     "?record_view=explore&record_tab=progression&record_progression_view=graph";
   await page.goto(`/records/classfeatures:JCqACxgrm5ixX0Jy${view}`);
-  await inspect("Champion", "Grants at level 11", 3);
+  const champion = providers
+    .getByRole("listitem")
+    .filter({
+      has: page.getByText("Grants at level 11", { exact: true }),
+    })
+    .filter({
+      has: page.getByRole("button", { name: "Details for Champion", exact: true }),
+    });
+  await expect(champion.getByText("Printed level 3", { exact: true })).toBeVisible();
+  await champion
+    .getByRole("button", { name: "Details for Champion", exact: true })
+    .press("Enter");
+  await expect(details.getByText("Grants at level 11", { exact: true })).toBeVisible();
+  await expect(details.getByText("Printed level 3", { exact: true })).toBeVisible();
+  await back.press("Enter");
+
   await page.goto(`/records/feats-srd:ZOr1FUlpJj1q6q3H${view}`);
-  await inspect("Chelaxian Scion archetype feats", "Offers at level 4", 6, "Leroung");
-  await inspect(
-    "Chelaxian Scion archetype feats",
-    "Offers at level 8",
-    6,
-    "Charthagnion",
-  );
+  const name = "Chelaxian Scion archetype feats";
+  const scion = providers.getByRole("listitem").filter({
+    has: page.getByRole("link", { name, exact: true }),
+  });
+  await expect(page.getByText("Class Feat 6", { exact: true })).toBeVisible();
+  await expect(scion).toHaveCount(1);
+  await expect(scion).not.toContainText("Printed level");
+  const houses = [
+    [4, "Leroung"],
+    [8, "Charthagnion"],
+  ] as const;
+  for (const [level, house] of houses) {
+    await expect(scion).toContainText(`Offered level ${level} · ${house}`);
+  }
+  await scion
+    .getByRole("button", { name: "Details for " + name, exact: true })
+    .press("Enter");
+  for (const [level, house] of houses) {
+    const offer = details.getByRole("listitem").filter({
+      has: page.getByText(`Offers at level ${level}`, { exact: true }),
+    });
+    await expect(offer.getByText("Printed level 6", { exact: true })).toBeVisible();
+    await expect(offer.getByText(house, { exact: true })).toBeVisible();
+  }
+  await back.press("Enter");
+  await expect(scion).toBeVisible();
 });
 
 test("keeps Champion Resiliency's offer and extra requirement when drawing a single prerequisite", async ({

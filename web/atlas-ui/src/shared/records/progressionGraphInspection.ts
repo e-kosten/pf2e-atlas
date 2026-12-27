@@ -186,6 +186,10 @@ export function inspectorRowPresentation(
   const routes = accessRoute
     ? (occurrences?.map(({ route }) => route) ?? [accessRoute])
     : (relatedOffers ?? []).map((offer) => offer.route);
+  const reverseMember =
+    direction === "up" &&
+    choice?.kind === "access" &&
+    choice.action?.step?.member_routes?.length;
   const comparison =
     accessRoute &&
     ((direction === "up" &&
@@ -313,7 +317,8 @@ export function inspectorRowPresentation(
       !accessRoute && route.kind === "offer" && routeLevel(route) === targetLevel;
     const printed = distinctPrintedLevel(route);
     const repeatedPrintedLevel =
-      !accessRoute && direction === "down" && printed === item.level;
+      (!accessRoute && direction === "down" && printed === item.level) ||
+      (reverseMember && printed === subject.level);
     return [
       ...(labelInHeading || repeatedOfferLevel ? [] : [accessLabel(route)]),
       ...progressionLevelFacts(route, {
@@ -327,10 +332,6 @@ export function inspectorRowPresentation(
   const facts = (summaries[0] ?? []).filter((fact) =>
     summaries.every((summary) => summary.includes(fact)),
   );
-  const reverseMember =
-    direction === "up" &&
-    choice?.kind === "access" &&
-    choice.action?.step?.member_routes?.length;
   if (
     occurrences &&
     (groupKind === "direct_options" || (reverseMember && !comparison))
