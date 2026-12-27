@@ -2215,9 +2215,9 @@ Titles and **Explore from here** change the subject in the current host.
 Keep native progression destinations and expose a separate Read action for
 each available record. In Explore, **Read document** and sibling tabs stay
 with the original selection. Omit duplicate Read and rules actions when the
-reader header already offers the same destination. **Open full progression**
-starts an independent standalone visit. Keep the current Explore subject
-visible until that page mounts. During import review, open full-page
+reader header already offers the same destination. **Open this path in
+Characters** starts an independent standalone visit. Keep the current Explore
+subject visible until that page mounts. During import review, open full-page
 destinations in new tabs.
 
 In Explore, place the single Progression toolbar beside the tabs when it
@@ -2236,18 +2236,71 @@ in the accessible name.
 
 Preserve `visit_scope` across links, view switches, history, loading and
 pagination in both hosts. A choice can have different candidates or benefits
-under different sources. **View options** opens that source’s decision
-before drawing its provider. Test Back and delayed changes, including focus
-on the original link. Only an explicit action clears a restriction. When
-`branch_scope` accompanies a general title, give the restricted feat pool
-its own link and use it for Graph drawing. Keep the List **Required by**
-disclosure and the reader action separate from progression navigation.
+under different sources. Keep the sources together under **Available
+through**. List names the destination and identifies the current path.
+Graph offers Draw and Follow beside each provider, with an explicit
+comparison action for a different pool. Keep its title and Read link
+separate. Preserve authored intermediate features.
+
+Use the service's comparison keys to share a card while retaining each
+exact read and the steps that support its outcomes. Show a source on the
+first differing outcome. A selection traces only the supporting paths.
+Do not qualify an outcome from incomplete reads. A draw preserves the
+inspected route. Resolve an ambiguous visit when a single path is needed
+for an edit, link or List transfer. Test Back and delayed changes,
+including focus on the original link. For multiple ways to take a member keep each action
+and its evidence independently accessible. Keep option rows flat. Open the
+destination for grants and downstream links. Preserve prerequisite
+disclosures on ordinary record relationships.
+
+Show each shared decision as a named row in Choices, including a source
+whose only decision is shared. Its summary can count all available answers.
+Graph draws the decision once and leaves its members for the next step.
+Keep a local selection and its instructions together in Options on the source.
+
+When opening a named decision from a source, reveal Options with the
+current source, instructions and controls. Keep Available through reachable
+above it. Keep keyboard focus on the canvas when selecting a drawn card.
+Drawing alone leaves the inspector in place. Limit this jump to the
+forward action. Direct links, view switches and history restores keep their
+usual reading positions.
+
+Use the shared choice picker with explicit pages for long path inputs.
+Scrolling inside a page leaves the result set unchanged. Keep the short
+selector for finite sets. Place the level controls beside Options. When a
+pool supports exact and maximum levels, pair **At level** and **Up to**
+with a number picker. Keep the number on a mode switch and give each
+option its full accessible label. For exact levels alone, use one picker.
+The visit supplies the current value, supported values and offer limit.
+Keep an uncommitted mode local until the user picks a number.
+
+List has one active path. Place controls with the choices they affect.
+Prepare the next visit before committing history, retain the current
+answers through a failed edit and ignore superseded results. Keep the
+embedded reader's outer URL stable. In both hosts, selecting a card or using
+Follow keeps the drawing's address and bookmarks the inspected path. If the
+drawing expires, recover the inspected path when unambiguous for that visit
+and reference generation. If the path is ambiguous, reopen the root.
+
+Graph can retain several paths through a shared source. Use the service
+anchor and the resolved visit for distinct purposes. Drawing a connection
+records its path and witness. Changing an answer changes the inspector
+without redrawing the canvas. A named offer participates in ordinary group
+progress and drawing. Add its members only on the destination. A comparison
+draws the other provider and its actual offer. Only a verified membership
+can support a connection to a previously drawn answer. Keep the ambiguous
+state explicit when arrivals converge without a selected path. Test
+switching views before drawing the alternative, removing
+one path to a shared member and returning with Back. A maximum edit can
+move the inspector from an offer to an undrawn general pool. Keep the
+existing frame and camera. Draw adds that origin only when needed.
 
 Register new relationships in `progressionSections.ts` by semantic role and
 direction. Use a stable destination, including the trait key for a heritage
 pool. Compose sections from the actual results before ordering List and Graph.
 Start with parent or rank context, then prerequisites, access, incoming
-effects, direct results, dependents, choices and finally feat catalogs.
+effects, direct results, dependents and choices. Show catalogs as named
+choices. Keep active terms and controls beside their options.
 Keep advancement tables, conditional groups and qualifications together.
 Keep provider order consistent with List when Graph has the corresponding
 typed timing and provider keys. Preserve source order within the other
@@ -2310,9 +2363,11 @@ uncertain or conditional cases in full. Graph may use the same evidence to
 show a proven chain between cards already present. Keep both source
 requirements accessible and allow the direct line to be drawn separately.
 
-Carry an explicit List jump or committed feat level into the matching Graph
-section. Otherwise restore an existing visit, including inspector disclosures,
-selection and camera. Highlight drawn group members on hover and keyboard focus.
+Carry a List jump into the matching Graph section when both views share
+that section. A jump to Choices, Options or Facts stays in List. Keep the
+committed feat level with the visit in both views. Restore the inspector
+disclosures, selection and camera when returning to an existing drawing.
+Highlight drawn group members on hover and keyboard focus.
 Keep the same actions available on touch screens. When the drawing and
 inspector stack, let the host scroll both together. Restore the active row
 and its control when returning from details or changing orientation.

@@ -151,6 +151,11 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             },
         );
     }
+    let (general_worship, _, all) = overview(&projection, &general);
+    assert_eq!(
+        general_worship.qualifications,
+        ["You can worship a deity without gaining class benefits."]
+    );
     let avenger = projection.catalog.routes.last().unwrap();
     let training = member_facts(
         &projection.catalog,
@@ -206,7 +211,6 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
         };
         assert!(subject(&projection, &invalid_provider).is_err());
     }
-    let (_, _, all) = overview(&projection, &general);
     assert_eq!(all.dependents.len(), 2);
     assert!(subject(&projection, &restricted(Some(pantheon.clone()))).is_err());
     let (_, _, broad) = overview(
@@ -227,7 +231,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
     assert!(
         node.qualifications
             .iter()
-            .any(|n| n.contains("voluntarily"))
+            .any(|n| n == "You can worship a deity without gaining class benefits.")
     );
     assert_eq!(incoming.facts.len(), 1);
     assert_eq!(outgoing.dependents.len(), 1);
@@ -286,7 +290,8 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
     }));
     let (name, up, down) = overview(&projection, &self::request(&named, Binding::default()));
     assert!(name.navigation.is_none());
-    assert_eq!(name.facts[0].visit_scope, request.visit_scope);
+    assert!(name.facts.is_empty());
+    assert_eq!(name.related[0].visit_scope, request.visit_scope);
     assert_eq!(up.facts.len(), 1);
     assert!(down.dependents.is_empty());
     let mut forged = general;
@@ -347,6 +352,9 @@ fn reserved_source_slots_keep_the_rank_step_and_every_outcome_across_pages() {
     for count in [1, 99, 100, 101] {
         let extra: Vec<_> = (0..count)
             .map(|n| ProgressionLinkView {
+                proposition: None,
+                step: None,
+                offer_maximum: None,
                 witness: format!("source:{n}"),
                 role: ProgressionLinkRole::Fact,
                 title: format!("Source {n}"),
@@ -462,8 +470,9 @@ fn audit_fact_round_trips() {
             arms.iter()
                 .all(|arm| arm.destination.is_some() && arm.navigation.is_some())
         );
+        assert!(node.facts.is_empty());
         let individual = node
-            .facts
+            .related
             .iter()
             .find(|l| l.title == "Worship an individual deity")
             .unwrap();
@@ -481,10 +490,16 @@ fn audit_fact_round_trips() {
         assert!(
             node.qualifications
                 .iter()
-                .any(|s| s.contains("voluntarily"))
+                .any(|s| s == "You can worship a deity without gaining class benefits.")
         );
         assert_eq!(incoming.facts.len(), 1);
         assert_eq!(incoming.facts[0].title, "Choose a deity");
+        assert!(!node.facts.iter().any(|link| link.title == "Follow a deity"));
+        assert!(
+            node.related
+                .iter()
+                .any(|link| link.title == "Follow a deity")
+        );
         assert_eq!(outgoing.dependents.len(), 1);
         let dependent = &outgoing.dependents[0];
         assert_eq!(dependent.navigation.record_key, INDIVIDUAL_OWNER);

@@ -491,8 +491,7 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
             .read_progression_paths(
                 &member,
                 SourceRelationshipDirection::Incoming,
-                0,
-                32,
+                (0, 32),
                 false,
                 None,
             )
@@ -1629,6 +1628,15 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
     let general = "feats-srd:D3SuA5MaKucO1flE";
     let multi = "feats-srd:C80vQCKQBGRaqcmq";
     let improved = "classfeatures:W2rwudMNcAxs8VoX";
+    // The same batch contains ordinary targets and independently named offers.
+    let counts = reader
+        .build_options(&BTreeSet::from([key(improved), key(multi)]))
+        .unwrap();
+    assert_eq!(counts[&key(improved)].separate_offers, 2);
+    assert_eq!(
+        counts[&key(multi)].elective,
+        BTreeSet::from([key("feats-srd:DedicationTest01")])
+    );
     let skill = read(general, 0);
     assert_eq!(skill.next_offset, None);
     assert!(matches!(
@@ -1725,8 +1733,7 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
         .read_progression_paths(
             &key(first_key),
             SourceRelationshipDirection::Incoming,
-            0,
-            20,
+            (0, 20),
             false,
             None,
         )

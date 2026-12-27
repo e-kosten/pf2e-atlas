@@ -1,6 +1,8 @@
 import type { ProgressionRoute } from "./progressionRoute";
 import type {
   ProgressionFamilyView,
+  ProgressionLinkView,
+  ProgressionPathContextView,
   ProgressionOutcomeSectionKind,
   ProgressionGrantView,
   ProgressionOutcomeSection,
@@ -8,6 +10,33 @@ import type {
   ProgressionFeatGroupPool,
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
+
+// Once the destination is open, its title and current level already identify
+// those terms. Keep the original limit visible under a narrower selection.
+export function optionRulesFor(
+  choice?: ProgressionLinkView,
+  context?: ProgressionPathContextView,
+  additional?: readonly string[],
+) {
+  if (!choice?.qualifications && !additional) return undefined;
+  const level = context?.levels?.find(({ key }) => key === context.level)?.title;
+  const terms = new Set([...(choice?.qualifications ?? []), ...(additional ?? [])]);
+  return [...terms].filter(
+    (term) => term !== choice?.step?.pool_title && term !== level,
+  );
+}
+
+// Spell access may also describe a choice. Suppress identical rules only on
+// the access route, preserving them on the offer or local options they govern.
+export function optionInstructions(
+  choices?: readonly ProgressionLinkView[],
+  direct?: readonly string[],
+) {
+  return [
+    ...(direct ?? []),
+    ...(choices ?? []).flatMap((choice) => choice.qualifications ?? []),
+  ];
+}
 
 export function presentation(route: ProgressionRoute) {
   return "outcome" in route ? route.outcome?.presentation : undefined;
@@ -40,6 +69,7 @@ type OutcomePage = Pick<
   "grants" | "source_notes" | "casting"
 >;
 export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
+  optionInstructions?: readonly string[];
   notes?: string[];
 };
 
@@ -48,6 +78,7 @@ export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
 export function withOutcomes<T>(
   groups: (Section & { rows: T[] })[],
   pages: readonly OutcomePage[],
+  optionInstructions?: readonly string[],
 ): (Section & OutcomeSection & { rows: T[] })[] {
   const grants = pages.flatMap((page) => page.grants ?? []);
   const notes = pages.flatMap((page) => page.source_notes ?? []);
@@ -71,6 +102,11 @@ export function withOutcomes<T>(
     if (!group.notes?.includes(note.text)) (group.notes ??= []).push(note.text);
     map.set(group.key, group);
   }
+  // Immediate spell selections can also have a Search link in Spellcasting.
+  // Leave their shared instruction with the options and retain other terms.
+  const castingSection = map.get("outcomes/spellcasting");
+  if (castingSection && optionInstructions?.length)
+    castingSection.optionInstructions = optionInstructions;
   return orderSections([...map.values()]);
 }
 
@@ -127,7 +163,7 @@ export function section(
 ): Section {
   return { kind, key: kind, title };
 }
-export function featDestination(pool: ProgressionFeatGroupPool) {
+function featDestination(pool: ProgressionFeatGroupPool) {
   const kind = `${pool.kind}_feats` as const;
   return {
     kind,
@@ -152,9 +188,13 @@ export function accessSection(
 ): Section {
   switch (route.kind) {
     case "build_link":
+      if (route.role === "membership")
+        return section(incoming ? "providers" : "direct_options");
       if (incoming) return section("providers");
       return section(
-        route.role === "decision" || route.role === "provider" ? "choices" : "facts",
+        route.role === "decision" || route.role === "pool" || route.role === "provider"
+          ? "choices"
+          : "facts",
       );
     case "heritage_choice":
       return section(incoming ? "parent" : "heritage_choice");
@@ -273,6 +313,7 @@ const priority = {
   prerequisites: 20,
   native_ancestry: 30,
   providers: 31,
+
   skill_choices: 32,
   companion_sources: 33,
   granted_by: 34,
@@ -322,7 +363,14 @@ const priority = {
 } satisfies Record<SectionKind | ProgressionOutcomeSectionKind, number>;
 
 type Placement = Pick<Section, "kind" | "outcome">;
+function rank(value: Placement) {
+  return priority[value.outcome ?? value.kind];
+}
+
+export function isOptionSection(value: Placement) {
+  return rank(value) >= priority.choices;
+}
+
 export function orderSections<T extends Placement>(items: readonly T[]) {
-  const rank = (value: T) => priority[value.outcome ?? value.kind];
   return [...items].sort((a, b) => rank(a) - rank(b));
 }

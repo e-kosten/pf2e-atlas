@@ -11,6 +11,8 @@ mod class_choice;
 pub mod class_sources;
 pub mod companions;
 pub mod decisions;
+mod spell_list;
+pub use spell_list::spell_list_predicate;
 mod deferred;
 pub mod facts;
 pub use deferred::DeferredGrantPreparation;

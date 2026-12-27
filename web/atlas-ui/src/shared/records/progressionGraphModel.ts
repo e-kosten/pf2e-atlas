@@ -1,7 +1,12 @@
+import { projectVisits, retractPaths } from "./progressionGraphPaths";
+import { poolMemberLevel } from "./progressionAccessPresentation";
+import { graphSubject } from "./progressionGraphVisit";
+export { graphSubject } from "./progressionGraphVisit";
 import { rootNavigation } from "./useReferenceReading";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import type {
   ProgressionLinkView,
+  ProgressionStepView,
   ProgressionChoiceSourceView,
   ProgressionAccessEntryView,
 } from "../../generated/atlas";
@@ -25,13 +30,40 @@ import {
   walkProgressionRequirements,
 } from "./progressionRequirements";
 
+// The selected provider and input can both stay on the canvas while an
+// earlier answer changes which choices their joint decision can offer.
+type GraphEndpoint = ProgressionSubjectView & { displayKey?: string };
+type GraphContribution = ProgressionContributionView & {
+  binding?: string;
+  provider: GraphEndpoint;
+  input: GraphEndpoint;
+};
+
+export type Arrival = {
+  title?: string;
+  maximum?: number;
+  qualifications?: string[];
+  predecessor?: string;
+  step: ProgressionStepView;
+  target: ProgressionTarget;
+  label: string;
+  count?: number;
+};
 export type GraphItem = {
+  // Graph identity is a projection. Reads and navigation always use an exact visit.
+  displayKey?: string;
+  step?: ProgressionStepView;
+  arrivals?: readonly Arrival[];
+  initial?: Arrival;
+  sourceLabel?: string;
+  distinction?: string;
+
   spellSearch?: ProgressionSubjectView["spell_search"];
   identity?: ProgressionRecordIdentityView;
   label: string;
   linkLabel?: string;
   kind: ProgressionRequirementView["body"]["kind"] | "decision";
-  decision?: ProgressionContributionView;
+  decision?: GraphContribution;
   rank?: number;
   navigation?: RecordNavigationView;
   level?: number;
@@ -40,14 +72,35 @@ export type GraphItem = {
   linkTarget?: ProgressionTarget;
   optionCount?: number;
   qualifications?: string[];
-  branchOnly?: boolean;
   visitLabel?: string;
-  // A member's source-comparison link retains the member filter. If we
-  // arrived on this canvas via its owning decision, follow that exact edge.
-  origin?: { witness: string; decision: ProgressionTarget };
+  /** Only a source caption can be redundant with a visible connector. */
+  visitSource?: string;
+  omitSourceOnCard?: boolean;
+  offerMaximum?: number;
+  // Derived from surviving connectors. A traced source title keeps its
+  // own destination, while Follow can return to an exact drawn occurrence.
+  placedMembers?: ReadonlyMap<string, string>;
+  origins?: readonly { source: ProgressionTarget; path: GraphPath }[];
 };
 
+/** A path is an occurrence on a connector, not an inferred property of its endpoint. */
+export type GraphPath = {
+  id: string;
+  owner: ProgressionTarget;
+  anchor: string;
+  witness: string;
+  answer?: string;
+  label?: string;
+  via?: GraphItem;
+  viaOffer?: string;
+  /** A joint result depends on the arrival at its input, not just its provider. */
+  inputOffer?: string;
+  evidence?: Arrival & { kind: "offer" | "member" | "consequence" };
+};
+type GraphRoute = ProgressionRoute & { path?: GraphPath };
+
 export type GraphRelation = {
+  distinction?: string;
   id: string;
   source: string;
   target: string;
@@ -57,7 +110,7 @@ export type GraphRelation = {
   witnesses?: readonly { id: string; clause: ProgressionRequirementView }[];
   reference?: true;
   accessOnly?: true;
-  access?: readonly ProgressionRoute[];
+  access?: readonly GraphRoute[];
   /** A drawn occurrence may supply several segments, shared across outcomes. */
   contributions?: readonly DrawnContribution[];
   leg?: "decision" | "input" | "result";
@@ -73,25 +126,27 @@ export type GraphContents = {
 };
 
 type Requirements = readonly ProgressionRequirementView[];
-export type DrawnContribution = {
+type DrawnContribution = {
   id: string;
   source: string;
   target: string;
-  contribution: ProgressionContributionView;
-  route: ProgressionRoute;
+  contribution: GraphContribution;
+  route: GraphRoute;
 };
 
 type GraphAccess = {
   draw?: DrawnContribution;
   source: string;
   target: string;
-  routes: readonly ProgressionRoute[];
+  routes: readonly GraphRoute[];
   optionRequirements?: Requirements;
 };
 export type GraphChoice = {
   id: string;
   label: string;
   item: GraphItem;
+  variants?: GraphChoice[];
+  distinction?: string;
 } & (
   | {
       kind: "prerequisite" | "dependent";
@@ -107,40 +162,45 @@ export type GraphChoice = {
       kind: "access";
       source: string;
       target: string;
-      route: ProgressionRoute;
+      route: GraphRoute;
+      /** Separate qualified actions can share a response row and one answer. */
+      action?: ProgressionLinkView;
+      alternate?: boolean;
+      memberLevel?: number | null;
+      read?: RecordNavigationView;
       fromLink?: boolean;
-      contribution?: ProgressionContributionView;
-      inlineDecision?: boolean;
+      supplier?: ProgressionChoiceSourceView;
+      comparison?: GraphItem;
+      contribution?: GraphContribution;
       optionRequirements?: Requirements;
     }
 );
-export type GraphBranchPage =
-  | Extract<
-      ProgressionView["result"],
-      { kind: "prerequisites" | "required_by" | "graph" }
-    >
-  | { kind: "choice_provider"; active?: ProgressionChoiceSourceView | null };
+export type GraphBranchPage = Extract<
+  ProgressionView["result"],
+  { kind: "prerequisites" | "required_by" | "graph" }
+>;
+
+/** Alternate offers are deliberate comparisons. They do not connect to the
+ * inspected collection and are never part of its bulk expansion. */
+export function isComparison(choice: GraphChoice) {
+  return choice.kind === "access" && !!choice.comparison;
+}
 
 export type GraphDirection = "up" | "down";
 export const graphDirections = ["up", "down"] as const;
 
 export type GraphModel = {
   anchor: string;
+  /** Independently drawn origins may share members or be disconnected. */
+  comparisonRoots?: ReadonlySet<string>;
   nodes: Map<string, GraphItem>;
   requirements: Map<string, Requirements>;
   access: Map<string, GraphAccess>;
   drawnWitnesses?: ReadonlySet<string>;
 };
 
-export function recordId(navigation: RecordNavigationView) {
+function recordId(navigation: RecordNavigationView) {
   return `record:${navigation.record_key}`;
-}
-
-export function graphSubject(item: GraphItem): ProgressionTarget | undefined {
-  if (item.target) return item.target;
-  if (item.subjectKey) return { kind: "requirement", key: item.subjectKey };
-  if (item.kind === "record" && item.navigation)
-    return { kind: "record", record_key: item.navigation.record_key };
 }
 
 export function subjectId(subject: ProgressionTarget) {
@@ -151,11 +211,12 @@ export function subjectId(subject: ProgressionTarget) {
   return subject.visit_scope ? JSON.stringify([key, subject.visit_scope]) : key;
 }
 
-function linkedTarget(link: ProgressionLinkView): ProgressionTarget {
+export function linkedTarget(link: ProgressionLinkView): ProgressionTarget {
   return { ...link.subject, visit_scope: link.visit_scope };
 }
 
 export function graphItemId(item: GraphItem): string | undefined {
+  if (item.displayKey) return item.displayKey;
   const subject = graphSubject(item);
   if (subject) return subjectId(subject);
 }
@@ -163,7 +224,7 @@ export function graphItemId(item: GraphItem): string | undefined {
 // A proved witness can refer to a record without being that record.
 // Carry its exact occurrence through projection and selective collapse.
 type GraphRequirement = ProgressionRequirementView & {
-  boundSubject?: ProgressionTarget;
+  boundSubject?: { id: string; target: ProgressionTarget };
   referenceId?: string;
   otherInputs?: Input[];
 };
@@ -225,7 +286,7 @@ function referencedRecord(entry: GraphRequirement) {
 }
 
 function requirementSubject(entry: GraphRequirement) {
-  if (entry.boundSubject) return subjectId(entry.boundSubject);
+  if (entry.boundSubject) return entry.boundSubject.id;
   if (entry.destination) return subjectId(linkedTarget(entry.destination));
   if (entry.subject_key) return "requirement:" + entry.subject_key;
   if (entry.body.kind === "record" && entry.navigation)
@@ -311,12 +372,13 @@ export function seedPrerequisiteChains(
   return { ...graph, nodes, requirements };
 }
 
-export function graphNodeItem(node: ProgressionSubjectView): GraphItem {
+export function graphNodeItem(node: GraphEndpoint): GraphItem {
   return {
+    displayKey: node.displayKey,
     kind:
       node.subject.kind === "record"
         ? "record"
-        : node.subject.kind === "choice"
+        : node.subject.kind === "choice" || node.subject.kind === "pool"
           ? "condition"
           : (node.fact?.kind ?? "unavailable"),
     label: node.label,
@@ -350,36 +412,53 @@ function requirementCardKind(entry: ProgressionRequirementView): GraphItem["kind
   return entry.body.kind;
 }
 
-export function graphNodeId(node: ProgressionSubjectView) {
-  return subjectId({ ...node.subject, visit_scope: node.visit_scope });
+export function graphNodeId(node: GraphEndpoint) {
+  return (
+    node.displayKey ?? subjectId({ ...node.subject, visit_scope: node.visit_scope })
+  );
 }
 
-export function junctionId(context: ProgressionContributionView) {
+export function junctionId(context: GraphContribution) {
   return JSON.stringify([
     "decision",
     context.decision_id,
     context.group_id,
     graphNodeId(context.provider),
     graphNodeId(context.input),
+    ...(context.binding ? [context.binding] : []),
   ]);
 }
 
 // Bind only the endpoint this branch was drawn from. A contributed award
 // can also be reached through the same record on a different path.
-function bindContribution(item: GraphItem, context: ProgressionContributionView) {
-  const current = graphSubject(item);
-  if (!current?.visit_scope || current.kind !== "record") return context;
+function bindContribution(
+  item: GraphItem,
+  context: ProgressionContributionView,
+  current: ProgressionTarget,
+  binding?: string,
+): GraphContribution {
+  if (current?.kind !== "record" || (!current.visit_scope && !binding)) return context;
   const bind = (node: ProgressionSubjectView) =>
     node.subject.kind === "record" && node.subject.record_key === current.record_key
-      ? { ...node, visit_scope: current.visit_scope, option_count: item.optionCount }
+      ? {
+          ...node,
+          displayKey: graphItemId(item),
+          visit_scope: current.visit_scope,
+          option_count: item.optionCount,
+        }
       : node;
-  return { ...context, provider: bind(context.provider), input: bind(context.input) };
+  return {
+    ...context,
+    binding,
+    provider: bind(context.provider),
+    input: bind(context.input),
+  };
 }
 
 export function contributionSegments(
   source: string,
   target: string,
-  context: ProgressionContributionView,
+  context: GraphContribution,
 ) {
   const input = graphNodeId(context.input);
   const segments: Array<[string, string, NonNullable<GraphRelation["leg"]>]> = [];
@@ -434,6 +513,7 @@ export function contributionEdgeId(from: string, to: string, leg: string) {
 
 export function graphContents(graph: GraphModel): GraphContents {
   const items = new Map([[graph.anchor, graph.nodes.get(graph.anchor)!]]);
+  for (const id of graph.comparisonRoots ?? []) items.set(id, graph.nodes.get(id)!);
   const relations = new Map<string, GraphRelation>();
   const references: { source: string; target: string }[] = [];
   for (const [owner, entries] of graph.requirements) {
@@ -460,8 +540,9 @@ export function graphContents(graph: GraphModel): GraphContents {
           id,
           graph.nodes.get(id) ?? {
             kind: requirementCardKind(entry),
+            displayKey: entry.boundSubject?.id,
             target:
-              entry.boundSubject ??
+              entry.boundSubject?.target ??
               (entry.destination && linkedTarget(entry.destination)),
             optionCount: entry.option_count,
             qualifications: entry.destination?.qualifications,
@@ -532,6 +613,7 @@ export function graphContents(graph: GraphModel): GraphContents {
       optionRequirements,
     });
   }
+  insertIntermediates(items, relations);
   // When the referenced record is visible in its own right, link it to each
   // qualified occurrence without turning the record into proof of that condition.
   for (const { source, target } of references) {
@@ -543,6 +625,90 @@ export function graphContents(graph: GraphModel): GraphContents {
     if (!items.has(source) || relations.has(id)) continue;
     relations.set(id, { id, source, target, alternative: false, reference: true });
   }
+  // Derive comparison labels from surviving edges so removal never leaves
+  // a shared card marked with a path that has just been disconnected.
+  const labels = new Map<string, Set<string>>();
+  const sourceInPath = new Set<string>();
+  for (const edge of relations.values()) {
+    const source = items.get(edge.source);
+    // A choice or pool carries its provider to its members. The drawn
+    // parent already identifies that provider, even when the provider
+    // itself is outside the drawing. References do not establish access.
+    const provider = items.get(edge.target)?.visitSource;
+    if (
+      provider &&
+      !edge.reference &&
+      (edge.source === provider ||
+        (edge.access?.length && source?.visitSource === provider))
+    )
+      sourceInPath.add(edge.target);
+    const owner = source && graphSubject(source);
+    for (const route of edge.access ?? []) {
+      // A reverse grant can draw a scoped record before its choice. Keep the
+      // existing card when the same purpose and member are verified from the
+      // pool, including a second supplier joining the pool later.
+      const member = route.path?.evidence;
+      if (
+        source &&
+        member?.kind === "member" &&
+        member.target.kind === "record" &&
+        member.target.visit_scope
+      ) {
+        const alias = selectionCard(
+          member.target.record_key,
+          member.step,
+          route.path?.owner.kind === "pool" ? "pool" : "decision",
+        );
+        if (alias && alias !== edge.target) {
+          const pool = items.get(edge.source)!;
+          const placedMembers = new Map(pool.placedMembers);
+          placedMembers.set(alias, edge.target);
+          items.set(edge.source, { ...pool, placedMembers });
+        }
+      }
+      // A contribution without a junction also has an input → provider
+      // segment. Its label belongs to the result, never the shared source.
+      if (route.path?.anchor === edge.target) continue;
+      const card = items.get(edge.target);
+      if (card && owner && route.path)
+        items.set(edge.target, {
+          ...card,
+          origins: [...(card.origins ?? []), { source: owner, path: route.path }],
+        });
+      if (!route.path?.label) continue;
+      const contexts = labels.get(edge.target) ?? new Set<string>();
+      contexts.add(route.path.label);
+      labels.set(edge.target, contexts);
+    }
+  }
+  for (const [id, contexts] of labels) {
+    const card = items.get(id);
+    if (card && !card.visitLabel)
+      items.set(id, {
+        ...card,
+        visitLabel:
+          contexts.size > 2 ? contexts.size + " paths" : [...contexts].join(" · "),
+      });
+  }
+  // Scoped copies with identical captions still need their sources for
+  // comparison. Recompute after pruning so the remaining card updates.
+  const unique = new Map<string, string | undefined>();
+  for (const [id, item] of items) {
+    const subject = graphSubject(item);
+    if (!subject) continue;
+    const key = JSON.stringify([
+      subjectId({ ...subject, visit_scope: undefined }),
+      item.label,
+      item.offerMaximum,
+    ]);
+    unique.set(key, unique.has(key) ? undefined : id);
+  }
+  for (const id of unique.values()) {
+    if (!id) continue;
+    const item = items.get(id)!;
+    if (sourceInPath.has(id)) items.set(id, { ...item, omitSourceOnCard: true });
+  }
+  projectVisits({ items, relations });
   return { items, relations, drawnWitnesses: graph.drawnWitnesses };
 }
 
@@ -553,24 +719,134 @@ export function connectorKey(source: string, target: string, reference = false) 
 function entryItem(
   entry: ProgressionEntryView | ProgressionAccessEntryView,
 ): GraphItem {
-  const branchScope = "branch_scope" in entry ? entry.branch_scope : undefined;
   return {
     kind: "record",
     label: entry.title,
     target: {
       kind: "record",
       record_key: entry.navigation.record_key,
-      visit_scope: branchScope ?? entry.visit_scope,
+      visit_scope: "visit_scope" in entry ? entry.visit_scope : undefined,
     },
     optionCount: entry.option_count,
     qualifications: entry.qualifications,
-    branchOnly: !!branchScope,
     identity: entry.identity,
     rank: entry.identity?.spell_rank,
     navigation: entry.navigation,
     level: entry.level ?? undefined,
   };
 }
+
+// A pool membership provides a precise route back to an ordinary record.
+// Independent slots and named decisions can carry different consequences.
+export function selectionCard(
+  record: string,
+  step: ProgressionStepView | undefined,
+  role: ProgressionLinkView["role"] | undefined,
+) {
+  if (role === "pool" && !step?.independent)
+    return subjectId({ kind: "record", record_key: record });
+  if (step) return JSON.stringify(["selection", step.purpose, record]);
+}
+export function intermediate(step?: ProgressionStepView): GraphItem | undefined {
+  const via = step?.via;
+  if (via)
+    return {
+      kind: "record",
+      label: via.title,
+      level: via.level,
+      navigation: via.navigation,
+      identity: via.identity,
+    };
+}
+
+// Keep the source action atomic while exposing both real legs on the
+// canvas. Other grants of the same feature retain independent evidence.
+function insertIntermediates(
+  items: GraphContents["items"],
+  relations: GraphContents["relations"],
+) {
+  const add = (source: string, target: string, route: GraphRoute) => {
+    const id = connectorKey(source, target);
+    const current = relations.get(id) ?? {
+      id,
+      source,
+      target,
+      alternative: false,
+      accessOnly: true,
+    };
+    relations.set(id, { ...current, access: [...(current.access ?? []), route] });
+  };
+  for (const [id, edge] of [...relations]) {
+    if (!edge.access?.some((r) => r.path?.via)) continue;
+    const keep = edge.access.filter((route) => {
+      const path = route.path;
+      const via = path?.via;
+      if (!path || !via || !path.evidence) return true;
+      const middle = graphItemId(via)!;
+      if (middle === edge.target || middle === edge.source) return true;
+      if (!items.has(middle)) items.set(middle, via);
+      add(edge.source, middle, {
+        ...route,
+        path: {
+          ...path,
+          id: path.id + "/via",
+          via: undefined,
+          evidence: undefined,
+          viaOffer: path.evidence.step.offer,
+        },
+      });
+      add(middle, edge.target, route);
+      return false;
+    });
+    if (keep.length) relations.set(id, { ...edge, access: keep });
+    else if (edge.accessOnly) relations.delete(id);
+    else relations.set(id, { ...edge, access: undefined });
+  }
+}
+
+export function poolCard(step: ProgressionStepView) {
+  return "pool/" + step.pool;
+}
+
+export function linkItem(link: ProgressionLinkView): GraphItem {
+  const target = linkedTarget(link);
+  return {
+    kind: target.kind === "record" ? "record" : "condition",
+    target,
+    label: link.title,
+    displayKey:
+      link.step && target.kind !== "record"
+        ? poolCard(link.step)
+        : link.proposition
+          ? "fact/" + link.proposition
+          : undefined,
+    step: link.step,
+    offerMaximum: link.offer_maximum,
+    navigation:
+      target.kind === "record" ? rootNavigation(target.record_key) : undefined,
+    optionCount: link.option_count,
+    qualifications: link.qualifications,
+  };
+}
+
+/** The overview's target names the evaluated offer. A neutral source is
+ * explicitly provided by the service and never obtained by dropping scope. */
+export function graphAnchor(item: GraphItem, anchor?: ProgressionLinkView) {
+  if (!anchor) return item;
+  return {
+    ...item,
+    ...linkItem(anchor),
+    navigation: item.navigation,
+    visitLabel: anchor.offer_maximum == null ? anchor.qualifications?.[0] : undefined,
+  };
+}
+
+type GraphOffer = {
+  arrival?: Arrival;
+  providerLabel?: string;
+  owner: ProgressionTarget;
+  label?: string;
+};
 
 export function requirementItemId(owner: string, entry: ProgressionRequirementView) {
   return requirementSubject(entry) ?? JSON.stringify([owner, entry.path]);
@@ -581,8 +857,13 @@ export function witnessId(owner: string, path: string) {
 }
 
 function occurrenceWitness(owner: string, entry: GraphRequirement) {
-  return entry.boundSubject?.visit_scope
-    ? JSON.stringify(["requirement", owner, entry.path, subjectId(entry.boundSubject)])
+  return entry.boundSubject?.target.visit_scope
+    ? JSON.stringify([
+        "requirement",
+        owner,
+        entry.path,
+        subjectId(entry.boundSubject.target),
+      ])
     : witnessId(owner, entry.path);
 }
 
@@ -677,7 +958,7 @@ function* dependentChoices(
           selected.record_key === leaf.navigation?.record_key) ||
         (selected.kind === "requirement" && selected.key === leaf.subject_key)
       ) {
-        Object.assign(leaf, { boundSubject: selected });
+        Object.assign(leaf, { boundSubject: { id: source, target: selected } });
       } else if (
         selected.kind === "record" &&
         leaf.navigation?.record_key === selected.record_key
@@ -721,72 +1002,256 @@ export function* branchChoices(
   item: GraphItem,
   view: GraphBranchPage,
   lookup?: PrerequisiteLookup,
+  offer?: GraphOffer,
 ): Generator<GraphChoice> {
-  const id = graphItemId(item);
-  if (!id) return;
+  const ownerId = graphItemId(item);
+  if (!ownerId) return;
+  const id: string = ownerId;
   const access = (
     neighbor: GraphItem,
     route: ProgressionRoute,
     incoming: boolean,
-    optionRequirements?: Requirements,
-    contribution?: ProgressionContributionView,
+    {
+      optionRequirements,
+      joint,
+      action,
+      answer,
+      step,
+      counted,
+    }: {
+      optionRequirements?: Requirements;
+      joint?: ProgressionContributionView;
+      action?: ProgressionLinkView;
+      answer?: string;
+      step?: ProgressionStepView;
+      counted?: boolean;
+    },
   ): Extract<GraphChoice, { kind: "access" }> => {
     const other = graphItemId(neighbor)!;
+    const owner = offer?.owner ?? graphSubject(item)!;
+    const ownerKey = subjectId(owner);
+    const binding = !incoming && ownerKey !== id ? ownerKey : undefined;
+    const contribution = joint && bindContribution(item, joint, owner, binding);
     const source = contribution
       ? graphNodeId(contribution.provider)
       : incoming
         ? other
         : id;
     const target = incoming ? id : other;
+    const supplied = !incoming && action?.subject.kind !== "record" && action?.step;
+    const member = answer && step && !incoming ? step : undefined;
+    const prior = offer?.arrival;
+    const next = graphSubject(neighbor);
+    const reverse =
+      incoming && (action?.role === "decision" || action?.role === "pool");
+    const scopedGrant =
+      !incoming &&
+      !contribution &&
+      route.kind === "effect" &&
+      next?.kind === "requirement" &&
+      next.visit_scope;
+    const proof =
+      supplied ||
+      member ||
+      (reverse && action?.step) ||
+      (!incoming && (action || scopedGrant) && prior?.step);
+    const evidence: GraphPath["evidence"] =
+      proof && proof.offer && next
+        ? {
+            step: proof,
+            title: reverse ? item.label : neighbor.label,
+            maximum: reverse ? item.offerMaximum : neighbor.offerMaximum,
+            qualifications: reverse ? item.qualifications : neighbor.qualifications,
+            predecessor: supplied
+              ? prior?.step.offer || member?.offer || undefined
+              : undefined,
+            kind: supplied ? "offer" : member || reverse ? "member" : "consequence",
+            label: supplied
+              ? (prior?.label ?? item.label)
+              : (prior?.label ??
+                offer?.providerLabel ??
+                item.sourceLabel ??
+                item.label),
+            target: reverse ? owner : next,
+            count: reverse
+              ? item.optionCount
+              : (neighbor.optionCount ?? (counted ? 0 : undefined)),
+          }
+        : undefined;
+    const bound =
+      !!evidence ||
+      reverse ||
+      (!incoming &&
+        ((answer && owner.kind !== "record") || offer?.label || action || binding));
+    // A level filter can hide a sibling archetype offer. Its occurrence ID
+    // stays the same on either side of the edge even when only one is visible.
+    const witness =
+      (member || reverse) &&
+      route.kind === "offer" &&
+      route.mechanism.kind === "archetype_feat"
+        ? route.id
+        : (action?.witness ?? route.id);
+    // For a scoped grant the endpoints already identify the exact path,
+    // including edits. Its reverse read can precede the membership proof.
+    const occurrence = scopedGrant
+      ? JSON.stringify([source, target, route.id])
+      : evidence
+        ? JSON.stringify([
+            source,
+            target,
+            evidence.step.offer,
+            evidence.kind,
+            witness,
+            ...(evidence.predecessor ? [evidence.predecessor] : []),
+          ])
+        : contribution
+          ? JSON.stringify([source, junctionId(contribution), target, route.id])
+          : binding && (!answer || owner.kind === "record")
+            ? JSON.stringify([source, target, route.id, binding, witness])
+            : JSON.stringify([source, target, route.id]);
+    const path: GraphPath | undefined = bound
+      ? {
+          id: occurrence,
+          evidence,
+          via: supplied && !prior && !answer ? intermediate(supplied) : undefined,
+          owner: reverse && next ? next : owner,
+          anchor: reverse ? source : id,
+          witness,
+          answer: reverse && owner.kind === "record" ? owner.record_key : answer,
+          label: offer?.label,
+          inputOffer: contribution ? prior?.step.offer : undefined,
+        }
+      : undefined;
     return {
-      id: contribution
-        ? JSON.stringify([source, junctionId(contribution), target, route.id])
-        : JSON.stringify([source, target, route.id]),
+      id: occurrence,
       contribution,
+      action,
       kind: "access",
       item: neighbor,
       label: neighbor.label,
       source,
       target,
-      route,
+      route: path ? { ...route, path } : route,
       optionRequirements,
     };
   };
+  function* entryChoices(
+    entry: ProgressionEntryView | ProgressionAccessEntryView,
+    incoming: boolean,
+    step?: ProgressionStepView,
+  ) {
+    const parent = graphSubject(item);
+    const routes = entry.routes ?? [];
+    // A verified membership is complete without an access provider. The
+    // response row supplies its identity and record destination. Keep this
+    // relationship distinct from grants and access via a particular offer.
+    const member =
+      "id" in entry && parent && parent.kind !== "record" ? entry : undefined;
+    const memberLevel =
+      member && (parent?.kind === "choice" ? null : poolMemberLevel(member));
+    const options = entry.actions?.length ? entry.actions : [undefined];
+    for (const action of options) {
+      const next = entryItem(entry);
+      if (action) {
+        next.target = linkedTarget(action);
+        next.optionCount =
+          action.option_count ??
+          (options.length === 1 ? entry.option_count : undefined);
+        if (action.subject.kind !== "record") {
+          // The row reads the candidate. The card represents the destination,
+          // e.g. Elf opens Elf feats without a separate Elf record hop.
+          Object.assign(next, linkItem(action), {
+            label: action.title,
+            identity: undefined,
+            level: undefined,
+            rank: undefined,
+          });
+        }
+      }
+      if (
+        !incoming &&
+        next.target?.kind === "record" &&
+        (step?.independent || next.target.visit_scope)
+      ) {
+        const projected = selectionCard(next.target.record_key, step, action?.role);
+        next.displayKey =
+          projected && (item.placedMembers?.get(projected) ?? projected);
+        next.sourceLabel = offer?.providerLabel ?? item.sourceLabel ?? item.label;
+      }
+      if (graphItemId(next) === id) continue;
+      if (next.target?.visit_scope) {
+        if (options.length > 1) next.visitLabel = action?.title;
+        else if (offer?.label) next.visitLabel = offer.label;
+        else if (item.visitLabel) {
+          next.visitLabel = item.visitLabel;
+          next.visitSource = item.visitSource;
+        } else {
+          next.visitLabel = "Through " + item.label;
+          next.visitSource = id;
+        }
+      }
+      const evidence = action?.witness ?? member?.id;
+      const matching: readonly ProgressionRoute[] =
+        !routes.length && evidence
+          ? [
+              {
+                kind: "build_link",
+                role: action?.role ?? "membership",
+                id: evidence,
+                label: "Member",
+                level: null,
+                evidence: null,
+              },
+            ]
+          : options.length > 1
+            ? routes.filter((r) => r.id === action?.witness)
+            : routes;
+      for (const route of matching) {
+        const notes = [
+          ...new Set([
+            ...(route.notes ?? []),
+            ...(entry.qualifications ?? []),
+            ...(action?.qualifications ?? []),
+          ]),
+        ];
+        const choice = access(
+          next,
+          notes.length ? { ...route, notes } : route,
+          incoming,
+          {
+            optionRequirements: incoming
+              ? undefined
+              : Array.isArray(entry.requirements)
+                ? entry.requirements
+                : entry.requirements.kind === "included"
+                  ? entry.requirements.tree
+                  : undefined,
+            action,
+            answer: entry.navigation.record_key,
+            step,
+            counted:
+              view.kind === "graph" &&
+              !!view.page.decisions?.direct_options?.member_counts_complete,
+          },
+        );
+        yield {
+          ...choice,
+          label: entry.title,
+          read: entry.navigation,
+          alternate: options.length > 1,
+          memberLevel,
+        };
+      }
+    }
+  }
   function* routes(entries: ProgressionEntryView[], incoming: boolean) {
     for (const record of entries) {
       if (graphItemId(entryItem(record)) === id) continue;
       if (!incoming) yield* dependentChoices(item, record, lookup);
-      for (const route of record.routes ?? [])
-        yield access(
-          entryItem(record),
-          route,
-          incoming,
-          incoming ? undefined : record.requirements,
-        );
+      yield* entryChoices(record, incoming);
     }
   }
   switch (view.kind) {
-    case "choice_provider": {
-      if (!view.active) return;
-      const { choice, provider, via } = view.active;
-      yield access(
-        graphNodeItem(provider),
-        {
-          kind: "build_link",
-          role: "provider",
-          id: choice.witness,
-          label: "Available through",
-          notes: [
-            ...(via ? ["Through " + via.label] : []),
-            ...(choice.qualifications ?? []),
-          ],
-          level: null,
-          evidence: null,
-        },
-        true,
-      );
-      return;
-    }
     case "graph": {
       const incoming = view.direction === "incoming";
       const decisions = view.page.decisions;
@@ -795,30 +1260,50 @@ export function* branchChoices(
         ...(decisions?.facts ?? []),
         ...(decisions?.choices ?? []),
       ]) {
-        const target =
-          incoming &&
-          item.origin?.witness === link.witness &&
-          link.subject.kind === "choice"
-            ? item.origin.decision
-            : linkedTarget(link);
+        const origins =
+          incoming && !link.step
+            ? item.origins?.filter(
+                ({ source, path }) =>
+                  path.witness === link.witness &&
+                  subjectId({ ...source, visit_scope: undefined }) ===
+                    subjectId(link.subject) &&
+                  (source.kind !== "record" ||
+                    !link.visit_scope ||
+                    link.visit_scope === path.owner.visit_scope),
+              )
+            : undefined;
+        const origin = origins?.length === 1 ? origins[0] : undefined;
+        const target = origin?.source ?? linkedTarget(link);
         if (subjectId(target) === id) continue;
         const role = link.role;
+        if (
+          role !== "decision" &&
+          role !== "pool" &&
+          role !== "provider" &&
+          role !== "fact" &&
+          role !== "contribution" &&
+          role !== "reference"
+        )
+          continue;
         const label = {
           decision: "Choice",
           provider: "Available through",
+          pool: "Collection",
+
           fact: "Character fact",
           contribution: "Contributes toward",
           reference: "Referenced record",
         }[role];
         const next: GraphItem = {
-          kind: target.kind === "record" ? "record" : "condition",
+          ...linkItem(link),
+          // Only an offer owns its rules. Notes on individual connections
+          // stay on the edge when another path reaches the same record.
+          qualifications: link.step ? link.qualifications : undefined,
           target,
-          label: link.title,
           linkTarget: linkedTarget(link),
-          navigation:
-            target.kind === "record" ? rootNavigation(target.record_key) : undefined,
-          optionCount: link.option_count,
         };
+        if (graphItemId(next) === id) continue;
+        if (link.step) next.sourceLabel = incoming ? item.sourceLabel : item.label;
         const route: ProgressionRoute = {
           kind: role === "reference" ? "reference" : "build_link",
           role,
@@ -828,52 +1313,55 @@ export function* branchChoices(
           level: null,
           evidence: null,
         };
-        if (target.visit_scope)
+        if (target.visit_scope) {
           next.visitLabel = incoming ? item.visitLabel : "Through " + item.label;
-        const inlineDecision =
-          target.kind === "choice" && target.key === decisions?.direct_choice;
-        yield { ...access(next, route, incoming), inlineDecision };
+          next.visitSource = incoming ? item.visitSource : id;
+        }
+        const receipts = incoming ? link.step?.member_routes : undefined;
+        if (receipts?.length) {
+          for (const receipt of receipts)
+            yield access(next, receipt, true, { action: link });
+          continue;
+        }
+        const relation = access(next, route, incoming, { action: link });
+        if (origin) {
+          relation.id = origin.path.id;
+          relation.route = { ...route, path: origin.path };
+        }
+        yield relation;
       }
-      for (const entry of decisions?.direct_options?.entries ?? []) {
-        const next = entryItem(entry);
-        const parent = graphSubject(item);
-        if (parent?.kind === "choice" && entry.routes.length === 1)
-          next.origin = { witness: entry.routes[0].id, decision: parent };
-        if (next.target?.visit_scope)
-          next.visitLabel = item.visitLabel ?? "Through " + item.label;
-        if (graphItemId(next) === id) continue;
-        for (const route of entry.routes)
-          yield access(
-            next,
-            {
-              ...route,
-              notes: [...(route.notes ?? []), ...(entry.qualifications ?? [])],
-            },
-            false,
-            entry.requirements.kind === "included"
-              ? entry.requirements.tree
-              : undefined,
-          );
-      }
+      for (const entry of decisions?.direct_options?.entries ?? [])
+        yield* entryChoices(entry, false, decisions?.direct_options?.step);
       for (const { neighbor, route, contribution } of [
         ...view.page.links,
         ...(view.page.contributions ?? []),
       ]) {
         const next = graphNodeItem(neighbor);
+        // The card can represent several visits. A grant returns to its
+        // supplying occurrence, even when that is not the displayed visit.
+        const origin =
+          incoming && neighbor.visit_scope && !contribution
+            ? item.origins?.find(
+                ({ path }) =>
+                  path.witness === route.id &&
+                  subjectId(path.owner) === graphNodeId(neighbor),
+              )?.path
+            : undefined;
+        if (origin) next.displayKey = origin.anchor;
         if (graphItemId(next) === id) continue;
         if (
           !incoming &&
           neighbor.visit_scope &&
           neighbor.subject.kind === "requirement"
-        )
+        ) {
           next.visitLabel = "Through " + item.label;
-        const link = access(
-          next,
-          route,
-          incoming,
-          undefined,
-          contribution && bindContribution(item, contribution),
-        );
+          next.visitSource = id;
+        }
+        const link = access(next, route, incoming, { joint: contribution });
+        if (origin) {
+          link.id = origin.id;
+          link.route = { ...route, path: origin };
+        }
         yield { ...link, fromLink: true };
       }
       for (const record of view.page.dependents)
@@ -908,7 +1396,7 @@ export function retainFocusedGrants(
     for (const route of edge.access) {
       if (route.kind !== "effect" || route.outcome.effect.kind !== "proficiency")
         continue;
-      const id = JSON.stringify([source, edge.target, route.id]);
+      const id = route.path?.id ?? JSON.stringify([source, edge.target, route.id]);
       if (!choices.has(id))
         choices.set(id, {
           id,
@@ -944,6 +1432,7 @@ export function retainContributions(
   subject: string,
   direction: GraphDirection,
   choices: Map<string, GraphChoice>,
+  owner = subject,
 ) {
   const defaults = new Map<string, string>();
   for (const choice of choices.values()) {
@@ -966,6 +1455,16 @@ export function retainContributions(
             edge.source !== subject
       )
         continue;
+      // Only the matching evaluated branch can supply retained answers.
+      // The decision junction has its own exact identity. On the result's
+      // reverse page each drawn path is an independent source to inspect.
+      const path = draw.route.path;
+      if (
+        direction === "down" &&
+        (source === subject || graphNodeId(contribution.input) === subject) &&
+        (path ? subjectId(path.owner) !== owner : owner !== subject)
+      )
+        continue;
       placed.add(draw.id);
       if (choices.has(draw.id)) continue;
       const ordinary = defaults.get(contributionWitness(draw));
@@ -974,7 +1473,10 @@ export function retainContributions(
       choices.set(draw.id, {
         ...draw,
         kind: "access",
-        item,
+        item:
+          direction === "up" && path?.anchor === source
+            ? { ...item, linkTarget: path.owner }
+            : item,
         label: item.label,
         fromLink: true,
       });
@@ -1025,8 +1527,23 @@ export function choiceConnectors(graph: GraphContents) {
         connectors.set(key, edge.id);
     }
     if (edge.reference) connectors.set(edge.id, edge.id);
-    for (const route of edge.access ?? [])
-      connectors.set(JSON.stringify([edge.source, edge.target, route.id]), edge.id);
+    for (const route of edge.access ?? []) {
+      const proof = route.path?.evidence;
+      if (proof?.kind === "member")
+        connectors.set(
+          JSON.stringify([
+            "membership",
+            proof.step.offer,
+            edge.target,
+            route.path?.witness,
+          ]),
+          edge.id,
+        );
+      connectors.set(
+        route.path?.id ?? JSON.stringify([edge.source, edge.target, route.id]),
+        edge.id,
+      );
+    }
   }
   return connectors;
 }
@@ -1041,6 +1558,16 @@ export function choiceConnector(
       : undefined;
   return (
     connectors.get(choice.id) ??
+    (choice.kind === "access" && choice.route.path?.evidence?.kind === "member"
+      ? connectors.get(
+          JSON.stringify([
+            "membership",
+            choice.route.path.evidence.step.offer,
+            choice.target,
+            choice.route.path.witness,
+          ]),
+        )
+      : undefined) ??
     (choice.kind === "access" && choice.route.kind === "reference"
       ? connectors.get(connectorKey(choice.source, choice.target, true))
       : undefined)
@@ -1069,12 +1596,13 @@ export function addGraphChoices(
     );
   }
   const startingId = graphItemId(item);
-  if (startingId) nodes.set(startingId, item);
+  if (startingId && !nodes.has(startingId)) nodes.set(startingId, item);
   const requirements = new Map(graph.requirements);
   const access = new Map(graph.access);
   const drawnWitnesses = new Set(graph.drawnWitnesses);
   let changed = false;
-  for (const choice of choices) {
+  const comparisonRoots = new Set(graph.comparisonRoots);
+  for (const choice of Array.from(choices).flatMap((c) => c.variants ?? [c])) {
     const id = graphItemId(choice.item)!;
     addNode(id, choice.item);
     if (choice.kind !== "access") {
@@ -1112,6 +1640,11 @@ export function addGraphChoices(
       continue;
     }
     const { source, target, route, optionRequirements, contribution } = choice;
+    if (choice.comparison && !nodes.has(target)) {
+      addNode(target, choice.comparison);
+      comparisonRoots.add(graph.anchor);
+      comparisonRoots.add(target);
+    }
     if (contribution) {
       if (access.has(choice.id)) continue;
       addNode(source, graphNodeItem(contribution.provider));
@@ -1127,7 +1660,11 @@ export function addGraphChoices(
     }
     const key = connectorKey(source, target, route.kind === "reference");
     const existing = access.get(key);
-    if (existing?.routes.some(({ id }) => id === route.id)) {
+    if (
+      existing?.routes.some(
+        (r) => (r.path?.id ?? JSON.stringify([source, target, r.id])) === choice.id,
+      )
+    ) {
       if (
         existing.optionRequirements === undefined &&
         optionRequirements !== undefined
@@ -1146,7 +1683,14 @@ export function addGraphChoices(
     changed = true;
   }
   return changed
-    ? { ...graph, nodes, requirements, access, drawnWitnesses }
+    ? {
+        ...graph,
+        nodes,
+        requirements,
+        access,
+        drawnWitnesses,
+        comparisonRoots: comparisonRoots.size ? comparisonRoots : undefined,
+      }
     : undefined;
 }
 
@@ -1178,6 +1722,45 @@ function losesVisibleRelationships(before: GraphContents, after: GraphContents) 
   return [...before.relations.values()].some((edge) => !remaining.has(key(edge)));
 }
 
+function removalRoutes(graph: GraphModel, scope: readonly GraphChoice[]) {
+  const routes = new Set<string>();
+  const suppliers = new Map<string, string>();
+  for (const choice of scope) {
+    if (choice.kind !== "access") continue;
+    for (const leg of choice.variants ?? [choice]) {
+      if (leg.kind !== "access") continue;
+      routes.add(leg.id);
+      const proof = leg.route.path?.evidence;
+      if (proof?.kind === "member") {
+        const edge = graph.access.get(connectorKey(leg.source, leg.target));
+        for (const { path } of edge?.routes ?? []) {
+          if (
+            path?.evidence?.kind === "member" &&
+            path.answer === leg.route.path?.answer &&
+            path.evidence.step.pool === proof.step.pool &&
+            path.evidence.step.offer !== proof.step.offer
+          )
+            routes.add(path.id);
+        }
+      }
+      const offer = proof?.step.offer;
+      if (offer && choice.supplier?.through && leg.target !== choice.target)
+        suppliers.set(JSON.stringify([leg.target, offer]), leg.id);
+    }
+  }
+  if (suppliers.size) {
+    for (const { source, routes: outgoing } of graph.access.values()) {
+      for (const { path } of outgoing) {
+        if (!path?.evidence || routes.has(path.id)) continue;
+        const offer = path.evidence.predecessor ?? path.evidence.step.offer;
+        const retained = suppliers.get(JSON.stringify([source, offer]));
+        if (retained) routes.delete(retained);
+      }
+    }
+  }
+  return routes;
+}
+
 export function collapseGraphBranch(
   graph: GraphModel,
   id: string,
@@ -1194,11 +1777,7 @@ export function collapseGraphBranch(
     neighbors.add(to);
     adjacency.set(from, neighbors);
   };
-  const routeIds =
-    scope &&
-    new Set(
-      scope.filter((choice) => choice.kind === "access").map((choice) => choice.id),
-    );
+  const routeIds = scope && removalRoutes(graph, scope);
   const clauses =
     scope &&
     new Set(
@@ -1267,26 +1846,62 @@ export function collapseGraphBranch(
         cutsAccess = true;
         continue;
       }
-      link(input, source);
-      link(source, input);
     }
-    const cut = !draw && (direction === "up" ? target === id : source === id);
+    const cut =
+      !draw && (direction === "up" ? !!routeIds || target === id : source === id);
     const kept = !cut
       ? routes
       : routeIds
         ? routes.filter(
-            (route) => !routeIds.has(JSON.stringify([source, target, route.id])),
+            (route) =>
+              !routeIds.has(
+                route.path?.id ?? JSON.stringify([source, target, route.id]),
+              ),
           )
         : [];
     if (kept.length !== routes.length) cutsAccess = true;
     if (!kept.length) continue;
     access.set(key, kept === routes ? bundle : { ...bundle, routes: kept });
+  }
+  retractPaths(graph, access);
+  for (const { source, target, routes, draw } of access.values()) {
+    if (draw) {
+      const input = graphNodeId(draw.contribution.input);
+      link(input, source);
+      link(source, input);
+    }
+    for (const route of routes) {
+      const middle = route.path?.via && graphItemId(route.path.via);
+      if (middle) {
+        link(middle, source);
+        link(source, middle);
+        link(middle, target);
+        link(target, middle);
+      }
+    }
     link(source, target);
     link(target, source);
   }
   if (!removePrerequisites && !cutsDependent && !cutsAccess) return;
-  const anchor = selected.decision ? graphNodeId(selected.decision.provider) : id;
-  const reachable = new Set([anchor]);
+  // A separately drawn offer is retained until its final supplying leg is
+  // removed. In particular a disconnected comparison is not its own proof.
+  const roots = new Set(graph.comparisonRoots);
+  const original = roots.values().next().value;
+  for (const root of roots) {
+    if (root === original) continue;
+    const supplies = (edges: GraphModel["access"]) =>
+      [...edges.values()].some(
+        (e) =>
+          e.target === root && e.routes.some((r) => r.path?.evidence?.kind === "offer"),
+      );
+    if (supplies(graph.access) && !supplies(access)) roots.delete(root);
+  }
+  const preferred = selected.decision ? graphNodeId(selected.decision.provider) : id;
+  const anchor =
+    original && graph.comparisonRoots?.has(preferred) && !roots.has(preferred)
+      ? original
+      : preferred;
+  const reachable = new Set([anchor, ...roots]);
   for (const owner of reachable) {
     for (const neighbor of adjacency.get(owner) ?? []) reachable.add(neighbor);
   }
@@ -1301,6 +1916,7 @@ export function collapseGraphBranch(
         ([, { source, target }]) => reachable.has(source) && reachable.has(target),
       ),
     ),
+    roots.size > 1 ? roots : undefined,
   );
 }
 
@@ -1343,6 +1959,7 @@ function pruneGraph(
   anchor: string,
   retained: Iterable<string>,
   access: Map<string, GraphAccess>,
+  comparisonRoots?: ReadonlySet<string>,
 ) {
   const requirements = new Map(
     [...retained].flatMap((owner) => {
@@ -1351,8 +1968,42 @@ function pruneGraph(
     }),
   );
   const next: GraphModel = { anchor, nodes: new Map(), requirements, access };
-  const keepNode = (id: string) => next.nodes.set(id, contents.items.get(id)!);
+  const supplied = new Set(
+    [...access.values()]
+      .filter((edge) => edge.routes.some((r) => r.path?.evidence))
+      .map((edge) => edge.target),
+  );
+  const keepNode = (id: string) => {
+    const projected = contents.items.get(id)!;
+    const original = graph.nodes.get(id) ?? projected;
+    // A general pool or record must revert to its own unbound address.
+    // An offer or its scoped member retains the last surviving visit.
+    const bound = original.step
+      ? original.step.offer
+      : original.target?.kind === "record" && original.target.visit_scope;
+    if (!original.initial && bound && projected.arrivals?.length && !supplied.has(id)) {
+      const filters = projected.origins?.some(({ path }) => path.label);
+      const visitLabel = filters
+        ? projected.visitLabel
+        : projected.arrivals.length === 1
+          ? "Through " + projected.arrivals[0].label
+          : undefined;
+      next.nodes.set(id, {
+        ...projected,
+        origins: undefined,
+        visitLabel,
+        visitSource: undefined,
+        omitSourceOnCard: false,
+      });
+    } else {
+      next.nodes.set(id, original);
+    }
+  };
   keepNode(anchor);
+  if (comparisonRoots) {
+    next.comparisonRoots = comparisonRoots;
+    for (const root of comparisonRoots) keepNode(root);
+  }
   for (const [owner, entries] of requirements) {
     keepNode(owner);
     for (const node of walkProgressionRequirements(entries)) {

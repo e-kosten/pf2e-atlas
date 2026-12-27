@@ -253,13 +253,18 @@ pub(super) fn is_archetype(record: &SourceRecordSummary) -> bool {
 pub(super) fn family(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
+    finder: bool,
 ) -> AppServiceResult<ProgressionFamilyView> {
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(other_family());
     }
     let key = &record.key;
     match record.source_type.as_value().map(String::as_str) {
-        Some("class") => class_family(retrieval, record),
+        Some("class") => class_family(retrieval, record, finder),
+        Some("ancestry") if finder => Ok(ProgressionFamilyView {
+            details: Details::Ancestry { choices: vec![] },
+            feat_pools: vec![],
+        }),
         Some("ancestry") => {
             let choices = retrieval
                 .progression_heritages()?
@@ -292,7 +297,10 @@ pub(super) fn family(
                 None
             };
             let mut feat_pools = Vec::new();
-            if versatile && let Some(progression) = retrieval.read_progression(key)? {
+            if !finder
+                && versatile
+                && let Some(progression) = retrieval.read_progression(key)?
+            {
                 for access in progression.ancestry_access {
                     let trait_key = &access.trait_key;
                     let levels = retrieval.ancestry_feat_pool_levels(trait_key)?;
@@ -323,6 +331,10 @@ pub(super) fn family(
                 feat_pools,
             })
         }
+        _ if finder && is_archetype(record) => Ok(ProgressionFamilyView {
+            details: Details::Archetype,
+            feat_pools: vec![],
+        }),
         _ if is_archetype(record) => {
             let offered_levels = access::archetype_offers(retrieval, key)?
                 .iter()
@@ -358,6 +370,7 @@ fn nodes(
 fn class_family(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
+    finder: bool,
 ) -> AppServiceResult<ProgressionFamilyView> {
     let key = &record.key;
     let Some(schedule) = retrieval.class_schedule(key)? else {
@@ -368,7 +381,11 @@ fn class_family(
         .chapter
         .as_ref()
         .map(|chapter| class_reader::chapter_link(retrieval, chapter));
-    let feat_levels = retrieval.class_feat_pool_levels(key)?;
+    let feat_levels = if finder {
+        Default::default()
+    } else {
+        retrieval.class_feat_pool_levels(key)?
+    };
     let feature_keys = advancement
         .features()
         .filter_map(|feature| feature.grant.navigation.as_ref())
@@ -553,7 +570,7 @@ mod tests {
                 advancement,
                 journal,
                 ..
-            } = class_family(&retrieval, &summary).unwrap().details
+            } = class_family(&retrieval, &summary, false).unwrap().details
             else {
                 panic!("class family")
             };

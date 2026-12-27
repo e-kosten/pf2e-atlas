@@ -9,7 +9,7 @@ export type ProgressionRoute =
   | ProgressionPathAccessView
   | {
       kind: "build_link";
-      role: ProgressionLinkView["role"];
+      role: ProgressionLinkView["role"] | "membership";
       id: string;
       label: string;
       notes?: string[];
@@ -27,7 +27,11 @@ export function comparesOptions(route: ProgressionRoute) {
       : route.kind === "offer";
   switch (route.kind) {
     case "build_link":
-      return route.role === "decision";
+      return (
+        route.role === "decision" ||
+        route.role === "pool" ||
+        route.role === "membership"
+      );
     case "heritage_choice":
     case "companion_choice":
       return true;

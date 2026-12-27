@@ -52,6 +52,11 @@ fn reverse_path(
         .map(|_| scope.active(&retrieval.catalog))
         .transpose()?;
     Ok(Some(ProgressionLinkView {
+        proposition: None,
+        step: active
+            .map(|route| scope.step(&retrieval.catalog, route, &Default::default()))
+            .transpose()?,
+        offer_maximum: None,
         witness: format!("fact:{}", key(target)?),
         role: ProgressionLinkRole::Decision,
         subject: ProgressionSubject::Choice {
@@ -81,6 +86,7 @@ fn source_only(
     };
     Ok(ProgressionSubjectResult::Overview {
         node: Box::new(ProgressionSubjectView {
+            related: vec![],
             spell_search: None,
             subject: ProgressionSubject::Requirement {
                 key: request.key.clone(),
@@ -122,9 +128,10 @@ fn worship_related(
             || reverse_choice(retrieval, &Target::Individual, &individual)?.is_some());
     if *target == Target::Individual {
         node.label = title(target, None)?;
-        node.facts.push(requirement_link(&follows(), None, None)?);
+        node.related
+            .push(requirement_link(&follows(), member, None)?);
     } else if supports_individual {
-        node.facts
+        node.related
             .push(requirement_link(&Target::Individual, member, None)?);
     } else if matches!(
         target,
@@ -140,10 +147,11 @@ fn worship_related(
     )?
     .is_some()
     {
-        node.facts.push(requirement_link(&follows(), member, None)?);
+        node.related
+            .push(requirement_link(&follows(), member, None)?);
     }
     node.qualifications
-        .push("You can also worship voluntarily, without gaining class benefits.".into());
+        .push("You can worship a deity without gaining class benefits.".into());
     Ok(())
 }
 
@@ -163,7 +171,7 @@ fn describe(
         node.qualifications.push(format!(
             "You need Assurance and expert proficiency in {skill}."
         ));
-        node.facts.push(requirement_link(target, None, None)?);
+        node.related.push(requirement_link(target, None, None)?);
     }
     if let Some(member) = &binding.member {
         node.qualifications.push(format!(
@@ -189,16 +197,19 @@ fn describe(
         _ => {}
     }
     if source_only && let Some(member) = target.member() {
-        node.facts.push(ProgressionLinkView {
+        node.related.push(ProgressionLinkView {
+            proposition: None,
+            step: None,
+            offer_maximum: None,
             witness: format!("reference:{member}"),
             role: ProgressionLinkRole::Reference,
             subject: ProgressionSubject::Record {
                 record_key: member.to_string(),
             },
-            title: member_title(retrieval, member)?,
+            title: format!("View {} progression", member_title(retrieval, member)?),
             visit_scope: None,
             option_count: None,
-            qualifications: vec!["Referenced record".into()],
+            qualifications: vec![],
         });
     }
     Ok(())
@@ -342,7 +353,7 @@ pub(in crate::progression) fn subject(
         return Ok(Some(ordinary));
     };
     let binding = Binding::parse(request.visit_scope.as_deref())?;
-    let training = training::resolve(retrieval, &target, &binding)?;
+    let training = training::resolve(retrieval, &target, &binding, request.include_option_counts)?;
     if target == Target::Individual || binding.member.is_some() && target.member().is_some() {
         return Err(invalid());
     }
@@ -395,13 +406,7 @@ pub(in crate::progression) fn subject(
     let providers = |offset, extra| -> AppServiceResult<_> {
         let mut page = incoming(visit, extra, offset)?;
         if let Some(selected) = &training {
-            training::bind_grants(
-                &retrieval.catalog,
-                selected.route,
-                selected.member,
-                binding.origin_fact.as_deref(),
-                &mut page,
-            )?;
+            selected.bind_sources(&retrieval.catalog, &mut page)?;
         }
         Ok(page)
     };

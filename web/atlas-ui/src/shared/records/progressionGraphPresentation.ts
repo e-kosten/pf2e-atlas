@@ -4,7 +4,13 @@ import { routeLevel } from "./progressionAccessPresentation";
 import type { GraphRelation, GraphItem } from "./progressionGraphModel";
 
 export function cardContext(item: GraphItem) {
-  return [cardType(item), item.visitLabel].filter(Boolean).join(" · ");
+  return [
+    cardType(item),
+    item.offerMaximum != null ? "Up to level " + item.offerMaximum : undefined,
+    item.distinction ?? (!item.omitSourceOnCard && item.visitLabel),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 export function cardMetadata(item: GraphItem) {
@@ -24,6 +30,8 @@ function cardType(item: GraphItem) {
 type ConnectionRole =
   | ProgressionRoute["kind"]
   | "decision"
+  | "membership"
+  | "pool"
   | "conditional_grant"
   | "conditional_access"
   | "prerequisite"
@@ -36,6 +44,8 @@ export type ConnectionTreatment = ConnectionRole | "multiple";
 
 export const connectionStyles = {
   build_link: { label: "Character choice", dash: "6 3" },
+  pool: { label: "Collection", dash: "7 2 1 2" },
+  membership: { label: "Membership", dash: "5 2 1 2" },
   fact: { label: "Character fact", dash: "4 3" },
   factContribution: { label: "Contributes toward", dash: "2 3" },
   prerequisite: { label: "Prerequisite", dash: undefined },
@@ -58,6 +68,11 @@ export const connectionStyles = {
 } satisfies Record<ConnectionTreatment, { label: string; dash: string | undefined }>;
 
 export function connectionRole(route: ProgressionRoute) {
+  if (
+    route.kind === "build_link" &&
+    (route.role === "membership" || route.role === "pool")
+  )
+    return route.role;
   if (
     route.kind === "build_link" &&
     (route.role === "fact" || route.role === "contribution")
@@ -117,6 +132,8 @@ export function accessLabel(route: ProgressionRoute) {
     conditional_access: label,
     conditional_grant: route.kind === "declared_grant" ? "Conditionally grants" : label,
     build_link: label,
+    membership: "Includes",
+    pool: label,
     fact: label,
     factContribution: label,
     effect: label,
@@ -137,6 +154,22 @@ export function accessLabel(route: ProgressionRoute) {
   return kind === "rank_increase"
     ? `${phrase} from level ${level}`
     : `${phrase} at level ${level}`;
+}
+
+// The same choice can arrive as an offer on the forward page and a
+// decision on the reverse page. Keep its accessible name bidirectional.
+export function describeAccess(
+  source: string,
+  route: ProgressionRoute,
+  target: string,
+) {
+  if (
+    (route.kind === "offer" && routeLevel(route) == null) ||
+    (route.kind === "build_link" &&
+      (route.role === "decision" || route.role === "provider" || route.role === "pool"))
+  )
+    return source + " offers " + target;
+  return source + " " + accessLabel(route).toLowerCase() + " · " + target;
 }
 
 export const downstreamConnections = "downstream connections";

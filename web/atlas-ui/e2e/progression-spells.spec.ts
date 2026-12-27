@@ -94,6 +94,9 @@ test("the primal list connects fixed and conditional providers and owns the brow
   const casting = page.getByRole("region", { name: "Spellcasting", exact: true });
   const list = casting.getByRole("link", { name: "Primal spells", exact: true });
   await expect(list).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Primal spells", exact: true }),
+  ).toHaveCount(1);
   await expect(casting.getByRole("link", { name: "Druid Spellcasting" })).toHaveCount(
     0,
   );
@@ -148,6 +151,39 @@ test("the primal list connects fixed and conditional providers and owns the brow
       casting.getByRole("link", { name: tradition + " spells", exact: true }),
     ).toBeVisible();
   }
+});
+
+test("a scoped spell list retains its path, provider and alternatives in Graph", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:oQ6EZRFXbHWCx08C"));
+  const rule = "Add 4 common arcane cantrips of your choice to your spellbook.";
+  await expect(
+    page.getByText("Prepare 2 cantrips from your spellbook each day.", { exact: true }),
+  ).toBeVisible();
+  const choices = page.getByRole("region", { name: "Choices", exact: true });
+  await expect(choices).toContainText(rule);
+  await expect(page.getByText(rule, { exact: true })).toHaveCount(1);
+  await choices.getByRole("link", { name: "Arcane spells", exact: true }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Arcane spells" }),
+  ).toBeVisible();
+  await expect(page.getByText(rule, { exact: true })).toBeVisible();
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  const inspector = page.getByLabel("Selected graph entry");
+  await expect(
+    inspector.getByText("Through Wizard Dedication", { exact: true }),
+  ).toBeVisible();
+  await expect(inspector.getByText(rule, { exact: true })).toBeVisible();
+  await expect(
+    inspector.getByRole("button", { name: /^Draw Basic Wizard Spellcasting/ }).first(),
+  ).toBeVisible();
+  await inspector
+    .getByRole("button", { name: "Draw Wizard Dedication in graph", exact: true })
+    .click();
+  await expect(
+    page.locator("[data-graph-node]").filter({ hasText: "Wizard Dedication" }),
+  ).toContainText("Leads to 68 options");
 });
 
 test("a spell list is one drawable capability, even when reached from two sources", async ({
@@ -258,6 +294,26 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(tables).toHaveCount(0);
   }
+});
+
+test("Explore keeps the Dragon Spit rule with its cantrips in both views", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/feats-srd%3AUsJtnrqWOs7puRZa?record_view=explore&record_tab=progression",
+  );
+  const rule = page.getByText("Choose one innate arcane cantrip to cast at will.", {
+    exact: true,
+  });
+  const options = page.getByRole("region", { name: "Options", exact: true });
+  await expect(options.locator(rule)).toBeVisible();
+  await expect(options).toContainText("Electric Arc");
+  await expect(rule).toHaveCount(1);
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page.getByLabel("Selected graph entry")).toBeVisible();
+  await expect(options.locator(rule)).toBeVisible();
+  await expect(options).toContainText("Electric Arc");
+  await expect(rule).toHaveCount(1);
 });
 
 test("a dedication mind keeps both cantrip decisions without the class spell grants", async ({
