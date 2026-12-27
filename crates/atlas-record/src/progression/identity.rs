@@ -83,6 +83,48 @@ pub fn proficiency_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRan
     }
 }
 
+/// Build facts and their prerequisite occurrences share one canonical identity.
+/// An owner is required only for tests whose operands depend on that owner.
+pub fn build_condition_key(
+    condition: BuildCondition,
+    context_owner: Option<RecordKey>,
+) -> Result<String, serde_json::Error> {
+    if needs_owner(&condition) != context_owner.is_some() {
+        return Err(serde::ser::Error::custom(
+            "invalid owner for build condition",
+        ));
+    }
+    Identity::BuildCondition {
+        condition: build_key(condition)?,
+        context_owner,
+    }
+    .encode()
+}
+
+/// Decoding validates the operand ordering and owner shape. Admission still
+/// requires either an actual prerequisite or a verified source of this fact.
+pub fn build_condition(key: &str) -> Option<(BuildCondition, Option<RecordKey>)> {
+    let Identity::BuildCondition {
+        condition,
+        context_owner,
+    } = serde_json::from_str(key).ok()?
+    else {
+        return None;
+    };
+    (build_condition_key(condition.clone(), context_owner.clone()).ok()? == key)
+        .then_some((condition, context_owner))
+}
+
+fn needs_owner(condition: &BuildCondition) -> bool {
+    matches!(
+        condition,
+        BuildCondition::Fact(BuildFact::Count {
+            subjects: CountedBuildFacts::OtherArchetypeClassFeats { .. },
+            ..
+        })
+    )
+}
+
 pub fn skill_rank(key: &str) -> Option<(ProficiencySubject, ProficiencyRank)> {
     match Identity::decode(key)? {
         Identity::Proficiency {
@@ -189,13 +231,7 @@ impl super::EntryConditionExt for EntryCondition {
     fn subject_context<'a>(&self, owner: &'a RecordKey) -> Option<&'a RecordKey> {
         matches!(
             self,
-            Self::Test(EntryTest::BuildCondition {
-                condition: BuildCondition::Fact(BuildFact::Count {
-                    subjects: CountedBuildFacts::OtherArchetypeClassFeats { .. },
-                    ..
-                }),
-                ..
-            })
+            Self::Test(EntryTest::BuildCondition { condition, .. }) if needs_owner(condition)
         )
         .then_some(owner)
     }
@@ -234,10 +270,14 @@ impl super::EntryConditionExt for EntryCondition {
             Self::Test(EntryTest::Casting { requirement, .. }) => Identity::Casting {
                 requirement: casting_key(requirement.clone())?,
             },
-            Self::Test(EntryTest::BuildCondition { condition, .. }) => Identity::BuildCondition {
-                condition: build_key(condition.clone())?,
-                context_owner: self.subject_context(owner).cloned(),
-            },
+            Self::Test(EntryTest::BuildCondition { condition, .. }) => {
+                return build_condition_key(
+                    condition.clone(),
+                    self.subject_context(owner).cloned(),
+                )
+                .map(ProgressionSubject::Requirement)
+                .map(Some);
+            }
         };
         Ok(Some(ProgressionSubject::Requirement(identity.encode()?)))
     }

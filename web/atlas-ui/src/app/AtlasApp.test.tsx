@@ -448,7 +448,14 @@ describe("AtlasApp routing", () => {
     expect(document.title).toBe("heal · Atlas");
     expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
       "spell:heal",
-      undefined,
+      {
+        record_key: "spell:heal",
+        embedded_path: [],
+        fields: [],
+        passage: null,
+        source_fingerprint: null,
+        include_build_choices: true,
+      },
       expect.any(AbortSignal),
     );
 

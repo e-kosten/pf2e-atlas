@@ -225,6 +225,7 @@ fn reference_inputs_include_each_compiled_product_in_fingerprint_order() {
             include_str!(concat!(env!("OUT_DIR"), "/prerequisite_mappings.json")),
             include_str!(concat!(env!("OUT_DIR"), "/grant_evidence.json")),
             include_str!(concat!(env!("OUT_DIR"), "/grants.json")),
+            include_str!("../src/progression/decisions.json"),
         ]
     );
 }

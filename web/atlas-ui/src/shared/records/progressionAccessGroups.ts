@@ -1,6 +1,6 @@
+import type { ProgressionRoute as Route } from "./progressionRoute";
 import type {
   ProgressionGraphLinkView,
-  ProgressionPathAccessView as Route,
   ProgressionRecordIdentityView as Identity,
 } from "../../generated/atlas";
 import { accessSection } from "./progressionSections";
@@ -66,6 +66,8 @@ function category({ route, identity }: AccessItem) {
       };
     case "fixed_grant":
       return { key: "fixed", title: "Fixed grants" };
+    case "build_choice":
+      return { key: "choices", title: "Choices" };
     case "declared_grant":
       return route.kind === "offer"
         ? { key: "choices", title: "Choices" }

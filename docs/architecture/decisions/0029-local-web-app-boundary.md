@@ -263,6 +263,21 @@ Non-browser clients may omit the request header. This is a local compatibility
 guard, not authentication or database-generation validation. Existing source and
 revision checks still apply independently.
 
+List and Graph requests opt into `include_build_choices` and `include_option_counts`.
+A choice uses the subject endpoint for its overview and independent pages
+of sources and options. A fact uses a requirement read. A returned
+`visit_scope` belongs to that visit and travels with its continuation,
+history entry and copied URL. The server checks the binding against the
+active reference. A client must never recover an unavailable restriction by
+silently opening the unscoped subject. Explicit general visits clear it.
+The same bound choice or requirement overview serves both views. A Graph
+connection slice and a visit restriction are independent. A record's first
+unsliced Graph page carries decisions for that direction. The ordinary
+connection cursor never advances a choice collection. For an ancestry
+offered only as a feat pool, `branch_scope` identifies the restricted
+progression link and drawing target. Ordinary title and reader navigation
+keep their own destinations.
+
 Standalone and embedded Progression share the same subject reads. Record List
 requests the generation-bound Overview with header and reverse ancestry
 evidence, the family, and the first grouped pages for the selected levels.

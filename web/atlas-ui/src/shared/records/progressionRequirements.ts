@@ -19,7 +19,7 @@ export function flatPrerequisites(entries: ProgressionRequirementView[]) {
 // Rust admits the leaves. Their canonical subject and exact read destination
 // identify the same fact across independent authored occurrences.
 export function sharedPrerequisite(item: ProgressionRequirementView) {
-  if (!item.shareable) return;
+  if (!item.shareable || item.destination) return;
   if (item.navigation)
     return recordNavigationIdentity(item.navigation.record_key, item.navigation);
   if (item.subject_key) return "requirement:" + item.subject_key;

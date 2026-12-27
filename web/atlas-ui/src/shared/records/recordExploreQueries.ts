@@ -13,6 +13,12 @@ import {
 } from "../../api/atlasApi";
 import type {
   ProgressionAccessPoolView,
+  ProgressionAccessPageView,
+  ProgressionChoiceSourcesView,
+  ProgressionChoiceSourceView,
+  ProgressionLinkView,
+  ProgressionSubjectRead,
+  ProgressionSubjectResponse,
   ProgressionAccessEntryView,
   ProgressionConnectionScope,
   ProgressionFamilyDetails,
@@ -66,6 +72,15 @@ export function progressionNeedsReload(error: unknown) {
 function validContinuation(page: { next_offset?: number | null }, offset = 0) {
   const next = page.next_offset;
   return next == null || (Number.isSafeInteger(next) && next > offset);
+}
+
+function validChoiceLink(link: ProgressionLinkView, key?: string) {
+  return (
+    link.subject.kind === "choice" &&
+    !!link.subject.key &&
+    (!key || link.subject.key === key) &&
+    !!link.visit_scope
+  );
 }
 
 function matchesProgressionRead<Read extends ProgressionRead>(
@@ -139,6 +154,32 @@ function matchesProgressionRead<Read extends ProgressionRead>(
     !validContinuation(result.page, "offset" in read ? read.offset : 0)
   )
     return false;
+  function validDecisions(
+    decisions: NonNullable<
+      Extract<ProgressionView["result"], { kind: "graph" }>["page"]["decisions"]
+    >,
+  ) {
+    const { choices, direct_choice, direct_options } = decisions;
+    if (choices?.some((link) => !validChoiceLink(link))) return false;
+    if (
+      direct_choice &&
+      (!direct_options ||
+        !choices?.some(
+          ({ subject }) => subject.kind === "choice" && subject.key === direct_choice,
+        ))
+    )
+      return false;
+    if (direct_options && !validRecordOptions(view, direct_options, 0, direct_choice))
+      return false;
+    return true;
+  }
+  function validSources(links?: ProgressionLinkView[]) {
+    return !links?.some((link) =>
+      link.subject.kind === "record"
+        ? link.role !== "provider" || !link.subject.record_key
+        : !validChoiceLink(link),
+    );
+  }
   switch (result.kind) {
     case "overview":
     case "available_through": {
@@ -146,9 +187,13 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       if (
         !validContinuation(available.access_providers) ||
         !validContinuation(available.ancestry_routes) ||
+        !validSources(available.choices) ||
         (result.kind === "overview" && !validContinuation(result.required_by))
       )
         return false;
+      if (result.kind === "overview") {
+        if (!validDecisions(result)) return false;
+      }
       if (!matches(available.access_providers) || !matches(available.ancestry_routes))
         return false;
       return (
@@ -158,6 +203,12 @@ function matchesProgressionRead<Read extends ProgressionRead>(
           matches(result.pool_preview.page))
       );
     }
+    case "direct_options":
+      return (
+        read.kind === "direct_options" &&
+        result.offset === read.offset &&
+        validRecordOptions(view, result.page, read.offset)
+      );
     case "access_providers":
     case "ancestry_routes":
       return matches(result.page);
@@ -199,6 +250,18 @@ function matchesProgressionRead<Read extends ProgressionRead>(
     return next_offset == null || (count > 0 && next_offset === read.offset + count);
   }
   if (read.kind === "graph" && view.result.kind === "graph") {
+    const { decisions } = view.result.page;
+    if (
+      decisions &&
+      (read.offset !== 0 ||
+        read.scope != null ||
+        (read.direction === "outgoing"
+          ? !validDecisions(decisions)
+          : decisions.direct_choice ||
+            decisions.direct_options ||
+            !validSources(decisions.choices)))
+    )
+      return false;
     const received = view.result.subject;
     return (
       read.direction === view.result.direction &&
@@ -237,13 +300,17 @@ export async function loadProgression<Read extends ProgressionRead>(
   read: Read,
   signal: AbortSignal,
   listPage = false,
+  visitScope?: string,
 ) {
   const view = await getProgression(
     {
       record_key: recordKey,
       artifact_generation: generation,
       read,
-      ...(listPage ? { list_page: true } : {}),
+      ...(listPage && read.kind !== "family" ? { list_page: true } : {}),
+      include_build_choices: true,
+      ...(visitScope ? { visit_scope: visitScope } : {}),
+      include_option_counts: true,
       ...(includePrerequisiteBranches(read, listPage)
         ? { include_prerequisite_branches: true }
         : {}),
@@ -253,6 +320,7 @@ export async function loadProgression<Read extends ProgressionRead>(
   if (view.artifact_generation !== generation) throw changedGeneration();
   if (
     view.record.navigation.record_key !== recordKey ||
+    view.visit_scope !== visitScope ||
     !matchesProgressionRead(view, read)
   ) {
     throw invalidProgressionResponse();
@@ -265,6 +333,7 @@ export function progressionQuery<Read extends ProgressionRead>(
   generation: string,
   read: Read,
   listPage = false,
+  visitScope?: string,
 ) {
   return queryOptions({
     meta: boundReferenceMeta(generation),
@@ -273,11 +342,11 @@ export function progressionQuery<Read extends ProgressionRead>(
       generation,
       recordKey,
       read,
-      ...(listPage ? ["list"] : []),
+      ...(listPage ? ["list", visitScope] : visitScope ? ["scope", visitScope] : []),
       ...(includePrerequisiteBranches(read, listPage) ? ["branches"] : []),
     ],
     queryFn: ({ signal }) =>
-      loadProgression(recordKey, generation, read, signal, listPage),
+      loadProgression(recordKey, generation, read, signal, listPage, visitScope),
     staleTime: Infinity,
     retry: false,
   });
@@ -290,6 +359,7 @@ export type ProgressionRecordRoot = Pick<
   record: Pick<RecordDetailView["record"], "record_key" | "title" | "level"> &
     Pick<import("../../generated/atlas").ProgressionRecordView, "identity">;
   progression: boolean;
+  visitScope?: string;
 };
 
 export function recordProgressionRoot(detail: RecordDetailView): ProgressionRecordRoot {
@@ -303,7 +373,11 @@ export function recordProgressionRoot(detail: RecordDetailView): ProgressionReco
   };
 }
 
-export function progressionOverviewQuery(recordKey: string, generation: string) {
+export function progressionOverviewQuery(
+  recordKey: string,
+  generation: string,
+  visitScope?: string,
+) {
   return progressionQuery(
     recordKey,
     generation,
@@ -313,20 +387,35 @@ export function progressionOverviewQuery(recordKey: string, generation: string) 
       include_workspace_header: true,
     } as const,
     true,
+    visitScope,
   );
 }
 
-export function progressionGraphRootQuery(recordKey: string, generation: string) {
-  return progressionQuery(recordKey, generation, { kind: "graph_root" });
+export function progressionGraphRootQuery(
+  recordKey: string,
+  generation: string,
+  scope?: string,
+) {
+  return progressionQuery(recordKey, generation, { kind: "graph_root" }, false, scope);
 }
 
-export function progressionGraphIncomingQuery(recordKey: string, generation: string) {
-  return progressionQuery(recordKey, generation, {
-    kind: "graph",
-    direction: "incoming",
-    scope: "records",
-    offset: 0,
-  });
+export function progressionGraphIncomingQuery(
+  recordKey: string,
+  generation: string,
+  scope?: string,
+) {
+  return progressionQuery(
+    recordKey,
+    generation,
+    {
+      kind: "graph",
+      direction: "incoming",
+      scope: "records",
+      offset: 0,
+    },
+    false,
+    scope,
+  );
 }
 
 export function recordProgressionGraphRoot(
@@ -344,10 +433,16 @@ export async function prepareRecordProgressionGraph(
 ) {
   const { selected, artifact_generation: generation } = detail;
   const [recordRoot, incoming] = await Promise.all([
-    client.fetchQuery(progressionGraphRootQuery(selected.record_key, generation)),
+    client.fetchQuery(
+      progressionGraphRootQuery(selected.record_key, generation, detail.visitScope),
+    ),
     detail.progression
       ? client.fetchQuery(
-          progressionGraphIncomingQuery(selected.record_key, generation),
+          progressionGraphIncomingQuery(
+            selected.record_key,
+            generation,
+            detail.visitScope,
+          ),
         )
       : undefined,
   ]);
@@ -365,6 +460,7 @@ export function progressionConnectionsQuery(
   generation: string,
   direction: ProgressionPathDirection,
   scope: ProgressionConnectionScope,
+  visitScope?: string,
 ) {
   return infiniteQueryOptions({
     meta: boundReferenceMeta(generation),
@@ -376,6 +472,7 @@ export function progressionConnectionsQuery(
       direction,
       scope,
       "list",
+      visitScope,
     ],
     initialPageParam: 0,
     getNextPageParam: (page: ProgressionGraphPageView) => page.next_offset ?? undefined,
@@ -393,6 +490,7 @@ export function progressionConnectionsQuery(
             offset: pageParam,
           },
           true,
+          visitScope,
         ),
       );
       return result.page;
@@ -439,13 +537,20 @@ function progressionConnectionSections(family?: ProgressionFamilyDetails) {
 export function progressionListQueries(
   recordKey: string,
   generation: string,
+  visitScope?: string,
 ): {
   overview: ReturnType<typeof progressionOverviewQuery>;
   family: ReturnType<typeof progressionQuery<{ kind: "family" }>>;
 } {
   return {
-    overview: progressionOverviewQuery(recordKey, generation),
-    family: progressionQuery(recordKey, generation, { kind: "family" }),
+    overview: progressionOverviewQuery(recordKey, generation, visitScope),
+    family: progressionQuery(
+      recordKey,
+      generation,
+      { kind: "family" },
+      true,
+      visitScope,
+    ),
   };
 }
 
@@ -468,6 +573,7 @@ export function progressionAccessQuery(
   source:
     ProgressionPoolId | "ancestry_routes" | "access_providers" = "access_providers",
   includeEntryRequirements = false,
+  visitScope?: string,
 ) {
   const read = {
     ...(source === "ancestry_routes"
@@ -477,7 +583,15 @@ export function progressionAccessQuery(
         : ({ kind: "pool", pool: source } as const)),
     ...(includeEntryRequirements ? { include_entry_requirements: true } : {}),
   };
-  const queryKey = ["progression", generation, recordKey, "pages", read, "list"];
+  const queryKey = [
+    "progression",
+    generation,
+    recordKey,
+    "pages",
+    read,
+    "list",
+    visitScope,
+  ];
   return infiniteQueryOptions({
     meta: boundReferenceMeta(generation),
     queryKey,
@@ -491,6 +605,7 @@ export function progressionAccessQuery(
         { ...read, offset: pageParam },
         signal,
         true,
+        visitScope,
       );
       return {
         page: result.page,
@@ -569,10 +684,11 @@ export function progressionListSelection(
     sections.push({ kind: "heritage", family });
   }
   if (prerequisites.length) sections.push({ kind: "prerequisites" });
-  const available = [
-    available_through.access_providers,
-    available_through.ancestry_routes,
-  ].some((page) => page.entries.length > 0 || page.next_offset != null);
+  const available =
+    available_through.choices?.length ||
+    [available_through.access_providers, available_through.ancestry_routes].some(
+      (page) => page.entries.length > 0 || page.next_offset != null,
+    );
   if (available) sections.push({ kind: "available-through" });
 
   const addAccessPool = (pool: ProgressionAccessPoolView) =>
@@ -612,6 +728,7 @@ export function progressionFeatGroupsQuery(
   pool: ProgressionFeatGroupPool,
   selection: ProgressionFeatGroupSelection,
   includeEntryRequirements = false,
+  visitScope?: string,
 ) {
   const detail = includeEntryRequirements ? { include_entry_requirements: true } : {};
   const queryKey = [
@@ -619,6 +736,7 @@ export function progressionFeatGroupsQuery(
     generation,
     recordKey,
     "feat-groups",
+    visitScope,
     pool,
     selection,
     ...(includeEntryRequirements ? [detail] : []),
@@ -636,6 +754,7 @@ export function progressionFeatGroupsQuery(
         { kind: "feat_groups", pool, selection, offset: pageParam, ...detail },
         signal,
         true,
+        visitScope,
       );
       return {
         page: result.page,
@@ -656,10 +775,11 @@ export function progressionResultsQuery(
   recordKey: string,
   generation: string,
   read: ProgressionResultsRead,
+  visitScope?: string,
 ) {
   return infiniteQueryOptions({
     meta: boundReferenceMeta(generation),
-    queryKey: ["progression", generation, recordKey, "pages", read, "list"],
+    queryKey: ["progression", generation, recordKey, "pages", read, "list", visitScope],
     initialPageParam: 0,
     staleTime: Infinity,
     retry: false,
@@ -673,6 +793,7 @@ export function progressionResultsQuery(
         },
         signal,
         true,
+        visitScope,
       );
       return { page: result.page };
     },
@@ -683,11 +804,17 @@ export function progressionResultsQuery(
 export function archetypeAdditionalDependentsQuery(
   recordKey: string,
   generation: string,
+  visitScope?: string,
 ) {
-  return progressionResultsQuery(recordKey, generation, {
-    kind: "required_by",
-    exclude_archetype_offers: true,
-  });
+  return progressionResultsQuery(
+    recordKey,
+    generation,
+    {
+      kind: "required_by",
+      exclude_archetype_offers: true,
+    },
+    visitScope,
+  );
 }
 
 export async function prepareProgressionList(
@@ -696,8 +823,9 @@ export async function prepareProgressionList(
   generation: string,
   rememberedLevel?: ProgressionFeatLevel,
   heritageLevels?: Readonly<Record<string, ProgressionFeatLevel>>,
+  visitScope?: string,
 ) {
-  const queries = progressionListQueries(recordKey, generation);
+  const queries = progressionListQueries(recordKey, generation, visitScope);
   const cache = client.getQueryCache();
   const critical = new Set<ReturnType<typeof cache.find>>();
   function track(key: readonly unknown[]) {
@@ -731,12 +859,18 @@ export async function prepareProgressionList(
       generation,
       section.pool,
       section.selection,
+      false,
+      visitScope,
     );
     required.push(client.fetchInfiniteQuery(options));
     track(options.queryKey);
   }
   if (selection.additionalDependents) {
-    const options = archetypeAdditionalDependentsQuery(recordKey, generation);
+    const options = archetypeAdditionalDependentsQuery(
+      recordKey,
+      generation,
+      visitScope,
+    );
     required.push(client.fetchInfiniteQuery(options));
     track(options.queryKey);
   }
@@ -749,6 +883,7 @@ export async function prepareProgressionList(
         generation,
         section.direction,
         section.scope,
+        visitScope,
       ),
     );
   }
@@ -762,23 +897,60 @@ export type RequirementOverview = Extract<
   { kind: "overview" }
 >;
 
-export function requirementOverviewQuery(key: string, generation: string) {
+type SubjectContext = { scope?: string };
+
+async function readSubject(
+  key: string,
+  generation: string,
+  read: ProgressionSubjectRead,
+  signal: AbortSignal,
+  context?: SubjectContext,
+): Promise<ProgressionSubjectResponse> {
+  const view = await getProgressionSubject(
+    {
+      key,
+      artifact_generation: generation,
+      read,
+      include_build_choices: true,
+      include_option_counts: true,
+      ...(context?.scope ? { visit_scope: context.scope } : {}),
+    },
+    signal,
+  );
+  if (view.artifact_generation !== generation) throw changedGeneration();
+  if (
+    view.key !== key ||
+    view.visit_scope !== context?.scope ||
+    view.result.kind !== read.kind
+  )
+    throw invalidProgressionResponse();
+  return view;
+}
+
+export function requirementOverviewQuery(
+  key: string,
+  generation: string,
+  context?: SubjectContext,
+) {
   return queryOptions({
-    queryKey: ["progression-subject", generation, key],
+    queryKey: ["progression-subject", generation, key, context?.scope],
     meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
-      const view = await getProgressionSubject(
-        { key, artifact_generation: generation, read: { kind: "overview" } },
+      const view = await readSubject(
+        key,
+        generation,
+        { kind: "overview" },
         signal,
+        context,
       );
-      if (view.artifact_generation !== generation) throw changedGeneration();
       if (
         view.key !== key ||
         view.result.kind !== "overview" ||
         view.result.node.subject.kind !== "requirement" ||
         view.result.node.subject.key !== (view.canonical_key ?? key) ||
+        view.result.node.visit_scope !== context?.scope ||
         !validContinuation(view.result.incoming) ||
         !validContinuation(view.result.outgoing)
       )
@@ -788,45 +960,280 @@ export function requirementOverviewQuery(key: string, generation: string) {
   });
 }
 
+async function requirementPage(
+  key: string,
+  generation: string,
+  direction: ProgressionPathDirection,
+  offset: number,
+  signal: AbortSignal,
+  context?: SubjectContext,
+) {
+  const { result, canonical_key } = await readSubject(
+    key,
+    generation,
+    { kind: "connections", direction, offset },
+    signal,
+    context,
+  );
+  if (
+    result.kind !== "connections" ||
+    result.direction !== direction ||
+    result.scope != null ||
+    result.offset !== offset ||
+    !validContinuation(result.page, offset)
+  )
+    throw invalidProgressionResponse();
+  return { page: result.page, key: canonical_key ?? key };
+}
+
+export function requirementListConnectionsQuery(
+  key: string,
+  generation: string,
+  direction: ProgressionPathDirection,
+  offset: number,
+  scope?: string,
+) {
+  return queryOptions({
+    queryKey: [
+      "progression-subject",
+      generation,
+      key,
+      "list",
+      scope,
+      direction,
+      offset,
+    ],
+    meta: boundReferenceMeta(generation),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      (await requirementPage(key, generation, direction, offset, signal, { scope }))
+        .page,
+  });
+}
+
 export function requirementConnectionsQuery(
   key: string,
   generation: string,
   direction: ProgressionPathDirection,
   offset: number,
+  scope?: string,
 ) {
   return queryOptions({
-    queryKey: ["progression-subject", generation, key, direction, offset],
+    queryKey: ["progression-subject", generation, key, direction, offset, scope],
     meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ signal }) => {
-      const view = await getProgressionSubject(
-        {
-          key,
-          artifact_generation: generation,
-          read: { kind: "connections", direction, offset },
-        },
+      const current = await requirementPage(
+        key,
+        generation,
+        direction,
+        offset,
         signal,
+        { scope },
       );
-      if (view.artifact_generation !== generation) throw changedGeneration();
-      if (
-        view.key !== key ||
-        view.result.kind !== "connections" ||
-        view.result.direction !== direction ||
-        view.result.offset !== offset ||
-        !validContinuation(view.result.page, offset)
-      )
-        throw invalidProgressionResponse();
       return {
         result: {
           kind: "graph",
-          subject: { kind: "requirement", key: view.canonical_key ?? key },
+          subject: { kind: "requirement", key: current.key },
           direction,
           offset,
-          page: view.result.page,
+          page: current.page,
         } satisfies Extract<ProgressionView["result"], { kind: "graph" }>,
       };
     },
+  });
+}
+
+export type ChoiceOverview = Extract<
+  ProgressionSubjectResult,
+  { kind: "choice_overview" }
+>;
+
+function validPage(
+  page: { entries: unknown[]; next_offset?: number | null },
+  offset: number,
+) {
+  return (
+    validContinuation(page, offset) &&
+    (page.next_offset == null || page.next_offset === offset + page.entries.length)
+  );
+}
+
+function validRecordOptions(
+  view: ProgressionView,
+  page: ProgressionAccessPageView,
+  offset: number,
+  choice?: string,
+) {
+  // A scoped visit can offer a pick from its originating source. For
+  // example, Order Explorer supplies the first-level pick on Leaf Order.
+  const route = page.entries[0]?.routes[0];
+  const provider =
+    view.visit_scope &&
+    route &&
+    !choice &&
+    route.mechanism.kind === "build_choice" &&
+    !route.mechanism.choice
+      ? route.provider
+      : view.record.navigation.record_key;
+  // Continuations are checked against the initial decision in optionPagesQuery.
+  const expected =
+    offset && route?.mechanism.kind === "build_choice"
+      ? route.mechanism.choice
+      : choice;
+  return validOptions(page, offset, provider, expected);
+}
+
+function validOptions(
+  page: ProgressionAccessPageView,
+  offset: number,
+  provider: string | undefined,
+  choice?: string,
+) {
+  return (
+    !!provider &&
+    validPage(page, offset) &&
+    page.entries.every(
+      ({ navigation, requirements, routes }) =>
+        navigation.record_key &&
+        requirements?.kind === "included" &&
+        routes.length > 0 &&
+        routes.every(
+          (route) =>
+            route.kind === "offer" &&
+            route.provider === provider &&
+            route.target === navigation.record_key &&
+            route.mechanism.kind === "build_choice" &&
+            route.mechanism.choice === choice,
+        ),
+    )
+  );
+}
+
+function validSource(
+  key: string,
+  { choice, provider, via }: ProgressionChoiceSourceView,
+) {
+  return (
+    validChoiceLink(choice, key) &&
+    provider.subject.kind === "record" &&
+    provider.subject.record_key === provider.navigation?.record_key &&
+    (!via ||
+      (via.subject.kind === "record" &&
+        via.subject.record_key === via.navigation?.record_key))
+  );
+}
+
+function validSources(key: string, page: ProgressionChoiceSourcesView, offset = 0) {
+  return (
+    validPage(page, offset) && page.entries.every((item) => validSource(key, item))
+  );
+}
+
+export function choiceOverviewQuery(key: string, generation: string, scope?: string) {
+  return queryOptions({
+    queryKey: ["progression-choice", generation, key, scope, "overview"],
+    meta: boundReferenceMeta(generation),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal }): Promise<ChoiceOverview> => {
+      const { result } = await readSubject(
+        key,
+        generation,
+        { kind: "choice_overview" },
+        signal,
+        { scope },
+      );
+      if (
+        result.kind !== "choice_overview" ||
+        result.node.subject.kind !== "choice" ||
+        result.node.subject.key !== key ||
+        result.node.navigation != null ||
+        result.node.visit_scope !== scope ||
+        (result.active && result.active.choice.visit_scope !== scope) ||
+        !validSources(key, result.sources) ||
+        Boolean(result.active) !== Boolean(result.options) ||
+        (result.active && (!scope || !validSource(key, result.active))) ||
+        (result.options &&
+          !validOptions(
+            result.options,
+            0,
+            result.active?.provider.navigation?.record_key,
+            key,
+          ))
+      )
+        throw invalidProgressionResponse();
+      return result;
+    },
+  });
+}
+
+export function choiceSourcesQuery(
+  key: string,
+  generation: string,
+  scope: string | undefined,
+  first: ProgressionChoiceSourcesView,
+) {
+  return infiniteQueryOptions({
+    queryKey: ["progression-choice", generation, key, scope, "sources"],
+    meta: boundReferenceMeta(generation),
+    initialData: { pages: [first], pageParams: [0] },
+    initialPageParam: 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal, pageParam: offset }) => {
+      if (!offset) return first;
+      const { result } = await readSubject(
+        key,
+        generation,
+        { kind: "choice_sources", offset },
+        signal,
+        { scope },
+      );
+      if (
+        result.kind !== "choice_sources" ||
+        result.offset !== offset ||
+        !validSources(key, result.page, offset)
+      )
+        throw invalidProgressionResponse();
+      return result.page;
+    },
+    getNextPageParam: (page) => page.next_offset ?? undefined,
+  });
+}
+
+export function optionPagesQuery(
+  owner: { kind: "record"; record_key: string } | { kind: "choice"; key: string },
+  generation: string,
+  scope: string | undefined,
+  first: ProgressionAccessPageView,
+  provider?: string,
+) {
+  return infiniteQueryOptions({
+    queryKey:
+      owner.kind === "record"
+        ? ["progression", generation, owner.record_key, "direct-options", scope]
+        : ["progression-choice", generation, owner.key, scope, "options"],
+    meta: boundReferenceMeta(generation),
+    initialData: { pages: [first], pageParams: [0] },
+    initialPageParam: 0,
+    staleTime: Infinity,
+    retry: false,
+    queryFn: async ({ signal, pageParam: offset }) => {
+      if (!offset) return first;
+      return readDecisionPage(
+        owner,
+        generation,
+        scope,
+        first,
+        provider,
+        offset,
+        signal,
+      );
+    },
+    getNextPageParam: (page) => page.next_offset ?? undefined,
   });
 }
 
@@ -879,4 +1286,78 @@ export async function prepareProgression(
   // Explore already renders ordinary Related errors alongside independent tabs.
   if (result.status === "rejected") throw result.reason;
   result.value();
+}
+
+export function decisionPageQuery(
+  owner: Extract<
+    import("../../app/progressionLocation").ProgressionTarget,
+    { kind: "choice" | "record" }
+  >,
+  generation: string,
+  first: ProgressionAccessPageView,
+  offset: number,
+) {
+  return queryOptions({
+    queryKey: ["progression-decision-page", generation, owner, offset],
+    meta: boundReferenceMeta(generation),
+    staleTime: Infinity,
+    retry: false,
+    queryFn: ({ signal }) =>
+      readDecisionPage(
+        owner,
+        generation,
+        owner.visit_scope,
+        first,
+        first.entries[0]?.routes[0].provider,
+        offset,
+        signal,
+      ),
+  });
+}
+
+async function readDecisionPage(
+  owner: { kind: "record"; record_key: string } | { kind: "choice"; key: string },
+  generation: string,
+  scope: string | undefined,
+  first: ProgressionAccessPageView,
+  provider: string | undefined,
+  offset: number,
+  signal: AbortSignal,
+) {
+  if (owner.kind === "record") {
+    const view = await loadProgression(
+      owner.record_key,
+      generation,
+      { kind: "direct_options", offset },
+      signal,
+      true,
+      scope,
+    );
+    const initial = first.entries[0]?.routes[0];
+    if (
+      initial?.mechanism.kind !== "build_choice" ||
+      !validOptions(
+        view.result.page,
+        offset,
+        provider ?? initial.provider,
+        initial.mechanism.choice,
+      )
+    )
+      throw invalidProgressionResponse();
+    return view.result.page;
+  }
+  const { result } = await readSubject(
+    owner.key,
+    generation,
+    { kind: "choice_options", offset },
+    signal,
+    { scope },
+  );
+  if (
+    result.kind !== "choice_options" ||
+    result.offset !== offset ||
+    !validOptions(result.page, offset, provider, owner.key)
+  )
+    throw invalidProgressionResponse();
+  return result.page;
 }

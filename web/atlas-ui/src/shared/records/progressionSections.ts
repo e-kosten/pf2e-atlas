@@ -1,3 +1,4 @@
+import type { ProgressionRoute } from "./progressionRoute";
 import type {
   ProgressionFamilyView,
   ProgressionOutcomeSectionKind,
@@ -5,11 +6,10 @@ import type {
   ProgressionOutcomeSection,
   ProgressionGraphPageView,
   ProgressionFeatGroupPool,
-  ProgressionPathAccessView,
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
 
-export function presentation(route: ProgressionPathAccessView) {
+export function presentation(route: ProgressionRoute) {
   return "outcome" in route ? route.outcome?.presentation : undefined;
 }
 
@@ -79,6 +79,9 @@ export function featLevelLabel(level: number | null) {
 }
 
 export const sectionTitles = {
+  choices: "Choices",
+  direct_options: "Options",
+  facts: "Character facts",
   heritage_choice: "Heritage choices",
   parent: "Heritage of",
   prerequisites: "Prerequisites",
@@ -134,7 +137,7 @@ export function featDestination(pool: ProgressionFeatGroupPool) {
 export function featSection(pool: ProgressionFeatGroupPool, label: string): Section {
   return { ...featDestination(pool), title: `${label} feats` };
 }
-export function needsSectionFamily(route: ProgressionPathAccessView) {
+export function needsSectionFamily(route: ProgressionRoute) {
   return (
     "mechanism" in route &&
     (route.mechanism.kind === "ancestry_feat" || route.mechanism.kind === "fixed_grant")
@@ -142,12 +145,17 @@ export function needsSectionFamily(route: ProgressionPathAccessView) {
 }
 
 export function accessSection(
-  route: ProgressionPathAccessView,
+  route: ProgressionRoute,
   incoming: boolean,
   family?: ProgressionFamilyView,
   fromLink = false,
 ): Section {
   switch (route.kind) {
+    case "build_link":
+      if (incoming) return section("providers");
+      return section(
+        route.role === "decision" || route.role === "provider" ? "choices" : "facts",
+      );
     case "heritage_choice":
       return section(incoming ? "parent" : "heritage_choice");
     case "reference":
@@ -195,6 +203,8 @@ export function accessSection(
       return section("class_features");
     case "class_choice":
       return section("class_choices");
+    case "build_choice":
+      return section("direct_options");
     case "class_archetype_choice":
       return section("class_archetype_entries");
     case "required_dedication":
@@ -229,7 +239,7 @@ export function accessSection(
   }
 }
 
-export function featLevel(route: ProgressionPathAccessView): number | null | undefined {
+export function featLevel(route: ProgressionRoute): number | null | undefined {
   if (!("mechanism" in route)) return;
   switch (route.mechanism.kind) {
     case "ancestry_feat":
@@ -290,6 +300,9 @@ const priority = {
   invested_item_limit: 61,
   removed_features: 62,
   replaced_features: 63,
+  facts: 64,
+  choices: 78,
+  direct_options: 79,
   required_by: 70,
   referenced_by: 71,
   contributes_to: 72,

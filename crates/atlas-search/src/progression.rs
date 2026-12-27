@@ -1,3 +1,4 @@
+mod facts;
 use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
 use atlas_index::{
@@ -8,6 +9,21 @@ use atlas_record::progression::ProgressionRecord;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl AtlasRetrievalService {
+    pub fn build_catalog(
+        &self,
+        providers: Option<&BTreeSet<RecordKey>>,
+        reverse: Option<&RecordKey>,
+        ancestry: bool,
+    ) -> Result<atlas_index::BuildCatalog, SearchError> {
+        Ok(self.index.build_catalog(providers, reverse, ancestry)?)
+    }
+    pub fn build_options(
+        &self,
+        keys: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, atlas_index::BuildOptions>, SearchError> {
+        Ok(self.index.build_options(keys)?)
+    }
+
     pub fn attribute_modifiers(
         &self,
         attribute: atlas_record::progression::Attribute,
@@ -149,10 +165,16 @@ impl AtlasRetrievalService {
         offset: usize,
         limit: usize,
         browse_selections: bool,
+        choices: Option<&atlas_index::BuildCatalog>,
     ) -> Result<ProgressionPage<atlas_index::ProgressionPathNeighbor>, SearchError> {
-        Ok(self
-            .index
-            .read_progression_paths(key, direction, offset, limit, browse_selections)?)
+        Ok(self.index.read_progression_paths(
+            key,
+            direction,
+            offset,
+            limit,
+            browse_selections,
+            choices,
+        )?)
     }
 
     pub fn progression_subject_evidence(
@@ -379,10 +401,11 @@ impl AtlasRetrievalService {
         direction: atlas_index::SourceRelationshipDirection,
         offset: usize,
         limit: usize,
+        catalog: Option<&atlas_index::BuildCatalog>,
     ) -> Result<ProgressionPage<atlas_index::CompanionChoice>, SearchError> {
         Ok(self
             .index
-            .companion_choices(key, direction, offset, limit)?)
+            .companion_choices(key, direction, offset, limit, catalog)?)
     }
     pub fn companion_page(
         &self,

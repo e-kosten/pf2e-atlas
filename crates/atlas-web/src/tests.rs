@@ -3339,6 +3339,57 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         alternatives["body"]["children"][0]["path"]
     );
     assert!(dependent.get("condensable_match").is_none());
+    assert!(dependent.get("option_count").is_none());
+    let request = json!({
+        "record_key":"feats:prerequisite0001","artifact_generation": generation,
+        "include_build_choices":true,"include_option_counts":true,"list_page":true,
+        "read":{"kind":"required_by","offset":0}
+    });
+    let (status, counted) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(request.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{counted}");
+    assert_eq!(counted["result"]["page"]["entries"][0]["option_count"], 1);
+    let mut graph = request.clone();
+    graph["read"] = json!({"kind":"graph_root"});
+    graph["include_prerequisite_branches"] = json!(true);
+    graph.as_object_mut().unwrap().remove("list_page");
+    let (status, root) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(graph.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{root}");
+    assert_eq!(root["result"]["workspace_header"]["has_progression"], true);
+    assert!(
+        root["result"]["workspace_header"]["option_count"]
+            .as_u64()
+            .is_some_and(|n| n > 0)
+    );
+    graph["visit_scope"] = json!("v1:{}");
+    let (status, _) = fixture
+        .json(Method::POST, "/api/records/progression", Some(graph))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    for (field, value) in [
+        ("include_build_choices", json!(false)),
+        ("visit_scope", json!("v1:{}")),
+        ("read", json!({"kind":"direct_options","offset":1})),
+        ("artifact_generation", json!("outdated")),
+    ] {
+        let mut rejected = request.clone();
+        rejected[field] = value;
+        let (status, response) = fixture
+            .json(Method::POST, "/api/records/progression", Some(rejected))
+            .await;
+        assert!(status.is_client_error(), "{field}: {response}");
+    }
 }
 
 #[tokio::test]

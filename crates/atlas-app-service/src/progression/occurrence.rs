@@ -305,6 +305,7 @@ pub(super) fn occurrence(
     let target = target.to_string();
     let id = self::occurrence_id(&provider, &target, occurrence_id);
     let (kind, label) = match &mechanism {
+        Mechanism::BuildChoice { .. } => (Role::Offer, "Potential choice"),
         Mechanism::ClassFeat {} => (Role::Offer, "Class feat"),
         Mechanism::ArchetypeFeat {
             skill_feat: true, ..

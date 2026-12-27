@@ -1,7 +1,5 @@
-import type {
-  ProgressionContributionView as Contribution,
-  ProgressionPathAccessView,
-} from "../../generated/atlas";
+import type { ProgressionRoute } from "./progressionRoute";
+import type { ProgressionContributionView as Contribution } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
 
 // Keep service order across groups and roles. No member is inferred from a
@@ -24,7 +22,7 @@ export function contributionGroupKey({
   return JSON.stringify(["contribution", decision_id, group_id]);
 }
 
-export function memberRoleKey(context: Contribution, route: ProgressionPathAccessView) {
+export function memberRoleKey(context: Contribution, route: ProgressionRoute) {
   return JSON.stringify([
     context.member_label,
     context.restriction,
@@ -35,10 +33,7 @@ export function memberRoleKey(context: Contribution, route: ProgressionPathAcces
 
 // Separate automatic grants can share a caption, but choices always retain
 // their own pick budget. Individual input groups keep their exact route IDs.
-export function contributionHeadingKey(
-  context: Contribution,
-  route: ProgressionPathAccessView,
-) {
+export function contributionHeadingKey(context: Contribution, route: ProgressionRoute) {
   if (context.role === "offers") return context.decision_id;
   return JSON.stringify([
     context.provider.subject,

@@ -57,7 +57,7 @@ impl Preparation {
         }
         self.support.observe(&rules);
         self.deferred.observe(&rules);
-        self.selectors.observe(&rules);
+        self.selectors.observe(&rules, hash);
         if let Some(receiver) = ReceiptReceiver::from_source(&rules) {
             self.receivers.insert(record.key().clone(), receiver);
         }
@@ -160,6 +160,7 @@ impl Prepared<'_> {
         let mut facts = Facts::default();
         let links = progression::ProficiencyLink::prepared(&source.content, &source.relationships);
         let inputs = self.inputs;
+        facts.sections.selectors = encode(inputs.selectors.selectors(rules).as_ref())?;
         let prepared = admitted.then(|| {
             inputs
                 .support
@@ -205,7 +206,6 @@ impl Prepared<'_> {
             header.companions = encode(Some(&providers))?;
         }
         header.membership = encode(membership_terms(record, &source.content).as_ref())?;
-        header.selectors = encode(inputs.selectors.selectors(record.key()).as_ref())?;
 
         facts
             .grants

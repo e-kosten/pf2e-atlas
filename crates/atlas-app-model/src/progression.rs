@@ -34,6 +34,9 @@ pub const PROGRESSION_PAGE_SIZE: usize = 12;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionRead {
+    DirectOptions {
+        offset: usize,
+    },
     Overview {
         /// Include the displayed access records' ordinary prerequisites and matching evidence.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -135,7 +138,8 @@ impl ProgressionRead {
                 include_entry_requirements,
                 ..
             } => *include_entry_requirements,
-            Self::Family {}
+            Self::DirectOptions { .. }
+            | Self::Family {}
             | Self::Prerequisites {}
             | Self::SearchMatches { .. }
             | Self::Contribution { .. }
@@ -147,7 +151,8 @@ impl ProgressionRead {
 
     pub fn offset(&self) -> usize {
         match self {
-            Self::RequiredBy { offset, .. }
+            Self::DirectOptions { offset }
+            | Self::RequiredBy { offset, .. }
             | Self::AccessProviders { offset, .. }
             | Self::AncestryRoutes { offset, .. }
             | Self::Graph { offset, .. }
@@ -190,6 +195,7 @@ pub enum ProgressionConnectionScope {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionSubject {
+    Choice { key: String },
     Record { record_key: String },
     Requirement { key: String },
 }
@@ -210,6 +216,13 @@ pub enum ProgressionPoolId {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressionRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_build_choices: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_option_counts: bool,
     pub record_key: String,
     pub artifact_generation: String,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -274,6 +287,20 @@ pub struct ProgressionAccessPoolView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAccessEntryView {
+    /// A narrower continuation when the ordinary title opens the general record.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub branch_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub option_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualifications: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<ProgressionLinkView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub identity: Option<ProgressionRecordIdentityView>,
@@ -359,6 +386,12 @@ pub struct ProgressionFeatGroupPageView {
 pub struct ProgressionRequirementView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub option_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub destination: Option<ProgressionLinkView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub identity: Option<ProgressionRecordIdentityView>,
     /// A readable rendering of this whole group is already present in label.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -414,6 +447,16 @@ pub struct ProgressionWitnessView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionEntryView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub option_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualifications: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<ProgressionLinkView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub identity: Option<ProgressionRecordIdentityView>,
@@ -582,6 +625,12 @@ pub enum ProgressionRouteLevelView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionAccessMechanismView {
+    BuildChoice {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        choice: Option<String>,
+        picks: u8,
+    },
     ClassFeat {},
     ArchetypeFeat {
         skill_feat: bool,
@@ -849,6 +898,16 @@ pub struct ProgressionSubjectView {
     pub spell_search: Option<crate::ReferenceFilterActionView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub option_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualifications: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<ProgressionLinkView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub identity: Option<ProgressionRecordIdentityView>,
     pub subject: ProgressionSubject,
     pub label: String,
@@ -975,6 +1034,11 @@ pub struct ProgressionGraphPageView {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub contributions: Vec<ProgressionGraphLinkView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub decisions: Option<Box<ProgressionDecisionsView>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<ProgressionLinkView>,
     /// Referenced definitions, keyed by provider and ordered by producer.
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub prompts: std::collections::BTreeMap<String, Vec<atlas_domain::Prompt>>,
@@ -1013,6 +1077,8 @@ pub enum ProgressionFinderInput {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressionFinderRequest {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_option_counts: bool,
     pub artifact_generation: String,
     pub input: ProgressionFinderInput,
     pub offset: usize,
@@ -1113,6 +1179,13 @@ pub struct ProgressionFinderView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionSubjectRead {
+    ChoiceOverview {},
+    ChoiceSources {
+        offset: usize,
+    },
+    ChoiceOptions {
+        offset: usize,
+    },
     Overview {},
     Connections {
         direction: ProgressionPathDirection,
@@ -1126,6 +1199,13 @@ pub enum ProgressionSubjectRead {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressionSubjectRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_build_choices: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_option_counts: bool,
     pub artifact_generation: String,
     pub key: String,
     pub read: ProgressionSubjectRead,
@@ -1150,6 +1230,24 @@ pub struct ProgressionAttributeView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionSubjectResult {
+    ChoiceOverview {
+        node: Box<ProgressionSubjectView>,
+        sources: ProgressionChoiceSourcesView,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        options: Option<ProgressionAccessPageView>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        active: Option<Box<ProgressionChoiceSourceView>>,
+    },
+    ChoiceSources {
+        offset: usize,
+        page: ProgressionChoiceSourcesView,
+    },
+    ChoiceOptions {
+        offset: usize,
+        page: ProgressionAccessPageView,
+    },
     Overview {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -1175,6 +1273,9 @@ pub enum ProgressionSubjectResult {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionSubjectResponse {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
     pub artifact_generation: String,
     /// Exact request key, including for links published by older releases.
     pub key: String,
@@ -1260,6 +1361,9 @@ pub struct CompanionOptionView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
     pub record: ProgressionRecordView,
     pub artifact_generation: String,
     pub result: ProgressionResult,
@@ -1322,6 +1426,10 @@ pub struct ProgressionRecordView {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionResult {
     SearchMatches(crate::ProgressionMatchesView),
+    DirectOptions {
+        offset: usize,
+        page: ProgressionAccessPageView,
+    },
     Overview(Box<ProgressionOverviewView>),
     Family(ProgressionFamilyView),
     Prerequisites {
@@ -1361,6 +1469,19 @@ pub enum ProgressionResult {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOverviewView {
+    /// Shared decision whose candidates are shown directly in this section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub direct_choice: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<ProgressionLinkView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<ProgressionLinkView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualifications: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub direct_options: Option<ProgressionAccessPageView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub workspace_header: Option<ProgressionWorkspaceHeaderView>,
@@ -1381,6 +1502,11 @@ pub struct ProgressionOverviewView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionWorkspaceHeaderView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub option_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualifications: Vec<String>,
     pub has_progression: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -1398,6 +1524,8 @@ pub enum ProgressionRulesView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAvailableThroughView {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<ProgressionLinkView>,
     pub access_providers: ProgressionAccessPageView,
     pub ancestry_routes: ProgressionAccessPageView,
 }
@@ -1493,4 +1621,68 @@ mod tests {
             );
         }
     }
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionLinkView {
+    /// Stable evidence within a pair of directed endpoints. Shared by both directions.
+    pub witness: String,
+    pub role: ProgressionLinkRole,
+    pub subject: ProgressionSubject,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub option_count: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualifications: Vec<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionChoiceSourceView {
+    pub provider: ProgressionSubjectView,
+    pub choice: ProgressionLinkView,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub via: Option<ProgressionSubjectView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionChoiceSourcesView {
+    pub entries: Vec<ProgressionChoiceSourceView>,
+    pub next_offset: Option<usize>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionDecisionsView {
+    /// Shared decision whose candidates are shown directly in this section.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub direct_choice: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub choices: Vec<ProgressionLinkView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub facts: Vec<ProgressionLinkView>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub qualifications: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub direct_options: Option<ProgressionAccessPageView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProgressionLinkRole {
+    Decision,
+    Provider,
+    Fact,
+    Contribution,
+    Reference,
 }

@@ -48,9 +48,12 @@ const sections = all<SectionKind>()(
   "fixed_grants",
   "declared_grants",
   "outcomes",
+  "facts",
   "required_by",
   "referenced_by",
   "contributes_to",
+  "choices",
+  "direct_options",
   "heritage_choice",
   "class_choices",
   "class_archetype_entries",
@@ -93,7 +96,7 @@ const outcomes = all<ProgressionOutcomeSectionKind>()(
 // Pool kinds are section destinations. A class advancement table absorbs
 // class_features, and the dedicated feat browsers replace matching pools.
 const placement = {
-  subjects: all<ProgressionSubject["kind"]>()("record", "requirement"),
+  subjects: all<ProgressionSubject["kind"]>()("record", "requirement", "choice"),
   families: all<ProgressionFamilyDetails["kind"]>()(
     "heritage",
     "ancestry",
@@ -224,6 +227,7 @@ const mechanisms = {
     "class_archetype_dedication",
   ],
   class_choice: [{ kind: "class_choice" }, "offer", "class_choices"],
+  build_choice: [{ kind: "build_choice", picks: 2 }, "offer", "direct_options"],
   class_archetype_choice: [
     { kind: "class_archetype_choice" },
     "offer",

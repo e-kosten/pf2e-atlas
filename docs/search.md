@@ -490,9 +490,36 @@ requires that same training, there is nothing more to expand on its row.
 Expand other rows to see additional requirements. Atlas keeps alternatives
 and their surrounding conditions together.
 
-Both entry points use the same List and Graph. Select a title to explore that
-subject, or use the book beside it to read its rules in a drawer. In Graph,
-**Follow** inspects a connection in the current graph. **Explore from here**
+In List and Graph, **Leads to 5 options** on Medic Dedication counts distinct next
+choices. Open Medic Dedication in List or follow it in Graph to see all five
+archetype feats. Expand **Required by**
+to see just the feats that name the dedication as a prerequisite. A choice
+between two feats counts both, even if you can take only one. Automatic grants
+and later steps in a chain add nothing to the number.
+
+When a decision appears alongside other options, it counts once. For example,
+**Cleric Dedication** leads to six feats and **Choose a deity**. Open the
+choice to compare the sources under **Available through**. Select **View
+options** to see the candidates and conditions for a particular source.
+When a choice is the only decision, Atlas shows its candidates directly.
+In Graph, compare the counts in the side panel before drawing a connection.
+Cards with known next choices show the same positive count. **2 of 6 on graph** tells you
+how many of that group's connections you have drawn. Drawing or removing
+connections leaves the option counts unchanged.
+
+The path matters. **Elf** under **Adopted Ancestry** counts Elf feats only.
+Select **Elf ancestry feats only** or draw Elf to explore that path. Open
+the Elf title in List or select **View general progression** from the
+restricted card to see its heritages too. Switching between List and Graph
+keeps the current path. Follow a prerequisite such as
+worshipping a deity to explore ways to meet it and the options that require
+it. Read any remaining conditions before choosing a feat. Atlas does not
+check your character's eligibility.
+
+Both entry points use the same List and Graph. In List, select a title to
+explore that subject or the book beside it to read its rules in a drawer.
+In Graph, record titles open the reader. Draw a connection, then select
+**Follow** to inspect its destination on the current graph. **Explore from here**
 makes the selected subject the new starting point. Use **Back** to return to
 your previous subject.
 
@@ -530,8 +557,8 @@ use that link.
 **Open full progression** takes the current subject and view to the larger page. In the
 same tab it also carries your filters and expanded branches or graph position.
 During a Pathbuilder import it opens a new tab so your draft stays in place.
-New tabs and copied progression links carry the subject and List or Graph view
-only. To share a subject you reached inside Explore, use the copy button beside
+New tabs and copied progression links carry the subject, its path restrictions
+where applicable, and the List or Graph view. To share a subject you reached inside Explore, use the copy button beside
 the view controls. The browser address still identifies the original record.
 
 In **Characters → Progression**, use **Back to results** to reopen the finder

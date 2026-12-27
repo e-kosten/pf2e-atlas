@@ -1,0 +1,115 @@
+import type { ReactNode } from "react";
+import type {
+  ProgressionLinkView,
+  ProgressionRequirementView,
+} from "../../generated/atlas";
+import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import { rootNavigation } from "./useReferenceReading";
+import { ReadRecord, ProgressionRelationshipIdentity } from "./ProgressionRelationship";
+import { ProgressionListCount } from "./ProgressionListLayout";
+
+export function ListLink({
+  link,
+  children,
+  accessibleLabel,
+}: {
+  link: ProgressionLinkView;
+  children?: ReactNode;
+  accessibleLabel?: string;
+}) {
+  return (
+    <ProgressionSubjectLink
+      subject={link.subject}
+      label={link.title}
+      visitScope={link.visit_scope}
+      accessibleLabel={accessibleLabel}
+    >
+      {children ?? link.title}
+    </ProgressionSubjectLink>
+  );
+}
+
+export function RequirementLink({ item }: { item: ProgressionRequirementView }) {
+  const text = item.label + (item.link_suffix ?? "");
+  if (item.destination)
+    return (
+      <>
+        <ListLink link={item.destination}>{text}</ListLink>
+        {item.navigation && (
+          <ReadRecord navigation={item.navigation} label={"Read " + text} />
+        )}
+      </>
+    );
+  const subject = item.subject_key
+    ? { kind: "requirement" as const, key: item.subject_key }
+    : item.navigation
+      ? { kind: "record" as const, record_key: item.navigation.record_key }
+      : undefined;
+  return subject ? (
+    <ProgressionSubjectLink subject={subject} label={text}>
+      {text}
+    </ProgressionSubjectLink>
+  ) : (
+    text
+  );
+}
+
+export function Qualifications({ notes }: { notes?: readonly string[] }) {
+  return notes?.map((note, i) => (
+    <div className="record-progression__note" key={i}>
+      {note}
+    </div>
+  ));
+}
+
+// A constrained link can select a different set of records even if the title
+// matches. Keep each route and its qualifications together in the List.
+export function ListLinks({
+  links,
+  section,
+  partial = false,
+}: {
+  links?: readonly ProgressionLinkView[];
+  section?: string;
+  partial?: boolean;
+}) {
+  if (!links?.length) return null;
+  return (
+    <>
+      {section && (
+        <ProgressionListCount
+          section={section}
+          count={links.length}
+          partial={partial}
+        />
+      )}
+      <ul className="record-progression__relations">
+        {links.map((link, i) => (
+          <li
+            key={JSON.stringify([link.subject, link.visit_scope, i])}
+            className="record-progression__relation"
+          >
+            <ProgressionRelationshipIdentity
+              title={<ListLink link={link} />}
+              optionCount={
+                section !== "providers" && link.role === "decision"
+                  ? link.option_count
+                  : undefined
+              }
+              actions={
+                link.subject.kind === "record" && (
+                  <ReadRecord
+                    navigation={rootNavigation(link.subject.record_key)}
+                    label={"Read " + link.title}
+                  />
+                )
+              }
+            >
+              <Qualifications notes={link.qualifications} />
+            </ProgressionRelationshipIdentity>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}

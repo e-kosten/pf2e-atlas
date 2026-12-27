@@ -1,5 +1,7 @@
 import { useContext, type ReactNode } from "react";
 import { ClassBrowseLink } from "./ReferenceProfiles";
+import { comparesOptions } from "./progressionRoute";
+import { ListLinks, Qualifications } from "./ProgressionListLinks";
 import { InlineContext } from "../ui/actions/InlineAction";
 import {
   ProgressionDisclosure,
@@ -63,6 +65,7 @@ function destination(
     <ProgressionSubjectLink
       key={route.id}
       subject={neighbor.subject}
+      visitScope={neighbor.visit_scope}
       label={neighbor.label}
       accessibleLabel={accessibleLabel ?? neighbor.label}
     >
@@ -107,6 +110,7 @@ export function ProgressionGrants({
                     Through{" "}
                     <ProgressionSubjectLink
                       subject={inheritance.source.subject}
+                      visitScope={inheritance.source.visit_scope}
                       label={inheritance.source.label}
                     >
                       {inheritance.source.label}
@@ -131,6 +135,11 @@ export function ProgressionGrants({
                           <ProgressionRelationshipIdentity
                             key={route}
                             title={destination(link)}
+                            optionCount={
+                              comparesOptions(link.route)
+                                ? link.neighbor.option_count
+                                : undefined
+                            }
                             actions={
                               link.neighbor.navigation && (
                                 <ReadRecord
@@ -139,7 +148,10 @@ export function ProgressionGrants({
                                 />
                               )
                             }
-                          />
+                          >
+                            <Qualifications notes={link.neighbor.qualifications} />
+                            <ListLinks links={link.neighbor.facts} />
+                          </ProgressionRelationshipIdentity>
                         )
                       );
                     })}

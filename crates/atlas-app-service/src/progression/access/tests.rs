@@ -239,7 +239,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             .pop()
             .unwrap();
         assert_eq!(
-            pools(&reader, &summary)
+            pools(&reader, &summary, Default::default())
                 .unwrap()
                 .iter()
                 .any(|pool| pool.kind == Pool::MulticlassFeats),
@@ -488,7 +488,14 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
         assert_eq!(providers.native_classes.len(), 1);
         assert_eq!(providers.multiclass.len(), matches);
         let graph = reader
-            .read_progression_paths(&member, SourceRelationshipDirection::Incoming, 0, 32, false)
+            .read_progression_paths(
+                &member,
+                SourceRelationshipDirection::Incoming,
+                0,
+                32,
+                false,
+                None,
+            )
             .unwrap();
         let graph_routes = graph
             .entries
@@ -602,7 +609,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
                 ProgressionPathDirection::Incoming,
                 page * PAGE_SIZE,
                 PAGE_SIZE,
-                false,
+                Default::default(),
             )
             .unwrap()
             .entries
@@ -644,7 +651,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         ProgressionPathDirection::Incoming,
         0,
         PAGE_SIZE,
-        false,
+        Default::default(),
     )
     .unwrap()
     .entries
@@ -722,7 +729,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         atlas_app_model::ProgressionPathDirection::Outgoing,
         0,
         PAGE_SIZE,
-        false,
+        Default::default(),
     )
     .unwrap();
     assert_eq!(
@@ -1721,6 +1728,7 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
             0,
             20,
             false,
+            None,
         )
         .unwrap();
     assert_eq!(

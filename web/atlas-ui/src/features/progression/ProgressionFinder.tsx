@@ -149,7 +149,14 @@ export function ProgressionFinder({
     retry: false,
     queryFn: async ({ pageParam, signal }): Promise<FinderPage> => {
       const result = await findProgressionSubjects(
-        { artifact_generation: generation!, input, offset: pageParam },
+        {
+          artifact_generation: generation!,
+          input,
+          offset: pageParam,
+          ...(input.kind === "browse" && input.category === "ancestries"
+            ? { include_option_counts: true }
+            : {}),
+        },
         signal,
       );
       if (
@@ -409,6 +416,8 @@ export function ProgressionFinder({
     return (
       <ProgressionSubjectLink
         subject={node.subject}
+
+        visitScope={node.visit_scope}
         finderResult={finderResult}
         fromResults
         label={node.label}
@@ -862,7 +871,8 @@ function DirectoryEntries({
       >
         {entries.map(
           ({ node, explorable, source, detail, journal, heritage_count }) => {
-            const record = explorable ? undefined : node.navigation;
+            const available = explorable;
+            const record = available ? undefined : node.navigation;
             const actions = (record || journal) && (
               <>
                 {record && (
@@ -905,7 +915,8 @@ function DirectoryEntries({
               >
                 <div>
                   <ProgressionRelationshipIdentity
-                    title={explorable ? subjectLink(node) : node.label}
+                    title={available ? subjectLink(node) : node.label}
+                    optionCount={available && heritage ? node.option_count : undefined}
                     actions={actions}
                   />
                   {archetype && detail && (
