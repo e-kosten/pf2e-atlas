@@ -317,11 +317,12 @@ pub(super) fn origin(
 /// deliberately leaves the consumer broad.
 pub(in crate::progression) fn inherit(
     reader: &ChoiceProjection<'_>,
-    scope: &ChoiceScope,
+    binding: &RecordBinding,
     result: &mut ProgressionResult,
     counts: bool,
 ) -> AppServiceResult<()> {
-    let Some(input) = Input::selected(scope.active(&reader.catalog)?) else {
+    let scope = &binding.scope;
+    let Some(input) = binding.input() else {
         return Ok(());
     };
     let Some(page) = (match result {

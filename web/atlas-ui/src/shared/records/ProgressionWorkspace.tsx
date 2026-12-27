@@ -691,6 +691,7 @@ export function ProgressionWorkspace({
       breadcrumb.current?.focus({ preventScroll: true });
     } else if (
       currentMode === "graph" &&
+      origin?.entry !== entry &&
       (followed ||
         (lastGraph?.href === route.href &&
           (lastGraph.followed || lastGraph.visit === visit)))

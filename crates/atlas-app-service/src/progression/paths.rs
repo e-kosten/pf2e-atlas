@@ -419,8 +419,7 @@ fn restricts_record(
     }
     // An ordinary member can still be limited to a specific acquisition
     // role. Offer a way back only if that hides an actual consequence.
-    let route = binding.scope.active(&reader.catalog)?;
-    let Some(input) = contributions::Input::selected(route) else {
+    let Some(input) = binding.input() else {
         return Ok(false);
     };
     Ok(reader

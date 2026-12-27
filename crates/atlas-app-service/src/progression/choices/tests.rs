@@ -333,6 +333,14 @@ fn sibling_routes_round_trip_without_counting_the_same_choice_twice() {
         });
         assert!(scope.active(&catalog).is_err());
     }
+    // An empty sibling still distinguishes the single available offer.
+    catalog.routes[1].candidates.clear();
+    let only = totals::destinations(&catalog, &provider, None, None);
+    assert!(only.direct.is_empty());
+    assert_eq!(only.total, 2);
+    let route = only.shared[&BuildChoice::Muse][0];
+    let scope = ChoiceScope::offered(&catalog, route, BuildChoice::Muse);
+    assert_eq!(scope.active(&catalog).unwrap().decision, route.decision);
 }
 
 #[test]

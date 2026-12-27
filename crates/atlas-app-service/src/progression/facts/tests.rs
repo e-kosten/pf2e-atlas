@@ -111,8 +111,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             Binding {
                 individual: true,
                 member,
-                skill: None,
-                provider: None,
+                ..Default::default()
             },
         )
     };
@@ -157,6 +156,61 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
         general_worship.qualifications,
         ["You can worship a deity without gaining class benefits."]
     );
+    let avenger = projection.catalog.routes.last().unwrap();
+    let training = member_facts(
+        &projection.catalog,
+        avenger,
+        &torag,
+        "Torag",
+        &[],
+        MemberView::Candidate(None),
+    )
+    .unwrap();
+    assert!(training.iter().any(|link| {
+        link.title == "Trained in Crafting"
+            && link
+                .qualifications
+                .iter()
+                .any(|q| q.contains("choose another skill"))
+    }));
+    let vindicator = BuildRoute {
+        provider: id("classfeatures:QOOwC3S41CKGkxlN"),
+        candidates: avenger.candidates.clone(),
+        decision: avenger.decision.clone(),
+    };
+    assert!(
+        !member_facts(
+            &projection.catalog,
+            &vindicator,
+            &torag,
+            "Torag",
+            &[],
+            MemberView::Candidate(None)
+        )
+        .unwrap()
+        .iter()
+        .any(|link| link.title == "Trained in Crafting")
+    );
+    let mut invalid_provider = request(
+        &Target::Trained("Crafting".into()),
+        Binding {
+            member: Some(torag.clone()),
+            provider: Some(avenger.provider.clone()),
+            ..Default::default()
+        },
+    );
+    assert!(subject(&projection, &invalid_provider).is_err());
+    for direction in [
+        ProgressionPathDirection::Incoming,
+        ProgressionPathDirection::Outgoing,
+    ] {
+        invalid_provider.read = ProgressionSubjectRead::Connections {
+            direction,
+            offset: 0,
+            scope: None,
+        };
+        assert!(subject(&projection, &invalid_provider).is_err());
+    }
     assert_eq!(all.dependents.len(), 2);
     assert!(subject(&projection, &restricted(Some(pantheon.clone()))).is_err());
     let (_, _, broad) = overview(
@@ -166,8 +220,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             Binding {
                 individual: false,
                 member: Some(pantheon),
-                skill: None,
-                provider: None,
+                ..Default::default()
             },
         ),
     );
@@ -269,7 +322,7 @@ fn assurance_options_do_not_share_a_binding_or_assert_mastery() {
             conditional: false,
         },
     };
-    let forward = contributions(&projection, vec![receipt], false).unwrap();
+    let forward = contributions(&projection, vec![receipt], None).unwrap();
     assert_eq!(forward.len(), 2);
     assert_eq!(forward[0].subject, forward[1].subject);
     assert_ne!(forward[0].visit_scope, forward[1].visit_scope);
@@ -317,8 +370,7 @@ fn reserved_source_slots_keep_the_rank_step_and_every_outcome_across_pages() {
         let mut sources = vec![];
         let mut records = vec![];
         loop {
-            let mut result = ProgressionGraphPageView::default();
-            visits::incoming(Some(&visit), extra.clone(), offset, &mut result).unwrap();
+            let result = visits::incoming(Some(&visit), extra.clone(), offset).unwrap();
             let size = result.facts.len() + result.links.len();
             if let Some(next) = result.next_offset {
                 assert_eq!(size, 100);
@@ -377,7 +429,15 @@ fn audit_fact_round_trips() {
         ("deities:sZrdzh0ANQnZGXJb", "Torag", "Crafting"),
         ("deities:Xb1N5YfxboJH26Jh", "Angradd", "Athletics"),
     ] {
-        let links = member_facts(catalog, active, &id(key), name, &[], false).unwrap();
+        let links = member_facts(
+            catalog,
+            active,
+            &id(key),
+            name,
+            &[],
+            MemberView::Candidate(None),
+        )
+        .unwrap();
         let link = links
             .iter()
             .find(|l| l.title == format!("Worship {name}"))
@@ -525,7 +585,7 @@ fn audit_fact_round_trips() {
             &member,
             &member_title(&projection, &member).unwrap(),
             &[],
-            false,
+            MemberView::Candidate(None),
         )
         .unwrap();
         assert_eq!(links.len(), 1);
@@ -542,8 +602,7 @@ fn audit_fact_round_trips() {
     let herald = Binding {
         member: None,
         individual: true,
-        skill: None,
-        provider: None,
+        ..Default::default()
     };
     let (_, incoming, _) = overview(&projection, &request(&follows(), herald));
     let read = ProgressionSubjectRequest {
@@ -600,6 +659,13 @@ fn audit_fact_round_trips() {
                     officer.is_some(),
                     common || matches!(family, OperandFamily::LanguageCount)
                 );
+                let heritor = contributions
+                    .iter()
+                    .find(|c| c.record == id("backgrounds:mxJRdRSMsyZfBf5c"))
+                    .unwrap();
+                let qualifier = note(&heritor.source, &Target::from_key(&subject).unwrap(), None);
+                assert!(qualifier.starts_with("If you gain Multilingual"));
+                assert!(qualifier.contains("restrictions"));
                 let linguist = contributions
                     .iter()
                     .find(|c| c.record == id("feats-srd:u6SDVWbzHnBBPNMo"))
@@ -635,7 +701,7 @@ fn audit_fact_round_trips() {
                 };
                 assert_eq!(skills, &["Arcana", "Nature", "Occultism"]);
                 let picks =
-                    super::contributions(&projection, vec![stargazer.clone()], false).unwrap();
+                    super::contributions(&projection, vec![stargazer.clone()], None).unwrap();
                 assert_eq!(picks.len(), 3);
                 for (skill, pick) in skills.iter().zip(picks) {
                     let binding = Binding::parse(pick.visit_scope.as_deref()).unwrap();
@@ -643,7 +709,13 @@ fn audit_fact_round_trips() {
                     let req = request(&Target::from_key(&subject).unwrap(), binding);
                     let (node, incoming, outgoing) = overview(&projection, &req);
                     assert_eq!(node.visit_scope, pick.visit_scope);
-                    assert!(incoming.facts.iter().any(|link| link.title == "Stargazer"));
+                    let source = incoming
+                        .facts
+                        .iter()
+                        .find(|link| link.title == "Stargazer")
+                        .unwrap();
+                    assert_eq!(source.witness, pick.witness);
+                    assert!(source.qualifications[0].contains(&format!("Assurance in {skill}.")));
                     assert!(
                         incoming
                             .facts
@@ -696,7 +768,7 @@ fn audit_exemplar_traditions() {
             &member,
             "Draconic",
             &alternatives,
-            true
+            MemberView::Detail
         )
         .unwrap()
         .is_empty()
@@ -857,6 +929,21 @@ fn audit_member_training() {
             &[],
         ),
     ];
+    // A valid grant does not make an unrelated origin filter valid.
+    let mut origin = Binding {
+        member: Some(id("classfeatures:3qqvnC2U8W26yae7")),
+        provider: Some(id("classes:15Yc1r6s9CEhSTMe")),
+        ..Default::default()
+    };
+    let trained = Target::Trained("Occultism".into());
+    origin.origin_fact = Some(key(&trained).unwrap());
+    assert!(
+        subject(&projection, &request(&trained, origin.clone()))
+            .unwrap()
+            .is_some()
+    );
+    origin.origin_fact = Some(key(&Target::Trained("Athletics".into())).unwrap());
+    assert!(subject(&projection, &request(&trained, origin)).is_err());
     for &(source, member, expected) in cases {
         let provider = id(source);
         let member = id(member);
@@ -871,7 +958,7 @@ fn audit_member_training() {
             &member,
             &member_title(&projection, &member).unwrap(),
             &[],
-            true,
+            MemberView::Detail,
         )
         .unwrap();
         let training_links = member_links

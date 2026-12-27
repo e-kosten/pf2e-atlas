@@ -6,10 +6,10 @@ use super::{
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, ProgressionBrowseCategory as Category,
-    ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView, ProgressionMatchView,
-    ProgressionPathDirection, ProgressionSubject, ProgressionSubjectRead,
-    ProgressionSubjectRequest, ProgressionSubjectResponse, ProgressionSubjectResult,
-    ProgressionSubjectView,
+    ProgressionFinderInput, ProgressionFinderRequest, ProgressionFinderView,
+    ProgressionGraphPageView, ProgressionMatchView, ProgressionPathDirection, ProgressionSubject,
+    ProgressionSubjectRead, ProgressionSubjectRequest, ProgressionSubjectResponse,
+    ProgressionSubjectResult, ProgressionSubjectView,
 };
 use atlas_domain::{
     CompanionCapability, QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, RecordKey,
@@ -183,6 +183,25 @@ impl AtlasAppService {
     }
 }
 
+pub(super) fn subject_overview(
+    retrieval: &AtlasRetrievalService,
+    visit: &graph::SubjectVisit<'_>,
+    incoming: ProgressionGraphPageView,
+    outgoing: ProgressionGraphPageView,
+) -> AppServiceResult<ProgressionSubjectResult> {
+    let candidate = resolve_requirement(retrieval, visit)?;
+    let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
+    let context = candidate.context(&titles);
+    Ok(ProgressionSubjectResult::Overview {
+        attribute: attribute_context(retrieval, visit.key)?.map(Box::new),
+        general_companion: general_companion(candidate.node.fact.as_ref())?,
+        node: Box::new(candidate.into_node(retrieval)),
+        context,
+        incoming: Box::new(incoming),
+        outgoing: Box::new(outgoing),
+    })
+}
+
 pub(super) fn subject_result(
     retrieval: &AtlasRetrievalService,
     request: &ProgressionSubjectRequest,
@@ -191,25 +210,12 @@ pub(super) fn subject_result(
     let result = match request.read.clone() {
         ProgressionSubjectRead::Overview {} => {
             let visit = graph::subject_visit(retrieval, key, None)?.ok_or_else(not_found)?;
-            let candidate = resolve_requirement(retrieval, &visit)?;
-            let titles = super::record_summaries(retrieval, &candidate.context_owner)?;
-            let context = candidate.context(&titles);
-            ProgressionSubjectResult::Overview {
-                attribute: attribute_context(retrieval, key)?.map(Box::new),
-                general_companion: general_companion(candidate.node.fact.as_ref())?,
-                node: Box::new(candidate.into_node(retrieval)),
-                context,
-                incoming: Box::new(graph::subject_paths(
-                    &visit,
-                    ProgressionPathDirection::Incoming,
-                    0,
-                )?),
-                outgoing: Box::new(graph::subject_paths(
-                    &visit,
-                    ProgressionPathDirection::Outgoing,
-                    0,
-                )?),
-            }
+            subject_overview(
+                retrieval,
+                &visit,
+                graph::subject_paths(&visit, ProgressionPathDirection::Incoming, 0)?,
+                graph::subject_paths(&visit, ProgressionPathDirection::Outgoing, 0)?,
+            )?
         }
         ProgressionSubjectRead::Connections {
             direction,

@@ -138,6 +138,17 @@ impl ChoiceScope {
             .map(|value| format!("v1:{value}"))
             .map_err(|_| invalid())
     }
+    pub(super) fn offered(catalog: &BuildCatalog, route: &BuildRoute, choice: BuildChoice) -> Self {
+        Self {
+            choice,
+            route: Self::discriminator(catalog, route),
+            provider: Some(route.provider.clone()),
+            prior: None,
+            fact: None,
+            member: None,
+        }
+    }
+
     // Only siblings with the same provider and choice need a discriminator.
     // Bind the reviewed rule inputs, never a row number or a display label.
     pub(super) fn discriminator(catalog: &BuildCatalog, route: &BuildRoute) -> Option<Decision> {
@@ -596,7 +607,7 @@ pub(super) fn subject(
                     .map(|r| scope.candidates(catalog, r).len())
                     .filter(|n| *n > 0),
             };
-            super::facts::choice(retrieval, &scope, &mut node)?;
+            super::facts::choice(retrieval, &scope, active, &mut node)?;
             let options = active.map(|route| options(route, 0)).transpose()?;
             let active = active
                 .map(|route| {
@@ -848,9 +859,10 @@ fn candidate_page(
         next_offset: (end < all.len()).then_some(end),
         prompts: inputs.prompts,
     };
-    if let Some(scope) = scope {
-        super::facts::candidates(retrieval, scope, &mut page)?;
+    if let Some((route, scope, _)) = binding {
+        super::facts::candidates(retrieval, route, scope, &mut page)?;
     }
+    super::facts::access(catalog, &mut page.entries)?;
     totals::candidates(
         retrieval,
         &mut page,
@@ -1030,10 +1042,13 @@ impl RecordBinding {
     pub(super) fn ordinary(&self) -> bool {
         !self.membership_only && !self.ancestry_only()
     }
+    pub(super) fn input(&self) -> Option<super::paths::contributions::Input> {
+        super::paths::contributions::Input::selected(&self.route)
+    }
     pub(super) fn restrict(&self, graph: &mut graph::Options<'_>) {
         graph.membership_only = self.membership_only;
         graph.ancestry_only = self.ancestry_only();
-        graph.input = super::paths::contributions::Input::selected(&self.route);
+        graph.input = self.input();
     }
 }
 
@@ -1141,7 +1156,7 @@ pub(super) fn record(
             // provider must actually offer this particular member.
             let mut origin = link(
                 active,
-                Some(route),
+                None,
                 counts.then(|| active.candidates(catalog, route).len()),
             )?;
             origin.witness = membership_witness(route, key)?;
@@ -1203,14 +1218,7 @@ pub(super) fn record(
             )?;
             for (&choice, routes) in &dest.shared {
                 for &route in routes {
-                    let context = ChoiceScope {
-                        route: ChoiceScope::discriminator(catalog, route),
-                        prior: None,
-                        choice,
-                        provider: Some(key.clone()),
-                        fact: None,
-                        member: None,
-                    };
+                    let context = ChoiceScope::offered(catalog, route, choice);
                     let mut next = link(
                         &context,
                         Some(route),
@@ -1242,7 +1250,7 @@ pub(super) fn record(
                 view.qualifications.extend(instructions(&dest));
             }
         }
-        view.facts = super::facts::outcomes(retrieval, key, scope)?;
+        view.facts = super::facts::outcomes(retrieval, key, selected)?;
         Ok(view)
     };
     if ancestry {
@@ -1366,8 +1374,8 @@ pub(super) fn record(
     if counts {
         totals::record(retrieval, result, options.graph.browse_selections)?;
     }
-    if let Some(scope) = scope {
-        super::paths::contributions::inherit(retrieval, scope, result, counts)?;
+    if let Some(binding) = binding {
+        super::paths::contributions::inherit(retrieval, binding, result, counts)?;
     }
-    super::facts::record(retrieval, key, result)
+    super::facts::record(retrieval, key, selected.zip(scope), result)
 }

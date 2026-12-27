@@ -1245,6 +1245,9 @@ export function* branchChoices(
         }[role];
         const next: GraphItem = {
           ...linkItem(link),
+          // Only an offer owns its rules. Notes on individual connections
+          // stay on the edge when another path reaches the same record.
+          qualifications: link.step ? link.qualifications : undefined,
           target,
           linkTarget: linkedTarget(link),
         };
@@ -1282,13 +1285,18 @@ export function* branchChoices(
         ...view.page.links,
         ...(view.page.contributions ?? []),
       ]) {
-        if (graphItemId(graphNodeItem(neighbor)) === id) continue;
-        const link = access(
-          graphNodeItem(neighbor),
-          route,
-          view.direction === "incoming",
-          { joint: contribution },
-        );
+        const next = graphNodeItem(neighbor);
+        if (graphItemId(next) === id) continue;
+        const incoming = view.direction === "incoming";
+        if (
+          !incoming &&
+          neighbor.visit_scope &&
+          neighbor.subject.kind === "requirement"
+        ) {
+          next.visitLabel = "Through " + item.label;
+          next.visitSource = id;
+        }
+        const link = access(next, route, incoming, { joint: contribution });
         yield { ...link, fromLink: true };
       }
       for (const record of view.page.dependents)
