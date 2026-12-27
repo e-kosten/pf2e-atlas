@@ -336,7 +336,7 @@ fn check_standard_grants(
         route,
         Some(scope),
         0,
-        false,
+        true,
     )
     .unwrap();
     let expected: Vec<_> = candidate.entries[0].facts.iter().filter(|l| {
@@ -402,13 +402,32 @@ fn check_standard_grants(
                 scope: None,
             };
             let req = request(key, fact.visit_scope.clone(), read);
-            let ProgressionSubjectResult::Connections { page, .. } =
-                facts::subject(p, &req).unwrap().unwrap()
-            else {
+            let mut result = facts::subject(p, &req).unwrap().unwrap();
+            totals::subject(p, &mut result).unwrap();
+            let ProgressionSubjectResult::Connections { page, .. } = result else {
                 unreachable!()
             };
+            if offset == 0 {
+                let upstream = page
+                    .facts
+                    .iter()
+                    .find(|link| link.role == ProgressionLinkRole::Decision)
+                    .unwrap();
+                let restricted =
+                    ChoiceScope::parse(upstream.visit_scope.as_deref().unwrap()).unwrap();
+                let count = route
+                    .candidates
+                    .iter()
+                    .filter(|k| qualified(&p.catalog, route, &restricted, k))
+                    .count();
+                assert_eq!(upstream.option_count, Some(count), "{scope:?}");
+            }
             for grant in page.links {
                 if missing.remove(grant.route.id()) {
+                    assert_eq!(
+                        grant.neighbor.option_count, candidate.entries[0].option_count,
+                        "{scope:?}"
+                    );
                     assert_eq!(
                         grant.neighbor.visit_scope.as_ref(),
                         Some(&encoded),

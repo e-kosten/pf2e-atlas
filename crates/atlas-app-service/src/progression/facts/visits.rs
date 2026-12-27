@@ -9,7 +9,7 @@ fn reverse_choice(
     let Some(choice) = target.choice() else {
         return Ok(None);
     };
-    reverse_path(retrieval, target, binding, choice)
+    reverse_path(retrieval, target, binding, choice, false)
 }
 
 fn reverse_path(
@@ -17,6 +17,7 @@ fn reverse_path(
     target: &Target,
     binding: &Binding,
     choice: BuildChoice,
+    counts: bool,
 ) -> AppServiceResult<Option<ProgressionLinkView>> {
     let scope = ChoiceScope {
         route: None,
@@ -45,6 +46,11 @@ fn reverse_path(
     } else {
         validate_choice(retrieval, &scope)?;
     }
+    let active = scope
+        .provider
+        .as_ref()
+        .map(|_| scope.active(&retrieval.catalog))
+        .transpose()?;
     Ok(Some(ProgressionLinkView {
         witness: format!("fact:{}", key(target)?),
         role: ProgressionLinkRole::Decision,
@@ -56,7 +62,9 @@ fn reverse_path(
         qualifications: exemplar_note(&retrieval.catalog, target, scope.member.as_ref())
             .into_iter()
             .collect(),
-        option_count: None,
+        option_count: active
+            .filter(|_| counts)
+            .map(|route| scope.candidates(&retrieval.catalog, route).len()),
     }))
 }
 
@@ -362,7 +370,13 @@ pub(in crate::progression) fn subject(
     let mut shared = Vec::new();
     for &choice in BuildChoice::ALL {
         if target.permits(choice)
-            && let Some(link) = reverse_path(retrieval, &target, &binding, choice)?
+            && let Some(link) = reverse_path(
+                retrieval,
+                &target,
+                &binding,
+                choice,
+                request.include_option_counts,
+            )?
         {
             shared.push(link);
         }

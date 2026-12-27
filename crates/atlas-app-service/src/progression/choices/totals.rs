@@ -10,6 +10,7 @@ pub(super) struct Destinations<'a> {
     pub total: usize,
 }
 
+#[cfg(test)]
 pub(super) fn destinations<'a>(
     catalog: &'a BuildCatalog,
     key: &RecordKey,
@@ -96,12 +97,24 @@ pub(super) fn scoped<'a>(
     }
 }
 
+struct Row<'a> {
+    key: RecordKey,
+    mode: Option<Terms>,
+    scope: Option<&'a str>,
+    count: &'a mut Option<usize>,
+}
+
 #[derive(Default)]
-struct Rows<'a>(Vec<(RecordKey, Option<Terms>, &'a mut Option<usize>)>);
+struct Rows<'a>(Vec<Row<'a>>);
 impl<'a> Rows<'a> {
     fn push(&mut self, id: &str, mode: Option<Terms>, slot: &'a mut Option<usize>) {
         if let Ok(key) = RecordKey::parse(id) {
-            self.0.push((key, mode, slot))
+            self.0.push(Row {
+                key,
+                mode,
+                scope: None,
+                count: slot,
+            })
         }
     }
     fn requirements(&mut self, tree: &'a mut [ProgressionRequirementView]) {
@@ -153,8 +166,15 @@ impl<'a> Rows<'a> {
         }
     }
     fn node(&mut self, node: &'a mut ProgressionSubjectView) {
-        if let ProgressionSubject::Record { record_key } = &node.subject {
-            self.push(record_key, None, &mut node.option_count);
+        if let ProgressionSubject::Record { record_key } = &node.subject
+            && let Ok(key) = RecordKey::parse(record_key)
+        {
+            self.0.push(Row {
+                key,
+                mode: None,
+                scope: node.visit_scope.as_deref(),
+                count: &mut node.option_count,
+            });
         }
     }
     fn entries(&mut self, items: &'a mut [ProgressionEntryView]) {
@@ -204,21 +224,33 @@ impl<'a> Rows<'a> {
         let keys = self
             .0
             .iter()
-            .filter(|(key, mode, _)| !native(catalog, key, *mode))
-            .map(|(k, _, _)| k.clone())
+            .filter(|row| !native(catalog, &row.key, row.mode))
+            .map(|row| row.key.clone())
             .collect();
         let counts = retrieval.build_options(&keys)?;
         let expanded = (!catalog.deferred.is_disjoint(&keys))
             .then(|| retrieval.build_catalog(Some(&keys), None, false))
             .transpose()?;
         let catalog = expanded.as_ref().unwrap_or(catalog);
-        for (key, mode, slot) in self.0 {
+        for Row {
+            key,
+            mode,
+            scope,
+            count,
+        } in self.0
+        {
+            // Use the source's own restriction even on a cold reverse visit.
+            // Only its downstream choices come from the expanded batch.
+            let selected = scope
+                .map(|s| ChoiceScope::parse(s)?.active(&retrieval.catalog))
+                .transpose()?;
+            let mode = selected.map(|r| r.decision.mode).or(mode);
             let n = if native(catalog, &key, mode) {
                 catalog.native[&key].len()
             } else {
-                destinations(catalog, &key, counts.get(&key), mode).total
+                scoped(catalog, &key, counts.get(&key), mode, selected).total
             };
-            *slot = (n > 0).then_some(n);
+            *count = (n > 0).then_some(n);
         }
         Ok(())
     }

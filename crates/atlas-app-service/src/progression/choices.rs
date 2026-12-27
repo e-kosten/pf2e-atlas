@@ -159,7 +159,11 @@ impl ChoiceScope {
             })
             .collect()
     }
-    fn candidates(&self, catalog: &BuildCatalog, route: &BuildRoute) -> BTreeSet<RecordKey> {
+    pub(super) fn candidates(
+        &self,
+        catalog: &BuildCatalog,
+        route: &BuildRoute,
+    ) -> BTreeSet<RecordKey> {
         route
             .candidates
             .iter()
