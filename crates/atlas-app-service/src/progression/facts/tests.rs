@@ -111,8 +111,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             Binding {
                 individual: true,
                 member,
-                skill: None,
-                provider: None,
+                ..Default::default()
             },
         )
     };
@@ -153,7 +152,15 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
         );
     }
     let avenger = projection.catalog.routes.last().unwrap();
-    let training = member_facts(&projection.catalog, avenger, &torag, "Torag", &[], false).unwrap();
+    let training = member_facts(
+        &projection.catalog,
+        avenger,
+        &torag,
+        "Torag",
+        &[],
+        MemberView::Candidate(None),
+    )
+    .unwrap();
     assert!(training.iter().any(|link| {
         link.title == "Trained in Crafting"
             && link
@@ -173,7 +180,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             &torag,
             "Torag",
             &[],
-            false
+            MemberView::Candidate(None)
         )
         .unwrap()
         .iter()
@@ -209,8 +216,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             Binding {
                 individual: false,
                 member: Some(pantheon),
-                skill: None,
-                provider: None,
+                ..Default::default()
             },
         ),
     );
@@ -415,7 +421,15 @@ fn audit_fact_round_trips() {
         ("deities:sZrdzh0ANQnZGXJb", "Torag", "Crafting"),
         ("deities:Xb1N5YfxboJH26Jh", "Angradd", "Athletics"),
     ] {
-        let links = member_facts(catalog, active, &id(key), name, &[], false).unwrap();
+        let links = member_facts(
+            catalog,
+            active,
+            &id(key),
+            name,
+            &[],
+            MemberView::Candidate(None),
+        )
+        .unwrap();
         let link = links
             .iter()
             .find(|l| l.title == format!("Worship {name}"))
@@ -556,7 +570,7 @@ fn audit_fact_round_trips() {
             &member,
             &member_title(&projection, &member).unwrap(),
             &[],
-            false,
+            MemberView::Candidate(None),
         )
         .unwrap();
         assert_eq!(links.len(), 1);
@@ -573,8 +587,7 @@ fn audit_fact_round_trips() {
     let herald = Binding {
         member: None,
         individual: true,
-        skill: None,
-        provider: None,
+        ..Default::default()
     };
     let (_, incoming, _) = overview(&projection, &request(&follows(), herald));
     let read = ProgressionSubjectRequest {
@@ -740,7 +753,7 @@ fn audit_exemplar_traditions() {
             &member,
             "Draconic",
             &alternatives,
-            true
+            MemberView::Detail
         )
         .unwrap()
         .is_empty()
@@ -901,6 +914,21 @@ fn audit_member_training() {
             &[],
         ),
     ];
+    // A valid grant does not make an unrelated origin filter valid.
+    let mut origin = Binding {
+        member: Some(id("classfeatures:3qqvnC2U8W26yae7")),
+        provider: Some(id("classes:15Yc1r6s9CEhSTMe")),
+        ..Default::default()
+    };
+    let trained = Target::Trained("Occultism".into());
+    origin.origin_fact = Some(key(&trained).unwrap());
+    assert!(
+        subject(&projection, &request(&trained, origin.clone()))
+            .unwrap()
+            .is_some()
+    );
+    origin.origin_fact = Some(key(&Target::Trained("Athletics".into())).unwrap());
+    assert!(subject(&projection, &request(&trained, origin)).is_err());
     for &(source, member, expected) in cases {
         let provider = id(source);
         let member = id(member);
@@ -915,7 +943,7 @@ fn audit_member_training() {
             &member,
             &member_title(&projection, &member).unwrap(),
             &[],
-            true,
+            MemberView::Detail,
         )
         .unwrap();
         let training_links = member_links

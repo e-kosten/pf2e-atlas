@@ -364,7 +364,7 @@ fn check_standard_grants(
             )
             .unwrap(),
         };
-        facts::record(p, member, Some(route), &mut result).unwrap();
+        facts::record(p, member, Some((route, scope)), &mut result).unwrap();
         let ProgressionResult::Graph { page, .. } = result else {
             unreachable!()
         };
@@ -483,6 +483,13 @@ fn audit_restricted_bindings() {
                 && !training_for(catalog, &route.decision, member).is_empty()
             {
                 check_standard_grants(&p, route, member, &scope, &mut links);
+                for term in training_for(catalog, &route.decision, member) {
+                    let filtered = ChoiceScope {
+                        fact: Some(Target::Trained(term.name).key().unwrap()),
+                        ..scope.clone()
+                    };
+                    check_standard_grants(&p, route, member, &filtered, &mut Vec::new());
+                }
             }
             let mut operands = consequences(
                 &route.provider,

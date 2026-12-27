@@ -107,8 +107,7 @@ fn worship_related(
     let individual = Binding {
         individual: true,
         member: member.cloned(),
-        skill: None,
-        provider: None,
+        ..Default::default()
     };
     let supports_individual = has_individual_requirement(&retrieval.catalog)
         && (member.is_none()
@@ -128,8 +127,7 @@ fn worship_related(
         &Binding {
             individual: false,
             member: member.cloned(),
-            skill: None,
-            provider: None,
+            ..Default::default()
         },
     )?
     .is_some()
@@ -336,7 +334,7 @@ pub(in crate::progression) fn subject(
         return Ok(Some(ordinary));
     };
     let binding = Binding::parse(request.visit_scope.as_deref())?;
-    let training = training::resolve(&retrieval.catalog, &target, &binding)?;
+    let training = training::resolve(retrieval, &target, &binding)?;
     if target == Target::Individual || binding.member.is_some() && target.member().is_some() {
         return Err(invalid());
     }
@@ -387,6 +385,7 @@ pub(in crate::progression) fn subject(
                 &retrieval.catalog,
                 selected.route,
                 selected.member,
+                binding.origin_fact.as_deref(),
                 &mut page,
             )?;
         }

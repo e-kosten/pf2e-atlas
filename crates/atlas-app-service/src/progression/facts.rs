@@ -44,6 +44,8 @@ struct Binding {
     skill: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     provider: Option<RecordKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    origin_fact: Option<String>,
 }
 
 impl Binding {
@@ -211,8 +213,7 @@ fn requirement_link(
         visit_scope: Binding {
             individual,
             member: member.cloned(),
-            skill: None,
-            provider: None,
+            ..Default::default()
         }
         .encode()?,
         title: title(target, name)?,
@@ -254,13 +255,18 @@ fn additional_targets(
         .collect())
 }
 
+enum MemberView<'a> {
+    Candidate(Option<&'a str>),
+    Detail,
+}
+
 fn member_facts(
     catalog: &BuildCatalog,
     route: &BuildRoute,
     member: &RecordKey,
     name: &str,
     alternatives: &[Target],
-    detail: bool,
+    view: MemberView<'_>,
 ) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let mut links = vec![];
     if !route.candidates.contains(member) {
@@ -277,7 +283,7 @@ fn member_facts(
         alternatives,
         catalog.member_training(member),
     ) {
-        if !detail
+        if matches!(view, MemberView::Candidate(_))
             && (target == follows()
                 || matches!(
                     target,
@@ -328,8 +334,14 @@ fn member_facts(
         }
         links.push(link);
     }
-    if !detail || route.decision.mode != Terms::Standard {
-        links.extend(training::links(catalog, route, member)?);
+    match view {
+        _ if route.decision.mode != Terms::Standard => {
+            links.extend(training::links(catalog, route, member, None)?)
+        }
+        MemberView::Candidate(filter) => {
+            links.extend(training::links(catalog, route, member, filter)?)
+        }
+        MemberView::Detail => {}
     }
     Ok(links)
 }
@@ -349,7 +361,14 @@ pub(super) fn candidates(
             .record_key
             .parse()
             .map_err(graph::invalid_artifact)?;
-        entry.facts = member_facts(catalog, route, &member, &entry.title, &alternatives, false)?;
+        entry.facts = member_facts(
+            catalog,
+            route,
+            &member,
+            &entry.title,
+            &alternatives,
+            MemberView::Candidate(scope.fact.as_deref()),
+        )?;
         if let Some(target) = &filter {
             entry
                 .qualifications
@@ -553,7 +572,7 @@ pub(super) fn outcomes(
             key,
             &name,
             &additional_targets(retrieval, route)?,
-            true,
+            MemberView::Detail,
         )?);
     } else if catalog.members.contains_key(key) {
         let name = member_title(retrieval, key)?;
@@ -575,7 +594,7 @@ pub(super) fn outcomes(
                 key,
                 &name,
                 &additional_targets(retrieval, route)?,
-                true,
+                MemberView::Detail,
             )? {
                 let ProgressionSubject::Requirement { key: fact } = &link.subject else {
                     continue;
@@ -609,7 +628,7 @@ pub(super) fn outcomes(
 pub(super) fn record(
     retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
-    selected: Option<&BuildRoute>,
+    selected: Option<(&BuildRoute, &ChoiceScope)>,
     result: &mut ProgressionResult,
 ) -> AppServiceResult<()> {
     let catalog = &retrieval.catalog;
@@ -618,8 +637,8 @@ pub(super) fn record(
             annotate(catalog, &key.to_string(), &mut view.prerequisites, None)?;
             entries(catalog, &mut view.required_by.entries, None)?;
             available(catalog, &mut view.available_through)?;
-            if let (Some(route), Some(outgoing)) = (selected, &mut view.outgoing) {
-                training::bind_grants(catalog, route, key, outgoing)?;
+            if let (Some((route, scope)), Some(outgoing)) = (selected, &mut view.outgoing) {
+                training::bind_grants(catalog, route, key, scope.fact.as_deref(), outgoing)?;
             }
             for p in view.incoming.iter_mut().chain(&mut view.outgoing) {
                 page(catalog, p, None)?
@@ -646,9 +665,9 @@ pub(super) fn record(
             page: p, direction, ..
         } => {
             if *direction == ProgressionPathDirection::Outgoing
-                && let Some(route) = selected
+                && let Some((route, scope)) = selected
             {
-                training::bind_grants(catalog, route, key, p)?;
+                training::bind_grants(catalog, route, key, scope.fact.as_deref(), p)?;
             }
             page(catalog, p, None)?;
         }

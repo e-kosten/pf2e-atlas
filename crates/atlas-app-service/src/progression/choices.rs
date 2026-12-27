@@ -1145,5 +1145,5 @@ pub(super) fn record(
     if counts {
         totals::record(retrieval, result, options.graph.browse_selections)?;
     }
-    super::facts::record(retrieval, key, selected, result)
+    super::facts::record(retrieval, key, selected.zip(scope), result)
 }
