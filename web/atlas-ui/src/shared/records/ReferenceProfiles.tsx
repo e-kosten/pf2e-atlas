@@ -7,6 +7,7 @@ import {
   navigateDestination,
 } from "../../app/navigation";
 import { useAtlasRouter } from "../../app/router";
+import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { recordDestination, searchDestination } from "../../app/destinations";
 import {
   DEFAULT_SEARCH_STATE,
@@ -481,10 +482,20 @@ export function ClassAdvancement({
                       />
                     </Fragment>
                   ))}
-                  {level.choices.map(({ kind, search }, index) => (
-                    <Fragment key={kind}>
+                  {level.choices.map(({ kind, search, progression }, index) => (
+                    <Fragment key={progression?.witness ?? kind}>
                       {(level.features.length > 0 || index > 0) && ", "}
-                      {search ? (
+                      {progression ? (
+                        <ProgressionSubjectLink
+                          subject={progression.subject}
+                          visitScope={progression.visit_scope}
+                          label={progression.title}
+                          accessibleLabel={progression.title}
+                          openOptions
+                        >
+                          {scheduleLabels[kind]}
+                        </ProgressionSubjectLink>
+                      ) : search ? (
                         <ClassBrowseLink predicate={search}>
                           {scheduleLabels[kind]}
                         </ClassBrowseLink>

@@ -472,9 +472,32 @@ See [CLI reference searches](cli-examples.md#follow-references) for commands.
 ## Explore feat progression
 
 Open **Characters → Progression** to browse skills and choose a rank. You can
-also browse classes, archetypes, ancestries, and companions, or search for a name
+also browse feats, classes, archetypes, ancestries, and companions, or search for a name
 like **Medicine**. Enter up to 180 characters. Search includes records and requirements, such as
 **Dispel Magic** and **Dispel Magic in your spell repertoire**.
+
+To find a General feat for a level 3 pick, open **Feats → General feats**.
+Under **Options**, choose **Up to** and **3**, then turn on **Leads to options**. Try **Battle Medicine**. Follow **Medic Dedication** to
+**Medic archetype feats** to see later choices such as **Doctor's Visitation**
+and **Treat Condition**. The level limit applies just to the starting list.
+Use Back to compare another feat. **General only** hides Skill feats,
+which you can normally take with a General pick. You can use either filter
+or combine them. Both apply to every page in List and Graph, including
+limited offers such as **General Training**.
+
+For a specific pick, open a class and select **Class feat**, **Skill feat**
+or **General feat** at the level you want. In Graph, draw the pick from
+the class first. A Rogue has separate General and Skill picks at level 3.
+At level 4, select **Archetype feats** and choose **Medic Dedication**.
+The Class pick shows **Doctor's Visitation** and the Skill pick shows
+**Treat Condition**. Each group is another way to spend the same pick.
+A feat shown in two groups counts once across the whole choice.
+
+For **Stylish Tricks**, explore all styles or choose **Gymnast** to see
+Acrobatics and Athletics options. A match can still require another skill.
+Check the full prerequisites, access conditions and any dedication commitments.
+Exploring a path leaves other picks unchanged. You can always start with
+**Feats → Skill feats** to see the unrestricted collection.
 
 Choose a category to browse its directory. This clears any search text.
 In a long directory, jump to a group or a range of initials. On narrow

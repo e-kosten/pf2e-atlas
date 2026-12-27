@@ -11,6 +11,7 @@ import {
   BookOpen,
   Search,
   GraduationCap,
+  Award,
   Shield,
   Swords,
   Dna,
@@ -58,6 +59,7 @@ import {
 } from "../../shared/records/recordExploreQueries";
 
 const categoryPresentation = {
+  feats: { label: "Feats", icon: Award },
   skills: { label: "Skills", icon: GraduationCap },
   classes: { label: "Classes", icon: Shield },
   archetypes: { label: "Archetypes", icon: Swords },
@@ -841,6 +843,27 @@ function DirectoryEntries({
         ? "Archetype"
         : "Class";
   const detailTitle = ancestry ? "Heritages" : archetype ? "Level" : "Key attribute";
+  if (category === "feats") {
+    return (
+      <div className="progression-directory__table" data-category={category}>
+        <div className="progression-directory__title">
+          <h2 id={id} tabIndex={-1}>
+            {label}
+          </h2>
+        </div>
+        <ul className="progression-finder__matches" aria-labelledby={id}>
+          {entries.map(({ node }) => (
+            <li
+              key={JSON.stringify(node.subject)}
+              className="progression-finder__match"
+            >
+              <strong>{subjectLink(node)}</strong>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
   const Heading = nested ? "h3" : "h2";
   return (
     <div

@@ -589,7 +589,7 @@ export function ProgressionWorkspace({
   const livePending =
     pending?.entry === surfaceEntry && tab?.active !== false ? pending : undefined;
   const openingSubject = Boolean(
-    livePending && !livePending.failure && !livePending.recovery,
+    livePending && !livePending.failure && !(livePending.edit && livePending.recovery),
   );
   useLayoutEffect(() => {
     const guard = serial.current;
@@ -1074,11 +1074,23 @@ export function ProgressionWorkspace({
   async function prepare(intent: SubjectActivation) {
     if (!generation || rejected || tab?.active === false) return;
     const request = beginIntent();
+    // The recovery link is the opener. Keep it mounted for focus checks
+    // and local retry while its destination is being prepared.
+    const offered = livePending?.recovery;
+    const recovery =
+      !intent.edit &&
+      offered &&
+      sameTarget(intent.destination, {
+        ...offered.link.subject,
+        visit_scope: offered.link.visit_scope,
+      })
+        ? offered
+        : undefined;
     setPending({
       ...intent,
       entry: surfaceEntry,
       failure: undefined,
-      recovery: undefined,
+      recovery,
     });
     const currentReference = () =>
       request === serial.current.request &&
@@ -1116,7 +1128,7 @@ export function ProgressionWorkspace({
             ...intent,
             entry: surfaceEntry,
             failure: undefined,
-            recovery: result.recovery,
+            recovery: { sourceId: intent.sourceId, link: result.recovery },
           });
           return;
         }
@@ -1317,6 +1329,7 @@ export function ProgressionWorkspace({
             ? undefined
             : {
                 ...intent,
+                recovery,
                 entry: surfaceEntry,
                 failure: { error, refresh: progressionNeedsReload(error) },
               },

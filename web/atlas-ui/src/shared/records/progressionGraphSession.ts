@@ -282,8 +282,18 @@ export function transferGraph(
     }
   }
   const base = anchor && linkedTarget(anchor);
+  // A scheduled choice has one card per occurrence. Its group and
+  // filters describe the current visit and can change its member domain.
+  const scheduled =
+    anchor?.step?.scheduled &&
+    prior?.kind === "choice" &&
+    target.kind === "choice" &&
+    prior.key === target.key
+      ? (saved.selected ?? saved.frame.graph.anchor)
+      : undefined;
   const selected =
     locate(target) ??
+    scheduled ??
     (base && locate(base)) ??
     (anchor && graphItemId(linkItem(anchor)));
   if (!selected) return;
@@ -318,13 +328,17 @@ export function transferGraph(
       anchor: selected,
       target,
       preview,
-      offer:
-        anchor?.step?.offer ??
-        items
-          .get(selected)
-          ?.arrivals?.find(
-            (a) => sameTarget(a.target, target) || (base && sameTarget(a.target, base)),
-          )?.step.offer,
+      // An edited schedule is attached to its occurrence. A lightweight
+      // schedule has no supplier arrival that could support an offer binding.
+      offer: anchor?.step?.scheduled
+        ? undefined
+        : (anchor?.step?.offer ??
+          items
+            .get(selected)
+            ?.arrivals?.find(
+              (a) =>
+                sameTarget(a.target, target) || (base && sameTarget(a.target, base)),
+            )?.step.offer),
     },
     bookmark: { fullscreen: saved.bookmark?.fullscreen, entry: { inspectorTop: 0 } },
   };
@@ -757,7 +771,9 @@ function scanBranch(
         // the occurrence independently of the current level filter.
         owner: subject,
         arrival,
-        providerLabel: choiceOverview?.active?.provider.label,
+        providerLabel: choiceOverview?.active?.choice.step?.scheduled
+          ? choiceOverview.active.choice.title
+          : choiceOverview?.active?.provider.label,
         label: context?.label,
       },
     )) {
@@ -1451,7 +1467,7 @@ function initialProgressionGraph(
     const { provider, choice } = root.overview.active;
     if (choice.step) {
       item.step = context?.anchor?.step ?? choice.step;
-      item.displayKey = poolCard(item.step);
+      item.displayKey = poolCard(item.step, choice.subject);
       item.sourceLabel = provider.label;
       item.initial = {
         step: item.step,

@@ -8,6 +8,7 @@ export function progressionInputElement(pane: HTMLElement | null, input: string)
   const field = [
     ...(pane?.querySelectorAll<HTMLElement>("[data-progression-input]") ?? []),
   ].find((element) => element.dataset.progressionInput === input);
+  if (field?.matches("button[aria-pressed]")) return field;
   return field?.querySelector<HTMLElement>(
     "input:checked, input:not([type=radio]), button[aria-haspopup]",
   );

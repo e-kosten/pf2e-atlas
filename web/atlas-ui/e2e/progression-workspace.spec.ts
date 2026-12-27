@@ -12,7 +12,6 @@ import type {
   ProgressionGraphPageView,
   ProgressionSubjectResponse,
 } from "../src/generated/atlas";
-import { decodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 async function simulateLaterMedicinePage(page: Page) {
   const continuations = new Map<string, ProgressionGraphPageView>();
@@ -1078,7 +1077,7 @@ test("opens verified versatile heritage pools directly from the directory", asyn
   await expect(catalogOffer(page, "Oni feats")).toHaveCount(0);
 });
 
-test("links class advancement choices to the matching feat search", async ({
+test("opens a scheduled class feat in Progression and returns to the class", async ({
   page,
 }) => {
   await page.goto("/characters/progression");
@@ -1088,33 +1087,19 @@ test("links class advancement choices to the matching feat search", async ({
   const secondLevel = table.getByRole("row").filter({
     has: page.getByRole("rowheader", { name: "2", exact: true }),
   });
-  await secondLevel.getByRole("link", { name: "Class feat", exact: true }).click();
-  await expect(page).toHaveURL(/\/search\?/);
-  const filter = decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!);
-  expect(filter).toMatchObject({
-    kind: "all_of",
-    children: expect.arrayContaining([
-      expect.objectContaining({
-        kind: "compare",
-        field: "kind",
-        op: "eq",
-        value: "class_feat",
-      }),
-      expect.objectContaining({
-        kind: "set_match",
-        field: "traits",
-        op: "includes_any",
-        values: ["fighter"],
-      }),
-      expect.objectContaining({
-        kind: "set_match",
-        field: "traits",
-        op: "excludes_any",
-        values: ["archetype"],
-      }),
-      expect.objectContaining({ kind: "compare", field: "level", op: "lte", value: 2 }),
-    ]),
-  });
+  await secondLevel
+    .getByRole("link", { name: "Class feat · Level 2", exact: true })
+    .click();
+  await expect(page).toHaveURL(/characters\/progression\?.*choice=/);
+  await expect(page.getByRole("radio", { name: /Class feats/ })).toBeChecked();
+  await expect(page.getByRole("radio", { name: /Dedications/ })).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Leads to options", exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(
+    secondLevel.getByRole("link", { name: "Class feat · Level 2" }),
+  ).toBeVisible();
 });
 
 test("browses Adopted Ancestry by ancestry and preserves conditional feat access", async ({

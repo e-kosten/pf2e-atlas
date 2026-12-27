@@ -1663,7 +1663,8 @@ function DirectOptions({
   const captionFor = recordCaptions(rows.map((row) => ({ ...row, label: row.title })));
   const partial = !!(query.isFetching || query.error || query.hasNextPage);
   const groups = new Map<number | null, ProgressionAccessEntryView[]>();
-  const collection = owner.kind === "pool" || owner.kind === "requirement";
+  const collection =
+    owner.kind === "pool" || owner.kind === "requirement" || !!controls;
   for (const row of rows) {
     const key = collection ? poolMemberLevel(row) : null;
     const values = groups.get(key) ?? [];
