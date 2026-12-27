@@ -262,8 +262,24 @@ test("a widened pool and its original offer support independent drawing and remo
     "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
   );
   await action(page, "Draw First daily feat in graph").click();
-  await action(page, "Follow First daily feat in graph").click();
-  await inspector(page).getByRole("combobox", { name: "Feat level" }).click();
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind === "choice_overview") await release.promise;
+    await route.continue();
+  });
+  const level = inspector(page).getByRole("combobox", { name: "Feat level" });
+  try {
+    await action(page, "Follow First daily feat in graph").click();
+    await expect(
+      inspector(page).getByRole("status", { name: "Checking members…" }),
+    ).toBeVisible();
+    // A temporary picker would close mid-selection when Options replaces it.
+    await expect(level).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+  await level.click();
   await page
     .locator(".ant-select-dropdown:visible")
     .getByText("Up to level 16", { exact: true })
