@@ -6,7 +6,7 @@ import {
   type GraphRelation,
 } from "./progressionGraphModel";
 import {
-  accessLabel,
+  describeAccess,
   cardContext,
   connectionRoles,
   connectionTreatment,
@@ -615,10 +615,7 @@ function renderLayout(
       : `${source.label} is required by ${target.label}`;
     const treatment = connectionTreatment(relation);
     const describe = (route: ProgressionRoute) =>
-      route.kind === "build_link" &&
-      (route.role === "decision" || route.role === "provider" || route.role === "pool")
-        ? `${source.label} offers ${target.label}`
-        : `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`;
+      describeAccess(source.label, route, target.label);
     const routes = relation.contributions
       ? relation.contributions.map(({ route, contribution }) => {
           if (relation.leg === "input")

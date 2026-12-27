@@ -1021,14 +1021,14 @@ test("one deity selection has one chain and ordinary references stay navigable",
     .getByRole("list", { name: "Graph connections" })
     .getByRole("button");
   await expect(
-    edges.filter({ hasText: /Deity \(Champion\) .* · Choose a deity$/ }),
+    edges.filter({ hasText: /^Deity \(Champion\) offers Choose a deity$/ }),
   ).toHaveCount(1);
-  await expect(edges.filter({ hasText: /Choose a deity .* · Aminara$/ })).toHaveCount(
-    1,
-  );
   await expect(
-    edges.filter({ hasText: /Deity \(Champion\) .* · Aminara$/ }),
-  ).toHaveCount(0);
+    edges.filter({ hasText: /^Choose a deity offers Aminara$/ }),
+  ).toHaveCount(1);
+  await expect(edges.filter({ hasText: /^Deity \(Champion\) .*Aminara$/ })).toHaveCount(
+    0,
+  );
   await follow("Aminara as your deity");
   await expect(action("Draw Aminara in graph")).toHaveCount(0);
   await expect(
@@ -1108,7 +1108,7 @@ test("a shared member keeps verified effects, one List path and independently re
   await expect(
     page
       .locator("[data-graph-connection]")
-      .filter({ hasText: /Choose a deity .* · Aminara$/ }),
+      .filter({ hasText: /^Choose a deity offers Aminara$/ }),
   ).toHaveCount(2);
   await expect(card("Trained in Nature")).toContainText("Cleric Dedication");
   await expect(card("Trained in Nature")).not.toContainText("Vindicator");
@@ -1215,8 +1215,10 @@ test("later choice pages and a scoped reverse visit keep a single selection", as
   const edges = page
     .getByRole("list", { name: "Graph connections" })
     .getByRole("button");
-  await expect(edges.filter({ hasText: /Choose a deity .* · Torag$/ })).toHaveCount(1);
-  await expect(edges.filter({ hasText: /Deity \(Champion\) .* · Torag$/ })).toHaveCount(
+  await expect(edges.filter({ hasText: /^Choose a deity offers Torag$/ })).toHaveCount(
+    1,
+  );
+  await expect(edges.filter({ hasText: /^Deity \(Champion\) .*Torag$/ })).toHaveCount(
     0,
   );
   await page.goto(root + "list");
@@ -1228,9 +1230,9 @@ test("later choice pages and a scoped reverse visit keep a single selection", as
   await action("Draw Choose a deity in graph").click();
   await expect(card("Choose a deity")).toHaveCount(1);
   await expect(card("Aminara")).toHaveCount(1);
-  await expect(edges.filter({ hasText: /Choose a deity .* · Aminara$/ })).toHaveCount(
-    1,
-  );
+  await expect(
+    edges.filter({ hasText: /^Choose a deity offers Aminara$/ }),
+  ).toHaveCount(1);
 });
 
 test("a shared decision loads its own members and remembers manual reading on return", async ({

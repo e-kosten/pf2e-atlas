@@ -156,4 +156,20 @@ export function accessLabel(route: ProgressionRoute) {
     : `${phrase} at level ${level}`;
 }
 
+// The same choice can arrive as an offer on the forward page and a
+// decision on the reverse page. Keep its accessible name bidirectional.
+export function describeAccess(
+  source: string,
+  route: ProgressionRoute,
+  target: string,
+) {
+  if (
+    (route.kind === "offer" && routeLevel(route) == null) ||
+    (route.kind === "build_link" &&
+      (route.role === "decision" || route.role === "provider" || route.role === "pool"))
+  )
+    return source + " offers " + target;
+  return source + " " + accessLabel(route).toLowerCase() + " · " + target;
+}
+
 export const downstreamConnections = "downstream connections";

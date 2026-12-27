@@ -489,14 +489,14 @@ test("Elf draws two genuine collections and the adopted ancestry trace has an in
     .getByRole("list", { name: "Graph connections" })
     .getByRole("button");
   await expect(
-    edges.filter({ hasText: /Adopted Ancestry .* · Choose an ancestry$/ }),
+    edges.filter({ hasText: /^Adopted Ancestry offers Choose an ancestry$/ }),
   ).toHaveCount(1);
   await expect(
-    edges.filter({ hasText: /Choose an ancestry .* · Elf feats$/ }),
+    edges.filter({ hasText: /^Choose an ancestry offers Elf feats$/ }),
   ).toHaveCount(1);
-  await expect(
-    edges.filter({ hasText: /Adopted Ancestry .* · Elf feats$/ }),
-  ).toHaveCount(0);
+  await expect(edges.filter({ hasText: /^Adopted Ancestry .*Elf feats$/ })).toHaveCount(
+    0,
+  );
   await card(page, "Choose an ancestry").click();
   await expect(action(page, "Follow Elf in graph")).toBeVisible();
 });
