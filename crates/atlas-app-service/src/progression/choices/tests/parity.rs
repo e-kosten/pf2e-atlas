@@ -893,6 +893,64 @@ fn check_providers(
             spells.get(provider).cloned().unwrap_or_default()
         );
         let mut decisions = 0;
+        if provider.pack().as_str() == "classfeatures" {
+            // Required class-archetype picks are scheduled by the class,
+            // separately from the feature's own declared choices.
+            use atlas_record::progression::access::AccessMechanism;
+            let has_class = reader
+                .feat_access_to(std::slice::from_ref(provider))
+                .unwrap()
+                .into_iter()
+                .any(|entry| {
+                    matches!(
+                        entry.fact.mechanism,
+                        AccessMechanism::ClassArchetypeEntry { .. }
+                    )
+                });
+            let required = reader
+                .feat_access_from(provider)
+                .unwrap()
+                .into_iter()
+                .filter(|access| {
+                    has_class
+                        && matches!(
+                            access.fact.mechanism,
+                            AccessMechanism::ClassArchetypeDedication { .. }
+                        )
+                })
+                .map(|access| access.fact.target)
+                .collect::<BTreeSet<_>>();
+            let mut found = BTreeSet::new();
+            for link in projected
+                .choices
+                .iter()
+                .filter(|link| link.step.as_ref().is_some_and(|s| s.scheduled.is_some()))
+            {
+                let ProgressionSubject::Choice { key: id } = &link.subject else {
+                    panic!("missing pick at {provider}")
+                };
+                let request = ProgressionSubjectRequest {
+                    visit_scope: link.visit_scope.clone(),
+                    include_build_choices: true,
+                    include_option_counts: true,
+                    artifact_generation: generation.clone(),
+                    key: id.clone(),
+                    read: ProgressionSubjectRead::ChoiceOverview {},
+                };
+                let ProgressionSubjectResult::ChoiceOverview {
+                    options: Some(page),
+                    ..
+                } = progression::collections::slots::read(&projection, &request).unwrap()
+                else {
+                    panic!("missing required feat at {provider}")
+                };
+                assert_eq!(page.entries.len(), 1);
+                assert!(page.next_offset.is_none());
+                found.insert(key(&page.entries[0].navigation.record_key));
+                decisions += 1;
+            }
+            assert_eq!(found, required, "{provider}");
+        }
         for route in catalog
             .from_provider(provider)
             .filter(|r| !r.candidates.is_empty())
