@@ -1,4 +1,6 @@
 import type { ProgressionTarget } from "../../app/progressionLocation";
+import { ErrorNotice } from "../feedback/ErrorNotice";
+import { progressionInputElement } from "./progressionPathVisit";
 import { Button } from "antd";
 import { createContext, useContext, useId, type ReactNode } from "react";
 import { AtlasLink } from "../../app/AtlasLink";
@@ -26,12 +28,16 @@ export type SubjectActivation = {
   recovery?: ProgressionLinkView;
 };
 
+export type PendingActivation = SubjectActivation & {
+  failure?: { error: unknown; refresh: boolean };
+};
+
 export const ProgressionActivation = createContext<{
   readerSelection?: RecordNavigationView;
   takeGraphOptions?: () => boolean;
   requestGraphOptions?: (visit: string) => void;
   mode?: ProgressionMode;
-  pending?: SubjectActivation & { failed?: true; refresh?: boolean };
+  pending?: PendingActivation;
   activate: (intent: SubjectActivation) => void;
   browse: (trigger: HTMLElement) => void;
   retry: () => void;
@@ -40,6 +46,45 @@ export const ProgressionActivation = createContext<{
   revision: number;
   isCurrent: (revision: number) => boolean;
 } | null>(null);
+
+export function PathEditError({ sourceId }: { sourceId: string }) {
+  const activation = useContext(ProgressionActivation);
+  const pending = activation?.pending;
+  if (
+    !activation ||
+    !pending?.failure ||
+    pending.sourceId !== sourceId ||
+    !pending.edit
+  )
+    return null;
+  const { trigger, failure, label } = pending;
+  return (
+    <ErrorNotice
+      title={"Could not update " + label + "."}
+      error={failure.error}
+      action={
+        <>
+          <Button size="small" onClick={activation.retry}>
+            {failure.refresh ? "Refresh reference data" : "Retry"}
+          </Button>
+          <Button
+            size="small"
+            onClick={() => {
+              activation.cancel();
+              const key = trigger.dataset.progressionInput;
+              if (key)
+                progressionInputElement(trigger.parentElement, key)?.focus({
+                  preventScroll: true,
+                });
+            }}
+          >
+            Cancel
+          </Button>
+        </>
+      }
+    />
+  );
+}
 
 export function BrowseSkillsLink() {
   const context = useContext(ProgressionActivation);
@@ -116,11 +161,11 @@ export function ProgressionSubjectLink({
       >
         {children}
       </AtlasLink>
-      {local && pending.failed && (
+      {local && pending.failure && (
         <span className="progression-subject-feedback" role="alert">
           Could not open {pending.label}.{" "}
           <Button size="small" onClick={context.retry}>
-            {pending.refresh ? "Refresh reference data" : "Retry"}
+            {pending.failure.refresh ? "Refresh reference data" : "Retry"}
           </Button>
         </span>
       )}
@@ -131,7 +176,7 @@ export function ProgressionSubjectLink({
 export function ProgressionPreparationStatus({ message }: { message?: string }) {
   const pending = useContext(ProgressionActivation)?.pending;
   const text =
-    pending && !pending.failed && !pending.recovery
+    pending && !pending.failure && !pending.recovery
       ? `${pending.edit ? "Updating" : "Opening"} ${pending.label}…`
       : message;
   const visible = useDelayedLoading(Boolean(text), pending);

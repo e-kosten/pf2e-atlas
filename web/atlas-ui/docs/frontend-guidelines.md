@@ -2215,9 +2215,9 @@ Titles and **Explore from here** change the subject in the current host.
 Keep native progression destinations and expose a separate Read action for
 each available record. In Explore, **Read document** and sibling tabs stay
 with the original selection. Omit duplicate Read and rules actions when the
-reader header already offers the same destination. **Open full progression**
-starts an independent standalone visit. Keep the current Explore subject
-visible until that page mounts. During import review, open full-page
+reader header already offers the same destination. **Open this path in
+Characters** starts an independent standalone visit. Keep the current Explore
+subject visible until that page mounts. During import review, open full-page
 destinations in new tabs.
 
 In Explore, place the single Progression toolbar beside the tabs when it
@@ -2277,8 +2277,10 @@ Keep an uncommitted mode local until the user picks a number.
 List has one active path. Place controls with the choices they affect.
 Prepare the next visit before committing history, retain the current
 answers through a failed edit and ignore superseded results. Keep the
-embedded reader's outer URL stable. Its bookmark can recover a scoped
-visit even after the in-memory drawing has expired.
+embedded reader's outer URL stable. In both hosts, selecting a card or using
+Follow keeps the drawing's address and bookmarks the inspected path. If the
+drawing expires, recover the inspected path when unambiguous for that visit
+and reference generation. If the path is ambiguous, reopen the root.
 
 Graph can retain several paths through a shared source. Use the service
 anchor and the resolved visit for distinct purposes. Drawing a connection
@@ -2361,9 +2363,11 @@ uncertain or conditional cases in full. Graph may use the same evidence to
 show a proven chain between cards already present. Keep both source
 requirements accessible and allow the direct line to be drawn separately.
 
-Carry an explicit List jump or committed feat level into the matching Graph
-section. Otherwise restore an existing visit, including inspector disclosures,
-selection and camera. Highlight drawn group members on hover and keyboard focus.
+Carry a List jump into the matching Graph section when both views share
+that section. A jump to Choices, Options or Facts stays in List. Keep the
+committed feat level with the visit in both views. Restore the inspector
+disclosures, selection and camera when returning to an existing drawing.
+Highlight drawn group members on hover and keyboard focus.
 Keep the same actions available on touch screens. When the drawing and
 inspector stack, let the host scroll both together. Restore the active row
 and its control when returning from details or changing orientation.

@@ -1,10 +1,10 @@
-import { Button, Segmented, Select } from "antd";
+import { Segmented, Select } from "antd";
 import { useMemo, useId, useRef, useContext, useState } from "react";
 import { progressionDestination } from "../../app/destinations";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import type { ProgressionPathContextView } from "../../generated/atlas";
 import { useDelayedLoading } from "../ui/LoadingStatus";
-import { ProgressionActivation } from "./ProgressionSubjectLink";
+import { PathEditError, ProgressionActivation } from "./ProgressionSubjectLink";
 
 type LevelMode = "exact" | "maximum";
 
@@ -33,7 +33,7 @@ export function ProgressionPoolLevel({
   const pending = activation?.pending?.sourceId === id ? activation.pending : undefined;
   const requested = pending?.edit?.change.value;
   const request = useMemo(() => ({ requested }), [requested]);
-  const showLoading = useDelayedLoading(!!pending && !pending.failed, request);
+  const showLoading = useDelayedLoading(!!pending && !pending.failure, request);
   if (!context.levels?.length) return null;
   const both =
     context.levels.some(({ key }) => levelMode(key) === "exact") &&
@@ -63,7 +63,7 @@ export function ProgressionPoolLevel({
       sourceId: id,
       trigger,
       mode: activation.mode,
-      label: "feat level",
+      label: "the feat level",
       edit: {
         change:
           next === "any"
@@ -128,17 +128,7 @@ export function ProgressionPoolLevel({
           Loading feats…
         </span>
       )}
-      {pending?.failed && (
-        <div role="alert">
-          Could not update the feat level.{" "}
-          <Button type="link" size="small" onClick={activation?.retry}>
-            {pending.refresh ? "Refresh reference data" : "Retry"}
-          </Button>
-          <Button type="link" size="small" onClick={activation?.cancel}>
-            Cancel
-          </Button>
-        </div>
-      )}
+      <PathEditError sourceId={id} />
     </div>
   );
 }

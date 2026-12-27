@@ -95,7 +95,7 @@ export type ConnectionExplanation = {
   to: Endpoint;
   label: string;
   accessibleLabel?: string;
-  routes: readonly ProgressionRoute[];
+  routes: readonly Offer["route"][];
   contributions?: readonly {
     route: ProgressionRoute;
     context: ProgressionContributionView;
@@ -318,7 +318,9 @@ export function inspectorRowPresentation(
       ...progressionLevelFacts(route, {
         printed: repeatedPrintedLevel ? null : printed,
       }),
-      ...(route.kind === "declared_grant" ? relationshipNotes(route) : []),
+      ...(route.kind === "declared_grant" || groupKind === "direct_options"
+        ? relationshipNotes(route)
+        : []),
     ];
   });
   const facts = (summaries[0] ?? []).filter((fact) =>
@@ -575,8 +577,9 @@ export function explainConnection(
   evidence: RelationshipFacts,
 ): ConnectionExplanation {
   const { explanation, witnesses } = projection;
-  const routes = new Map(explanation.routes.map((route) => [route.id, route]));
-  for (const { route } of evidence.offers) routes.set(route.id, route);
+  const routes = new Map<string, Offer["route"]>();
+  for (const route of [...explanation.routes, ...evidence.offers.map((o) => o.route)])
+    routes.set(route.path?.evidence ? route.path.id : route.id, route);
   const printed =
     optionRequirements(projection, evidence.offers) ?? evidence.requirements;
   const additional = witnesses?.filter(

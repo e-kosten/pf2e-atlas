@@ -5,7 +5,13 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import type { ProgressionMode, ProgressionTarget } from "../../app/progressionLocation";
+import {
+  progressionLocation,
+  progressionSearch,
+  type ProgressionMode,
+  type ProgressionTarget,
+} from "../../app/progressionLocation";
+import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import type { AtlasRouter } from "../../app/router";
 import type { RecordNavigationView } from "../../generated/atlas";
 import {
@@ -231,6 +237,69 @@ export function discardProgressionVisits(router: AtlasRouter, client: QueryClien
   }
 }
 
+export type ProgressionInspectionBookmark = {
+  visit: string;
+  generation: string;
+  root: VisitSubject;
+  href: string;
+  search: ReturnType<typeof progressionSearch>;
+};
+
+export function rememberInspection(
+  router: AtlasRouter,
+  route: AtlasRouter["latestLocation"],
+  visit: string,
+  generation: string,
+  root: VisitSubject,
+  target?: ProgressionTarget,
+) {
+  if (router.latestLocation.state.__TSR_key !== route.state.__TSR_key) return;
+  const previous = route.state.atlasProgressionBookmark;
+  const search = target && progressionSearch(target, "graph");
+  if (hashKey([search]) === hashKey([previous?.search])) return;
+  void router.navigate({
+    href: route.href,
+    replace: true,
+    resetScroll: false,
+    hashScrollIntoView: false,
+    state: {
+      ...route.state,
+      atlasProgressionVisit: visit,
+      atlasProgressionBookmark: search
+        ? { visit, generation, root, href: route.href, search }
+        : undefined,
+    },
+  });
+}
+
+export function expiredInspection(
+  client: QueryClient,
+  router: AtlasRouter,
+  route: AtlasRouter["latestLocation"],
+  generation?: string,
+) {
+  const { atlasProgressionVisit: visit, atlasProgressionBookmark: bookmark } =
+    route.state;
+  if (
+    !visit ||
+    bookmark?.visit !== visit ||
+    !generation ||
+    bookmark?.generation !== generation ||
+    bookmark.href !== route.href ||
+    !bookmark.search
+  )
+    return;
+  const key = progressionVisitKey(
+    scopeProgressionVisit(router, visit),
+    generation,
+    bookmark.root,
+    "graph",
+  );
+  if (client.getQueryData<GraphVisitSnapshot>(key)?.frame) return;
+  const restored = progressionLocation(bookmark.search);
+  if (!restored.invalid && restored.mode === "graph") return restored.subject;
+}
+
 export function followProgressionVisit<View, Graph>(
   router: AtlasRouter,
   client: QueryClient,
@@ -322,6 +391,7 @@ export function followProgressionVisit<View, Graph>(
       state: {
         ...from.state,
         atlasProgressionFollow: token,
+        atlasProgressionBookmark: undefined,
         ...(workspaceVisit && { atlasProgressionVisit: token }),
       },
       resetScroll: false,

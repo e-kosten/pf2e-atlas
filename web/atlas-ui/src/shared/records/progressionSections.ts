@@ -163,7 +163,7 @@ export function section(
 ): Section {
   return { kind, key: kind, title };
 }
-export function featDestination(pool: ProgressionFeatGroupPool) {
+function featDestination(pool: ProgressionFeatGroupPool) {
   const kind = `${pool.kind}_feats` as const;
   return {
     kind,

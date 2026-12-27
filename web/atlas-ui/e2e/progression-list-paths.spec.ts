@@ -597,6 +597,16 @@ test("immediate ancestry picks keep their own counts while opening the full qual
 test("one Human feats link separates general access from the immediate pick", async ({
   page,
 }) => {
+  const scopes: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.url().endsWith("/api/records/progression") &&
+      request.method() === "POST"
+    ) {
+      const { read } = request.postDataJSON();
+      if (read?.scope) scopes.push(read.scope);
+    }
+  });
   await page.goto(list(ambition));
   const providers = page.getByRole("region", {
     name: "Available through",
@@ -605,6 +615,8 @@ test("one Human feats link separates general access from the immediate pick", as
   const human = providers.getByRole("link", { name: /^Human feats/ });
   await expect(human).toHaveCount(1);
   await expect(providers.getByRole("listitem")).toHaveCount(2);
+  expect(scopes).toContain("declared_grants");
+  expect(scopes).not.toContain("native_ancestry");
   await human.click();
   const members = page.getByRole("region", { name: "Options", exact: true });
   const rows = members.locator("ul.record-progression__relations > li");
@@ -622,17 +634,171 @@ test("one Human feats link separates general access from the immediate pick", as
   await expect(rows).toHaveCount(42);
 });
 
+async function openSecondDaily(page: Page) {
+  await page.goto(list("classfeatures:W2rwudMNcAxs8VoX"));
+  await link(page, "Second daily feat").click();
+  const members = page.getByRole("region", { name: "Options", exact: true });
+  const rows = members.locator("ul.record-progression__relations > li");
+  await expect(rows).toHaveCount(102);
+  return {
+    members,
+    rows,
+    mode: members.getByRole("radiogroup", { name: "Feat level mode" }),
+  };
+}
+
+test("a section jump supersedes a pending level change without moving the outer page", async ({
+  page,
+}) => {
+  const { mode, rows } = await openSecondDaily(page);
+  const original = page.url();
+  const release = Promise.withResolvers<void>();
+  const finished = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind !== "path_context" || !read.edit) return route.continue();
+    const response = await route.fetch();
+    await release.promise;
+    await route.fulfill({ response });
+    finished.resolve();
+  });
+  const sources = page.getByRole("heading", { name: "Available through", exact: true });
+  try {
+    await mode.getByText("At level").click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Loading feats" }),
+    ).toBeAttached();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollHeight - innerHeight),
+    ).toBe(0);
+    await page
+      .getByRole("button", {
+        name: /Show Improved Flexibility .*Second daily feat in Available through/,
+      })
+      .click();
+    await expect(sources).toBeFocused();
+  } finally {
+    release.resolve();
+  }
+  await finished.promise;
+  await expect(
+    page.getByRole("status").filter({ hasText: "Loading feats" }),
+  ).toHaveCount(0);
+  await expect(rows).toHaveCount(102);
+  await expect(page).toHaveURL(original);
+  await expect(sources).toBeInViewport();
+  await expect(sources).toBeFocused();
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+});
+
+test("finishing a delayed mode change preserves keyboard movement to the number", async ({
+  page,
+}) => {
+  const { mode, members, rows } = await openSecondDaily(page);
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind === "path_context" && read.edit) await release.promise;
+    await route.continue();
+  });
+  const number = members.getByRole("combobox", { name: "Feat level" });
+  try {
+    await mode.getByText("At level").click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Loading feats" }),
+    ).toBeAttached();
+    await number.focus();
+  } finally {
+    release.resolve();
+  }
+  await expect(rows).toHaveCount(9);
+  await expect(number).toBeFocused();
+});
+
+test("an unrelated level response keeps the original results and Cancel returns to the picker", async ({
+  page,
+}) => {
+  const { mode, rows, members } = await openSecondDaily(page);
+  const original = page.url();
+  await page.route("**/api/progression/subject", async (route) => {
+    const request: ProgressionSubjectRequest = route.request().postDataJSON();
+    const { read } = request;
+    if (read.kind !== "path_context" || read.edit?.input !== "level")
+      return route.continue();
+    const response = await route.fetch({
+      postData: {
+        ...request,
+        read: { ...read, edit: { ...read.edit, value: "exact:3" } },
+      },
+    });
+    await route.fulfill({ response });
+  });
+  await mode.getByText("At level").click();
+  const alert = members.getByRole("alert");
+  await expect(alert).toContainText("Could not update the feat level");
+  await expect(rows).toHaveCount(102);
+  await expect(page).toHaveURL(original);
+  await alert.getByRole("button", { name: "Cancel" }).press("Enter");
+  await expect(alert).toHaveCount(0);
+  await expect(mode.getByRole("radio", { name: "Up to" })).toBeFocused();
+});
+
+test("a failed version check during a level change gets only shell recovery", async ({
+  page,
+}) => {
+  const { mode, rows } = await openSecondDaily(page);
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind !== "path_context" || !read.edit) return route.continue();
+    await route.fulfill({
+      status: 409,
+      headers: { "x-atlas-api-contract": "older" },
+      json: { code: "invalid_request", message: "Incompatible version." },
+    });
+  });
+  await mode.getByText("At level").click();
+  await expect(page.getByRole("button", { name: "Reload page" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(0);
+  await expect(rows).toHaveCount(102);
+});
+
+test("an open pool keeps its heading while switching views after query expiry", async ({
+  page,
+}) => {
+  await page.clock.install();
+  const { rows } = await openSecondDaily(page);
+  const heading = page.getByRole("heading", {
+    name: "Fighter class feats",
+    exact: true,
+    level: 1,
+  });
+  await expect(heading).toBeVisible();
+  await page.clock.fastForward(306000);
+  const release = Promise.withResolvers<void>();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
+    if (read.kind === "choice_overview") await release.promise;
+    await route.continue();
+  });
+  try {
+    await page.getByText("Graph", { exact: true }).click();
+    await expect(page).toHaveURL(/view=graph/);
+    await expect(page.locator("[data-graph-node]").first()).toBeVisible();
+    await expect(heading).toBeVisible();
+    await page.getByText("List", { exact: true }).click();
+    await expect(heading).toBeVisible();
+  } finally {
+    release.resolve();
+  }
+  await expect(rows).toHaveCount(102);
+});
+
 test("switching the level mode keeps a two-digit level on a narrow phone", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 680 });
-  await page.goto(list("classfeatures:W2rwudMNcAxs8VoX"));
-  await link(page, "Second daily feat").click();
-  const members = page.getByRole("region", { name: "Options", exact: true });
-  const mode = members.getByRole("radiogroup", { name: "Feat level mode" });
+  const { members, rows, mode } = await openSecondDaily(page);
   const level = members.locator("[data-progression-input=level]");
-  const rows = members.locator("ul.record-progression__relations > li");
-  await expect(rows).toHaveCount(102);
   await mode.getByText("At level").click();
   await expect(rows).toHaveCount(9);
   await expect(level).toHaveText("14");
@@ -672,6 +838,41 @@ test("reverse catalog links pair each offer with its own level, source and condi
     await expect(terms).toContainText(note);
     await expect(terms).toContainText("Printed level 6");
   }
+});
+
+test("exact levels select the matching house for the same archetype feat", async ({
+  page,
+}) => {
+  await page.goto(list("feats-srd:ZOr1FUlpJj1q6q3H"));
+  await link(page, "Chelaxian Scion archetype feats").click();
+  const members = page.getByRole("region", { name: "Options", exact: true });
+  for (const [level, house, other] of [
+    [4, "Leroung", "Charthagnion"],
+    [8, "Charthagnion", "Leroung"],
+  ] as const) {
+    await members.getByRole("combobox", { name: "Feat level" }).click();
+    await options(page)
+      .getByRole("option", { name: "At level " + level, exact: true })
+      .click();
+    await expect(members.getByRole("list", { name: /^Level / })).toHaveCount(1);
+    const group = members.getByRole("list", { name: "Level " + level, exact: true });
+    const feat = group
+      .getByRole("link", { name: "Knowledge is Power", exact: true })
+      .locator("xpath=ancestor::li[1]");
+    await expect(feat).toContainText(house);
+    await expect(feat).not.toContainText(other);
+    await expect(feat).toContainText("Printed level 6");
+  }
+  await page.getByText("Graph", { exact: true }).click();
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  const filtered = inspector.getByRole("region", { name: "Options", exact: true });
+  await expect(filtered).toContainText("At level 8");
+  const feat = filtered
+    .getByRole("link", { name: "Knowledge is Power", exact: true })
+    .locator("xpath=ancestor::li[1]");
+  await expect(feat).toContainText("Charthagnion");
+  await expect(feat).toContainText("Printed level 6");
+  await expect(feat).not.toContainText("Leroung");
 });
 
 test("Shadow Illusion uses its offered level in each archetype collection while retaining its printed level", async ({

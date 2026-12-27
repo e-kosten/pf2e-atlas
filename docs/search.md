@@ -585,8 +585,7 @@ took. If several paths fit, choose the one you want to read.
 
 A copied progression link includes the answers that qualify that visit.
 Anyone with the link can see those answers. Open it to explore the same
-subject with a fresh canvas. From a record, use **Open this path in Characters**
-to continue in the standalone view.
+subject with a fresh canvas.
 
 On **Shield**, the three feats under **Required by** share **Can cast Shield**.
 Follow that condition to compare their other prerequisites. Search the
@@ -618,12 +617,13 @@ choose another record as your subject, use **Read record** to open it in a
 drawer. If the record header already links to the class or archetype rules,
 use that link.
 
-**Open full progression** takes the current subject and view to the larger page. In the
-same tab it also carries your filters and expanded branches or graph position.
-During a Pathbuilder import it opens a new tab so your draft stays in place.
-New tabs and copied progression links carry the subject, its path restrictions
-where applicable, and the List or Graph view. To share a subject you reached inside Explore, use the copy button beside
-the view controls. The browser address still identifies the original record.
+Use **Open this path in Characters** to continue on the larger page.
+In the same tab, Atlas keeps your filters and expanded branches or graph
+position. During a Pathbuilder import it opens a new tab so your draft
+stays in place. New tabs start with the subject, its path restrictions
+and the List or Graph view. To share a subject you reached inside Explore,
+use the copy button beside the view controls. The browser address still
+identifies the original record.
 
 In **Characters → Progression**, use **Back to results** to reopen the finder
 where you left it. Returning through the Characters menu resumes the last

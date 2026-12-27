@@ -29,6 +29,7 @@ import {
   useRejectedReferenceGeneration,
 } from "../../shared/queries/referenceQueries";
 import {
+  expiredInspection,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
@@ -79,13 +80,30 @@ export function ProgressionPage() {
   const generation = readiness.data?.artifact_generation ?? undefined;
   const finderKey = useFinderVisitKey(resultsVisit, generation);
   const rejected = useRejectedReferenceGeneration(generation);
-  const subject = location.invalid ? undefined : location.subject;
+  const restore =
+    !location.invalid && location.subject && location.mode === "graph"
+      ? expiredInspection(client, router, route, generation)
+      : undefined;
+  useLayoutEffect(() => {
+    if (!restore) return;
+    void router.navigate({
+      ...progressionDestination(restore, "graph"),
+      replace: true,
+      resetScroll: false,
+      state: (state) => ({
+        ...state,
+        atlasProgressionBookmark: undefined,
+        atlasProgressionFollow: undefined,
+      }),
+    });
+  }, [restore, router]);
+  const subject = restore ?? (location.invalid ? undefined : location.subject);
   const requestedMode = location.invalid ? undefined : location.mode;
   const { root, active } = useProgressionRoot(
     generation,
     subject,
     requestedMode,
-    location.invalid ? undefined : location.focus,
+    location.invalid || restore ? undefined : location.focus,
   );
   const currentMode = requestedMode;
   const finderOpen = !subject || root.isError;

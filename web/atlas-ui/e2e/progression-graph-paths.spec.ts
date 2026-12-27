@@ -446,6 +446,63 @@ test("Explore draws the restricted Elf feats card as one adopted ancestry answer
   await expect(page).toHaveURL(/\/records\/feats-srd:ihN8gkHSdPG9Trte/);
 });
 
+for (const host of ["Explore", "Characters"]) {
+  for (const method of ["Follow", "card"])
+    test(
+      host + " reopens the selected pool after losing the drawing via " + method,
+      async ({ page }) => {
+        if (host === "Explore") {
+          await page.goto(
+            "/records/" + adopted + "?record_view=explore&record_tab=progression",
+          );
+          await page.getByText("Graph", { exact: true }).click();
+        } else {
+          await page.goto(
+            "/characters/progression?record=" +
+              encodeURIComponent(adopted) +
+              "&view=graph",
+          );
+        }
+        const root = page.url();
+        for (const name of ["Choose an ancestry", "Elf"]) {
+          await action(page, "Draw " + name + " in graph").click();
+          if (method === "Follow")
+            await action(page, "Follow " + name + " in graph").click();
+          else {
+            const nextCard = card(page, name === "Elf" ? "Elf feats" : name);
+            await nextCard.press("Enter");
+            await expect(nextCard).toHaveAttribute("aria-pressed", "true");
+            await expect(nextCard).toBeFocused();
+          }
+        }
+        const heading = inspector(page).getByRole("heading", {
+          name: "Elf feats",
+          exact: true,
+        });
+        await expect(heading).toBeVisible();
+        await expect(page).toHaveURL(root);
+        await page.reload();
+        await expect(heading).toBeVisible();
+        const target = /[?&]pool=.+&scope=.+&view=graph/;
+        if (host === "Explore") {
+          await expect(page).toHaveURL(root);
+          await expect(
+            page.getByRole("link", { name: /Open this path in Characters/ }),
+          ).toHaveAttribute("href", target);
+        } else {
+          await expect(page).toHaveURL(target);
+        }
+        await page.getByText("List", { exact: true }).click();
+        await expect(
+          page.getByRole("heading", { name: "Elf feats", exact: true }),
+        ).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: "Options", exact: true }),
+        ).toBeVisible();
+      },
+    );
+}
+
 test("Graph keeps the current drawing through superseded edits and a failed next answer group", async ({
   page,
 }) => {
@@ -578,6 +635,32 @@ for (const ordered of [
     },
   );
 }
+test("a card shortcut reads the selected visit and drawn members keep their dependents", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
+  );
+  await action(page, "Draw First daily feat in graph").click();
+  await page
+    .getByRole("button", {
+      name: "Expand prerequisites for First daily feat",
+      exact: true,
+    })
+    .click();
+  await expect(card(page, "Combat Flexibility")).toHaveCount(1);
+  await action(page, "Options, Level 1").click();
+  await action(page, "Draw Double Slice in graph").click();
+  await action(page, "Follow Double Slice in graph").click();
+  await action(page, "Draw Graceful Poise in graph").click();
+  await expect(card(page, "Double Slice")).toHaveCount(1);
+  await action(page, "Follow Graceful Poise in graph").click();
+  await action(page, "Follow Double Slice in graph").click();
+  await action(page, "Remove downstream connections from graph").click();
+  await expect(card(page, "Graceful Poise")).toHaveCount(0);
+  await expect(card(page, "Double Slice")).toHaveCount(1);
+});
+
 test("removing one daily offer retains the surviving title, rules and list visit", async ({
   page,
 }) => {
@@ -596,13 +679,26 @@ test("removing one daily offer retains the surviving title, rules and list visit
   await expect(card(page, "Fighter class feats")).toContainText("Up to level 8");
   await expect(inspector(page)).toContainText("Through Combat Flexibility");
   await expect(inspector(page)).not.toContainText("First daily choice");
+  await action(page, "Remove Combat Flexibility · Up to level 8 from graph").click();
+  await expect(card(page, "Combat Flexibility")).toHaveCount(0);
+  await expect(card(page, "Fighter class feats")).toContainText(
+    "Up to level 8 · Through Combat Flexibility",
+  );
+  await expect(card(page, "Fighter class feats")).not.toContainText(
+    "Improved Flexibility",
+  );
+  await expect(inspector(page)).toContainText("Through Combat Flexibility");
   await page.getByRole("button", { name: "Undo graph change" }).click();
-  await expect(card(page, "Improved Flexibility")).toHaveCount(1);
+  await expect(card(page, "Combat Flexibility")).toHaveCount(1);
+  await page.reload();
+  await expect(inspector(page)).toContainText("Through Combat Flexibility");
+  await page.getByText("List", { exact: true }).click();
+  await expect(
+    page.getByText("Through Combat Flexibility", { exact: true }),
+  ).toBeVisible();
 });
 
-test("a general member trace survives adding and removing a verified supplier", async ({
-  page,
-}) => {
+async function sharedHumanFeats(page: Page, reverse = false) {
   await page.goto(
     "/characters/progression?record=" + encodeURIComponent(ambition) + "&view=graph",
   );
@@ -614,19 +710,79 @@ test("a general member trace survives adding and removing a verified supplier", 
   await action(page, "Follow Human feats in graph").click();
   const follow = action(page, "Follow Natural Ambition in graph");
   await expect(follow).toBeVisible();
+  if (reverse) await action(page, "Draw Human in graph").click();
   await action(page, "Draw Cultural Adaptability in graph").click();
   await expect(action(page, "Remove Cultural Adaptability from graph")).toBeVisible();
   await expect(
     inspector(page).getByText("Through Cultural Adaptability", { exact: true }),
   ).toHaveCount(0);
   await expect(inspector(page)).not.toContainText("Available for the immediate pick.");
-  await action(page, "Draw Human in graph").click();
+  if (!reverse) await action(page, "Draw Human in graph").click();
   await expect(action(page, "Remove Human from graph")).toBeVisible();
   await expect(action(page, "Follow Cultural Adaptability in graph")).toBeVisible();
   await expect(card(page, "Human feats")).toHaveCount(1);
   await expect(card(page, "Human feats")).toContainText("Leads to 42 options");
   await expect(follow).toBeVisible();
+  await card(page, "Natural Ambition").click();
+  await card(page, "Human feats").click();
+  await expect(action(page, "Cultural Adaptability")).toBeVisible();
+  const firstLevel = action(page, "Options, Level 1");
+  if ((await firstLevel.getAttribute("aria-expanded")) === "false")
+    await firstLevel.click();
+  await expect(action(page, "Draw Adapted Cantrip in graph")).toBeVisible();
+  await expect(inspector(page)).not.toContainText("Available for the immediate pick.");
+  return follow;
+}
+
+test("the supplier chosen after following a shared member survives reload", async ({
+  page,
+}) => {
+  await sharedHumanFeats(page, true);
+  await action(page, "Draw Adapted Cantrip in graph").click();
+  await action(page, "Follow Adapted Cantrip in graph").click();
+  const paths = inspector(page).getByRole("group", { name: "Drawn paths" });
+  await paths.getByRole("button", { name: "Human", exact: true }).click();
+  await expect(inspector(page)).toContainText("Through Human");
+  await page.reload();
+  await expect(
+    inspector(page).getByRole("heading", { name: "Adapted Cantrip", exact: true }),
+  ).toBeVisible();
+  await expect(inspector(page)).toContainText("Through Human");
+});
+
+test("a general member trace survives adding and removing a verified supplier", async ({
+  page,
+}) => {
+  const follow = await sharedHumanFeats(page);
+  await action(page, "Details for Adapted Cantrip").click();
+  const details = page.getByRole("complementary", {
+    name: "Selected graph connection",
+  });
+  await expect(details).toContainText("Adapted Cantrip");
+  await expect(details).not.toContainText("Available for the immediate pick.");
+  await page.getByRole("button", { name: "Back to graph entry" }).click();
+  await action(page, "Draw Adapted Cantrip in graph").click();
+  await expect(action(page, "Remove Adapted Cantrip from graph")).toBeVisible();
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await page
+    .getByRole("button", { name: /Human feats .*Adapted Cantrip/ })
+    .press("Enter");
+  const immediate = details
+    .getByRole("listitem")
+    .filter({ hasText: "Available for the immediate pick." });
+  await expect(immediate).toContainText("Through Cultural Adaptability");
+  await expect(details.getByText("Through Human", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Back to graph entry" }).click();
+  await action(page, "Remove Adapted Cantrip from graph").click();
+  await expect(card(page, "Adapted Cantrip")).toHaveCount(0);
+  await expect(action(page, "Draw Adapted Cantrip in graph")).toBeVisible();
+  await action(page, "Draw Adopted Ancestry in graph").click();
+  await expect(card(page, "Choose an ancestry")).toHaveCount(2);
   await action(page, "Remove Cultural Adaptability from graph").click();
+  await expect(card(page, "Cultural Adaptability")).toHaveCount(0);
+  await expect(card(page, "Choose an ancestry")).toHaveCount(1);
+  await expect(action(page, "Follow Adopted Ancestry in graph")).toBeVisible();
+  await action(page, "Remove Adopted Ancestry from graph").click();
   await expect(action(page, "Remove Human from graph")).toBeVisible();
   await expect(card(page, "Human feats")).toHaveCount(1);
   await expect(follow).toBeVisible();

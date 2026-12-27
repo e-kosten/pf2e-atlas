@@ -216,7 +216,7 @@ export function graphItemId(item: GraphItem): string | undefined {
 // A proved witness can refer to a record without being that record.
 // Carry its exact occurrence through projection and selective collapse.
 type GraphRequirement = ProgressionRequirementView & {
-  boundSubject?: ProgressionTarget;
+  boundSubject?: { id: string; target: ProgressionTarget };
   referenceId?: string;
   otherInputs?: Input[];
 };
@@ -278,7 +278,7 @@ function referencedRecord(entry: GraphRequirement) {
 }
 
 function requirementSubject(entry: GraphRequirement) {
-  if (entry.boundSubject) return subjectId(entry.boundSubject);
+  if (entry.boundSubject) return entry.boundSubject.id;
   if (entry.destination) return subjectId(linkedTarget(entry.destination));
   if (entry.subject_key) return "requirement:" + entry.subject_key;
   if (entry.body.kind === "record" && entry.navigation)
@@ -524,8 +524,9 @@ export function graphContents(graph: GraphModel): GraphContents {
           id,
           graph.nodes.get(id) ?? {
             kind: requirementCardKind(entry),
+            displayKey: entry.boundSubject?.id,
             target:
-              entry.boundSubject ??
+              entry.boundSubject?.target ??
               (entry.destination && linkedTarget(entry.destination)),
             optionCount: entry.option_count,
             qualifications: entry.destination?.qualifications,
@@ -818,8 +819,13 @@ export function witnessId(owner: string, path: string) {
 }
 
 function occurrenceWitness(owner: string, entry: GraphRequirement) {
-  return entry.boundSubject?.visit_scope
-    ? JSON.stringify(["requirement", owner, entry.path, subjectId(entry.boundSubject)])
+  return entry.boundSubject?.target.visit_scope
+    ? JSON.stringify([
+        "requirement",
+        owner,
+        entry.path,
+        subjectId(entry.boundSubject.target),
+      ])
     : witnessId(owner, entry.path);
 }
 
@@ -914,7 +920,7 @@ function* dependentChoices(
           selected.record_key === leaf.navigation?.record_key) ||
         (selected.kind === "requirement" && selected.key === leaf.subject_key)
       ) {
-        Object.assign(leaf, { boundSubject: selected });
+        Object.assign(leaf, { boundSubject: { id: source, target: selected } });
       } else if (
         selected.kind === "record" &&
         leaf.navigation?.record_key === selected.record_key
@@ -1644,6 +1650,45 @@ function losesVisibleRelationships(before: GraphContents, after: GraphContents) 
   return [...before.relations.values()].some((edge) => !remaining.has(key(edge)));
 }
 
+function removalRoutes(graph: GraphModel, scope: readonly GraphChoice[]) {
+  const routes = new Set<string>();
+  const suppliers = new Map<string, string>();
+  for (const choice of scope) {
+    if (choice.kind !== "access") continue;
+    for (const leg of choice.variants ?? [choice]) {
+      if (leg.kind !== "access") continue;
+      routes.add(leg.id);
+      const proof = leg.route.path?.evidence;
+      if (proof?.kind === "member") {
+        const edge = graph.access.get(connectorKey(leg.source, leg.target));
+        for (const { path } of edge?.routes ?? []) {
+          if (
+            path?.evidence?.kind === "member" &&
+            path.answer === leg.route.path?.answer &&
+            path.evidence.step.pool === proof.step.pool &&
+            path.evidence.step.offer !== proof.step.offer
+          )
+            routes.add(path.id);
+        }
+      }
+      const offer = proof?.step.offer;
+      if (offer && choice.supplier?.through && leg.target !== choice.target)
+        suppliers.set(JSON.stringify([leg.target, offer]), leg.id);
+    }
+  }
+  if (suppliers.size) {
+    for (const { source, routes: outgoing } of graph.access.values()) {
+      for (const { path } of outgoing) {
+        if (!path?.evidence || routes.has(path.id)) continue;
+        const offer = path.evidence.predecessor ?? path.evidence.step.offer;
+        const retained = suppliers.get(JSON.stringify([source, offer]));
+        if (retained) routes.delete(retained);
+      }
+    }
+  }
+  return routes;
+}
+
 export function collapseGraphBranch(
   graph: GraphModel,
   id: string,
@@ -1660,14 +1705,7 @@ export function collapseGraphBranch(
     neighbors.add(to);
     adjacency.set(from, neighbors);
   };
-  const routeIds =
-    scope &&
-    new Set(
-      scope
-        .flatMap((c) => c.variants ?? [c])
-        .filter((choice) => choice.kind === "access")
-        .map((choice) => choice.id),
-    );
+  const routeIds = scope && removalRoutes(graph, scope);
   const clauses =
     scope &&
     new Set(
@@ -1740,11 +1778,7 @@ export function collapseGraphBranch(
       link(source, input);
     }
     const cut =
-      !draw &&
-      (direction === "up"
-        ? target === id ||
-          scope?.some((c) => c.kind === "access" && c.comparison && c.target === target)
-        : source === id);
+      !draw && (direction === "up" ? !!routeIds || target === id : source === id);
     const kept = !cut
       ? routes
       : routeIds
@@ -1859,8 +1893,37 @@ function pruneGraph(
     }),
   );
   const next: GraphModel = { anchor, nodes: new Map(), requirements, access };
-  const keepNode = (id: string) =>
-    next.nodes.set(id, graph.nodes.get(id) ?? contents.items.get(id)!);
+  const supplied = new Set(
+    [...access.values()]
+      .filter((edge) => edge.routes.some((r) => r.path?.evidence))
+      .map((edge) => edge.target),
+  );
+  const keepNode = (id: string) => {
+    const projected = contents.items.get(id)!;
+    const original = graph.nodes.get(id) ?? projected;
+    if (
+      !original.initial &&
+      original.step?.offer &&
+      projected.arrivals?.length &&
+      !supplied.has(id)
+    ) {
+      const filters = projected.origins?.some(({ path }) => path.label);
+      const visitLabel = filters
+        ? projected.visitLabel
+        : projected.arrivals.length === 1
+          ? "Through " + projected.arrivals[0].label
+          : undefined;
+      next.nodes.set(id, {
+        ...projected,
+        origins: undefined,
+        visitLabel,
+        visitSource: undefined,
+        omitSourceOnCard: false,
+      });
+    } else {
+      next.nodes.set(id, original);
+    }
+  };
   keepNode(anchor);
   if (comparisonRoots) {
     next.comparisonRoots = comparisonRoots;

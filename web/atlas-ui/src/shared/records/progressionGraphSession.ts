@@ -23,7 +23,7 @@ import type {
   ProgressionAccessPageView,
   ProgressionRequirementView,
 } from "../../generated/atlas";
-import { mergeConsequences } from "./progressionGraphPaths";
+import { retainCommonNotes, mergeConsequences } from "./progressionGraphPaths";
 import {
   graphReadTarget,
   arrivalTarget,
@@ -32,7 +32,11 @@ import {
   activeArrival,
   unresolvedVisits,
 } from "./progressionGraphVisit";
-import { isCollection, progressionContextQuery } from "./progressionContextQueries";
+import {
+  isCollection,
+  progressionContextQuery,
+  sameTarget,
+} from "./progressionContextQueries";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 import { useDesktopTab } from "../../app/DesktopTabContext";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
@@ -949,6 +953,7 @@ function scanVisits(
   inspect: boolean,
   owner: ProgressionTarget,
   context?: ProgressionPathContextView,
+  ambiguous = false,
 ) {
   const arrivals = item.arrivals ?? [];
   const current = arrivals.find((a) => subjectId(a.target) === subjectId(owner));
@@ -963,7 +968,18 @@ function scanVisits(
     context,
     current,
   );
-  if (arrivals.length < 2 || item.step || owner.kind !== "record") return scan;
+  const compareMembers =
+    ambiguous &&
+    direction === "down" &&
+    !!item.step &&
+    [...scan.choices.values()].some(
+      (c) => c.kind === "access" && c.route.path?.answer && c.route.notes?.length,
+    );
+  if (
+    arrivals.length < 2 ||
+    (!compareMembers && (item.step || owner.kind !== "record"))
+  )
+    return scan;
   const visited = new Set([subjectId(owner)]);
   for (const arrival of arrivals) {
     const address = subjectId(arrival.target);
@@ -984,10 +1000,14 @@ function scanVisits(
     scan.retries.push(...peer.retries);
     scan.pending ||= peer.pending;
     scan.error ??= peer.error;
-    for (const [id, c] of peer.choices)
-      if (!scan.choices.has(id)) scan.choices.set(id, c);
+    if (compareMembers) {
+      retainCommonNotes(scan.choices, peer.choices);
+    } else {
+      for (const [id, c] of peer.choices)
+        if (!scan.choices.has(id)) scan.choices.set(id, c);
+    }
   }
-  if (direction === "down")
+  if (!compareMembers && direction === "down")
     scan.choices = mergeConsequences(
       scan.choices.values(),
       scan.pending || scan.error ? [] : arrivals,
@@ -1522,16 +1542,19 @@ export function useProgressionGraph(
   const { frame, staleError, selected: selectedId, active: binding } = saved;
   // Saving connector evidence or a bookmark must not start another branch
   // scan. A prerequisite card may derive its subject from its navigation.
+  const visits = useMemo(
+    () => ({
+      poolVisits: saved.poolVisits,
+      frame,
+      staleError,
+      selected: selectedId,
+      active: binding,
+    }),
+    [frame, staleError, selectedId, binding, saved.poolVisits],
+  );
   const activeTarget = useMemo(
-    () =>
-      graphReadTarget({
-        poolVisits: saved.poolVisits,
-        frame,
-        staleError,
-        selected: selectedId,
-        active: binding,
-      }) ?? target,
-    [frame, staleError, selectedId, binding, target, saved.poolVisits],
+    () => graphReadTarget(visits) ?? target,
+    [visits, target],
   );
   const context = useQuery(progressionContextQuery(activeTarget, generation));
   const initialGraph = useMemo(
@@ -1664,6 +1687,7 @@ export function useProgressionGraph(
       cacheVersion,
     };
     if (!frame || staleError) return result;
+    const ambiguous = unresolvedVisits(visits);
     const painted = choiceConnectors(frame.canvas);
     const priority = new Set([selected, ...visible]);
     for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
@@ -1689,9 +1713,11 @@ export function useProgressionGraph(
       }
       const statuses = new Map<GraphDirection, BranchStatus>();
       branches.set(id, statuses);
+      const inspect = id === selected;
+      const owner = inspect
+        ? activeTarget
+        : (followVisit(visits, id)?.target ?? graphSubject(item)!);
       for (const direction of graphDirections) {
-        const inspect = id === selected;
-        const owner = inspect ? activeTarget : graphSubject(item)!;
         const scan = scanVisits(
           client,
           root,
@@ -1700,6 +1726,7 @@ export function useProgressionGraph(
           inspect,
           owner,
           inspect ? context.data : undefined,
+          inspect && !!ambiguous,
         );
         if (inspect && context.isPending) scan.pending = true;
         if (inspect && context.error) scan.error ??= context.error;
@@ -1818,6 +1845,7 @@ export function useProgressionGraph(
     context.isPending,
     context.error,
     evaluatedId,
+    visits,
     target,
   ]);
 
@@ -2252,7 +2280,7 @@ export function useProgressionGraph(
       attachment.current === owner &&
       !owner.stale &&
       owner.requests.get(operation)?.token === token;
-    const activeOwner = id === selected ? evaluatedId : id;
+    const activeOwner = graphReadTarget(client.getQueryData<GraphVisitSnapshot>(key));
     const current = () => {
       if (!valid()) return false;
       if (
@@ -2265,7 +2293,9 @@ export function useProgressionGraph(
       const item = latest?.frame?.canvas.items.get(id);
       return (
         (latest?.selected ?? rootId) === id &&
-        (target ? subjectId(target) === activeOwner : !!item && !graphSubject(item))
+        (target
+          ? !!activeOwner && sameTarget(target, activeOwner)
+          : !!item && !graphSubject(item))
       );
     };
 

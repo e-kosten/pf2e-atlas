@@ -16,6 +16,7 @@ import { ListLink } from "./ProgressionListLinks";
 import { ProgressionSections, type ListPart } from "./ProgressionListLayout";
 import {
   ProgressionActivation,
+  PathEditError,
   type SubjectActivation,
 } from "./ProgressionSubjectLink";
 import { optionSummary } from "./ProgressionRelationship";
@@ -377,13 +378,13 @@ export function ProgressionControls({
           generation={generation}
           disabled={
             !!pending &&
-            !pending.failed &&
+            !pending.failure &&
             !pending.recovery &&
             !!pending.edit?.multiple
           }
           pendingEdit={
             pending?.edit?.change.input === input.key &&
-            !pending.failed &&
+            !pending.failure &&
             !pending.recovery
               ? pending.edit
               : undefined
@@ -421,17 +422,7 @@ export function ProgressionControls({
           </Button>
         </div>
       )}
-      {pending?.failed && (
-        <div role="alert">
-          Could not update {pending.label}.{" "}
-          <Button size="small" onClick={activation?.retry}>
-            {pending.refresh ? "Refresh reference data" : "Retry"}
-          </Button>
-          <Button size="small" onClick={activation?.cancel}>
-            Cancel
-          </Button>
-        </div>
-      )}
+      <PathEditError sourceId={id} />
       {exits?.length ? (
         <div className="progression-path__exits">
           {exits.map((link) => (

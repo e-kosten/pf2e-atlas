@@ -444,6 +444,7 @@
   border-inline-start: 1px solid var(--line);
 }
 .record-progression__level-controls {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

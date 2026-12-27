@@ -64,6 +64,7 @@ export type EmbeddedHost = {
   changeMode: (mode: ProgressionMode, target?: ProgressionTarget) => void;
   open: (visit: string, subject: ProgressionTarget, mode: ProgressionMode) => void;
   follow: (snapshot: Snapshot) => string;
+  remember: (target: ProgressionTarget) => void;
   full: (trigger: HTMLElement, target?: ProgressionTarget) => void;
 };
 
@@ -334,13 +335,13 @@ function ReaderSubject({
       value,
     );
   }
-  function push(id: string, next: Position, replace = false) {
+  function push(id: string, next: Position, replace = false, fallback = next.subject) {
     const bookmark: EmbeddedBookmark = {
       owner,
       visit: id,
       reader: selected,
       generation,
-      subject: next.subject,
+      subject: fallback,
       mode: next.mode,
       previousIndex: next.previousIndex,
       followed: next.followed,
@@ -377,6 +378,19 @@ function ReaderSubject({
     changeMode: (next, target) =>
       push(visit, { ...position, subject: target ?? subject, mode: next }, true),
     open: (id, subject, mode) => push(id, { subject, mode, previousIndex: index }),
+    remember(target) {
+      if (
+        contextual?.active === false ||
+        (!contextual &&
+          router.latestLocation.state.__TSR_key !== location.state.__TSR_key)
+      )
+        return;
+      const previous = contextual
+        ? contextual.bookmark
+        : location.state.atlasEmbeddedBookmark;
+      if (!sameTarget(target, previous?.visit === visit ? previous.subject : subject))
+        push(visit, position, true, target);
+    },
     follow(snapshot) {
       const id = crypto.randomUUID();
       seed(id, "graph", snapshot.graph);

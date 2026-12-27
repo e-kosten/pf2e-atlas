@@ -74,7 +74,10 @@ export function progressionContextQuery(
         context.target.kind !== target.kind ||
         !targetKey(context.target) ||
         targetKey(context.target) !== targetKey(target) ||
-        (!edit && context.visit_scope !== target.visit_scope)
+        (!edit && context.visit_scope !== target.visit_scope) ||
+        (edit?.input === "level" &&
+          !context.recovery &&
+          context.level !== (edit.operation === "clear" ? undefined : edit.value))
       )
         throw invalidProgressionResponse();
       return context;

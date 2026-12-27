@@ -134,6 +134,29 @@ export function supportingPaths(graph: GraphContents, selected: string) {
   return proved && edges.size ? { nodes, edges } : undefined;
 }
 
+export function retainCommonNotes(
+  rows: Map<string, GraphChoice>,
+  peer: Map<string, GraphChoice>,
+) {
+  const notes = new Map<string, readonly string[]>();
+  for (const other of peer.values()) {
+    if (other.kind === "access" && other.route.path?.answer)
+      notes.set(other.route.path.answer, other.route.notes ?? []);
+  }
+  for (const [id, row] of rows) {
+    if (row.kind !== "access" || !row.route.path?.answer || !row.route.notes?.length)
+      continue;
+    const common = notes.get(row.route.path.answer);
+    const shared = row.route.notes.filter((note) => common?.includes(note));
+    if (shared.length !== row.route.notes.length)
+      rows.set(id, {
+        ...row,
+        route: { ...row.route, notes: shared },
+        variants: row.variants ?? [row],
+      });
+  }
+}
+
 // A visible consequence has separate witnesses, so that deleting the first
 // one never deletes (or invents) support from the other suppliers.
 export function mergeConsequences(

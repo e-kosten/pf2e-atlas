@@ -11,7 +11,6 @@ import {
 } from "./progressionGraphVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import { SpellListBrowse } from "./ProgressionOutcomes";
-import type { ProgressionTarget } from "../../app/progressionLocation";
 import { createPortal } from "react-dom";
 import type { ProviderDisclosures } from "./progressionAccessGroups";
 import { sameSelection } from "../filters/linkPredicates";
@@ -44,6 +43,7 @@ import {
   type ReactNode,
 } from "react";
 import { AtlasApiError, getReadiness } from "../../api/atlasApi";
+import { isSharedFailure } from "../feedback/errorMessages";
 import { AtlasLink } from "../../app/AtlasLink";
 import { contextualGraphVisit } from "../../app/contextualBack";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
@@ -54,6 +54,7 @@ import {
 } from "../../app/destinations";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import {
+  type ProgressionTarget,
   type ProgressionFocus,
   type ProgressionMode,
   type ProgressionResultsOrigin,
@@ -71,6 +72,7 @@ import {
   progressionOpener,
   progressionPreferredMode,
   progressionVisitKey,
+  rememberInspection,
   progressionVisitQueryOptions,
   recordVisitSubject,
   scopeProgressionVisit,
@@ -108,6 +110,7 @@ import {
   ProgressionActivation,
   ProgressionPreparationStatus,
   type SubjectActivation,
+  type PendingActivation,
 } from "./ProgressionSubjectLink";
 import { RequirementProgression } from "./RequirementProgression";
 
@@ -211,7 +214,7 @@ export function workspaceRoot(
       // A focused root owns only the common header and verified group.
       // Staging prepares each view independently. Keep that root mounted
       // across a switch even if the original contribution query has expired.
-      focus ?? mode,
+      focus ?? (subject?.kind === "record" ? mode : undefined),
     ],
     meta: boundReferenceMeta(generation),
     enabled: Boolean(generation && subject),
@@ -464,6 +467,43 @@ export function ProgressionWorkspace({
     queryFn: (): GraphVisitSnapshot => ({}),
   });
   const inspected = graphInspectionTarget(graphVisit);
+  useLayoutEffect(() => {
+    if (
+      currentMode !== "graph" ||
+      !graphVisit?.frame ||
+      graphVisit.staleError ||
+      !owner ||
+      !subject ||
+      !generation ||
+      inGraphPreview ||
+      rejected ||
+      tab?.active === false
+    )
+      return;
+    if (embedded) return embedded.remember(inspected ?? subject);
+    rememberInspection(
+      router,
+      route,
+      visit,
+      generation,
+      owner,
+      inspected && !sameTarget(subject, inspected) ? inspected : undefined,
+    );
+  }, [
+    graphVisit,
+    subject,
+    owner,
+    currentMode,
+    inGraphPreview,
+    rejected,
+    tab?.active,
+    inspected,
+    embedded,
+    route,
+    visit,
+    generation,
+    router,
+  ]);
   const [choosing, setChoosing] = useState<{
     graph: GraphVisitSnapshot;
     transfer: boolean;
@@ -520,10 +560,10 @@ export function ProgressionWorkspace({
   const requestedFocus = useRef<{ subject: string; options: boolean }>(undefined);
   const initialEntry = useRef(entry);
   const focusedEntry = useRef<string>(undefined);
-  const lastGraphEntry = useRef<{ href: string; followed: boolean }>(undefined);
-  const [pending, setPending] = useState<
-    SubjectActivation & { entry: string; failed?: true; refresh?: boolean }
-  >();
+  const lastGraphEntry = useRef<{ href: string; visit: string; followed: boolean }>(
+    undefined,
+  );
+  const [pending, setPending] = useState<PendingActivation & { entry: string }>();
   const [modeSwitch, setModeSwitch] = useState<ModeSwitch>();
   const committingMode = useRef<ModeCommit>(undefined);
   const surfaceKey = JSON.stringify([
@@ -546,7 +586,7 @@ export function ProgressionWorkspace({
   const livePending =
     pending?.entry === surfaceEntry && tab?.active !== false ? pending : undefined;
   const openingSubject = Boolean(
-    livePending && !livePending.failed && !livePending.recovery,
+    livePending && !livePending.failure && !livePending.recovery,
   );
   useLayoutEffect(() => {
     const guard = serial.current;
@@ -573,7 +613,7 @@ export function ProgressionWorkspace({
     const followed = Boolean(route.state.atlasProgressionFollow);
     const lastGraph = lastGraphEntry.current;
     lastGraphEntry.current =
-      currentMode === "graph" ? { href: route.href, followed } : undefined;
+      currentMode === "graph" ? { href: route.href, visit, followed } : undefined;
     const modeCommit = committingMode.current;
     if (modeCommit && modeCommit.entry !== entry) {
       committingMode.current = undefined;
@@ -648,7 +688,9 @@ export function ProgressionWorkspace({
       breadcrumb.current?.focus({ preventScroll: true });
     } else if (
       currentMode === "graph" &&
-      (followed || (lastGraph?.href === route.href && lastGraph.followed))
+      (followed ||
+        (lastGraph?.href === route.href &&
+          (lastGraph.followed || lastGraph.visit === visit)))
     ) {
       // The graph restores its inspector focus on a same-address history step.
       return;
@@ -731,16 +773,27 @@ export function ProgressionWorkspace({
   // Let the reader move on while a decision is being prepared. An old
   // response must not take the reader back to a choice they left.
   useLayoutEffect(() => {
-    if (!openingSubject || !livePending?.openOptions) return;
+    if (!openingSubject || !(livePending?.openOptions || livePending?.edit)) return;
     const { trigger } = livePending;
     const surface = trigger.closest(".progression-graph__body") ?? content.current;
     if (!surface) return;
     const listeners = new AbortController();
     const stop = (event: Event) => {
+      if (
+        livePending.edit &&
+        !(
+          event.target instanceof HTMLElement &&
+          event.target.matches("[data-list-section]")
+        )
+      )
+        return;
       if (event.type === "focusin" && event.target === trigger) return;
       cancelActivation();
     };
-    for (const type of ["focusin", "pointerdown", "keydown", "wheel", "touchmove"])
+    const events = livePending.edit
+      ? ["focusin"]
+      : ["focusin", "pointerdown", "keydown", "wheel", "touchmove"];
+    for (const type of events)
       surface.addEventListener(type, stop, { capture: true, signal: listeners.signal });
     return () => listeners.abort();
   }, [cancelActivation, livePending, openingSubject]);
@@ -780,7 +833,11 @@ export function ProgressionWorkspace({
         ...destination,
         replace: true,
         resetScroll: false,
-        state: (state) => ({ ...state, atlasProgressionVisit: visit }),
+        state: (state) => ({
+          ...state,
+          atlasProgressionVisit: visit,
+          atlasProgressionBookmark: undefined,
+        }),
       });
       const committed = router.state.location;
       if (
@@ -1007,8 +1064,7 @@ export function ProgressionWorkspace({
     setPending({
       ...intent,
       entry: surfaceEntry,
-      failed: undefined,
-      refresh: undefined,
+      failure: undefined,
       recovery: undefined,
     });
     const currentReference = () =>
@@ -1046,8 +1102,7 @@ export function ProgressionWorkspace({
           setPending({
             ...intent,
             entry: surfaceEntry,
-            failed: undefined,
-            refresh: undefined,
+            failure: undefined,
             recovery: result.recovery,
           });
           return;
@@ -1181,17 +1236,26 @@ export function ProgressionWorkspace({
       );
       if (options && mode === "graph") graphOptionsVisit.current = nextVisit;
       requestedFocus.current = { subject: identity(next.subject), options };
+      const focused = document.activeElement?.closest<HTMLElement>(
+        "[data-progression-input]",
+      );
+      const focusedKey =
+        focused?.parentElement === intent.trigger.parentElement
+          ? focused?.dataset.progressionInput
+          : undefined;
+      const inputKey = edit && (focusedKey ?? opener?.input ?? edit.change.input);
       const field =
-        edit &&
-        intent.trigger.querySelector<HTMLElement>("input, button[aria-haspopup]");
+        inputKey && progressionInputElement(intent.trigger.parentElement, inputKey);
       const pane = field && progressionScroller(field);
-      requestedInput.current = edit && {
-        key: opener?.input ?? edit.change.input,
-        offset:
-          field && pane
-            ? field.getBoundingClientRect().top - progressionScrollBounds(pane).top
-            : undefined,
-      };
+      requestedInput.current = inputKey
+        ? {
+            key: inputKey,
+            offset:
+              field && pane
+                ? field.getBoundingClientRect().top - progressionScrollBounds(pane).top
+                : undefined,
+          }
+        : undefined;
       setCleared(cleared?.length ? { visit: nextVisit, labels: cleared } : undefined);
       setPending(undefined);
       if (embedded) {
@@ -1235,12 +1299,15 @@ export function ProgressionWorkspace({
       }
     } catch (error) {
       if (current())
-        setPending({
-          ...intent,
-          entry: surfaceEntry,
-          failed: true,
-          refresh: progressionNeedsReload(error),
-        });
+        setPending(
+          isSharedFailure(error)
+            ? undefined
+            : {
+                ...intent,
+                entry: surfaceEntry,
+                failure: { error, refresh: progressionNeedsReload(error) },
+              },
+        );
     } finally {
       if (request === serial.current.request && !current()) setPending(undefined);
     }
@@ -1463,7 +1530,7 @@ export function ProgressionWorkspace({
         revision: intentRevision,
         isCurrent: isCurrentIntent,
         retry: () => {
-          if (livePending?.refresh) {
+          if (livePending?.failure?.refresh) {
             setPending(undefined);
             void reload();
           } else if (livePending) void prepare(livePending);
@@ -1600,7 +1667,7 @@ function ModifierSelector({
   const sourceId = useId();
   const host = useRef<HTMLDivElement>(null);
   const failure =
-    activation?.pending?.sourceId === sourceId && activation.pending.failed;
+    activation?.pending?.sourceId === sourceId && activation.pending.failure;
   return (
     <div ref={host} className="progression-modifier">
       <span id={sourceId}>Required modifier</span>
@@ -1635,7 +1702,7 @@ function ModifierSelector({
         <span role="alert">
           Could not open {activation.pending?.label}.{" "}
           <Button size="small" onClick={activation.retry}>
-            {activation.pending?.refresh ? "Refresh reference data" : "Retry"}
+            {failure.refresh ? "Refresh reference data" : "Retry"}
           </Button>
         </span>
       )}

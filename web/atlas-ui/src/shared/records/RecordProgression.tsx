@@ -1034,7 +1034,6 @@ function useRecordConnections(
   optionInstructions?: readonly string[],
 ) {
   const streams = [
-    useConnectionRead(reads.native, selection, context),
     useConnectionRead(reads.sources, selection, context),
     useConnectionRead(reads.companions, selection, context),
     useConnectionRead(reads.received, selection, context),
@@ -1047,7 +1046,6 @@ function useRecordConnections(
     providersPending: streams.some(
       ({ read, query }) =>
         read.direction === "incoming" &&
-        read.scope !== "native_ancestry" &&
         (query.isPending || query.isFetching || query.hasNextPage || query.isError),
     ),
     parts: streams.flatMap((stream) =>
@@ -1131,12 +1129,7 @@ function connectionParts(
         ? [{ ...describeSection("contributes_to"), rows: contributions }]
         : []),
       ...groupedSections(links, ({ route }) =>
-        accessSection(
-          route,
-          direction === "incoming",
-          undefined,
-          scope === "native_ancestry",
-        ),
+        accessSection(route, direction === "incoming"),
       ),
     ],
     pages ?? [],
@@ -1203,7 +1196,6 @@ function connectionParts(
         <>
           {(entries.some(({ contribution }) => !!contribution) ||
             incomingDeclarations ||
-            sectionKey === "native_ancestry" ||
             group.kind === "providers" ||
             group.kind === "companion_sources" ||
             group.kind === "skill_choices") && (
@@ -1242,13 +1234,11 @@ function connectionParts(
                   : undefined;
               const multiple = siblings && siblings.length > 1;
               const comparison =
-                group.kind === "native_ancestry"
-                  ? providerComparison([route], context.parent?.level, neighbor.label)
-                  : group.kind === "providers" && siblings
-                    ? providerComparison(siblings, context.parent?.level)
-                    : "mechanism" in route && route.award?.receipt.spell
-                      ? providerComparison(siblings ?? [route])
-                      : undefined;
+                group.kind === "providers" && siblings
+                  ? providerComparison(siblings, context.parent?.level)
+                  : "mechanism" in route && route.award?.receipt.spell
+                    ? providerComparison(siblings ?? [route])
+                    : undefined;
               const rowKey = `${JSON.stringify(neighbor.subject)}:${route.id}`;
               const routeFact =
                 "mechanism" in route ? routeLevelFact(route) : undefined;
@@ -1740,6 +1730,12 @@ function DirectOptions({
                       }
                       optionRow
                       result={entry}
+                      routeNotes={
+                        (collection || !entry.actions?.length) &&
+                        entry.routes.length === 1
+                          ? entry.routes[0].notes
+                          : undefined
+                      }
                       caption={captionFor({ ...entry, label: title })}
                       requirements={
                         !qualified && requirements.kind === "included"
@@ -1748,9 +1744,6 @@ function DirectOptions({
                       }
                       details={
                         <>
-                          {!entry.actions?.length && entry.routes.length === 1 && (
-                            <Qualifications notes={entry.routes[0].notes} />
-                          )}
                           {(qualified || !entry.actions?.length) && (
                             <AccessQualifications
                               occurrences={entry.routes}
@@ -2514,11 +2507,13 @@ type ReferenceProps = {
   comparison?: Parameters<typeof ProgressionRelationshipIdentity>[0]["comparison"];
   details?: ReactNode;
   optionRow?: boolean;
+  routeNotes?: readonly string[];
   direction?: "up" | "down";
   upstream?: ReactNode;
 };
 
 function ProgressionReference({
+  routeNotes,
   caption,
   visibleNotes,
   context,
@@ -2627,6 +2622,7 @@ function ProgressionReference({
               ...new Set([
                 ...(action?.qualifications ?? []),
                 ...(result?.qualifications ?? []),
+                ...(routeNotes ?? []),
               ]),
             ].filter((note) => !visibleNotes?.includes(note))}
           />

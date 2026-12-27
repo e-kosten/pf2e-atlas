@@ -542,20 +542,13 @@ function progressionConnectionSections(family?: ProgressionFamilyDetails) {
     direction: ProgressionPathDirection,
     scope: ProgressionConnectionScope,
     sectionKey: SectionKind,
-    eligible = true,
   ): ConnectionRead => ({
     direction,
     scope,
     sectionKey,
-    enabled: !!family && eligible,
+    enabled: !!family,
   });
   return {
-    native: read(
-      "incoming",
-      "native_ancestry",
-      "native_ancestry",
-      family?.kind === "other" || family?.kind === "archetype",
-    ),
     sources: read("incoming", "companion_access", "companion_sources"),
     companions: read("outgoing", "companion_access", "companion_access"),
     received: read("incoming", "declared_grants", "granted_by"),

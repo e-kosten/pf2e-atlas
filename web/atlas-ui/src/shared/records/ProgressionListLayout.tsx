@@ -56,7 +56,7 @@ export function revealListSection(heading: HTMLElement) {
   heading.focus({ preventScroll: true });
 }
 
-export function markListTarget(heading: HTMLElement | null) {
+function markListTarget(heading: HTMLElement | null) {
   const view = heading?.closest(".record-progression__view");
   if (!view || !heading) return;
   view
