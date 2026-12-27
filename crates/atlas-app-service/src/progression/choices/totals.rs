@@ -111,6 +111,7 @@ pub(super) fn destinations<'a>(
 struct Row<'a> {
     key: RecordKey,
     selected: Option<&'a BuildRoute>,
+    scope: Option<&'a str>,
     count: &'a mut Option<usize>,
     qualifications: Option<&'a mut Vec<String>>,
     facts: Option<&'a mut Vec<ProgressionLinkView>>,
@@ -125,6 +126,7 @@ impl<'a> Rows<'a> {
                 key,
                 count,
                 selected: None,
+                scope: None,
                 qualifications: None,
                 facts: None,
             })
@@ -179,8 +181,26 @@ impl<'a> Rows<'a> {
         }
     }
     fn node(&mut self, node: &'a mut ProgressionSubjectView) {
-        if let ProgressionSubject::Record { record_key } = &node.subject {
-            self.push(record_key, &mut node.option_count);
+        if let ProgressionSubject::Record { record_key } = &node.subject
+            && let Ok(key) = RecordKey::parse(record_key)
+        {
+            // A record with answers already has its count from its own projection.
+            // Ordinary selections can still share the batch of downstream reads.
+            if node
+                .visit_scope
+                .as_deref()
+                .is_some_and(super::super::paths::has_inputs)
+            {
+                return;
+            }
+            self.0.push(Row {
+                key,
+                count: &mut node.option_count,
+                selected: None,
+                scope: node.visit_scope.as_deref(),
+                qualifications: None,
+                facts: None,
+            });
         }
     }
     fn entries(&mut self, items: &'a mut [ProgressionEntryView]) {
@@ -242,10 +262,15 @@ impl<'a> Rows<'a> {
             .transpose()?;
         let catalog = expanded.as_ref().unwrap_or(catalog);
         for row in self.0 {
-            let dest = destinations(catalog, &row.key, counts.get(&row.key), row.selected);
+            let selected = row
+                .scope
+                .map(|s| ChoiceScope::parse(s)?.active(&retrieval.catalog))
+                .transpose()?
+                .or(row.selected);
+            let dest = destinations(catalog, &row.key, counts.get(&row.key), selected);
             *row.count = (dest.total > 0).then_some(dest.total);
             if let Some(notes) = row.qualifications
-                && row.selected.is_some_and(|r| {
+                && selected.is_some_and(|r| {
                     matches!(
                         r.decision.mode,
                         Terms::AdditionalMuse | Terms::AdditionalOrder
@@ -330,6 +355,7 @@ pub(super) fn candidates(
                 key,
                 count: &mut item.option_count,
                 selected,
+                scope: None,
                 qualifications: Some(&mut item.qualifications),
                 facts: Some(&mut item.facts),
             });

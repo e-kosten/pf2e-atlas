@@ -918,6 +918,64 @@ impl Atlas {
 
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn audit_granted_skill_preserves_member_answers() {
+    let atlas = Atlas::open();
+    let psychic = "feats-srd:OW3W2vMARiojda7e";
+    let mind = "classfeatures:1rlBo3LcwIuPDCvz";
+    let offers = atlas.offers("classfeatures:D8qtAo2w4jsqjBrM", None);
+    let (_, options) = atlas.pool(&offers[0]);
+    let row = options
+        .entries
+        .iter()
+        .find(|row| row.navigation.record_key == psychic)
+        .unwrap();
+    let scope = row.actions[0].visit_scope.as_deref().unwrap();
+    let selected = atlas
+        .context(psychic, Some(scope), Some(("dedication-mind", Set, mind)))
+        .unwrap();
+    atlas.verify(psychic, &selected, 9);
+    let member = atlas.graph(
+        psychic,
+        selected.visit_scope.as_deref(),
+        ProgressionPathDirection::Outgoing,
+    );
+    let grant = member
+        .links
+        .iter()
+        .find(|link| link.neighbor.label == "Trained in Occultism")
+        .unwrap();
+    let skill = &grant.neighbor;
+    let ProgressionSubjectResult::Overview { incoming, .. } = atlas
+        .subject(
+            id(&skill.subject),
+            skill.visit_scope.as_deref(),
+            ProgressionSubjectRead::Overview {},
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    let back = incoming
+        .links
+        .iter()
+        .find(|link| link.route.id() == grant.route.id())
+        .unwrap();
+    assert_eq!(back.neighbor.visit_scope, selected.visit_scope);
+    assert_eq!(back.neighbor.option_count, selected.option_count);
+    let invalid = skill.visit_scope.as_ref().unwrap().replace(mind, psychic);
+    assert!(
+        atlas
+            .subject(
+                id(&skill.subject),
+                Some(&invalid),
+                ProgressionSubjectRead::Overview {}
+            )
+            .is_err()
+    );
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn audit_path_forward() {
     let atlas = Atlas::open();
     let provider = "feats-srd:OW3W2vMARiojda7e";

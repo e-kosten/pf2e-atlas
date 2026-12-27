@@ -76,6 +76,15 @@ impl<'a> ChoiceProjection<'a> {
         }
         Ok(ordinary)
     }
+    pub(super) fn member_count(
+        &self,
+        key: &RecordKey,
+        binding: Option<&RecordBinding>,
+    ) -> AppServiceResult<Option<usize>> {
+        let spells = self.immediate_spell_offers(&BTreeSet::from([key.clone()]))?;
+        let total = self.record_destinations(key, binding, &spells)?.total;
+        Ok((total > 0).then_some(total))
+    }
     pub(super) fn record_destinations(
         &self,
         key: &RecordKey,
@@ -1338,14 +1347,7 @@ pub(super) fn record(
                 workspace_header.option_count = if let Some(route) = selected.filter(|_| ancestry) {
                     totals::ancestry_count(catalog, key, route)
                 } else {
-                    let n = retrieval
-                        .record_destinations(
-                            key,
-                            binding,
-                            &retrieval.immediate_spell_offers(&BTreeSet::from([key.clone()]))?,
-                        )?
-                        .total;
-                    (n > 0).then_some(n)
+                    retrieval.member_count(key, binding)?
                 };
             }
         }

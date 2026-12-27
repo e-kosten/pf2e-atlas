@@ -322,12 +322,63 @@ fn resolve(
     Ok(result)
 }
 
+/// Only answers need to travel with a training witness. Reconstruct the
+/// original record from the verified member and decision on return.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct MemberInputs {
+    answers: Answers,
+    trace: Answers,
+}
+impl MemberInputs {
+    pub(super) fn current(reader: &ChoiceProjection<'_>) -> Option<Self> {
+        (!reader.answers.is_empty() || !reader.trace.is_empty()).then(|| Self {
+            answers: reader.answers.clone(),
+            trace: reader.trace.clone(),
+        })
+    }
+
+    pub(super) fn restore(
+        &self,
+        retrieval: &AtlasRetrievalService,
+        key: &RecordKey,
+        scope: &ChoiceScope,
+        counts: bool,
+    ) -> AppServiceResult<(String, Option<usize>)> {
+        if self.answers.is_empty() && self.trace.is_empty() {
+            return Err(invalid());
+        }
+        let mut path = Path {
+            target: ProgressionSubject::Record {
+                record_key: key.to_string(),
+            },
+            base: Some(scope.encode()?),
+            answers: self.answers.clone(),
+            trace: self.trace.clone(),
+            origin: None,
+        };
+        let mut reader = ChoiceProjection::focused(retrieval, Some(key), false)?;
+        let resolved = resolve(&mut reader, &mut path, None, None)?;
+        let binding = resolved.binding.as_ref().ok_or_else(invalid)?;
+        let count = if counts {
+            reader.member_count(key, Some(binding))?
+        } else {
+            None
+        };
+        Ok((path.encode()?.ok_or_else(invalid)?, count))
+    }
+}
+
+pub(super) fn has_inputs(scope: &str) -> bool {
+    scope.starts_with(PREFIX)
+}
+
 pub(super) fn record(
     reader: &mut ChoiceProjection<'_>,
     key: &RecordKey,
     scope: Option<&str>,
 ) -> AppServiceResult<Resolution> {
-    if !scope.is_some_and(|s| s.starts_with(PREFIX)) {
+    if !scope.is_some_and(has_inputs) {
         if let Some(raw) = scope
             && let Some(link) = member_origin(reader, key, raw)?
         {

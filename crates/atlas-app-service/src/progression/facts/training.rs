@@ -36,11 +36,13 @@ fn scope(
     route: &BuildRoute,
     member: &RecordKey,
     filter: Option<&str>,
+    inputs: Option<super::super::paths::MemberInputs>,
 ) -> AppServiceResult<Option<String>> {
     Binding {
         member: Some(member.clone()),
         provider: Some(route.provider.clone()),
         origin_fact: filter.map(str::to_owned),
+        inputs,
         ..Default::default()
     }
     .encode()
@@ -63,11 +65,31 @@ fn grant_source(
 // Standard training comes from the member's published proficiency effect.
 // Keep the grant and its witness, and carry the same path as the option row.
 pub(super) fn bind_grants(
-    catalog: &BuildCatalog,
+    reader: &ChoiceProjection<'_>,
     route: &BuildRoute,
     member: &RecordKey,
     filter: Option<&str>,
     page: &mut ProgressionGraphPageView,
+) -> AppServiceResult<()> {
+    matching_grants(&reader.catalog, route, member, page, |node| {
+        if matches!(node.subject, ProgressionSubject::Requirement { .. }) {
+            node.visit_scope = scope(
+                route,
+                member,
+                filter,
+                super::super::paths::MemberInputs::current(reader),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+fn matching_grants(
+    catalog: &BuildCatalog,
+    route: &BuildRoute,
+    member: &RecordKey,
+    page: &mut ProgressionGraphPageView,
+    mut apply: impl FnMut(&mut ProgressionSubjectView) -> AppServiceResult<()>,
 ) -> AppServiceResult<()> {
     let Some(family) = route.decision.choice else {
         return Ok(());
@@ -86,16 +108,7 @@ pub(super) fn bind_grants(
             )
             && catalog.member_training(member).contains(&term)
         {
-            match &link.neighbor.subject {
-                ProgressionSubject::Requirement { .. } => {
-                    link.neighbor.visit_scope = scope(route, member, filter)?
-                }
-                ProgressionSubject::Record { record_key } if *record_key == member.to_string() => {
-                    let source = grant_source(catalog, route, family, member, filter);
-                    link.neighbor.visit_scope = Some(source.encode()?);
-                }
-                _ => {}
-            }
+            apply(&mut link.neighbor)?;
         }
     }
     Ok(())
@@ -110,7 +123,7 @@ pub(super) fn links(
     let mut result = vec![];
     for term in atlas_search::facts::training_for(catalog, &route.decision, member) {
         let mut link = requirement_link(&Target::Trained(term.name.clone()), Some(member), None)?;
-        link.visit_scope = scope(route, member, filter)?;
+        link.visit_scope = scope(route, member, filter, None)?;
         link.qualifications = qualifications(&term, route.decision.mode);
         result.push(link);
     }
@@ -121,16 +134,36 @@ pub(super) struct Selected<'a> {
     pub route: &'a BuildRoute,
     pub member: &'a RecordKey,
     term: Training,
+    origin: (String, Option<usize>),
+}
+
+impl Selected<'_> {
+    pub(super) fn bind_sources(
+        &self,
+        catalog: &BuildCatalog,
+        page: &mut ProgressionGraphPageView,
+    ) -> AppServiceResult<()> {
+        let member = self.member.to_string();
+        matching_grants(catalog, self.route, self.member, page, |node| {
+            if matches!(&node.subject, ProgressionSubject::Record { record_key } if *record_key == member)
+            {
+                node.visit_scope = Some(self.origin.0.clone());
+                node.option_count = self.origin.1;
+            }
+            Ok(())
+        })
+    }
 }
 
 pub(super) fn resolve<'a>(
     retrieval: &'a ChoiceProjection<'_>,
     target: &Target,
     binding: &'a Binding,
+    counts: bool,
 ) -> AppServiceResult<Option<Selected<'a>>> {
     let catalog = &retrieval.catalog;
     let Some(provider) = &binding.provider else {
-        if binding.origin_fact.is_some() {
+        if binding.origin_fact.is_some() || binding.inputs.is_some() {
             return Err(invalid());
         }
         return Ok(None);
@@ -148,17 +181,28 @@ pub(super) fn resolve<'a>(
                 .map(|t| (r, t))
         })
         .ok_or_else(invalid)?;
-    if let Some(filter) = &binding.origin_fact {
+    let source = grant_source(
+        catalog,
+        route,
+        term.family,
+        member,
+        binding.origin_fact.as_deref(),
+    );
+    if binding.origin_fact.is_some() || binding.inputs.is_some() {
         if route.decision.mode != Terms::Standard {
             return Err(invalid());
         }
         // A skill can be a consequence of a choice filtered by a different fact.
         // The original member must be available under that exact restriction.
-        let source = grant_source(catalog, route, term.family, member, Some(filter));
         validate_choice(retrieval, &source)?;
         source.active(catalog)?;
     }
+    let origin = match &binding.inputs {
+        Some(inputs) => inputs.restore(retrieval, member, &source, counts)?,
+        None => (source.encode()?, None),
+    };
     Ok(Some(Selected {
+        origin,
         route,
         member,
         term,

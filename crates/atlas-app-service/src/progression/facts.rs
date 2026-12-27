@@ -46,6 +46,8 @@ struct Binding {
     provider: Option<RecordKey>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     origin_fact: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inputs: Option<super::paths::MemberInputs>,
 }
 
 impl Binding {
@@ -655,7 +657,7 @@ pub(super) fn record(
             entries(catalog, &mut view.required_by.entries, None)?;
             available(catalog, &mut view.available_through)?;
             if let (Some((route, scope)), Some(outgoing)) = (selected, &mut view.outgoing) {
-                training::bind_grants(catalog, route, key, scope.fact.as_deref(), outgoing)?;
+                training::bind_grants(retrieval, route, key, scope.fact.as_deref(), outgoing)?;
             }
             for p in view.incoming.iter_mut().chain(&mut view.outgoing) {
                 page(catalog, p, None)?
@@ -684,7 +686,7 @@ pub(super) fn record(
             if *direction == ProgressionPathDirection::Outgoing
                 && let Some((route, scope)) = selected
             {
-                training::bind_grants(catalog, route, key, scope.fact.as_deref(), p)?;
+                training::bind_grants(retrieval, route, key, scope.fact.as_deref(), p)?;
             }
             page(catalog, p, None)?;
         }

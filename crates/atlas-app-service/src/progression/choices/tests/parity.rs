@@ -573,7 +573,8 @@ fn compare_views(
             list.qualifications[..workspace_header.qualifications.len()]
         );
     }
-    let pages = |direction| {
+    let mut scoped_grants = Vec::new();
+    let mut pages = |direction| {
         let mut offset = 0;
         let mut result = None;
         loop {
@@ -614,6 +615,13 @@ fn compare_views(
                     offset,
                     access.graph.membership_only,
                     &page,
+                );
+            }
+            if direction == Outgoing {
+                scoped_grants.extend(
+                    page.links
+                        .into_iter()
+                        .filter(|link| link.neighbor.visit_scope.is_some()),
                 );
             }
             if offset == 0 {
@@ -672,7 +680,14 @@ fn compare_views(
         if scope.is_some() {
             for fact in &row.facts {
                 assert!(
-                    graph.facts.contains(fact) || graph.choices.contains(fact),
+                    graph.facts.contains(fact) || graph.choices.contains(fact)
+                        || scoped_grants.iter().any(|grant| {
+                            grant.neighbor.subject == fact.subject
+                                && grant.neighbor.visit_scope == fact.visit_scope
+                                && matches!(&grant.route, ProgressionPathAccessView::Relation(relation)
+                                    if matches!(&relation.kind, ProgressionPathAccessKind::Effect { outcome }
+                                        if matches!(&outcome.effect, atlas_domain::Effect::Proficiency(_))))
+                        }),
                     "lost {fact:?} at {id} {scope:?}"
                 );
             }
