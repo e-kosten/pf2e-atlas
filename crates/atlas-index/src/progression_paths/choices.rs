@@ -73,8 +73,6 @@ impl BuildCatalog {
 #[derive(Default)]
 pub struct BuildOptions {
     pub elective: BTreeSet<RecordKey>,
-    /// Dependents suppressed solely by the source's starting award.
-    pub automatic: BTreeSet<RecordKey>,
     /// First-level prerequisite targets, also when normally granted.
     pub starting: BTreeSet<RecordKey>,
     pub dependents: BTreeSet<RecordKey>,
@@ -412,7 +410,7 @@ impl SqliteIndexReader {
               AND json_extract(step.value,'$.kind') IN ('Choice','SpecialChoice')
             {native}
           )
-          SELECT s.key,t.key,max(p.role),min(p.role),max(p.role=0),t.level=1 FROM wanted s JOIN pairs p ON p.source=s.id
+          SELECT s.key,t.key,max(p.role)=1 OR min(p.role)=0,max(p.role=0),t.level=1 FROM wanted s JOIN pairs p ON p.source=s.id
             JOIN records t ON t.record_id=p.target WHERE p.source<>p.target GROUP BY s.id,t.record_id
             HAVING max(p.role)=1 OR (max(p.role)=0 AND min(p.role)>-2)");
         self.count_statement();
@@ -422,18 +420,16 @@ impl SqliteIndexReader {
         while let Some(row) = rows.next()? {
             let entry = map.entry(indexed_key(row.get(0)?)?).or_default();
             let target = indexed_key(row.get(1)?)?;
-            if row.get::<_, bool>(4)? {
+            if row.get::<_, bool>(3)? {
                 entry.dependents.insert(target.clone());
-                if row.get::<_, Option<bool>>(5)? == Some(true) {
+                if row.get::<_, Option<bool>>(4)? == Some(true) {
                     entry.starting.insert(target.clone());
                 }
             }
-            let set = if row.get::<_, i8>(2)? == 0 && row.get::<_, i8>(3)? < 0 {
-                &mut entry.automatic
-            } else {
-                &mut entry.elective
-            };
-            set.insert(target);
+            // A starting award suppresses an ordinary prerequisite, never an explicit offer.
+            if row.get::<_, bool>(2)? {
+                entry.elective.insert(target);
+            }
         }
         Ok(map)
     }

@@ -32,6 +32,46 @@ fn qualifications(term: &Training, mode: Terms) -> Vec<String> {
     result
 }
 
+fn scope(route: &BuildRoute, member: &RecordKey) -> AppServiceResult<Option<String>> {
+    Binding {
+        member: Some(member.clone()),
+        provider: Some(route.provider.clone()),
+        ..Default::default()
+    }
+    .encode()
+}
+
+// Standard training comes from the member's published proficiency effect.
+// Keep the grant and its witness, and carry the same path as the option row.
+pub(super) fn bind_grants(
+    catalog: &BuildCatalog,
+    route: &BuildRoute,
+    member: &RecordKey,
+    page: &mut ProgressionGraphPageView,
+) -> AppServiceResult<()> {
+    let Some(family) = route.decision.choice else {
+        return Ok(());
+    };
+    if route.decision.mode != Terms::Standard || catalog.member_training(member).is_empty() {
+        return Ok(());
+    }
+    for link in &mut page.links {
+        if let ProgressionPathAccessView::Relation(relation) = &link.route
+            && let ProgressionPathAccessKind::Effect { outcome } = &relation.kind
+            && let atlas_domain::Effect::Proficiency(rank) = &outcome.effect
+            && let Some(term) = atlas_record::progression::facts::training::from_outcome(
+                family,
+                outcome.condition.as_ref(),
+                rank,
+            )
+            && catalog.member_training(member).contains(&term)
+        {
+            link.neighbor.visit_scope = scope(route, member)?;
+        }
+    }
+    Ok(())
+}
+
 pub(super) fn links(
     catalog: &BuildCatalog,
     route: &BuildRoute,
@@ -40,12 +80,7 @@ pub(super) fn links(
     let mut result = vec![];
     for term in atlas_search::facts::training_for(catalog, &route.decision, member) {
         let mut link = requirement_link(&Target::Trained(term.name.clone()), Some(member), None)?;
-        link.visit_scope = Binding {
-            member: Some(member.clone()),
-            provider: Some(route.provider.clone()),
-            ..Default::default()
-        }
-        .encode()?;
+        link.visit_scope = scope(route, member)?;
         link.qualifications = qualifications(&term, route.decision.mode);
         result.push(link);
     }

@@ -165,7 +165,7 @@ pub(super) fn entries(
     Ok(())
 }
 
-pub(super) fn access(
+pub(in crate::progression) fn access(
     catalog: &BuildCatalog,
     entries: &mut [ProgressionAccessEntryView],
 ) -> AppServiceResult<()> {

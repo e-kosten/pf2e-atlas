@@ -210,13 +210,13 @@ impl AtlasAppService {
                 options.clone(),
             );
             access.graph.choices = projection.as_ref().map(|l| &l.catalog);
-            if let Some(projection) = &projection {
-                choices::restrictions(
-                    projection,
-                    &key,
-                    options.visit_scope.as_deref(),
-                    &mut access.graph,
-                )?;
+            let binding = projection
+                .as_ref()
+                .zip(options.visit_scope.as_deref())
+                .map(|(reader, scope)| choices::RecordBinding::resolve(reader, &key, scope))
+                .transpose()?;
+            if let Some(selected) = &binding {
+                selected.restrict(&mut access.graph);
             }
             if !options.include_build_choices
                 && (options.visit_scope.is_some()
@@ -386,7 +386,7 @@ impl AtlasAppService {
                 },
             };
             if let Some(current) = &projection {
-                choices::record(current, &key, &options, &mut result)?;
+                choices::record(current, &key, binding.as_ref(), &options, &mut result)?;
             }
             let mut prerequisite_branches = include_branches
                 .then(|| prerequisite_branches::project(retrieval, &key, &mut result))

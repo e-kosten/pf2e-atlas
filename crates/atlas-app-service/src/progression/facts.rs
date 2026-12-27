@@ -25,7 +25,8 @@ use serde::{Deserialize, Serialize};
 mod requirements;
 mod training;
 mod visits;
-use requirements::{access, annotate, available, entries, page};
+pub(super) use requirements::access;
+use requirements::{annotate, available, entries, page};
 pub(super) use visits::subject;
 #[cfg(test)]
 mod tests;
@@ -301,7 +302,7 @@ fn member_facts(
                 link.qualifications
                     .push("If you choose this divine skill.".into());
             }
-            if route.decision.mode == Terms::Champion
+            if matches!(route.decision.mode, Terms::Champion | Terms::Patron)
                 || route.provider.pack().as_str() == "feats-srd"
             {
                 link.qualifications
@@ -327,17 +328,19 @@ fn member_facts(
         }
         links.push(link);
     }
-    links.extend(training::links(catalog, route, member)?);
+    if !detail || route.decision.mode != Terms::Standard {
+        links.extend(training::links(catalog, route, member)?);
+    }
     Ok(links)
 }
 
 pub(super) fn candidates(
     retrieval: &ChoiceProjection<'_>,
+    route: &BuildRoute,
     scope: &ChoiceScope,
     page: &mut ProgressionAccessPageView,
 ) -> AppServiceResult<()> {
     let catalog = &retrieval.catalog;
-    let route = scope.active(catalog)?;
     let alternatives = additional_targets(retrieval, route)?;
     let filter = scope.fact.as_deref().and_then(Target::from_key);
     for entry in &mut page.entries {
@@ -353,13 +356,13 @@ pub(super) fn candidates(
                 .extend(exemplar_note(catalog, target, Some(&member)));
         }
     }
-    access(catalog, &mut page.entries)?;
     Ok(())
 }
 
 pub(super) fn choice(
     retrieval: &ChoiceProjection<'_>,
     scope: &ChoiceScope,
+    active: Option<&BuildRoute>,
     node: &mut ProgressionSubjectView,
 ) -> AppServiceResult<()> {
     if let Some(fact) = scope.fact.as_deref() {
@@ -378,9 +381,8 @@ pub(super) fn choice(
             scope.member.as_ref(),
         ));
     }
-    if scope.provider.is_some() {
+    if let Some(route) = active {
         let catalog = &retrieval.catalog;
-        let route = scope.active(catalog)?;
         let target = match scope.choice {
             BuildChoice::Deity => {
                 if scope.fact.as_deref() == Some(atlas_search::facts::INDIVIDUAL) {
@@ -411,7 +413,7 @@ pub(super) fn choice(
     Ok(())
 }
 
-fn note(source: &Source, target: &Target) -> String {
+fn note(source: &Source, target: &Target, skill: Option<&str>) -> String {
     let named = matches!(
         target,
         Target::Condition(BuildCondition::Character(Character::Language { .. }))
@@ -427,14 +429,14 @@ fn note(source: &Source, target: &Target) -> String {
         }
         Source::MultilingualAward { conditional, awards } => {
             let award = if *conditional {
-                "This path can grant Multilingual if you meet its conditions."
+                "If you qualify for Multilingual here, follow the source’s restrictions."
             } else if *awards == 2 {
-                "You gain Multilingual twice after you qualify."
+                "This path can grant Multilingual twice."
             } else {
-                "You gain Multilingual on this path."
+                "If you gain Multilingual here, follow the source’s restrictions."
             };
             if named {
-                format!("{award} {eligible}")
+                format!("{award} This language must also be common, uncommon or accessible to you.")
             } else {
                 format!("{award} Each selection contributes two distinct languages, with additional languages at master and legendary in Society.")
             }
@@ -445,7 +447,8 @@ fn note(source: &Source, target: &Target) -> String {
         ),
         Source::Assurance { skills, conditional } => {
             let prefix = if *conditional { "Can contribute" } else { "Contributes" };
-            format!("{prefix} Assurance in {}. You also need expert proficiency in the same skill.", skills.join(" or "))
+            let choices = skill.map_or_else(|| skills.join(" or "), str::to_owned);
+            format!("{prefix} Assurance in {choices}. You also need expert proficiency in the same skill.")
         }
     }
 }
@@ -453,9 +456,9 @@ fn note(source: &Source, target: &Target) -> String {
 fn contributions(
     retrieval: &ChoiceProjection<'_>,
     links: Vec<Contribution>,
-    reverse: bool,
+    reverse: Option<&Binding>,
 ) -> AppServiceResult<Vec<ProgressionLinkView>> {
-    let records = if reverse {
+    let records = if reverse.is_some() {
         record_summaries(retrieval, links.iter().map(|c| &c.record))?
     } else {
         Default::default()
@@ -476,7 +479,7 @@ fn contributions(
                 conditional,
             } => format!("assurance:{conditional}:{}", skills.join(",")),
         };
-        if !reverse
+        if reverse.is_none()
             && let Source::Assurance {
                 skills,
                 conditional,
@@ -506,7 +509,7 @@ fn contributions(
             }
             continue;
         }
-        let mut view = if reverse {
+        let mut view = if reverse.is_some() {
             ProgressionLinkView {
                 witness: witness.clone(),
                 role: ProgressionLinkRole::Contribution,
@@ -523,7 +526,11 @@ fn contributions(
         };
         view.witness = witness;
         view.role = ProgressionLinkRole::Contribution;
-        view.qualifications.push(note(&link.source, &target));
+        view.qualifications.push(note(
+            &link.source,
+            &target,
+            reverse.and_then(|b| b.skill.as_deref()),
+        ));
         if !result.contains(&view) {
             result.push(view)
         }
@@ -534,12 +541,11 @@ fn contributions(
 pub(super) fn outcomes(
     retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
-    scope: Option<&ChoiceScope>,
+    selected: Option<&BuildRoute>,
 ) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let catalog = &retrieval.catalog;
     let mut facts = Vec::new();
-    if let Some(scope) = scope {
-        let route = scope.active(catalog)?;
+    if let Some(route) = selected {
         let name = member_title(retrieval, key)?;
         facts.extend(member_facts(
             catalog,
@@ -590,18 +596,11 @@ pub(super) fn outcomes(
             }
         }
     }
-    if !choices::restricted(
-        catalog,
-        key,
-        scope
-            .map(|s| s.active(catalog))
-            .transpose()?
-            .map(|r| r.decision.mode),
-    ) {
+    if !choices::restricted(catalog, key, selected.map(|r| r.decision.mode)) {
         facts.extend(contributions(
             retrieval,
             retrieval.local_facts(&retrieval.catalog, key)?,
-            false,
+            None,
         )?);
     }
     Ok(facts)
@@ -610,6 +609,7 @@ pub(super) fn outcomes(
 pub(super) fn record(
     retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
+    selected: Option<&BuildRoute>,
     result: &mut ProgressionResult,
 ) -> AppServiceResult<()> {
     let catalog = &retrieval.catalog;
@@ -618,14 +618,14 @@ pub(super) fn record(
             annotate(catalog, &key.to_string(), &mut view.prerequisites, None)?;
             entries(catalog, &mut view.required_by.entries, None)?;
             available(catalog, &mut view.available_through)?;
+            if let (Some(route), Some(outgoing)) = (selected, &mut view.outgoing) {
+                training::bind_grants(catalog, route, key, outgoing)?;
+            }
             for p in view.incoming.iter_mut().chain(&mut view.outgoing) {
                 page(catalog, p, None)?
             }
             if let Some(pool) = &mut view.pool_preview {
                 access(catalog, &mut pool.page.entries)?
-            }
-            if let Some(options) = &mut view.direct_options {
-                access(catalog, &mut options.entries)?
             }
         }
         ProgressionResult::GraphRoot { prerequisites, .. }
@@ -636,18 +636,21 @@ pub(super) fn record(
         ProgressionResult::AvailableThrough(view) => available(catalog, view)?,
         ProgressionResult::Pool(pool) => access(catalog, &mut pool.page.entries)?,
         ProgressionResult::AccessProviders { page }
-        | ProgressionResult::AncestryRoutes { page }
-        | ProgressionResult::DirectOptions { page, .. } => access(catalog, &mut page.entries)?,
+        | ProgressionResult::AncestryRoutes { page } => access(catalog, &mut page.entries)?,
         ProgressionResult::FeatGroups { page, .. } => {
             for group in &mut page.groups {
                 access(catalog, &mut group.entries)?
             }
         }
-        ProgressionResult::Graph { page: p, .. } => {
-            page(catalog, p, None)?;
-            if let Some(options) = p.decisions.as_mut().and_then(|d| d.direct_options.as_mut()) {
-                access(catalog, &mut options.entries)?;
+        ProgressionResult::Graph {
+            page: p, direction, ..
+        } => {
+            if *direction == ProgressionPathDirection::Outgoing
+                && let Some(route) = selected
+            {
+                training::bind_grants(catalog, route, key, p)?;
             }
+            page(catalog, p, None)?;
         }
         _ => {}
     }

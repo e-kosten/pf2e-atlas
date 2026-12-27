@@ -369,7 +369,61 @@ fn audit_restricted_bindings() {
             let Some(data) = catalog.members.get(member) else {
                 continue;
             };
-            let links = facts::outcomes(&p, member, Some(&scope)).unwrap();
+            let mut links = facts::outcomes(&p, member, Some(route)).unwrap();
+            if route.decision.mode == Terms::Standard
+                && !training_for(catalog, &route.decision, member).is_empty()
+            {
+                let candidate = candidate_page(
+                    &p,
+                    &BTreeSet::from([member.clone()]),
+                    route,
+                    Some(&scope),
+                    0,
+                    false,
+                )
+                .unwrap();
+                let expected: Vec<_> = candidate.entries[0].facts.iter().filter(|l| {
+                    matches!(&l.subject, ProgressionSubject::Requirement { key } if matches!(Target::from_key(key), Some(Target::Trained(_))))
+                }).collect();
+                assert!(!expected.is_empty());
+                let mut offset = 0;
+                let mut granted = Vec::new();
+                loop {
+                    let mut result = ProgressionResult::Graph {
+                        subject: ProgressionSubject::Record {
+                            record_key: member.to_string(),
+                        },
+                        direction: Outgoing,
+                        offset,
+                        scope: Some(ProgressionConnectionScope::Outcomes),
+                        page: graph::record_paths(
+                            &p,
+                            member,
+                            Outgoing,
+                            offset,
+                            Some(ProgressionConnectionScope::Outcomes),
+                            LIST_PAGE_SIZE,
+                            graph::Options::default(),
+                        )
+                        .unwrap(),
+                    };
+                    facts::record(&p, member, Some(route), &mut result).unwrap();
+                    let ProgressionResult::Graph { page, .. } = result else {
+                        unreachable!()
+                    };
+                    granted.extend(page.links.into_iter().map(|l| l.neighbor));
+                    let Some(next) = page.next_offset else { break };
+                    offset = next;
+                }
+                for fact in expected {
+                    assert!(granted.iter().any(|n| n.subject == fact.subject && n.visit_scope == fact.visit_scope), "missing scoped grant {scope:?}: {fact:?}");
+                    assert!(
+                        !links.iter().any(|l| l.subject == fact.subject),
+                        "duplicate grant {scope:?}: {fact:?}"
+                    );
+                    links.push(fact.clone());
+                }
+            }
             let mut operands = consequences(
                 &route.provider,
                 &route.decision,
