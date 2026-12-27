@@ -421,7 +421,7 @@ impl<'a> Visit<'a> {
         offer: &PoolOffer,
     ) -> AppServiceResult<ProgressionLinkView> {
         if self.active.is_some_and(|a| std::ptr::eq(a, offer)) {
-            let mut notes = if offers::immediate_window(offer) {
+            let mut notes = if offers::immediate_pick(offer).is_some() {
                 vec!["You can select feats from this ancestry later.".into()]
             } else {
                 spells::source_notes(offer, self.route.member.as_ref())
@@ -628,6 +628,7 @@ impl<'a> Visit<'a> {
                 counts,
             );
         }
+        let immediate = self.active.and_then(offers::immediate_pick);
         let keys = self
             .ordered()
             .into_iter()
@@ -694,7 +695,7 @@ impl<'a> Visit<'a> {
                     qualifications.push(spells::LEARNED.into());
                 }
             }
-            if self.active.is_some_and(offers::immediate_window) && level == Some(1) {
+            if immediate.is_some() && level == Some(1) {
                 qualifications.push("Available for the immediate pick.".into());
             }
             let id = encode("member:", &(self.key, key))?;
@@ -738,7 +739,7 @@ impl<'a> Visit<'a> {
                 .downstream(reader, offer, &mut options, counts)?;
             self.bind_actions(&mut options)?;
         }
-        if offset == 0 && self.active.is_some_and(offers::immediate_window) {
+        if offset == 0 && immediate.is_some() {
             let n = self
                 .domain()
                 .iter()
@@ -747,6 +748,11 @@ impl<'a> Visit<'a> {
             options
                 .instructions
                 .push(format!("Choose one of {n} 1st-level feats now."));
+            if matches!(immediate, Some(offers::ImmediatePick::IgnoreLineageLimit)) {
+                options
+                    .instructions
+                    .push("Ignore the lineage limit for this pick.".into());
+            }
         }
 
         Ok(options)

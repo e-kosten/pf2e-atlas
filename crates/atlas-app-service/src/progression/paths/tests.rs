@@ -1111,6 +1111,9 @@ fn audit_path_shortcuts() {
         .iter()
         .find(|e| e.provider.label == "Cultural Adaptability")
         .unwrap();
+    let step = cultural.choice.step.as_ref().unwrap();
+    assert_eq!(step.pool, feats.step.as_ref().unwrap().pool);
+    assert_ne!(step.offer, feats.step.as_ref().unwrap().offer);
     let path = atlas.follow(&cultural.choice);
     assert!(path.exits.is_empty());
     let (_, page) = atlas.pool(&cultural.choice);
@@ -1124,6 +1127,43 @@ fn audit_path_shortcuts() {
             .count(),
         22
     );
+    let incoming = atlas
+        .graph(AMBITION, None, Incoming)
+        .decisions
+        .unwrap()
+        .choices;
+    assert_eq!(incoming.len(), 2);
+    let human = incoming.iter().find(|l| l.title == "Human feats").unwrap();
+    let (sources, ordinary) = atlas.pool(human);
+    let shared = ordinary.step.as_ref().unwrap();
+    assert!(shared.provider.is_empty() && shared.offer.is_empty());
+    assert_eq!(ordinary.entries.len(), 42);
+    assert!(ordinary.instructions.is_empty());
+    let cultural = sources
+        .entries
+        .iter()
+        .find(|s| s.provider.label == "Cultural Adaptability")
+        .unwrap();
+    assert!(cultural.through.is_some());
+    let (_, offered) = atlas.pool(&cultural.choice);
+    assert_eq!(offered.step.as_ref().unwrap().pool, shared.pool);
+    assert_eq!(
+        offered
+            .entries
+            .iter()
+            .filter(|e| e
+                .qualifications
+                .iter()
+                .any(|q| q.contains("immediate pick")))
+            .count(),
+        19
+    );
+    assert!(ordinary.entries.iter().all(|e| {
+        !e.qualifications
+            .iter()
+            .any(|q| q.contains("immediate pick"))
+    }));
+
     let runtsage = "feats-srd:qUZnrueC2a0zf95N";
     let decisions = atlas.graph(runtsage, None, Outgoing).decisions.unwrap();
     assert!(decisions.direct_options.is_none());

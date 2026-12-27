@@ -63,6 +63,7 @@ fn audit_pool_visits() {
         }
         let mut offset = 0;
         let mut sources = 0;
+        let mut catalogs = BTreeMap::new();
         loop {
             retrieval.reset_read_metrics();
             let page = general
@@ -76,6 +77,20 @@ fn audit_pool_visits() {
                 let offer = &pool.offers[sources];
                 assert_eq!(id(&source.provider.subject), offer.provider.to_string());
                 let link = source.choice;
+                // Independently compare the public steps for ordinary access
+                // to the same catalog. A source's immediate award is local.
+                if let Some(cap) = catalog_cap(offer)
+                    && !offer.members.is_empty()
+                {
+                    let step = link.step.as_ref().unwrap();
+                    let domain = (&offer.members, &offer.conditional_members, cap);
+                    if let Some((pool_id, origin)) =
+                        catalogs.insert(domain, (step.pool.clone(), step.offer.clone()))
+                    {
+                        assert_eq!(pool_id, step.pool, "{key:?} {}", offer.provider);
+                        assert_ne!(origin, step.offer, "{key:?} {}", offer.provider);
+                    }
+                }
                 if link.role == ProgressionLinkRole::Comparison
                     || source.through.is_some()
                     || offer.spell.as_ref().is_some_and(|s| !s.is_selection())
@@ -167,6 +182,31 @@ fn audit_pool_visits() {
         largest.1
     );
     assert!(largest.0 > 5 && largest.1 < largest.0);
+}
+
+// Outer None denotes an independent role or a special eligibility rule.
+// The inner limit comes from the declaration, before any browsing filter.
+fn catalog_cap(offer: &PoolOffer) -> Option<Option<u8>> {
+    use atlas_domain::AccessSelection;
+    use atlas_record::progression::{access::AccessMechanism, decisions::Terms::*};
+    match &offer.source {
+        PoolSource::Native | PoolSource::Heritage(_) => Some(None),
+        PoolSource::Decision(d) => match d.mode {
+            Adopted | Adaptive | Previous | Remnants | Cultural | Goblin | Oread | Skill
+            | Officer => Some(None),
+            General | Fury | InstinctAbility | Wizard | Monk => Some(Some(1)),
+            AdvancedGeneral => Some(Some(7)),
+            _ => None,
+        },
+        PoolSource::Selector { mechanism, .. } => match mechanism.as_ref() {
+            AccessMechanism::Selectable {
+                selection: AccessSelection::GeneralFeat { level, .. },
+                ..
+            } => Some(Some(*level)),
+            _ => None,
+        },
+        _ => None,
+    }
 }
 
 fn id(s: &ProgressionSubject) -> &str {

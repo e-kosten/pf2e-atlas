@@ -124,16 +124,23 @@ pub(super) fn collection(
     let mut independent = false;
     let role = match &offer.source {
         PoolSource::Decision(d) if d.mode == Terms::Literal => key((provider, d))?,
-        PoolSource::Decision(d) if matches!(d.mode, Terms::Cultural | Terms::Goblin) => {
-            key("immediate-and-continuing")?
+        // Extra heritages are a second selection. A multiclass waiver or
+        // element restriction also changes how the whole selection works.
+        PoolSource::Decision(d)
+            if matches!(
+                d.mode,
+                Terms::Surki | Terms::GoblinHeritage | Terms::Multiclass | Terms::Kinetic
+            ) =>
+        {
+            key(purpose(d))?
         }
-        PoolSource::Decision(d) if d.choice == Some(atlas_domain::BuildChoice::Ancestry) => {
-            key("native")?
-        }
-        PoolSource::Decision(d) => key(purpose(d))?,
+        // Ordinary catalogs already carry their key, eligible members, cap
+        // and guards. Who supplies access and when they give a pick belong
+        // to the offer, including an immediate pick with continuing access.
+        PoolSource::Native | PoolSource::Heritage(_) | PoolSource::Decision(_) => key("catalog")?,
         PoolSource::Selector { mechanism, .. } => match mechanism.as_ref() {
             AccessMechanism::Selectable { selection, .. } => match selection {
-                AccessSelection::GeneralFeat { .. } => key(Terms::General)?,
+                AccessSelection::GeneralFeat { .. } => key("catalog")?,
                 AccessSelection::DailyFighterFeat { pick, .. } => {
                     independent = true;
                     key(("daily", pick))?
@@ -152,8 +159,6 @@ pub(super) fn collection(
             } => key((excluded_traits, effective_level, option_tag))?,
             _ => key((provider, offer.source.identity()))?,
         },
-        PoolSource::Native => key("native")?,
-        PoolSource::Heritage(_) => key("native")?,
         PoolSource::Archetype => key("archetype")?,
         PoolSource::Spell { .. } => key(offer
             .spell

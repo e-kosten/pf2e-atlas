@@ -35,8 +35,21 @@ pub(super) fn owner(offer: &PoolOffer) -> Owner {
         | PoolSource::Spell { .. } => Owner::Collection,
     }
 }
-pub(super) fn immediate_window(o: &PoolOffer) -> bool {
-    matches!(&o.source,PoolSource::Decision(d) if matches!(d.mode,Terms::Goblin|Terms::Cultural))
+
+pub(super) enum ImmediatePick {
+    Standard,
+    IgnoreLineageLimit,
+}
+
+pub(super) fn immediate_pick(offer: &PoolOffer) -> Option<ImmediatePick> {
+    let PoolSource::Decision(decision) = &offer.source else {
+        return None;
+    };
+    match decision.mode {
+        Terms::Cultural | Terms::Goblin => Some(ImmediatePick::Standard),
+        Terms::Oread => Some(ImmediatePick::IgnoreLineageLimit),
+        _ => None,
+    }
 }
 
 pub(in crate::progression) struct RecordOffers(PoolCatalog);
