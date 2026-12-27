@@ -74,6 +74,7 @@ describe("shared control contrast", () => {
       }
       expect(contrast(p.resource.text, p.resource.fill)).toBeGreaterThanOrEqual(4.5);
       expect(p.hover).not.toBe(p.selection.background);
+      expect(p.focus).toBe(p.status.success.text);
       expect(p.focus).not.toBe(p.selection.border);
       expect(antDesignTheme(scheme).components?.Dropdown?.colorPrimary).toBe(p.text);
     });
@@ -249,6 +250,9 @@ describe("Atlas product palette", () => {
       const variables = atlasCssVariables(scheme);
 
       expect(antDesignTheme(scheme)).toBe(config);
+      expect(variables["--focus" as keyof typeof variables]).toBe(palette.focus);
+      expect(tokens.controlOutline).toBe(palette.focus);
+      expect(tokens.colorPrimaryBorder).toBe(palette.focus);
       expect(tokens.colorPrimary.toLowerCase()).toBe(
         palette.control.accent.toLowerCase(),
       );

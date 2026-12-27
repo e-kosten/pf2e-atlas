@@ -391,9 +391,8 @@
   border-radius: var(--radius-sm);
 }
 
-.pane-resizer:hover::before,
-.pane-resizer:focus-visible::before {
-  background: color-mix(in srgb, var(--focus) 24%, transparent);
+.pane-resizer:hover::before {
+  background: var(--field-border);
 }
 
 .pane-resizer[aria-disabled="true"] {
@@ -403,7 +402,13 @@
 .pane-rail:hover,
 .pane-rail:focus-visible {
   color: var(--link);
-  border-color: var(--focus);
+  border-color: var(--field-border);
+}
+
+.pane-resizer:focus-visible,
+.pane-rail:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 
 .filter-panel,

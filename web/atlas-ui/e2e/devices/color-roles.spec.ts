@@ -119,6 +119,7 @@ test("only the current route has a marker and dropdown selection survives hover 
     await page.keyboard.press("End");
     await expect(link).toBeFocused();
     await expect(row).toHaveCSS("outline-style", "solid");
+    await expect(row).toHaveCSS("outline-color", rgb(atlasPalettes[scheme].focus));
     expect(await renderedContrast(row, "ring")).toBeGreaterThanOrEqual(3);
     await page.keyboard.press("Escape");
     await expect(trigger).toBeFocused();

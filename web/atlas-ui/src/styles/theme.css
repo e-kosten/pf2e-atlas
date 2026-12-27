@@ -25,7 +25,7 @@
   --action-border: #866124;
   --resource-fill: #654513;
   --resource-text: #fffdf7;
-  --focus: #185a83;
+  --focus: #385c36;
   --hover: #efe5d4;
   --field-border: #7c6b57;
   --inspected: #7c6b57;
@@ -278,6 +278,9 @@
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
+/* Cover native controls and keyboard-scrollable regions. Component focus
+   treatments take precedence, including controls with a separate visible host. */
+:where(:focus-visible),
 a:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;

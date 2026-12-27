@@ -97,5 +97,9 @@ test("palette stops are ordered, unique and used through valid roles", () => {
     /reuse the original/,
   );
   assert.match(validate('const chip="#abcdab"')[0], /functional accent/);
+  assert.match(
+    validate('const atlasPalettes={light:{focus:"#123456"}}')[0],
+    /functional accent/,
+  );
   assert.match(validate("const chip=neutral[14]")[0], /valid palette stop/);
 });
