@@ -245,6 +245,10 @@
   visibility: hidden;
 }
 @media (max-width: 480px) {
+  /* Keep Apply on the same row so the footer leaves room for the HP choice. */
+  .encounter-condition-footer .ant-btn {
+    padding-inline: var(--space-control);
+  }
   .encounter-persistent-recovery-row--resolved {
     grid-template-columns: minmax(0, 1fr);
   }
