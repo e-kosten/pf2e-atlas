@@ -980,7 +980,6 @@ export function* branchChoices(
       answer,
       step,
       counted,
-      repeatedMember,
     }: {
       optionRequirements?: Requirements;
       joint?: ProgressionContributionView;
@@ -988,7 +987,6 @@ export function* branchChoices(
       answer?: string;
       step?: ProgressionStepView;
       counted?: boolean;
-      repeatedMember?: boolean;
     },
   ): Extract<GraphChoice, { kind: "access" }> => {
     const other = graphItemId(neighbor)!;
@@ -1041,9 +1039,14 @@ export function* branchChoices(
       reverse ||
       (!incoming &&
         ((answer && owner.kind !== "record") || offer?.label || action || binding));
-    // One member can have multiple receipts under the same pool (for
-    // example, different houses). Match those occurrences in both directions.
-    const witness = repeatedMember ? route.id : (action?.witness ?? route.id);
+    // A level filter can hide a sibling archetype offer. Its occurrence ID
+    // stays the same on either side of the edge even when only one is visible.
+    const witness =
+      (member || reverse) &&
+      route.kind === "offer" &&
+      route.mechanism.kind === "archetype_feat"
+        ? route.id
+        : (action?.witness ?? route.id);
     const occurrence = evidence
       ? JSON.stringify([
           source,
@@ -1178,7 +1181,6 @@ export function* branchChoices(
             counted:
               view.kind === "graph" &&
               !!view.page.decisions?.direct_options?.member_counts_complete,
-            repeatedMember: !!member && matching.length > 1,
           },
         );
         yield {
@@ -1264,10 +1266,7 @@ export function* branchChoices(
         const receipts = incoming ? link.step?.member_routes : undefined;
         if (receipts?.length) {
           for (const receipt of receipts)
-            yield access(next, receipt, true, {
-              action: link,
-              repeatedMember: receipts.length > 1,
-            });
+            yield access(next, receipt, true, { action: link });
           continue;
         }
         const relation = access(next, route, incoming, { action: link });

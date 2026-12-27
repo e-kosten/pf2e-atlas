@@ -334,7 +334,13 @@ test("attribute modifiers keep the exact prerequisite and restore the previous v
     if (fail && key.includes('"minimum":3')) {
       fail = false;
       await gate.promise;
-      return route.abort();
+      return route.fulfill({
+        status: 400,
+        headers: {
+          "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+        },
+        json: { code: "invalid_request", message: "Subject could not load." },
+      });
     }
     return route.fallback();
   });
@@ -357,6 +363,37 @@ test("attribute modifiers keep the exact prerequisite and restore the previous v
   await expect(page).toHaveURL(previous);
   await expect(selector).toBeFocused();
   await expect(page.getByRole("region", { name: "18 records" })).toBeVisible();
+});
+
+test("lost connectivity during a modifier change offers one shell retry and keeps the previous visit", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3AIrxtH1BFlUOS0DnQ");
+  await page.getByRole("link", { name: "Charisma +2", exact: true }).first().click();
+  const selector = page.getByRole("combobox", { name: "Required modifier" });
+  const original = page.getByRole("region", { name: "18 records" });
+  await expect(original).toBeVisible();
+  const previous = page.url();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { key } = route.request().postDataJSON();
+    if (key.includes('"minimum":3')) return route.abort();
+    return route.fallback();
+  });
+  const change = async () => {
+    await selector.press("ArrowDown");
+    await page.getByRole("option", { name: "+3", exact: true }).click();
+  };
+  await change();
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText(/Unable to connect to Atlas/);
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(1);
+  await expect(original).toBeVisible();
+  await expect(page).toHaveURL(previous);
+  await page.unroute("**/api/progression/subject");
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await expect(alert).toHaveCount(0);
+  await change();
+  await expect(page.getByRole("region", { name: "4 records" })).toBeVisible();
 });
 
 test("keeps automatic replacements scoped to the affected skill", async ({ page }) => {

@@ -865,13 +865,69 @@ test("a shared archetype member shows both offers with one action in Graph", asy
   await expect(row).toHaveCount(1);
   await expect(row).toContainText("Offered level 4 · Leroung");
   await expect(row).toContainText("Offered level 8 · Charthagnion");
-  await row.getByRole("button", { name: "Draw Knowledge is Power in graph" }).click();
-  await row
-    .getByRole("button", { name: "Remove Knowledge is Power from graph" })
-    .click();
-  await expect(
-    row.getByRole("button", { name: "Draw Knowledge is Power in graph" }),
-  ).toBeVisible();
+  const card = page
+    .locator("[data-graph-node]")
+    .filter({ hasText: "Knowledge is Power" });
+  const edge = page
+    .locator("[data-graph-connection]")
+    .filter({ hasText: "Knowledge is Power" });
+  const draw = row.getByRole("button", { name: "Draw Knowledge is Power in graph" });
+  const remove = row.getByRole("button", {
+    name: "Remove Knowledge is Power from graph",
+  });
+  await draw.click();
+  await expect(card).toHaveCount(1);
+  await expect(edge).toHaveCount(1);
+  await remove.click();
+  await expect(draw).toBeVisible();
+  await expect(edge).toHaveCount(0);
+  await expect(card).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(edge).toHaveCount(1);
+  await expect(card).toHaveCount(1);
+  await expect(remove).toBeVisible();
+});
+
+test("filtered offers keep their own connections as the level changes", async ({
+  page,
+}) => {
+  await page.goto(list("feats-srd:ZOr1FUlpJj1q6q3H"));
+  await link(page, "Chelaxian Scion archetype feats").click();
+  await expect(page.getByRole("combobox", { name: "Feat level" })).toBeVisible();
+  await page.getByText("Graph", { exact: true }).click();
+  const panel = page.getByRole("complementary", { name: "Selected graph entry" });
+  const filter = async (name: string, terms: string[]) => {
+    await panel.getByRole("combobox", { name: "Feat level" }).click();
+    await options(page).getByRole("option", { name, exact: true }).click();
+    const row = panel
+      .getByRole("link", { name: "Knowledge is Power", exact: true })
+      .locator("xpath=ancestor::li[1]");
+    for (const term of terms) await expect(row).toContainText(term);
+    if (terms.length === 1)
+      await expect(row).not.toContainText(
+        terms[0] === "Leroung" ? "Charthagnion" : "Leroung",
+      );
+  };
+  const card = page
+    .locator("[data-graph-node]")
+    .filter({ hasText: "Knowledge is Power" });
+  const draw = panel.getByRole("button", { name: "Draw Knowledge is Power in graph" });
+  const remove = panel.getByRole("button", {
+    name: "Remove Knowledge is Power from graph",
+  });
+  await filter("At level 4", ["Leroung"]);
+  await draw.click();
+  await expect(remove).toBeVisible();
+  await filter("At level 8", ["Charthagnion"]);
+  await expect(draw).toBeVisible();
+  await draw.click();
+  await expect(card).toHaveCount(1);
+  await remove.click();
+  await expect(draw).toBeVisible();
+  await expect(card).toHaveCount(1);
+  await filter("Any level", ["Leroung", "Charthagnion"]);
+  await remove.click();
+  await expect(card).toHaveCount(0);
 });
 
 test("exact levels select the matching house for the same archetype feat", async ({

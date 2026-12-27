@@ -1020,7 +1020,9 @@ export function sectionOptions(
       options.set(key, option);
     } else if (choice.kind === "access" && prior.choice.kind === "access") {
       (prior.occurrences ??= [prior.choice]).push(choice);
-      if (!row.connector) prior.connector = undefined;
+      if (direction === "down" && choice.memberLevel !== undefined)
+        prior.connector ??= row.connector;
+      else if (!row.connector) prior.connector = undefined;
     }
     if (!isComparison(choice)) choices.set(choice.id, choice);
   }

@@ -115,6 +115,7 @@ import {
   duplicateContributionCommands,
   levelSections,
   sectionOptions,
+  type InspectedChoice,
   type InspectorSection,
   inspectorRowKey,
   completedInspectorSection,
@@ -1390,33 +1391,16 @@ function GraphWorkspace({
     subject: item,
     tracedMember: graph.context?.traced_member,
     visibleNotes: new Set([...qualifications, ...(optionRules ?? [])]),
-    onShow: (
-      choice: GraphChoice,
-      direction: GraphDirection,
-      trigger: HTMLElement,
-      scope?: GraphScope,
-    ) => operate(selected, direction, trigger, choice, scope),
+    onOperate: (row: InspectedChoice, action: GraphAction, trigger: HTMLElement) =>
+      operate(selected, action, trigger, row.choice, {
+        key: row.choice.id,
+        choices: row.occurrences ?? [row.choice],
+      }),
     inspectableNode: (row: InspectorRow, direction: GraphDirection) => {
       const id = inspectorRowNode(row, direction);
       const peer = id && frame.canvas.items.get(id);
       return id && id !== selected && peer && !isJoin(peer) ? id : undefined;
     },
-    onUnpin: (choice: GraphChoice, trigger: HTMLElement) =>
-      operate(selected, "unpin", trigger, choice, {
-        key: choice.id,
-        choices: [choice],
-      }),
-    onRemove: (choice: GraphChoice, trigger: HTMLElement) =>
-      operate(
-        selected,
-        choice.kind === "access" && choice.supplier ? "collapse-up" : "collapse-down",
-        trigger,
-        choice,
-        {
-          key: choice.id,
-          choices: [choice],
-        },
-      ),
     onFollow: follow,
     onDetails: openRowDetails,
     onReference: showReference,
@@ -2439,11 +2423,9 @@ function InspectionRows({
   subject,
   tracedMember,
   visibleNotes,
-  onShow,
-  onUnpin,
+  onOperate,
   inspectableNode,
   onFollow,
-  onRemove,
   onDetails,
   onReference,
   operationFor,
@@ -2458,16 +2440,9 @@ function InspectionRows({
   subject: GraphItem;
   tracedMember?: string;
   visibleNotes: ReadonlySet<string>;
-  onUnpin: (choice: GraphChoice, trigger: HTMLElement) => void;
-  onShow: (
-    choice: GraphChoice,
-    direction: GraphDirection,
-    trigger: HTMLElement,
-    scope?: GraphScope,
-  ) => void;
+  onOperate: (row: InspectedChoice, action: GraphAction, trigger: HTMLElement) => void;
   inspectableNode: (row: InspectorRow, direction: GraphDirection) => string | undefined;
   onFollow: (id: string, trigger: HTMLElement, path?: GraphPath) => void;
-  onRemove: (choice: GraphChoice, trigger: HTMLElement) => void;
   onDetails: (
     row: InspectorRow,
     direction: GraphDirection,
@@ -2869,15 +2844,8 @@ function InspectionRows({
                   }
                   onClick={(event) => {
                     if (node) onFollow(node, event.currentTarget, path);
-                    else if (choice)
-                      onShow(
-                        choice,
-                        direction,
-                        event.currentTarget,
-                        "choice" in row && row.occurrences
-                          ? { key: id, choices: row.occurrences }
-                          : undefined,
-                      );
+                    else if ("choice" in row)
+                      onOperate(row, direction, event.currentTarget);
                   }}
                 />
               )}
@@ -2893,7 +2861,14 @@ function InspectionRows({
                     label={"Remove " + actionLabel + " from graph"}
                     title="Remove this connection"
                     icon={<Minus aria-hidden="true" />}
-                    onClick={(event) => onRemove(access, event.currentTarget)}
+                    onClick={(event) => {
+                      if ("choice" in row)
+                        onOperate(
+                          row,
+                          direction === "up" ? "collapse-up" : "collapse-down",
+                          event.currentTarget,
+                        );
+                    }}
                   />
                 )}
               {((connection && !node) || hasDetails) && (
@@ -2919,11 +2894,14 @@ function InspectionRows({
                       ? { delay: loadingFeedbackDelay }
                       : false
                   }
-                  onClick={(event) =>
-                    connection
-                      ? onUnpin(choice, event.currentTarget)
-                      : onShow(choice, direction, event.currentTarget)
-                  }
+                  onClick={(event) => {
+                    if ("choice" in row)
+                      onOperate(
+                        row,
+                        connection ? "unpin" : direction,
+                        event.currentTarget,
+                      );
+                  }}
                 >
                   {connection ? "Remove direct line" : "Draw direct line"}
                 </Button>
@@ -2943,11 +2921,9 @@ function InspectionRows({
                 rows={known.inputs}
                 direction={direction}
                 subject={subject}
-                onShow={onShow}
-                onUnpin={onUnpin}
+                onOperate={onOperate}
                 inspectableNode={inspectableNode}
                 onFollow={onFollow}
-                onRemove={onRemove}
                 onDetails={onDetails}
                 onReference={onReference}
                 operationFor={operationFor}
