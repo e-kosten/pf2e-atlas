@@ -146,7 +146,8 @@ export function ProgressionPoolLevel({
                 data-progression-input={key}
                 aria-pressed={active}
                 icon={active ? <Check size={15} aria-hidden /> : undefined}
-                type={active ? "primary" : "default"}
+                color={active ? "primary" : "default"}
+                variant="outlined"
                 onClick={({ currentTarget }) =>
                   activation?.activate({
                     destination: target,
