@@ -443,12 +443,28 @@
   inset-inline-start: calc(-1 * var(--space-control));
   border-inline-start: 1px solid var(--line);
 }
+.record-progression__level-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control);
+  max-inline-size: 100%;
+}
 .record-progression__feat-level {
-  inline-size: min(100%, 9rem);
+  inline-size: 9rem;
+}
+.record-progression__feat-level.is-number {
+  inline-size: 5rem;
+}
+.record-progression__feat-level.is-extended {
+  inline-size: 7rem;
+}
+.record-progression__level-controls [role="alert"] {
+  flex-basis: 100%;
 }
 .record-progression__feat-heading {
   display: flex;
-  max-inline-size: 21rem;
+  max-inline-size: 26rem;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
@@ -462,6 +478,8 @@
     flex-direction: column;
     align-items: flex-start;
   }
+  .record-progression__level-controls,
+  .record-progression__level-controls > [data-progression-input="level"]:first-child,
   .record-progression__feat-level {
     inline-size: 100%;
   }

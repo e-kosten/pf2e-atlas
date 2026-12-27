@@ -1186,7 +1186,7 @@ export function ProgressionWorkspace({
         intent.trigger.querySelector<HTMLElement>("input, button[aria-haspopup]");
       const pane = field && progressionScroller(field);
       requestedInput.current = edit && {
-        key: edit.change.input,
+        key: opener?.input ?? edit.change.input,
         offset:
           field && pane
             ? field.getBoundingClientRect().top - progressionScrollBounds(pane).top

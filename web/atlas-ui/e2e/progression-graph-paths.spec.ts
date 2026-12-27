@@ -175,18 +175,29 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
   );
   await expect(card(page, "Improved Flexibility")).toContainText("Leads to 3 options");
   const pool = "Fighter class feats";
-  const maximum = inspector(page).getByRole("combobox", { name: "Feat level" });
-  const limit = async (label: string) => {
-    await maximum.click();
-    await page
-      .locator(".ant-select-dropdown:visible")
-      .getByText(label, { exact: true })
-      .click();
-    await expect(
-      inspector(page)
-        .getByText(label, { exact: true })
+  const level = inspector(page).locator("[data-progression-input=level]");
+  const limit = async (n: number, mode = "Up to") => {
+    const radio = inspector(page).getByRole("radio", { name: mode, exact: true });
+    if (!(await radio.isChecked())) {
+      const previous = await level
+        .getByText(/^\d+$/)
         .filter({ visible: true })
-        .first(),
+        .first()
+        .innerText();
+      await inspector(page)
+        .getByRole("radiogroup", { name: "Feat level mode" })
+        .getByText(mode, { exact: true })
+        .click();
+      await expect(radio).toBeChecked();
+      await expect(
+        level.getByText(previous, { exact: true }).filter({ visible: true }).first(),
+      ).toBeVisible();
+    }
+    await level.getByRole("combobox").click();
+    const name = (mode === "Up to" ? "Up to level " : "At level ") + n;
+    await page.getByRole("option", { name, exact: true }).click();
+    await expect(
+      level.getByText(String(n), { exact: true }).filter({ visible: true }).first(),
     ).toBeVisible();
   };
   for (const [name, count] of [
@@ -208,11 +219,11 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
     await expect(action(page, "Remove " + offer(cap) + " from graph")).toHaveCount(1);
     await expect(action(page, "Follow " + offer(cap) + " in graph")).toHaveCount(1);
   }
-  await limit("At level 3");
+  await limit(3, "At level");
   const empty = inspector(page).getByRole("region", { name: "Options", exact: true });
   await expect(empty).toContainText("No options match this level.");
   await expect(empty.getByRole("combobox", { name: "Feat level" })).toHaveCount(1);
-  await limit("Up to level 8");
+  await limit(8);
   await expect(action(page, "Options, Level 8")).toBeVisible();
   await expect(inspector(page)).not.toContainText("No options match this level.");
   await expect(action(page, "Options, Level 10")).toHaveCount(0);
@@ -220,30 +231,26 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
     "Up to level 14 · Leads to 102 options",
   );
   await card(page, "First daily feat").click();
-  await limit("Up to level 4");
+  await limit(4);
   await card(page, "Second daily feat").click();
   await expect(
-    inspector(page)
-      .getByText("Up to level 8", { exact: true })
-      .filter({ visible: true })
-      .first(),
+    level.getByText("8", { exact: true }).filter({ visible: true }).first(),
   ).toBeVisible();
+  await expect(inspector(page).getByRole("radio", { name: "Up to" })).toBeChecked();
   await expect(action(page, "Options, Level 8")).toBeVisible();
   await action(page, "Options, Level 1").click();
   await action(page, "Draw Sudden Charge in graph").click();
   await expect(card(page, "Sudden Charge")).toHaveCount(1);
-  await limit("Up to level 14");
+  await limit(14);
   await expect(action(page, "Options, Level 14")).toBeVisible();
   await action(page, "Options, Level 1").click();
   await expect(action(page, "Follow Sudden Charge in graph")).toBeVisible();
   await card(page, "First daily feat").click();
   await expect(
-    inspector(page)
-      .getByText("Up to level 4", { exact: true })
-      .filter({ visible: true })
-      .first(),
+    level.getByText("4", { exact: true }).filter({ visible: true }).first(),
   ).toBeVisible();
-  await limit("Up to level 16");
+  await expect(inspector(page).getByRole("radio", { name: "Up to" })).toBeChecked();
+  await limit(16);
   await expect(action(page, "Options, Level 16")).toBeVisible();
   await expect(card(page, pool)).toHaveCount(0);
   await expect(card(page, "First daily feat")).toHaveCount(1);
@@ -299,7 +306,7 @@ test("a widened pool and its original offer support independent drawing and remo
   await level.click();
   await page
     .locator(".ant-select-dropdown:visible")
-    .getByText("Up to level 16", { exact: true })
+    .getByRole("option", { name: "Up to level 16", exact: true })
     .click();
   await expect(action(page, "Options, Level 16")).toBeVisible();
   await action(page, "Options, Level 1").click();
@@ -600,16 +607,28 @@ test("a general member trace survives adding and removing a verified supplier", 
     "/characters/progression?record=" + encodeURIComponent(ambition) + "&view=graph",
   );
   const human = inspector(page).getByRole("button", {
-    name: "Draw Human feats in graph",
-    exact: true,
+    name: /^Draw Human feats.* in graph$/,
   });
   await expect(human).toHaveCount(1);
   await human.click();
   await action(page, "Follow Human feats in graph").click();
   const follow = action(page, "Follow Natural Ambition in graph");
   await expect(follow).toBeVisible();
+  await action(page, "Draw Cultural Adaptability in graph").click();
+  await expect(action(page, "Remove Cultural Adaptability from graph")).toBeVisible();
+  await expect(
+    inspector(page).getByText("Through Cultural Adaptability", { exact: true }),
+  ).toHaveCount(0);
+  await expect(inspector(page)).not.toContainText("Available for the immediate pick.");
   await action(page, "Draw Human in graph").click();
   await expect(action(page, "Remove Human from graph")).toBeVisible();
+  await expect(action(page, "Follow Cultural Adaptability in graph")).toBeVisible();
+  await expect(card(page, "Human feats")).toHaveCount(1);
+  await expect(card(page, "Human feats")).toContainText("Leads to 42 options");
+  await expect(follow).toBeVisible();
+  await action(page, "Remove Cultural Adaptability from graph").click();
+  await expect(action(page, "Remove Human from graph")).toBeVisible();
+  await expect(card(page, "Human feats")).toHaveCount(1);
   await expect(follow).toBeVisible();
   await expect(card(page, "Natural Ambition")).toHaveCount(1);
   await action(page, "Remove Human from graph").click();

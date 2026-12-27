@@ -30,9 +30,25 @@ export function levelPicker(page: Page) {
 
 export async function selectFeatLevel(page: Page, level: number | "any") {
   await requestFeatLevel(page, level);
-  await expect(
-    catalogOptions(page).locator("[data-progression-input=level]"),
-  ).toContainText(level === "any" ? "Any level" : "At level " + level);
+  const options = catalogOptions(page);
+  const exact = options.getByRole("radio", { name: "At level", exact: true });
+  const value = options.locator("[data-progression-input=level]");
+  if (await exact.count()) {
+    await expect(exact).toBeChecked();
+    await expect(
+      value
+        .getByText(level === "any" ? "Any" : String(level), { exact: true })
+        .filter({ visible: true })
+        .first(),
+    ).toBeVisible();
+  } else {
+    await expect(
+      value
+        .getByText(level === "any" ? "Any level" : "At level " + level, { exact: true })
+        .filter({ visible: true })
+        .first(),
+    ).toBeVisible();
+  }
 }
 
 export async function requestFeatLevel(page: Page, level: number | "any") {

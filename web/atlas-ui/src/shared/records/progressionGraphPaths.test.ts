@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { GraphModel, GraphPath } from "./progressionGraphModel";
-import { graphInspectionTarget, unresolvedVisits } from "./progressionGraphVisit";
+import {
+  activeArrival,
+  graphInspectionTarget,
+  unresolvedVisits,
+} from "./progressionGraphVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import {
   graphContents,
@@ -136,6 +140,22 @@ describe("support through shared steps", () => {
 });
 
 describe("shared arrivals", () => {
+  it("keeps the source and read in sync when a supplier is drawn beside a general visit", () => {
+    const { graph, connect } = fixture();
+    connect("provider", "pool", "offer", ["A"]);
+    const canvas = graphContents(graph);
+    const card = canvas.items.get("pool")!;
+    const saved: GraphVisitSnapshot = {
+      selected: "pool",
+      frame: { graph, canvas } as GraphVisitSnapshot["frame"],
+      active: { anchor: "pool", target: { kind: "record", record_key: "pool" } },
+    };
+    expect(graphInspectionTarget(saved)?.visit_scope).toBeUndefined();
+    expect(activeArrival(saved, card)).toBeUndefined();
+    saved.active = undefined;
+    expect(graphInspectionTarget(saved)?.visit_scope).toBe("A");
+    expect(activeArrival(saved, card)?.label).toBe("A");
+  });
   it.each([
     ["A", "B"],
     ["B", "A"],

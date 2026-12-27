@@ -1320,9 +1320,6 @@ test("browses a complete printed class feat level and preserves it after reading
   ).toHaveCount(8);
   await selectFeatLevel(page, 1);
   const initialLevel = feats.getByRole("list", { name: "Level 1", exact: true });
-  await expect(feats.locator("[data-progression-input=level]")).toContainText(
-    "At level 1",
-  );
   const listPosition = (list: Element) => {
     const { left, top } = list.getBoundingClientRect();
     const section = list.closest("section")!.getBoundingClientRect();
@@ -1383,9 +1380,7 @@ test("Back restores the feat level and opener visible during a level change", as
     await page.goBack();
     await expect(opener).toBeFocused();
     await expect(levelOne).toBeVisible();
-    await expect(feats.locator("[data-progression-input=level]")).toContainText(
-      "Any level",
-    );
+    await expect(feats.locator("[data-progression-input=level]")).toHaveText("Any");
   } finally {
     release();
   }

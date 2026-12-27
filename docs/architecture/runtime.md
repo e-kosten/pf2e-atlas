@@ -702,9 +702,12 @@ in reverse. The role of the relationship determines
 whether that number belongs on the comparison row. A card can represent several validated visits.
 The service compares selection purpose, effective constraints and the
 complete member set before paging or filtering by a browsing maximum.
-Independent daily slots keep their identity. Sources with the same offer
-can converge on one card. A selection of the same member for the same
-purpose can also converge across distinct pools.
+List uses the same comparison for reverse links as Graph uses for cards.
+An immediate pick with continuing access shares the full catalog with
+ordinary access. The concrete offer alone supplies the immediate subset
+and any exception for that pick. Independent daily slots retain their own
+identity. A selection of the same member for the same purpose can also
+converge across distinct pools.
 
 The browser retains the exact visits on the drawn connections. It checks
 members against each participating offer and reads effects in their

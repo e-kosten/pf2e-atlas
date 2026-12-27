@@ -2267,9 +2267,12 @@ usual reading positions.
 
 Use the shared choice picker with explicit pages for long path inputs.
 Scrolling inside a page leaves the result set unchanged. Keep the short
-selector for finite sets. Place the single feat level field beside Options.
-Group exact levels and maximums in the same picker when both are available.
+selector for finite sets. Place the level controls beside Options. When a
+pool supports exact and maximum levels, pair **At level** and **Up to**
+with a number picker. Keep the number on a mode switch and give each
+option its full accessible label. For exact levels alone, use one picker.
 The visit supplies the current value, supported values and offer limit.
+Keep an uncommitted mode local until the user picks a number.
 
 List has one active path. Place controls with the choices they affect.
 Prepare the next visit before committing history, retain the current

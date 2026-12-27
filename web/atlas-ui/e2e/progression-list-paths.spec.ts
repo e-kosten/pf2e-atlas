@@ -522,10 +522,15 @@ test("only distinct daily feat paths need labels, and shared conditions appear o
       optionsList.getByText(/until your next daily preparations/),
     ).toHaveCount(1);
     const level = optionsList.getByRole("combobox", { name: "Feat level" });
+    await expect(optionsList.getByRole("radio", { name: "Up to" })).toBeChecked();
     await level.click();
-    await options(page)
-      .getByText(cap === 8 ? "Up to level 14" : "Up to level 8", { exact: true })
-      .click();
+    const target = cap === 8 ? 14 : 8;
+    const item = options(page).getByRole("option", {
+      name: "Up to level " + target,
+      exact: true,
+    });
+    await expect(item).toHaveText(String(target));
+    await item.click();
     const through = page
       .getByRole("region", { name: "Available through" })
       .getByRole("listitem")
@@ -540,7 +545,7 @@ test("only distinct daily feat paths need labels, and shared conditions appear o
       optionsList.getByText(/until your next daily preparations/),
     ).toHaveCount(cap === 8 ? 0 : 1);
     await level.click();
-    await options(page).getByText("Any level", { exact: true }).click();
+    await options(page).getByRole("option", { name: "Any level", exact: true }).click();
     await expect(
       optionsList.locator("ul.record-progression__relations > li"),
     ).toHaveCount(117);
@@ -561,6 +566,7 @@ test("immediate ancestry picks keep their own counts while opening the full qual
   const members = page.getByRole("region", { name: "Options", exact: true });
   for (const [record, title, now, total] of [
     ["feats-srd:qUZnrueC2a0zf95N", "Goblin feats", 17, 41],
+    ["feats-srd:IUQPZnHQYQbnxFzo", "Oread feats", 9, 24],
     ["feats-srd:Z56DtGBd3AcZOCeG", "Choose an ancestry", 22, 50],
   ] as const) {
     await page.goto(list(record));
@@ -570,6 +576,10 @@ test("immediate ancestry picks keep their own counts while opening the full qual
       .click();
     if (title === "Choose an ancestry")
       await members.getByRole("link", { name: "Elf", exact: true }).click();
+    if (title === "Oread feats")
+      await expect(
+        members.getByText("Ignore the lineage limit for this pick."),
+      ).toBeVisible();
     await expect(
       members.getByText("Choose one of " + now + " 1st-level feats now.", {
         exact: true,
@@ -582,6 +592,56 @@ test("immediate ancestry picks keep their own counts while opening the full qual
       total,
     );
   }
+});
+
+test("one Human feats link separates general access from the immediate pick", async ({
+  page,
+}) => {
+  await page.goto(list(ambition));
+  const providers = page.getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  const human = providers.getByRole("link", { name: /^Human feats/ });
+  await expect(human).toHaveCount(1);
+  await expect(providers.getByRole("listitem")).toHaveCount(2);
+  await human.click();
+  const members = page.getByRole("region", { name: "Options", exact: true });
+  const rows = members.locator("ul.record-progression__relations > li");
+  const immediate = members.getByText("Available for the immediate pick.", {
+    exact: true,
+  });
+  await expect(rows).toHaveCount(42);
+  await expect(immediate).toHaveCount(0);
+  await link(page, "Human feats through Cultural Adaptability").click();
+  await expect(immediate).toHaveCount(19);
+  await expect(rows).toHaveCount(42);
+  await expect(members).toContainText("Choose one of 19 1st-level feats now.");
+  await page.goBack();
+  await expect(immediate).toHaveCount(0);
+  await expect(rows).toHaveCount(42);
+});
+
+test("switching the level mode keeps a two-digit level on a narrow phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto(list("classfeatures:W2rwudMNcAxs8VoX"));
+  await link(page, "Second daily feat").click();
+  const members = page.getByRole("region", { name: "Options", exact: true });
+  const mode = members.getByRole("radiogroup", { name: "Feat level mode" });
+  const level = members.locator("[data-progression-input=level]");
+  const rows = members.locator("ul.record-progression__relations > li");
+  await expect(rows).toHaveCount(102);
+  await mode.getByText("At level").click();
+  await expect(rows).toHaveCount(9);
+  await expect(level).toHaveText("14");
+  await expect(mode.getByRole("radio", { name: "At level" })).toBeFocused();
+  await expect(level.getByRole("combobox")).toBeInViewport();
+  await page.goBack();
+  await expect(mode.getByRole("radio", { name: "Up to" })).toBeChecked();
+  await expect(level).toHaveText("14");
+  await expect(rows).toHaveCount(102);
 });
 
 test("reverse catalog links pair each offer with its own level, source and conditions", async ({

@@ -45,7 +45,9 @@ export function activeArrival(saved: GraphVisitSnapshot, item: GraphItem) {
     const exact = item.arrivals?.filter((a) =>
       sameTarget(arrivalTarget(saved, a), active.target),
     );
-    if (exact?.length === 1) return exact[0];
+    // Drawing a single supplier beside an explicit general visit does not
+    // switch that visit to the supplier's rules.
+    return exact?.length === 1 ? exact[0] : undefined;
   }
   if (item.arrivals?.length === 1) return item.arrivals[0];
 }

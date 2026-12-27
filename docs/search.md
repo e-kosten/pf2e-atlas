@@ -551,11 +551,13 @@ In Graph, the downstream arrow on **Improved Flexibility** draws **Ultimate
 Flexibility** and both daily feat choices. Follow **First daily feat** or **Second daily
 feat** to **Fighter class feats**. The maximum starts at 8 for the first
 and 14 for the second. Lower it to compare feats up to a particular level.
-Raise it past the offer or choose **Any level** to browse the ordinary
-pool. **Back** restores the offer. Class, general and skill feat pools all
-offer **At level** for an exact level and **Up to level** for a maximum
-in the same field. For example, **At level 6** keeps the first daily
-offer. **Up to level 14** leaves that offer.
+Choose **At level** to see only feats of the selected level. Switch back to
+**Up to** to include lower levels. Both modes keep the number you picked.
+Class, general and skill feats use these controls in both views.
+
+Raising the level past the offer or choosing **Any** opens the ordinary
+pool. For example, selecting **At level** and **6** keeps the first daily
+offer. Choosing **14** leaves that offer. **Back** restores it.
 
 List follows one path at a time. In Graph, draw **Reach Spell** from the
 Wizard choices, then try **Fighter**. You can return to the Wizard path and
@@ -564,8 +566,13 @@ separately. **Follow** locates a drawn destination and **Explore from here**
 starts a new graph. Changing views keeps your path. Drawing a connection
 leaves your answers unchanged.
 
-Under **Available through**, compare the sources of a choice. For example,
-open **Choose a deity** from **Cleric Dedication**. In List, use **Choose a
+Open **Natural Ambition** and follow **Human feats** under **Available
+through**. Several sources grant access to this same pool. In List, follow
+**Human feats through Cultural Adaptability** to see which feats you
+can take immediately. The other feats remain available for later.
+
+Some sources change which options you can see. Open **Choose a deity**
+from **Cleric Dedication**. In List, use **Choose a
 deity through Avenger** to follow that path. In Graph, draw Avenger to see
 its smaller pool alongside the original. Draw Vindicator to see how both
 sources lead to the same smaller pool.

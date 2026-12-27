@@ -695,10 +695,12 @@ it.each(["deity", "bard-muse", undefined])(
 
 function pendingSubject() {
   let resolve!: (result: ProgressionSubjectResponse) => void;
-  const promise = new Promise<ProgressionSubjectResponse>((done) => {
+  let reject!: (error: Error) => void;
+  const promise = new Promise<ProgressionSubjectResponse>((done, fail) => {
     resolve = done;
+    reject = fail;
   });
-  return { resolve, promise };
+  return { resolve, reject, promise };
 }
 
 const pool = { kind: "pool", key: "pool:elf" } as const;
@@ -1353,7 +1355,49 @@ it("rejects answers and picker pages for another target, input, query, offset or
   });
 });
 
-it("edits exact and maximum through one level field and restores the traced member", async () => {
+function levelContext(level?: string, previous?: string) {
+  const path = contextRead(level, previous);
+  if (path.result.kind !== "path_context") throw new Error();
+  path.result.context.controls = [];
+  path.result.context.traced_member = "feats:higher";
+  path.result.context.levels = [
+    { key: "exact:9", title: "At level 9" },
+    { key: "9", title: "Up to level 9" },
+  ];
+  path.result.context.level = level;
+  return path;
+}
+
+it("keeps the chosen maximum mode while its first number is pending, failed and retried", async () => {
+  const held = pendingSubject();
+  getProgressionSubject.mockImplementation(async ({ visit_scope }) =>
+    poolView(visit_scope),
+  );
+  pathRead
+    .mockResolvedValueOnce(levelContext())
+    .mockReturnValueOnce(held.promise)
+    .mockResolvedValueOnce(levelContext("9"));
+  setup(undefined, pool);
+  const maximum = () => screen.getByRole("radio", { name: "Up to" });
+  const field = await screen.findByRole("combobox", { name: "Feat level" });
+  fireEvent.click(maximum());
+  fireEvent.mouseDown(field);
+  fireEvent.click(await screen.findByRole("option", { name: "Up to level 9" }));
+  await waitFor(() => expect(pathRead).toHaveBeenCalledTimes(2));
+  expect(maximum()).toBeChecked();
+  expect(pathRead.mock.calls[1][0].read).toMatchObject({
+    edit: { input: "level", operation: "set", value: "9" },
+  });
+  held.reject(new Error("offline"));
+  const retry = await screen.findByRole("button", { name: "Retry" });
+  expect(maximum()).toBeChecked();
+  fireEvent.click(retry);
+  await waitFor(() => expect(getProgressionSubject).toHaveBeenCalledTimes(2));
+  expect(pathRead.mock.calls[2][0]).toEqual(pathRead.mock.calls[1][0]);
+  expect(maximum()).toBeChecked();
+});
+
+it("chooses the level mode before a number and restores the traced member", async () => {
   const view = poolView();
   if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
   const member = view.result.options.entries[0];
@@ -1370,17 +1414,7 @@ it("edits exact and maximum through one level field and restores the traced memb
   );
   pathRead.mockImplementation(async ({ read, visit_scope }) => {
     if (read.kind !== "path_context") throw new Error();
-    const level = read.edit?.value;
-    const path = contextRead(level, visit_scope);
-    if (path.result.kind !== "path_context") throw new Error();
-    path.result.context.controls = [];
-    path.result.context.traced_member = "feats:higher";
-    path.result.context.levels = [
-      { key: "exact:9", title: "At level 9" },
-      { key: "9", title: "Up to level 9" },
-    ];
-    path.result.context.level = level;
-    return path;
+    return levelContext(read.edit?.value, visit_scope);
   });
   const router = setup(undefined, pool);
   const higher = await screen.findByRole("link", { name: "Higher feat" });
@@ -1388,11 +1422,18 @@ it("edits exact and maximum through one level field and restores the traced memb
     expect(higher.closest("li")).toHaveAttribute("aria-current", "true"),
   );
   const field = () => screen.getByRole("combobox", { name: "Feat level" });
+  const exact = screen.getByRole("radio", { name: "At level" });
+  const maximum = screen.getByRole("radio", { name: "Up to" });
+  expect(exact).toBeChecked();
+  fireEvent.click(maximum);
+  expect(maximum).toBeChecked();
+  fireEvent.click(exact);
+  expect(pathRead).toHaveBeenCalledTimes(1);
   fireEvent.mouseDown(field());
-  expect(
-    await screen.findByRole("option", { name: "Up to level 9" }),
-  ).toBeInTheDocument();
-  fireEvent.click(screen.getByRole("option", { name: "At level 9" }));
+  const option = await screen.findByRole("option", { name: "At level 9" });
+  expect(option).toHaveTextContent("9");
+  expect(screen.queryByRole("option", { name: "Up to level 9" })).toBeNull();
+  fireEvent.click(option);
   await waitFor(() => expect(getProgressionSubject).toHaveBeenCalledTimes(2));
   expect(pathRead.mock.calls[1][0].read).toMatchObject({
     edit: { input: "level", operation: "set", value: "exact:9" },
