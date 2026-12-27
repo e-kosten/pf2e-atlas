@@ -266,14 +266,26 @@ export function transferGraph(
   if (!saved?.frame || saved.staleError || saved.generation !== generation) return;
   const prior = graphInspectionTarget(saved);
   const exact = subjectId(target);
-  const selected = saved.frame.canvas.items.has(exact)
-    ? exact
-    : ([...saved.frame.canvas.items].find(
-        ([, card]) =>
-          card.arrivals?.some((a) => subjectId(a.target) === exact) ||
-          (graphSubject(card) && subjectId(graphSubject(card)!) === exact),
-      )?.[0] ??
-      (anchor && graphItemId(linkItem(anchor))));
+  const items = saved.frame.canvas.items;
+  // A member can be displayed on a shared card. Both an exact visit and
+  // the service's anchor for an edited visit must resolve that same card.
+  function locate(visit: ProgressionTarget) {
+    const id = subjectId(visit);
+    if (items.has(id)) return id;
+    for (const [key, card] of items) {
+      const subject = graphSubject(card);
+      if (
+        (subject && sameTarget(subject, visit)) ||
+        card.arrivals?.some((a) => sameTarget(a.target, visit))
+      )
+        return key;
+    }
+  }
+  const base = anchor && linkedTarget(anchor);
+  const selected =
+    locate(target) ??
+    (base && locate(base)) ??
+    (anchor && graphItemId(linkItem(anchor)));
   if (!selected) return;
   // Widening a real offer previews the general collection. Keep both
   // the drawing and its camera intact. Only Draw may add the new source.
@@ -308,9 +320,11 @@ export function transferGraph(
       preview,
       offer:
         anchor?.step?.offer ??
-        saved.frame.canvas.items
+        items
           .get(selected)
-          ?.arrivals?.find((a) => subjectId(a.target) === exact)?.step.offer,
+          ?.arrivals?.find(
+            (a) => sameTarget(a.target, target) || (base && sameTarget(a.target, base)),
+          )?.step.offer,
     },
     bookmark: { fullscreen: saved.bookmark?.fullscreen, entry: { inspectorTop: 0 } },
   };
@@ -952,9 +966,12 @@ function scanVisits(
   owner: ProgressionTarget,
   context?: ProgressionPathContextView,
   ambiguous = false,
+  activeOffer?: string,
 ) {
   const arrivals = item.arrivals ?? [];
-  const current = arrivals.find((a) => subjectId(a.target) === subjectId(owner));
+  const current =
+    arrivals.find((a) => sameTarget(a.target, owner)) ??
+    arrivals.find((a) => a.step.offer === activeOffer);
   const scan = scanBranch(
     client,
     root,
@@ -981,7 +998,7 @@ function scanVisits(
   const visited = new Set([subjectId(owner)]);
   for (const arrival of arrivals) {
     const address = subjectId(arrival.target);
-    if (visited.has(address) && owner.visit_scope) continue;
+    if (arrival === current || (visited.has(address) && owner.visit_scope)) continue;
     visited.add(address);
     const peer = scanBranch(
       client,
@@ -1726,6 +1743,7 @@ export function useProgressionGraph(
           owner,
           inspect ? context.data : undefined,
           inspect && !!ambiguous,
+          inspect ? visits.active?.offer : undefined,
         );
         if (inspect && context.isPending) scan.pending = true;
         if (inspect && context.error) scan.error ??= context.error;

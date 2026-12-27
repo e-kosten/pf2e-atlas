@@ -6,11 +6,13 @@ import { useRef, useState, type ReactElement, type ReactNode } from "react";
 export function GraphPathChooser({
   children,
   content,
+  opener,
   open,
   onDismiss,
 }: {
   children: ReactElement;
   content: ReactNode;
+  opener?: string;
   open?: boolean;
   onDismiss?: () => void;
 }) {
@@ -52,6 +54,7 @@ export function GraphPathChooser({
         <section
           ref={choices}
           role="dialog"
+          data-progression-path-choice={opener}
           tabIndex={-1}
           aria-label="Choose a path"
           className="progression-page__path-choices"

@@ -32,7 +32,12 @@ import {
 
 // The selected provider and input can both stay on the canvas while an
 // earlier answer changes which choices their joint decision can offer.
-type GraphContribution = ProgressionContributionView & { binding?: string };
+type GraphEndpoint = ProgressionSubjectView & { displayKey?: string };
+type GraphContribution = ProgressionContributionView & {
+  binding?: string;
+  provider: GraphEndpoint;
+  input: GraphEndpoint;
+};
 
 export type Arrival = {
   title?: string;
@@ -74,6 +79,7 @@ export type GraphItem = {
   offerMaximum?: number;
   // Derived from surviving connectors. A traced source title keeps its
   // own destination, while Follow can return to an exact drawn occurrence.
+  placedMembers?: ReadonlyMap<string, string>;
   origins?: readonly { source: ProgressionTarget; path: GraphPath }[];
 };
 
@@ -87,6 +93,8 @@ export type GraphPath = {
   label?: string;
   via?: GraphItem;
   viaOffer?: string;
+  /** A joint result depends on the arrival at its input, not just its provider. */
+  inputOffer?: string;
   evidence?: Arrival & { kind: "offer" | "member" | "consequence" };
 };
 type GraphRoute = ProgressionRoute & { path?: GraphPath };
@@ -364,8 +372,9 @@ export function seedPrerequisiteChains(
   return { ...graph, nodes, requirements };
 }
 
-export function graphNodeItem(node: ProgressionSubjectView): GraphItem {
+export function graphNodeItem(node: GraphEndpoint): GraphItem {
   return {
+    displayKey: node.displayKey,
     kind:
       node.subject.kind === "record"
         ? "record"
@@ -403,8 +412,10 @@ function requirementCardKind(entry: ProgressionRequirementView): GraphItem["kind
   return entry.body.kind;
 }
 
-export function graphNodeId(node: ProgressionSubjectView) {
-  return subjectId({ ...node.subject, visit_scope: node.visit_scope });
+export function graphNodeId(node: GraphEndpoint) {
+  return (
+    node.displayKey ?? subjectId({ ...node.subject, visit_scope: node.visit_scope })
+  );
 }
 
 export function junctionId(context: GraphContribution) {
@@ -423,13 +434,18 @@ export function junctionId(context: GraphContribution) {
 function bindContribution(
   item: GraphItem,
   context: ProgressionContributionView,
+  current: ProgressionTarget,
   binding?: string,
 ): GraphContribution {
-  const current = graphSubject(item);
   if (current?.kind !== "record" || (!current.visit_scope && !binding)) return context;
   const bind = (node: ProgressionSubjectView) =>
     node.subject.kind === "record" && node.subject.record_key === current.record_key
-      ? { ...node, visit_scope: current.visit_scope, option_count: item.optionCount }
+      ? {
+          ...node,
+          displayKey: graphItemId(item),
+          visit_scope: current.visit_scope,
+          option_count: item.optionCount,
+        }
       : node;
   return {
     ...context,
@@ -628,6 +644,28 @@ export function graphContents(graph: GraphModel): GraphContents {
       sourceInPath.add(edge.target);
     const owner = source && graphSubject(source);
     for (const route of edge.access ?? []) {
+      // A reverse grant can draw a scoped record before its choice. Keep the
+      // existing card when the same purpose and member are verified from the
+      // pool, including a second supplier joining the pool later.
+      const member = route.path?.evidence;
+      if (
+        source &&
+        member?.kind === "member" &&
+        member.target.kind === "record" &&
+        member.target.visit_scope
+      ) {
+        const alias = selectionCard(
+          member.target.record_key,
+          member.step,
+          route.path?.owner.kind === "pool" ? "pool" : "decision",
+        );
+        if (alias && alias !== edge.target) {
+          const pool = items.get(edge.source)!;
+          const placedMembers = new Map(pool.placedMembers);
+          placedMembers.set(alias, edge.target);
+          items.set(edge.source, { ...pool, placedMembers });
+        }
+      }
       // A contribution without a junction also has an input → provider
       // segment. Its label belongs to the result, never the shared source.
       if (route.path?.anchor === edge.target) continue;
@@ -993,7 +1031,7 @@ export function* branchChoices(
     const owner = offer?.owner ?? graphSubject(item)!;
     const ownerKey = subjectId(owner);
     const binding = !incoming && ownerKey !== id ? ownerKey : undefined;
-    const contribution = joint && bindContribution(item, joint, binding);
+    const contribution = joint && bindContribution(item, joint, owner, binding);
     const source = contribution
       ? graphNodeId(contribution.provider)
       : incoming
@@ -1006,11 +1044,17 @@ export function* branchChoices(
     const next = graphSubject(neighbor);
     const reverse =
       incoming && (action?.role === "decision" || action?.role === "pool");
+    const scopedGrant =
+      !incoming &&
+      !contribution &&
+      route.kind === "effect" &&
+      next?.kind === "requirement" &&
+      next.visit_scope;
     const proof =
       supplied ||
       member ||
       (reverse && action?.step) ||
-      (!incoming && action && prior?.step);
+      (!incoming && (action || scopedGrant) && prior?.step);
     const evidence: GraphPath["evidence"] =
       proof && proof.offer && next
         ? {
@@ -1047,20 +1091,24 @@ export function* branchChoices(
       route.mechanism.kind === "archetype_feat"
         ? route.id
         : (action?.witness ?? route.id);
-    const occurrence = evidence
-      ? JSON.stringify([
-          source,
-          target,
-          evidence.step.offer,
-          evidence.kind,
-          witness,
-          ...(evidence.predecessor ? [evidence.predecessor] : []),
-        ])
-      : contribution
-        ? JSON.stringify([source, junctionId(contribution), target, route.id])
-        : binding && (!answer || owner.kind === "record")
-          ? JSON.stringify([source, target, route.id, binding, witness])
-          : JSON.stringify([source, target, route.id]);
+    // For a scoped grant the endpoints already identify the exact path,
+    // including edits. Its reverse read can precede the membership proof.
+    const occurrence = scopedGrant
+      ? JSON.stringify([source, target, route.id])
+      : evidence
+        ? JSON.stringify([
+            source,
+            target,
+            evidence.step.offer,
+            evidence.kind,
+            witness,
+            ...(evidence.predecessor ? [evidence.predecessor] : []),
+          ])
+        : contribution
+          ? JSON.stringify([source, junctionId(contribution), target, route.id])
+          : binding && (!answer || owner.kind === "record")
+            ? JSON.stringify([source, target, route.id, binding, witness])
+            : JSON.stringify([source, target, route.id]);
     const path: GraphPath | undefined = bound
       ? {
           id: occurrence,
@@ -1071,6 +1119,7 @@ export function* branchChoices(
           witness,
           answer: reverse && owner.kind === "record" ? owner.record_key : answer,
           label: offer?.label,
+          inputOffer: contribution ? prior?.step.offer : undefined,
         }
       : undefined;
     return {
@@ -1124,7 +1173,9 @@ export function* branchChoices(
         next.target?.kind === "record" &&
         (step?.independent || next.target.visit_scope)
       ) {
-        next.displayKey = selectionCard(next.target.record_key, step, action?.role);
+        const projected = selectionCard(next.target.record_key, step, action?.role);
+        next.displayKey =
+          projected && (item.placedMembers?.get(projected) ?? projected);
         next.sourceLabel = offer?.providerLabel ?? item.sourceLabel ?? item.label;
       }
       if (graphItemId(next) === id) continue;
@@ -1286,8 +1337,18 @@ export function* branchChoices(
         ...(view.page.contributions ?? []),
       ]) {
         const next = graphNodeItem(neighbor);
+        // The card can represent several visits. A grant returns to its
+        // supplying occurrence, even when that is not the displayed visit.
+        const origin =
+          incoming && neighbor.visit_scope && !contribution
+            ? item.origins?.find(
+                ({ path }) =>
+                  path.witness === route.id &&
+                  subjectId(path.owner) === graphNodeId(neighbor),
+              )?.path
+            : undefined;
+        if (origin) next.displayKey = origin.anchor;
         if (graphItemId(next) === id) continue;
-        const incoming = view.direction === "incoming";
         if (
           !incoming &&
           neighbor.visit_scope &&
@@ -1297,6 +1358,10 @@ export function* branchChoices(
           next.visitSource = id;
         }
         const link = access(next, route, incoming, { joint: contribution });
+        if (origin) {
+          link.id = origin.id;
+          link.route = { ...route, path: origin };
+        }
         yield { ...link, fromLink: true };
       }
       for (const record of view.page.dependents)
@@ -1331,7 +1396,7 @@ export function retainFocusedGrants(
     for (const route of edge.access) {
       if (route.kind !== "effect" || route.outcome.effect.kind !== "proficiency")
         continue;
-      const id = JSON.stringify([source, edge.target, route.id]);
+      const id = route.path?.id ?? JSON.stringify([source, edge.target, route.id]);
       if (!choices.has(id))
         choices.set(id, {
           id,
@@ -1781,8 +1846,6 @@ export function collapseGraphBranch(
         cutsAccess = true;
         continue;
       }
-      link(input, source);
-      link(source, input);
     }
     const cut =
       !draw && (direction === "up" ? !!routeIds || target === id : source === id);
@@ -1801,7 +1864,12 @@ export function collapseGraphBranch(
     access.set(key, kept === routes ? bundle : { ...bundle, routes: kept });
   }
   retractPaths(graph, access);
-  for (const { source, target, routes } of access.values()) {
+  for (const { source, target, routes, draw } of access.values()) {
+    if (draw) {
+      const input = graphNodeId(draw.contribution.input);
+      link(input, source);
+      link(source, input);
+    }
     for (const route of routes) {
       const middle = route.path?.via && graphItemId(route.path.via);
       if (middle) {

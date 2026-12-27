@@ -706,20 +706,25 @@ export function ProgressionWorkspace({
         if (!current || current.pages.length < section.data.pages.length)
           client.setQueryData(section.key, section.data);
       }
+      const findOpener = () => {
+        if ("pathTrigger" in origin)
+          return [
+            ...pane.querySelectorAll<HTMLElement>("[data-progression-path-trigger]"),
+          ].find(
+            (button) => button.dataset.progressionPathTrigger === origin.pathTrigger,
+          );
+        if (origin.input) return progressionInputElement(pane, origin.input);
+        const toolbar = embedded?.toolbar ?? pane.parentElement;
+        if (origin.modifier)
+          return toolbar?.querySelector<HTMLInputElement>(
+            ".progression-modifier input",
+          );
+        return matchingOpenerLinks(origin.header ? toolbar : pane, origin.href)[
+          origin.occurrence
+        ];
+      };
       const restore = () => {
-        const links = origin.modifier
-          ? []
-          : matchingOpenerLinks(
-              origin.header ? (embedded?.toolbar ?? pane.parentElement) : pane,
-              origin.href,
-            );
-        const link = origin.input
-          ? progressionInputElement(pane, origin.input)
-          : origin.modifier
-            ? (
-                embedded?.toolbar ?? pane.parentElement
-              )?.querySelector<HTMLInputElement>(".progression-modifier input")
-            : links[origin.occurrence];
+        const link = findOpener();
         if (!link) return false;
         const scroller = progressionScroller(pane.firstElementChild ?? pane);
         if (scroller && origin.offset != null) {
@@ -1027,6 +1032,10 @@ export function ProgressionWorkspace({
     const scroller = progressionScroller(
       content.current?.firstElementChild ?? content.current,
     );
+    // The popover link is destroyed on navigation. Restore its persistent button.
+    const pathTrigger = trigger.closest<HTMLElement>("[data-progression-path-choice]")
+      ?.dataset.progressionPathChoice;
+    if (pathTrigger) return { pathTrigger, entry, scroll: scroller?.scrollTop };
     const input = trigger.closest<HTMLElement>("[data-progression-input]")?.dataset
       .progressionInput;
     if (input) return { modifier: true, input, entry, scroll: scroller?.scrollTop };

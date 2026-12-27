@@ -119,7 +119,16 @@ export function supportingPaths(graph: GraphContents, selected: string) {
       if (matching.length) proved = true;
       nodes.add(edge.source);
       edges.add(edge.id);
-      if (!evidence.length) queue.push([edge.source, offer]);
+      if (!evidence.length) {
+        // Only the contributor leg is constrained to the input's arrival.
+        // The other leg can come from an independent provider.
+        const inputs = edge.access?.flatMap(({ path }) =>
+          path?.anchor === edge.source && path.inputOffer ? [path.inputOffer] : [],
+        );
+        if (inputs?.length)
+          for (const input of inputs) queue.push([edge.source, input]);
+        else queue.push([edge.source, offer]);
+      }
       for (const proof of matching)
         queue.push([
           edge.source,
@@ -214,6 +223,10 @@ export function retractPaths(previous: GraphModel, access: GraphModel["access"])
   for (const edge of access.values())
     for (const route of edge.routes) {
       const path = route.path;
+      if (path?.inputOffer) {
+        const input = key(path.anchor, path.inputOffer);
+        if (priorInputs.has(input)) requires.set(path.id, input);
+      }
       const p = path?.evidence;
       if (!path || !p) continue;
       const output = key(edge.target, p.step.offer);

@@ -1079,6 +1079,12 @@ test("a shared member keeps verified effects, one List path and independently re
   );
   await page.keyboard.press("Escape");
   await expect(picker).toBeHidden();
+  const pivot = action("Explore from here");
+  await pivot.click();
+  await paths.first().press("Enter");
+  await expect(page).toHaveURL(/record=deities/);
+  await page.goBack();
+  await expect(pivot).toBeFocused();
   await page.getByText("List", { exact: true }).click();
   await picker.getByRole("button", { name: "Vindicator" }).click();
   await expect(page).toHaveURL(/view=list/);

@@ -73,6 +73,19 @@ export function followVisit(
   if (!frame) return;
   const card = frame.canvas.items.get(id);
   const from = frame.canvas.items.get(saved.selected ?? frame.graph.anchor);
+  // A reverse grant returns to the edited member that supplied it. The
+  // representative arrival can describe the same member before the edit.
+  if (
+    path?.anchor === id &&
+    path.owner.kind === "record" &&
+    (path.evidence?.kind === "consequence" || path.inputOffer)
+  )
+    return {
+      anchor: id,
+      target: path.owner,
+      path: path.id,
+      offer: path.inputOffer ?? path.evidence?.step.offer,
+    };
   if (card?.arrivals?.length) {
     const prior = from && activeArrival(saved, from);
     const provider = from && graphSubject(from);

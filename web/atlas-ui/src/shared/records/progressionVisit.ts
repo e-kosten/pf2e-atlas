@@ -39,6 +39,7 @@ export type ProgressionViewState = {
 
 export type ProgressionOpener = (
   | { modifier: true }
+  | { modifier?: false; pathTrigger: string }
   | { modifier?: false; href: string; occurrence: number; header?: boolean }
 ) & {
   full?: boolean;

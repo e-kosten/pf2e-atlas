@@ -1642,6 +1642,7 @@ function GraphWorkspace({
           {pivot &&
             (graph.ambiguous ? (
               <GraphPathChooser
+                opener="pivot"
                 content={graph.ambiguous.map((a) => (
                   <ProgressionSubjectLink
                     key={a.step.offer}
@@ -1653,7 +1654,7 @@ function GraphWorkspace({
                   </ProgressionSubjectLink>
                 ))}
               >
-                <Button size="small" type="link">
+                <Button size="small" type="link" data-progression-path-trigger="pivot">
                   Explore from here
                 </Button>
               </GraphPathChooser>
@@ -2086,16 +2087,19 @@ function GraphSection({
     // and keep the draw command available when the row is collapsed.
     const singleMember = context && open && total === 1;
     const scope = { key: group.key, choices };
+    const path =
+      first && "choice" in first && first.choice.kind === "access"
+        ? first.choice.route.path
+        : undefined;
+    const input = context?.input.visit_scope
+      ? graph.frame?.canvas.items.get(graphNodeId(context.input))
+      : undefined;
+    const supplier = input?.arrivals?.find((a) => a.step.offer === path?.inputOffer);
     const inputPath =
-      direction === "up" &&
-      first &&
-      "choice" in first &&
-      first.choice.kind === "access" &&
-      first.choice.route.path?.label
-        ? first.choice.route.path.label
-        : context?.input.visit_scope
-          ? graph.frame?.canvas.items.get(graphNodeId(context.input))?.visitLabel
-          : undefined;
+      (direction === "up" && path?.label) ||
+      (supplier && (input?.arrivals?.length ?? 0) > 1
+        ? "Through " + supplier.label
+        : input?.visitLabel);
     const label = context
       ? [context.provider.label + " with " + context.input.label, inputPath]
           .filter(Boolean)
@@ -2670,6 +2674,7 @@ function InspectionRows({
                 title={
                   titleTarget && alternatives ? (
                     <GraphPathChooser
+                      opener={display.id}
                       content={alternatives.map((arrival) =>
                         member && arrival.target.kind !== "record" ? (
                           <MemberTitlePath
@@ -2701,6 +2706,7 @@ function InspectionRows({
                       <Button
                         size="small"
                         type="link"
+                        data-progression-path-trigger={display.id}
                         aria-label={qualifier ? actionLabel : undefined}
                       >
                         {access?.alternate

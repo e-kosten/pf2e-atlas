@@ -82,6 +82,109 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
   await expect(source).toHaveCount(1);
 });
 
+async function drawAndFollow(page: Page, name: string) {
+  await action(page, "Draw " + name + " in graph").click();
+  await action(page, "Follow " + name + " in graph").click();
+}
+
+test("entering Graph at a granted skill reuses its member when tracing back through the choice", async ({
+  page,
+}) => {
+  test.setTimeout(75_000);
+  const member = "Bloodline: Aberrant";
+  const skill = "Trained in Occultism";
+  await page.goto(
+    "/characters/progression?record=classes%3A15Yc1r6s9CEhSTMe&view=list",
+  );
+  for (const name of ["Choose a bloodline", member, skill])
+    await page.getByRole("link", { name, exact: true }).click();
+  await expect(page.getByRole("heading", { name: skill, exact: true })).toBeVisible();
+  await page.getByText("Graph", { exact: true }).click();
+  await inspector(page)
+    .getByRole("button", { name: /^Class features/ })
+    .click();
+  await drawAndFollow(page, member);
+  await drawAndFollow(page, "Choose a bloodline");
+  await action(page, "Draw Sorcerer Dedication in graph").click();
+  await expect(action(page, "Follow Sorcerer Dedication in graph")).toBeVisible();
+  await action(page, "Follow " + member + " in graph").click();
+  await expect(action(page, "Follow " + skill + " in graph")).toBeVisible();
+  await expect(card(page, member)).toHaveCount(1);
+  await expect(card(page, "Sorcerer Dedication")).toHaveCount(1);
+});
+
+test("editing a shared member keeps the drawing and its skill returns to the edited visit", async ({
+  page,
+}) => {
+  test.setTimeout(75_000);
+  await page.goto(
+    "/characters/progression?record=classfeatures%3AD8qtAo2w4jsqjBrM&view=graph",
+  );
+  await drawAndFollow(page, "Choose a spellcasting archetype");
+  await drawAndFollow(page, "Psychic Dedication");
+  await selectInput(page, "Conscious mind", "The Distant Grasp");
+  await expect(currentPath(page)).toContainText("The Distant Grasp");
+  await expect(currentPath(page)).toContainText("Leads to 9 options");
+  await expect(card(page, "Eldritch Trickster")).toHaveCount(1);
+  await action(page, "Draw Telekinetic Projectile in graph").click();
+  await expect(card(page, "Telekinetic Projectile")).toHaveCount(1);
+  await drawAndFollow(page, "Trained in Occultism");
+  await inspector(page)
+    .getByRole("region", { name: "Available through", exact: true })
+    .getByRole("button", { name: /^Feats ·/ })
+    .click();
+  await action(page, "Follow Psychic Dedication in graph").click();
+  await expect(currentPath(page)).toContainText("The Distant Grasp");
+  await expect(currentPath(page)).toContainText("Leads to 9 options");
+  await expect(action(page, "Follow Telekinetic Projectile in graph")).toBeVisible();
+  await expect(card(page, "Psychic Dedication")).toHaveCount(1);
+  await expect(card(page, "Eldritch Trickster")).toHaveCount(1);
+});
+
+test("removing a shared supplier retires only its contributed benefit", async ({
+  page,
+}) => {
+  test.setTimeout(75_000);
+  await page.goto(
+    "/characters/progression?record=classes%3AInq4gH3P5PYjSQbD&view=graph",
+  );
+  const choice = "Choose a conscious mind";
+  await drawAndFollow(page, choice);
+  await action(page, "Draw Psychic Dedication in graph").click();
+  await expect(action(page, "Follow Psychic Dedication in graph")).toBeVisible();
+  await drawAndFollow(page, "The Tangible Dream");
+  await expect(
+    inspector(page).getByRole("region", {
+      name: "Psi Development with The Tangible Dream · Through Psychic Dedication",
+      exact: true,
+    }),
+  ).toBeVisible();
+  for (const via of ["Psychic class spells", "Psi Development"]) {
+    await action(page, "Draw Imaginary Weapon via " + via + " in graph").click();
+    await expect(
+      action(page, "Follow Imaginary Weapon via " + via + " in graph"),
+    ).toBeVisible();
+  }
+  await expect(card(page, "Psi Development")).toHaveCount(1);
+  await card(page, "Second psi cantrip").click();
+  const highlighted = page.locator("[data-connector-endpoint]");
+  await expect(
+    highlighted.filter({ has: card(page, "Psychic Dedication") }),
+  ).toHaveCount(1);
+  await expect(highlighted.filter({ has: card(page, "Psychic") })).toHaveCount(0);
+  await card(page, choice).click();
+  await action(page, "Remove Psychic Dedication from graph").click();
+  await expect(card(page, "Psychic Dedication")).toHaveCount(0);
+  await expect(card(page, "Psi Development")).toHaveCount(0);
+  await expect(card(page, "Second psi cantrip")).toHaveCount(0);
+  await expect(card(page, "Imaginary Weapon")).toHaveCount(1);
+  await card(page, "The Tangible Dream").click();
+  await expect(
+    action(page, "Follow Imaginary Weapon via Psychic class spells in graph"),
+  ).toBeVisible();
+  await expect(inspector(page)).not.toContainText("Psi Development");
+});
+
 test("following each first cantrip carries just that decision through the graph", async ({
   page,
 }) => {
