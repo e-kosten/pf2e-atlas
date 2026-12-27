@@ -859,11 +859,18 @@ export function* branchChoices(
         ...view.page.links,
         ...(view.page.contributions ?? []),
       ]) {
-        if (graphItemId(graphNodeItem(neighbor)) === id) continue;
+        const next = graphNodeItem(neighbor);
+        if (graphItemId(next) === id) continue;
+        if (
+          !incoming &&
+          neighbor.visit_scope &&
+          neighbor.subject.kind === "requirement"
+        )
+          next.visitLabel = "Through " + item.label;
         const link = access(
-          graphNodeItem(neighbor),
+          next,
           route,
-          view.direction === "incoming",
+          incoming,
           undefined,
           contribution && bindContribution(item, contribution),
         );

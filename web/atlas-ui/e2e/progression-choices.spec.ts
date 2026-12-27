@@ -11,6 +11,45 @@ const link = (page: Page, name: string) =>
 const options = (page: Page) =>
   page.getByRole("region", { name: "Options", exact: true });
 
+test("a member’s trained skill returns to the same grant in List and Graph", async ({
+  page,
+}) => {
+  test.setTimeout(75_000);
+  await page.goto(
+    "/characters/progression?record=classes%3A15Yc1r6s9CEhSTMe&view=list",
+  );
+  const bloodline = "Bloodline: Aberrant";
+  const skill = "Trained in Occultism";
+  await link(page, "Choose a bloodline").click();
+  await link(page, bloodline).click();
+  await expect(
+    page.getByRole("heading", { name: bloodline, exact: true }),
+  ).toBeVisible();
+  await expect(link(page, skill)).toBeVisible();
+  const member = page.url();
+  expect(new URL(member).searchParams.has("scope")).toBe(true);
+  await link(page, skill).click();
+  await expect(page.getByRole("heading", { name: skill, exact: true })).toBeVisible();
+  await link(page, bloodline).click();
+  await expect(page).toHaveURL(member);
+
+  await page.getByText("Graph", { exact: true }).click();
+  const inspector = page.locator(".progression-graph__inspector");
+  const action = (name: string) => inspector.getByRole("button", { name, exact: true });
+  await action("Draw " + skill + " in graph").click();
+  await action("Follow " + skill + " in graph").click();
+  await expect(
+    inspector.getByRole("heading", { name: skill, exact: true }),
+  ).toBeVisible();
+  await inspector.getByRole("button", { name: /^Class features/ }).click();
+  await action("Follow " + bloodline + " in graph").click();
+  await expect(
+    inspector.getByRole("heading", { name: bloodline, exact: true }),
+  ).toBeVisible();
+  await expect(page.locator(".progression-graph__card")).toHaveCount(2);
+  await expect(page.locator("[data-graph-connection]")).toHaveCount(1);
+});
+
 test("a failed choice continuation keeps the first page, then retries its exact scope and restores a later member", async ({
   page,
 }) => {

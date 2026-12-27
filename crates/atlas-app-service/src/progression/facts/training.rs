@@ -66,7 +66,17 @@ pub(super) fn bind_grants(
             )
             && catalog.member_training(member).contains(&term)
         {
-            link.neighbor.visit_scope = scope(route, member)?;
+            match &link.neighbor.subject {
+                ProgressionSubject::Requirement { .. } => {
+                    link.neighbor.visit_scope = scope(route, member)?
+                }
+                ProgressionSubject::Record { record_key } if *record_key == member.to_string() => {
+                    let mut source = ChoiceScope::offered(catalog, route, family);
+                    source.member = Some(member.clone());
+                    link.neighbor.visit_scope = Some(source.encode()?);
+                }
+                _ => {}
+            }
         }
     }
     Ok(())
@@ -87,18 +97,23 @@ pub(super) fn links(
     Ok(result)
 }
 
-pub(super) fn describe(
-    retrieval: &ChoiceProjection<'_>,
+pub(super) struct Selected<'a> {
+    pub route: &'a BuildRoute,
+    pub member: &'a RecordKey,
+    term: Training,
+}
+
+pub(super) fn resolve<'a>(
+    catalog: &'a BuildCatalog,
     target: &Target,
-    binding: &Binding,
-    node: &mut ProgressionSubjectView,
-) -> AppServiceResult<()> {
-    let (Some(provider), Some(member), Target::Trained(name)) =
-        (&binding.provider, &binding.member, target)
-    else {
+    binding: &'a Binding,
+) -> AppServiceResult<Option<Selected<'a>>> {
+    let Some(provider) = &binding.provider else {
+        return Ok(None);
+    };
+    let (Some(member), Target::Trained(name)) = (&binding.member, target) else {
         return Err(invalid());
     };
-    let catalog = &retrieval.catalog;
     let (route, term) = catalog
         .from_provider(provider)
         .filter(|r| r.candidates.contains(member))
@@ -109,10 +124,25 @@ pub(super) fn describe(
                 .map(|t| (r, t))
         })
         .ok_or_else(invalid)?;
+    Ok(Some(Selected {
+        route,
+        member,
+        term,
+    }))
+}
+
+pub(super) fn describe(
+    retrieval: &ChoiceProjection<'_>,
+    target: &Target,
+    selected: &Selected<'_>,
+    node: &mut ProgressionSubjectView,
+) -> AppServiceResult<()> {
+    node.qualifications.push(format!(
+        "Through {}.",
+        member_title(retrieval, &selected.route.provider)?
+    ));
     node.qualifications
-        .push(format!("Through {}.", member_title(retrieval, provider)?));
-    node.qualifications
-        .extend(qualifications(&term, route.decision.mode));
+        .extend(qualifications(&selected.term, selected.route.decision.mode));
     node.facts.push(requirement_link(target, None, None)?);
     Ok(())
 }

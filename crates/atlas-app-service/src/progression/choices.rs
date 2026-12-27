@@ -69,7 +69,7 @@ impl ChoiceScope {
             .map(|value| format!("v1:{value}"))
             .map_err(|_| invalid())
     }
-    fn offered(catalog: &BuildCatalog, route: &BuildRoute, choice: BuildChoice) -> Self {
+    pub(super) fn offered(catalog: &BuildCatalog, route: &BuildRoute, choice: BuildChoice) -> Self {
         Self {
             choice,
             route: Self::discriminator(catalog, route),

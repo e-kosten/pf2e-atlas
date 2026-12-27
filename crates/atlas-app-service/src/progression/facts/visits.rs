@@ -18,13 +18,6 @@ fn reverse_path(
     binding: &Binding,
     choice: BuildChoice,
 ) -> AppServiceResult<Option<ProgressionLinkView>> {
-    // Only member training binds a particular provider. Divine skill
-    // links trace the deity and can have several eligible providers.
-    if binding.provider.is_some()
-        && !atlas_record::progression::facts::training::has_training(choice)
-    {
-        return Ok(None);
-    }
     let scope = ChoiceScope {
         route: None,
         choice,
@@ -153,11 +146,12 @@ fn describe(
     target: &Target,
     binding: &Binding,
     node: &mut ProgressionSubjectView,
+    training: Option<&training::Selected<'_>>,
     source_only: bool,
 ) -> AppServiceResult<()> {
     node.visit_scope = binding.encode()?;
-    if binding.provider.is_some() {
-        training::describe(retrieval, target, binding, node)?
+    if let Some(training) = training {
+        training::describe(retrieval, target, training, node)?
     }
     if let Some(skill) = &binding.skill {
         node.qualifications.push(format!(
@@ -342,11 +336,7 @@ pub(in crate::progression) fn subject(
         return Ok(Some(ordinary));
     };
     let binding = Binding::parse(request.visit_scope.as_deref())?;
-    if binding.provider.is_some()
-        && (!matches!(target, Target::Trained(_)) || binding.member.is_none())
-    {
-        return Err(invalid());
-    }
+    let training = training::resolve(&retrieval.catalog, &target, &binding)?;
     if target == Target::Individual || binding.member.is_some() && target.member().is_some() {
         return Err(invalid());
     }
@@ -390,10 +380,22 @@ pub(in crate::progression) fn subject(
     }
     let visit = visit.as_ref();
     let sources = || sources(retrieval, &request.key, shared, &binding);
+    let providers = |offset, extra| -> AppServiceResult<_> {
+        let mut page = incoming(visit, extra, offset)?;
+        if let Some(selected) = &training {
+            training::bind_grants(
+                &retrieval.catalog,
+                selected.route,
+                selected.member,
+                &mut page,
+            )?;
+        }
+        Ok(page)
+    };
     let dependents = |offset| outgoing(retrieval, &request.key, &target, &binding, offset, visit);
     let result = match request.read {
         ProgressionSubjectRead::Overview {} => {
-            let inputs = incoming(visit, sources()?, 0)?;
+            let inputs = providers(0, sources()?)?;
             let outputs = dependents(0)?;
             let mut result = if let Some(visit) = visit {
                 workspace::subject_overview(retrieval, visit, inputs, outputs)?
@@ -405,7 +407,14 @@ pub(in crate::progression) fn subject(
                 source_only(request, &target, name.as_deref(), inputs, outputs)?
             };
             if let ProgressionSubjectResult::Overview { node, .. } = &mut result {
-                describe(retrieval, &target, &binding, node, visit.is_none())?;
+                describe(
+                    retrieval,
+                    &target,
+                    &binding,
+                    node,
+                    training.as_ref(),
+                    visit.is_none(),
+                )?;
             }
             result
         }
@@ -415,7 +424,7 @@ pub(in crate::progression) fn subject(
             scope: None,
         } => {
             let page = match direction {
-                ProgressionPathDirection::Incoming => incoming(visit, sources()?, offset)?,
+                ProgressionPathDirection::Incoming => providers(offset, sources()?)?,
                 ProgressionPathDirection::Outgoing => {
                     if binding.skill.is_some() {
                         sources()?;

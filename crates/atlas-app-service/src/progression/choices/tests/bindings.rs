@@ -321,6 +321,115 @@ impl Walk {
     }
 }
 
+// Standard training is projected by the published grant. The candidate
+// row and both directions of the grant must lead to the same path.
+fn check_standard_grants(
+    p: &ChoiceProjection<'_>,
+    route: &BuildRoute,
+    member: &RecordKey,
+    scope: &ChoiceScope,
+    links: &mut Vec<ProgressionLinkView>,
+) {
+    let candidate = candidate_page(
+        p,
+        &BTreeSet::from([member.clone()]),
+        route,
+        Some(scope),
+        0,
+        false,
+    )
+    .unwrap();
+    let expected: Vec<_> = candidate.entries[0].facts.iter().filter(|l| {
+                    matches!(&l.subject, ProgressionSubject::Requirement { key } if matches!(Target::from_key(key), Some(Target::Trained(_))))
+                }).collect();
+    assert!(!expected.is_empty());
+    let mut offset = 0;
+    let mut granted = Vec::new();
+    loop {
+        let mut result = ProgressionResult::Graph {
+            subject: ProgressionSubject::Record {
+                record_key: member.to_string(),
+            },
+            direction: Outgoing,
+            offset,
+            scope: Some(ProgressionConnectionScope::Outcomes),
+            page: graph::record_paths(
+                p,
+                member,
+                Outgoing,
+                offset,
+                Some(ProgressionConnectionScope::Outcomes),
+                LIST_PAGE_SIZE,
+                graph::Options::default(),
+            )
+            .unwrap(),
+        };
+        facts::record(p, member, Some(route), &mut result).unwrap();
+        let ProgressionResult::Graph { page, .. } = result else {
+            unreachable!()
+        };
+        granted.extend(page.links);
+        let Some(next) = page.next_offset else { break };
+        offset = next;
+    }
+
+    let encoded = scope.encode().unwrap();
+    for fact in expected {
+        assert!(
+            !links.iter().any(|l| l.subject == fact.subject),
+            "duplicate grant {scope:?}: {fact:?}"
+        );
+        let ProgressionSubject::Requirement { key } = &fact.subject else {
+            unreachable!()
+        };
+        let mut missing = granted
+            .iter()
+            .filter(|grant| {
+                grant.neighbor.subject == fact.subject
+                    && grant.neighbor.visit_scope == fact.visit_scope
+            })
+            .map(|grant| grant.route.id())
+            .collect::<BTreeSet<_>>();
+        assert!(
+            !missing.is_empty(),
+            "missing scoped grant {scope:?}: {fact:?}"
+        );
+        let mut offset = 0;
+        loop {
+            let read = ProgressionSubjectRead::Connections {
+                direction: Incoming,
+                offset,
+                scope: None,
+            };
+            let req = request(key, fact.visit_scope.clone(), read);
+            let ProgressionSubjectResult::Connections { page, .. } =
+                facts::subject(p, &req).unwrap().unwrap()
+            else {
+                unreachable!()
+            };
+            for grant in page.links {
+                if missing.remove(grant.route.id()) {
+                    assert_eq!(
+                        grant.neighbor.visit_scope.as_ref(),
+                        Some(&encoded),
+                        "{fact:?}"
+                    );
+                }
+            }
+            let Some(next) = page.next_offset else { break };
+            if missing.is_empty() {
+                break;
+            }
+            offset = next;
+        }
+        assert!(
+            missing.is_empty(),
+            "missing reverse grants {missing:?} for {scope:?}"
+        );
+        links.push(fact.clone());
+    }
+}
+
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn audit_restricted_bindings() {
@@ -373,56 +482,7 @@ fn audit_restricted_bindings() {
             if route.decision.mode == Terms::Standard
                 && !training_for(catalog, &route.decision, member).is_empty()
             {
-                let candidate = candidate_page(
-                    &p,
-                    &BTreeSet::from([member.clone()]),
-                    route,
-                    Some(&scope),
-                    0,
-                    false,
-                )
-                .unwrap();
-                let expected: Vec<_> = candidate.entries[0].facts.iter().filter(|l| {
-                    matches!(&l.subject, ProgressionSubject::Requirement { key } if matches!(Target::from_key(key), Some(Target::Trained(_))))
-                }).collect();
-                assert!(!expected.is_empty());
-                let mut offset = 0;
-                let mut granted = Vec::new();
-                loop {
-                    let mut result = ProgressionResult::Graph {
-                        subject: ProgressionSubject::Record {
-                            record_key: member.to_string(),
-                        },
-                        direction: Outgoing,
-                        offset,
-                        scope: Some(ProgressionConnectionScope::Outcomes),
-                        page: graph::record_paths(
-                            &p,
-                            member,
-                            Outgoing,
-                            offset,
-                            Some(ProgressionConnectionScope::Outcomes),
-                            LIST_PAGE_SIZE,
-                            graph::Options::default(),
-                        )
-                        .unwrap(),
-                    };
-                    facts::record(&p, member, Some(route), &mut result).unwrap();
-                    let ProgressionResult::Graph { page, .. } = result else {
-                        unreachable!()
-                    };
-                    granted.extend(page.links.into_iter().map(|l| l.neighbor));
-                    let Some(next) = page.next_offset else { break };
-                    offset = next;
-                }
-                for fact in expected {
-                    assert!(granted.iter().any(|n| n.subject == fact.subject && n.visit_scope == fact.visit_scope), "missing scoped grant {scope:?}: {fact:?}");
-                    assert!(
-                        !links.iter().any(|l| l.subject == fact.subject),
-                        "duplicate grant {scope:?}: {fact:?}"
-                    );
-                    links.push(fact.clone());
-                }
+                check_standard_grants(&p, route, member, &scope, &mut links);
             }
             let mut operands = consequences(
                 &route.provider,

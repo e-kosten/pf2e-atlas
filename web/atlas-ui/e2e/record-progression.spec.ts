@@ -995,7 +995,11 @@ test("keeps a fullscreen Follow destination through a record drawer and full pag
     exact: true,
   });
   await expect(origin).toBeVisible();
+  await expect(graph.locator("[data-inspecting]")).toHaveCount(0);
   const modalBody = graph.locator(".ant-modal-body");
+  await expect
+    .poll(() => modalBody.evaluate((el) => el.scrollHeight - el.clientHeight))
+    .toBeGreaterThan(0);
   await modalBody.evaluate((element) => element.scrollTo(0, element.scrollHeight));
   const scroll = () => modalBody.evaluate((element) => element.scrollTop);
   const startingTop = await scroll();
