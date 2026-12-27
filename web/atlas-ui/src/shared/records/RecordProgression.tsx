@@ -757,8 +757,12 @@ function ProgressionList({
     choices,
     facts,
     direct_options,
-    qualifications,
+    workspace_header,
   } = data.result;
+  const origin = workspace_header?.selection?.provider.label;
+  const qualifications = origin
+    ? [...new Set(["Through " + origin, ...(data.result.qualifications ?? [])])]
+    : data.result.qualifications;
   const showAccessProviders = routes.entries.length > 0 || routes.next_offset != null;
   const showAncestryRoutes = access.entries.length > 0 || access.next_offset != null;
   const bothAccessRoutes =

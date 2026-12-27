@@ -720,26 +720,27 @@ can independently reach the same member.
 Ordinary record links and related views of a fact are navigation. Actual
 prerequisites, conditional contributions and grants retain their evidence.
 
-Record Progression List opts into a 72-entry page budget for its
-ordinary bounded reads. Both views read direct candidates, shared candidates
-and sources in separate 72-entry pages. Ordinary Graph pages use 12 entries.
-Exact class feat levels retain their larger 96-entry
-budget and typed requirement directions retain their 100-entry budget. A read
-uses its selected budget for continuation. Both List hosts automatically
-request subsequent pages for the selected level and open branches, with at
-most two concurrent continuations per mounted List. Inactive tabs pause new
-requests. The finder, Graph and CLI retain their own read policies.
+Finder uses 72-entry pages for direct options, shared choices, collection
+members and sources in both views, including level-filtered collections.
+Ordinary record pages use 72 entries in List and 12 in Graph. Typed
+requirement directions use 100. The separate service read for feat groups
+retains its 96-entry budget for exact and unlisted class feat levels.
+Continuations use the same budget as the initial request. Both List hosts
+automatically request subsequent pages for the selected level and open
+branches, with at most two concurrent continuations per mounted List.
+Inactive tabs pause new requests.
 
-The feat browser reads ordered pages for Any level, an exact
-level, or the explicit unlisted group. Class, native ancestry, versatile
-heritage, and archetype use the same browser contract. Membership and
-printed or offered level are selected before the service hydrates the page's
-prerequisites and evidence. A continuation can extend a group without repeating
-its heading. Advancement choices use the class slot's maximum level for Search.
+The service specifies which level filters each collection supports.
+Finder presents Any level, At level, Up to and Unlisted as applicable.
+Class, native ancestry, versatile heritage and archetype use the same
+collection contract. Membership and printed or offered level are selected
+before the service hydrates prerequisites and evidence. A continuation can
+extend a group without repeating its heading. Advancement choices use the
+class slot's maximum level for Search.
 Structured browsing returns complete ordered directory groups per
-category. The ancestry directory reports exact heritage counts, and the selected
-ancestry's family read carries the heritage record identities. Mixed subject
-search retains its separate continuation.
+category. The ancestry directory reports exact heritage counts. Finder
+uses the heritage collection to browse members. Mixed subject search
+retains its separate continuation.
 
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement

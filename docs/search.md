@@ -507,7 +507,9 @@ If you follow **Choose a deity** to **Sarenrae** first, **Choose a cause**
 shows the five causes her followers can consider. **View all causes** restores
 all seven for the dedication.
 
-When a choice is the only decision, Atlas shows its candidates directly.
+When a named choice is the only decision, the count includes its candidates.
+On **Adopted Ancestry**, open **Choose an ancestry** to see them.
+
 In Graph, compare the counts in the side panel before drawing a connection.
 Cards with known next choices show the same positive count. **2 of 6 on graph** tells you
 how many of that group's connections you have drawn. Drawing or removing

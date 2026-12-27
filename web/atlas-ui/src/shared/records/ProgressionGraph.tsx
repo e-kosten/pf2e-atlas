@@ -2627,10 +2627,14 @@ function InspectionRows({
             ? display.target
             : undefined;
         const member = direction === "down" && subject.step && path?.answer;
+        const variants =
+          direction === "up" && "choice" in row && row.occurrences
+            ? row.occurrences
+            : access?.variants;
         const routes =
           ambiguous &&
           !member &&
-          access?.variants?.flatMap((route) => {
+          variants?.flatMap((route) => {
             if (route.kind !== "access" || !route.action) return [];
             const proof = route.route.path?.evidence;
             const via = ambiguous.find(
@@ -2641,7 +2645,7 @@ function InspectionRows({
         const alternatives = member
           ? ambiguous
           : routes && new Set(routes.map((a) => subjectId(a.target))).size > 1
-            ? routes
+            ? [...new Map(routes.map((a) => [a.step.offer, a])).values()]
             : undefined;
         const operation = choice && operationFor(choice);
         const action = node

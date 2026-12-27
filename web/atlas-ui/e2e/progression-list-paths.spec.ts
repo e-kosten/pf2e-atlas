@@ -840,6 +840,40 @@ test("reverse catalog links pair each offer with its own level, source and condi
   }
 });
 
+test("a shared archetype member shows both offers with one action in Graph", async ({
+  page,
+}) => {
+  await page.goto(list("feats-srd:ZOr1FUlpJj1q6q3H"));
+  await link(page, "Chelaxian Scion archetype feats").click();
+  const options = page.getByRole("region", { name: "Options", exact: true });
+  const member = options.getByRole("link", { name: "Knowledge is Power", exact: true });
+  await expect(member).toHaveCount(1);
+  await expect(
+    options.getByRole("heading", { name: "Options", exact: true }),
+  ).toHaveText("Options (30)");
+  await page.getByText("Graph", { exact: true }).click();
+  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(
+    inspector.getByRole("heading", { name: "Options (30)", exact: true }),
+  ).toBeVisible();
+  const six = inspector.getByRole("button", { name: "Options, Level 6", exact: true });
+  await expect(six).toBeVisible();
+  if ((await six.getAttribute("aria-expanded")) === "false") await six.click();
+  const row = inspector
+    .getByRole("link", { name: "Knowledge is Power", exact: true })
+    .locator("xpath=ancestor::li[1]");
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText("Offered level 4 · Leroung");
+  await expect(row).toContainText("Offered level 8 · Charthagnion");
+  await row.getByRole("button", { name: "Draw Knowledge is Power in graph" }).click();
+  await row
+    .getByRole("button", { name: "Remove Knowledge is Power from graph" })
+    .click();
+  await expect(
+    row.getByRole("button", { name: "Draw Knowledge is Power in graph" }),
+  ).toBeVisible();
+});
+
 test("exact levels select the matching house for the same archetype feat", async ({
   page,
 }) => {

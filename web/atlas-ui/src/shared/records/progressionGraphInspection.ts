@@ -64,6 +64,7 @@ import {
   accessSelector,
   routeLevel,
   distinctPrintedLevel,
+  routeLevelFact,
 } from "./progressionAccessPresentation";
 
 export type InspectedChoice = {
@@ -326,6 +327,15 @@ export function inspectorRowPresentation(
   const facts = (summaries[0] ?? []).filter((fact) =>
     summaries.every((summary) => summary.includes(fact)),
   );
+  if (groupKind === "direct_options" && occurrences) {
+    for (const route of routes) {
+      if (route.kind !== "offer") continue;
+      const detail = [routeLevelFact(route), ...relationshipNotes(route)]
+        .filter((term): term is string => !!term && !facts.includes(term))
+        .join(" · ");
+      if (detail && !facts.includes(detail)) facts.push(detail);
+    }
+  }
   if (occurrences?.length && accessRoute && presentation(accessRoute)) {
     facts.push(occurrences.length + " paths");
   }
@@ -1003,14 +1013,6 @@ export function sectionOptions(
     }
     const { choice } = row;
     const key = choice.kind === "access" ? optionKey(choice, direction) : choice.id;
-    const answer =
-      choice.kind === "access" && direction === "down"
-        ? (choice.route.path?.answer ?? key)
-        : key;
-    if (!isComparison(choice)) {
-      answers.add(answer);
-      if (row.connector) drawn.add(answer);
-    }
     const prior = options.get(key);
     if (!prior) {
       const option = { ...row };
@@ -1024,8 +1026,15 @@ export function sectionOptions(
   }
   // Non-choice relationships still report complete coverage of a provider,
   // including each declared occurrence. Qualified answers count once.
-  for (const [key, option] of options)
-    if (!option.connector && answers.has(key)) drawn.delete(key);
+  for (const [key, { choice, connector }] of options) {
+    if (isComparison(choice)) continue;
+    const answer =
+      choice.kind === "access" && direction === "down"
+        ? (choice.route.path?.answer ?? key)
+        : key;
+    answers.add(answer);
+    if (connector) drawn.add(answer);
+  }
   return {
     total: answers.size,
     rowCount: display.length,
@@ -1037,6 +1046,20 @@ export function sectionOptions(
 
 function optionKey(choice: Offer, direction: GraphDirection) {
   const { route } = choice;
+  if (
+    direction === "up" &&
+    !choice.supplier &&
+    choice.action?.step &&
+    (choice.action.role === "pool" || choice.action.role === "decision")
+  )
+    return JSON.stringify(["member", choice.source]);
+  if (direction === "down" && choice.memberLevel !== undefined)
+    return JSON.stringify([
+      "member",
+      choice.target,
+      route.path?.answer,
+      choice.alternate ? choice.id : undefined,
+    ]);
   const mechanism = "mechanism" in route ? route.mechanism : undefined;
   return JSON.stringify([
     direction === "up" ? choice.source : choice.target,

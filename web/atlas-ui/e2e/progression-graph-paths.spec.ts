@@ -723,6 +723,7 @@ async function sharedHumanFeats(page: Page, reverse = false) {
   await expect(card(page, "Human feats")).toHaveCount(1);
   await expect(card(page, "Human feats")).toContainText("Leads to 42 options");
   await expect(follow).toBeVisible();
+  await page.getByRole("button", { name: "Fit View" }).click();
   await card(page, "Natural Ambition").click();
   await card(page, "Human feats").click();
   await expect(action(page, "Cultural Adaptability")).toBeVisible();
@@ -741,13 +742,60 @@ test("the supplier chosen after following a shared member survives reload", asyn
   await action(page, "Draw Adapted Cantrip in graph").click();
   await action(page, "Follow Adapted Cantrip in graph").click();
   const paths = inspector(page).getByRole("group", { name: "Drawn paths" });
+  const upstream = inspector(page).getByRole("region", {
+    name: "Available through",
+    exact: true,
+  });
+  const follow = action(page, "Follow Human feats in graph");
+  await expect(follow).toHaveCount(1);
+  await upstream.getByRole("button", { name: "Human feats", exact: true }).click();
+  const picker = page.getByRole("dialog", { name: "Choose a path" });
+  await expect(picker.getByRole("link")).toHaveText(["Human", "Cultural Adaptability"]);
+  await page.keyboard.press("Escape");
   await paths.getByRole("button", { name: "Human", exact: true }).click();
   await expect(inspector(page)).toContainText("Through Human");
+  await expect(follow).toHaveCount(1);
+  await expect(
+    upstream.getByRole("link", { name: "Human feats", exact: true }),
+  ).toHaveCount(1);
   await page.reload();
   await expect(
     inspector(page).getByRole("heading", { name: "Adapted Cantrip", exact: true }),
   ).toBeVisible();
   await expect(inspector(page)).toContainText("Through Human");
+});
+
+test("a detached member keeps the last remaining source and its terms", async ({
+  page,
+}) => {
+  await sharedHumanFeats(page, true);
+  await action(page, "Draw Adapted Cantrip in graph").click();
+  await action(page, "Follow Adapted Cantrip in graph").click();
+  const panel = inspector(page);
+  const sources = panel.getByRole("region", { name: "Available through", exact: true });
+  await panel
+    .getByRole("group", { name: "Drawn paths" })
+    .getByRole("button", { name: "Cultural Adaptability", exact: true })
+    .click();
+  await expect(panel).toContainText("Through Cultural Adaptability");
+  await expect(
+    sources.getByRole("link", { name: "Human feats", exact: true }),
+  ).toHaveCount(1);
+  await action(page, "Follow Human feats in graph").click();
+  await action(page, "Remove Human from graph").click();
+  await action(page, "Follow Adapted Cantrip in graph").click();
+  await expect(panel).toContainText("Available for the immediate pick.");
+  await sources
+    .getByRole("button", { name: /Remove from graph for Available through/ })
+    .click();
+  await expect(card(page, "Human feats")).toHaveCount(0);
+  await expect(panel).toContainText("Through Cultural Adaptability");
+  await expect(panel).toContainText("Available for the immediate pick.");
+  await page.getByText("List", { exact: true }).click();
+  await expect(page).toHaveURL(/view=list/);
+  await expect(
+    page.getByText("Through Cultural Adaptability", { exact: true }),
+  ).toBeVisible();
 });
 
 test("a general member trace survives adding and removing a verified supplier", async ({
@@ -763,6 +811,10 @@ test("a general member trace survives adding and removing a verified supplier", 
   await page.getByRole("button", { name: "Back to graph entry" }).click();
   await action(page, "Draw Adapted Cantrip in graph").click();
   await expect(action(page, "Remove Adapted Cantrip from graph")).toBeVisible();
+  await expect(page.locator(".progression-graph__viewport")).not.toHaveAttribute(
+    "data-layout-motion",
+    "",
+  );
   await page.getByRole("button", { name: "Fit View" }).click();
   await page
     .getByRole("button", { name: /Human feats .*Adapted Cantrip/ })

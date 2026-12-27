@@ -466,10 +466,13 @@ export function ProgressionWorkspace({
     enabled: false,
     queryFn: (): GraphVisitSnapshot => ({}),
   });
+  const [modeSwitch, setModeSwitch] = useState<ModeSwitch>();
   const inspected = graphInspectionTarget(graphVisit);
   useLayoutEffect(() => {
     if (
       currentMode !== "graph" ||
+      // Resolving a path to enter List already owns the next history write.
+      modeSwitch ||
       !graphVisit?.frame ||
       graphVisit.staleError ||
       !owner ||
@@ -491,6 +494,7 @@ export function ProgressionWorkspace({
     );
   }, [
     graphVisit,
+    modeSwitch,
     subject,
     owner,
     currentMode,
@@ -564,7 +568,6 @@ export function ProgressionWorkspace({
     undefined,
   );
   const [pending, setPending] = useState<PendingActivation & { entry: string }>();
-  const [modeSwitch, setModeSwitch] = useState<ModeSwitch>();
   const committingMode = useRef<ModeCommit>(undefined);
   const surfaceKey = JSON.stringify([
     surfaceEntry,

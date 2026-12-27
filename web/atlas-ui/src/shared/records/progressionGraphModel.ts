@@ -1901,12 +1901,12 @@ function pruneGraph(
   const keepNode = (id: string) => {
     const projected = contents.items.get(id)!;
     const original = graph.nodes.get(id) ?? projected;
-    if (
-      !original.initial &&
-      original.step?.offer &&
-      projected.arrivals?.length &&
-      !supplied.has(id)
-    ) {
+    // A general pool or record must revert to its own unbound address.
+    // An offer or its scoped member retains the last surviving visit.
+    const bound = original.step
+      ? original.step.offer
+      : original.target?.kind === "record" && original.target.visit_scope;
+    if (!original.initial && bound && projected.arrivals?.length && !supplied.has(id)) {
       const filters = projected.origins?.some(({ path }) => path.label);
       const visitLabel = filters
         ? projected.visitLabel
