@@ -1501,13 +1501,22 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await page.getByText("List", { exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Unable to load progression");
   await expect(graph).toBeVisible();
-  await expect(catalogOffer(page, "Dwarf heritages")).toHaveCount(0);
+  // Both views have the same offer. The inspector must remain usable
+  // while List is unavailable, even after its connections finish loading.
+  await expect(
+    page.getByRole("button", { name: "Draw Dwarf heritages in graph" }),
+  ).toBeVisible();
+  const list = page.locator(".progression-list-reading");
+  await expect(list).toHaveCount(0);
   allowRetry = true;
   await page.getByRole("button", { name: "Retry", exact: true }).press("Enter");
   const option = page.getByRole("radio", { name: "List", exact: true });
   await expect(option).toBeChecked();
   await expect(option).toBeFocused();
-  await expect(catalogOffer(page, "Dwarf heritages")).toBeVisible();
+  await expect(graph).toBeHidden();
+  await expect(
+    list.getByRole("link", { name: "Dwarf heritages", exact: true }),
+  ).toBeVisible();
 });
 
 test("shares first connection reads with the List while keeping their failure local", async ({
