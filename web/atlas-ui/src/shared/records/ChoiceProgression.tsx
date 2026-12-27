@@ -13,6 +13,7 @@ import {
 } from "./ProgressionListLayout";
 import { ListLink, ListLinks, Qualifications } from "./ProgressionListLinks";
 import {
+  ProgressionDisclosure,
   ProgressionRelationshipIdentity,
   ReadRecord,
   optionSummary,
@@ -247,7 +248,13 @@ export function GraphChoiceSources({
   overview,
   generation,
   onReload,
-}: PageProps & { overview: ChoiceOverview }) {
+  open,
+  onOpenChange,
+}: PageProps & {
+  overview: ChoiceOverview;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const { node, active } = overview;
   const { query, sources, captionFor } = useChoiceSources(
     overview,
@@ -284,10 +291,13 @@ export function GraphChoiceSources({
   return (
     <section className="progression-graph__requirements">
       {active ? (
-        <details key={active.choice.visit_scope}>
-          <summary>Other paths</summary>
+        <ProgressionDisclosure
+          label="Other paths"
+          open={open}
+          onOpenChange={onOpenChange}
+        >
           {paths}
-        </details>
+        </ProgressionDisclosure>
       ) : (
         <>
           <h5>Available through</h5>

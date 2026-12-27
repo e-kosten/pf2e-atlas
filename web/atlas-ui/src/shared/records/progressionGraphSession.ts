@@ -245,7 +245,7 @@ function asError(error: unknown) {
 }
 
 function continuation(result: GraphBranchPage, offset: number) {
-  const next = result.kind === "prerequisites" ? undefined : result.page.next_offset;
+  const next = "page" in result ? result.page.next_offset : undefined;
   if (next != null && next <= offset)
     throw new Error("Invalid dependent page continuation.");
   return next;
@@ -382,35 +382,16 @@ function decisionBranch(
   direction: GraphDirection,
 ): GraphBranchPage {
   const { node, active, options } = overview;
-  const decisions =
-    direction === "down"
-      ? {
-          direct_options: options ?? undefined,
-          facts: node.facts,
-          qualifications: node.qualifications,
-        }
-      : {
-          choices: active
-            ? [
-                {
-                  ...active.choice,
-                  role: "provider" as const,
-                  subject: active.provider.subject,
-                  visit_scope: active.provider.visit_scope,
-                  title: active.provider.label,
-                  option_count: active.provider.option_count,
-                  qualifications: [
-                    ...(active.via ? ["Through " + active.via.label] : []),
-                    ...(active.choice.qualifications ?? []),
-                  ],
-                },
-              ]
-            : [],
-        };
+  if (direction === "up") return { kind: "choice_provider", active };
+  const decisions = {
+    direct_options: options ?? undefined,
+    facts: node.facts,
+    qualifications: node.qualifications,
+  };
   return {
     kind: "graph",
     subject: node.subject,
-    direction: direction === "down" ? "outgoing" : "incoming",
+    direction: "outgoing",
     offset: 0,
     page: { links: [], dependents: [], decisions },
   };

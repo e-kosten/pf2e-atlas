@@ -607,7 +607,10 @@ function renderLayout(
       : `${source.label} is required by ${target.label}`;
     const treatment = connectionTreatment(relation);
     const describe = (route: ProgressionRoute) =>
-      `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`;
+      route.kind === "build_link" &&
+      (route.role === "decision" || route.role === "provider")
+        ? `${source.label} offers ${target.label}`
+        : `${source.label} ${accessLabel(route).toLowerCase()} · ${target.label}`;
     const routes = relation.contributions
       ? relation.contributions.map(({ route, contribution }) => {
           if (relation.leg === "input")

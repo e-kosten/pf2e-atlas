@@ -344,6 +344,7 @@ function GraphWorkspace({
     enabled: !!needsFamily,
   });
   const upstream = useOpeningInspection(selected, graph.inspection.get("up"));
+  const sourcesKey = JSON.stringify([selected, "up", "other-paths"]);
   const scanned = graph.inspection.get("down");
   const downstream = useOpeningInspection(
     selected,
@@ -1518,6 +1519,8 @@ function GraphWorkspace({
             {upstream?.choiceOverview && (
               <GraphChoiceSources
                 overview={upstream.choiceOverview}
+                open={graph.disclosures?.get(sourcesKey) ?? false}
+                onOpenChange={(open) => graph.setDisclosure(sourcesKey, open)}
                 generation={
                   root.kind === "record"
                     ? root.detail.artifact_generation

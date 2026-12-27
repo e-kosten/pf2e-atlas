@@ -1865,7 +1865,15 @@ test("a short requirement graph stacks and leaves room to read routes at enlarge
   await expect(routes.getByRole("listitem").first()).toBeVisible();
   await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
 
-  // Enlarging the text can move the entire graph between browser frames.
+  // Let the buttons finish resizing before measuring or scrolling to the legend.
+  await graph.evaluate(async (root) => {
+    await Promise.allSettled(
+      root
+        .getAnimations({ subtree: true })
+        .filter((animation) => animation instanceof CSSTransition)
+        .map((animation) => animation.finished),
+    );
+  });
   const [canvas, inspector, routesBox] = await graph.evaluate((root) =>
     [
       ".progression-graph__canvas",

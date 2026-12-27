@@ -2,6 +2,7 @@ import { rootNavigation } from "./useReferenceReading";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import type {
   ProgressionLinkView,
+  ProgressionChoiceSourceView,
   ProgressionAccessEntryView,
 } from "../../generated/atlas";
 import type { ProgressionRoute } from "./progressionRoute";
@@ -113,10 +114,12 @@ export type GraphChoice = {
       optionRequirements?: Requirements;
     }
 );
-export type GraphBranchPage = Extract<
-  ProgressionView["result"],
-  { kind: "prerequisites" | "required_by" | "graph" }
->;
+export type GraphBranchPage =
+  | Extract<
+      ProgressionView["result"],
+      { kind: "prerequisites" | "required_by" | "graph" }
+    >
+  | { kind: "choice_provider"; active?: ProgressionChoiceSourceView | null };
 
 export type GraphDirection = "up" | "down";
 export const graphDirections = ["up", "down"] as const;
@@ -763,6 +766,27 @@ export function* branchChoices(
     }
   }
   switch (view.kind) {
+    case "choice_provider": {
+      if (!view.active) return;
+      const { choice, provider, via } = view.active;
+      yield access(
+        graphNodeItem(provider),
+        {
+          kind: "build_link",
+          role: "provider",
+          id: choice.witness,
+          label: "Available through",
+          notes: [
+            ...(via ? ["Through " + via.label] : []),
+            ...(choice.qualifications ?? []),
+          ],
+          level: null,
+          evidence: null,
+        },
+        true,
+      );
+      return;
+    }
     case "graph": {
       const incoming = view.direction === "incoming";
       const decisions = view.page.decisions;
@@ -794,7 +818,6 @@ export function* branchChoices(
           navigation:
             target.kind === "record" ? rootNavigation(target.record_key) : undefined,
           optionCount: link.option_count,
-          qualifications: link.qualifications,
         };
         const route: ProgressionRoute = {
           kind: role === "reference" ? "reference" : "build_link",

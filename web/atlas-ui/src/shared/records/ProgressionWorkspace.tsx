@@ -523,6 +523,7 @@ export function ProgressionWorkspace({
       breadcrumb.current?.focus({ preventScroll: true });
     } else if (
       currentMode === "graph" &&
+      origin?.entry !== entry &&
       (followed || (lastGraph?.href === route.href && lastGraph.followed))
     ) {
       // The graph restores its inspector focus on a same-address history step.

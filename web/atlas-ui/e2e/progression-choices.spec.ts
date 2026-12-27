@@ -436,7 +436,7 @@ test("Graph compares destinations before drawing, follows a decision and switche
   );
   const cards = page.locator(".progression-graph__card");
   const panel = page.locator(".progression-graph__inspector");
-  const root = cards.filter({ hasText: "Cleric Dedication" });
+  const root = cards.filter({ hasText: /^Cleric Dedication/ });
   await expect(root).toContainText("Leads to 7 options");
   await expect(root).toHaveAccessibleName("Cleric Dedication, Level 2");
   await expect(root).toHaveAccessibleDescription("Leads to 7 options");
@@ -469,7 +469,8 @@ test("Graph compares destinations before drawing, follows a decision and switche
     timeout: 25000,
   });
   await panel.getByText("Other paths", { exact: true }).click();
-  await panel.getByRole("link", { name: "View options through Avenger" }).click();
+  const alternate = panel.getByRole("link", { name: "View options through Avenger" });
+  await alternate.press("Enter");
   await expect(page).toHaveURL(/choice=.+&scope=.+&view=graph/);
   await expect(cards.filter({ hasText: "Choose a deity" })).toContainText(
     "Leads to 458 options",
@@ -485,9 +486,25 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expect(cards.filter({ hasText: "Choose a deity" })).toContainText(
     "Leads to 476 options",
   );
+  await expect(alternate).toBeFocused();
   await link(page, "Explore from here").click();
   await expect(page).toHaveURL(/choice=.+&scope=.+&view=graph/);
   const route = page.url();
+  await panel
+    .getByRole("button", { name: "Draw Cleric Dedication in graph", exact: true })
+    .click();
+  await expect(root).toHaveAccessibleName("Cleric Dedication, Level 2");
+  await expect(page.locator("[data-graph-connection]")).toHaveAccessibleName(
+    "Cleric Dedication offers Choose a deity",
+  );
+  await panel
+    .getByRole("button", { name: "Follow Cleric Dedication in graph", exact: true })
+    .click();
+  const header = panel.locator(".progression-graph__identity");
+  await expect(header).toContainText("Level 2");
+  await expect(header).not.toContainText("Choose only if");
+  await page.goBack();
+  await expect(panel.locator("h4")).toHaveText("Choose a deity");
   await page.getByText("List", { exact: true }).click();
   await expect(page).toHaveURL(route.replace("view=graph", "view=list"));
   await expect(
@@ -516,6 +533,7 @@ test("the Elf title and its feat-only path have independent destinations", async
   await draw.click();
   await panel.getByRole("button", { name: "Follow Elf in graph", exact: true }).click();
   await expect(panel).toContainText("Through Adopted Ancestry");
+  await expect(panel.getByText(/The GM decides whether/)).toHaveCount(1);
   await expect(panel).toContainText("Ancestry feats");
   await expect(panel).not.toContainText("Heritage choices");
   await link(page, "Explore from here").click();
