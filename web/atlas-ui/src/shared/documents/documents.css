@@ -40,12 +40,6 @@
 
 .markdown-document a {
   color: var(--link);
-  text-decoration: underline solid var(--link-decoration) 1px;
-  text-underline-offset: 0.16em;
-  &:is(:hover, :focus-visible) {
-    text-decoration-thickness: 2px;
-  }
-  text-underline-offset: 0.15em;
 }
 
 .markdown-editor {

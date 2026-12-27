@@ -26,12 +26,14 @@ const WORDMARK_FONT_FAMILY = '"Lora Variable", Lora, Georgia, serif';
 export const atlasButtonClassNames: NonNullable<ButtonProps["classNames"]> = ({
   props,
 }) => {
+  // Keep the label metrics stable when a pending action becomes disabled.
+  if (props.variant === "solid") {
+    if (props.color === "danger") return { root: "atlas-destructive-confirm" };
+    if (props.color === "primary") return { root: "atlas-primary-action" };
+  }
   if (props.disabled) return {};
-  if (props.color === "danger" && props.variant === "solid")
-    return { root: "atlas-destructive-confirm" };
   if (props.color === "danger") return { root: "atlas-quiet-danger" };
   if (props.color !== "primary") return {};
-  if (props.variant === "solid") return { root: "atlas-primary-action" };
   return {
     root: [
       "atlas-accent-control",

@@ -432,6 +432,7 @@ export function MarkdownEditor({
           <div className="markdown-editor__mode">
             <Segmented
               size="small"
+              className="atlas-segmented--instant"
               aria-label="Document editor mode"
               options={["Write", "Preview"]}
               value={mode}

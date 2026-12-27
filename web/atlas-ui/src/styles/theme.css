@@ -147,11 +147,13 @@
   --solid-ink: var(--destructive-text);
   --solid-edge: var(--destructive-border);
 }
+.ant-btn:is(.atlas-primary-action, .atlas-destructive-confirm) {
+  font-weight: 600;
+}
 .ant-btn:is(.atlas-primary-action, .atlas-destructive-confirm):not(
     :disabled,
     .ant-btn-disabled
   ) {
-  font-weight: 600;
   /* A pending control can retain both focus and hover while saving. */
   &,
   &:is(:hover, :active)[aria-disabled="true"] {
@@ -253,12 +255,15 @@
 .atlas-menu .atlas-menu-item a:focus-visible {
   outline: none;
 }
-/* The shared shadow token paints the thumb and settled choice. When a
-   hidden editor measures no thumb, keep its checked choice visible. */
+/* Even with motion disabled, Ant mounts a zero-width thumb for one frame.
+   Paint the checked label immediately on controls that switch without motion. */
 .atlas-segmented label:has(input:checked) {
   color: var(--text);
 }
-.atlas-segmented:has([style*="--thumb-active-width: 0px"]) label:has(input:checked) {
+.atlas-segmented--instant .ant-segmented-thumb {
+  display: none;
+}
+.atlas-segmented--instant label:has(input:checked) {
   background: var(--segment-selected);
   box-shadow: inset 0 0 0 1px var(--segment-edge);
 }

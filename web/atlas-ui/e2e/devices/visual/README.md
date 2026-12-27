@@ -13,10 +13,10 @@ forms gain a fine rule. The phone WebKit preview keeps the HP checkbox above
 the footer in both pending and settled states.
 
 The macOS captures used Playwright 1.65.1 on macOS 27.2.1 arm64 across all
-four projects. The source was 477bb1078, with the two phone WebKit preview
-frames recaptured using the footer spacing in b43874195. The four precedence
-editor frames include the inset keyboard outline on the reorder handle added
-after 07fbbbc3b. Only the grip area changed. Review compared each pair with main at 5b2860e23, including the fallback after removal, recovery
+four projects. The final capture used 897f70123 plus the stable disabled-button
+weight in this commit. Relative to that parent, only the disabled Start turn
+and Roll labels and their button bounds changed. Review against main at
+5b2860e23 also covered the inset grip focus, fallback after removal, recovery
 anchor, Quickened restrictions and turn damage. Ordinary runs retain exact
 pixel comparisons and the interaction checks.
 

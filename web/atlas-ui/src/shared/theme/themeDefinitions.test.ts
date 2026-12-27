@@ -127,11 +127,16 @@ describe("shared control contrast", () => {
       ).toBeGreaterThanOrEqual(4.5);
     });
   }
-  it("scopes action and quiet button styles to enabled controls", () => {
+  it("keeps solid label metrics when disabled and limits quiet styles to enabled controls", () => {
     if (typeof atlasButtonClassNames !== "function")
       throw new Error("Button uses a semantic class function");
     expect(
       atlasButtonClassNames({ props: { color: "primary", variant: "solid" } }),
+    ).toEqual({ root: "atlas-primary-action" });
+    expect(
+      atlasButtonClassNames({
+        props: { color: "primary", variant: "solid", disabled: true },
+      }),
     ).toEqual({ root: "atlas-primary-action" });
     expect(
       atlasButtonClassNames({

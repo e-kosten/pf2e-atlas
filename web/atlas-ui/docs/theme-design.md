@@ -178,7 +178,9 @@ color. Glyphs in available resource slots inherit their resource foreground.
   Check touch, popups and appearance switches with an open draft. Record owner,
   cases, widths, inputs and exceptions even when only changing props.
   For Segmented changes, check the moving thumb, keyboard ring, forced colors and a hidden editor
-  becoming visible. Keep motion and sizing overrides independent of color.
+  becoming visible. Pair the Markdown editor’s disabled motion with
+  `atlas-segmented--instant` so its checked label paints on the first frame.
+  Keep motion and sizing overrides independent of color.
 - Measure settled rendered colors. Require 4.5:1 for enabled text, 7:1 for normal trait labels and reading
   text and 3:1 for essential boundaries, focus, selection and meaningful glyphs.
   Inspect overlapping states and clipping visually. For branding changes, verify mark and favicon at
