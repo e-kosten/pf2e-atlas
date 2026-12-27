@@ -1,5 +1,6 @@
 import type { ProgressionRoute } from "./progressionRoute";
 import type {
+  ProgressionAccessEntryView,
   ProgressionAccessOccurrenceView,
   ProgressionResidualView,
   ProgressionSelectorView,
@@ -80,6 +81,21 @@ export function routeLevel(route: ProgressionRoute) {
   return route.route_level?.kind === "printed"
     ? route.printed_level
     : route.route_level?.level;
+}
+
+// An offered level belongs to this collection, not the member's record.
+// Only group the whole member under it when all of its offers agree.
+export function poolMemberLevel(entry: ProgressionAccessEntryView): number | null {
+  const offered = entry.routes[0]?.route_level;
+  if (
+    offered?.kind === "offered" &&
+    entry.routes.every(
+      ({ route_level }) =>
+        route_level?.kind === "offered" && route_level.level === offered.level,
+    )
+  )
+    return offered.level;
+  return entry.level ?? null;
 }
 
 export function routeLevelFact(route: ProgressionAccessOccurrenceView) {
@@ -207,6 +223,16 @@ export function levelGroupFacts(
   return skill ? [comparison.role, ...comparison.notes] : comparison.notes;
 }
 
+// The reverse collection link names the pool. Keep each way the selected
+// member enters it together, including exceptions to the printed level.
+export function memberRouteFacts(route: ProgressionAccessOccurrenceView) {
+  const comparison = providerComparison([route]);
+  return [
+    ...(comparison?.timing ? [comparison.timing] : []),
+    ...(levelGroupFacts(route, comparison) ?? accessRouteNotes(route)),
+  ];
+}
+
 export function selectorSummary(selector: ProgressionSelectorView): string[] {
   return [
     `Selector level ${selector.selector_level}`,
@@ -217,7 +243,12 @@ export function selectorSummary(selector: ProgressionSelectorView): string[] {
 
 // Companion details already render the label with its class context.
 // Summaries need the same restriction beside the link in either direction.
-export function relationshipNotes(route: ProgressionRoute): readonly string[] {
+export function relationshipNotes(
+  route: ProgressionRoute,
+  optionInstructions?: readonly string[],
+): readonly string[] {
+  if (route.kind === "effect" && route.outcome.spell_search && optionInstructions)
+    return (route.notes ?? []).filter((note) => !optionInstructions.includes(note));
   const label = route.kind === "companion_access" && route.companion_provider.label;
   const notes = accessRouteNotes(route);
   return label ? [label, ...notes] : notes;
@@ -260,8 +291,13 @@ export function selectionDetails(route: ProgressionRoute, shared?: readonly stri
     return;
   const { selection } = route.mechanism;
   return {
-    pick:
-      selection.kind === "daily_fighter_feat" ? "Choice " + selection.pick : undefined,
+    // Only label separate qualification rows when two offers need telling apart.
+    slot:
+      selection.kind === "daily_fighter_feat"
+        ? selection.pick === 1
+          ? "First daily feat"
+          : "Second daily feat"
+        : undefined,
     notes: route.notes?.filter((note) => !shared.includes(note)) ?? [],
   };
 }

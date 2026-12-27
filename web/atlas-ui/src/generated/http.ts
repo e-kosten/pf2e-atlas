@@ -7507,126 +7507,17 @@ export type ProgressionLinkRole = typeof ProgressionLinkRole[keyof typeof Progre
 
 
 export const ProgressionLinkRole = {
+  general: 'general',
+  broader: 'broader',
+  continue: 'continue',
+  comparison: 'comparison',
+  pool: 'pool',
   decision: 'decision',
   provider: 'provider',
   fact: 'fact',
   contribution: 'contribution',
   reference: 'reference',
 } as const;
-
-export type ProgressionSubject = {
-  key: string;
-  kind: 'choice';
-} | {
-  kind: 'record';
-  record_key: string;
-} | {
-  key: string;
-  kind: 'requirement';
-};
-
-export interface ProgressionLinkView {
-  /** @minimum 0 */
-  option_count?: number;
-  qualifications?: string[];
-  role: ProgressionLinkRole;
-  subject: ProgressionSubject;
-  title: string;
-  visit_scope?: string;
-  /** Stable evidence within a pair of directed endpoints. Shared by both directions. */
-  witness: string;
-}
-
-export type ProgressionRecordQualification = typeof ProgressionRecordQualification[keyof typeof ProgressionRecordQualification];
-
-
-export const ProgressionRecordQualification = {
-  plain: 'plain',
-  qualified_identity: 'qualified_identity',
-  other: 'other',
-} as const;
-
-export type ProgressionRequirementBody = {
-  children: ProgressionRequirementView[];
-  kind: 'all_of';
-} | {
-  children: ProgressionRequirementView[];
-  kind: 'any_of';
-} | {
-  kind: 'authored_text';
-} | {
-  kind: 'unavailable';
-} | {
-  kind: 'record';
-  qualification: ProgressionRecordQualification;
-  record_key: string;
-} | {
-  kind: 'proficiency';
-  minimum: ProficiencyRank;
-  rank_label: string;
-  subject: ProficiencySubject;
-} | {
-  kind: 'distinct_skills';
-  /**
-     * @minItems 2
-     * @maxItems 2
-     */
-  minimums: ProficiencyRank[];
-  skills: DistinctSkillSet;
-} | {
-  attribute: Attribute;
-  kind: 'attribute_minimum';
-  minimum: number;
-} | {
-  kind: 'casting';
-  requirement: CastingRequirement;
-} | {
-  capability: CompanionCapability;
-  kind: 'companion';
-} | {
-  condition: BuildCondition;
-  kind: 'condition';
-} | {
-  class: string;
-  kind: 'class_is';
-};
-
-export interface ProgressionRequirementView {
-  body: ProgressionRequirementBody;
-  destination?: ProgressionLinkView;
-  has_prerequisites?: boolean;
-  identity?: ProgressionRecordIdentityView;
-  label: string;
-  /** A readable rendering of this whole group is already present in label. */
-  label_is_summary?: boolean;
-  /** Authored text following the linked label, rendered outside the link. */
-  link_suffix?: string;
-  navigation?: RecordNavigationView;
-  /** @minimum 0 */
-  option_count?: number;
-  path: string;
-  /** This mandatory leaf can be matched by its exact subject and reading destination. */
-  shareable?: boolean;
-  source_location?: ContentLocationView;
-  /** Stable typed identity for graph traversal, separate from the authored path. */
-  subject_key?: string;
-}
-
-export interface ProgressionWitnessView {
-  alternative: boolean;
-  path: string;
-  /** The linked record alone omits a qualification on this requirement. */
-  retain_requirement?: boolean;
-}
-
-export type ProgressionRequirementCoverage = {
-  condensable_match?: string;
-  kind: 'included';
-  tree: ProgressionRequirementView[];
-  witnesses: ProgressionWitnessView[];
-} | {
-  kind: 'omitted';
-};
 
 export interface ProgressionAwardView {
   condition?: Condition;
@@ -7748,6 +7639,81 @@ export interface ProgressionEntryEvidenceView {
   support: RecordNavigationView;
 }
 
+export type ProgressionRecordQualification = typeof ProgressionRecordQualification[keyof typeof ProgressionRecordQualification];
+
+
+export const ProgressionRecordQualification = {
+  plain: 'plain',
+  qualified_identity: 'qualified_identity',
+  other: 'other',
+} as const;
+
+export type ProgressionRequirementBody = {
+  children: ProgressionRequirementView[];
+  kind: 'all_of';
+} | {
+  children: ProgressionRequirementView[];
+  kind: 'any_of';
+} | {
+  kind: 'authored_text';
+} | {
+  kind: 'unavailable';
+} | {
+  kind: 'record';
+  qualification: ProgressionRecordQualification;
+  record_key: string;
+} | {
+  kind: 'proficiency';
+  minimum: ProficiencyRank;
+  rank_label: string;
+  subject: ProficiencySubject;
+} | {
+  kind: 'distinct_skills';
+  /**
+     * @minItems 2
+     * @maxItems 2
+     */
+  minimums: ProficiencyRank[];
+  skills: DistinctSkillSet;
+} | {
+  attribute: Attribute;
+  kind: 'attribute_minimum';
+  minimum: number;
+} | {
+  kind: 'casting';
+  requirement: CastingRequirement;
+} | {
+  capability: CompanionCapability;
+  kind: 'companion';
+} | {
+  condition: BuildCondition;
+  kind: 'condition';
+} | {
+  class: string;
+  kind: 'class_is';
+};
+
+export interface ProgressionRequirementView {
+  body: ProgressionRequirementBody;
+  destination?: ProgressionLinkView;
+  has_prerequisites?: boolean;
+  identity?: ProgressionRecordIdentityView;
+  label: string;
+  /** A readable rendering of this whole group is already present in label. */
+  label_is_summary?: boolean;
+  /** Authored text following the linked label, rendered outside the link. */
+  link_suffix?: string;
+  navigation?: RecordNavigationView;
+  /** @minimum 0 */
+  option_count?: number;
+  path: string;
+  /** This mandatory leaf can be matched by its exact subject and reading destination. */
+  shareable?: boolean;
+  source_location?: ContentLocationView;
+  /** Stable typed identity for graph traversal, separate from the authored path. */
+  subject_key?: string;
+}
+
 export type ProgressionRequirementDisposition = typeof ProgressionRequirementDisposition[keyof typeof ProgressionRequirementDisposition];
 
 
@@ -7832,9 +7798,84 @@ export interface ProgressionAccessOccurrenceView {
   target: string;
 }
 
+export interface ProgressionRecordView {
+  identity?: ProgressionRecordIdentityView;
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  title: string;
+}
+
+export interface ProgressionStepView {
+  /** Independently assigned positions keep their own member occurrences. */
+  independent?: boolean;
+  /** Checked occurrences of the traced member on a reverse visit. */
+  member_routes?: ProgressionAccessOccurrenceView[];
+  /** One checked source and its relevant inputs, shared in both directions. */
+  offer: string;
+  /** Complete effective domain, before browsing or pagination. */
+  pool: string;
+  /** Shared destination name when an individual slot has its own title. */
+  pool_title?: string;
+  provider: string;
+  /** Equal only for the same choice role, independently of its suppliers. */
+  purpose: string;
+  /** An authored intermediate feature on a provider's outgoing choice. */
+  via?: ProgressionRecordView;
+}
+
+export type ProgressionSubject = {
+  key: string;
+  kind: 'pool';
+} | {
+  key: string;
+  kind: 'choice';
+} | {
+  kind: 'record';
+  record_key: string;
+} | {
+  key: string;
+  kind: 'requirement';
+};
+
+export interface ProgressionLinkView {
+  /**
+     * Original feat limit on a pool offer, independent of browsing filters.
+     * @minimum 0
+     */
+  offer_maximum?: number;
+  /** @minimum 0 */
+  option_count?: number;
+  /** The proposition, independently of the path supplying its proof. */
+  proposition?: string;
+  qualifications?: string[];
+  role: ProgressionLinkRole;
+  step?: ProgressionStepView;
+  subject: ProgressionSubject;
+  title: string;
+  visit_scope?: string;
+  /** Stable evidence within a pair of directed endpoints. Shared by both directions. */
+  witness: string;
+}
+
+export interface ProgressionWitnessView {
+  alternative: boolean;
+  path: string;
+  /** The linked record alone omits a qualification on this requirement. */
+  retain_requirement?: boolean;
+}
+
+export type ProgressionRequirementCoverage = {
+  condensable_match?: string;
+  kind: 'included';
+  tree: ProgressionRequirementView[];
+  witnesses: ProgressionWitnessView[];
+} | {
+  kind: 'omitted';
+};
+
 export interface ProgressionAccessEntryView {
-  /** A narrower continuation when the ordinary title opens the general record. */
-  branch_scope?: string;
+  actions?: ProgressionLinkView[];
   context: ProgressionAccessContextView[];
   facts?: ProgressionLinkView[];
   has_prerequisite_dependents?: boolean;
@@ -7846,6 +7887,8 @@ export interface ProgressionAccessEntryView {
      * @nullable
      */
   level?: number | null;
+  /** Occurrence that supplied this answer, even for two slots on one record. */
+  member_offer?: string;
   navigation: RecordNavigationView;
   /** @minimum 0 */
   option_count?: number;
@@ -7855,7 +7898,6 @@ export interface ProgressionAccessEntryView {
   /** A selector offered by this record. Concrete choices carry their selector on the route. */
   selector?: ProgressionSelectorView;
   title: string;
-  visit_scope?: string;
 }
 
 export interface ProgressionAccessEvidenceView {
@@ -7873,6 +7915,10 @@ export type ProgressionAccessPageViewPrompts = {[key: string]: Prompt[]};
 
 export interface ProgressionAccessPageView {
   entries: ProgressionAccessEntryView[];
+  /** Rules for the options in this section. The first page owns the instructions. */
+  instructions?: string[];
+  /** Omitted option counts are zero only after all members have been counted. */
+  member_counts_complete?: boolean;
   /**
      * @minimum 0
      * @nullable
@@ -7880,6 +7926,7 @@ export interface ProgressionAccessPageView {
   next_offset?: number | null;
   /** Referenced definitions, keyed by provider and ordered by producer. */
   prompts?: ProgressionAccessPageViewPrompts;
+  step?: ProgressionStepView;
 }
 
 export type ProgressionAccessPoolKind = typeof ProgressionAccessPoolKind[keyof typeof ProgressionAccessPoolKind];
@@ -7946,6 +7993,8 @@ export interface ProgressionSubjectView {
   /** @minimum 0 */
   option_count?: number;
   qualifications?: string[];
+  /** Non-causal links to a referenced record or another view of a condition. */
+  related?: ProgressionLinkView[];
   /** Optional editable browse action for a spell list. Its members are not neighbors. */
   spell_search?: ReferenceFilterActionView;
   subject: ProgressionSubject;
@@ -7954,7 +8003,11 @@ export interface ProgressionSubjectView {
 
 export interface ProgressionChoiceSourceView {
   choice: ProgressionLinkView;
+  /** Answer selected on the intermediate choice, distinct from a traced feat. */
+  member?: string;
   provider: ProgressionSubjectView;
+  /** Named choice between the provider and this collection. */
+  through?: ProgressionLinkView;
   via?: ProgressionSubjectView;
 }
 
@@ -8002,8 +8055,6 @@ export interface ProgressionContributionView {
 
 export interface ProgressionDecisionsView {
   choices?: ProgressionLinkView[];
-  /** Shared decision whose candidates are shown directly in this section. */
-  direct_choice?: string;
   direct_options?: ProgressionAccessPageView;
   facts?: ProgressionLinkView[];
   qualifications?: string[];
@@ -8031,6 +8082,7 @@ export interface ProgressionDirectoryGroupView {
 }
 
 export interface ProgressionEntryView {
+  actions?: ProgressionLinkView[];
   condensable_match?: string;
   facts?: ProgressionLinkView[];
   has_prerequisite_dependents?: boolean;
@@ -8357,6 +8409,43 @@ export interface ProgressionInlineLinkView {
   text: string;
 }
 
+export type ProgressionInputOperation = typeof ProgressionInputOperation[keyof typeof ProgressionInputOperation];
+
+
+export const ProgressionInputOperation = {
+  set: 'set',
+  add: 'add',
+  remove: 'remove',
+  clear: 'clear',
+} as const;
+
+export interface ProgressionInputEdit {
+  input: string;
+  operation: ProgressionInputOperation;
+  value?: string;
+}
+
+export interface ProgressionInputOptionView {
+  key: string;
+  title: string;
+}
+
+export interface ProgressionInputView {
+  key: string;
+  label: string;
+  /** @minimum 0 */
+  max_selections?: number;
+  multiple: boolean;
+  /** @minimum 0 */
+  next_offset?: number;
+  options: ProgressionInputOptionView[];
+  origin?: string;
+  placeholder: string;
+  selected: ProgressionInputOptionView[];
+  /** @minimum 0 */
+  total: number;
+}
+
 export interface ProgressionSearchAction {
   clause_id: string;
   contributor: RecordKey;
@@ -8437,6 +8526,8 @@ export interface ProgressionWorkspaceHeaderView {
   option_count?: number;
   qualifications?: string[];
   rules?: ProgressionRulesView;
+  /** Exact incoming selection for a graph opened on a scoped member. */
+  selection?: ProgressionChoiceSourceView;
 }
 
 export interface ProgressionOverviewView {
@@ -8444,8 +8535,6 @@ export interface ProgressionOverviewView {
   ancestry_feat_pools: ProgressionPoolView[];
   available_through: ProgressionAvailableThroughView;
   choices?: ProgressionLinkView[];
-  /** Shared decision whose candidates are shown directly in this section. */
-  direct_choice?: string;
   direct_options?: ProgressionAccessPageView;
   facts?: ProgressionLinkView[];
   incoming?: ProgressionGraphPageView | null;
@@ -8455,6 +8544,26 @@ export interface ProgressionOverviewView {
   qualifications?: string[];
   required_by: ProgressionPageView;
   workspace_header?: ProgressionWorkspaceHeaderView;
+}
+
+export interface ProgressionPathContextView {
+  anchor?: ProgressionLinkView;
+  cleared?: string[];
+  collection?: boolean;
+  controls?: ProgressionInputView[];
+  empty_reason?: string;
+  exits?: ProgressionLinkView[];
+  label?: string;
+  level?: string;
+  levels?: ProgressionInputOptionView[];
+  /** @minimum 0 */
+  offer_maximum?: number;
+  /** @minimum 0 */
+  option_count?: number;
+  recovery?: ProgressionLinkView;
+  target: ProgressionSubject;
+  traced_member?: string;
+  visit_scope?: string;
 }
 
 export type ProgressionPathDirection = typeof ProgressionPathDirection[keyof typeof ProgressionPathDirection];
@@ -8544,14 +8653,6 @@ export type ProgressionRead = {
   selection: ProgressionFeatGroupSelection;
 };
 
-export interface ProgressionRecordView {
-  identity?: ProgressionRecordIdentityView;
-  /** @minimum 0 */
-  level?: number;
-  navigation: RecordNavigationView;
-  title: string;
-}
-
 export interface ProgressionRequest {
   artifact_generation: string;
   /** Browse the provider's actual selection before expanding its possible results. */
@@ -8617,6 +8718,20 @@ export type ProgressionResult = ProgressionMatchesView & {
 };
 
 export type ProgressionSubjectRead = {
+  kind: 'choice_members';
+  members: string[];
+} | {
+  edit?: ProgressionInputEdit;
+  kind: 'path_context';
+  subject: ProgressionSubject;
+} | {
+  input: string;
+  kind: 'input_options';
+  /** @minimum 0 */
+  offset: number;
+  query: string;
+  subject: ProgressionSubject;
+} | {
   kind: 'choice_overview';
 } | {
   kind: 'choice_sources';
@@ -8646,6 +8761,24 @@ export interface ProgressionSubjectRequest {
 }
 
 export type ProgressionSubjectResult = {
+  kind: 'choice_members';
+  members: string[];
+  page: ProgressionAccessPageView;
+} | {
+  context: ProgressionPathContextView;
+  kind: 'path_context';
+} | {
+  input: string;
+  kind: 'input_options';
+  /** @minimum 0 */
+  next_offset?: number;
+  /** @minimum 0 */
+  offset: number;
+  options: ProgressionInputOptionView[];
+  query: string;
+  /** @minimum 0 */
+  total: number;
+} | {
   active?: ProgressionChoiceSourceView;
   kind: 'choice_overview';
   node: ProgressionSubjectView;

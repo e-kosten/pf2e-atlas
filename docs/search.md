@@ -285,12 +285,11 @@ type. Open the result’s Progression Graph to see the connections and how each
 route works. Qualified spell and build condition references appear on their
 requirement cards.
 
-To compare Gnome heritages, select Gnome in Graph and choose **Show all**
-beside **Heritage choices**. Open **Ancestry feats** and choose **Show all**
-beside **Level 5** to add just that level. Opening a heading alone lets you
-browse without changing the drawing. **Expand all** under **Downstream
-connections** adds every direct option for the selected entry. **Collapse**
-removes that group’s connections and branches that depend entirely on them.
+Select **Gnome** in Graph. Draw **Gnome heritages** to add a single card.
+Follow it and draw the heritages you want to compare. For fifth-level feats,
+open **Gnome feats** instead and select **At level 5**. Inspecting these
+choices leaves the drawing intact. Drawing members adds the visible choices.
+Removing a group removes the connections supported only by that group.
 Entries connected through another path remain visible.
 
 In Search and Saved Lists, the **Common** group in **Advanced** offers these progression
@@ -491,37 +490,104 @@ Expand other rows to see additional requirements. Atlas keeps alternatives
 and their surrounding conditions together.
 
 In List and Graph, **Leads to 5 options** on Medic Dedication counts distinct next
-choices. Open Medic Dedication in List or follow it in Graph to see all five
-archetype feats. Expand **Required by**
-to see just the feats that name the dedication as a prerequisite. A choice
+choices. Open **Medic archetype feats** to see the five feats. **Required
+by** shows feats that name the dedication as a prerequisite. A choice
 between two feats counts both, even if you can take only one. Automatic grants
 and later steps in a chain add nothing to the number.
 
 When a decision appears alongside other options, it counts once. For example,
-**Cleric Dedication** leads to six feats and **Choose a deity**. Open the
-choice to compare the sources under **Available through**. Select **View
-options** to see the candidates and conditions for a particular source.
-When a choice is the only decision, Atlas shows its candidates directly.
+**Cleric Dedication** leads to six feats and **Choose a deity**. Open that
+choice to compare sources under **Available through**. Each source lists
+its conditions and links to the options it offers. If you already
+follow a deity, you can skip this choice.
+
+Open **Choose a cause** from **Champion Dedication** to compare all seven
+causes. Each cause lists any holy or unholy sanctification it requires.
+If you follow **Choose a deity** to **Sarenrae** first, **Choose a cause**
+shows the five causes her followers can consider. **View all causes** restores
+all seven for the dedication.
+
+When a named choice is the only decision, the count includes its candidates.
+On **Adopted Ancestry**, open **Choose an ancestry** to see them.
+
 In Graph, compare the counts in the side panel before drawing a connection.
 Cards with known next choices show the same positive count. **2 of 6 on graph** tells you
 how many of that group's connections you have drawn. Drawing or removing
-connections leaves the option counts unchanged.
+connections leaves the option counts unchanged. For a limited feat offer, the
+card shows its original maximum level. The side panel shows the source and
+lets you change the level for browsing.
 
-The path matters. **Elf** under **Adopted Ancestry** counts Elf feats only.
-Select **Elf ancestry feats only** or draw Elf to explore that path. Open
-the Elf title in List or select **View general progression** from the
-restricted card to see its heritages too. Switching between List and Graph
-keeps the current path. Follow a prerequisite such as
-worshipping a deity to explore ways to meet it and the options that require
-it. Read any remaining conditions before choosing a feat. Atlas does not
-check your character's eligibility.
+Open **Choose a class feat** on **Natural Ambition**. Leave **Your class**
+open to see the possible
+class feats, or choose **Wizard** to compare the five wizard options.
+Check any remaining prerequisites on a feat. Atlas shows possibilities
+without checking your entire character. Access to wizard feats through
+another class doesn't make Wizard your class.
 
-Both entry points use the same List and Graph. In List, select a title to
-explore that subject or the book beside it to read its rules in a drawer.
-In Graph, record titles open the reader. Draw a connection, then select
-**Follow** to inspect its destination on the current graph. **Explore from here**
-makes the selected subject the new starting point. Use **Back** to return to
-your previous subject.
+In **Ancestral Paragon**, open **Choose an ancestry feat**. Add **Human**
+and **Elf** under **Ancestry feat
+access** to see both sets together. A feat in both counts once. Remove a
+tag to keep the other set. **Clear** returns to the broader list. When a
+path already supplies an answer, you can see where it came from.
+
+In **Psychic Dedication**, use **Conscious mind** to filter the cantrips.
+Select **The Tangible Dream**. Open **Psychic archetype feats** and
+follow **Psi Development** to compare three cantrips. Or open **Shield** from
+the dedication and follow **Continue to Psi Development**. That leaves
+**Figment** and **Imaginary Weapon**. Opening Shield from Search has no
+effect on the choice. Changing the mind clears an earlier pick that no
+longer fits. **Back** restores the previous visit.
+
+On **Ancient Elf**, follow **Multiclass dedications**. The rules above
+the options explain which prerequisites you can ignore. Follow the same
+collection from **Multitalented** to compare its different rules.
+
+On **Elf**, open **Elf heritages** or **Elf feats**. To see what adopting
+an ancestry gives you, start from **Adopted Ancestry** instead. Open
+**Choose an ancestry** and select **Elf**. The title opens **Elf feats**.
+The book opens the ancestry rules. This path grants access to the feats
+only. Under **Available through**, open **Elf** to see the other options
+available to an elf.
+
+In Graph, the downstream arrow on **Improved Flexibility** draws **Ultimate
+Flexibility** and both daily feat choices. Follow **First daily feat** or **Second daily
+feat** to **Fighter class feats**. The maximum starts at 8 for the first
+and 14 for the second. Lower it to compare feats up to a particular level.
+Choose **At level** to see only feats of the selected level. Switch back to
+**Up to** to include lower levels. Both modes keep the number you picked.
+Class, general and skill feats use these controls in both views.
+
+Raising the level past the offer or choosing **Any** opens the ordinary
+pool. For example, selecting **At level** and **6** keeps the first daily
+offer. Choosing **14** leaves that offer. **Back** restores it.
+
+List follows one path at a time. In Graph, draw **Reach Spell** from the
+Wizard choices, then try **Fighter**. You can return to the Wizard path and
+keep both branches on the canvas. Drawing a pool adds its card. Draw members
+separately. **Follow** locates a drawn destination and **Explore from here**
+starts a new graph. Changing views keeps your path. Drawing a connection
+leaves your answers unchanged.
+
+Open **Natural Ambition** and follow **Human feats** under **Available
+through**. Several sources grant access to this same pool. In List, follow
+**Human feats through Cultural Adaptability** to see which feats you
+can take immediately. The other feats remain available for later.
+
+Some sources change which options you can see. Open **Choose a deity**
+from **Cleric Dedication**. In List, use **Choose a
+deity through Avenger** to follow that path. In Graph, draw Avenger to see
+its smaller pool alongside the original. Draw Vindicator to see how both
+sources lead to the same smaller pool.
+
+Draw Aminara from either choice, then from the other. Select **Trained in
+Nature** to trace the paths that supply that benefit. A source can offer
+the same deity without granting the same training. Use **Undo graph change**
+to restore the previous drawing. Switching to List follows the path you
+took. If several paths fit, choose the one you want to read.
+
+A copied progression link includes the answers that qualify that visit.
+Anyone with the link can see those answers. Open it to explore the same
+subject with a fresh canvas.
 
 On **Shield**, the three feats under **Required by** share **Can cast Shield**.
 Follow that condition to compare their other prerequisites. Search the
@@ -530,11 +596,10 @@ requirement to cast it from a spell slot is separate from the general
 ability to cast it. The older name **Animate Dead** also finds the slot
 requirement.
 
-Read from the requirements for a subject to how you can get it, what
-it grants, what depends on it and the choices it opens. For **Natural
-Ambition**, **Ancestry access** shows Human first. **Available through**
-lists other ways to get the feat. **Possible choices** lists the class feats
-you might select with it. Check the conditions alongside each option.
+From **Natural Ambition**, follow **Human feats** to see its sources.
+**Available through** lists other ways to get the feat. Follow a requirement
+such as worshipping a deity to compare ways to meet it and the options that
+require it.
 
 A feat’s printed level can differ from the level at which a particular
 archetype offers it. For example, **Combat Grab** is a level 2 feat that
@@ -544,8 +609,8 @@ feat that lets you make a choice. Check the choice’s own level limit too.
 Medic’s graph starts with **Trained in Medicine → Battle Medicine → Medic
 Dedication**. Select Medic to see both of its direct prerequisites. Choose
 **Draw direct line** on the training row to show that connection separately.
-For a larger group, such as Gnome ancestry feats, expand a level to browse
-its options. Draw individual options or choose **Draw remaining** to add the
+In a larger collection, expand a level under **Options** to browse
+its members. Draw individual options or choose **Draw remaining** to add the
 rest. Folding the level leaves the drawing intact. **Remove from graph**
 removes that group’s connections while keeping paths used elsewhere.
 
@@ -554,12 +619,13 @@ choose another record as your subject, use **Read record** to open it in a
 drawer. If the record header already links to the class or archetype rules,
 use that link.
 
-**Open full progression** takes the current subject and view to the larger page. In the
-same tab it also carries your filters and expanded branches or graph position.
-During a Pathbuilder import it opens a new tab so your draft stays in place.
-New tabs and copied progression links carry the subject, its path restrictions
-where applicable, and the List or Graph view. To share a subject you reached inside Explore, use the copy button beside
-the view controls. The browser address still identifies the original record.
+Use **Open this path in Characters** to continue on the larger page.
+In the same tab, Atlas keeps your filters and expanded branches or graph
+position. During a Pathbuilder import it opens a new tab so your draft
+stays in place. New tabs start with the subject, its path restrictions
+and the List or Graph view. To share a subject you reached inside Explore,
+use the copy button beside the view controls. The browser address still
+identifies the original record.
 
 In **Characters → Progression**, use **Back to results** to reopen the finder
 where you left it. Returning through the Characters menu resumes the last
@@ -589,9 +655,9 @@ decides which feats depend on physical features you lack.
 Open **Elven Lore** and expand the Elf Lore training schedule to see when
 each rank takes effect. Select a rank to compare other sources.
 
-Open **Aiuvarin** to browse the ancestry feat pools it opens. In an elf
-ancestry feat's progression view, **Available through** shows heritage
-routes when Atlas has source evidence for them.
+From **Elven Lore**, follow **Elf feats** to see which ancestries,
+heritages and choices can provide access. From **Aiuvarin**, follow
+**Elf feats** to make the same trip in the other direction.
 
 Atlas keeps written prerequisites visible when their meaning or destination
 is unclear. After upgrading, run [setup](setup-and-maintenance.md) to prepare

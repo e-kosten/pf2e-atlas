@@ -25,7 +25,7 @@ fn audit_progression_view_parity() {
     let reader = super::super::super::qualification_audit::audit_reader(path);
     let generation = reader.artifact_generation().unwrap();
     let execution = ReadExecutionContext::uncancellable();
-    let read = |id: &str, scope: Option<&str>, read: ProgressionRead| {
+    let request = |id: &str, scope: Option<&str>, read: ProgressionRead| {
         let request = ProgressionRequest {
             record_key: id.to_owned(),
             artifact_generation: generation.clone(),
@@ -41,9 +41,21 @@ fn audit_progression_view_parity() {
             list_page: matches!(read, ProgressionRead::Overview { .. }),
             read,
         };
-        let view = app
-            .record_progression(request, &execution)
-            .unwrap_or_else(|e| panic!("{id} {scope:?}: {e:?}"));
+        app.record_progression(request, &execution)
+    };
+    for offset in [0, 72] {
+        // Deity (Champion) has a named choice and grants, but no local candidates.
+        assert!(
+            request(
+                "classfeatures:ehL7mnkqxN5wIkgu",
+                None,
+                ProgressionRead::DirectOptions { offset },
+            )
+            .is_err()
+        );
+    }
+    let read = |id: &str, scope: Option<&str>, read: ProgressionRead| {
+        let view = request(id, scope, read).unwrap_or_else(|e| panic!("{id} {scope:?}: {e:?}"));
         assert_eq!(view.visit_scope.as_deref(), scope);
         view.result
     };
@@ -87,7 +99,6 @@ fn audit_progression_view_parity() {
         assert_eq!(decisions.choices, list.choices, "{id}");
         assert_eq!(decisions.facts, list.facts, "{id}");
         assert_eq!(decisions.qualifications, list.qualifications, "{id}");
-        assert_eq!(decisions.direct_choice, list.direct_choice, "{id}");
         assert_eq!(decisions.direct_options, list.direct_options, "{id}");
         let reverse = graph(id, scope, Incoming);
         assert_eq!(reverse.choices, list.available_through.choices, "{id}");
@@ -291,7 +302,7 @@ fn audit_progression_view_parity() {
         ),
         (
             "feats-srd:dIH771mt4PcVTyAs",
-            9,
+            49,
             BuildChoice::Muse,
             6,
             "Enigma",
@@ -337,8 +348,12 @@ fn audit_progression_view_parity() {
         };
         assert_eq!(active.choice.visit_scope, visit_scope);
         assert_eq!(node.option_count, Some(expected));
-        if let Some(inline) = decisions.direct_options {
-            assert_eq!(inline, page);
+        assert!(decisions.direct_options.is_none());
+        if choice == BuildChoice::Muse {
+            assert!(decisions.choices.iter().any(|l| matches!(
+                l.subject,
+                ProgressionSubject::Requirement { .. }
+            ) && l.option_count == Some(40)));
         }
         let mut records = BTreeSet::new();
         let mut matched = false;
@@ -350,11 +365,8 @@ fn audit_progression_view_parity() {
                     continue;
                 }
                 matched = true;
-                let scope = row
-                    .branch_scope
-                    .as_deref()
-                    .or(row.visit_scope.as_deref())
-                    .unwrap();
+                let binding = answer_scope(&row).unwrap();
+                let scope = binding.as_str();
                 assert_eq!(row.option_count, member_count);
                 check(target, Some(scope), member_count);
                 let reverse = graph(target, Some(scope), Incoming);
@@ -400,7 +412,7 @@ fn project(
         },
         ..Default::default()
     };
-    let binding = scope.map(|s| RecordBinding::resolve(projection, id, s).unwrap());
+    let binding = scope.map(|raw| RecordBinding::resolve(projection, id, raw).unwrap());
     record(projection, id, binding.as_ref(), &options, &mut view)
         .unwrap_or_else(|e| panic!("projection {id} {scope:?}: {e:?}"));
     view
@@ -426,8 +438,7 @@ fn verify_records(
             } else {
                 Direction::Incoming
             },
-            offset,
-            progression::PAGE_SIZE,
+            (offset, progression::PAGE_SIZE),
             true,
             Some(&projection.catalog),
         )
@@ -520,8 +531,8 @@ fn compare_views(
         browse_selections: true,
         ..Default::default()
     };
-    if let Some(s) = scope {
-        RecordBinding::resolve(projection, id, s)
+    if let Some(raw) = scope {
+        RecordBinding::resolve(projection, id, raw)
             .unwrap()
             .restrict(&mut access.graph);
     }
@@ -566,7 +577,6 @@ fn compare_views(
     let mut pages = |direction| {
         let mut offset = 0;
         let mut result = None;
-        let mut feats = BTreeSet::new();
         loop {
             let raw = graph::record_paths(
                 projection,
@@ -596,15 +606,7 @@ fn compare_views(
                         && page.dependents.is_empty()
                         && page.grants.is_empty()
                 );
-                for link in &page.links {
-                    let ProgressionSubject::Record { record_key } = &link.neighbor.subject else {
-                        panic!("unexpected ancestry link at {id}")
-                    };
-                    assert!(
-                        feats.insert(key(record_key)),
-                        "duplicate {record_key} at {id}"
-                    );
-                }
+                assert!(page.links.is_empty());
             } else {
                 verify_records(
                     projection,
@@ -634,9 +636,20 @@ fn compare_views(
             offset = next;
         }
         if ancestry_only && direction == Outgoing {
+            let choices = &result.as_ref().unwrap().choices;
+            assert_eq!(choices.len(), 1);
+            assert_eq!(choices[0].role, ProgressionLinkRole::Pool);
+            let provider = ChoiceScope::parse(scope.unwrap())
+                .unwrap()
+                .provider
+                .unwrap();
+            let native = &projection.catalog.native[id];
+            // A provider is never a route to selecting itself.
+            let eligible = native.iter().filter(|&k| k != &provider).count();
             assert_eq!(
-                feats, projection.catalog.native[id],
-                "ancestry feats only at {id}"
+                choices[0].option_count,
+                (eligible > 0).then_some(eligible),
+                "{id} from {provider}"
             );
         }
         *result.unwrap_or_default()
@@ -648,10 +661,6 @@ fn compare_views(
     );
     let graph = pages(Outgoing);
     assert_eq!(list.choices, graph.choices, "decisions of {id}");
-    assert_eq!(
-        list.direct_choice, graph.direct_choice,
-        "inline decision of {id}"
-    );
     assert_eq!(list.facts, graph.facts, "facts of {id}");
     assert_eq!(list.qualifications, graph.qualifications, "terms of {id}");
     assert_eq!(
@@ -693,7 +702,8 @@ fn check_reverse(
     route: &BuildRoute,
 ) {
     let member = key(&row.navigation.record_key);
-    let scope = row.visit_scope.as_deref().or(row.branch_scope.as_deref());
+    let binding = answer_scope(row);
+    let scope = binding.as_deref();
     compare_views(projection, &member, scope, Some(row));
     let forward = &row.routes[0];
     assert_eq!(forward.target, row.navigation.record_key);
@@ -727,10 +737,34 @@ fn audit_published_choice_relations() {
     );
     let projection = ChoiceProjection::new(&reader).unwrap();
     let catalog = &projection.catalog;
+    // Enumerate checked collection witnesses independently of the focused
+    // immediate read used to render and count the provider's direct rows.
+    let mut spells = BTreeMap::<RecordKey, BTreeSet<RecordKey>>::new();
+    for collection in reader
+        .progression_pools(catalog, atlas_search::PoolQuery::All)
+        .unwrap()
+        .pools
+        .into_values()
+    {
+        for offer in collection.offers {
+            if offer
+                .spell
+                .as_ref()
+                .is_some_and(|spell| spell.is_immediate())
+            {
+                spells
+                    .entry(offer.provider)
+                    .or_default()
+                    .extend(offer.members);
+            }
+        }
+    }
+    assert_eq!(spells.len(), 10);
     let providers = catalog
         .routes
         .iter()
         .map(|r| &r.provider)
+        .chain(spells.keys())
         .collect::<BTreeSet<_>>();
     // Keep each reader on one worker and distribute the largest catalogs.
     let mut work = providers.iter().copied().collect::<Vec<_>>();
@@ -753,7 +787,8 @@ fn audit_published_choice_relations() {
                     .step_by(4)
                     .copied()
                     .collect::<Vec<_>>();
-                threads.spawn(move || check_providers(keys))
+                let spells = &spells;
+                threads.spawn(move || check_providers(keys, spells))
             })
             .collect();
         for worker in workers {
@@ -772,7 +807,10 @@ fn audit_published_choice_relations() {
     assert!(checked > 0);
 }
 
-fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, usize>) {
+fn check_providers(
+    providers: Vec<&RecordKey>,
+    spells: &BTreeMap<RecordKey, BTreeSet<RecordKey>>,
+) -> (usize, BTreeMap<BuildChoice, usize>) {
     let reader = super::super::super::qualification_audit::audit_reader(
         std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
     );
@@ -784,6 +822,76 @@ fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, 
     for provider in providers {
         let projected = compare_views(&projection, provider, None, None);
         let mut local = BTreeSet::new();
+        let offers = reader
+            .progression_pools(catalog, atlas_search::PoolQuery::Provider(provider))
+            .unwrap();
+        let mut covered = BTreeSet::new();
+        let mut seen_spells = BTreeSet::new();
+        for (pool, offer) in offers.from_provider(provider) {
+            let local =
+                matches!(&offer.source,atlas_search::PoolSource::Decision(d) if d.choice.is_none());
+            let spell = offer.spell.as_ref().is_some_and(|s| s.is_immediate());
+            if !(local || spell) {
+                continue;
+            }
+            let target = progression::collections::subject(pool).unwrap();
+            let link = projected
+                .choices
+                .iter()
+                .find(|l| {
+                    l.subject == target
+                        && l.option_count
+                            == (!offer.members.is_empty()).then_some(offer.members.len())
+                })
+                .unwrap_or_else(|| panic!("missing {pool:?} at {provider}"));
+            let request = |offset| ProgressionSubjectRequest {
+                key: match &target {
+                    ProgressionSubject::Pool { key } | ProgressionSubject::Requirement { key } => {
+                        key.clone()
+                    }
+                    _ => unreachable!(),
+                },
+                artifact_generation: generation.clone(),
+                include_build_choices: true,
+                include_option_counts: false,
+                visit_scope: link.visit_scope.clone(),
+                read: ProgressionSubjectRead::ChoiceOptions { offset },
+            };
+            let mut seen = BTreeSet::new();
+            loop {
+                let ProgressionSubjectResult::ChoiceOptions { page, .. } =
+                    progression::collections::read(&projection, pool.clone(), &request(seen.len()))
+                        .unwrap()
+                else {
+                    panic!()
+                };
+                assert_eq!(page.step, link.step);
+                for entry in page.entries {
+                    assert!(
+                        entry
+                            .routes
+                            .iter()
+                            .any(|r| r.provider == provider.to_string()
+                                && r.target == entry.navigation.record_key)
+                    );
+                    assert_eq!(entry.actions[0].witness, entry.id);
+                    assert!(seen.insert(key(&entry.navigation.record_key)));
+                }
+                let Some(next) = page.next_offset else { break };
+                assert_eq!(seen.len(), next);
+            }
+            assert_eq!(seen, offer.members);
+            checked += seen.len();
+            if spell {
+                seen_spells.extend(seen);
+            } else {
+                covered.extend(seen);
+            }
+        }
+        assert_eq!(
+            seen_spells,
+            spells.get(provider).cloned().unwrap_or_default()
+        );
         let mut decisions = 0;
         for route in catalog
             .from_provider(provider)
@@ -793,7 +901,9 @@ fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, 
                 // Unmodified spell schools already expose their offers as
                 // ordinary edges, independently of local selections.
                 if route.decision.mode != Terms::Specialization || route.decision.via.is_some() {
-                    local.extend(route.candidates.iter().cloned());
+                    if !offers.from_provider(provider).any(|(_,offer)|matches!(&offer.source,atlas_search::PoolSource::Decision(d) if d==&route.decision)) {
+                        local.extend(route.candidates.iter().cloned());
+                    }else{assert!(route.candidates.iter().all(|k|k==provider||covered.contains(k)),"{provider} {:?}",route.decision);}
                 }
                 continue;
             };
@@ -830,13 +940,6 @@ fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, 
                     } => {
                         assert_eq!(active.choice.witness, link.witness);
                         assert_eq!(node.option_count, Some(route.candidates.len()));
-                        if projected.direct_choice.as_deref() == Some(choice.id()) {
-                            assert_eq!(
-                                projected.direct_options.as_ref(),
-                                Some(&page),
-                                "inline {provider}"
-                            );
-                        }
                         page
                     }
                     ProgressionSubjectResult::ChoiceOptions { offset, page } => {
@@ -860,24 +963,42 @@ fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, 
             *counts.entry(choice).or_insert(0) += seen.len();
         }
         assert_eq!(
-            projected.choices.len(),
+            projected
+                .choices
+                .iter()
+                .filter(|l| l.role == ProgressionLinkRole::Decision)
+                .count(),
             decisions,
             "surplus decision at {provider}"
         );
-        if projected.direct_choice.is_some() {
-            assert!(local.is_empty());
-            continue;
-        }
+        assert_eq!(
+            projected.direct_options.is_none(),
+            local.is_empty(),
+            "{provider}"
+        );
         let mut seen = BTreeSet::new();
         let mut current = projected.direct_options;
         while let Some(page) = current {
             for row in page.entries {
                 let member = key(&row.navigation.record_key);
-                let route = catalog
+                assert!(
+                    row.routes.iter().all(|route| !matches!(
+                        route.mechanism,
+                        ProgressionAccessMechanismView::BuildChoice {
+                            choice: Some(_),
+                            ..
+                        }
+                    )),
+                    "shared decision leaked into local options at {provider}"
+                );
+                if let Some(route) = catalog
                     .from_provider(provider)
                     .find(|r| r.decision.choice.is_none() && r.candidates.contains(&member))
-                    .unwrap();
-                check_reverse(&projection, &row, route);
+                {
+                    check_reverse(&projection, &row, route);
+                } else {
+                    panic!("unexpected inline member {member} at {provider}")
+                }
                 assert!(seen.insert(member));
                 checked += 1;
             }
@@ -901,4 +1022,82 @@ fn check_providers(providers: Vec<&RecordKey>) -> (usize, BTreeMap<BuildChoice, 
         assert_eq!(seen, local, "local options at {provider}");
     }
     (checked, counts)
+}
+
+/// Count the exact same reference with and without the newly concrete
+/// lasting spell alternatives. Existing named awards retain their own role.
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn audit_lasting_spell_totals() {
+    use atlas_search::{PoolKey, PoolQuery};
+    use serde_json::json;
+    let reader = super::super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let projection = ChoiceProjection::new(&reader).unwrap();
+    let catalog = &projection.catalog;
+    let pools = reader.progression_pools(catalog, PoolQuery::All).unwrap();
+    let mut picks = BTreeMap::<RecordKey, Vec<_>>::new();
+    for (key, pool) in &pools.pools {
+        if !matches!(key, PoolKey::Spells(_)) {
+            continue;
+        }
+        for offer in &pool.offers {
+            if let Some(spell) = &offer.spell
+                && spell.is_selection()
+            {
+                picks
+                    .entry(offer.provider.clone())
+                    .or_default()
+                    .push((offer, spell));
+            }
+        }
+    }
+    assert_eq!(picks.len(), 10);
+    let keys = picks.keys().cloned().collect();
+    let mut before = reader.build_options(&keys).unwrap();
+    let after = projection.build_options(&keys).unwrap();
+    let mut changes = vec![];
+    for (key, offers) in picks {
+        let prior = before.remove(&key).unwrap_or_default();
+        let current = &after[&key];
+        let mut expected = prior.elective.clone();
+        let mut rules = vec![];
+        for (offer, spell) in offers {
+            if spell.is_immediate() {
+                expected.extend(offer.members.iter().cloned());
+            }
+            rules.push(json!({
+                "source":offer.source,"advancement":spell.advancement,"via":spell.via,"trigger":spell.trigger,
+                "condition":spell.condition,"included_now":spell.is_immediate(),
+                "members":offer.members,"conditional_members":offer.conditional_members,
+            }));
+        }
+        assert_eq!(current.elective, expected, "{key}");
+        let old = totals::destinations(catalog, &key, Some(&prior), None);
+        let new = totals::destinations(catalog, &key, Some(current), None);
+        let added = current
+            .elective
+            .difference(&prior.elective)
+            .collect::<Vec<_>>();
+        assert_eq!(old.total + added.len(), new.total, "{key}");
+        assert_eq!(
+            old.shared.keys().collect::<Vec<_>>(),
+            new.shared.keys().collect::<Vec<_>>()
+        );
+        changes.push(json!({
+            "provider":key,"before_total":old.total,"after_total":new.total,
+            "before_members":prior.elective,"after_members":current.elective,"added":added,
+            "shared_decisions":new.shared.keys().collect::<Vec<_>>(),"rules":rules
+        }));
+    }
+    if let Some(path) = std::env::var_os("ATLAS_SPELL_REPORT") {
+        let report = json!({
+            "candidate":std::env::var("ATLAS_AUDIT_CANDIDATE").ok(),
+            "generation":reader.artifact_generation().unwrap(),
+            "source_fingerprint":reader.source_fingerprint(),
+            "changes":changes
+        });
+        serde_json::to_writer_pretty(std::fs::File::create_new(path).unwrap(), &report).unwrap();
+    }
 }

@@ -346,8 +346,7 @@
 .record-progression li {
   min-inline-size: 0;
 }
-.record-progression__relations > li + li,
-.record-progression__pools > li + li {
+.record-progression__relations > li + li {
   border-block-start: 1px solid var(--line);
 }
 .record-progression__relation {
@@ -384,6 +383,16 @@
   flex-wrap: wrap;
   gap: var(--space-micro) var(--space-group);
   font-variant-numeric: tabular-nums;
+}
+.progression-choice-source.ant-btn {
+  height: auto;
+  max-width: 100%;
+  padding-inline: 0;
+  white-space: normal;
+  text-align: start;
+  font-size: inherit;
+  line-height: inherit;
+  overflow-wrap: anywhere;
 }
 .record-progression__meta {
   color: var(--muted);
@@ -434,12 +443,29 @@
   inset-inline-start: calc(-1 * var(--space-control));
   border-inline-start: 1px solid var(--line);
 }
+.record-progression__level-controls {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control);
+  max-inline-size: 100%;
+}
 .record-progression__feat-level {
-  inline-size: min(100%, 9rem);
+  inline-size: 9rem;
+}
+.record-progression__feat-level.is-number {
+  inline-size: 5rem;
+}
+.record-progression__feat-level.is-extended {
+  inline-size: 7rem;
+}
+.record-progression__level-controls [role="alert"] {
+  flex-basis: 100%;
 }
 .record-progression__feat-heading {
   display: flex;
-  max-inline-size: 21rem;
+  max-inline-size: 26rem;
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;
@@ -453,6 +479,8 @@
     flex-direction: column;
     align-items: flex-start;
   }
+  .record-progression__level-controls,
+  .record-progression__level-controls > [data-progression-input="level"]:first-child,
   .record-progression__feat-level {
     inline-size: 100%;
   }
@@ -518,11 +546,6 @@
 }
 .record-progression__fact {
   padding-block: var(--space-micro);
-}
-.record-progression__pools summary {
-  min-block-size: var(--progression-action-size);
-  align-content: center;
-  cursor: pointer;
 }
 .record-progression__companion-meta {
   color: var(--muted);
@@ -707,4 +730,85 @@
   :is(.record-progression__name, .record-progression__fact)
   a[data-progression-subject] {
   font-weight: inherit;
+}
+
+.progression-path {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-control) var(--space-group);
+  overflow-wrap: anywhere;
+}
+.record-progression :is(h2, h3) > a[data-progression-subject] {
+  font: inherit;
+}
+.progression-path__label,
+.progression-path__exits {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
+}
+.progression-path__field {
+  flex: 1 1 14rem;
+  max-inline-size: 28rem;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: var(--space-micro);
+}
+
+.progression-path__field > label {
+  min-block-size: 1.5rem;
+  display: flex;
+  align-items: center;
+}
+.progression-path__selection {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-control);
+  padding-inline-start: var(--space-control);
+  overflow-wrap: anywhere;
+}
+
+.progression-path[data-editable] {
+  align-items: center;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+.progression-path[data-editable] .progression-path__label {
+  flex: 0 1 auto;
+  color: var(--muted);
+}
+.progression-path__select {
+  min-inline-size: 0;
+  inline-size: 100%;
+}
+.record-progression > .progression-path[data-editable]:not(:last-child) {
+  margin-block-end: calc(var(--space-control) - var(--space-section));
+}
+@container progression-reading (min-width: 34rem) {
+  .progression-path__field {
+    grid-template-columns: fit-content(14rem) minmax(10rem, 17rem);
+    gap: var(--space-micro) var(--space-control);
+    flex: 0 1 auto;
+    max-inline-size: 100%;
+  }
+  .progression-path__field > .progression-path__select {
+    grid-column: 2;
+  }
+  .progression-path__field > :not(label, .progression-path__select) {
+    grid-column: 2 / -1;
+  }
+}
+
+.progression-page__path-choices {
+  display: grid;
+  gap: var(--space-group);
+}
+.progression-page__path-choices .ant-btn-text {
+  justify-content: flex-start;
 }

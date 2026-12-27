@@ -46,6 +46,8 @@ export ATLAS_PF2E_SOURCE="$ATLAS_AUDIT_SOURCE"
 export ATLAS_PROGRESSION_CORPUS="$ATLAS_AUDIT_INDEX"
 export ATLAS_TRAINING_REPORT="$PWD/.atlas/training.json"
 export ATLAS_AUDIT_CANDIDATE="$(git rev-parse HEAD)"
+export ATLAS_POOL_REPORT="$PWD/.atlas/pool-inventory.json"
+export ATLAS_SPELL_REPORT="$PWD/.atlas/lasting-spell-counts.json"
 export ATLAS_AUDIT_REPORT="$PWD/.atlas/route-qualification.json"
 export ATLAS_AUDIT_EARLIER="$PWD/.atlas/earlier-awards.json"
 
@@ -56,6 +58,14 @@ cargo test --locked -p atlas-cli --test progression -- --include-ignored
 cargo test --locked -p atlas-app-service --lib progression:: -- --ignored --nocapture
 ```
 
+For shared progression choices, compare the service grouping with the
+complete declared domains and check both directions. Draw a member before
+and after adding another source. Verify that a different pool requires a
+separate member draw, including on later pages. Check common and exclusive
+outcomes, failed reads, source removal and Undo. Switch between List and
+Graph on a followed path and on an ambiguous card in both hosts. Verify
+that changing a maximum preserves the other source's browsing settings.
+
 Run these commands in order on the committed candidate. The service compares
 rendered training groups with the report written by the record audit. The
 ingest audit checks the pin against the prepared index. The index audit walks
@@ -63,6 +73,26 @@ reverse pages against all matching witnesses, including lookahead and empty
 pages. The earlier-awards report checks that an earlier selection and a
 declaration of the same award share one connection in both directions.
 Use separate files for each candidate and keep reports outside version control.
+The pool inventory records domain members, source occurrences, selector
+limits and dependent receipts. The spell report lists the providers whose
+totals changed, the added alternatives and any learning or timing conditions.
+Compare these with qualified service pages
+and their reverse paths. Include both slots for a repeated member, an empty
+pool, a conditional spell list and an earlier pick that rules out a later one.
+For Improved Flexibility, compare the two offers and the ordinary Fighter
+class feats page at the same maximum. Check the visible members, original
+limits, drawn connections and Back separately. For Psychic Dedication,
+compare a mind alone, a first cantrip from that mind, and the ordinary
+spell. Verify the continuation only on the selected cantrip. Compare all
+seven causes from Champion Dedication with the different sets of five reached
+through Sarenrae and Asmodeus. Check **View all causes** and Back, including
+the source and sanctification requirements. Exercise the Ancestral Paragon
+picker on **Choose an ancestry feat** through scrolling, paging, failed
+searches and Retry. Combine Human and Elf and compare against each alone.
+Check that Elf exposes separate heritages and feats. Trace Elven Lore back
+through the feat pool and the intermediate Adopted Ancestry choice. Verify
+Combat Grab at level 2 from Fighter and level 4 from Wrestler. Exercise
+both exact and maximum edits on a daily offer and check Back after widening.
 
 The service audits compare prepared providers and members against the
 checked declarations and source packs. They walk List and Graph relationships

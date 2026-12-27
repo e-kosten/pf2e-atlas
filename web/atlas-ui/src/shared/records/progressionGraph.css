@@ -109,9 +109,10 @@
       "feedback actions" / minmax(0, 1fr) auto;
   }
 }
-@container progression-canvas (max-width: 18rem) {
+@container progression-canvas (max-width: 21rem) {
   .progression-graph__toolbar-actions .progression-graph__inspector-jump {
-    inline-size: 5.5rem;
+    inline-size: 3.25rem;
+    margin-inline-end: 0;
     padding-inline: 0;
   }
 }
@@ -201,6 +202,9 @@
   color: var(--text);
   background: var(--panel);
   border: 1px solid var(--line);
+}
+.progression-graph__toolbar-actions .pane-toggle:disabled {
+  opacity: 0.5;
 }
 .progression-graph--fullscreen {
   display: grid;
@@ -500,11 +504,17 @@
 .progression-graph__actions {
   border-block-start: 1px solid var(--line);
 }
+.progression-graph__requirements > .progression-path {
+  margin-block: var(--space-control);
+}
+.progression-graph__sections > .progression-path,
+.progression-graph__paths,
 .progression-graph__requirements {
   padding: var(--space-control) var(--space-group);
   font-size: 0.875rem;
   line-height: 1.45;
 }
+.progression-graph__sections > .progression-path + .progression-graph__requirements,
 .progression-graph__requirements + .progression-graph__requirements {
   border-block-start: 1px solid var(--line);
 }
@@ -836,6 +846,16 @@
       min-block-size: 0;
       overscroll-behavior-y: contain;
     }
+    /* If incoming rows arrive before the outgoing options, the pane can be
+       too short to keep an open picker anchored. Allow scrolling until the
+       remaining sections fill the space. */
+    .progression-graph__sections[data-inspecting]:has(
+        [data-progression-input] [aria-expanded="true"]
+      )::after {
+      content: "";
+      display: block;
+      block-size: 100%;
+    }
     .progression-graph--fullscreen .progression-graph__canvas {
       height: 100%;
     }
@@ -845,7 +865,16 @@
     .progression-graph__identity[data-header-record] {
       padding-block: 0;
     }
-    .progression-graph__identity[data-header-record] h4:not(:focus-visible) {
+    /* The root title is already visible in the page header. Keep its
+       keyboard focus indicator on the inspector so moving focus to a row
+       cannot shift that row between pointerdown and pointerup. */
+    .progression-graph__inspector:has(
+      > .progression-graph__identity[data-header-record] h4:focus-visible
+    ) {
+      outline: 2px solid var(--selection-border);
+      outline-offset: -2px;
+    }
+    .progression-graph__identity[data-header-record] h4 {
       position: absolute;
       inline-size: 1px;
       block-size: 1px;
@@ -962,4 +991,24 @@
 }
 .progression-graph__choice-label .record-progression__note {
   color: var(--muted);
+}
+
+.progression-graph__paths {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-control);
+}
+.progression-graph__inspector > .progression-graph__paths {
+  max-block-size: 25%;
+  overflow-y: auto;
+  padding: var(--space-control);
+}
+.progression-graph__paths button {
+  max-inline-size: 100%;
+  block-size: auto;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.progression-graph__paths button[aria-pressed="true"] {
+  border-color: var(--selection-border);
 }

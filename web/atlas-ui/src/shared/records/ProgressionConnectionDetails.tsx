@@ -78,6 +78,7 @@ export function ProgressionConnectionDetails({
     prerequisite,
     prerequisiteSource,
   } = explanation;
+  const suppliers = new Set(routes.flatMap((r) => r.path?.evidence?.label ?? []));
   const routeLinks = routes.map(connectionRuleLink);
   const unreadRuleLinks = new Set(
     distinctRuleLinks(routeLinks, from.navigation, to.navigation).map(ruleLinkKey),
@@ -227,7 +228,15 @@ export function ProgressionConnectionDetails({
                   const showPrintedLevel =
                     !sharedOffer || !showTargetLevel || printed !== targetLevel;
                   return (
-                    <li key={route.id} data-inspector-row={route.id}>
+                    <li
+                      key={route.path?.id ?? route.id}
+                      data-inspector-row={route.path?.id ?? route.id}
+                    >
+                      {suppliers.size > 1 && route.path?.evidence?.label && (
+                        <div className="record-progression__meta">
+                          Through {route.path.evidence.label}
+                        </div>
+                      )}
                       {contribution ? (
                         result && subject ? (
                           <ContributionSubject

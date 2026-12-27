@@ -85,6 +85,15 @@ impl AtlasAppService {
         }
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
+            if let Some(result) = super::paths::context(retrieval, &request)? {
+                return Ok(ProgressionSubjectResponse {
+                    visit_scope: request.visit_scope,
+                    artifact_generation: generation,
+                    canonical_key: None,
+                    key: request.key,
+                    result,
+                });
+            }
             let canonical_key = resolve_legacy_key(retrieval, &request.key)?;
             let mut request = request;
             let original = canonical_key
@@ -93,6 +102,7 @@ impl AtlasAppService {
             let choice = matches!(
                 request.read,
                 ProgressionSubjectRead::ChoiceOverview {}
+                    | ProgressionSubjectRead::ChoiceMembers { .. }
                     | ProgressionSubjectRead::ChoiceSources { .. }
                     | ProgressionSubjectRead::ChoiceOptions { .. }
             );
@@ -101,18 +111,35 @@ impl AtlasAppService {
                     "The choice view is required.",
                 ));
             }
-            let projection = request
+            let pool = if choice {
+                super::collections::key(&request.key)?
+            } else {
+                None
+            };
+            let mut projection = request
                 .include_build_choices
                 .then(|| {
                     super::choices::ChoiceProjection::focused(
                         retrieval,
                         None,
-                        choice && request.key == atlas_domain::BuildChoice::Ancestry.id(),
+                        matches!(pool, Some(atlas_search::PoolKey::Ancestry(_)))
+                            || choice && request.key == atlas_domain::BuildChoice::Ancestry.id(),
                     )
                 })
                 .transpose()?;
             let mut result = if choice {
-                super::choices::subject(projection.as_ref().ok_or_else(not_found)?, &request)?
+                let reader = projection.as_mut().ok_or_else(not_found)?;
+                if super::paths::selector::is_key(&request.key) {
+                    super::paths::selector::read(reader, &request)?
+                } else if let Some(key) = pool {
+                    super::collections::read(reader, key, &request)?
+                } else {
+                    super::paths::choice(reader, &request)?
+                }
+            } else if let Some(current) = &projection
+                && let Some(result) = super::collections::spell_subject(current, &request)?
+            {
+                result
             } else if let Some(current) = &projection
                 && let Some(result) = super::facts::subject(current, &request)?
             {
@@ -125,6 +152,21 @@ impl AtlasAppService {
                 }
                 subject_result(retrieval, &request)?
             };
+            // The member and its route can be identical in two slots from
+            // one source. Bind every returned row to the checked page owner.
+            use ProgressionSubjectResult::{ChoiceMembers, ChoiceOptions, ChoiceOverview};
+            if let ChoiceOverview {
+                options: Some(page),
+                ..
+            }
+            | ChoiceMembers { page, .. }
+            | ChoiceOptions { page, .. } = &mut result
+                && let Some(step) = page.step.as_ref().filter(|step| !step.offer.is_empty())
+            {
+                for entry in &mut page.entries {
+                    entry.member_offer = Some(step.offer.clone());
+                }
+            }
             if request.include_option_counts
                 && let Some(current) = &projection
             {
@@ -590,6 +632,7 @@ fn resolve_requirement(
                 minimum,
             });
         return Ok(RequirementCandidate::new(ProgressionSubjectView {
+            related: vec![],
             spell_search: None,
             visit_scope: None,
             option_count: None,
@@ -693,6 +736,7 @@ fn accumulate_requirement<'a>(
     );
     let candidate = candidates.entry(key.to_owned()).or_insert_with(|| {
         let mut candidate = RequirementCandidate::new(ProgressionSubjectView {
+            related: vec![],
             spell_search: None,
             visit_scope: None,
             option_count: None,

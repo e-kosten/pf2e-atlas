@@ -1,4 +1,4 @@
-import { orderSections, type Section } from "./progressionSections";
+import { isOptionSection, orderSections, type Section } from "./progressionSections";
 import {
   trackProgressionReading,
   progressionScrollBounds,
@@ -17,7 +17,6 @@ import {
   useState,
   useSyncExternalStore,
   type ReactNode,
-  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import { Button, Popover } from "antd";
@@ -32,7 +31,6 @@ import type { ProgressionMode } from "../../app/progressionLocation";
 
 export type ListTarget = {
   section: string;
-  level?: string;
   explicit: boolean;
   focus?: ContributionFocus;
 };
@@ -51,7 +49,14 @@ export function rememberModeScroll(
 }
 
 // Only a deliberate jump or a committed selection supersedes an existing visit.
-export function markListTarget(heading: HTMLElement | null) {
+export function revealListSection(heading: HTMLElement) {
+  const previous = heading.closest("section")?.previousElementSibling;
+  const destination = previous?.matches(".progression-path") ? previous : heading;
+  destination.scrollIntoView?.({ block: "start" });
+  heading.focus({ preventScroll: true });
+}
+
+function markListTarget(heading: HTMLElement | null) {
   const view = heading?.closest(".record-progression__view");
   if (!view || !heading) return;
   view
@@ -75,18 +80,7 @@ export function listTarget(
       : undefined);
   const section = heading?.dataset.listSection;
   if (!section || ["choices", "direct_options", "facts"].includes(section)) return;
-  const value = heading
-    .closest("section")
-    ?.querySelector<HTMLElement>("[data-progression-feat-level]")
-    ?.dataset.progressionFeatLevel;
-  return {
-    section,
-    explicit: !!explicit,
-    level:
-      value && value !== "any"
-        ? JSON.stringify([section, value === "unlisted" ? null : Number(value)])
-        : undefined,
-  };
+  return { section, explicit: !!explicit };
 }
 
 export const ProgressionListControls = createContext<HTMLElement | null>(null);
@@ -95,7 +89,7 @@ type SectionTarget = { node: HTMLHeadingElement; title: string };
 type RegisterSection = (target: SectionTarget) => () => void;
 const SectionNavigation = createContext<RegisterSection | undefined>(undefined);
 
-type Count = { section: string; count: number; partial: boolean; filtered?: boolean };
+type Count = { section: string; count: number; partial: boolean; withPicker?: boolean };
 const RegisterCount = createContext<((value: Count) => () => void) | undefined>(
   undefined,
 );
@@ -111,47 +105,37 @@ function completedCounts(counts: Count[]) {
   return totals;
 }
 
-// Each stream reports only its visible section. In particular, rank steps and
-// excluded archetype offers never contribute to the dependent count.
-export function ProgressionListCount({ section, count, partial, filtered }: Count) {
+// Each stream reports the count of its visible section.
+export function ProgressionListCount({ section, count, partial, withPicker }: Count) {
   const register = useContext(RegisterCount);
   useLayoutEffect(
-    () => register?.({ section, count, partial, filtered }),
-    [register, section, count, partial, filtered],
+    () => register?.({ section, count, partial, withPicker }),
+    [register, section, count, partial, withPicker],
   );
   return null;
 }
 
 export function ProgressionListHeading({
   title,
-  titleLink,
   sectionKey,
   id,
   heading = "h2",
-  headingRef,
   navigable = true,
 }: {
   title: string;
-  titleLink?: ReactNode;
   sectionKey?: string;
   id?: string;
   heading?: "h2" | "h3";
-  headingRef?: RefObject<HTMLHeadingElement | null>;
   navigable?: boolean;
 }) {
   const fallbackId = useId();
   const register = useContext(SectionNavigation);
   const captureHeading = useCallback(
     (node: HTMLHeadingElement | null) => {
-      if (headingRef) headingRef.current = node;
       if (!node) return;
-      const unregister = navigable ? register?.({ node, title }) : undefined;
-      return () => {
-        unregister?.();
-        if (headingRef?.current === node) headingRef.current = null;
-      };
+      return navigable ? register?.({ node, title }) : undefined;
     },
-    [headingRef, navigable, register, title],
+    [navigable, register, title],
   );
   const Heading = heading;
   const counts = useContext(HeadingCounts);
@@ -165,7 +149,7 @@ export function ProgressionListHeading({
       ref={captureHeading}
       tabIndex={-1}
     >
-      {titleLink ?? title}
+      {title}
       {total && <span className="progression-section-count">&nbsp;({total})</span>}
     </Heading>
   );
@@ -173,41 +157,33 @@ export function ProgressionListHeading({
 
 export function ProgressionListSection({
   title,
-  titleLink,
   sectionKey,
   children,
   controls,
   heading = "h2",
-  headingRef,
   navigable = true,
   className,
-  pages,
 }: {
   title: string;
-  titleLink?: ReactNode;
   sectionKey?: string;
   children: ReactNode;
   controls?: ReactNode;
   heading?: "h2" | "h3";
-  headingRef?: RefObject<HTMLHeadingElement | null>;
   navigable?: boolean;
   className?: string;
-  pages?: string;
 }) {
   const id = useId();
   const label = (
     <ProgressionListHeading
       title={title}
-      titleLink={titleLink}
       sectionKey={sectionKey}
       id={id}
       heading={heading}
-      headingRef={headingRef}
       navigable={navigable}
     />
   );
   return (
-    <section aria-labelledby={id} className={className} data-progression-pages={pages}>
+    <section aria-labelledby={id} className={className}>
       {controls ? (
         <div className="record-progression__feat-heading">
           {label}
@@ -224,7 +200,6 @@ export function ProgressionListSection({
 // A read can supply several sections and several reads can supply a single
 // destination. Keep the read's body keyed independently from the heading.
 export type ListPart = Section & {
-  titleLink?: ReactNode;
   body: ReactNode;
   stream?: string;
   compact?: boolean;
@@ -232,14 +207,21 @@ export type ListPart = Section & {
   navigable?: boolean;
 };
 
-export function ProgressionSections({ parts }: { parts: readonly ListPart[] }) {
+export function ProgressionSections({
+  parts,
+  beforeOptions,
+}: {
+  parts: readonly ListPart[];
+  beforeOptions?: ReactNode;
+}) {
   const sections = new Map<string, ListPart[]>();
   for (const part of orderSections(parts)) {
     const peers = sections.get(part.key) ?? [];
     peers.push(part);
     sections.set(part.key, peers);
   }
-  return [...sections].map(([key, peers]) => {
+  const ordered = [...sections];
+  const rendered: ReactNode[] = ordered.map(([key, peers]) => {
     const first = peers[0];
     if (peers.every((p) => p.navigable === false && p.body == null)) return null;
     if (first.standalone) return <Fragment key={key}>{first.body}</Fragment>;
@@ -247,7 +229,6 @@ export function ProgressionSections({ parts }: { parts: readonly ListPart[] }) {
       <ProgressionListSection
         key={key}
         title={first.title}
-        titleLink={first.titleLink}
         sectionKey={key}
         navigable={peers.some((p) => p.navigable !== false)}
         className={first.compact ? "record-progression__compact-rows" : undefined}
@@ -268,6 +249,16 @@ export function ProgressionSections({ parts }: { parts: readonly ListPart[] }) {
       </ProgressionListSection>
     );
   });
+  if (beforeOptions) {
+    // Retain one control group even when an answer removes the last option.
+    const index = ordered.findIndex(([, peers]) => isOptionSection(peers[0]));
+    rendered.splice(
+      index < 0 ? ordered.length : index,
+      0,
+      <Fragment key="path-controls">{beforeOptions}</Fragment>,
+    );
+  }
+  return rendered;
 }
 
 export function ProgressionReadStatus({
@@ -357,7 +348,8 @@ export function ProgressionListLayout({
   const layout = useRef<HTMLDivElement>(null);
   const reading = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    if (reading.current) return trackProgressionReading(reading.current, "list");
+    if (reading.current)
+      return trackProgressionReading(reading.current, "list").disconnect;
   }, []);
   const navigation = useRef<HTMLElement>(null);
   const focusKey = useRef<string | undefined>(undefined);
@@ -466,8 +458,7 @@ export function ProgressionListLayout({
     focusKey.current = undefined;
     setOpen(false);
     markListTarget(target.node);
-    target.node.scrollIntoView({ block: "start" });
-    target.node.focus({ preventScroll: true });
+    revealListSection(target.node);
     setActive(target.node.id);
   }
 
@@ -507,14 +498,14 @@ export function ProgressionListLayout({
     body.ownerDocument.addEventListener("scroll", update, true);
     return () => body.ownerDocument.removeEventListener("scroll", update, true);
   }, [show, targets, wide]);
-  // A filtered total describes the displayed level. Keep it with its picker
+  // The number of visible feats describes the selected level. Keep it with its picker
   // even when the outline has room for the other section counts.
-  const filteredSections = new Set(
-    counts.filter((c) => c.filtered).map((c) => c.section),
+  const pickerSections = new Set(
+    counts.filter((c) => c.withPicker).map((c) => c.section),
   );
   const headingTotals =
     show && wide
-      ? new Map([...totals].filter(([key]) => filteredSections.has(key)))
+      ? new Map([...totals].filter(([key]) => pickerSections.has(key)))
       : totals;
   const links = show && (
     <ul>

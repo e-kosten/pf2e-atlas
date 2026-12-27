@@ -46,6 +46,8 @@ struct Binding {
     provider: Option<RecordKey>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     origin_fact: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    inputs: Option<super::paths::MemberInputs>,
 }
 
 impl Binding {
@@ -72,6 +74,13 @@ impl Binding {
         }
         Ok(result)
     }
+}
+
+/// A narrower requirement identity (such as worshipping an individual)
+/// already has its own related links. Only a bound member needs an exit.
+pub(super) fn scoped_requirement(raw: &str) -> AppServiceResult<bool> {
+    let binding = Binding::parse(Some(raw))?;
+    Ok(binding.member.is_some())
 }
 
 fn follows() -> Target {
@@ -207,6 +216,13 @@ fn requirement_link(
         key(target)?
     };
     Ok(ProgressionLinkView {
+        proposition: Some(format!(
+            "{}:{}",
+            key(target)?,
+            member.map(ToString::to_string).unwrap_or_default()
+        )),
+        step: None,
+        offer_maximum: None,
         witness: format!("fact:{}", key(target)?),
         role: ProgressionLinkRole::Fact,
         subject: ProgressionSubject::Requirement { key: subject },
@@ -530,6 +546,9 @@ fn contributions(
         }
         let mut view = if reverse.is_some() {
             ProgressionLinkView {
+                proposition: None,
+                step: None,
+                offer_maximum: None,
                 witness: witness.clone(),
                 role: ProgressionLinkRole::Contribution,
                 subject: ProgressionSubject::Record {
@@ -638,7 +657,7 @@ pub(super) fn record(
             entries(catalog, &mut view.required_by.entries, None)?;
             available(catalog, &mut view.available_through)?;
             if let (Some((route, scope)), Some(outgoing)) = (selected, &mut view.outgoing) {
-                training::bind_grants(catalog, route, key, scope.fact.as_deref(), outgoing)?;
+                training::bind_grants(retrieval, route, key, scope.fact.as_deref(), outgoing)?;
             }
             for p in view.incoming.iter_mut().chain(&mut view.outgoing) {
                 page(catalog, p, None)?
@@ -667,7 +686,7 @@ pub(super) fn record(
             if *direction == ProgressionPathDirection::Outgoing
                 && let Some((route, scope)) = selected
             {
-                training::bind_grants(catalog, route, key, scope.fact.as_deref(), p)?;
+                training::bind_grants(retrieval, route, key, scope.fact.as_deref(), p)?;
             }
             page(catalog, p, None)?;
         }

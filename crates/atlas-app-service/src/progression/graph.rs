@@ -1,4 +1,5 @@
 mod contributions;
+use super::paths::contributions::Input;
 use super::{
     companion_record, dependents, display_level, navigation, occurrence, path_page,
     proficiency_rank_label, project_matched_page, qualification, record_summaries, record_title,
@@ -21,7 +22,7 @@ use atlas_record::{
     source_content::SourceContentLocator,
 };
 use atlas_search::{AtlasRetrievalService, CompanionAnchor, SourceRelationshipDirection};
-pub(super) use contributions::{Input, contribution_links};
+pub(super) use contributions::contribution_links;
 use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionSubject::{Record, Requirement};
@@ -128,6 +129,8 @@ fn has_other_rank(
 #[derive(Clone, Copy, Default)]
 pub(super) struct Options<'a> {
     pub choices: Option<&'a atlas_search::BuildCatalog>,
+    pub contributions: Option<&'a super::paths::Contributions>,
+    pub selection: Option<&'a std::collections::BTreeSet<RecordKey>>,
     pub membership_only: bool,
     pub ancestry_only: bool,
     pub input: Option<Input>,
@@ -173,7 +176,7 @@ pub(super) fn record_paths(
     }
     let source_direction = directions(direction);
     let benefits = direction == ProgressionPathDirection::Incoming || !options.membership_only;
-    if scope.is_none_or(|scope| scope == Scope::NativeAncestry) {
+    if options.choices.is_none() && scope.is_none_or(|scope| scope == Scope::NativeAncestry) {
         let native = retrieval.native_ancestry_connections(key, source_direction, offset, limit)?;
         if native.has_more {
             response.next_offset = Some(offset + limit);
@@ -277,6 +280,13 @@ pub(super) fn record_paths(
                     continue;
                 };
                 let receipt = &path.award.receipt;
+                if outgoing
+                    && options
+                        .contributions
+                        .is_some_and(|filter| !filter.permits_receipt(receipt))
+                {
+                    continue;
+                }
                 let printed_level = records.get(&receipt.target).and_then(display_level);
                 let mut fields = vec![receipt.field.clone()];
                 fields.extend(path.award.proof.supporting.iter().cloned());
@@ -402,13 +412,24 @@ pub(super) fn record_paths(
                 std::mem::take(&mut grant.prompts),
             );
             if grant.ranks().next().is_none() {
-                response.grants.push(contributions::block(
-                    key,
-                    part,
-                    grant,
-                    &page.entries,
-                    &page.rank_routes,
-                )?);
+                let mut block =
+                    contributions::block(key, part, grant, &page.entries, &page.rank_routes)?;
+                if !incoming && let Some(filter) = options.contributions {
+                    let rejected = page
+                        .entries
+                        .iter()
+                        .filter(|path| !filter.permits(&path.outcome))
+                        .map(outcome_id)
+                        .collect::<BTreeSet<_>>();
+                    block.destinations.retain(|id| !rejected.contains(id));
+                    for step in &mut block.grant.steps {
+                        step.effects.retain(|effect| filter.permits(effect));
+                    }
+                    block.grant.steps.retain(|step| !step.effects.is_empty());
+                }
+                if !block.destinations.is_empty() {
+                    response.grants.push(block);
+                }
                 continue;
             }
             let block = super::outcomes::RankBlock::new(grant, |(s, e)| {
@@ -496,6 +517,13 @@ pub(super) fn record_paths(
             }
         }
         for mut path in entries {
+            if !incoming
+                && options
+                    .contributions
+                    .is_some_and(|filter| !filter.permits(&path.outcome))
+            {
+                continue;
+            }
             super::page::include_prompts(
                 &mut response.prompts,
                 &path.record,
@@ -737,6 +765,7 @@ pub(super) fn rank_node(
 ) -> ProgressionSubjectView {
     let name = super::proficiency_subject_label(subject);
     ProgressionSubjectView {
+        related: vec![],
         spell_search: None,
         visit_scope: None,
         option_count: None,
@@ -753,6 +782,7 @@ pub(super) fn rank_node(
 
 pub(super) fn capability_node(key: &str, target: &Capability) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        related: vec![],
         spell_search: crate::presentation::class_reader::spell_search::browse(target),
         visit_scope: None,
         option_count: None,
@@ -973,6 +1003,7 @@ pub(super) fn companion_node(
     };
     let key = companion_subject_key(capability).map_err(invalid_artifact)?;
     Ok(ProgressionSubjectView {
+        related: vec![],
         spell_search: None,
         visit_scope: None,
         option_count: None,
@@ -1040,6 +1071,7 @@ pub(super) fn record_node(
     record: &SourceRecordSummary,
 ) -> ProgressionSubjectView {
     ProgressionSubjectView {
+        related: vec![],
         spell_search: None,
         visit_scope: None,
         option_count: None,
@@ -1090,9 +1122,9 @@ fn link(
         Origin::Pair(anchor) => {
             let other = match &neighbor.subject {
                 Record { record_key } => record_key.as_str(),
-                Requirement { key } | atlas_app_model::ProgressionSubject::Choice { key } => {
-                    key.as_str()
-                }
+                Requirement { key }
+                | atlas_app_model::ProgressionSubject::Pool { key }
+                | atlas_app_model::ProgressionSubject::Choice { key } => key.as_str(),
             };
             let mut pair = [anchor, other];
             pair.sort_unstable();

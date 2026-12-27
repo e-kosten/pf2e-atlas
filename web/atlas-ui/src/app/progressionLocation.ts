@@ -64,6 +64,8 @@ const urlAlphabet = /^[A-Za-z0-9_-]+$/;
 
 function encodeKey(key: string) {
   const bytes = new TextEncoder().encode(key);
+  if (!bytes.length || bytes.length > subjectByteLimit)
+    throw new RangeError("Invalid progression key length");
   return btoa(String.fromCharCode(...bytes))
     .replace(/\+/g, "-")
     .replace(/\//g, "_")
@@ -116,6 +118,7 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
     record,
     requirement,
     choice,
+    pool,
     scope,
     view,
     decision,
@@ -144,7 +147,9 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
   }
   if (view !== undefined && view !== "graph" && view !== "list")
     return { invalid: true };
-  const subjects = [record, requirement, choice].filter((value) => value !== undefined);
+  const subjects = [record, requirement, choice, pool].filter(
+    (value) => value !== undefined,
+  );
   if (!subjects.length && scope === undefined)
     return { results: progressionResults(search) };
   if (subjects.length !== 1) return { invalid: true };
@@ -166,6 +171,8 @@ export function progressionLocation(search: AtlasSearchParams): ProgressionLocat
   }
   const key = decodeKey(subjects[0]);
   if (!key) return { invalid: true };
+  if (pool !== undefined)
+    return { subject: { kind: "pool", key, ...binding }, mode: view };
   if (choice !== undefined)
     return { subject: { kind: "choice", key, ...binding }, mode: view };
   return { subject: { kind: "requirement", key, ...binding }, mode: view };

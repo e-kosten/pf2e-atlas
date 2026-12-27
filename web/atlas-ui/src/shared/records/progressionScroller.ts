@@ -42,6 +42,11 @@ export function trackProgressionReading(
     inspector
       ? body.hasAttribute("data-inspecting")
       : !!body.querySelector(".progression-list-status");
+  // Incoming/Outgoing links can appear above the inspector while its rows
+  // load. The inspector itself moves, so anchor to the viewport there.
+  const position = (node: Element, pane: Element) =>
+    node.getBoundingClientRect().top -
+    (inspector ? 0 : progressionScrollBounds(pane).top);
   let anchor:
     { node: Element; pane: Element; offset: number; adjustedTop?: number } | undefined;
   const capture = (event: Event) => {
@@ -76,13 +81,23 @@ export function trackProgressionReading(
     const pointer = event.type === "pointerdown";
     const target =
       pointer && event.target instanceof Element
-        ? event.target.closest("button,a")
+        ? event.target.closest("button,a,[data-progression-input]")
         : doc.activeElement;
+    // A jump can focus a still-empty direction. Its first visible row may
+    // belong to the opposite direction until the requested page arrives.
+    // Keep the section in place while its start is visible, then follow
+    // the reading position normally once the user scrolls past it.
+    const section =
+      inspector &&
+      target?.matches("[data-inspector-direction]") &&
+      target.getBoundingClientRect().top >= top - 1;
     const node =
       target &&
       body.contains(target) &&
       visible(target) &&
-      (!inspector || target.closest("[data-inspector-row]"))
+      (!inspector ||
+        section ||
+        target.closest("[data-inspector-row], [data-progression-input]"))
         ? target
         : !pointer && pane.scrollTop > 0 && pending()
           ? [
@@ -93,7 +108,7 @@ export function trackProgressionReading(
               ),
             ].find(visible)
           : undefined;
-    if (node) anchor = { node, pane, offset: node.getBoundingClientRect().top - top };
+    if (node) anchor = { node, pane, offset: position(node, pane) };
   };
   const observer = new MutationObserver(() => {
     if (!anchor) return;
@@ -102,8 +117,7 @@ export function trackProgressionReading(
       anchor = undefined;
       return;
     }
-    const delta =
-      node.getBoundingClientRect().top - progressionScrollBounds(pane).top - offset;
+    const delta = position(node, pane) - offset;
     if (Math.abs(delta) > 1) {
       pane.scrollTop += delta;
       anchor.adjustedTop = pane.scrollTop;
@@ -114,10 +128,21 @@ export function trackProgressionReading(
   doc.addEventListener("scroll", capture, true);
   doc.addEventListener("pointerdown", capture, true);
   body.addEventListener("focusin", capture);
-  return () => {
+  // A programmatic section jump runs before the browser fires its scroll
+  // event. Rebase immediately so an intervening mutation cannot restore the
+  // previously visible row. Card navigation can leave focus on the canvas.
+  function anchorAt(node: Element) {
+    const pane = owner(body);
+    anchor =
+      pane && pending() && body.contains(node)
+        ? { node, pane, offset: position(node, pane), adjustedTop: pane.scrollTop }
+        : undefined;
+  }
+  function disconnect() {
     observer.disconnect();
     doc.removeEventListener("scroll", capture, true);
     doc.removeEventListener("pointerdown", capture, true);
     body.removeEventListener("focusin", capture);
-  };
+  }
+  return { anchorAt, disconnect };
 }
