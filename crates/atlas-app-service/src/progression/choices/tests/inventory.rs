@@ -225,10 +225,16 @@ fn audit_declared_memberships() {
         if has("lineage") && has("nephilim") {
             offer("lineage");
         }
-        if category == "skill" && has("skill") {
+        // Derive the expected pools from the pin independently of the
+        // prepared projections. Ordinary skill feats can fill either pick.
+        let listed_skill = matches!(
+            doc["_id"].as_str(),
+            Some("IxgBnW2L8MpJBUG2" | "mbmjj0LKVuI4Zl81")
+        );
+        if category == "skill" || listed_skill {
             offer("skill");
         }
-        if matches!(category, "general" | "skill") && has("general") {
+        if category == "general" || (category == "skill" && !has("archetype")) {
             offer("officer");
             if level == 1 {
                 offer("general");
