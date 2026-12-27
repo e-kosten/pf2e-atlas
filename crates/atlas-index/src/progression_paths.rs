@@ -442,7 +442,7 @@ fn class_feat_sql(record: &str) -> String {
            AND EXISTS(SELECT 1 FROM ability_projection a
                       WHERE a.root_record_id={record}.record_id AND a.category='class')
            AND NOT EXISTS(SELECT 1 FROM trait_members t WHERE t.record_key={record}.key
-                       AND t.owners_json='[]' AND t.value='archetype'))"
+                       AND t.owners_json='[]' AND t.value IN ('archetype','dedication')))"
     )
 }
 

@@ -160,6 +160,8 @@ impl Prepared<'_> {
         let mut facts = Facts::default();
         let links = progression::ProficiencyLink::prepared(&source.content, &source.relationships);
         let inputs = self.inputs;
+        facts.sections.membership =
+            encode(membership_terms(record, &source.content, &source.content_hash).as_ref())?;
         facts.sections.selectors = encode(inputs.selectors.selectors(rules).as_ref())?;
         let prepared = admitted.then(|| {
             inputs
@@ -205,7 +207,6 @@ impl Prepared<'_> {
             }
             header.companions = encode(Some(&providers))?;
         }
-        header.membership = encode(membership_terms(record, &source.content).as_ref())?;
 
         facts
             .grants

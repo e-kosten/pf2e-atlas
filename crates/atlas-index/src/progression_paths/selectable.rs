@@ -316,7 +316,8 @@ fn predicate(pool: Pool, packs: &str, ancestry: &str) -> String {
         )
     };
     match pool {
-        GeneralTraining => has("general"),
+        GeneralTraining => "EXISTS(SELECT 1 FROM record_progression c WHERE c.record_id=f.record_id
+            AND c.part=0 AND json_extract(c.membership_json,'$.feat') IN ('general','skill'))".into(),
         Multitalented => format!(
             "f.level=2 AND EXISTS(SELECT 1 FROM ability_projection a WHERE a.root_record_id=f.record_id AND a.category='class') AND {} AND {}",
             has("multiclass"),

@@ -3,7 +3,7 @@
 mod decisions;
 mod dependencies;
 pub(super) mod forward;
-mod inputs;
+pub(super) mod inputs;
 pub(super) mod offers;
 pub(super) mod selector;
 pub(super) use decisions::{Continuation, compatible_cause, continuation, forward_decision};
@@ -176,10 +176,13 @@ impl Resolution {
 }
 
 fn member_origin(
-    reader: &ChoiceProjection<'_>,
+    reader: &mut ChoiceProjection<'_>,
     owner: &RecordKey,
     raw: &str,
 ) -> AppServiceResult<Option<Box<ProgressionChoiceSourceView>>> {
+    if let Some(link) = collections::slots::member_origin(reader, owner, raw)? {
+        return Ok(Some(link));
+    }
     if let Some(link) = selector::member_origin(reader, owner, raw)? {
         return Ok(Some(link));
     }
@@ -496,7 +499,7 @@ fn general(context: &mut ProgressionPathContextView, title: &str) {
     });
 }
 
-fn input_options(
+pub(super) fn input_options(
     view: ProgressionInputView,
     query: &str,
     offset: usize,
@@ -532,6 +535,13 @@ pub(super) fn context(
     };
     if !request.include_build_choices || id(target) != request.key {
         return Err(invalid());
+    }
+    if collections::slots::is_key(&request.key) {
+        if !matches!(target, ProgressionSubject::Choice { .. }) {
+            return Err(invalid());
+        }
+        let reader = ChoiceProjection::focused(retrieval, None, false)?;
+        return collections::slots::context(&reader, request, edit, query).map(Some);
     }
     let mut path = Path::parse(target, request.visit_scope.as_deref())?;
     if selector::is_key(&request.key) {

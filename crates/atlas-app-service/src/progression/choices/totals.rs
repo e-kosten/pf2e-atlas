@@ -325,6 +325,23 @@ pub(in crate::progression) fn count(
     Ok(value)
 }
 
+/// Match the positive badge on an ordinary feat option, before paging.
+pub(in crate::progression) fn positive(
+    reader: &ChoiceProjection<'_>,
+    keys: &BTreeSet<RecordKey>,
+) -> AppServiceResult<BTreeSet<RecordKey>> {
+    let mut values: BTreeMap<_, _> = keys.iter().map(|k| (k.clone(), None)).collect();
+    let mut rows = Rows::default();
+    for (key, value) in &mut values {
+        rows.push(&key.to_string(), value);
+    }
+    rows.apply(reader)?;
+    Ok(values
+        .into_iter()
+        .filter_map(|(key, value)| value.map(|_| key))
+        .collect())
+}
+
 pub(in crate::progression) fn pool_page(
     reader: &ChoiceProjection<'_>,
     options: &mut ProgressionAccessPageView,

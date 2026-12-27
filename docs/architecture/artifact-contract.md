@@ -434,6 +434,14 @@ in reference freshness. Run `atlas setup --check` and `atlas setup` for the
 reference refresh. The workspace schema and saved data stay unchanged.
 Older binaries reject the refreshed reference.
 
+`record-progression/v20` stores effective feat roles and reviewed skill
+associations in the existing membership header. Verified restricted picks
+use the class advancement header. The bundled rulings participate in
+preparation freshness. Run `atlas setup --check` and `atlas setup` once
+to refresh the reference, including previously prepared archetype offers.
+This change preserves the workspace schema, saved data and stable record
+identities. A binary expecting the previous recipe rejects the new reference.
+
 Migration retains populated legacy header sections and compatible record
 edges until preparation. An empty array becomes an absent section. Old
 outcome ordinals cannot identify a new effect, so migration discards all

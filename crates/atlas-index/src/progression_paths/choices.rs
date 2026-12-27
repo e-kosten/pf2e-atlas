@@ -328,6 +328,7 @@ impl SqliteIndexReader {
 // Only this relation defines local category membership. The unqualified
 // facet is independent of the level cap or composite exclusion of a route.
 pub(super) fn local_domains_sql(focus: &str, include_domains: bool) -> String {
+    let root_focus = focus.replace("t.record_key", "r.key");
     let policy = admitted_pack("r", "?1");
     let spellshape = "c='class' AND t->>'wizard' AND t->>'spellshape'";
     let evolution = "c='class' AND t->>'evolution'";
@@ -353,15 +354,15 @@ pub(super) fn local_domains_sql(focus: &str, include_domains: bool) -> String {
              ('dedication','multiclass','general','skill','lineage','nephilim','kashrishi','wizard','spellshape','evolution','goblin','oread','impulse','kineticist','summoner','tandem','barbarian','monk','composite','wood','air','earth','water','fire','metal')
             GROUP BY t.record_key
         ), feats AS (
-           SELECT r.record_id id,r.key,r.level,a.category c,t.tags t FROM traits t JOIN records r ON r.key=t.record_key
-           JOIN ability_projection a ON a.root_record_id=r.record_id WHERE r.source_type='feat'
+           SELECT r.record_id id,r.key,r.level,a.category c,t.tags t,json_extract(h.membership_json,'$.feat') role FROM records r LEFT JOIN traits t ON r.key=t.record_key LEFT JOIN record_progression h ON h.record_id=r.record_id AND h.part=0
+           JOIN ability_projection a ON a.root_record_id=r.record_id WHERE r.source_type='feat' AND (t.record_key IS NOT NULL OR json_extract(h.membership_json,'$.feat') IS NOT NULL) {root_focus}
         ), candidates AS (
           SELECT feats.id,mode.value family FROM feats JOIN json_each(json_array({domains}
-            iif(c='class' AND t->>'dedication' AND t->>'multiclass','multiclass',NULL),
-            iif(c='class' AND t->>'dedication','dedication',NULL),
-            iif(c IN ('general','skill') AND t->>'general' AND level=1,'general',NULL),
-            iif(c IN ('general','skill') AND t->>'general' AND level BETWEEN 1 AND 7,'advanced_general',NULL),
-            iif(c='skill' AND t->>'skill','skill',NULL), iif(c IN ('general','skill') AND t->>'general','officer',NULL),
+            iif(role='multiclass','multiclass',NULL),
+            iif(role IN ('multiclass','dedication'),'dedication',NULL),
+            iif(role IN ('general','skill') AND level=1,'general',NULL),
+            iif(role IN ('general','skill') AND level BETWEEN 1 AND 7,'advanced_general',NULL),
+            iif(role IN ('skill','archetype_skill'),'skill',NULL), iif(role IN ('general','skill'),'officer',NULL),
             iif(t->>'lineage' AND t->>'nephilim','lineage',NULL),
             iif(c='ancestry' AND t->>'kashrishi' AND level=1,'kashrishi',NULL),
             iif(({spellshape}) AND level=1,'spellshape',NULL),

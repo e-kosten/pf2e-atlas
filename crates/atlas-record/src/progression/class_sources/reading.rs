@@ -71,6 +71,8 @@ pub(crate) struct ClassSlot {
 
 #[derive(Serialize, Deserialize)]
 pub struct ClassSchedule {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skill_rule: Option<crate::progression::feat_slots::SkillRule>,
     /// Only a reviewed class can supply native feat pools and scheduled awards.
     pub slug: Option<String>,
     #[serde(skip)]
@@ -273,6 +275,10 @@ impl ClassPreparation {
                 == Some("Simple Firearms, Martial Firearms")
             && input.weapon_group_rank.value().map(ProficiencyState::value) == Some(2);
         let mut schedule = ClassSchedule {
+            skill_rule: slug.and_then(|slug| {
+                self.feat_rules
+                    .rule(slug, |key| slots.iter().any(|s| &s.target == key))
+            }),
             slug: slug.map(str::to_owned),
             slots,
             features: features.into(),

@@ -18,11 +18,66 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionBrowseCategory::{Ancestries, Archetypes, Classes};
 
+fn feats(
+    retrieval: &AtlasRetrievalService,
+) -> AppServiceResult<Vec<ProgressionDirectoryGroupView>> {
+    use atlas_app_model::ProgressionSubjectView;
+    use atlas_search::PoolKey;
+
+    let entry = |key, label: String| -> AppServiceResult<_> {
+        Ok(ProgressionDirectoryEntryView {
+            node: ProgressionSubjectView {
+                label,
+                subject: super::collections::subject(&key)?,
+                visit_scope: None,
+                related: vec![],
+                level: None,
+                navigation: None,
+                identity: None,
+                fact: None,
+                facts: vec![],
+                qualifications: vec![],
+                spell_search: None,
+                option_count: None,
+            },
+            explorable: true,
+            source: None,
+            detail: None,
+            journal: None,
+            heritage_count: 0,
+        })
+    };
+    let mut groups = vec![ProgressionDirectoryGroupView {
+        key: "general".into(),
+        label: "General and skill feats".into(),
+        entries: vec![
+            entry(PoolKey::General, "General feats".into())?,
+            entry(PoolKey::Skill, "Skill feats".into())?,
+        ],
+    }];
+    let mut classes = Vec::new();
+    for class in directory_records(retrieval, &QueryPredicate::new(kinds(&["class"])))? {
+        classes.push(entry(
+            PoolKey::Class(class.key.clone()),
+            super::record_title(&class),
+        )?);
+    }
+    if !classes.is_empty() {
+        groups.push(ProgressionDirectoryGroupView {
+            key: "classes".into(),
+            label: "Class feats".into(),
+            entries: classes,
+        });
+    }
+    Ok(groups)
+}
+
 pub(super) fn build(
     retrieval: &AtlasRetrievalService,
     category: ProgressionBrowseCategory,
 ) -> AppServiceResult<Vec<ProgressionDirectoryGroupView>> {
     let filter = QueryPredicate::new(match category {
+        ProgressionBrowseCategory::Feats => return feats(retrieval),
         Classes => kinds(&["class"]),
         Ancestries => kinds(&["ancestry", "heritage"]),
         Archetypes => QueryExpression::SetMatch {
@@ -376,7 +431,7 @@ fn class_family(
     let Some(schedule) = retrieval.class_schedule(key)? else {
         return Ok(other_family());
     };
-    let advancement = class_reader::advancement(&schedule, retrieval, None)?;
+    let advancement = class_reader::advancement(key, &schedule, retrieval, None)?;
     let journal = schedule
         .chapter
         .as_ref()

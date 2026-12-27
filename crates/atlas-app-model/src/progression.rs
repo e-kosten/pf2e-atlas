@@ -1072,6 +1072,7 @@ pub struct ProgressionGraphPageView {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ProgressionBrowseCategory {
+    Feats,
     Skills,
     Classes,
     Ancestries,
@@ -1672,7 +1673,19 @@ mod tests {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionScheduledPickView {
+    /// Later feats have a real archetype offer in addition to the scheduled pick.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub archetype: Option<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionStepView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub scheduled: Option<ProgressionScheduledPickView>,
     /// Checked occurrences of the traced member on a reverse visit.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     // An occurrence qualification can itself link to another progression step.
@@ -1755,6 +1768,9 @@ pub struct ProgressionChoiceSourcesView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionDecisionsView {
+    /// Independent advancement occasions. They do not count as new grants.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub scheduled: std::collections::BTreeMap<String, Vec<ProgressionLinkView>>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<ProgressionLinkView>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -1815,6 +1831,10 @@ pub struct ProgressionInputOptionView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressionInputView {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub toggle: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub groups: bool,
     pub key: String,
     pub label: String,
     pub placeholder: String,

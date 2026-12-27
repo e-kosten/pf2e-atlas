@@ -1637,7 +1637,14 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
         counts[&key(multi)].elective,
         BTreeSet::from([key("feats-srd:DedicationTest01")])
     );
-    let skill = read(general, 0);
+    // General category implies General even if its redundant trait is absent.
+    let implied = read(general, 0);
+    assert_eq!(implied.next_offset, Some(1));
+    assert_eq!(
+        implied.entries[0].navigation.record_key,
+        "feats-srd:GeneralMissing01"
+    );
+    let skill = read(general, 1);
     assert_eq!(skill.next_offset, None);
     assert!(matches!(
         skill.entries[0].routes[0].mechanism,
