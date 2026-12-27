@@ -264,14 +264,15 @@ test("a widened pool and its original offer support independent drawing and remo
   page,
 }) => {
   test.setTimeout(60_000);
-  await page.goto(
-    "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
-  );
-  await action(page, "Draw First daily feat in graph").click();
+  // Drawing a card can start the read before the inspector follows it.
   const release = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<void>();
   await page.route("**/api/progression/subject", async (route) => {
     const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
-    if (read.kind === "choice_overview") await release.promise;
+    if (read.kind === "choice_overview") {
+      requested.resolve();
+      await release.promise;
+    }
     await route.continue();
   });
   const level = inspector(page).getByRole("combobox", { name: "Feat level" });
@@ -281,8 +282,12 @@ test("a widened pool and its original offer support independent drawing and remo
       const { read }: ProgressionSubjectRequest = request.postDataJSON();
       return read.kind === "path_context" && read.subject.kind === "pool";
     });
+    await page.goto(
+      "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
+    );
+    await action(page, "Draw First daily feat in graph").click();
     await action(page, "Follow First daily feat in graph").click();
-    await context;
+    await Promise.all([context, requested.promise]);
     await expect(
       inspector(page).getByRole("status", { name: "Checking members…" }),
     ).toBeVisible();
