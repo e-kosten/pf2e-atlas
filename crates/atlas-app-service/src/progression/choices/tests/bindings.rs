@@ -218,13 +218,8 @@ impl Walk {
                                     members.contains(&member) && seen.insert(member.clone()),
                                     "{token} {member}"
                                 );
-                                let bound = ChoiceScope::parse(
-                                    row.visit_scope
-                                        .as_deref()
-                                        .or(row.branch_scope.as_deref())
-                                        .unwrap(),
-                                )
-                                .unwrap();
+                                let bound =
+                                    ChoiceScope::parse(&answer_scope(&row).unwrap()).unwrap();
                                 assert_eq!(
                                     bound,
                                     ChoiceScope {
@@ -313,7 +308,7 @@ impl Walk {
         }
         assert!(evidence.is_empty(), "missing {evidence:?} for {link:?}");
         assert!(reverse, "missing reverse decision {link:?}");
-        for follow in &node.facts {
+        for follow in &node.related {
             if follow.witness == format!("fact:{}", atlas_search::facts::INDIVIDUAL) {
                 self.fact(p, follow);
             }
@@ -333,8 +328,7 @@ fn check_standard_grants(
     let candidate = candidate_page(
         p,
         &BTreeSet::from([member.clone()]),
-        route,
-        Some(scope),
+        CandidateSource::Shared(route, scope, &p.answers),
         0,
         true,
     )

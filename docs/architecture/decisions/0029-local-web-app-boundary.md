@@ -201,6 +201,19 @@ attachment exposes the history controls in the workspace header.
 ## Browser/backend compatibility
 
 Progression projects the same prepared decisions into browser and CLI JSON.
+Protocol revision 48 interprets a browsable multi-slot feat offer as
+separate destinations. It also removes `direct_choice`. Follow the scoped
+link in `choices` and read the choice overview and subsequent choice
+pages even for a source with a single shared decision. The record's
+`direct_options` read is reserved for local alternatives, initial feat
+offers. Immediate spell selections use their qualified spell lists.
+Checked answer rows identify their supplying offer, including independent
+slots from a single source. A path edit can return an ordinary pool when a
+maximum widens past the offer. The response envelope echoes the request
+scope and the returned context identifies the resulting visit. Only
+projected inputs accept manual answers. A stale link that relies on a
+retired manual answer uses the existing unavailable-path response.
+
 Protocol revision 47 ranks exact companion subjects alongside matching records
 in the Progression finder. The browser requests immediate companion relations
 and browsable ancestry choices. Record clients can still request the complete
@@ -273,10 +286,42 @@ silently opening the unscoped subject. Explicit general visits clear it.
 The same bound choice or requirement overview serves both views. A Graph
 connection slice and a visit restriction are independent. A record's first
 unsliced Graph page carries decisions for that direction. The ordinary
-connection cursor never advances a choice collection. For an ancestry
-offered only as a feat pool, `branch_scope` identifies the restricted
-progression link and drawing target. Ordinary title and reader navigation
-keep their own destinations.
+connection cursor never advances a choice collection.
+
+A pool has a canonical key independent of the offer that opens it. A
+spell list retains its requirement key and editable Search action. Both
+use the choice overview, member and source paging contract. A checked
+multi-pool selector uses a choice subject with an opaque key. Record links
+carry the offers. The path context supplies controls and typed navigation
+exits, a collection marker and one level selection. A source can identify
+an authored feature, an intervening choice and its answer. A comparison
+targets a different offer and cannot serve as evidence for the current one. A comparison
+row retains its Read destination and can carry separate `actions`. Each
+action binds one progression destination and occurrence to its applicable
+conditions and count. Draw and navigation use that same destination.
+
+Within a generation, the service can issue a `step` with opaque comparison
+keys for a selection purpose, effective pool and provider occurrence.
+The `proposition` on a fact link identifies its meaning and bound member.
+These keys serve display comparisons only. Keep the original subjects and
+visit scopes for reads, even after two paths converge. A `choice_members`
+read checks up to 72 distinct record keys against one offer before applying
+a browsing level filter. It echoes the requested keys and returns matching rows
+without a continuation. The browser must check the generation, visit,
+request and offer before attaching that support. Verify the checked
+provider and slot on later pages against the first page. A grouped trace
+without an active supplier carries no provider authority. A subject's `related`
+links open other views without adding a progression relationship.
+
+`path_context` accepts the current subject and an optional edit. The
+request key must match the subject. The response echoes the requested
+scope. The nested context supplies the resolved destination and scope to
+prepare before switching. A picker uses `input_options` with its own query
+and offset. It never changes a visit. These reads check the generation
+and validate canonical bindings, roles and membership on the server.
+The browser stores no authority to infer a grant. The generated contract
+fingerprint covers the new variants and fields. No workspace state is
+written by exploring a path.
 
 Standalone and embedded Progression share the same subject reads. Record List
 requests the generation-bound Overview with header and reverse ancestry

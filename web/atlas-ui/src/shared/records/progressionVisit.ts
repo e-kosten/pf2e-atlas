@@ -5,7 +5,13 @@ import {
   type QueryClient,
   type QueryKey,
 } from "@tanstack/react-query";
-import type { ProgressionMode, ProgressionTarget } from "../../app/progressionLocation";
+import {
+  progressionLocation,
+  progressionSearch,
+  type ProgressionMode,
+  type ProgressionTarget,
+} from "../../app/progressionLocation";
+import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import type { AtlasRouter } from "../../app/router";
 import type { RecordNavigationView } from "../../generated/atlas";
 import {
@@ -16,9 +22,9 @@ import { recordReadingVisit } from "./recordExploreLocation";
 
 type VisitSubject =
   RecordNavigationView | ProgressionTarget | { kind: "results"; tab: string };
-type VisitFamily = "view" | "expanded" | "graph" | "finder" | "position";
+type VisitFamily =
+  "view" | "expanded" | "graph" | "finder" | "position" | "member-expansion";
 type VisitGroup = ReturnType<typeof visitGroup>;
-export type ProgressionFeatLevel = "any" | number | null;
 
 export type ContributionFocus = {
   decision: string;
@@ -29,26 +35,26 @@ export type ContributionFocus = {
 export type ProgressionViewState = {
   scroll: Partial<Record<ProgressionMode, number>>;
   handoffFocus?: string;
-  featLevel?: ProgressionFeatLevel;
-  heritageLevels?: Record<string, ProgressionFeatLevel>;
 };
 
 export type ProgressionOpener = (
   | { modifier: true }
+  | { modifier?: false; pathTrigger: string }
   | { modifier?: false; href: string; occurrence: number; header?: boolean }
 ) & {
   full?: boolean;
+  input?: string;
   entry: string;
   scroll?: number;
   offset?: number;
-  featSelection?: {
-    level: ProgressionFeatLevel;
-    heritageTrait?: string;
-    pageKey?: string;
-  };
   section?: { key: QueryKey; data: InfiniteData<unknown> };
 };
-type VisitOwner = { group: VisitGroup; mounted: number; opener?: ProgressionOpener };
+type VisitOwner = {
+  group: VisitGroup;
+  mounted: number;
+  opener?: ProgressionOpener;
+  stopWatching?: () => void;
+};
 type PendingFollow = { client: QueryClient; source: VisitOwner; cancel: () => void };
 type FollowDestination = {
   client: QueryClient;
@@ -122,8 +128,7 @@ export function isProgressionBackEntry(router: AtlasRouter, entry: string) {
   return forRouter(router).backEntry === entry;
 }
 
-// Keep List bindings in the visit identity even when displaying the
-// unfiltered Graph. The record reader continues to use the real selection.
+// List and Graph share a scoped visit. The record reader keeps its exact selection.
 export function recordVisitSubject({
   selected,
   visitScope,
@@ -183,7 +188,10 @@ export function retainProgressionVisit(
   }
   const group = visitGroup(visit, generation, selection);
   const key = hashKey(group);
-  const owner = visits.get(key) ?? { group, mounted: 0 };
+  const index = router.history.location.state.__TSR_index;
+  const owner: VisitOwner = visits.get(key) ?? { group, mounted: 0 };
+  owner.stopWatching?.();
+  owner.stopWatching = undefined;
   owner.mounted++;
   visits.delete(key);
   visits.set(key, owner);
@@ -196,9 +204,18 @@ export function retainProgressionVisit(
     // A long-mounted visit just departed. Its bookmark is now the newest inactive one.
     retained.delete(key);
     retained.set(key, owner);
+    // A push after Back discards the old forward entries. Their canvases
+    // and openers must not take up space in the bounded visit history.
+    owner.stopWatching = router.history.subscribe(({ action, location }) => {
+      if (action.type !== "PUSH" || location.state.__TSR_index > index) return;
+      owner.stopWatching?.();
+      retained.delete(key);
+      client.removeQueries({ queryKey: owner.group });
+    });
     const inactive = [...retained].filter(([, visit]) => visit.mounted === 0);
     const excess = Math.max(0, inactive.length - inactiveVisitLimit);
     for (const [oldKey, old] of inactive.slice(0, excess)) {
+      old.stopWatching?.();
       retained.delete(oldKey);
       client.removeQueries({ queryKey: old.group });
     }
@@ -215,7 +232,73 @@ export function discardProgressionVisits(router: AtlasRouter, client: QueryClien
   clients?.delete(client);
   const owners = [...visits.values()];
   visits.clear();
-  for (const { group } of owners) client.removeQueries({ queryKey: group });
+  for (const { group, stopWatching } of owners) {
+    stopWatching?.();
+    client.removeQueries({ queryKey: group });
+  }
+}
+
+export type ProgressionInspectionBookmark = {
+  visit: string;
+  generation: string;
+  root: VisitSubject;
+  href: string;
+  search: ReturnType<typeof progressionSearch>;
+};
+
+export function rememberInspection(
+  router: AtlasRouter,
+  route: AtlasRouter["latestLocation"],
+  visit: string,
+  generation: string,
+  root: VisitSubject,
+  target?: ProgressionTarget,
+) {
+  if (router.latestLocation.state.__TSR_key !== route.state.__TSR_key) return;
+  const previous = route.state.atlasProgressionBookmark;
+  const search = target && progressionSearch(target, "graph");
+  if (hashKey([search]) === hashKey([previous?.search])) return;
+  void router.navigate({
+    href: route.href,
+    replace: true,
+    resetScroll: false,
+    hashScrollIntoView: false,
+    state: {
+      ...route.state,
+      atlasProgressionVisit: visit,
+      atlasProgressionBookmark: search
+        ? { visit, generation, root, href: route.href, search }
+        : undefined,
+    },
+  });
+}
+
+export function expiredInspection(
+  client: QueryClient,
+  router: AtlasRouter,
+  route: AtlasRouter["latestLocation"],
+  generation?: string,
+) {
+  const { atlasProgressionVisit: visit, atlasProgressionBookmark: bookmark } =
+    route.state;
+  if (
+    !visit ||
+    bookmark?.visit !== visit ||
+    !generation ||
+    bookmark?.generation !== generation ||
+    bookmark.href !== route.href ||
+    !bookmark.search
+  )
+    return;
+  const key = progressionVisitKey(
+    scopeProgressionVisit(router, visit),
+    generation,
+    bookmark.root,
+    "graph",
+  );
+  if (client.getQueryData<GraphVisitSnapshot>(key)?.frame) return;
+  const restored = progressionLocation(bookmark.search);
+  if (!restored.invalid && restored.mode === "graph") return restored.subject;
 }
 
 export function followProgressionVisit<View, Graph>(
@@ -309,10 +392,12 @@ export function followProgressionVisit<View, Graph>(
       state: {
         ...from.state,
         atlasProgressionFollow: token,
+        atlasProgressionBookmark: undefined,
         ...(workspaceVisit && { atlasProgressionVisit: token }),
       },
       resetScroll: false,
       hashScrollIntoView: false,
     })
     .then(pending.cancel, pending.cancel);
+  return token;
 }

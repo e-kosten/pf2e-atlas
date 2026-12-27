@@ -1,5 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { loadProgression } from "./recordExploreQueries";
+import { workspaceRoot } from "./ProgressionWorkspace";
+import { AtlasApiError } from "../../api/atlasApi";
 import ProgressionGraph from "./ProgressionGraph";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -52,6 +54,7 @@ import { sizeForGraphLayout, orientGraphLayout } from "./progressionGraphOrienta
 const getProgression = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
+  getProgressionSubject: (await import("../../test/progression")).emptyPathContext,
   getProgression,
 }));
 vi.mock("./ProgressionGraphCanvas", () => ({
@@ -194,6 +197,104 @@ function prune(
 }
 
 describe("contributed choices", () => {
+  it.each(["list", "graph"] as const)(
+    "validates the focused contribution against this %s path even after a broad read",
+    async (mode) => {
+      const generation = "focused";
+      const client = new QueryClient();
+      const focus = {
+        provider: provider.label,
+        contributor: input.label,
+        role: "offers",
+        target: "Shield",
+        decision: "/consumer",
+      } as const;
+      const scopes: (string | undefined)[] = [];
+      getProgression.mockImplementation(
+        async (request: ProgressionRequest): Promise<ProgressionView> => {
+          const { visit_scope, read } = request;
+          const response = {
+            record: {
+              navigation: rootNavigation(provider.label),
+              title: provider.label,
+            },
+            artifact_generation: generation,
+            visit_scope,
+          };
+          const header = {
+            workspace_header: { has_progression: true },
+            prerequisites: [],
+          };
+          if (read.kind === "graph_root")
+            return { ...response, result: { kind: "graph_root", ...header } };
+          if (read.kind === "overview")
+            return {
+              ...response,
+              result: {
+                kind: "overview",
+                ...header,
+                required_by: { entries: [] },
+                ancestry_feat_pools: [],
+                access_pools: [],
+                available_through: {
+                  access_providers: { entries: [] },
+                  ancestry_routes: { entries: [] },
+                },
+              },
+            };
+          if (read.kind !== "contribution") throw new Error("Unexpected read");
+          scopes.push(visit_scope);
+          const links = options
+            .filter((link) => link.neighbor.label !== visit_scope)
+            .map((link) => ({
+              ...link,
+              contribution: {
+                ...link.contribution!,
+                decision_id: provider.label + ":" + focus.decision,
+              },
+            }));
+          if (!links.some((link) => link.neighbor.label === read.target))
+            throw new AtlasApiError(400, "This choice is unavailable.", {
+              code: "invalid_request",
+              message: "Unavailable.",
+            });
+          return {
+            ...response,
+            result: {
+              kind: "graph",
+              direction: "outgoing",
+              offset: 0,
+              subject: provider.subject,
+              scope: "outcomes",
+              page: { links, dependents: [] },
+            },
+          };
+        },
+      );
+      const open = (visit_scope?: string) =>
+        client.fetchQuery(
+          workspaceRoot(
+            client,
+            generation,
+            { ...provider.subject, visit_scope },
+            mode,
+            focus,
+          ),
+        );
+      const broad = await open();
+      expect(broad.group?.initialContribution?.result.page.links).toHaveLength(3);
+      await expect(open("Shield")).rejects.toMatchObject({
+        appError: { code: "invalid_request" },
+      });
+      const narrowed = await open("Figment");
+      expect(
+        narrowed.group?.initialContribution?.result.page.links.map(
+          (link) => link.neighbor.label,
+        ),
+      ).toEqual(["Shield", "Imaginary Weapon"]);
+      expect(scopes).toEqual([undefined, "Shield", "Figment"]);
+    },
+  );
   it("opens a focused choice before the ordinary page and coalesces the full decision without drawing it", async () => {
     const focused = member(result);
     const decision = provider.label + ":/consumer";

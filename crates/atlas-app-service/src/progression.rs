@@ -1,6 +1,7 @@
 use atlas_record::progression::{CastingEvidence, EntryConditionExt, EntryTest};
 mod access;
 pub(crate) mod choices;
+mod collections;
 mod directory;
 mod facts;
 mod graph;
@@ -9,11 +10,13 @@ mod outcomes;
 mod page;
 #[cfg(test)]
 mod page_metrics;
+mod paths;
 mod prerequisite_branches;
 mod qualification;
 #[cfg(test)]
 mod qualification_audit;
 mod requirement_facts;
+mod steps;
 mod workspace;
 
 pub(crate) fn starting_option_label(token: &str) -> Option<&str> {
@@ -84,6 +87,8 @@ fn progression_page_limit(read: &ProgressionRead, list_page: bool) -> AppService
 
 #[derive(Default, Clone)]
 struct PageOptions {
+    // Retain dependent flags for ordinary access reads. Finder candidates are flat.
+    include_access_dependents: bool,
     include_build_choices: bool,
     include_option_counts: bool,
     visit_scope: Option<String>,
@@ -107,6 +112,7 @@ impl AtlasAppService {
             request.read,
             Some(request.artifact_generation),
             PageOptions {
+                include_access_dependents: !request.include_build_choices,
                 include_build_choices: request.include_build_choices,
                 include_option_counts: request.include_option_counts,
                 visit_scope: request.visit_scope,
@@ -134,7 +140,10 @@ impl AtlasAppService {
             subject,
             read,
             expected_generation,
-            PageOptions::default(),
+            PageOptions {
+                include_access_dependents: true,
+                ..Default::default()
+            },
             execution,
         )
     }
@@ -191,32 +200,41 @@ impl AtlasAppService {
                         "Progression record not found.",
                     )
                 })?;
-            let projection = options
+            // A reverse offer may grant ancestry access even when the
+            // requested record is a feat and has no ancestry of its own.
+            let incoming = matches!(
+                read,
+                ProgressionRead::Overview { .. }
+                    | ProgressionRead::AvailableThrough { .. }
+                    | ProgressionRead::Graph {
+                        direction: ProgressionPathDirection::Incoming,
+                        offset: 0,
+                        scope: None,
+                    }
+            );
+            let ancestry = incoming
+                || options.visit_scope.is_some()
+                || record.source_type.as_value().is_some_and(|s| s == "ancestry");
+            let mut projection = options
                 .include_build_choices
-                .then(|| {
-                    choices::ChoiceProjection::focused(
-                        retrieval,
-                        Some(&key),
-                        record
-                            .source_type
-                            .as_value()
-                            .is_some_and(|s| s == "ancestry"),
-                    )
-                })
+                .then(|| choices::ChoiceProjection::focused(retrieval, Some(&key), ancestry))
+                .transpose()?;
+            let visit_scope = options.visit_scope.clone();
+            let resolution = projection
+                .as_mut()
+                .map(|reader| paths::record(reader, &key, options.visit_scope.as_deref()))
                 .transpose()?;
             let mut access = access::Projection::new(
                 retrieval,
                 read.include_entry_requirements(),
                 options.clone(),
             );
+            access.graph.contributions = resolution.as_ref().map(|r| &r.contributions);
+            access.graph.selection = resolution.as_ref().and_then(|r| r.allowed.as_ref());
             access.graph.choices = projection.as_ref().map(|l| &l.catalog);
-            let binding = projection
-                .as_ref()
-                .zip(options.visit_scope.as_deref())
-                .map(|(reader, scope)| choices::RecordBinding::resolve(reader, &key, scope))
-                .transpose()?;
-            if let Some(selected) = &binding {
-                selected.restrict(&mut access.graph);
+            let binding = resolution.as_ref().and_then(|r| r.binding.as_ref());
+            if let Some(binding) = binding {
+                binding.restrict(&mut access.graph);
             }
             if !options.include_build_choices
                 && (options.visit_scope.is_some()
@@ -245,7 +263,7 @@ impl AtlasAppService {
                     limit,
                 )?)),
                 ProgressionRead::Family {} => {
-                    ProgressionResult::Family(directory::family(retrieval, &record)?)
+                    ProgressionResult::Family(directory::family(retrieval, &record, options.include_build_choices)?)
                 }
                 ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
                     prerequisites: prerequisites(retrieval, &key)?,
@@ -320,15 +338,23 @@ impl AtlasAppService {
                     target,
                     role,
                 } => {
-                    let paths = retrieval.focused_contribution(
+                    let mut paths = retrieval.focused_contribution(
                         &key,
                         &contributor,
                         &decision,
                         role,
                         &target,
                     )?;
+                    if let Some(filter) = access.graph.contributions {
+                        paths.retain(|p| filter.permits(&p.outcome));
+                    }
                     let mut page = atlas_app_model::ProgressionGraphPageView::default();
                     page.links = graph::contribution_links(retrieval, paths, &mut page.prompts)?;
+                    if !page.links.iter().any(|link| matches!(&link.neighbor.subject,
+                        atlas_app_model::ProgressionSubject::Record {record_key} if record_key == &target.to_string()
+                    )) {
+                        return Err(AppServiceError::invalid_request("This progression route is unavailable."));
+                    }
                     ProgressionResult::Graph {
                         page,
                         subject: atlas_app_model::ProgressionSubject::Record {
@@ -386,7 +412,8 @@ impl AtlasAppService {
                 },
             };
             if let Some(current) = &projection {
-                choices::record(current, &key, binding.as_ref(), &options, &mut result)?;
+                choices::record(current, &key, binding, &options, &mut result)?;
+                paths::forward::attach(current, &key, &mut result, options.include_option_counts)?;
             }
             let mut prerequisite_branches = include_branches
                 .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
@@ -404,7 +431,7 @@ impl AtlasAppService {
                 None => Vec::new(),
             };
             Ok(ProgressionView {
-                visit_scope: options.visit_scope,
+                visit_scope,
                 record: ProgressionRecordView {
                     identity: Some(record_identity(&record)),
                     navigation: navigation(&record.key, retrieval),
@@ -459,6 +486,7 @@ fn overview(
     let ancestry_feat_pools = requirements
         .records
         .get(&record.key)
+        .filter(|_| projection.graph.choices.is_none())
         .into_iter()
         .flat_map(|progression| &progression.ancestry_access)
         .map(|access| ProgressionPoolView {
@@ -538,7 +566,6 @@ fn overview(
         choices: Vec::new(),
         facts: Vec::new(),
         qualifications: Vec::new(),
-        direct_choice: None,
         direct_options: None,
         workspace_header,
         prerequisites,
@@ -573,8 +600,7 @@ fn path_page(
     let page = retrieval.read_progression_paths(
         key,
         source_direction,
-        offset,
-        limit,
+        (offset, limit),
         options.browse_selections,
         options.choices,
     )?;
@@ -691,13 +717,11 @@ fn available_through(
     Ok(ProgressionAvailableThroughView {
         choices: Vec::new(),
         access_providers: access::reverse(projection, record, 0, limit)?,
-        ancestry_routes: access::ancestry_routes(
-            projection,
-            record,
-            0,
-            include_ancestry_evidence,
-            limit,
-        )?,
+        ancestry_routes: if projection.graph.choices.is_some() {
+            Default::default()
+        } else {
+            access::ancestry_routes(projection, record, 0, include_ancestry_evidence, limit)?
+        },
     })
 }
 
@@ -871,6 +895,7 @@ fn workspace_header(
         .map(|navigation| ProgressionRulesView::Archetype { navigation })
     };
     Ok(ProgressionWorkspaceHeaderView {
+        selection: None,
         option_count: None,
         qualifications: vec![],
         has_progression,
@@ -1086,6 +1111,7 @@ fn render_page(
     subject: Option<&str>,
     mut selection: page::Selection,
 ) -> AppServiceResult<ProgressionPageView> {
+    selection.expandable_neighbors = true;
     selection.neighbors = members.iter().map(|row| row.key.clone()).collect();
     let mut inputs = qualification::project(
         retrieval,
@@ -1121,6 +1147,7 @@ fn render_page(
             inputs.matched_tree(&key, matches)
         };
         entries.push(ProgressionEntryView {
+            actions: vec![],
             visit_scope: None,
             option_count: None,
             qualifications: Vec::new(),
@@ -1157,7 +1184,14 @@ struct RequirementProjection<'a> {
 
 impl<'a> RequirementProjection<'a> {
     fn load(retrieval: &'a AtlasRetrievalService, keys: &[RecordKey]) -> AppServiceResult<Self> {
-        Ok(Self::load_selected(retrieval, keys, BTreeSet::new(), BTreeMap::new())?.0)
+        Ok(Self::load_selected(
+            retrieval,
+            keys,
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeSet::new(),
+        )?
+        .0)
     }
 
     fn load_selected(
@@ -1165,6 +1199,7 @@ impl<'a> RequirementProjection<'a> {
         keys: &[RecordKey],
         mut named: BTreeSet<RecordKey>,
         mut summaries: BTreeMap<RecordKey, SourceRecordSummary>,
+        expandable: BTreeSet<RecordKey>,
     ) -> AppServiceResult<(Self, BTreeMap<RecordKey, SourceRecordSummary>)> {
         let records = retrieval.read_progressions(keys)?;
         let targets = prerequisite_targets(records.values());
@@ -1181,7 +1216,7 @@ impl<'a> RequirementProjection<'a> {
             .collect();
         let branch_keys = targets
             .into_iter()
-            .chain(keys.iter().cloned())
+            .chain(expandable)
             .collect::<BTreeSet<_>>()
             .into_iter()
             .collect::<Vec<_>>();

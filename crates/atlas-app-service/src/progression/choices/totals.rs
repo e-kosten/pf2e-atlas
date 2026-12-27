@@ -3,35 +3,33 @@
 use super::*;
 use atlas_domain::{AccessSelection, Effect, ReceiptRole};
 
-pub(super) struct Destinations<'a> {
+pub(in crate::progression) struct Destinations<'a> {
     pub shared: BTreeMap<BuildChoice, Vec<&'a BuildRoute>>,
     pub local: Vec<&'a BuildRoute>,
     pub direct: BTreeSet<RecordKey>,
     pub total: usize,
+    pub continuation: Option<super::super::paths::Continuation>,
 }
 
-#[cfg(test)]
+pub(in crate::progression) fn gate_level(
+    catalog: &BuildCatalog,
+    selected: Option<&BuildRoute>,
+) -> Option<u8> {
+    selected
+        .filter(|r| {
+            r.decision.choice == Some(BuildChoice::Gate) && r.decision.mode == Terms::Standard
+        })
+        .map(|r| catalog.level(&r.provider).unwrap_or(1))
+}
+
 pub(super) fn destinations<'a>(
     catalog: &'a BuildCatalog,
     key: &RecordKey,
     ordinary: Option<&BuildOptions>,
-    mode: Option<Terms>,
-) -> Destinations<'a> {
-    scoped(catalog, key, ordinary, mode, None)
-}
-
-pub(super) fn scoped<'a>(
-    catalog: &'a BuildCatalog,
-    key: &RecordKey,
-    ordinary: Option<&BuildOptions>,
-    mode: Option<Terms>,
     selected: Option<&BuildRoute>,
 ) -> Destinations<'a> {
-    let gate_level = selected
-        .filter(|r| {
-            r.decision.choice == Some(BuildChoice::Gate) && r.decision.mode == Terms::Standard
-        })
-        .map(|r| catalog.level(&r.provider).unwrap_or(1));
+    let mode = selected.map(|r| r.decision.mode);
+    let gate_level = gate_level(catalog, selected);
     let mut shared = BTreeMap::new();
     let mut local = Vec::new();
     let mut direct = BTreeSet::new();
@@ -54,6 +52,7 @@ pub(super) fn scoped<'a>(
             local,
             direct,
             total: available.len(),
+            continuation: None,
         };
     }
     for route in catalog
@@ -80,12 +79,23 @@ pub(super) fn scoped<'a>(
     }
     others.extend(direct.iter().cloned());
     others.remove(key);
-    let total = if others.is_empty()
+    let continuation =
+        selected.and_then(|route| super::super::paths::continuation(catalog, route, key));
+    let offers = ordinary.map_or(0, |o| o.separate_offers);
+    let total = if let Some(next) = &continuation {
+        if offers == 0 && others.is_empty() && shared.is_empty() {
+            next.count
+        } else {
+            others.len() + shared.len() + 1
+        }
+    } else if offers == 0
+        && others.is_empty()
         && shared.len() == 1
         && let Some([route]) = shared.values().next().map(Vec::as_slice)
     {
-        direct.clone_from(&route.candidates);
-        direct.len()
+        // Summarize the alternatives behind a sole decision. Its named
+        // destination still owns the members, even when nothing else follows.
+        route.candidates.len()
     } else {
         others.len() + shared.len()
     };
@@ -93,27 +103,32 @@ pub(super) fn scoped<'a>(
         shared,
         local,
         direct,
-        total,
+        total: total + offers,
+        continuation,
     }
 }
 
 struct Row<'a> {
     key: RecordKey,
-    mode: Option<Terms>,
+    selected: Option<&'a BuildRoute>,
     scope: Option<&'a str>,
     count: &'a mut Option<usize>,
+    qualifications: Option<&'a mut Vec<String>>,
+    facts: Option<&'a mut Vec<ProgressionLinkView>>,
 }
 
 #[derive(Default)]
 struct Rows<'a>(Vec<Row<'a>>);
 impl<'a> Rows<'a> {
-    fn push(&mut self, id: &str, mode: Option<Terms>, slot: &'a mut Option<usize>) {
+    fn push(&mut self, id: &str, count: &'a mut Option<usize>) {
         if let Ok(key) = RecordKey::parse(id) {
             self.0.push(Row {
                 key,
-                mode,
+                count,
+                selected: None,
                 scope: None,
-                count: slot,
+                qualifications: None,
+                facts: None,
             })
         }
     }
@@ -126,7 +141,7 @@ impl<'a> Rows<'a> {
                     if leaf.destination.is_none() && leaf.subject_key.is_none() =>
                 {
                     if let Some(nav) = &leaf.navigation {
-                        self.push(&nav.record_key, None, &mut leaf.option_count);
+                        self.push(&nav.record_key, &mut leaf.option_count);
                     }
                 }
                 _ => {}
@@ -138,7 +153,7 @@ impl<'a> Rows<'a> {
             if link.role != ProgressionLinkRole::Reference
                 && let ProgressionSubject::Record { record_key } = &link.subject
             {
-                self.push(record_key, None, &mut link.option_count)
+                self.push(record_key, &mut link.option_count)
             }
         }
     }
@@ -149,7 +164,7 @@ impl<'a> Rows<'a> {
             self.links(&mut decisions.facts);
         }
         for entry in page.dependents.iter_mut().chain(&mut page.record_routes) {
-            self.push(&entry.navigation.record_key, None, &mut entry.option_count);
+            self.push(&entry.navigation.record_key, &mut entry.option_count);
             self.requirements(&mut entry.requirements);
         }
         for link in page.links.iter_mut().chain(&mut page.contributions) {
@@ -169,20 +184,36 @@ impl<'a> Rows<'a> {
         if let ProgressionSubject::Record { record_key } = &node.subject
             && let Ok(key) = RecordKey::parse(record_key)
         {
+            // A record with answers already has its count from its own projection.
+            // Ordinary selections can still share the batch of downstream reads.
+            if node
+                .visit_scope
+                .as_deref()
+                .is_some_and(super::super::paths::has_inputs)
+            {
+                return;
+            }
             self.0.push(Row {
                 key,
-                mode: None,
-                scope: node.visit_scope.as_deref(),
                 count: &mut node.option_count,
+                selected: None,
+                scope: node.visit_scope.as_deref(),
+                qualifications: None,
+                facts: None,
             });
         }
     }
     fn entries(&mut self, items: &'a mut [ProgressionEntryView]) {
         for item in items {
-            self.push(&item.navigation.record_key, None, &mut item.option_count)
+            self.push(&item.navigation.record_key, &mut item.option_count)
         }
     }
-    fn pool(&mut self, items: &'a mut [ProgressionAccessEntryView], browse: bool) {
+    fn pool(
+        &mut self,
+        items: &'a mut [ProgressionAccessEntryView],
+        browse: bool,
+        catalog: &BuildCatalog,
+    ) {
         for item in items {
             if !item.routes.iter().any(offer) {
                 continue;
@@ -196,18 +227,21 @@ impl<'a> Rows<'a> {
                         }
                     )
                 });
-            self.push(
-                &item.navigation.record_key,
-                adopted.then_some(Terms::Adopted),
-                &mut item.option_count,
-            )
+            if adopted
+                && let Ok(key) = RecordKey::parse(&item.navigation.record_key)
+                && let Some(members) = catalog.native.get(&key)
+            {
+                item.option_count = (!members.is_empty()).then_some(members.len());
+            } else {
+                self.push(&item.navigation.record_key, &mut item.option_count);
+            }
         }
     }
     fn graph(&mut self, page: &'a mut ProgressionGraphPageView) {
         self.entries(&mut page.dependents);
         for row in &mut page.record_routes {
             if row.routes.iter().any(offer) {
-                self.push(&row.navigation.record_key, None, &mut row.option_count)
+                self.push(&row.navigation.record_key, &mut row.option_count)
             }
         }
         for row in page.links.iter_mut().chain(&mut page.contributions) {
@@ -221,43 +255,39 @@ impl<'a> Rows<'a> {
             return Ok(());
         }
         let catalog = &retrieval.catalog;
-        let keys = self
-            .0
-            .iter()
-            .filter(|row| !native(catalog, &row.key, row.mode))
-            .map(|row| row.key.clone())
-            .collect();
+        let keys = self.0.iter().map(|row| row.key.clone()).collect();
         let counts = retrieval.build_options(&keys)?;
         let expanded = (!catalog.deferred.is_disjoint(&keys))
             .then(|| retrieval.build_catalog(Some(&keys), None, false))
             .transpose()?;
         let catalog = expanded.as_ref().unwrap_or(catalog);
-        for Row {
-            key,
-            mode,
-            scope,
-            count,
-        } in self.0
-        {
-            // Use the source's own restriction even on a cold reverse visit.
-            // Only its downstream choices come from the expanded batch.
-            let selected = scope
+        for row in self.0 {
+            let selected = row
+                .scope
                 .map(|s| ChoiceScope::parse(s)?.active(&retrieval.catalog))
-                .transpose()?;
-            let mode = selected.map(|r| r.decision.mode).or(mode);
-            let n = if native(catalog, &key, mode) {
-                catalog.native[&key].len()
-            } else {
-                scoped(catalog, &key, counts.get(&key), mode, selected).total
-            };
-            *count = (n > 0).then_some(n);
+                .transpose()?
+                .or(row.selected);
+            let dest = destinations(catalog, &row.key, counts.get(&row.key), selected);
+            *row.count = (dest.total > 0).then_some(dest.total);
+            if let Some(notes) = row.qualifications
+                && selected.is_some_and(|r| {
+                    matches!(
+                        r.decision.mode,
+                        Terms::AdditionalMuse | Terms::AdditionalOrder
+                    )
+                })
+                && dest.direct.is_empty()
+            {
+                notes.push(NO_INITIAL_FEAT.into());
+            }
+            if let (Some(facts), Some(next)) = (row.facts, dest.continuation) {
+                facts.push(next.link(catalog, true)?);
+            }
         }
         Ok(())
     }
 }
-fn native(catalog: &BuildCatalog, key: &RecordKey, mode: Option<Terms>) -> bool {
-    mode.is_some() && catalog.native.contains_key(key)
-}
+
 fn elective(receipt: &atlas_domain::Receipt) -> bool {
     receipt.role == ReceiptRole::Offer
         && !matches!(
@@ -284,47 +314,70 @@ pub(super) fn selectable(route: &ProgressionPathAccessView) -> bool {
         },
     }
 }
+pub(in crate::progression) fn count(
+    reader: &ChoiceProjection<'_>,
+    key: &RecordKey,
+) -> AppServiceResult<Option<usize>> {
+    let mut value = None;
+    let mut rows = Rows::default();
+    rows.push(&key.to_string(), &mut value);
+    rows.apply(reader)?;
+    Ok(value)
+}
+
+pub(in crate::progression) fn pool_page(
+    reader: &ChoiceProjection<'_>,
+    options: &mut ProgressionAccessPageView,
+) -> AppServiceResult<()> {
+    let mut rows = Rows::default();
+    for item in &mut options.entries {
+        rows.push(&item.navigation.record_key, &mut item.option_count)
+    }
+    rows.apply(reader)
+}
 pub(super) fn candidates(
     retrieval: &ChoiceProjection<'_>,
     page: &mut ProgressionAccessPageView,
-    mode: Terms,
-    route: &BuildRoute,
+    selected: Option<&BuildRoute>,
+    counts: bool,
 ) -> AppServiceResult<()> {
-    if matches!(mode, Terms::AdditionalMuse | Terms::AdditionalOrder)
-        || route.decision.choice == Some(BuildChoice::Gate)
-    {
-        let keys = page
-            .entries
-            .iter()
-            .map(|r| RecordKey::parse(&r.navigation.record_key).map_err(|_| invalid()))
-            .collect::<Result<BTreeSet<_>, _>>()?;
-        let data = retrieval.build_options(&keys)?;
-        let expanded = (!retrieval.catalog.deferred.is_disjoint(&keys))
-            .then(|| retrieval.build_catalog(Some(&keys), None, false))
-            .transpose()?;
-        let catalog = expanded.as_ref().unwrap_or(&retrieval.catalog);
-        for row in &mut page.entries {
-            let key = RecordKey::parse(&row.navigation.record_key).map_err(|_| invalid())?;
-            let dest = scoped(catalog, &key, data.get(&key), Some(mode), Some(route));
-            row.option_count = (dest.total > 0).then_some(dest.total);
-            if matches!(mode, Terms::AdditionalMuse | Terms::AdditionalOrder)
-                && dest.direct.is_empty()
-            {
-                row.qualifications.push(NO_INITIAL_FEAT.into());
-            }
-        }
-        return Ok(());
-    }
     let mut rows = Rows::default();
     for item in &mut page.entries {
-        rows.push(
-            &item.navigation.record_key,
-            Some(mode),
-            &mut item.option_count,
-        )
+        let key = RecordKey::parse(&item.navigation.record_key).map_err(|_| invalid())?;
+        if let Some(route) = selected
+            && route.decision.choice == Some(BuildChoice::Ancestry)
+        {
+            if counts {
+                item.option_count = ancestry_count(&retrieval.catalog, &key, route);
+            }
+        } else if counts {
+            rows.0.push(Row {
+                key,
+                count: &mut item.option_count,
+                selected,
+                scope: None,
+                qualifications: Some(&mut item.qualifications),
+                facts: Some(&mut item.facts),
+            });
+        } else if let Some(route) = selected
+            && let Some(next) = super::super::paths::continuation(&retrieval.catalog, route, &key)
+        {
+            item.facts.push(next.link(&retrieval.catalog, false)?);
+        }
     }
     rows.apply(retrieval)
 }
+
+pub(super) fn ancestry_count(
+    catalog: &BuildCatalog,
+    key: &RecordKey,
+    route: &BuildRoute,
+) -> Option<usize> {
+    let members = catalog.native.get(key)?;
+    let count = members.len() - usize::from(members.contains(&route.provider));
+    (count > 0).then_some(count)
+}
+
 pub(super) fn record(
     retrieval: &ChoiceProjection<'_>,
     result: &mut ProgressionResult,
@@ -348,7 +401,7 @@ pub(super) fn record(
                 rows.graph(page)
             }
             if let Some(pool) = &mut view.pool_preview {
-                rows.pool(&mut pool.page.entries, browse)
+                rows.pool(&mut pool.page.entries, browse, &retrieval.catalog)
             }
         }
         ProgressionResult::GraphRoot { prerequisites, .. }
@@ -356,15 +409,17 @@ pub(super) fn record(
         ProgressionResult::RequiredBy { page } => {
             for item in &mut page.entries {
                 rows.requirements(&mut item.requirements);
-                rows.push(&item.navigation.record_key, None, &mut item.option_count);
+                rows.push(&item.navigation.record_key, &mut item.option_count);
             }
         }
         ProgressionResult::AvailableThrough(view) => rows.links(&mut view.choices),
         ProgressionResult::Graph { page, .. } => rows.cards(page),
-        ProgressionResult::Pool(pool) => rows.pool(&mut pool.page.entries, browse),
+        ProgressionResult::Pool(pool) => {
+            rows.pool(&mut pool.page.entries, browse, &retrieval.catalog)
+        }
         ProgressionResult::FeatGroups { page, .. } => {
             for group in &mut page.groups {
-                rows.pool(&mut group.entries, browse)
+                rows.pool(&mut group.entries, browse, &retrieval.catalog)
             }
         }
         _ => {}
@@ -393,7 +448,16 @@ pub(in crate::progression) fn subject(
             }
         }
         ProgressionSubjectResult::ChoiceSources { page, .. } => rows.sources(page),
-        ProgressionSubjectResult::ChoiceOptions { .. } => {}
+        ProgressionSubjectResult::ChoiceMembers { .. }
+        | ProgressionSubjectResult::ChoiceOptions { .. }
+        | ProgressionSubjectResult::PathContext { .. }
+        | ProgressionSubjectResult::InputOptions { .. } => {}
+    }
+    // A path can narrow the provider's own candidates down to zero.
+    // The source links themselves open the unbound provider.
+    if !rows.0.is_empty() && !retrieval.answers.is_empty() {
+        let general = ChoiceProjection::focused(retrieval, None, false)?;
+        return rows.apply(&general);
     }
     rows.apply(retrieval)
 }

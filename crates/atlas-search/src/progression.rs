@@ -1,4 +1,5 @@
 mod facts;
+mod pools;
 use crate::{AtlasRetrievalService, SearchError};
 use atlas_domain::RecordKey;
 use atlas_index::{
@@ -162,19 +163,13 @@ impl AtlasRetrievalService {
         &self,
         key: &RecordKey,
         direction: atlas_index::SourceRelationshipDirection,
-        offset: usize,
-        limit: usize,
+        window: (usize, usize),
         browse_selections: bool,
         choices: Option<&atlas_index::BuildCatalog>,
     ) -> Result<ProgressionPage<atlas_index::ProgressionPathNeighbor>, SearchError> {
-        Ok(self.index.read_progression_paths(
-            key,
-            direction,
-            offset,
-            limit,
-            browse_selections,
-            choices,
-        )?)
+        Ok(self
+            .index
+            .read_progression_paths(key, direction, window, browse_selections, choices)?)
     }
 
     pub fn progression_subject_evidence(
@@ -263,10 +258,11 @@ impl AtlasRetrievalService {
         offset: usize,
         limit: usize,
         browse_selections: bool,
+        allowed: Option<&BTreeSet<RecordKey>>,
     ) -> Result<ProgressionPage<Vec<atlas_index::IndexedFeatAccess>>, SearchError> {
         Ok(self
             .index
-            .selection_pool_page(key, offset, limit, browse_selections)?)
+            .selection_pool_page(key, offset, limit, browse_selections, allowed)?)
     }
 
     pub fn feat_access_from(

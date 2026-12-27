@@ -2,6 +2,7 @@ import { orderProviderRows, type InspectedChoice } from "./progressionGraphInspe
 import {
   selectionInstructions,
   providerComparison,
+  memberRouteFacts,
   levelGroupFacts,
   ancestryPoolNotes,
   sharedSelectionLevel,
@@ -214,9 +215,12 @@ it("keeps daily picks, individual exceptions and reverse instructions distinct",
   const second = pick(2, "Second pick", "One exception");
   const shared = selectionInstructions([first, second, pick(2, "Second pick")]);
   expect(shared).toEqual(["First pick", "Second pick"]);
-  expect(selectionDetails(first, shared)).toEqual({ pick: "Choice 1", notes: [] });
+  expect(selectionDetails(first, shared)).toEqual({
+    slot: "First daily feat",
+    notes: [],
+  });
   expect(selectionDetails(second, shared)).toEqual({
-    pick: "Choice 2",
+    slot: "Second daily feat",
     notes: ["One exception"],
   });
   expect(selectionDetails(first)).toBeUndefined();
@@ -313,6 +317,29 @@ it("keeps every pick qualification and only combines timing for the same proven 
   expect(providerComparison([one, { ...two, provider: "another" }])).toBeUndefined();
   expect(providerComparison([one, { ...two, route_level: undefined }])).toBeUndefined();
   expect(providerComparison([one], 4)?.notes).toContain("Printed level 2");
+});
+
+it("pairs a member's offered level and each condition on the reverse collection link", () => {
+  expect(
+    memberRouteFacts(
+      item("fighter", { kind: "class_feat" }, { kind: "printed" }).route,
+    ),
+  ).toEqual(["Offered at level 2"]);
+  for (const [level, note] of [
+    [4, "Leroung"],
+    [8, "Charthagnion"],
+  ] as const) {
+    const { route } = item(
+      "scion",
+      { kind: "archetype_feat", skill_feat: false },
+      { kind: "offered", level },
+    );
+    expect(memberRouteFacts({ ...route, printed_level: 6, notes: [note] })).toEqual([
+      "Offered at level " + level,
+      "Printed level 6",
+      note,
+    ]);
+  }
 });
 
 it("keeps exceptions when the ninth provider moves timing to a heading", () => {
