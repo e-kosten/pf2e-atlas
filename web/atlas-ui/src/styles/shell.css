@@ -421,9 +421,8 @@
   display: grid;
   gap: var(--space-micro);
   min-width: 0;
-  padding: 14px 16px;
+  padding: 14px 16px 2px;
   background: var(--context-bar-bg);
-  border-bottom: 1px solid var(--line);
 }
 
 .workspace-context-bar__main {

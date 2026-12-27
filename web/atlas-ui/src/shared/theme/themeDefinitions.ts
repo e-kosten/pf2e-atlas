@@ -2,8 +2,6 @@ export type ResolvedColorScheme = "light" | "dark";
 export type StatusRole = "success" | "warning" | "error" | "info";
 export type RarityRole = "common" | "uncommon" | "rare" | "unique";
 
-const darkTextPalette = { text: "#F7F1E7", muted: "#B8AFA1" } as const;
-
 export interface BadgeColors {
   text: string;
   background: string;
@@ -41,14 +39,73 @@ export interface BrandMarkColors {
   ];
 }
 
+// Ordered from light to dark. Keep stops private so features depend on intent.
+const neutral = [
+  "#FFFDF7",
+  "#FAF5EA",
+  "#EFE5D4",
+  "#DACBB4",
+  "#C1B39E",
+  "#958674",
+  "#7C6B57",
+  "#615345",
+  "#463B32",
+  "#332B25",
+  "#28211D",
+  "#1D1916",
+  "#12100E",
+  "#0A0908",
+] as const;
+const brass = [
+  "#E7CF9F",
+  "#D6BA86",
+  "#CBA65F",
+  "#B78D48",
+  "#866124",
+  "#654513",
+] as const;
+const wax = [
+  "#F7E0D8",
+  "#DB997A",
+  "#B0412C",
+  "#9D3023",
+  "#771D19",
+  "#581816",
+  "#432019",
+] as const;
+
+function dieFaces(
+  light: string,
+  mid: string,
+  shade: string,
+): BrandMarkColors["dieFaces"] {
+  return [light, light, light, light, light, shade, mid, shade, light, mid];
+}
+
+function alpha(stop: string, opacity: number) {
+  const rgb = [1, 3, 5].map((i) => Number.parseInt(stop.slice(i, i + 2), 16));
+  return `rgba(${rgb.join(", ")}, ${opacity})`;
+}
+
+// Keep the six percent hover layer opaque, including on sticky table cells.
+function selectedHover(ink: string, tint: string) {
+  const channels = [1, 3, 5].map((i) =>
+    Math.round(
+      Number.parseInt(ink.slice(i, i + 2), 16) * 0.06 +
+        Number.parseInt(tint.slice(i, i + 2), 16) * 0.94,
+    ),
+  );
+  return `#${channels.map((n) => n.toString(16).padStart(2, "0")).join("")}`;
+}
+
 export const darkNeutralRamp = {
-  shell: "#090908",
-  background: "#0E0D0C",
-  surface: "#151311",
-  elevated: "#1B1815",
-  subtle: "#221D19",
-  separator: "#342C25",
-  border: "#897967",
+  shell: neutral[13],
+  background: neutral[12],
+  surface: neutral[11],
+  elevated: neutral[10],
+  subtle: neutral[9],
+  separator: neutral[8],
+  border: neutral[5],
 } as const satisfies DarkNeutralRamp;
 
 interface ActionColors {
@@ -60,6 +117,22 @@ interface ActionColors {
 }
 
 export interface AtlasPalette {
+  title: { text: string; rule: string };
+  linkDecoration: string;
+  control: { accent: string; glyph: string };
+  trait: BadgeColors;
+  comparison: { prose: string; badge: string };
+  segment: {
+    track: string;
+    text: string;
+    hover: string;
+    pressed: string;
+    selected: string;
+    selectedText: string;
+    edge: string;
+  };
+  dice: { outline: string; shade: string };
+  xp: { low: string; moderate: string; high: string; track: string; edge: string };
   action: ActionColors;
   destructive: ActionColors;
   resource: { fill: string; text: string };
@@ -109,6 +182,7 @@ export interface AtlasPalette {
   rarity: Record<RarityRole, BadgeColors>;
   status: Record<StatusRole, BadgeColors>;
   hp: {
+    edge: string;
     healthy: string;
     wounded: string;
     critical: string;
@@ -119,206 +193,236 @@ export interface AtlasPalette {
   shadow: string;
 }
 
-// One product identity, expressed as parchment in daylight and a warmer table
-// palette in low light. Semantic roles remain stable between appearances.
+const lightAccents = {
+  sage: { text: "#385C36", background: "#E9EFDE", border: "#537649" },
+  plum: { text: "#63377D", background: "#ECE0F2", border: "#855F97" },
+  teal: { text: "#345C65", background: "#E5EEEB", border: "#4E7078" },
+} as const;
+const darkAccents = {
+  sage: { text: "#B6CD9F", background: "#273126", border: "#82AA73" },
+  plum: { text: "#D2AFE8", background: "#35283D", border: "#A17EBE" },
+  teal: { text: "#A3C9CD", background: "#233235", border: "#7CAEB7" },
+  critical: "#EB7059",
+} as const;
+
 export const atlasPalettes: Record<ResolvedColorScheme, AtlasPalette> = {
   light: {
     action: {
-      fill: "#CBA65F",
-      hover: "#D9B773",
-      pressed: "#B9904C",
-      text: "#292621",
-      border: "#876428",
+      fill: brass[2],
+      hover: brass[1],
+      pressed: brass[3],
+      text: neutral[10],
+      border: brass[4],
     },
     destructive: {
-      fill: "#8C333A",
-      hover: "#9D4349",
-      pressed: "#74272E",
-      text: "#FFFFFF",
-      border: "#74272E",
+      fill: wax[4],
+      hover: wax[3],
+      pressed: wax[5],
+      text: neutral[0],
+      border: wax[5],
     },
-    resource: { fill: "#765319", text: "#FFFCF4" },
-    hover: "#EBE7DF",
-    pressed: "#E4DCCF",
+    resource: { fill: brass[5], text: neutral[0] },
+    hover: neutral[2],
+    pressed: neutral[3],
     focus: "#185A83",
-    inspected: "#716B62",
-    hint: "#6D6459",
-    menu: { background: "#FFFDF8", edge: "#D8CEBF" },
-    link: "#346C63",
-    background: "#F6EFE3",
-    surface: "#FFFCF4",
-    elevated: "#FFFDF8",
-    subtle: "#EFE4D4",
-    text: "#292621",
-    muted: "#685F54",
-    border: "#937E68",
-    separator: "#D6C6AD",
+    inspected: neutral[6],
+    hint: neutral[7],
+    menu: { background: neutral[0], edge: neutral[6] },
+    link: neutral[10],
+    background: neutral[2],
+    surface: neutral[1],
+    elevated: neutral[0],
+    subtle: neutral[2],
+    text: neutral[10],
+    muted: neutral[7],
+    border: neutral[6],
+    separator: neutral[3],
     selection: {
-      background: "#F5EBD5",
-      text: "#765319",
-      hover: "#EEE0C2",
-      border: "#765319",
+      background: wax[0],
+      text: neutral[10],
+      hover: selectedHover(neutral[10], wax[0]),
+      border: wax[4],
     },
-    contextBar: "#FFFCF4",
-    shell: { background: "#F6EFE3", text: "#292621", border: "#D6C6AD" },
+    contextBar: neutral[1],
+    shell: { background: neutral[2], text: neutral[10], border: neutral[3] },
     brand: {
-      text: "#8C333A",
+      text: wax[4],
       mark: {
-        ring: "#8C333A",
-        cardinal: "#FFFCF4",
-        shade: "#D6C6AD",
-        outline: "#74272E",
-        dieRim: "#8C333A",
-        dieField: "#F6EFE3",
-        dieFaces: [
-          "#F6EFE3",
-          "#F3EBDD",
-          "#F5EDE1",
-          "#F4ECDF",
-          "#F2E9DB",
-          "#DDD0BD",
-          "#F1E8D9",
-          "#D5C6B1",
-          "#F3EADC",
-          "#DACCB9",
-        ],
+        ring: wax[4],
+        cardinal: neutral[0],
+        shade: neutral[3],
+        outline: wax[5],
+        dieRim: wax[4],
+        dieField: neutral[2],
+        dieFaces: dieFaces(neutral[1], neutral[2], neutral[3]),
       },
     },
-    tooltip: { background: "#292621", text: "#FFFFFF" },
+    tooltip: { background: neutral[10], text: neutral[0] },
     navigation: {
-      activeText: "#765319",
-      hoverText: "#292621",
-      pressedText: "#765319",
-      activeBackground: "#F6EFE3",
-      hoverBackground: "#EBE7DF",
+      activeText: wax[4],
+      hoverText: neutral[10],
+      pressedText: wax[4],
+      activeBackground: neutral[2],
+      hoverBackground: neutral[3],
     },
-    recordKind: { text: "#2D625A", background: "#EEF4F0", border: "#9EB8B1" },
+    recordKind: { text: neutral[10], background: neutral[2], border: neutral[6] },
     filter: {
-      include: { text: "#2D625A", background: "#EEF4F0", border: "#9EB8B1" },
-      exclude: { text: "#8C2934", background: "#F6E2E3", border: "#C87A80" },
+      include: lightAccents.sage,
+      exclude: { text: wax[4], background: wax[0], border: wax[3] },
     },
     rarity: {
-      common: { text: "#5D554B", background: "#F1E9DC", border: "#C3B096" },
-      uncommon: { text: "#78451F", background: "#F5E2D0", border: "#C98B5C" },
-      rare: { text: "#7D2730", background: "#F4DDDE", border: "#C67A80" },
-      unique: { text: "#63377D", background: "#ECE0F2", border: "#A987BD" },
+      common: { text: neutral[7], background: neutral[2], border: neutral[6] },
+      uncommon: { text: brass[5], background: neutral[1], border: brass[4] },
+      rare: { text: wax[4], background: wax[0], border: wax[3] },
+      unique: lightAccents.plum,
     },
     status: {
-      success: { text: "#2E6B32", background: "#E7F2E5", border: "#80AA7D" },
-      warning: { text: "#855000", background: "#F7E8CF", border: "#D4A55B" },
-      error: { text: "#8C2934", background: "#F6E2E3", border: "#C87A80" },
-      info: { text: "#315F78", background: "#E2EEF3", border: "#7EA4B6" },
+      success: lightAccents.sage,
+      warning: { text: brass[5], background: neutral[1], border: brass[4] },
+      error: { text: wax[4], background: wax[0], border: wax[3] },
+      info: lightAccents.teal,
     },
     hp: {
-      healthy: "#2E7D32",
-      wounded: "#C46A00",
-      critical: "#B12A37",
-      temporary: "#74877D",
-      missing: "#F0E8DC",
+      healthy: "#327942",
+      wounded: "#AC6108",
+      critical: wax[2],
+      temporary: lightAccents.plum.border,
+      missing: neutral[2],
+      edge: neutral[6],
     },
-    backdrop: "rgba(41, 38, 33, 0.5)",
-    shadow: "rgba(72, 52, 33, 0.18)",
+    backdrop: alpha(neutral[10], 0.5),
+    shadow: alpha(neutral[8], 0.18),
+    title: { text: wax[4], rule: brass[3] },
+    linkDecoration: wax[4],
+    control: { accent: wax[4], glyph: neutral[0] },
+    trait: { text: neutral[10], background: neutral[2], border: neutral[3] },
+    comparison: { prose: neutral[6], badge: neutral[7] },
+    segment: {
+      track: neutral[2],
+      text: neutral[7],
+      hover: neutral[3],
+      pressed: neutral[3],
+      selected: neutral[0],
+      selectedText: neutral[10],
+      edge: neutral[6],
+    },
+    dice: { outline: wax[4], shade: wax[4] },
+    xp: {
+      low: lightAccents.sage.text,
+      moderate: brass[5],
+      high: wax[3],
+      track: neutral[2],
+      edge: neutral[6],
+    },
   },
   dark: {
     action: {
-      fill: "#D6BA86",
-      hover: "#E4CC9E",
-      pressed: "#C3A56E",
-      text: "#1B1815",
-      border: "#D6BA86",
+      fill: brass[1],
+      hover: brass[0],
+      pressed: brass[2],
+      text: neutral[10],
+      border: brass[1],
     },
     destructive: {
-      fill: "#AD4D3B",
-      hover: "#B35844",
-      pressed: "#963B2F",
-      text: "#FFF8EF",
-      border: "#EE9A89",
+      fill: wax[3],
+      hover: wax[2],
+      pressed: wax[4],
+      text: neutral[0],
+      border: wax[1],
     },
-    resource: { fill: "#D6BA86", text: "#1B1815" },
-    hover: "#2B2926",
-    pressed: "#3F3A33",
+    resource: { fill: brass[1], text: neutral[10] },
+    hover: neutral[9],
+    pressed: neutral[8],
     focus: "#93CFEE",
-    inspected: "#ACA59B",
-    hint: darkTextPalette.muted,
-    menu: { background: "#24211E", edge: "#594F44" },
-    link: "#D6BA86",
+    inspected: neutral[5],
+    hint: neutral[4],
+    menu: { background: neutral[10], edge: neutral[5] },
+    link: neutral[1],
     background: darkNeutralRamp.background,
     surface: darkNeutralRamp.surface,
     elevated: darkNeutralRamp.elevated,
     subtle: darkNeutralRamp.subtle,
-    text: darkTextPalette.text,
-    muted: darkTextPalette.muted,
+    text: neutral[1],
+    muted: neutral[4],
     border: darkNeutralRamp.border,
     separator: darkNeutralRamp.separator,
     selection: {
-      background: "#302A20",
-      text: "#D6BA86",
-      hover: "#413727",
-      border: "#D6BA86",
+      background: wax[6],
+      text: neutral[1],
+      hover: selectedHover(neutral[1], wax[6]),
+      border: wax[1],
     },
-    contextBar: darkNeutralRamp.surface,
-    shell: {
-      background: darkNeutralRamp.shell,
-      text: darkTextPalette.text,
-      border: darkNeutralRamp.separator,
-    },
+    contextBar: neutral[11],
+    shell: { background: darkNeutralRamp.shell, text: neutral[1], border: neutral[8] },
     brand: {
-      text: "#D6BA86",
+      text: brass[1],
       mark: {
-        ring: "#D6BA86",
-        cardinal: "#F3E9D7",
-        shade: "#D6BA86",
-        outline: "#C4B6A1",
-        dieRim: "#7F2F24",
-        dieField: "#E4D9C6",
-        dieFaces: [
-          "#E4D9C6",
-          "#DFD3C0",
-          "#E3D7C4",
-          "#E1D5C2",
-          "#DCD1BD",
-          "#8F8576",
-          "#D7CBB7",
-          "#807567",
-          "#DBCFBB",
-          "#8B8072",
-        ],
+        ring: brass[1],
+        cardinal: neutral[1],
+        shade: brass[1],
+        outline: brass[2],
+        dieRim: wax[5],
+        dieField: neutral[3],
+        dieFaces: dieFaces(neutral[2], neutral[3], neutral[4]),
       },
     },
-    tooltip: { background: darkNeutralRamp.shell, text: "#FFF8EF" },
+    tooltip: { background: neutral[13], text: neutral[1] },
     navigation: {
-      activeText: "#D6BA86",
-      hoverText: darkTextPalette.text,
-      pressedText: "#D6BA86",
-      activeBackground: darkNeutralRamp.shell,
-      hoverBackground: "#2B2926",
+      activeText: brass[1],
+      hoverText: neutral[1],
+      pressedText: brass[1],
+      activeBackground: neutral[13],
+      hoverBackground: neutral[9],
     },
-    recordKind: { text: "#A8C7B0", background: "#29312B", border: "#5C7662" },
+    recordKind: { text: neutral[1], background: neutral[9], border: neutral[5] },
     filter: {
-      include: { text: "#A8C7B0", background: "#29312B", border: "#5C7662" },
-      exclude: { text: "#EE9A89", background: "#422622", border: "#B95540" },
+      include: darkAccents.sage,
+      exclude: { text: wax[1], background: wax[6], border: wax[1] },
     },
     rarity: {
-      common: { text: "#C4B6A1", background: "#302E2A", border: "#756858" },
-      uncommon: { text: "#E1B27A", background: "#3D2E21", border: "#865722" },
-      rare: { text: "#E8A093", background: "#422622", border: "#B55D49" },
-      unique: { text: "#D2AFE8", background: "#35283D", border: "#845DA0" },
+      common: { text: neutral[4], background: neutral[9], border: neutral[5] },
+      uncommon: { text: brass[1], background: neutral[10], border: brass[3] },
+      rare: { text: wax[1], background: wax[6], border: wax[1] },
+      unique: darkAccents.plum,
     },
     status: {
-      success: { text: "#A8C99F", background: "#273126", border: "#668F59" },
-      warning: { text: "#E4B66D", background: "#3B2E1E", border: "#C98224" },
-      error: { text: "#EE9A89", background: "#422622", border: "#B95540" },
-      info: { text: "#9FC3D5", background: "#24343C", border: "#5D879A" },
+      success: darkAccents.sage,
+      warning: { text: brass[1], background: neutral[10], border: brass[3] },
+      error: { text: wax[1], background: wax[6], border: wax[1] },
+      info: darkAccents.teal,
     },
     hp: {
-      healthy: "#668F59",
-      wounded: "#C98224",
-      critical: "#D8583F",
-      temporary: "#A39784",
-      missing: "#38342F",
+      healthy: "#75B475",
+      wounded: "#E39B36",
+      critical: darkAccents.critical,
+      temporary: darkAccents.plum.text,
+      missing: neutral[9],
+      edge: neutral[5],
     },
-    backdrop: "rgba(0, 0, 0, 0.72)",
-    shadow: "rgba(0, 0, 0, 0.5)",
+    backdrop: alpha(neutral[13], 0.72),
+    shadow: alpha(neutral[13], 0.5),
+    title: { text: neutral[1], rule: brass[2] },
+    linkDecoration: brass[1],
+    control: { accent: brass[1], glyph: neutral[10] },
+    trait: { text: neutral[1], background: neutral[9], border: neutral[7] },
+    comparison: { prose: neutral[5], badge: neutral[4] },
+    segment: {
+      track: neutral[12],
+      text: neutral[4],
+      hover: neutral[10],
+      pressed: neutral[8],
+      selected: neutral[9],
+      selectedText: neutral[1],
+      edge: neutral[5],
+    },
+    dice: { outline: brass[1], shade: brass[1] },
+    xp: {
+      low: darkAccents.sage.text,
+      moderate: brass[1],
+      high: darkAccents.critical,
+      track: neutral[9],
+      edge: neutral[5],
+    },
   },
 };
 

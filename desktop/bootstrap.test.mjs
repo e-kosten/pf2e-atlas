@@ -381,17 +381,23 @@ test("generated setup and opening cover share both authored palettes", async () 
   const handoff = read("opening-handoff.js");
   const setup = read("setup.css");
   const opening = read("opening.css");
-  for (const [fill, ink, edge, focus, accent] of [
-    ["#CBA65F", "#292621", "#876428", "#185A83", "#765319"],
-    ["#D6BA86", "#1B1815", "#D6BA86", "#93CFEE", "#D6BA86"],
-  ]) {
+  const { atlasPalettes } = await import("../web/atlas-ui/src/shared/theme/themeDefinitions.ts");
+  const native = readFileSync(new URL("./src-tauri/src/appearance.rs", import.meta.url), "utf8");
+  const tab = readFileSync(new URL("./src-tauri/src/tab_links.js", import.meta.url), "utf8");
+  for (const { background, action, focus, control, brand } of Object.values(atlasPalettes)) {
+    const rgb = background.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+    assert.ok(native.includes(`Color(${rgb.join(", ")}, 255)`));
+    assert.ok(tab.includes(background.toLowerCase()));
+    assert.ok(opening.includes(background.toLowerCase()));
+    assert.ok(branding.includes(`--brand-text: ${brand.text};`));
     for (const [role, color] of Object.entries({
-      primary: fill, "on-primary": ink, "primary-border": edge, focus,
+      primary: action.fill, "on-primary": action.text, "primary-border": action.border, focus,
+      "primary-hover": action.hover, "primary-active": action.pressed, progress: control.accent,
     })) {
       assert.ok(branding.includes(`--setup-${role}: ${color};`));
       assert.ok(setup.includes(`var(--setup-${role})`));
     }
-    const declaration = `--opening-accent: ${accent};`;
+    const declaration = `--opening-accent: ${control.accent};`;
     assert.ok(branding.includes(declaration));
     assert.ok(handoff.includes(declaration));
   }

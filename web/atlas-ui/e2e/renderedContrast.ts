@@ -75,3 +75,49 @@ export async function renderedContrast(locator: Locator, sample: Sample = "text"
     .toBeGreaterThan(0);
   return ratio;
 }
+
+// During rapid reversals the moving background may remain a sibling of the
+// checked label. Require one painted layer matching that label's bounds.
+export async function expectRaisedSegment(
+  radio: Locator,
+  segment: { selected: string; edge: string },
+) {
+  await expect(radio).toBeChecked();
+  await expect
+    .poll(() =>
+      radio.evaluate(
+        (input, { selected, edge }) => {
+          const label = input.closest("label")!;
+          const rect = label.getBoundingClientRect();
+          const layers = Array.from(label.parentElement!.children).filter((child) => {
+            const style = getComputedStyle(child);
+            return style.backgroundColor === selected && style.boxShadow.includes(edge);
+          });
+          if (layers.length !== 1) return false;
+          const paint = layers[0].getBoundingClientRect();
+          return (
+            rect.width > 0 &&
+            rect.height > 0 &&
+            Math.abs(rect.left - paint.left) < 1 &&
+            Math.abs(rect.width - paint.width) < 1 &&
+            Math.abs(rect.top - paint.top) < 1 &&
+            Math.abs(rect.height - paint.height) < 1
+          );
+        },
+        { selected: cssRgb(segment.selected), edge: cssRgb(segment.edge) },
+      ),
+    )
+    .toBe(true);
+}
+
+export function cssRgb(hex: string) {
+  return (
+    "rgb(" +
+    hex
+      .slice(1)
+      .match(/../g)!
+      .map((part) => parseInt(part, 16))
+      .join(", ") +
+    ")"
+  );
+}

@@ -14,9 +14,9 @@ export function DirectoryHeader({
   return (
     <header className="directory-header">
       {navigation}
-      <div className="directory-header__heading">
+      <div className="directory-header__heading atlas-title-row">
         <div>
-          <h1>{title}</h1>
+          <h1 className="atlas-title">{title}</h1>
           {summary && <p>{summary}</p>}
         </div>
         {actions}

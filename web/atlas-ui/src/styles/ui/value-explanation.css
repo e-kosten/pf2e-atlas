@@ -1,7 +1,7 @@
 .explained-value__label {
   text-decoration: underline dotted;
   text-decoration-thickness: 1px;
-  text-decoration-color: color-mix(in srgb, currentcolor 55%, transparent);
+  text-decoration-color: var(--muted);
   text-underline-offset: 3px;
 }
 .explained-value:hover .explained-value__label,

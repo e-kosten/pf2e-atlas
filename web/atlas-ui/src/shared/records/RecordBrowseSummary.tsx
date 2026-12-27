@@ -85,7 +85,7 @@ export function RecordBrowseSummary({
           textAlign: "left",
           // The row owns hover and selection, including space beside the link.
           background: "transparent",
-          color: selected ? "var(--text)" : undefined,
+          color: selected ? "var(--selection-text)" : undefined,
         },
       }}
       {...link}

@@ -22,7 +22,7 @@
       appearance === "dark" ||
       (appearance === "system" &&
         matchMedia("(prefers-color-scheme: dark)").matches);
-    root.style.setProperty("--bg", dark ? "#0e0d0c" : "#f6efe3");
+    root.style.setProperty("--bg", dark ? "#12100e" : "#efe5d4");
     root.style.backgroundColor = "var(--bg)";
     root.style.colorScheme = dark ? "dark" : "light";
   }

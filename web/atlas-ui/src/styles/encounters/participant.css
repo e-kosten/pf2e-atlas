@@ -106,7 +106,8 @@
 }
 
 .encounter-hp-meter {
-  background: var(--panel-subtle);
+  background: var(--hp-missing);
+  box-shadow: 0 0 0 1px var(--hp-edge);
   border-radius: 999px;
   height: 10px;
   overflow: hidden;
@@ -141,7 +142,8 @@
 
 .encounter-hp-meter__temporary {
   background: var(--hp-temp);
-  border-inline-start: 2px solid var(--panel);
+  /* The divider stays outside the bonus, even for a single point. */
+  box-shadow: -2px 0 var(--panel);
 }
 
 .encounter-hp-control {

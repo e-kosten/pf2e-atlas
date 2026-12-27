@@ -1,19 +1,11 @@
 import { expect, test } from "./fixtures";
 import { activate, creatureFilter, sentinel, showSearchFilters } from "./reading";
-import { renderedContrast } from "../renderedContrast";
+import {
+  cssRgb as rgb,
+  expectRaisedSegment,
+  renderedContrast,
+} from "../renderedContrast";
 import { atlasPalettes } from "../../src/shared/theme/themeDefinitions";
-
-function rgb(hex: string) {
-  return (
-    "rgb(" +
-    hex
-      .slice(1)
-      .match(/../g)!
-      .map((part) => parseInt(part, 16))
-      .join(", ") +
-    ")"
-  );
-}
 
 test("primary and destructive actions keep separate ink and safe focus through a live theme change", async ({
   page,
@@ -164,5 +156,128 @@ test("a selected Search result has one surface through hover", async ({
     expect(
       await renderedContrast(row.locator(".reference-result__metadata")),
     ).toBeGreaterThanOrEqual(4.5);
+  }
+});
+
+test("a reader shares neutral chips and marks just the linked name", async ({
+  page,
+}) => {
+  await page.goto(`/search/records/${sentinel}?filter=${creatureFilter}`);
+  const header = page.locator(".record-reference__header").first();
+  const linked = header.locator(".record-trait-badge:has(a)").first();
+  const plain = header.locator(".record-trait-badge:not(:has(a))").first();
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const palette = atlasPalettes[scheme];
+    const title = header.getByRole("heading").first();
+    await expect(title).toHaveCSS("font-family", /Lora/);
+    await expect(title).toHaveCSS("color", rgb(palette.title.text));
+    for (const chip of [linked, plain]) {
+      await expect(chip).toHaveCSS("background-color", rgb(palette.trait.background));
+      await expect(chip).toHaveCSS("border-top-color", rgb(palette.trait.border));
+      await expect(chip).toHaveCSS("text-decoration-line", "none");
+      expect(await renderedContrast(chip)).toBeGreaterThanOrEqual(7);
+    }
+    const link = linked.getByRole("link");
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
+    await expect(link).toHaveCSS("text-decoration-color", rgb(palette.linkDecoration));
+    await expect(link).toHaveCSS("color", rgb(palette.trait.text));
+  }
+});
+
+test("appearance selection keeps its raised edge on hover and keyboard changes", async ({
+  page,
+}, info) => {
+  await page.goto("/lists");
+  await activate(page.getByRole("button", { name: "Theme", exact: true }), info);
+  const system = page.getByRole("radio", { name: "System", exact: true });
+  const light = page.getByRole("radio", { name: "Light", exact: true });
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    if (!info.project.use.hasTouch)
+      await light.locator("xpath=ancestor::label").hover();
+    await expect(system).toBeChecked();
+    const { segment } = atlasPalettes[scheme];
+    await expectRaisedSegment(system, segment);
+  }
+  if (!info.project.use.hasTouch) {
+    await system.focus();
+    await system.press("ArrowRight");
+    await expect(light).toBeChecked();
+    await expect(light).toBeFocused();
+    await expect(light.locator("xpath=ancestor::label")).toHaveCSS(
+      "outline-style",
+      "solid",
+    );
+    await light.press("ArrowLeft");
+    await expect(system).toBeChecked();
+    await expectRaisedSegment(system, atlasPalettes.dark.segment);
+  }
+});
+
+test("HP keeps an edge at both extremes and solid bonus points beside the current fill", async ({
+  page,
+}, info) => {
+  const created = await page.request.post("/api/encounters", {
+    data: { name: `Meter ${info.project.name} ${Date.now()}` },
+  });
+  expect(created.ok()).toBeTruthy();
+  const { encounter } = await created.json();
+  const path = `/api/encounters/${encounter.encounter_key}`;
+  try {
+    for (const [name, hp] of [
+      ["Full", 48],
+      ["Half", 24],
+      ["Empty", 0],
+    ] as const) {
+      const added = await page.request.post(path + "/participants/manual", {
+        data: { display_name: name, max_hp: 48, current_hp: hp },
+      });
+      expect(added.ok()).toBeTruthy();
+    }
+    await page.goto(`/encounters/${encounter.slug}`);
+    for (const [name, current] of [
+      ["Full", 48],
+      ["Empty", 0],
+      ["Half", 24],
+    ] as const) {
+      await activate(page.getByRole("button", { name, exact: true }), info);
+      const meter = page.locator(".encounter-hp-meter").first();
+      await expect(meter).toHaveAccessibleName(`HP remaining: ${current}/48`);
+      if (current === 24) {
+        await activate(
+          page.getByRole("button", { name: "Add temp HP", exact: true }),
+          info,
+        );
+        const input = page.getByRole("textbox", { name: "Temporary HP", exact: true });
+        await input.fill("1");
+        await input.press("Enter");
+        await expect(meter).toHaveAccessibleName("HP remaining: 24/48 +1");
+      }
+      for (const scheme of ["light", "dark"] as const) {
+        await page.emulateMedia({ colorScheme: scheme });
+        const { hp, surface } = atlasPalettes[scheme];
+        await expect
+          .poll(() => meter.evaluate((el) => getComputedStyle(el).boxShadow))
+          .toContain(rgb(hp.edge));
+        await expect(meter).toHaveCSS("height", "10px");
+        if (current === 24) {
+          const temp = meter.locator(".encounter-hp-meter__temporary");
+          await expect(temp).toHaveCSS("background-color", rgb(hp.temporary));
+          await expect(temp).toHaveCSS("background-image", "none");
+          await expect
+            .poll(() => temp.evaluate((el) => getComputedStyle(el).boxShadow))
+            .toContain(rgb(surface));
+          await expect(meter.locator(".encounter-hp-meter__current")).toHaveCSS(
+            "background-color",
+            rgb(hp.wounded),
+          );
+        }
+      }
+      const back = page.getByRole("button", { name: "Back to roster", exact: true });
+      if (await back.isVisible()) await activate(back, info);
+    }
+  } finally {
+    await page.request.delete(path);
   }
 });

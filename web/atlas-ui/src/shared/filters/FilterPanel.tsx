@@ -1399,7 +1399,7 @@ function AdvancedFilterSurface({
       aria-label={label}
       style={
         {
-          "--filter-action-hover": token.colorFillTertiary,
+          "--filter-action-hover": "var(--pressed)",
           "--filter-action-motion": `${token.motionDurationMid} ${token.motionEaseInOut}`,
         } as CSSProperties
       }

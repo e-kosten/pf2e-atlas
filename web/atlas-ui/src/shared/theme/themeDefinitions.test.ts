@@ -194,6 +194,54 @@ describe("Atlas product palette", () => {
       }
     });
 
+    it(`${scheme} keeps shared treatments legible across their actual surfaces`, () => {
+      const p = atlasPalettes[scheme];
+      const readable = (ink: string, bg: string, target = 4.5) =>
+        expect(contrast(ink, bg), ink + " on " + bg).toBeGreaterThanOrEqual(target);
+      expect(p.link).toBe(p.text);
+      readable(p.trait.text, p.trait.background, 7);
+      readable(p.linkDecoration, p.trait.background, 3);
+      readable(p.control.glyph, p.control.accent);
+      for (const panel of [
+        p.surface,
+        p.elevated,
+        p.background,
+        p.subtle,
+        p.selection.background,
+      ]) {
+        readable(p.title.text, panel);
+        readable(p.hint, panel);
+        readable(p.hp.edge, panel, 3);
+        readable(p.xp.edge, panel, 3);
+        readable(p.linkDecoration, panel, 3);
+        for (const badge of Object.values(p.rarity)) readable(badge.border, panel, 3);
+      }
+      for (const badge of [
+        ...Object.values(p.status),
+        ...Object.values(p.filter),
+        ...Object.values(p.rarity),
+      ]) {
+        readable(badge.text, badge.background);
+        readable(badge.border, badge.background, 3);
+      }
+      for (const fill of [p.hp.healthy, p.hp.wounded, p.hp.critical, p.hp.temporary])
+        readable(fill, p.surface, 3);
+      for (const fill of [p.xp.low, p.xp.moderate, p.xp.high]) {
+        readable(fill, p.xp.track, 3);
+        readable(fill, p.surface, 3);
+      }
+      readable(p.xp.edge, p.xp.track, 3);
+      const segment = p.segment;
+      readable(segment.text, segment.track);
+      readable(segment.selectedText, segment.selected);
+      readable(p.text, segment.hover);
+      readable(p.text, segment.pressed);
+      readable(segment.edge, segment.track, 3);
+      readable(segment.edge, segment.selected, 3);
+      const config = antDesignTheme(scheme);
+      expect(config.components?.Tooltip?.colorTextLightSolid).toBe(p.tooltip.text);
+    });
+
     it(`${scheme} passes accepted anchors through Ant and CSS tokens`, () => {
       const palette = atlasPalettes[scheme];
       const config = antDesignTheme(scheme);
@@ -202,7 +250,7 @@ describe("Atlas product palette", () => {
 
       expect(antDesignTheme(scheme)).toBe(config);
       expect(tokens.colorPrimary.toLowerCase()).toBe(
-        palette.selection.text.toLowerCase(),
+        palette.control.accent.toLowerCase(),
       );
       expect(tokens.colorBgLayout.toLowerCase()).toBe(palette.background.toLowerCase());
       expect(tokens.colorBgContainer.toLowerCase()).toBe(palette.surface.toLowerCase());
@@ -251,7 +299,7 @@ describe("Atlas product palette", () => {
         palette.tooltip.background.toLowerCase(),
       );
       expect(tokens.colorTextLightSolid.toLowerCase()).toBe(
-        palette.tooltip.text.toLowerCase(),
+        palette.control.glyph.toLowerCase(),
       );
       expect(config.components?.Menu).toMatchObject({
         itemColor: palette.shell.text,
@@ -272,10 +320,13 @@ describe("Atlas product palette", () => {
         itemSelectedColor: palette.navigation.activeText,
       });
       expect(config.components?.Segmented).toMatchObject({
-        trackBg: palette.surface,
-        itemColor: palette.muted,
-        itemSelectedBg: palette.selection.background,
-        itemSelectedColor: palette.selection.text,
+        trackBg: palette.segment.track,
+        itemColor: palette.segment.text,
+        itemHoverBg: palette.segment.hover,
+        itemActiveBg: palette.segment.pressed,
+        itemSelectedBg: palette.segment.selected,
+        itemSelectedColor: palette.segment.selectedText,
+        boxShadowTertiary: expect.stringContaining(palette.segment.edge),
       });
       expect(config.components?.Table?.headerBg).toBe(palette.surface);
       expect(atlasPopoverStyles(scheme).root.filter).toContain(palette.border);
@@ -288,10 +339,18 @@ describe("Atlas product palette", () => {
     "%s makes comparison reference text readable and visibly quieter than selected content",
     (scheme) => {
       const variables = atlasCssVariables(scheme);
-      const mix = String(
-        variables["--comparison-reference-text" as keyof typeof variables],
-      ).match(/color-mix\(in srgb, (#[a-f0-9]+) (\d+)%, (#[a-f0-9]+)\)/i)!;
-      expect(mix).not.toBeNull();
+      const p = atlasPalettes[scheme];
+      expect(variables).toMatchObject({
+        "--comparison-reference-text": p.comparison.prose,
+        "--comparison-reference-badge-text": p.comparison.badge,
+      });
+      const referenceContrast = contrast(p.comparison.prose, p.surface);
+      expect(referenceContrast).toBeGreaterThanOrEqual(4.5);
+      expect(referenceContrast).toBeLessThanOrEqual(5);
+      expect(contrast(p.text, p.surface)).toBeGreaterThan(referenceContrast * 2);
+      expect(contrast(p.comparison.badge, p.trait.background)).toBeGreaterThanOrEqual(
+        4.5,
+      );
       const channels = (hex: string) =>
         hex
           .slice(1)
@@ -312,16 +371,11 @@ describe("Atlas product palette", () => {
             .join("")
         );
       };
-      const color = mixedHex(mix);
-      const referenceContrast = contrast(color, mix[3]);
-      expect(referenceContrast).toBeGreaterThanOrEqual(4.5);
-      expect(referenceContrast).toBeLessThanOrEqual(5);
-      expect(contrast(mix[1], mix[3])).toBeGreaterThan(referenceContrast * 2);
       const selectedMix = String(
         variables["--comparison-selected-bg" as keyof typeof variables],
       ).match(/color-mix\(in srgb, (#[a-f0-9]+) (\d+)%, (#[a-f0-9]+)\)/i)!;
       expect(selectedMix).not.toBeNull();
-      expect(contrast(mix[1], mixedHex(selectedMix))).toBeGreaterThanOrEqual(7);
+      expect(contrast(p.text, mixedHex(selectedMix))).toBeGreaterThanOrEqual(7);
     },
   );
 
@@ -393,7 +447,7 @@ describe("Atlas product palette", () => {
     const tokens = antTheme.getDesignToken(config);
     const variables = atlasCssVariables("dark");
 
-    expect(palette.selection.text).toBe(palette.navigation.activeText);
+    expect(palette.selection.text).toBe(palette.text);
     expect(palette.shell.text).toBe(palette.text);
     expect(tokens.colorText).toBe(palette.text);
     expect(tokens.colorTextDescription).toBe(palette.muted);

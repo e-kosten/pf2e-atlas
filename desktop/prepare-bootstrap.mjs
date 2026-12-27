@@ -39,9 +39,9 @@ function themeColors(scheme, selector = ":root") {
   dieFaces.forEach((value, index) =>
     variables.push(`--brand-mark-die-face-${index}: ${value};`),
   );
-  const { action, selection } = palette;
+  const { action, control } = palette;
   variables.push(
-    `--opening-accent: ${selection.text};`,
+    `--opening-accent: ${control.accent};`,
     `--opening-muted: ${palette.muted};`,
   );
   const setupColors = {
@@ -52,7 +52,7 @@ function themeColors(scheme, selector = ":root") {
     "primary-border": action.border,
     focus: palette.focus,
     line: palette.separator,
-    progress: selection.text,
+    progress: control.accent,
     "secondary-bg": palette.surface,
     "secondary-text": palette.text,
     "secondary-border": palette.border,

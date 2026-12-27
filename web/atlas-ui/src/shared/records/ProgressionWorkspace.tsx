@@ -1797,7 +1797,11 @@ function ProgressionSubjectHeader({
   }
   return (
     <header
-      className="progression-page__subject"
+      className={
+        embedded
+          ? "progression-page__subject"
+          : "progression-page__subject atlas-title-row"
+      }
       aria-busy={preparing || undefined}
       data-pivot={(!!embedded && (!embedded.outer || !!embedded.back)) || undefined}
     >
@@ -1838,7 +1842,11 @@ function ProgressionSubjectHeader({
         )}
         <Heading
           className={
-            embedded?.outer && embedded.back && !attribute ? "sr-only" : undefined
+            embedded?.outer && embedded.back && !attribute
+              ? "sr-only"
+              : embedded
+                ? undefined
+                : "atlas-title"
           }
           ref={heading}
           tabIndex={-1}

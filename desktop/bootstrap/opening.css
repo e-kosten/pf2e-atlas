@@ -1,6 +1,6 @@
 /* Both documents use the same startup palette, even before the app theme loads. */
 :root {
-  --opening-paper: light-dark(#f6efe3, #0e0d0c);
+  --opening-paper: light-dark(#efe5d4, #12100e);
 }
 .opening {
   box-sizing: border-box;

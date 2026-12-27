@@ -121,6 +121,7 @@ export function ReferenceHelpLink({
   const route = referenceDestination(help.destination, help.definition_key);
   return (
     <AtlasLink
+      className="reference-name"
       {...route}
       onClick={(event) => {
         event.stopPropagation();

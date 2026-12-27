@@ -1,4 +1,5 @@
-import { renderedContrast } from "./renderedContrast";
+import { atlasPalettes } from "../src/shared/theme/themeDefinitions";
+import { expectRaisedSegment, renderedContrast } from "./renderedContrast";
 import { expect, test } from "@playwright/test";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
@@ -484,6 +485,7 @@ test("shared selected and hover states keep readable rendered contrast in both t
     await page.getByRole("button", { name: "Theme", exact: true }).click();
     const appearance = page.getByRole("radio", { name: "System", exact: true });
     await expect(appearance).toBeChecked();
+    await expectRaisedSegment(appearance, atlasPalettes[colorScheme].segment);
     expect(
       await renderedContrast(appearance, "radio"),
       `${colorScheme} selected segmented option`,
