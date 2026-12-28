@@ -1,4 +1,3 @@
-import { ReferencePreviews } from "../app/ReferencePreviews";
 import type { ReactNode } from "react";
 import {
   SearchProfileContext,
@@ -21,27 +20,27 @@ export function SearchProfileProvider({
   resolveWorkspaceDefault?: SearchProfileSelection["resolveWorkspaceDefault"];
 }) {
   return (
-    <ReferencePreviews>
-      <SearchProfileContext
-        value={{
-          id,
-          pendingUrlProfile: null,
-          profiles: readinessFixture().search_profiles,
-          usable,
-          resolveWorkspaceDefault,
-          storedVectors: true,
-          loading: false,
-          error: null,
-          canResetLink: false,
-          resetLink: () => {},
-          select: () => {},
-          defaultId: "bge-base",
-          preferences,
-          applyPreferences: () => true,
-        }}
-      >
-        {children}
-      </SearchProfileContext>
-    </ReferencePreviews>
+    <SearchProfileContext
+      value={{
+        id,
+        pendingUrlProfile: null,
+        profiles: readinessFixture().search_profiles.map((model) =>
+          model.id === id ? { ...model, usable, assets_ready: usable } : model,
+        ),
+        usable,
+        resolveWorkspaceDefault,
+        storedVectors: true,
+        loading: false,
+        error: null,
+        canResetLink: false,
+        resetLink: () => {},
+        select: () => {},
+        defaultId: "bge-base",
+        preferences,
+        applyPreferences: () => true,
+      }}
+    >
+      {children}
+    </SearchProfileContext>
   );
 }

@@ -2206,18 +2206,9 @@ describe("encounter views", () => {
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false, staleTime: Infinity } },
     });
-    testQueryClients.add(client);
-    render(
-      <QueryClientProvider client={client}>
-        <SearchProfileProvider>
-          <ConfigProvider theme={{ token: { motion: false } }}>
-            <App>
-              <EncounterDetailView route={{ slug: "ambush" }} />
-            </App>
-          </ConfigProvider>
-        </SearchProfileProvider>
-      </QueryClientProvider>,
-    );
+    render(<EncounterDetailView route={{ slug: "ambush" }} />, {
+      wrapper: queryClientWrapper(client),
+    });
     fireEvent.click(await screen.findByRole("link", { name: "Claw" }));
     const preview = await screen.findByLabelText("Reference content");
     await waitFor(() =>

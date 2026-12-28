@@ -1,3 +1,4 @@
+import { ReferencePreviews } from "../../../app/ReferencePreviews";
 import { atlasRouter } from "../../../app/router";
 import { recordDetailQueryOptions } from "../../records/recordDetailQuery";
 import { chooseAttributeSort } from "../../../test/sortControls";
@@ -185,7 +186,7 @@ function renderPicker({
       </QueryClientProvider>
     </ConfigProvider>
   );
-  const view = render(content());
+  const view = render(content(), { wrapper: ReferencePreviews });
   return {
     client,
     setConnectionScope: (next: SearchConnectionScope) => {
@@ -886,6 +887,35 @@ it("focuses the handoff search field when the model cannot run the query", async
   expect(input).toHaveValue("Lantern Ward");
   expect(search).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["removed", /This search model was removed/],
+  ["bge-base", /BGE Base.*unavailable for text search/],
+] as const)(
+  "can submit again after an unusable handoff model %s",
+  async (id, message) => {
+    const resolveWorkspaceDefault = vi
+      .fn()
+      .mockResolvedValueOnce({ id, generation: "generation-a" })
+      .mockResolvedValueOnce({ id: "embeddinggemma", generation: "generation-b" });
+    renderPicker({ initialQuery: "Lantern", usable: false, resolveWorkspaceDefault });
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(search).not.toHaveBeenCalled();
+
+    const response = result("Dragon", "generation-b", "embeddinggemma");
+    response.mode = { kind: "text_search", mode: "hybrid", query: "dragon" };
+    response.sort = { kind: "relevance" };
+    search.mockResolvedValue(response);
+    await submit("dragon");
+    expect(await screen.findByRole("link", { name: /Dragon/ })).toBeVisible();
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.calls[0][0]).toMatchObject({
+      criteria: { query: "dragon" },
+      search_profile: "embeddinggemma",
+      expected_artifact_generation: "generation-b",
+    });
+  },
+);
 
 it.each(["replace", "clear", "close"] as const)(
   "lets %s supersede a handoff waiting for the workspace model",
