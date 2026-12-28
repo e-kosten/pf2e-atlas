@@ -29,8 +29,12 @@ test("Ancestral Paragon keeps the picker in place when it is also visible at the
   await pane.evaluate((el) => {
     el.scrollTop = 100;
   });
-  const before = await field.boundingBox();
   expect(await pane.evaluate((el) => el.scrollTop)).toBe(100);
+  // The picker can be the first row. Establish its visible position before
+  // measuring the edit, since a click scrolls an offscreen button into view.
+  await field.scrollIntoViewIfNeeded();
+  await expect(field).toBeInViewport({ ratio: 1 });
+  const before = await field.boundingBox();
   await field.click();
   await page
     .getByRole("button", {
