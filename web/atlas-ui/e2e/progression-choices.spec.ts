@@ -266,11 +266,17 @@ test("a failed choice continuation keeps the first page, then retries its exact 
   test.setTimeout(60_000);
   const release = Promise.withResolvers<void>();
   const reads: ProgressionSubjectRequest[] = [];
+  // Strict Mode can cancel the first request and immediately issue another.
+  // Fail until Retry and count the responses that reached the browser.
+  let failPage = true;
+  page.on("response", (response) => {
+    if (!response.url().endsWith("/api/progression/subject")) return;
+    const request: ProgressionSubjectRequest = response.request().postDataJSON();
+    if (request.read.kind === "choice_options") reads.push(request);
+  });
   await page.route("**/api/progression/subject", async (route) => {
     const request: ProgressionSubjectRequest = route.request().postDataJSON();
-    if (request.read.kind !== "choice_options") return route.continue();
-    reads.push(request);
-    if (reads.length > 1) return route.continue();
+    if (!failPage || request.read.kind !== "choice_options") return route.continue();
     await release.promise;
     await route.fulfill({
       status: 503,
@@ -318,6 +324,7 @@ test("a failed choice continuation keeps the first page, then retries its exact 
   await expect(retry).toBeVisible();
   await expect(first).toBeVisible();
   await expect(jump).not.toHaveAttribute("aria-description");
+  failPage = false;
   await retry.click();
   await expect(jump).toHaveAttribute("aria-description", "476", { timeout: 25_000 });
   expect(reads.map(({ read }) => ("offset" in read ? read.offset : undefined))).toEqual(

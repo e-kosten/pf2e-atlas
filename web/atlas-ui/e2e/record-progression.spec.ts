@@ -367,10 +367,12 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
+    // Keep the canvas's initial record read independent of the inspector retry.
     if (
       record_key === DOCTORS_VISITATION &&
       read.kind === "graph" &&
-      read.direction === "incoming"
+      read.direction === "incoming" &&
+      read.scope !== "records"
     ) {
       incomingReads += 1;
       if (failAccess) {
@@ -399,8 +401,12 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     exact: true,
   });
   const membership = entry.getByRole("region", { name: "Belongs to" });
-  await expect(membership).toHaveCount(0);
+  const provider = entry
+    .getByRole("region", { name: "Available through", exact: true })
+    .getByRole("button", { name: "Draw Medic archetype feats in graph", exact: true });
   await expect(retry).toBeVisible();
+  await expect(membership).toHaveCount(0);
+  await expect(provider).toHaveCount(0);
   const prerequisite = entry
     .getByRole("region", { name: "Prerequisites" })
     .getByRole("link", {
@@ -416,6 +422,7 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     await retryRequested.promise;
     await expect(prerequisite).toBeVisible();
     await expect(membership).toHaveCount(0);
+    await expect(provider).toHaveCount(0);
     release.resolve();
     await expect(
       entry
@@ -427,15 +434,19 @@ test("keeps initial prerequisites visible when incoming access fails", async ({
     ).toBeVisible();
     await expect(retry).toBeHidden();
     await expect(membership).toHaveCount(0);
-    await expect(
-      entry.getByRole("button", { name: "Draw Medic archetype feats in graph" }),
-    ).toHaveCount(0);
-    await expect(
-      page.getByRole("button", {
+    await expect(provider).toBeVisible();
+    await page
+      .getByRole("button", {
         name: "Expand prerequisites for Doctor's Visitation",
         exact: true,
-      }),
-    ).toHaveCount(0);
+      })
+      .press("Enter");
+    await expect(
+      graphConnection(
+        page,
+        /Medic archetype feats offers at level 4.*Doctor.s Visitation/,
+      ),
+    ).toBeVisible();
     expect(incomingReads).toBe(readsBeforeRetry + 1);
   } finally {
     release.resolve();
