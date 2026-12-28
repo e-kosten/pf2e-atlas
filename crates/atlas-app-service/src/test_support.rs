@@ -4,10 +4,7 @@ use crate::{
     service::{AtlasAppService, RetrievalBackend},
 };
 use atlas_runtime::{AtlasPathMode, AtlasPathOverrides, AtlasRuntimeOptions};
-use std::{
-    sync::{Mutex, OnceLock},
-    time::{SystemTime, UNIX_EPOCH},
-};
+use std::sync::{Mutex, OnceLock};
 
 pub(super) struct FixtureWorker {
     pub(super) worker: AtlasAppService,
@@ -50,16 +47,6 @@ pub(super) fn fixture_worker_with_executor(executor: RetrievalExecutor) -> Fixtu
 fn fixture_creation_lock() -> &'static Mutex<()> {
     static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
     LOCK.get_or_init(|| Mutex::new(()))
-}
-pub(super) fn fixture_workspace_path() -> std::path::PathBuf {
-    std::env::temp_dir().join(format!(
-        "atlas-app-source-state-{}-{}.sqlite",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ))
 }
 pub(super) fn fixture_retrieval() -> Result<
     (

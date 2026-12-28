@@ -397,3 +397,17 @@ pub fn add_remaster_relationship(
 ) -> Result<(), atlas_index::IndexError> {
     atlas_index::test_support::add_remaster_relationship(input, old, new)
 }
+
+#[cfg(test)]
+pub(crate) fn dense_spell_items() -> Vec<serde_json::Value> {
+    (0..1050)
+        .map(|i| {
+            serde_json::json!({
+                "_id": format!("{i:016x}"),
+                "name": format!("Spell {i}"),
+                "type": "spell",
+                "system": {"description": {"value": format!("<p>Copied spell body {i}.</p>")}}
+            })
+        })
+        .collect()
+}

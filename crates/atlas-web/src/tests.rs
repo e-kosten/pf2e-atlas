@@ -1404,9 +1404,10 @@ async fn draft_preview_can_be_abandoned_or_committed_once() {
 #[tokio::test]
 async fn saved_list_routes_use_real_router_wiring() {
     let fixture = Fixture::new();
+    let research_key = fixture.seed_research();
     let (status, body) = fixture.json(Method::GET, "/api/lists", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["lists"][0]["list_key"], fixture.list_key);
+    assert_eq!(body["lists"][0]["list_key"], research_key);
     assert_eq!(body["lists"][0]["slug"], "research");
     let (status, body) = fixture
         .json(
@@ -1419,7 +1420,7 @@ async fn saved_list_routes_use_real_router_wiring() {
     assert_eq!(body.as_object().unwrap().len(), 1, "{body}");
     assert_eq!(body["list"]["slug"], "encounters");
     assert_eq!(body["list"]["tags"], json!([]));
-    let path = format!("/api/lists/{}", fixture.list_key);
+    let path = format!("/api/lists/{research_key}");
     let (status, body) = fixture.json(Method::GET, &path, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["items"][0]["record_key"], ACTION);
@@ -1434,11 +1435,11 @@ async fn saved_list_routes_use_real_router_wiring() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["list"]["list_key"], fixture.list_key);
+    assert_eq!(body["list"]["list_key"], research_key);
     assert_eq!(body["items"][0]["record_key"], ACTION);
     let(status,body)=fixture.json(Method::PATCH,&path,Some(json!({"slug":{"expected":"research","value":"renamed-research"},"name":{"expected":"Research","value":"Renamed Research"},"description":{"expected":null,"value":"Updated prep"}}))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["list"]["list_key"], fixture.list_key);
+    assert_eq!(body["list"]["list_key"], research_key);
     assert_eq!(body.as_object().unwrap().len(), 1, "{body}");
     assert_eq!(body["list"]["slug"], "renamed-research");
     assert_eq!(body["list"]["name"], "Renamed Research");
@@ -1451,7 +1452,7 @@ async fn saved_list_routes_use_real_router_wiring() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["list_key"], fixture.list_key);
+    assert_eq!(body["list_key"], research_key);
     assert_eq!(body["slug"], "renamed-research");
     assert_eq!(body["record_key"], SECOND_ACTION);
     assert_eq!(body["outcome"], "added");
@@ -1463,12 +1464,12 @@ async fn saved_list_routes_use_real_router_wiring() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["list_key"], fixture.list_key);
+    assert_eq!(body["list_key"], research_key);
     assert_eq!(body["record_key"], ACTION);
     assert_eq!(body["outcome"], "removed");
     let (status, body) = fixture.json(Method::DELETE, &path, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["list_key"], fixture.list_key);
+    assert_eq!(body["list_key"], research_key);
     assert_eq!(body["deleted"], true);
     let (status, body) = fixture.json(Method::GET, "/api/lists/missing", None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
@@ -1478,7 +1479,8 @@ async fn saved_list_routes_use_real_router_wiring() {
 #[tokio::test]
 async fn archived_lists_are_opt_in_and_keep_their_owned_detail() {
     let fixture = Fixture::new();
-    let path = format!("/api/lists/{}", fixture.list_key);
+    let research_key = fixture.seed_research();
+    let path = format!("/api/lists/{research_key}");
     let (_, original) = fixture.json(Method::GET, &path, None).await;
     let (status, archived) = fixture
         .json(
@@ -1504,7 +1506,7 @@ async fn archived_lists_are_opt_in_and_keep_their_owned_detail() {
     assert_eq!(
         conflict["details"],
         json!({
-            "list_key": fixture.list_key, "slug": "research", "name": "Research", "archived": true
+            "list_key": research_key, "slug": "research", "name": "Research", "archived": true
         })
     );
 
@@ -1630,6 +1632,7 @@ async fn encounter_tags_are_checked_across_settings_directory_and_roster() {
 #[tokio::test]
 async fn encounter_routes_use_real_router_wiring() {
     let fixture = Fixture::new();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
     let (status, body) = fixture.json(Method::GET, "/api/encounters", None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["encounters"][0]["slug"], "ambush");
@@ -1653,19 +1656,16 @@ async fn encounter_routes_use_real_router_wiring() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["encounter"]["slug"], "boss-fight");
-    let path = format!("/api/encounters/{}", fixture.encounter_key);
+    let path = format!("/api/encounters/{ambush_key}");
     let (status, body) = fixture.json(Method::GET, &path, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["encounter"]["encounter_key"], fixture.encounter_key);
-    assert_eq!(
-        body["participants"][0]["participant_key"],
-        fixture.participant_key
-    );
-    let receipt = json!({"encounter_key":fixture.encounter_key});
+    assert_eq!(body["encounter"]["encounter_key"], ambush_key);
+    assert_eq!(body["participants"][0]["participant_key"], kyra_key);
+    let receipt = json!({"encounter_key":ambush_key});
     let(status,body)=fixture.json(Method::PATCH,&path,Some(json!({"slug":{"expected":"ambush","value":"renamed-ambush"},"name":{"expected":"Ambush","value":"Renamed Ambush"},"description":{"expected":null,"value":"Updated"},"note":{"expected":null,"value":"Updated note"},"archived":{"expected":false,"value":true}}))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, receipt);
-    let path = format!("/api/encounters/{}", fixture.encounter_key);
+    let path = format!("/api/encounters/{ambush_key}");
     let (status, body) = fixture
         .json(
             Method::POST,
@@ -1684,8 +1684,8 @@ async fn encounter_routes_use_real_router_wiring() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, receipt);
-    let participant_path = format!("{path}/participants/{}", fixture.participant_key);
-    let detail = fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let participant_path = format!("{path}/participants/{kyra_key}");
+    let detail = fixture.service.encounter(&ambush_key).unwrap();
     let request = participant_edit(&detail.participants[0], "Renamed Kyra");
     let (status, body) = fixture
         .json(Method::PATCH, &participant_path, Some(request))
@@ -1700,7 +1700,7 @@ async fn encounter_routes_use_real_router_wiring() {
                 &format!("{path}/participants/reorder"),
                 Some(json!({
                     "participant_key": other,
-                    "target_participant_key": fixture.participant_key,
+                    "target_participant_key": kyra_key,
                     "placement": placement,
                 })),
             )
@@ -1712,28 +1712,24 @@ async fn encounter_routes_use_real_router_wiring() {
         .json(
             Method::POST,
             &format!("{path}/turn"),
-            Some(json!({"participant_key":fixture.participant_key})),
+            Some(json!({"participant_key":kyra_key})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, receipt);
-    let revision = fixture
-        .service
-        .encounter(&fixture.encounter_key)
-        .unwrap()
-        .revision;
-    let(status,body)=fixture.json(Method::POST,&format!("{participant_path}/conditions"),Some(json!({"request_id":"apply-frightened","expected_encounter_revision":revision,"name":"Frightened","value":1,"duration":{"amount":2,"unit":"rounds","timing":{"participant_key":fixture.participant_key,"event":"end"}}}))).await;
+    let revision = fixture.service.encounter(&ambush_key).unwrap().revision;
+    let(status,body)=fixture.json(Method::POST,&format!("{participant_path}/conditions"),Some(json!({"request_id":"apply-frightened","expected_encounter_revision":revision,"name":"Frightened","value":1,"duration":{"amount":2,"unit":"rounds","timing":{"participant_key":kyra_key,"event":"end"}}}))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, receipt);
-    let detail = fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let detail = fixture.service.encounter(&ambush_key).unwrap();
     let condition = &detail
         .participants
         .iter()
-        .find(|p| p.participant_key == fixture.participant_key)
+        .find(|p| p.participant_key == kyra_key)
         .unwrap()
         .conditions[0];
     let condition_path = format!("{participant_path}/conditions/{}", condition.condition_id);
-    let update = json!({"request_id":"edit-frightened","expected_encounter_revision":detail.revision,"name":"Frightened","value":2,"duration":{"amount":1,"unit":"rounds","timing":{"participant_key":fixture.participant_key,"event":"end"}}});
+    let update = json!({"request_id":"edit-frightened","expected_encounter_revision":detail.revision,"name":"Frightened","value":2,"duration":{"amount":1,"unit":"rounds","timing":{"participant_key":kyra_key,"event":"end"}}});
     for condition_id in [condition.condition_id, condition.condition_id + 1] {
         let mut request = update.clone();
         request["condition_id"] = json!(condition_id);
@@ -1743,20 +1739,13 @@ async fn encounter_routes_use_real_router_wiring() {
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(body["code"], "invalid_request");
     }
-    assert_eq!(
-        fixture.service.encounter(&fixture.encounter_key).unwrap(),
-        detail
-    );
+    assert_eq!(fixture.service.encounter(&ambush_key).unwrap(), detail);
     let (status, body) = fixture
         .json(Method::PATCH, &condition_path, Some(update.clone()))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, receipt);
-    let revision = fixture
-        .service
-        .encounter(&fixture.encounter_key)
-        .unwrap()
-        .revision;
+    let revision = fixture.service.encounter(&ambush_key).unwrap().revision;
     let mut update = update;
     update["expected_encounter_revision"] = json!(revision);
     update["request_id"] = json!("wrong-owner");
@@ -1783,7 +1772,7 @@ async fn encounter_routes_use_real_router_wiring() {
     assert_eq!(body, receipt);
     let (status, body) = fixture.json(Method::DELETE, &path, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["encounter_key"], fixture.encounter_key);
+    assert_eq!(body["encounter_key"], ambush_key);
     assert_eq!(body["deleted"], true);
     let (status, body) = fixture
         .json(Method::GET, "/api/encounters/missing", None)
@@ -1795,7 +1784,8 @@ async fn encounter_routes_use_real_router_wiring() {
 #[tokio::test]
 async fn condition_review_queries_and_lifecycle_json_use_typed_errors() {
     let fixture = Fixture::new();
-    let base = format!("/api/encounters/{}", fixture.encounter_key);
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
+    let base = format!("/api/encounters/{ambush_key}");
     for route in ["persistent-review", "condition-lifecycle-actions"] {
         for (suffix, expected, code) in [
             (String::new(), StatusCode::BAD_REQUEST, "invalid_request"),
@@ -1804,11 +1794,7 @@ async fn condition_review_queries_and_lifecycle_json_use_typed_errors() {
                 StatusCode::NOT_FOUND,
                 "encounter_participant_not_found",
             ),
-            (
-                format!("?participant_key={}", fixture.participant_key),
-                StatusCode::OK,
-                "",
-            ),
+            (format!("?participant_key={kyra_key}"), StatusCode::OK, ""),
         ] {
             let (status, body) = fixture
                 .json(Method::GET, &format!("{base}/{route}{suffix}"), None)
@@ -1879,15 +1865,17 @@ async fn documented_json_operations_return_app_errors_for_malformed_bodies() {
 #[tokio::test]
 async fn sparse_condition_edits_preserve_values_and_bind_receipts_to_changes() {
     let fixture = Fixture::new();
-    let encounter = || fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
+    let encounter = || fixture.service.encounter(&ambush_key).unwrap();
     let base = format!(
         "/api/encounters/{}/participants/{}/conditions",
-        fixture.encounter_key, fixture.participant_key
+        ambush_key, kyra_key
     );
-    let duration = json!({"unit":"minutes","amount":3,"timing":{"event":"end","participant_key":fixture.participant_key}});
+    let duration =
+        json!({"unit":"minutes","amount":3,"timing":{"event":"end","participant_key":kyra_key}});
     let (status, body) = fixture.json(Method::POST, &base, Some(json!({
         "request_id":"add", "expected_encounter_revision":encounter().revision,
-        "name":"Marked","value":2,"note":"original","source_participant_key":fixture.participant_key,"duration":duration,
+        "name":"Marked","value":2,"note":"original","source_participant_key":kyra_key,"duration":duration,
     }))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let before = encounter();
@@ -1930,7 +1918,7 @@ async fn sparse_condition_edits_preserve_values_and_bind_receipts_to_changes() {
     assert_eq!(status, StatusCode::BAD_REQUEST);
     assert!(error["message"].as_str().unwrap().contains("reused"));
     // A historical replacement receipt cannot establish whether absent fields were preserved.
-    let legacy = json!({"action":"update_condition","participant_key":fixture.participant_key,"request":{
+    let legacy = json!({"action":"update_condition","participant_key":kyra_key,"request":{
         "condition_id": original.condition_id, "name":"Marked by scout", "request_id":"rename",
         "expected_encounter_revision":before.revision, "event_intent":"apply","decisions":{"keep_upright":false},
         "scope":{"kind":"everyone"},"extra_action":{"kind":"unspecified"},"parameters":{"kind":"none"},"immunity_override":false
@@ -1977,16 +1965,17 @@ async fn sparse_condition_edits_preserve_values_and_bind_receipts_to_changes() {
 #[tokio::test]
 async fn sparse_modeled_condition_edits_keep_scope_parameters_and_application_identity() {
     let fixture = Fixture::new();
-    let encounter = || fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
+    let encounter = || fixture.service.encounter(&ambush_key).unwrap();
     let base = format!(
         "/api/encounters/{}/participants/{}/conditions",
-        fixture.encounter_key, fixture.participant_key
+        ambush_key, kyra_key
     );
     let catalog = fixture.service.encounter_condition_definitions().unwrap();
     for (name, settings) in [
         (
             "Off-Guard",
-            json!({"scope":{"kind":"selected_participants","participant_keys":[fixture.participant_key]}}),
+            json!({"scope":{"kind":"selected_participants","participant_keys":[kyra_key]}}),
         ),
         (
             "Fleeing",
@@ -2044,7 +2033,8 @@ fn participant_edit(participant: &atlas_app_model::EncounterParticipantView, nam
 #[tokio::test]
 async fn saved_list_reorder_route_uses_path_identity_and_strict_placement() {
     let fixture = Fixture::new();
-    let path = format!("/api/lists/{}/items", fixture.list_key);
+    let research_key = fixture.seed_research();
+    let path = format!("/api/lists/{research_key}/items");
     let (status, body) = fixture
         .json(
             Method::POST,
@@ -2060,15 +2050,11 @@ async fn saved_list_reorder_route_uses_path_identity_and_strict_placement() {
         .json(Method::POST, &path, Some(request.clone()))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["list_key"], fixture.list_key);
+    assert_eq!(body["list_key"], research_key);
     assert_eq!(body["record_key"], ACTION);
     assert_eq!(body["outcome"], "reordered");
     let (_, detail) = fixture
-        .json(
-            Method::GET,
-            &format!("/api/lists/{}", fixture.list_key),
-            None,
-        )
+        .json(Method::GET, &format!("/api/lists/{research_key}"), None)
         .await;
     assert_eq!(detail["items"][0]["record_key"], SECOND_ACTION);
     let mut before = request.clone();
@@ -2076,11 +2062,7 @@ async fn saved_list_reorder_route_uses_path_identity_and_strict_placement() {
     let (status, body) = fixture.json(Method::POST, &path, Some(before)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let (_, detail) = fixture
-        .json(
-            Method::GET,
-            &format!("/api/lists/{}", fixture.list_key),
-            None,
-        )
+        .json(Method::GET, &format!("/api/lists/{research_key}"), None)
         .await;
     assert_eq!(detail["items"][0]["record_key"], ACTION);
     for invalid in [
@@ -2109,7 +2091,8 @@ async fn saved_list_reorder_route_uses_path_identity_and_strict_placement() {
 #[tokio::test]
 async fn encounter_settings_returns_only_editor_fields_without_reference_data() {
     let fixture = Fixture::new();
-    let path = format!("/api/encounters/{}", fixture.encounter_key);
+    let (ambush_key, _) = fixture.seed_ambush();
+    let path = format!("/api/encounters/{ambush_key}");
     let (_, detail) = fixture.json(Method::GET, &path, None).await;
     assert!(!detail["participants"].as_array().unwrap().is_empty());
     atlas_search::test_support::invalidate_reference(
@@ -2142,9 +2125,11 @@ async fn encounter_settings_returns_only_editor_fields_without_reference_data() 
 #[tokio::test]
 async fn blank_names_are_rejected_on_create_and_explicit_metadata_edits() {
     let fixture = Fixture::new();
+    let (ambush_key, _) = fixture.seed_ambush();
+    let research_key = fixture.seed_research();
     for (collection, domain, key) in [
-        ("lists", "list", &fixture.list_key),
-        ("encounters", "encounter", &fixture.encounter_key),
+        ("lists", "list", &research_key),
+        ("encounters", "encounter", &ambush_key),
     ] {
         let collection = format!("/api/{collection}");
         let path = format!("{collection}/{key}");
@@ -2183,14 +2168,16 @@ async fn blank_names_are_rejected_on_create_and_explicit_metadata_edits() {
 #[tokio::test]
 async fn saved_metadata_edits_follow_keys_across_slug_reuse() {
     let fixture = Fixture::new();
+    let (ambush_key, _) = fixture.seed_ambush();
+    let research_key = fixture.seed_research();
     for (collection, domain, original, key_name, key) in [
-        ("lists", "list", "research", "list_key", &fixture.list_key),
+        ("lists", "list", "research", "list_key", &research_key),
         (
             "encounters",
             "encounter",
             "ambush",
             "encounter_key",
-            &fixture.encounter_key,
+            &ambush_key,
         ),
     ] {
         let base = format!("/api/{collection}");
@@ -2534,6 +2521,7 @@ async fn malformed_json_route_body_returns_app_error_envelope() {
 #[tokio::test]
 async fn participant_revision_is_required_and_stale_edits_return_409() {
     let fixture = Fixture::new();
+    let (ambush_key, _) = fixture.seed_ambush();
     let detail = fixture.service.encounter("ambush").unwrap();
     let participant = &detail.participants[0];
     let path = format!(
@@ -2579,7 +2567,7 @@ async fn participant_revision_is_required_and_stale_edits_return_409() {
     request["note"] = json!("Track this");
     let (status, body) = fixture.json(Method::PATCH, &path, Some(request)).await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, json!({"encounter_key":fixture.encounter_key}));
+    assert_eq!(body, json!({"encounter_key":ambush_key}));
     let edited = fixture
         .service
         .encounter("ambush")
@@ -2619,12 +2607,10 @@ async fn participant_variant_patch_rejects_ineligible_actors_and_preserves_legac
 
     for kind in ["hazard", "pc"] {
         let fixture = Fixture::new();
-        fixture.seed_legacy_variant(kind);
-        let path = format!(
-            "/api/encounters/{}/participants/{}",
-            fixture.encounter_key, fixture.participant_key
-        );
-        let read = || fixture.service.encounter(&fixture.encounter_key).unwrap();
+        let (ambush_key, kyra_key) = fixture.seed_ambush();
+        fixture.seed_legacy_variant(&kyra_key, kind);
+        let path = format!("/api/encounters/{}/participants/{}", ambush_key, kyra_key);
+        let read = || fixture.service.encounter(&ambush_key).unwrap();
         let original = read();
         let participant = &original.participants[0];
         for variant in ["elite", "weak"] {
@@ -2676,11 +2662,12 @@ async fn participant_variant_patch_rejects_ineligible_actors_and_preserves_legac
 #[tokio::test]
 async fn turn_review_and_advance_use_explicit_revision_path_and_typed_failures() {
     let fixture = Fixture::new();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
     let (status, review) = fixture
         .json(Method::GET, "/api/encounters/ambush/turn-review", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{review}");
-    assert_eq!(review["next_participant_key"], fixture.participant_key);
+    assert_eq!(review["next_participant_key"], kyra_key);
     let request = json!({"request_id":"next","expected_revision":review["expected_revision"]});
     let (status, body) = fixture
         .json(
@@ -2690,7 +2677,7 @@ async fn turn_review_and_advance_use_explicit_revision_path_and_typed_failures()
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["encounter_key"], fixture.encounter_key);
+    assert_eq!(body["encounter_key"], ambush_key);
     let boundary_key = body["boundary_key"].as_str().unwrap();
     assert!(boundary_key.starts_with("turn_"));
     let (status, retry) = fixture
@@ -2752,6 +2739,7 @@ async fn turn_review_and_advance_use_explicit_revision_path_and_typed_failures()
 #[tokio::test]
 async fn turn_resource_route_preserves_intent_and_uses_participant_path_identity() {
     let fixture = Fixture::new();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
     let review = fixture.service.encounter_turn_review("ambush").unwrap();
     let (status, body) = fixture
         .json(
@@ -2768,16 +2756,13 @@ async fn turn_resource_route_preserves_intent_and_uses_participant_path_identity
         .unwrap()
         .turn_key
         .clone();
-    let path = format!(
-        "/api/encounters/ambush/participants/{}/turn-resources",
-        fixture.participant_key
-    );
+    let path = format!("/api/encounters/ambush/participants/{kyra_key}/turn-resources");
     let mut request = json!({"request_id":"manual-reaction","turn_key":turn_key,"expected_encounter_revision":detail.revision,"action":{"kind":"spend","resource":"reaction"}});
     let (status, body) = fixture
         .json(Method::POST, &path, Some(request.clone()))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, json!({"encounter_key":fixture.encounter_key}));
+    assert_eq!(body, json!({"encounter_key":ambush_key}));
     request["request_id"] = json!("stale-reaction");
     let (status, body) = fixture
         .json(Method::POST, &path, Some(request.clone()))
@@ -2792,11 +2777,9 @@ async fn turn_resource_route_preserves_intent_and_uses_participant_path_identity
 #[tokio::test]
 async fn hp_actions_require_explicit_contract_and_use_path_identity_and_receipt() {
     let fixture = Fixture::new();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
     let detail = fixture.service.encounter("ambush").unwrap();
-    let path = format!(
-        "/api/encounters/ambush/participants/{}/hp",
-        fixture.participant_key
-    );
+    let path = format!("/api/encounters/ambush/participants/{kyra_key}/hp");
     let mut request = json!({"request_id":"hp-action","action":{"kind":"damage","amount":"10+2"}});
     let (status, body) = fixture
         .json(Method::POST, &path, Some(request.clone()))
@@ -2814,7 +2797,7 @@ async fn hp_actions_require_explicit_contract_and_use_path_identity_and_receipt(
         .json(Method::POST, &path, Some(request.clone()))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body, json!({"encounter_key":fixture.encounter_key}));
+    assert_eq!(body, json!({"encounter_key":ambush_key}));
     assert_eq!(
         fixture.service.encounter("ambush").unwrap().participants[0].current_hp,
         Some(8)
@@ -2828,7 +2811,8 @@ async fn hp_actions_require_explicit_contract_and_use_path_identity_and_receipt(
 #[tokio::test]
 async fn persistent_preparation_routes_round_trip_a_browser_draft() {
     let fixture = Fixture::new();
-    let participant = &fixture.participant_key;
+    let (_, kyra_key) = fixture.seed_ambush();
+    let participant = &kyra_key;
     let revision = fixture.service.encounter("ambush").unwrap().revision;
     let (status, body) = fixture
         .json(
@@ -2915,6 +2899,7 @@ async fn persistent_preparation_routes_round_trip_a_browser_draft() {
 #[tokio::test]
 async fn dice_routes_forward_typed_requests_and_conflicts() {
     let fixture = Fixture::new();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
     let (status, body) = fixture
         .json(
             Method::POST,
@@ -2941,9 +2926,9 @@ async fn dice_routes_forward_typed_requests_and_conflicts() {
         .json(Method::GET, "/api/encounters/ambush/initiative", None)
         .await;
     assert_eq!(status, StatusCode::OK, "{options}");
-    assert_eq!(options["encounter_key"], fixture.encounter_key);
+    assert_eq!(options["encounter_key"], ambush_key);
     let detail = fixture.service.encounter("ambush").unwrap();
-    let(status,body)=fixture.json(Method::POST,"/api/encounters/ambush/initiative",Some(json!({"request_id":"initiative-id","artifact_generation":null,"expected_revision":detail.revision,"participants":[{"participant_key":fixture.participant_key,"expected_revision":detail.participants[0].revision,"statistic":"manual","modifier_override":2,"mode":"normal"}]}))).await;
+    let(status,body)=fixture.json(Method::POST,"/api/encounters/ambush/initiative",Some(json!({"request_id":"initiative-id","artifact_generation":null,"expected_revision":detail.revision,"participants":[{"participant_key":kyra_key,"expected_revision":detail.participants[0].revision,"statistic":"manual","modifier_override":2,"mode":"normal"}]}))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["request_id"], "initiative-id");
     let selection = json!({"address":{"record_key":TABLE,"embedded_path":[],"source_fingerprint":null},"fields":[],"passage":null});
@@ -3086,6 +3071,7 @@ async fn dice_routes_forward_typed_requests_and_conflicts() {
 #[tokio::test]
 async fn filter_discovery_transport_keeps_explicit_vocabulary_and_optional_unavailability() {
     let fixture = Fixture::new();
+    fixture.seed_research();
     let(status,body)=fixture.json(Method::POST,"/api/filters/values",Some(json!({"kind":"vocabulary","scope":{"kind":"saved_list","list_ref":"research"},"field_id":"traits","text":"fire","limit":20,"selected_values":["retained"]}))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["kind"], "vocabulary");
@@ -3772,7 +3758,8 @@ async fn similar_page_transport_carries_exact_seed_and_body_free_summary() {
 #[tokio::test]
 async fn list_note_routes_take_identity_from_path_and_preserve_explicit_clear() {
     let fixture = Fixture::new();
-    let path = format!("/api/lists/{}/items/{ACTION}/note", fixture.list_key);
+    let research_key = fixture.seed_research();
+    let path = format!("/api/lists/{research_key}/items/{ACTION}/note");
     let (status, body) = fixture.json(Method::GET, &path, None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["note"], "fixture note");
@@ -3784,7 +3771,7 @@ async fn list_note_routes_take_identity_from_path_and_preserve_explicit_clear() 
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["list_key"], fixture.list_key);
+    assert_eq!(body["list_key"], research_key);
     assert_eq!(body["record_key"], ACTION);
     assert_eq!(body["note"], "Purpose");
     let (status, body) = fixture
@@ -3811,7 +3798,7 @@ async fn list_note_routes_take_identity_from_path_and_preserve_explicit_clear() 
     let (status, _) = fixture
         .json(
             Method::DELETE,
-            &format!("/api/lists/{}/items", fixture.list_key),
+            &format!("/api/lists/{research_key}/items"),
             Some(json!({"record_ref":ACTION})),
         )
         .await;
@@ -3832,30 +3819,32 @@ async fn list_note_routes_take_identity_from_path_and_preserve_explicit_clear() 
 #[tokio::test]
 async fn saved_edit_routes_reject_blind_and_malformed_updates_without_a_compatibility_header() {
     let fixture = Fixture::new();
-    let before = fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let (ambush_key, _) = fixture.seed_ambush();
+    let research_key = fixture.seed_research();
+    let before = fixture.service.encounter(&ambush_key).unwrap();
     for (path, request) in [
         (
-            format!("/api/lists/{}", fixture.list_key),
+            format!("/api/lists/{research_key}"),
             json!({"name":"Overwrite","slug":"research","tags":[]}),
         ),
         (
-            format!("/api/encounters/{}", fixture.encounter_key),
+            format!("/api/encounters/{ambush_key}"),
             json!({"name":"Overwrite","slug":"ambush"}),
         ),
         (
-            format!("/api/encounters/{}", fixture.encounter_key),
+            format!("/api/encounters/{ambush_key}"),
             json!({"status":{"expected":"draft","value":"running"}, "note":{"expected":null,"value":"Should not be written"}}),
         ),
         (
-            format!("/api/lists/{}/items/{ACTION}/note", fixture.list_key),
+            format!("/api/lists/{research_key}/items/{ACTION}/note"),
             json!({"note":null}),
         ),
         (
-            format!("/api/lists/{}/items/{ACTION}/note", fixture.list_key),
+            format!("/api/lists/{research_key}/items/{ACTION}/note"),
             json!({"note":["fixture note",null]}),
         ),
         (
-            format!("/api/lists/{}/items/{ACTION}/note", fixture.list_key),
+            format!("/api/lists/{research_key}/items/{ACTION}/note"),
             json!([{"expected":"fixture note","value":null}]),
         ),
     ] {
@@ -3863,7 +3852,7 @@ async fn saved_edit_routes_reject_blind_and_malformed_updates_without_a_compatib
         assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
         assert_eq!(body["code"], "invalid_request");
     }
-    let after = fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let after = fixture.service.encounter(&ambush_key).unwrap();
     assert_eq!(before.revision, after.revision);
     assert_eq!(before.note, after.note);
 }
@@ -3871,38 +3860,40 @@ async fn saved_edit_routes_reject_blind_and_malformed_updates_without_a_compatib
 #[tokio::test]
 async fn routes_reject_retired_body_targets_before_writing() {
     let fixture = Fixture::new();
-    let list = format!("/api/lists/{}", fixture.list_key);
-    let encounter = format!("/api/encounters/{}", fixture.encounter_key);
-    let participant = format!("{encounter}/participants/{}", fixture.participant_key);
-    let detail = fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
+    let research_key = fixture.seed_research();
+    let list = format!("/api/lists/{research_key}");
+    let encounter = format!("/api/encounters/{ambush_key}");
+    let participant = format!("{encounter}/participants/{kyra_key}");
+    let detail = fixture.service.encounter(&ambush_key).unwrap();
 
     for (method, path, key, matching, valid) in [
         (
             Method::PATCH,
             list.clone(),
             "list_key",
-            &fixture.list_key,
+            &research_key,
             json!({"name":{"expected":"Research","value":"Changed"}}),
         ),
         (
             Method::PATCH,
             format!("{list}/items/{ACTION}/note"),
             "list_ref",
-            &fixture.list_key,
+            &research_key,
             json!({"note":{"expected":"fixture note","value":null}}),
         ),
         (
             Method::PATCH,
             encounter,
             "encounter_key",
-            &fixture.encounter_key,
+            &ambush_key,
             json!({"name":{"expected":"Ambush","value":"Changed"}}),
         ),
         (
             Method::PATCH,
             participant,
             "participant_key",
-            &fixture.participant_key,
+            &kyra_key,
             participant_edit(&detail.participants[0], "Changed"),
         ),
     ] {
@@ -3926,16 +3917,14 @@ async fn routes_reject_retired_body_targets_before_writing() {
     assert_eq!(list["list"]["name"], "Research");
     let (_, note) = fixture.json(Method::GET, &path, None).await;
     assert_eq!(note["note"], "fixture note");
-    assert_eq!(
-        fixture.service.encounter(&fixture.encounter_key).unwrap(),
-        detail
-    );
+    assert_eq!(fixture.service.encounter(&ambush_key).unwrap(), detail);
 }
 
 #[tokio::test]
 async fn list_settings_patches_merge_disjoint_fields_and_reject_stale_batches() {
     let fixture = Fixture::new();
-    let path = format!("/api/lists/{}", fixture.list_key);
+    let research_key = fixture.seed_research();
+    let path = format!("/api/lists/{research_key}");
     for patch in [
         json!({"name":{"expected":"Research","value":"New name"}}),
         json!({"description":{"expected":null,"value":"New description"}}),
@@ -4189,6 +4178,7 @@ async fn missing_local_principal_blocks_saved_access_but_not_reference_reads() {
 #[tokio::test]
 async fn saved_list_vocabulary_respects_ownership() {
     let fixture = Fixture::new();
+    fixture.seed_research();
     let workspace = atlas_runtime::initialize_workspace(fixture.service.workspace_path()).unwrap();
     let write = workspace
         .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
@@ -4431,7 +4421,8 @@ async fn unreadable_counterpart_evidence_does_not_prevent_reading_the_record() {
 #[tokio::test]
 async fn encounter_embedded_reading_checks_the_participant_and_revision() {
     let fixture = Fixture::new();
-    let path = format!("/api/encounters/{}", fixture.encounter_key);
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
+    let path = format!("/api/encounters/{ambush_key}");
     let (status, body) = fixture
         .json(
             Method::POST,
@@ -4440,7 +4431,7 @@ async fn encounter_embedded_reading_checks_the_participant_and_revision() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let detail = fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let detail = fixture.service.encounter(&ambush_key).unwrap();
     let creature = detail
         .participants
         .iter()
@@ -4468,10 +4459,7 @@ async fn encounter_embedded_reading_checks_the_participant_and_revision() {
     let (status, body) = fixture
         .json(
             Method::POST,
-            &format!(
-                "{path}/participants/{}/embedded-reading",
-                fixture.participant_key
-            ),
+            &format!("{path}/participants/{kyra_key}/embedded-reading"),
             Some(reading.clone()),
         )
         .await;
@@ -4522,7 +4510,8 @@ async fn encounter_default_spell_rank_follows_level_in_references_rolls_and_cast
             }),
         )],
     );
-    let path = format!("/api/encounters/{}", fixture.encounter_key);
+    let (ambush_key, _) = fixture.seed_ambush();
+    let path = format!("/api/encounters/{ambush_key}");
     let (_, added) = fixture
         .json(
             Method::POST,
@@ -4530,7 +4519,7 @@ async fn encounter_default_spell_rank_follows_level_in_references_rolls_and_cast
             Some(json!({"request_id":"rank-caster","record_ref":caster,"quantity":2})),
         )
         .await;
-    let current = || fixture.service.encounter(&fixture.encounter_key).unwrap();
+    let current = || fixture.service.encounter(&ambush_key).unwrap();
     let before = current();
     let mut copies = before
         .participants

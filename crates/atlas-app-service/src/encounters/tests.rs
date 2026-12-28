@@ -86,7 +86,8 @@ fn encounter_index_counts_saved_participants_without_reference_reads() {
 
 #[test]
 fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
-    let path = crate::test_support::fixture_workspace_path();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workspace.sqlite");
     atlas_runtime::initialize_workspace(&path).unwrap();
     let worker = crate::AtlasAppService::new(
         crate::service::RetrievalBackend::command(
@@ -145,7 +146,7 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
         EncounterParticipantStatusView::Manual
     );
     assert_eq!(detail.participants[0].current_hp, Some(0));
-    let mut invalid = worker
+    let mut saved = worker
         .with_state(|session| {
             Ok(session
                 .local_state()?
@@ -153,22 +154,12 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
                 .get_with_participants(&encounter.encounter_key)?)
         })
         .unwrap()
-        .unwrap()
-        .participants
-        .remove(0);
+        .unwrap();
+    let mut invalid = saved.participants.remove(0);
     invalid.participant_kind = atlas_local_state::ParticipantKind::Creature;
     invalid.record_key = Some("invalid source address".into());
     let projected = super::projection::encounter_detail_from_records(
-        worker
-            .with_state(|session| {
-                Ok(session
-                    .local_state()?
-                    .encounters()
-                    .get_with_participants(&encounter.encounter_key)?)
-            })
-            .unwrap()
-            .unwrap()
-            .encounter,
+        saved.encounter,
         vec![],
         vec![invalid],
         None,
