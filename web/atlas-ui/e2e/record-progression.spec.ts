@@ -87,13 +87,6 @@ async function openProgressionFor(page: Page, record: Locator, touch = false) {
   await (touch ? destination.tap() : destination.click());
 }
 
-async function expandedBranch(page: Page, panel: Locator, label: string) {
-  const id = await panel
-    .getByRole("button", { name: `Collapse ${label}`, exact: true })
-    .getAttribute("aria-controls");
-  return page.locator(`[id="${id}"]`);
-}
-
 function useTopDown(page: Page) {
   return page.addInitScript(() => {
     localStorage.setItem("atlas.progression.graphOrientation", "top-down");
@@ -3417,7 +3410,7 @@ test("preserves both minimums in the authored Magical Knowledge wording", async 
   ).toBeVisible();
 });
 
-test("keeps the two-skill requirement together when expanding a dependent feat", async ({
+test("keeps the two-skill requirement together on a direct dependent", async ({
   page,
 }) => {
   await page.goto("/records/" + HALCYON_ADEPT);
@@ -4030,7 +4023,7 @@ test("preserves a shared class qualifier and exposes every reverse alternative o
   }
 });
 
-test("keeps downward branches open through a drawer and an exact Graph handoff", async ({
+test("follows direct dependents and restores the List through a drawer and Graph handoff", async ({
   page,
 }) => {
   await page.goto("/records/" + BATTLE_MEDICINE);
@@ -4039,23 +4032,19 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   const godlessHealing = explore.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Godless Healing", exact: true }),
   });
-  await godlessHealing
-    .getByRole("button", { name: "Expand Godless Healing", exact: true })
-    .click();
   await expect(godlessHealing).toContainText("can't have a patron deity");
+  const required = explore.getByRole("region", { name: "Required by", exact: true });
   await expect(
-    explore.getByRole("link", { name: "Mortal Healing", exact: true }),
-  ).toBeVisible();
-
-  await explore
-    .getByRole("button", { name: "Expand Medic Dedication", exact: true })
-    .press("Enter");
+    required.getByRole("button", { name: /^(Expand|Collapse) / }),
+  ).toHaveCount(0);
   await expect(
-    explore.getByRole("button", { name: "Collapse Medic Dedication", exact: true }),
-  ).toBeFocused();
-  await expect(explore.getByText("Trained in Medicine", { exact: true })).toHaveCount(
-    1,
+    required.getByRole("link", { name: "Mortal Healing", exact: true }),
+  ).toHaveCount(0);
+  await expect(required.getByText("Trained in Medicine", { exact: true })).toHaveCount(
+    0,
   );
+  const medic = required.getByRole("link", { name: "Medic Dedication", exact: true });
+  await medic.press("Enter");
   const visitation = explore.getByRole("link", {
     name: "Read Doctor's Visitation",
     exact: true,
@@ -4069,20 +4058,22 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   );
   await page.keyboard.press("Escape");
   await expect(visitation).toBeFocused();
-  await explore
-    .getByRole("button", { name: "Expand Treat Condition", exact: true })
-    .click();
-  const followUp = (await expandedBranch(page, explore, "Treat Condition")).getByRole(
-    "link",
-    {
-      name: "Preventative Treatment",
-      exact: true,
-    },
-  );
-  await expect(followUp).toBeVisible();
+  const treat = required
+    .locator(".record-progression__name")
+    .getByRole("link", { name: "Treat Condition", exact: true });
+  await treat.press("Enter");
   await expect(
-    explore.getByRole("button", { name: "Expand Preventative Treatment", exact: true }),
-  ).toHaveCount(0);
+    explore
+      .getByRole("region", { name: "Prerequisites", exact: true })
+      .getByRole("link", { name: "Medic Dedication", exact: true }),
+  ).toBeVisible();
+  await expect(
+    required.getByRole("link", { name: "Preventative Treatment", exact: true }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(treat).toBeFocused();
+  await page.goBack();
+  await expect(medic).toBeFocused();
 
   const origin = page.url();
   const handoff = explore.getByRole("link", {
@@ -4103,12 +4094,7 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   await page.goBack();
   await expect(page).toHaveURL(origin);
   await expect(handoff).toBeFocused();
-  await expect(
-    (await expandedBranch(page, explore, "Treat Condition")).getByRole("link", {
-      name: "Preventative Treatment",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(medic).toBeVisible();
   await expect(godlessHealing).toContainText("can't have a patron deity");
 
   await page.goForward();
@@ -4116,6 +4102,10 @@ test("keeps downward branches open through a drawer and an exact Graph handoff",
   await page.goBack();
   await expect(page).toHaveURL(origin);
   await expect(handoff).toBeFocused();
+  await medic.press("Enter");
+  await expect(visitation).toBeVisible();
+  await page.goBack();
+  await expect(medic).toBeFocused();
 });
 
 test("shows Medic offers once while keeping prerequisites and their evidence", async ({
@@ -4373,40 +4363,59 @@ test("keeps Werecreature's 28 unique offers in a single grouped section", async 
   ).toHaveCount(0);
 });
 
-test("keeps a deep branch aligned with the full progression width", async ({
+test("keeps direct links aligned and navigates the List on a narrow screen", async ({
   page,
 }) => {
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await page.goto("/records/" + BATTLE_MEDICINE);
-  await page.getByRole("button", { name: "Progression", exact: true }).click();
-  const explore = page.getByRole("region", { name: "Explore record", exact: true });
-  for (const name of ["Medic Dedication", "Treat Condition"]) {
-    await explore.getByRole("button", { name: "Expand " + name, exact: true }).click();
-  }
-  const treatment = await expandedBranch(page, explore, "Treat Condition");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const reads: ProgressionRequest[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/records/progression"))
+      reads.push(request.postDataJSON());
+  });
+  await page.goto("/characters/progression?record=" + BATTLE_MEDICINE + "&view=list");
+  const required = page.getByRole("region", { name: "Required by", exact: true });
+  const medic = required.getByRole("link", { name: "Medic Dedication", exact: true });
+  await expect(medic).toBeInViewport();
   await expect(
-    treatment.getByRole("link", { name: "Preventative Treatment", exact: true }),
+    required.getByRole("link", { name: "Paragon Battle Medicine", exact: true }),
+  ).toBeInViewport();
+  const heading = required.getByRole("heading", { name: "Required by", exact: true });
+  const typography = (element: HTMLElement | SVGElement) => {
+    const style = getComputedStyle(element);
+    return { size: parseFloat(style.fontSize), weight: Number(style.fontWeight) };
+  };
+  const title = await heading.evaluate(typography);
+  const result = await medic.evaluate(typography);
+  expect(title.size).toBeGreaterThan(result.size);
+  expect(title.weight).toBeGreaterThan(result.weight);
+  expect((await medic.boundingBox())!.x).toBeCloseTo(
+    (await heading.boundingBox())!.x,
+    0,
+  );
+  const jumps = page.getByRole("navigation", { name: "On this page" });
+  await jumps.getByRole("button", { name: "How to get it" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Available through", exact: true }),
+  ).toBeFocused();
+  await jumps.getByRole("button", { name: "Next steps" }).press("Enter");
+  await expect(heading).toBeFocused();
+  expect(reads.some((r) => r.read.kind === "overview")).toBe(true);
+  expect(
+    reads.filter(
+      (r) =>
+        r.include_prerequisite_branches ||
+        r.read.kind === "prerequisites" ||
+        r.record_key !== BATTLE_MEDICINE,
+    ),
+  ).toEqual([]);
+  await medic.press("Enter");
+  await expect(
+    required
+      .locator(".record-progression__name")
+      .getByRole("link", { name: "Treat Condition", exact: true }),
   ).toBeVisible();
-  await expect(
-    treatment.getByRole("button", {
-      name: "Expand Preventative Treatment",
-      exact: true,
-    }),
-  ).toHaveCount(0);
-  const row = (name: string) =>
-    explore.locator(".record-progression__relation").filter({
-      has: page.getByRole("link", { name, exact: true }),
-    });
-  const topRight = await row("Medic Dedication")
-    .first()
-    .evaluate((item) => item.getBoundingClientRect().right);
-  const deepRight = await treatment
-    .locator(".record-progression__relation")
-    .filter({
-      has: page.getByRole("link", { name: "Preventative Treatment", exact: true }),
-    })
-    .evaluate((item) => item.getBoundingClientRect().right);
-  expect(Math.abs(topRight - deepRight)).toBeLessThanOrEqual(2);
+  await page.goBack();
+  await expect(medic).toBeFocused();
 });
 
 test("keeps the graph drawing as wide as its frame when reopening and resizing", async ({
@@ -5912,7 +5921,7 @@ test("waits for later declared choices before counting providers and keeps true 
   ).toBeVisible();
   await expect(providers).toContainText("Granted if you choose Risky Surgery");
   await expect(
-    outline.getByRole("button", { name: "Declared grants", exact: true }),
+    outline.getByRole("button", { name: "Granted by", exact: true }),
   ).toHaveAccessibleDescription("3");
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const graph = graphEntry(page);

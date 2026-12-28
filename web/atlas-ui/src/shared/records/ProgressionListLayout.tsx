@@ -1,4 +1,9 @@
-import { isOptionSection, orderSections, type Section } from "./progressionSections";
+import {
+  listRole,
+  orderListSections,
+  type ListRole,
+  type Section,
+} from "./progressionSections";
 import {
   trackProgressionReading,
   progressionScrollBounds,
@@ -85,7 +90,28 @@ export function listTarget(
 
 export const ProgressionListControls = createContext<HTMLElement | null>(null);
 
-type SectionTarget = { node: HTMLHeadingElement; title: string };
+const CurrentRole = createContext<ListRole | undefined>(undefined);
+type SectionTarget = { node: HTMLHeadingElement; title: string; role?: ListRole };
+function listShortcuts(ordered: SectionTarget[]) {
+  const first = ordered[0];
+  // A class table can fill several screens. Go straight to the decisions
+  // even when the class also has ordinary dependents.
+  const choices = ordered.some(
+    ({ node }) => node.dataset.listSection === "class_features",
+  )
+    ? ordered.find(({ role }) => role === "option")
+    : undefined;
+  const next =
+    choices ??
+    ordered.find(({ role }) => role === "dependent" || role === "option") ??
+    ordered.find(({ role }) => role === "rank");
+  const source = ordered.find(({ role }) => role === "source");
+  return [
+    { id: "next", label: "Next steps", target: next },
+    { id: "source", label: "How to get it", target: source },
+  ].filter(({ target }) => target && target !== first);
+}
+
 type RegisterSection = (target: SectionTarget) => () => void;
 const SectionNavigation = createContext<RegisterSection | undefined>(undefined);
 
@@ -130,12 +156,13 @@ export function ProgressionListHeading({
 }) {
   const fallbackId = useId();
   const register = useContext(SectionNavigation);
+  const role = useContext(CurrentRole);
   const captureHeading = useCallback(
     (node: HTMLHeadingElement | null) => {
       if (!node) return;
-      return navigable ? register?.({ node, title }) : undefined;
+      return navigable ? register?.({ node, title, role }) : undefined;
     },
-    [navigable, register, title],
+    [navigable, register, role, title],
   );
   const Heading = heading;
   const counts = useContext(HeadingCounts);
@@ -208,14 +235,16 @@ export type ListPart = Section & {
 };
 
 export function ProgressionSections({
+  selectSource = false,
   parts,
   beforeOptions,
 }: {
+  selectSource?: boolean;
   parts: readonly ListPart[];
   beforeOptions?: ReactNode;
 }) {
   const sections = new Map<string, ListPart[]>();
-  for (const part of orderSections(parts)) {
+  for (const part of orderListSections(parts, selectSource)) {
     const peers = sections.get(part.key) ?? [];
     peers.push(part);
     sections.set(part.key, peers);
@@ -224,34 +253,46 @@ export function ProgressionSections({
   const rendered: ReactNode[] = ordered.map(([key, peers]) => {
     const first = peers[0];
     if (peers.every((p) => p.navigable === false && p.body == null)) return null;
-    if (first.standalone) return <Fragment key={key}>{first.body}</Fragment>;
     return (
-      <ProgressionListSection
-        key={key}
-        title={first.title}
-        sectionKey={key}
-        navigable={peers.some((p) => p.navigable !== false)}
-        className={first.compact ? "record-progression__compact-rows" : undefined}
-      >
-        {peers.map(({ body, stream }) =>
-          stream ? (
-            <div
-              key={stream}
-              data-progression-pages={stream}
-              className="record-progression__contribution"
-            >
-              {body}
-            </div>
-          ) : (
-            <Fragment key={stream ?? key}>{body}</Fragment>
-          ),
+      <CurrentRole key={key} value={listRole(first)}>
+        {first.standalone ? (
+          first.body
+        ) : (
+          <ProgressionListSection
+            title={first.title}
+            sectionKey={key}
+            navigable={peers.some((p) => p.navigable !== false)}
+            className={first.compact ? "record-progression__compact-rows" : undefined}
+          >
+            {peers.map(({ body, stream }) =>
+              stream ? (
+                <div
+                  key={stream}
+                  data-progression-pages={stream}
+                  className="record-progression__contribution"
+                >
+                  {body}
+                </div>
+              ) : (
+                <Fragment key={stream ?? key}>{body}</Fragment>
+              ),
+            )}
+          </ProgressionListSection>
         )}
-      </ProgressionListSection>
+      </CurrentRole>
     );
   });
   if (beforeOptions) {
     // Retain one control group even when an answer removes the last option.
-    const index = ordered.findIndex(([, peers]) => isOptionSection(peers[0]));
+    // With no remaining answers the editor still belongs before alternative
+    // sources. Keep a mandatory source prompt ahead of the editor.
+    const index = ordered.findIndex(([, [first]]) => {
+      const role = listRole(first);
+      return (
+        role === "option" ||
+        (role === "source" && !(selectSource && first.kind === "providers"))
+      );
+    });
     rendered.splice(
       index < 0 ? ordered.length : index,
       0,
@@ -435,11 +476,17 @@ export function ProgressionListLayout({
     if (!focused) return;
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
-    const next = navigation.current?.querySelector<HTMLElement>(
-      focused === "trigger" || !wide
-        ? "button"
-        : `[data-section-target="${CSS.escape(focused)}"]`,
-    );
+    const next =
+      navigation.current?.querySelector<HTMLElement>(
+        `[data-list-shortcut="${CSS.escape(focused)}"]`,
+      ) ??
+      navigation.current?.querySelector<HTMLElement>(
+        !wide
+          ? "button[aria-expanded]"
+          : focused === "trigger" || focused === "next" || focused === "source"
+            ? "[data-section-target]"
+            : `[data-section-target="${CSS.escape(focused)}"]`,
+      );
     if (next) {
       next.focus({ preventScroll: true });
       return;
@@ -507,6 +554,32 @@ export function ProgressionListLayout({
     show && wide
       ? new Map([...totals].filter(([key]) => pickerSections.has(key)))
       : totals;
+  const shortcuts = show ? listShortcuts(ordered) : [];
+  const directions = shortcuts.length > 0 && (
+    <div className="progression-list-shortcuts">
+      {shortcuts.map(
+        ({ id, label, target }) =>
+          target && (
+            <Button
+              key={id}
+              type="link"
+              size="small"
+              data-list-shortcut={id}
+              aria-description={target.title}
+              onFocus={() => {
+                focusKey.current = id;
+              }}
+              onBlur={({ relatedTarget }) => {
+                if (relatedTarget?.isConnected) focusKey.current = undefined;
+              }}
+              onClick={() => jump(target)}
+            >
+              {label}
+            </Button>
+          ),
+      )}
+    </div>
+  );
   const links = show && (
     <ul>
       {ordered.map((target) => {
@@ -566,6 +639,7 @@ export function ProgressionListLayout({
               aria-label="On this page"
             >
               <strong>On this page</strong>
+              {directions}
               {links}
             </nav>
           ) : (
@@ -615,6 +689,7 @@ export function ProgressionListLayout({
                     On this page
                   </Button>
                 </Popover>
+                {directions}
               </nav>,
               compactSlot,
             )

@@ -2262,8 +2262,9 @@ inspected route. Resolve an ambiguous visit when a single path is needed
 for an edit, link or List transfer. Test Back and delayed changes,
 including focus on the original link. For multiple ways to take a member keep each action
 and its evidence independently accessible. Keep option rows flat. Open the
-destination for grants and downstream links. Preserve prerequisite
-disclosures on ordinary record relationships.
+destination for grants and downstream links. List shows direct prerequisites and
+dependents. Keep all terms of the selected subject's own expression together,
+including grouped alternatives. Follow a title to visit another subject.
 
 Show each shared decision as a named row in Choices, including a source
 whose only decision is shared. Its summary can count all available answers.
@@ -2271,8 +2272,10 @@ Graph draws the decision once and leaves its members for the next step.
 Keep a local selection and its instructions together in Options on the source.
 
 When opening a named decision from a source, reveal Options with the
-current source, instructions and controls. Keep Available through reachable
-above it. Keep keyboard focus on the canvas when selecting a drawn card.
+current source, instructions and controls. Keep the source jump beside
+Options. When a choice requires a path before it has options, lead with
+**Available through** so the reader can select one. Keep keyboard focus on
+the canvas when selecting a drawn card.
 Drawing alone leaves the inspector in place. Limit this jump to the
 forward action. Direct links, view switches and history restores keep their
 usual reading positions.
@@ -2310,9 +2313,13 @@ existing frame and camera. Draw adds that origin only when needed.
 Register new relationships in `progressionSections.ts` by semantic role and
 direction. Use a stable destination, including the trait key for a heritage
 pool. Compose sections from the actual results before ordering List and Graph.
-Start with parent or rank context, then prerequisites, access, incoming
-effects, direct results, dependents and choices. Show catalogs as named
-choices. Keep active terms and controls beside their options.
+List uses the same order regardless of the direction of travel. Start with
+parent or previous rank context and prerequisites. Keep a required dedication
+distinct. Show effects and changes to the subject, then next rank, dependents
+and choices. Put alternative acquisition routes last. Graph keeps its two
+direction groups. Show catalogs as named choices. Keep active terms and
+controls beside their options. When no options remain, keep the controls
+above alternative sources so the reader can revise the selection.
 Keep advancement tables, conditional groups and qualifications together.
 Keep provider order consistent with List when Graph has the corresponding
 typed timing and provider keys. Preserve source order within the other
@@ -2344,7 +2351,7 @@ Use the shared feat browser for all four feat families. Start a new visit at
 Any level, keep the exact and unlisted selections distinct, and restore the
 displayed selection and page when returning to an opener. Show group labels
 beside rows in a wide subject pane and above them in a narrow pane. Complete
-the selected level and open List branches automatically using the next offset
+the selected level and displayed List groups automatically using the next offset
 from each bounded page. Pause new demand on inactive tabs. Keep previous rows
 readable during a compatible selection change and retain them on retryable
 page failures with one local retry control. Reserve **More results** for the finder.
@@ -2360,7 +2367,15 @@ even in a single-section List. A jump scrolls the subject pane and focuses its
 heading. Keep printed and offered feat levels distinct and leave the displayed
 level and rows readable while another selection loads.
 
-List and the selected Graph entry share relationship headings and level semantics.
+On long Lists, offer **Next steps** for dependents or choices and **How to
+get it** for sources alongside the outline or compact trigger. Skip absent
+destinations and jumps to the first heading. On class pages jump past the
+advancement table to choices. Use the same focus and handoff behavior as
+individual section jumps.
+
+List and the selected Graph entry share section keys and level semantics.
+The incoming **Granted by** section in List can appear as **Declared grants**
+in Graph when every occurrence is a declaration.
 Use the real pool for heritage-specific feats. Preserve distinct offers, grants
 and prerequisites when they share a connector. Group controls browse the rows
 independently of the canvas. Attach each heading and its disclosure to the
@@ -2368,12 +2383,11 @@ controlled rows. Only enable bulk actions once every contributing page is
 available. **Remove from graph** removes the selected relationships and detached
 branches while keeping shared paths and complete prerequisite expressions.
 
-Use the service's one-step evidence for exact, mandatory prerequisites. Keep
-direct rows intact and show **Also requires** for a partial overlap. When a
-child has no new facts, omit its disclosure from the first frame. Preserve
-uncertain or conditional cases in full. Graph may use the same evidence to
-show a proven chain between cards already present. Keep both source
-requirements accessible and allow the direct line to be drawn separately.
+Show **Also requires** for proven additional conditions on a direct
+relationship. Keep alternative and uncertain cases in full. Graph uses
+one step of prerequisite evidence to show a proven chain between cards
+already present. Keep both source requirements accessible and allow the
+direct line to be drawn separately.
 
 Carry a List jump into the matching Graph section when both views share
 that section. A jump to Choices, Options or Facts stays in List. Keep the

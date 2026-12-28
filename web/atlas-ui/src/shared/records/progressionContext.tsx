@@ -29,12 +29,14 @@ import {
 type Props = { target: ProgressionTarget; generation: string };
 
 export function ProgressionPathSections({
+  selectSource,
   parts,
   context,
   target,
   children,
   generation,
 }: {
+  selectSource?: boolean;
   parts: readonly ListPart[];
   target?: ProgressionTarget;
   children?: React.ReactNode;
@@ -52,7 +54,11 @@ export function ProgressionPathSections({
       {!editable && target?.kind !== "choice" && controls}
       {children}
       {!editable && target?.kind === "choice" && controls}
-      <ProgressionSections parts={parts} beforeOptions={editable && controls} />
+      <ProgressionSections
+        selectSource={selectSource}
+        parts={parts}
+        beforeOptions={editable && controls}
+      />
     </>
   );
 }

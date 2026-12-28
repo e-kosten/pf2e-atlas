@@ -20,6 +20,7 @@ import {
   section,
   withOutcomes,
   orderSections,
+  orderListSections,
   optionRulesFor,
   featSection,
   type SectionKind,
@@ -471,14 +472,111 @@ it("merges only matching jumps and keeps focus through late insertions and same-
     />,
   );
   expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
-    "Ancestry access",
-    "Available through",
     "Required by",
     "Same feats",
     "Same feats",
+    "Ancestry access",
+    "Available through",
   ]);
   expect(screen.getByRole("region", { name: "Available through" })).toHaveTextContent(
     "Additional",
   );
   expect(existing).toHaveFocus();
+});
+
+it("places all the acquisition routes after forward relationships in List", () => {
+  const expected = all<SectionKind>()(
+    "parent",
+    "referenced_record",
+    "previous_rank",
+    "prerequisites",
+    "class_archetype_dedication",
+    "class_features",
+    "fixed_grants",
+    "declared_grants",
+    "outcomes",
+    "facts",
+    "rank_increase",
+    "required_by",
+    "referenced_by",
+    "contributes_to",
+    "choices",
+    "direct_options",
+    "heritage_choice",
+    "class_choices",
+    "class_archetype_entries",
+    "companion_access",
+    "companion_choice",
+    "selectable",
+    "multiclass_feats",
+    "class_feats",
+    "ancestry_feats",
+    "heritage_feats",
+    "archetype_feats",
+    "native_ancestry",
+    "providers",
+    "skill_choices",
+    "companion_sources",
+    "granted_by",
+    "conditional_grants",
+  );
+  const input = [...sections].reverse().map((kind) => section(kind, "Same"));
+  expect(orderListSections(input, false).map((v) => v.kind)).toEqual(expected);
+  const effects = all<ProgressionOutcomeSectionKind>()(
+    "granted_features",
+    "proficiencies",
+    "spellcasting",
+    "senses",
+    "languages",
+    "speeds",
+    "familiar_abilities",
+    "invested_item_limit",
+    "removed_features",
+    "replaced_features",
+    "removed_by",
+    "replaced_by",
+    "proficiency_changes",
+    "spellcasting_changes",
+    "speed_changes",
+    "familiar_ability_limits",
+    "investment_limits",
+    "feature_choices",
+    "spell_choices",
+    "providers",
+    "skill_choices",
+    "conditional_choices",
+    "conditional_grants",
+  );
+  expect(
+    orderListSections(
+      outcomes.map((outcome) => ({ kind: "outcomes" as const, outcome })),
+      false,
+    ).map((v) => v.outcome),
+  ).toEqual(effects);
+});
+
+it("keeps path controls before alternative sources as options change, but leads with required selection", () => {
+  const providers = { ...section("providers"), body: "Choose a source" };
+  const options = { ...section("direct_options"), body: "Pick one" };
+  const facts = { ...section("facts"), body: "Current fact" };
+  const renderParts = (parts: ListPart[], selectSource = false) => (
+    <ProgressionSections
+      parts={parts}
+      selectSource={selectSource}
+      beforeOptions={<button>Edit path</button>}
+    />
+  );
+  const { rerender, container } = render(renderParts([providers, options, facts]));
+  const edit = screen.getByRole("button");
+  edit.focus();
+  expect(container).toHaveTextContent(
+    /Current factEdit pathOptionsPick oneAvailable through/,
+  );
+  rerender(renderParts([providers, facts]));
+  expect(container).toHaveTextContent(/Current factEdit pathAvailable through/);
+  expect(edit).toHaveFocus();
+  rerender(renderParts([facts, providers], true));
+  expect(container).toHaveTextContent(
+    /Choose a sourceCharacter factsCurrent factEdit path/,
+  );
 });

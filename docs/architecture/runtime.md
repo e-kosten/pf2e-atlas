@@ -370,15 +370,17 @@ effect addresses in the selected page, including when the display order
 differs from the source order.
 
 An overview composes the first prerequisite, dependent and access results within
-one reference snapshot. The browser requests one step of prerequisite evidence
-on record Overview, Prerequisites and GraphRoot reads. The service identifies
-mandatory leaves with exact typed identities and reads eligible direct record
-branches together in the same snapshot. It does not walk grandchildren.
-The browser compares these identities and exact reading destinations within
-the active path. List keeps both direct facts and omits proven repetitions
-inside a branch. Graph can seed a complete connection between existing cards
-once at creation. Its canvas can simplify that path while the inspector keeps
-the original direct occurrences. Drawing or removing a connection edits the
+one reference snapshot. List shows direct relationships and the complete
+prerequisite expression for the selected subject. Following a link opens
+a new subject. Paging continues the current subject's results.
+
+The service supports optional one-step prerequisite evidence for Overview,
+Prerequisites and GraphRoot. The browser requests it only for GraphRoot.
+The service identifies mandatory leaves with exact typed identities and reads
+eligible direct record branches together in the same snapshot. Graph compares
+those identities and exact reading destinations to seed a complete connection
+between existing cards at creation. The canvas can simplify that path while
+the inspector keeps the original direct occurrences. Drawing or removing a connection edits the
 visit. Subsequent probes never reseed it.
 
 Graph opens a focused record header and prerequisite tree.
@@ -744,8 +746,8 @@ Ordinary record pages use 72 entries in List and 12 in Graph. Typed
 requirement directions use 100. The separate service read for feat groups
 retains its 96-entry budget for exact and unlisted class feat levels.
 Continuations use the same budget as the initial request. Both List hosts
-automatically request subsequent pages for the selected level and open
-branches, with at most two concurrent continuations per mounted List.
+automatically request subsequent pages for the selected level and displayed
+groups, with at most two concurrent continuations per mounted List.
 Inactive tabs pause new requests.
 
 The service specifies which level filters each collection supports.

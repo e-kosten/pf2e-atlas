@@ -3,7 +3,6 @@ import {
   progressionAccessQuery,
   recordProgressionRoot,
 } from "./recordExploreQueries";
-import { establishedFacts, nestedRequirements } from "./progressionRequirements";
 import { useContext } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
@@ -492,6 +491,13 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
     expect(
       await screen.findByRole("status", { name: "Loading progression graph…" }),
     ).toBeVisible();
+    expect(getProgression).toHaveBeenCalledWith(
+      expect.objectContaining({
+        read: { kind: "graph_root" },
+        include_prerequisite_branches: true,
+      }),
+      expect.anything(),
+    );
     expect(screen.getByRole("link", { name: "Budding Speaker" })).toBe(item);
     expect(screen.queryByTestId("painted-graph")).not.toBeInTheDocument();
 
@@ -1152,192 +1158,7 @@ it.each([
   },
 );
 
-it("only elides mandatory, typed facts on this prerequisite path", () => {
-  const trained = {
-    body: {
-      kind: "proficiency",
-      minimum: "trained",
-      rank_label: "Trained",
-      subject: { kind: "skill", name: "Medicine" },
-    },
-    path: "/medicine",
-    subject_key: "medicine-trained",
-    shareable: true,
-    label: "Trained in Medicine",
-  } satisfies ProgressionRequirementView;
-  const all = (...children: ProgressionRequirementView[]) =>
-    [
-      {
-        label: "All of",
-        path: "/",
-        body: { kind: "all_of", children },
-      },
-    ] satisfies ProgressionRequirementView[];
-  const shared = { ...speakerTraining, shareable: true };
-  const path = establishedFacts(new Set(), all(trained, shared));
-  const expert = {
-    ...trained,
-    subject_key: "medicine-expert",
-    body: { ...trained.body, minimum: "expert", rank_label: "Expert" },
-    label: "Expert in Medicine",
-  } satisfies ProgressionRequirementView;
-  const other = [
-    expert,
-    {
-      ...trained,
-      subject_key: "nature-trained",
-      body: { ...trained.body, subject: { kind: "skill", name: "Nature" } },
-    },
-    { ...trained, subject_key: undefined },
-    { ...trained, shareable: false, body: { kind: "authored_text" } },
-    { ...trained, shareable: false, body: { kind: "unavailable" } },
-    { ...speakerTraining, link_suffix: " with a choice" },
-    {
-      ...speakerTraining,
-      body: { ...speakerTraining.body, qualification: "qualified_identity" },
-    },
-    { ...speakerTraining, body: { ...speakerTraining.body, qualification: "other" } },
-    { ...speakerTraining, navigation: undefined },
-    alternatives,
-  ] satisfies ProgressionRequirementView[];
-  expect(nestedRequirements(all(trained, expert), path)).toEqual({
-    entries: [expert],
-    additional: true,
-  });
-  for (const condition of other) {
-    expect(nestedRequirements([condition], path)).toEqual({
-      entries: [condition],
-      additional: false,
-    });
-  }
-  const mixed = all(trained, alternatives);
-  expect(nestedRequirements(mixed, path)).toEqual({
-    entries: mixed,
-    additional: false,
-  });
-  const differentParent = establishedFacts(new Set(), [alternatives]);
-  expect(nestedRequirements([shared], differentParent).additional).toBe(false);
-  expect(nestedRequirements([shared], path).entries).toEqual([]);
-});
-
-it("keeps different reading destinations and carries mandatory facts through a partial match", async () => {
-  const ordinary = rootNavigation("feats:OrdinaryRecord01");
-  const another = rootNavigation("feats:OtherRecord00001");
-  const record = (navigation: RecordNavigationView, label: string, path: string) =>
-    ({
-      body: {
-        kind: "record",
-        record_key: navigation.record_key,
-        qualification: "plain",
-      },
-      shareable: true,
-      path,
-      navigation,
-      label,
-    }) satisfies ProgressionRequirementView;
-  const conjunction = (...children: ProgressionRequirementView[]) =>
-    [
-      {
-        path: "/requirements",
-        label: "All of",
-        body: { kind: "all_of", children },
-      },
-    ] satisfies ProgressionRequirementView[];
-  const first = record(ordinary, "First fact", "/fact");
-  const second = record(another, "Second fact", "/other");
-  const distinct = record(
-    { ...ordinary, field: "/system/description/value" },
-    "Specific source",
-    "/reading",
-  );
-  const third = record(
-    rootNavigation("feats:ThirdRecord00001"),
-    "Third fact",
-    "/third",
-  );
-  const middle = conjunction(distinct, second, third, {
-    ...speakerTraining,
-    shareable: true,
-    has_prerequisites: true,
-  });
-  getProgression.mockImplementation(async (request: ProgressionRequest) => {
-    if (request.read.kind === "overview")
-      return {
-        ...overview(request, {
-          prerequisites: conjunction(first, second, {
-            ...buddingSpeaker,
-            shareable: true,
-            has_prerequisites: true,
-          }),
-        }),
-        prerequisite_branches: [
-          { record_key: heritage.record_key, prerequisites: middle },
-        ],
-      };
-    return response(
-      request,
-      { kind: "prerequisites", prerequisites: middle },
-      {
-        prerequisite_branches: [
-          {
-            record_key: training.record_key,
-            prerequisites: conjunction(first, third),
-          },
-        ],
-      },
-    );
-  });
-  setup(speaker.record_key);
-  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Expand Budding Speaker" }),
-  );
-  expect(await screen.findByRole("heading", { name: "Also requires" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Read Specific source" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "First fact" })).toBeVisible();
-  expect(
-    screen.queryByRole("button", { name: "Expand Speaker in Training" }),
-  ).toBeNull();
-  expect(
-    getProgression.mock.calls.filter(([r]) => r.read.kind === "prerequisites"),
-  ).toMatchObject([[{ include_prerequisite_branches: true }, expect.anything()]]);
-  expect(screen.getAllByRole("link", { name: "Second fact" })).toHaveLength(1);
-  expect(screen.getByRole("link", { name: "Third fact" })).toBeVisible();
-});
-
-it("renders covered prerequisites without an expander or follow-up read on the first frame", async () => {
-  const existing = { ...speakerTraining, shareable: true };
-  const parent = [
-    {
-      path: "/requirements",
-      label: "All of",
-      body: {
-        kind: "all_of",
-        children: [
-          existing,
-          { ...buddingSpeaker, shareable: true, has_prerequisites: true },
-        ],
-      },
-    },
-  ] satisfies ProgressionRequirementView[];
-  getProgression.mockImplementation(async (request: ProgressionRequest) => ({
-    ...overview(request, { prerequisites: parent }),
-    prerequisite_branches: [
-      { record_key: heritage.record_key, prerequisites: [existing] },
-    ],
-  }));
-  setup(speaker.record_key);
-  fireEvent.click(screen.getByRole("button", { name: "Progression" }));
-  expect(await screen.findByRole("link", { name: "Budding Speaker" })).toBeVisible();
-  expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
-  expect(screen.queryByRole("button", { name: /Budding Speaker/ })).toBeNull();
-  expect(screen.getByRole("link", { name: "Read Budding Speaker" })).toBeVisible();
-  expect(getProgression.mock.calls.map(([request]) => request)).toMatchObject([
-    { read: { kind: "overview" }, include_prerequisite_branches: true },
-  ]);
-});
-
-it("reads only prerequisite branches under Prerequisites and separates subject and record links", async () => {
+it("links direct prerequisites with their scope and Read without requesting children", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     if (request.read.kind === "overview")
       return overview(request, {
@@ -1355,32 +1176,17 @@ it("reads only prerequisite branches under Prerequisites and separates subject a
           },
         ],
       });
-    const prerequisites =
-      request.record_key === heritage.record_key
-        ? [{ ...speakerTraining, has_prerequisites: true }]
-        : [
-            {
-              body: { kind: "unavailable" },
-              label: "A performance of your own",
-              path: "/0",
-            } satisfies ProgressionRequirementView,
-          ];
-    return response(request, { kind: "prerequisites", prerequisites });
+    throw new Error("Unexpected child read");
   });
   setup(speaker.record_key);
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Expand Budding Speaker" }),
+  const link = await screen.findByRole("link", { name: "Budding Speaker" });
+  expect(link).toHaveAttribute(
+    "href",
+    expect.stringContaining("scope=" + btoa("qualified")),
   );
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Expand Speaker in Training" }),
-  );
-  expect(await screen.findByText("A performance of your own")).toBeVisible();
-  expect(
-    screen.queryByRole("link", { name: "Speaker’s Defense" }),
-  ).not.toBeInTheDocument();
-  expect(screen.queryByRole("heading", { name: "Leads to" })).not.toBeInTheDocument();
-  expect(screen.getByRole("link", { name: "Budding Speaker" })).toHaveAttribute(
+  expect(screen.queryByRole("button", { name: "Expand Budding Speaker" })).toBeNull();
+  expect(link).toHaveAttribute(
     "href",
     expect.stringContaining(
       "/characters/progression?record=" + encodeURIComponent(heritage.record_key),
@@ -1394,11 +1200,10 @@ it("reads only prerequisite branches under Prerequisites and separates subject a
     getProgression.mock.calls
       .filter(([request]) => request.read.kind !== "graph")
       .map(([request]) => [request.record_key, request.read.kind, request.visit_scope]),
-  ).toEqual([
-    [speaker.record_key, "overview", undefined],
-    [heritage.record_key, "prerequisites", "qualified"],
-    [training.record_key, "prerequisites", undefined],
-  ]);
+  ).toEqual([[speaker.record_key, "overview", undefined]]);
+  expect(getProgression.mock.calls[0][0]).not.toHaveProperty(
+    "include_prerequisite_branches",
+  );
 });
 
 it("groups reverse references by the qualified subject and preserves alternatives", async () => {
@@ -1457,7 +1262,7 @@ it("groups reverse references by the qualified subject and preserves alternative
   expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
 });
 
-it("shows direct counts in Explore, keeping the disclosure specific to prerequisite dependents", async () => {
+it("keeps option counts without expanding or loading downstream dependents", async () => {
   const entries: ProgressionEntryView[] = [
     {
       title: "Full catalog",
@@ -1485,11 +1290,6 @@ it("shows direct counts in Explore, keeping the disclosure specific to prerequis
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     if (request.read.kind === "overview")
       return overview(request, { required_by: { entries } });
-    if (request.read.kind === "required_by")
-      return response(request, {
-        kind: "required_by",
-        page: { entries: [entries[2]] },
-      });
     throw new Error("Unexpected record read");
   });
   setup(speaker.record_key);
@@ -1512,12 +1312,8 @@ it("shows direct counts in Explore, keeping the disclosure specific to prerequis
     include_build_choices: true,
     include_option_counts: true,
   });
-  fireEvent.click(screen.getByRole("button", { name: "Expand Full catalog" }));
-  const nested = await screen.findByRole("heading", { name: "Required by", level: 4 });
-  expect(nested).not.toHaveAttribute("data-list-section");
-  await waitFor(() =>
-    expect(screen.getAllByRole("link", { name: "No later choices" })).toHaveLength(2),
-  );
+  expect(screen.queryByRole("button", { name: "Expand Full catalog" })).toBeNull();
+  expect(screen.getAllByRole("link", { name: "No later choices" })).toHaveLength(1);
 });
 
 it("shows scoped choices and facts even if no legacy providers exist", async () => {

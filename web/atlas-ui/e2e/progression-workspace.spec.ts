@@ -90,15 +90,19 @@ test("stacks skill directions with outline jumps and one link per read destinati
     leads.getByRole("listitem").first().boundingBox(),
   ]);
   expect(previous?.y).toBeLessThan(next!.y);
-  expect(next?.y).toBeLessThan(incoming!.y);
-  expect(incoming?.y).toBeLessThan(outgoing!.y);
+  expect(next?.y).toBeLessThan(outgoing!.y);
+  expect(outgoing?.y).toBeLessThan(incoming!.y);
   expect(incoming?.x).toBeCloseTo(outgoing!.x, 1);
   const outline = page.getByRole("navigation", { name: "On this page" });
   const requiredJump = outline.getByRole("button", {
     name: "Required by",
     exact: true,
   });
-  await requiredJump.click();
+  await outline.getByRole("button", { name: "How to get it" }).click();
+  await expect(
+    available.getByRole("heading", { name: "Available through", exact: true }),
+  ).toBeFocused();
+  await outline.getByRole("button", { name: "Next steps" }).press("Enter");
   await expect(requiredJump).toHaveAttribute("aria-current", "location");
   await expect(leads.getByRole("heading", { name: "Required by" })).toBeFocused();
   await outline.getByRole("button", { name: "Available through", exact: true }).click();
@@ -2650,6 +2654,7 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
     outline.getByRole("button", { name: "Proficiencies", exact: true }),
   ).toBeVisible();
   for (const name of [
+    "Next steps",
     "Advancement by level",
     "Proficiencies",
     "Choices",
@@ -2693,6 +2698,18 @@ test("section navigation transfers focus and closes its popup across pane sizes"
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(outline).toHaveCount(1);
   await expect(destination).toBeHidden();
+  const next = outline.getByRole("button", { name: "Next steps", exact: true });
+  await next.focus();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(trigger).toHaveCount(0);
+  await expect(next).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 664 });
+  await expect(trigger).toBeVisible();
+  await expect(next).toBeFocused();
+  await next.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Choices", exact: true }),
+  ).toBeFocused();
 });
 
 test("a cold Graph opens independently of List and retries incoming records locally", async ({
@@ -2884,7 +2901,7 @@ test("Natural Ambition aligns access rows and keeps the same order in the outlin
     await page.setViewportSize({ width, height: 900 });
     if (width === 390)
       await outline.getByRole("button", { name: "On this page" }).click();
-    const labels = ["Available through", "Options"];
+    const labels = ["Options", "Available through"];
     for (let i = 0; i < labels.length; i++) {
       await expect(headings.nth(i)).toHaveAccessibleName(labels[i]);
       await expect(

@@ -303,74 +303,107 @@ export function groupedSections<T>(
   }
   return orderSections([...groups.values()]);
 }
-// Rank by what the relationship means to the selected subject. A single
-// outcomes stream can contain both immediate effects and later decisions.
-const priority = {
-  parent: 10,
-  referenced_record: 11,
-  previous_rank: 12,
-  rank_increase: 13,
-  prerequisites: 20,
-  native_ancestry: 30,
-  providers: 31,
 
-  skill_choices: 32,
-  companion_sources: 33,
-  granted_by: 34,
-  conditional_choices: 35,
-  conditional_grants: 36,
-  removed_by: 40,
-  replaced_by: 41,
-  proficiency_changes: 42,
-  spellcasting_changes: 43,
-  speed_changes: 44,
-  familiar_ability_limits: 45,
-  investment_limits: 46,
-  class_archetype_dedication: 50,
-  class_features: 51,
-  fixed_grants: 52,
-  declared_grants: 53,
-  granted_features: 54,
-  outcomes: 55,
-  proficiencies: 55,
-  spellcasting: 56,
-  senses: 57,
-  languages: 58,
-  speeds: 59,
-  familiar_abilities: 60,
-  invested_item_limit: 61,
-  removed_features: 62,
-  replaced_features: 63,
-  facts: 64,
-  choices: 78,
-  direct_options: 79,
-  required_by: 70,
-  referenced_by: 71,
-  contributes_to: 72,
-  heritage_choice: 80,
-  class_choices: 81,
-  class_archetype_entries: 82,
-  feature_choices: 83,
-  spell_choices: 83.5,
-  companion_access: 84,
-  companion_choice: 85,
-  selectable: 86,
-  multiclass_feats: 87,
-  class_feats: 90,
-  ancestry_feats: 91,
-  heritage_feats: 92,
-  archetype_feats: 93,
-} satisfies Record<SectionKind | ProgressionOutcomeSectionKind, number>;
+// The inspector orders relationships within a direction. List combines both
+// directions, keeping ways to acquire the subject after what it enables.
+const listOrder = {
+  context: 0,
+  effect: 1,
+  change: 2,
+  rank: 3,
+  dependent: 4,
+  option: 5,
+  source: 6,
+};
+
+export type ListRole = keyof typeof listOrder;
+const placement = {
+  parent: { role: "context", rank: 10 },
+  referenced_record: { role: "context", rank: 11 },
+  previous_rank: { role: "context", rank: 12 },
+  rank_increase: { role: "rank", rank: 13 },
+  prerequisites: { role: "context", rank: 20 },
+  native_ancestry: { role: "source", rank: 30 },
+  providers: { role: "source", rank: 31 },
+  skill_choices: { role: "source", rank: 32 },
+  companion_sources: { role: "source", rank: 33 },
+  granted_by: { role: "source", rank: 34 },
+  conditional_choices: { role: "source", rank: 35 },
+  conditional_grants: { role: "source", rank: 36 },
+  removed_by: { role: "change", rank: 40 },
+  replaced_by: { role: "change", rank: 41 },
+  proficiency_changes: { role: "change", rank: 42 },
+  spellcasting_changes: { role: "change", rank: 43 },
+  speed_changes: { role: "change", rank: 44 },
+  familiar_ability_limits: { role: "change", rank: 45 },
+  investment_limits: { role: "change", rank: 46 },
+  class_archetype_dedication: { role: "context", rank: 50 },
+  class_features: { role: "effect", rank: 51 },
+  fixed_grants: { role: "effect", rank: 52 },
+  declared_grants: { role: "effect", rank: 53 },
+  granted_features: { role: "effect", rank: 54 },
+  outcomes: { role: "effect", rank: 55 },
+  proficiencies: { role: "effect", rank: 55 },
+  spellcasting: { role: "effect", rank: 56 },
+  senses: { role: "effect", rank: 57 },
+  languages: { role: "effect", rank: 58 },
+  speeds: { role: "effect", rank: 59 },
+  familiar_abilities: { role: "effect", rank: 60 },
+  invested_item_limit: { role: "effect", rank: 61 },
+  removed_features: { role: "effect", rank: 62 },
+  replaced_features: { role: "effect", rank: 63 },
+  facts: { role: "effect", rank: 64 },
+  choices: { role: "option", rank: 78 },
+  direct_options: { role: "option", rank: 79 },
+  required_by: { role: "dependent", rank: 70 },
+  referenced_by: { role: "dependent", rank: 71 },
+  contributes_to: { role: "dependent", rank: 72 },
+  heritage_choice: { role: "option", rank: 80 },
+  class_choices: { role: "option", rank: 81 },
+  class_archetype_entries: { role: "option", rank: 82 },
+  feature_choices: { role: "option", rank: 83 },
+  spell_choices: { role: "option", rank: 83.5 },
+  companion_access: { role: "option", rank: 84 },
+  companion_choice: { role: "option", rank: 85 },
+  selectable: { role: "option", rank: 86 },
+  multiclass_feats: { role: "option", rank: 87 },
+  class_feats: { role: "option", rank: 90 },
+  ancestry_feats: { role: "option", rank: 91 },
+  heritage_feats: { role: "option", rank: 92 },
+  archetype_feats: { role: "option", rank: 93 },
+} satisfies Record<
+  SectionKind | ProgressionOutcomeSectionKind,
+  { role: ListRole; rank: number }
+>;
 
 type Placement = Pick<Section, "kind" | "outcome">;
-function rank(value: Placement) {
-  return priority[value.outcome ?? value.kind];
+function position(value: Placement) {
+  return placement[value.outcome ?? value.kind];
+}
+
+export function listRole(value: Placement) {
+  return position(value).role;
 }
 
 export function isOptionSection(value: Placement) {
-  return rank(value) >= priority.choices;
+  return listRole(value) === "option";
+}
+
+function compareSections(a: Placement, b: Placement) {
+  return position(a).rank - position(b).rank;
 }
 
 export function orderSections<T extends Placement>(items: readonly T[]) {
-  return [...items].sort((a, b) => rank(a) - rank(b));
+  return [...items].sort(compareSections);
+}
+
+export function orderListSections<T extends Placement>(
+  items: readonly T[],
+  selectSource: boolean,
+) {
+  function group(item: Placement) {
+    if (selectSource && item.kind === "providers") return -1;
+    return listOrder[listRole(item)];
+  }
+  return [...items].sort((a, b) => group(a) - group(b) || compareSections(a, b));
 }

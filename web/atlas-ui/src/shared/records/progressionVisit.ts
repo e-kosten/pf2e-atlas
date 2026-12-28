@@ -34,7 +34,6 @@ export type ContributionFocus = {
 
 export type ProgressionViewState = {
   scroll: Partial<Record<ProgressionMode, number>>;
-  handoffFocus?: string;
 };
 
 export type ProgressionOpener = (
@@ -52,7 +51,7 @@ export type ProgressionOpener = (
 type VisitOwner = {
   group: VisitGroup;
   mounted: number;
-  opener?: ProgressionOpener;
+  opener?: ProgressionOpener | { handoffFocus: string };
   stopWatching?: () => void;
 };
 type PendingFollow = { client: QueryClient; source: VisitOwner; cancel: () => void };
@@ -156,7 +155,25 @@ export function progressionOpener(
   const group = visitGroup(scopeProgressionVisit(router, visit), generation, subject);
   const owner = forRouter(router).clients.get(client)?.get(hashKey(group));
   if (owner && opener) owner.opener = opener;
-  return owner?.opener;
+  return owner?.opener && "entry" in owner.opener ? owner.opener : undefined;
+}
+
+// A drawer handoff and a subject follow replace one another as the visit's
+// return destination. Only the row with the exact path can restore a handoff.
+export function progressionListHandoff(
+  router: AtlasRouter,
+  client: QueryClient,
+  scopedVisit: string,
+  generation: string,
+  subject: RecordNavigationView | ProgressionTarget,
+  handoffFocus?: string,
+) {
+  const group = visitGroup(scopedVisit, generation, subject);
+  const owner = forRouter(router).clients.get(client)?.get(hashKey(group));
+  if (owner && handoffFocus) owner.opener = { handoffFocus };
+  return owner?.opener && "handoffFocus" in owner.opener
+    ? owner.opener.handoffFocus
+    : undefined;
 }
 
 function visitGroup(visit: string, generation: string, selection: VisitSubject) {
