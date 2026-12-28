@@ -6,6 +6,31 @@ import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 const seed = "equipment-srd:7jolv0cuttvjI1JD";
 const similar = `/search?similar=${encodeURIComponent(seed)}`;
 
+test("keyboard selection stays marked when another name suggestion is hovered", async ({
+  page,
+}) => {
+  await page.goto("/search");
+  const query = page.getByRole("combobox", { name: "Search records" });
+  await query.fill("battle med");
+  const options = page
+    .getByRole("listbox", { name: "Name suggestions" })
+    .getByRole("option");
+  await options.nth(1).waitFor();
+  await query.press("ArrowDown");
+  await expect(options.first()).toHaveCSS("box-shadow", /inset/);
+  await query.press("ArrowDown");
+  await options.first().hover();
+  await expect(query).toBeFocused();
+  await expect(options.first()).toHaveCSS("box-shadow", "none");
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(options.nth(1)).toHaveCSS("box-shadow", /inset/);
+  const selectedName = await options.nth(1).locator("strong").innerText();
+  await query.press("Enter");
+  await expect(
+    page.locator(".reference-reader .record-reference__title h2"),
+  ).toContainText(selectedName);
+});
+
 test("selection clear preserves criteria and full-page navigation never flashes in the browse toolbar", async ({
   page,
 }) => {

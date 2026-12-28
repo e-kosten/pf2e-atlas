@@ -441,7 +441,9 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       await directory.evaluate((node, original) => node === original, mountedDirectory),
     ).toBe(true);
     const backToParties = page.getByRole("link", { name: "Back to parties" });
+    const principal = page.locator(".atlas-title-row:visible .atlas-title");
     if ((page.viewportSize()?.width ?? 0) < 768) {
+      await expect(principal).toHaveText(party.name);
       await expect(directory).toBeHidden();
       await activate(backToParties, info);
       await expect(
@@ -450,6 +452,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       await expect(page.locator(`a[href="/parties/${party.party_key}"]`)).toBeFocused();
       await chooseParty();
     } else {
+      await expect(principal).toHaveText("Parties");
       await activate(page.locator(`a[href="/parties/${second.party_key}"]`), info);
       await expect(
         page.getByRole("heading", { name: second.name, exact: true }),

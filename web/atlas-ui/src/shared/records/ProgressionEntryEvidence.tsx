@@ -37,6 +37,7 @@ export function ProgressionEntryEvidence({
         renderLink(support, label, path)
       ) : (
         <AtlasLink
+          className="atlas-inline-link"
           {...recordDestination({ recordKey: support.record_key, selection: support })}
           onClick={(event) => onReference(event, support)}
         >

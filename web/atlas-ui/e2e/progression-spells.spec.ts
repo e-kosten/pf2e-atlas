@@ -243,6 +243,9 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
     await expect(toggle).toBeFocused();
     await page.keyboard.press("Enter");
     await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(
+      casting.getByRole("link", { name: "Class table", exact: true }).first(),
+    ).toHaveCSS("text-decoration-line", "underline");
     const tables = casting.getByRole("table");
     if (path.startsWith("/records/")) {
       await expect(tables).toHaveCount(2);

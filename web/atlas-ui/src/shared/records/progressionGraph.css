@@ -1019,6 +1019,3 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.progression-graph__paths button[aria-pressed="true"] {
-  border-color: var(--selection-border);
-}
