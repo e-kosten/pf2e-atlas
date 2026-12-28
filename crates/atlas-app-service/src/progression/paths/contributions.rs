@@ -46,19 +46,13 @@ impl Input {
         provider: &RecordKey,
         decision: &atlas_record::progression::decisions::Decision,
     ) -> Option<Self> {
-        if decision.choice != Some(BuildChoice::Implement) {
-            return None;
-        }
-        match decision.mode {
-            Terms::Standard => Some(Self::FirstImplement),
-            Terms::Reduced => Some(Self::DedicationImplement),
-            Terms::Another => match provider.to_string().as_str() {
-                "classfeatures:Z8WpDAdAXyefLB7Q" => Some(Self::SecondImplement),
-                "classfeatures:zxZzjN2T53wnH4vU" => Some(Self::ThirdImplement),
-                _ => None,
-            },
-            _ => None,
-        }
+        use atlas_record::progression::decisions::{ImplementRole, implement_role};
+        Some(match implement_role(provider, decision)? {
+            ImplementRole::First => Self::FirstImplement,
+            ImplementRole::Dedication => Self::DedicationImplement,
+            ImplementRole::Second => Self::SecondImplement,
+            ImplementRole::Third => Self::ThirdImplement,
+        })
     }
 
     pub(in crate::progression) fn permits(self, path: &atlas_search::OutcomePath) -> bool {

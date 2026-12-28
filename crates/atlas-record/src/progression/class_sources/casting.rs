@@ -56,6 +56,12 @@ pub enum CastingRule {
 
 use CastingRule::*;
 
+/// Reviewed feature identity shared by the casting table and scheduled grants.
+pub const DIVINE_FONT: (&str, &str) = (
+    "classfeatures:gblTFUOgolqFS9v4",
+    "159a077cc1ba0ebcc97472f437fed629c14b9aebd3a2b6af0ddb3621636d1c2d",
+);
+
 // These are exact sources of the marked exceptions. The Animist and Witch
 // tables still name Supreme Apparition and Patron Conduit. Their class rosters
 // and level 19 rules identify Supreme Incarnation and Patron's Gift instead.
@@ -63,7 +69,7 @@ use CastingRule::*;
 const RULES: &[(&str, CastingRule, &str, &str)] = &[
     ("animist", Apparition, "classfeatures:1MHXjNczVZfVvDP6", "1b0694d7995c435c9fcabde786ff12914f299cd0cac2414475fcd4bc272eab7c"),
     ("bard", RankTen, "classfeatures:NjsOpWbbzUY2Hpk3", "54816220e22a8c6905273aed2301606d47b0b919808e9b27e5747cd78f8ab626"),
-    ("cleric", DivineFont, "classfeatures:gblTFUOgolqFS9v4", "159a077cc1ba0ebcc97472f437fed629c14b9aebd3a2b6af0ddb3621636d1c2d"),
+    ("cleric", DivineFont, DIVINE_FONT.0, DIVINE_FONT.1),
     ("cleric", RankTen, "classfeatures:3uf31A91h3ywmlqm", "6a2fc2729fcb2f0716bc6a0c77727fc6cce11277d24e47b76f3d93372b39e199"),
     ("druid", RankTen, "classfeatures:nzgb43mQmLgaqDoQ", "5e5177962e1a336e599a41e29180adc78b4642d56efb1526c9175b4d71554a75"),
     ("necromancer", RankTen, "classfeatures:izD7eTUOgb1Fc0os", "0c87eee31a9630f6faca59095f50f8d2b1677c11ceb3625ca452c150e336d2d6"),

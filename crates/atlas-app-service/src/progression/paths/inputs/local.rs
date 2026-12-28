@@ -5,9 +5,9 @@
 //! from an increased skill to the skill feat domain. Keep their printed
 //! conditions separate from the prior choices interpreted here.
 use super::*;
-use atlas_record::progression::decisions::Decision;
+use atlas_record::progression::decisions::{Decision, HAG, SPEAKER, spell_condition};
 use atlas_search::BuildRoute;
-use choices::qualifications::{self, HAG, SPEAKER};
+use choices::qualifications::spell_origin;
 
 const ELEMENTS: &str = "kinetic-elements";
 const INSTINCT: &str = "dedication-instinct";
@@ -33,12 +33,16 @@ pub(in crate::progression::paths) fn local_key(
 }
 
 pub(super) enum Restriction {
+    Spells(BTreeMap<RecordKey, Option<&'static str>>),
     Requires(BTreeMap<RecordKey, BTreeSet<String>>),
     Only(String),
 }
 impl Restriction {
     fn permits(&self, key: &RecordKey, values: &BTreeSet<String>) -> bool {
         match self {
+            Self::Spells(spells) => spells
+                .get(key)
+                .is_some_and(|answer| answer.is_none_or(|k| values.contains(k))),
             Self::Requires(pairs) => pairs.get(key).is_none_or(|keys| !keys.is_disjoint(values)),
             Self::Only(value) => values.contains(value),
         }
@@ -53,19 +57,18 @@ fn spell_rule(route: &BuildRoute, input: &mut Question) -> AppServiceResult<Rest
         _ => return Err(invalid()),
     }
     .into();
-    let mut required = BTreeMap::<RecordKey, BTreeSet<String>>::new();
+    let mut spells = BTreeMap::new();
     for key in &route.candidates {
-        if let Some(origin) = qualifications::spell_origin(&provider, &key.to_string()) {
+        let rule = spell_condition(&route.provider, &route.decision, key).ok_or_else(invalid)?;
+        let answer = spell_origin(rule).map(|origin| {
             input
                 .values
                 .insert(origin.answer.into(), origin.title.into());
-            required
-                .entry(key.clone())
-                .or_default()
-                .insert(origin.answer.into());
-        }
+            origin.answer
+        });
+        spells.insert(key.clone(), answer);
     }
-    Ok(Restriction::Requires(required))
+    Ok(Restriction::Spells(spells))
 }
 
 pub(super) fn question(

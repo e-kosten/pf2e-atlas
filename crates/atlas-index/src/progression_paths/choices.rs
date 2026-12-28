@@ -6,6 +6,9 @@ use atlas_domain::BuildChoice;
 use atlas_record::progression::decisions::{Decision, FaithKind, Member, Terms};
 use std::{collections::BTreeMap, sync::Arc};
 
+mod specialization;
+use specialization::Specializations;
+
 type OrderingData = BTreeMap<RecordKey, (Option<u8>, String)>;
 
 /// Immutable for the lifetime of the admitted SQLite read. A visit can
@@ -13,6 +16,7 @@ type OrderingData = BTreeMap<RecordKey, (Option<u8>, String)>;
 #[derive(Default)]
 pub(crate) struct SelectorCatalog {
     packs: Option<String>,
+    specializations: Specializations,
     decisions: Vec<(RecordKey, Decision)>,
     members: Arc<BTreeMap<RecordKey, Member>>,
     order: Arc<OrderingData>,
@@ -134,7 +138,9 @@ impl SqliteIndexReader {
                 decisions.push((key.clone(), route))
             }
         }
+        let specializations = self.specializations(&packs, &decisions, &mut order)?;
         Ok(SelectorCatalog {
+            specializations,
             packs: Some(packs),
             decisions,
             members: Arc::new(members),
@@ -231,7 +237,7 @@ impl SqliteIndexReader {
                 catalog.deferred.insert(key.clone());
             }
         }
-        for (provider, decision) in decisions.iter().cloned() {
+        for (index, (provider, decision)) in decisions.iter().cloned().enumerate() {
             let mut candidates = match decision.choice {
                 Some(BuildChoice::Ancestry) => ancestries
                     .iter()
@@ -271,7 +277,10 @@ impl SqliteIndexReader {
                     .filter(|(k, m)| m.armor_modification && catalog.level(k) == Some(1))
                     .map(|(k, _)| k.clone())
                     .collect(),
-                None if matches!(decision.mode, Terms::Specialization | Terms::Literal) => {
+                None if decision.mode == Terms::Specialization => {
+                    base.specializations.candidates(decisions, index)
+                }
+                None if decision.mode == Terms::Literal => {
                     let key = decision.via.as_ref().unwrap_or(&provider);
                     local.get(&key.to_string()).cloned().unwrap_or_default()
                 }
@@ -423,9 +432,6 @@ pub(super) fn local_domains_sql(focus: &str, include_domains: bool) -> String {
           )) mode WHERE mode.value IS NOT NULL
           UNION ALL SELECT target,'surki' FROM heritage_choices WHERE slug='surki'
           UNION ALL SELECT target,'goblin_heritage' FROM heritage_choices WHERE slug='goblin'
-          UNION ALL SELECT e.target_record_id,s.key FROM progression_edges e JOIN records s ON e.source_record_id=s.record_id
-          JOIN record_progression p ON p.record_id=s.record_id AND p.part=0
-          WHERE e.kind='award' AND e.role='offers' AND json_extract(p.selectors_json,'$.decisions[0].mode')='specialization'
         ) SELECT r.key,r.name_lookup_key,r.level,a.family FROM candidates a JOIN records r ON r.record_id=a.id WHERE {policy}",native=native_ancestry_definitions("?1"))
 }
 

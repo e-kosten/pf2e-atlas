@@ -13,6 +13,11 @@ use std::{
     sync::LazyLock,
 };
 
+mod applicability;
+pub use applicability::{
+    HAG, ImplementRole, SPEAKER, SpellCondition, implement_role, spell_condition,
+};
+
 pub const DECLARATIONS: &str = include_str!("decisions.json");
 const HERALD_JOURNAL: &str = "26011499690781d926537200ee29b2f849c9ca122b0222be9f4709f790da1757";
 
@@ -96,8 +101,10 @@ struct Declaration {
 }
 type Catalog = BTreeMap<String, Declaration>;
 static CATALOG: LazyLock<Result<Catalog, String>> = LazyLock::new(|| {
-    serde_json::from_str(DECLARATIONS)
-        .map_err(|e| format!("invalid bundled progression decisions: {e}"))
+    let catalog = serde_json::from_str(DECLARATIONS)
+        .map_err(|e| format!("invalid bundled progression decisions: {e}"))?;
+    applicability::validate(&catalog)?;
+    Ok(catalog)
 });
 
 pub(super) fn validate() -> Result<(), &'static str> {
