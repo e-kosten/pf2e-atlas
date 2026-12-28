@@ -47,6 +47,40 @@ pub enum SourcePassageAddress {
     },
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct OwnedContentLocator {
+    pub collection: String,
+    pub identity: OwnedContentIdentity,
+}
+
+impl OwnedContentLocator {
+    pub fn requires_fingerprint(owners: &[Self]) -> bool {
+        owners
+            .iter()
+            .any(|o| matches!(o.identity, OwnedContentIdentity::SnapshotLocal { .. }))
+    }
+
+    pub fn within_address_bounds(owners: &[Self]) -> bool {
+        owners.len() <= 32
+            && owners.iter().all(|o| {
+                o.collection.len() <= 512
+                    && !matches!(&o.identity, OwnedContentIdentity::Stable(id) if id.len() > 512)
+            })
+    }
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum OwnedContentIdentity {
+    /// A source ID whose validity and uniqueness were checked by the caller.
+    #[serde(rename = "Stable")]
+    Stable(String),
+    /// Missing/duplicate/invalid IDs retain content without claiming stable identity.
+    #[serde(rename = "SnapshotLocal")]
+    SnapshotLocal { index: usize },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -80,38 +114,4 @@ mod tests {
             .is_err()
         );
     }
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct OwnedContentLocator {
-    pub collection: String,
-    pub identity: OwnedContentIdentity,
-}
-
-impl OwnedContentLocator {
-    pub fn requires_fingerprint(owners: &[Self]) -> bool {
-        owners
-            .iter()
-            .any(|o| matches!(o.identity, OwnedContentIdentity::SnapshotLocal { .. }))
-    }
-
-    pub fn within_address_bounds(owners: &[Self]) -> bool {
-        owners.len() <= 32
-            && owners.iter().all(|o| {
-                o.collection.len() <= 512
-                    && !matches!(&o.identity, OwnedContentIdentity::Stable(id) if id.len() > 512)
-            })
-    }
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-pub enum OwnedContentIdentity {
-    /// A source ID whose validity and uniqueness were checked by the caller.
-    #[serde(rename = "Stable")]
-    Stable(String),
-    /// Missing/duplicate/invalid IDs retain content without claiming stable identity.
-    #[serde(rename = "SnapshotLocal")]
-    SnapshotLocal { index: usize },
 }

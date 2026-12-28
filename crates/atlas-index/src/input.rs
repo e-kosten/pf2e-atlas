@@ -291,6 +291,15 @@ impl SourceArtifactBuildContext {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SourceUnitLocation {
+    pub unit_id: i64,
+    pub record: RecordKey,
+    pub owners: Vec<OwnedContentLocator>,
+    pub field: Option<String>,
+    pub address: Option<SourcePassageAddress>,
+}
+
 #[cfg(test)]
 mod preparation_tests {
     #[test]
@@ -335,12 +344,4 @@ mod preparation_tests {
             changed.preparation_sha256().unwrap()
         );
     }
-}
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SourceUnitLocation {
-    pub unit_id: i64,
-    pub record: RecordKey,
-    pub owners: Vec<OwnedContentLocator>,
-    pub field: Option<String>,
-    pub address: Option<SourcePassageAddress>,
 }

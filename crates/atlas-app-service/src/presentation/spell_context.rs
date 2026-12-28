@@ -269,25 +269,17 @@ fn rank_basis_with_entry(
     let Some(system) = source.system.as_value() else {
         return RankBasis::Unavailable;
     };
-    if !direct_actor_spell {
-        return match system.location.as_value().map_or_else(
-            || {
-                if matches!(system.location, SourcePresence::Invalid(_)) {
-                    Err(())
-                } else {
-                    Ok(None)
-                }
-            },
-            |location| override_rank(&location.heightened_level),
-        ) {
-            Ok(rank) => RankBasis::Fixed(vec![rank.unwrap_or(base).max(base)]),
-            Err(()) => RankBasis::Unavailable,
-        };
-    }
     if matches!(system.location, SourcePresence::Invalid(_)) {
         return RankBasis::Unavailable;
     }
     let location = system.location.as_value();
+    let fixed_rank = || match location.map_or(Ok(None), |l| override_rank(&l.heightened_level)) {
+        Ok(rank) => RankBasis::Fixed(vec![rank.unwrap_or(base).max(base)]),
+        Err(()) => RankBasis::Unavailable,
+    };
+    if !direct_actor_spell {
+        return fixed_rank();
+    }
     let automatic = system
         .traits
         .as_value()
@@ -341,10 +333,7 @@ fn rank_basis_with_entry(
             return RankBasis::Fixed(ranks);
         }
     }
-    match location.map_or(Ok(None), |l| override_rank(&l.heightened_level)) {
-        Ok(rank) => RankBasis::Fixed(vec![rank.unwrap_or(base).max(base)]),
-        Err(()) => RankBasis::Unavailable,
-    }
+    fixed_rank()
 }
 
 #[cfg(test)]
