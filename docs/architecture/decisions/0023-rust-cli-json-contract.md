@@ -115,6 +115,14 @@ are needed.
 
 Setup reports separate read-only diagnostics from mutating or planned repair work. `data.checks` contains read-only work such as source analysis and artifact readiness checks. `data.actions` contains mutating operations and repair decisions such as source fetch, embedding model preparation, and index build. `atlas setup --check` may still perform entries in `checks`, but it must not perform mutating `actions`.
 
+The CLI maps the maintenance action’s typed cause to a diagnostic code.
+A changed source signature yields `artifact_stale_source_signature`. Missing
+source, model and seed use `source_not_ready`, `embedding_model_not_ready`
+and `embedding_seed_unavailable` respectively. Forced rebuilds and offline
+blocks use `force_rebuild_requested` and `offline_blocked`. Otherwise the
+status supplies the generic code, such as `action_planned` for a changed
+preparation recipe. Editing the explanation must leave the code unchanged.
+
 When setup is not ready, JSON output may include `data.not_ready_reasons` as a concise list derived from planned, blocked, or failed checks/actions. Each entry carries a diagnostic `code`, the user-facing `message`, and the related action/status so automation can distinguish common cases such as `artifact_stale_source_signature` without reinterpreting free-form action reasons.
 
 ## Consequences

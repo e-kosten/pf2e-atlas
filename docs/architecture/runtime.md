@@ -253,6 +253,22 @@ the relevant choice evidence. It generates standard skill increases only
 where the stored subject and matching provider restrictions permit them.
 The finder, focused rank pages and both graph directions share these facts.
 
+An admitted SQLite read lazily loads the permitted selector rows once.
+The reader shares immutable membership, declarations and ordering within
+that snapshot. Each visit keeps its own answers, candidate sets, local
+ordering, deferred providers and evidence. Neither a worker nor a process
+retains the catalog across reads. Unscoped Search evidence can go straight
+to the witness query. A scoped read must still validate the visit. Measure
+full selector scans separately from targeted slot queries.
+
+The record layer classifies each declared Hag Magic and Merge with the
+Source alternative, including unrestricted spells. It also identifies the
+implement slot on a checked decision. A specialization offer belongs to
+the decision matching its owned grant part, step, option and slot producer.
+For example, the School of Thassilonian Rune Magic uses producer 0 even
+though its UUID comes from rule 1. Runelord follows the direct school
+decision. Missing or ambiguous matches supply no alternatives.
+
 The record interpreter distinguishes choice availability, option eligibility,
 effect activation and the provider’s own prerequisites. For example, Captivator
 Dedication offers one skill. Deception and Diplomacy each have a Trained and

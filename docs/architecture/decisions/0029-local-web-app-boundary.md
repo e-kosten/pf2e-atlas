@@ -101,6 +101,12 @@ versioned endpoint and workspace identity to the host. Foreground
 same origin and API as the browser. Browser clients read readiness through
 the shared API.
 
+The desktop host reserves one startup attempt and publishes the verified
+lease only while that attempt is current. An exit must match both the
+attempt and the process. During install handoff keep the current lease
+until the switch is saved and reconcile any exit during that wait. Close
+pipes and wait for children outside the slot lock. Quit rejects late starts.
+
 The bundled setup page reads a versioned, source-free readiness report and invokes
 the existing CLI setup path after an explicit user action. Progress comes from
 runtime events, and the runtime continues to own setup exclusion, workspace
@@ -260,6 +266,12 @@ Increment the revision when browser-visible behavior changes without a
 corresponding OpenAPI change. Examples include changed request interpretation,
 defaults, or error behavior. Keep focused Serde and transport regressions
 alongside the generated artifact freshness checks.
+
+Revision 50 pairs the browser and backend for corrected encounter retry
+and saved-list edit behavior. A matching concurrent retry can return the
+committed receipt, and edits to restored signed positions can succeed.
+The wire shapes and workspace schema stay unchanged. Reload an older tab
+to use the matching frontend.
 
 This identifies a declared wire contract, not semantic equivalence or exact build
 identity. Revision discipline and behavioral review are necessary; the guard does
