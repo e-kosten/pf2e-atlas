@@ -601,7 +601,19 @@ describe("AtlasApp routing", () => {
       expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
       const input = screen.getByRole("combobox", { name: "Search records" });
       fireEvent.change(input, { target: { value: "draft" } });
-      const searches = apiMocks.searchPage.mock.calls.length;
+      // The draft triggers a debounced name lookup on the same endpoint.
+      // Account for it before checking that readiness does not resubmit.
+      await waitFor(() =>
+        expect(apiMocks.searchPage).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            criteria: expect.objectContaining({
+              query: "draft",
+              lexical: { fields: "record_names", match: "last_token_prefix" },
+            }),
+          }),
+          expect.any(AbortSignal),
+        ),
+      );
 
       apiMocks.getReadiness.mockResolvedValue({
         ...ready,
@@ -628,7 +640,7 @@ describe("AtlasApp routing", () => {
       const notice = await screen.findByText("Semantic search is ready", {
         exact: true,
       });
-      expect(apiMocks.searchPage).toHaveBeenCalledTimes(searches);
+      expect(apiMocks.searchPage).toHaveBeenCalledTimes(2);
       expect(input).toHaveValue("draft");
       expect(screen.getByRole("heading", { name: "heal" })).toBeVisible();
 
