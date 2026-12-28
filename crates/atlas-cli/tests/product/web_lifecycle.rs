@@ -1,5 +1,3 @@
-#![cfg(feature = "web")]
-
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},

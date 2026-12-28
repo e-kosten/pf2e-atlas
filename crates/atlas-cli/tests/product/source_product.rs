@@ -108,7 +108,7 @@ fn rules_sections_retain_ranked_effect_and_embedded_consumable_spell_links() {
     let heal = "Compendium.pf2e.actions.Item.heal000000000001";
     let effect_id = "gQnDKDeBTtjwOWAk";
     let mut effect: Value = serde_json::from_str(include_str!(
-        "../../atlas-app-service/tests/fixtures/spell-effect-animal-form-bear.json"
+        "../../../atlas-app-service/tests/fixtures/spell-effect-animal-form-bear.json"
     ))
     .unwrap();
     effect["system"]["description"]["value"] = format!("<p>Granted by @UUID[{heal}].</p>").into();
