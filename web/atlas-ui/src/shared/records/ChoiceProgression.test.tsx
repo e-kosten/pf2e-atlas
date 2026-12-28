@@ -5,6 +5,7 @@ import {
 } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { retireReferenceQueries } from "../queries/referenceQueries";
 import { getProgression } from "../../api/atlasApi";
 import { emptyPathContext } from "../../test/progression";
 import {
@@ -30,6 +31,7 @@ import { RouterTestContext } from "../../test/router";
 import { rootNavigation } from "./useReferenceReading";
 import {
   choiceOverviewQuery,
+  decisionPageQuery,
   loadProgression,
   optionPagesQuery,
   requirementOverviewQuery,
@@ -692,6 +694,114 @@ it.each(["deity", "bard-muse", undefined])(
     }
   },
 );
+
+function optionContinuation() {
+  const owner = { ...subject, visit_scope: "one" };
+  const first = {
+    member_counts_complete: true,
+    step: cleric.choice.step,
+    entries: Array.from({ length: 72 }, (_, i) => candidate("Deity" + i, cleric)),
+    next_offset: 72,
+  };
+  const last = { ...first, entries: [candidate("Torag", cleric)], next_offset: null };
+  const response: ProgressionSubjectResponse = {
+    artifact_generation: generation,
+    key: owner.key,
+    visit_scope: owner.visit_scope,
+    result: { kind: "choice_options", offset: 72, page: last },
+  };
+  const client = new QueryClient();
+  const list = optionPagesQuery(
+    owner,
+    generation,
+    "one",
+    first,
+    cleric.choice.step?.provider,
+  );
+  const graph = decisionPageQuery(owner, generation, first, 72);
+  return { client, owner, first, last, response, list, graph };
+}
+
+it("shares the 73rd option across List and Graph, including concurrent opens and Back", async () => {
+  const { client, list, graph, response, last } = optionContinuation();
+  const pending = pendingSubject();
+  getProgressionSubject.mockReturnValue(pending.promise);
+  const observer = new InfiniteQueryObserver(client, list);
+  const pages = observer.fetchNextPage({ throwOnError: true });
+  const branch = client.fetchQuery(graph);
+  expect(getProgressionSubject).toHaveBeenCalledTimes(1);
+  pending.resolve(response);
+  expect(await branch).toEqual(last);
+  expect((await pages).data?.pages[1]).toEqual(last);
+  client.removeQueries({ queryKey: list.queryKey, exact: true });
+  const back = new InfiniteQueryObserver(client, list);
+  expect((await back.fetchNextPage()).data?.pages[1]).toEqual(last);
+  expect(getProgressionSubject).toHaveBeenCalledTimes(1);
+});
+
+it("separates visits, providers, steps and generations even with the same subject", () => {
+  const { owner, first, list, graph } = optionContinuation();
+  const alternative = { ...first, step: avenger.choice.step };
+  expect(optionPagesQuery(owner, generation, "one", alternative).queryKey).not.toEqual(
+    list.queryKey,
+  );
+  expect(
+    optionPagesQuery(owner, generation, "one", first, "other").queryKey,
+  ).not.toEqual(list.queryKey);
+  for (const read of [
+    decisionPageQuery(owner, generation, alternative, 72),
+    decisionPageQuery(owner, generation, first, 144),
+    decisionPageQuery({ ...owner, visit_scope: "other" }, generation, first, 72),
+    decisionPageQuery(owner, "other", first, 72),
+  ])
+    expect(read.queryKey).not.toEqual(graph.queryKey);
+});
+
+it("cancels an obsolete parent without aborting a shared graph read and retires both on change", async () => {
+  const { client, list, graph, first, last, response } = optionContinuation();
+  const pending = pendingSubject();
+  getProgressionSubject.mockReturnValue(pending.promise);
+  const observer = new InfiniteQueryObserver(client, list);
+  const pages = observer.fetchNextPage();
+  const branch = client.fetchQuery(graph);
+  await client.cancelQueries({ queryKey: list.queryKey, exact: true });
+  expect(getProgressionSubject.mock.calls[0][1]?.aborted).toBe(false);
+  pending.resolve(response);
+  expect(await branch).toEqual(last);
+  await pages;
+  expect(observer.getCurrentResult().data?.pages).toEqual([first]);
+  await retireReferenceQueries(client);
+  const late = pendingSubject();
+  getProgressionSubject.mockReturnValue(late.promise);
+  const rejected = expect(client.fetchQuery(graph)).rejects.toThrow();
+  await retireReferenceQueries(client);
+  expect(getProgressionSubject.mock.calls[1][1]?.aborted).toBe(true);
+  late.resolve(response);
+  await rejected;
+  expect(client.getQueryData(graph.queryKey)).toBeUndefined();
+});
+
+it("rejects a sibling's page and permits a fresh retry without replacing the initial page", async () => {
+  const { client, first, last, list, graph, response } = optionContinuation();
+  getProgressionSubject
+    .mockResolvedValueOnce({
+      ...response,
+      result: {
+        kind: "choice_options",
+        offset: 72,
+        page: { ...last, step: avenger.choice.step },
+      },
+    })
+    .mockResolvedValueOnce(response);
+  const observer = new InfiniteQueryObserver(client, list);
+  await expect(observer.fetchNextPage({ throwOnError: true })).rejects.toThrow(
+    "Invalid progression response",
+  );
+  expect(observer.getCurrentResult().data?.pages).toEqual([first]);
+  expect(await client.fetchQuery(graph)).toEqual(last);
+  expect((await observer.fetchNextPage()).data?.pages).toEqual([first, last]);
+  expect(getProgressionSubject).toHaveBeenCalledTimes(2);
+});
 
 function pendingSubject() {
   let resolve!: (result: ProgressionSubjectResponse) => void;
