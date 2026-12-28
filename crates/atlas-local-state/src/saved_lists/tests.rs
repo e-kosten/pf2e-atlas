@@ -447,6 +447,69 @@ fn saved_list_reorders_persist_snapshots_and_contiguous_positions()
 }
 
 #[test]
+fn signed_positions_survive_edits_at_both_integer_limits() -> Result<(), Box<dyn std::error::Error>>
+{
+    let store = TestStore::open(temp_path("signed-positions"))?;
+    let lists = store.saved_lists();
+    let before = lists.import(ImportSavedList {
+        slug: "signed".into(),
+        name: "Signed".into(),
+        description: None,
+        tags: vec![],
+        replace: false,
+        items: ["actions:a", "actions:b", "actions:c", "actions:d"]
+            .into_iter()
+            .map(|key| imported_item(key, Some(key), key, None))
+            .collect(),
+    })?;
+    let connection = store.connection()?;
+    let seed = || {
+        connection.execute(
+            "UPDATE saved_list_items SET position = CASE record_key
+        WHEN 'actions:a' THEN ?1 WHEN 'actions:b' THEN -1 WHEN 'actions:c' THEN 1 ELSE ?2 END",
+            [i64::MIN, i64::MAX],
+        )
+    };
+    seed()?;
+    assert!(lists.reorder_item(
+        "signed",
+        ReorderSavedListItem {
+            record_key: "actions:d".into(),
+            target_record_key: "actions:b".into(),
+            placement: ReorderPlacement::Before,
+        }
+    )?);
+    let moved = lists.get_with_items("signed")?.unwrap();
+    assert_eq!(moved.list.revision, before.list.revision + 1);
+    assert_eq!(
+        moved
+            .items
+            .iter()
+            .map(|i| (i.note.as_deref().unwrap(), i.position))
+            .collect::<Vec<_>>(),
+        [
+            ("actions:a", 1),
+            ("actions:d", 2),
+            ("actions:b", 3),
+            ("actions:c", 4)
+        ]
+    );
+    seed()?;
+    lists.add_resolved_item("signed", resolved_item("actions:a", None, "A", None))?;
+    assert_eq!(
+        lists.get_with_items("signed")?.unwrap().items[3].position,
+        i64::MAX
+    );
+    lists.add_resolved_item("signed", resolved_item("actions:e", None, "E", None))?;
+    let appended = lists.get_with_items("signed")?.unwrap();
+    assert_eq!(appended.list.revision, moved.list.revision + 1);
+    assert_eq!(appended.items[4].position, 5);
+    assert_eq!(appended.items[4].record_key, "actions:e");
+    assert_eq!(appended.items[0].updated_at, moved.items[0].updated_at);
+    Ok(())
+}
+
+#[test]
 fn failed_saved_list_reorder_rolls_back_inside_the_callers_transaction()
 -> Result<(), Box<dyn std::error::Error>> {
     let store = TestStore::open(temp_path("list-reorder-rollback"))?;

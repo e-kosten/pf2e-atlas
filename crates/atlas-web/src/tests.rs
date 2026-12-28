@@ -2043,6 +2043,7 @@ async fn saved_list_reorder_route_uses_path_identity_and_strict_placement() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    fixture.seed_signed_positions(&research_key);
     let request =
         json!({"record_ref":ACTION,"target_record_ref":SECOND_ACTION,"placement":"after"});
     let path = format!("{path}/reorder");

@@ -373,6 +373,19 @@ impl Fixture {
         (encounter_key, participant_key)
     }
 
+    pub(super) fn seed_signed_positions(&self, list_key: &str) {
+        let workspace =
+            atlas_runtime::initialize_workspace(self._directory.path().join("workspace.sqlite"))
+                .unwrap();
+        let write = workspace
+            .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
+            .unwrap();
+        assert_eq!(write.connection().execute(
+            "UPDATE saved_list_items SET position=CASE position WHEN 1 THEN -2 ELSE position END
+            WHERE list_id=(SELECT id FROM saved_lists WHERE list_key=?1)", [list_key]).unwrap(),2);
+        write.commit().unwrap();
+    }
+
     pub fn seed_research(&self) -> String {
         let service = &self.service;
         let list_key = service
