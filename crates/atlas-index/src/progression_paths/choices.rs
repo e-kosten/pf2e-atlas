@@ -4,7 +4,19 @@
 use super::*;
 use atlas_domain::BuildChoice;
 use atlas_record::progression::decisions::{Decision, FaithKind, Member, Terms};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::Arc};
+
+type OrderingData = BTreeMap<RecordKey, (Option<u8>, String)>;
+
+/// Immutable for the lifetime of the admitted SQLite read. A visit can
+/// prune candidates and add local ordering entries, never edit this base.
+#[derive(Default)]
+pub(crate) struct SelectorCatalog {
+    packs: Option<String>,
+    decisions: Vec<(RecordKey, Decision)>,
+    members: Arc<BTreeMap<RecordKey, Member>>,
+    order: Arc<OrderingData>,
+}
 
 #[derive(Clone)]
 pub struct BuildRoute {
@@ -22,11 +34,12 @@ pub struct BuildCatalog {
     /// Providers whose wide domains were not requested by the anchor.
     /// Finish only those present in an actual displayed batch.
     pub deferred: BTreeSet<RecordKey>,
-    pub members: BTreeMap<RecordKey, Member>,
+    pub members: Arc<BTreeMap<RecordKey, Member>>,
     pub native: BTreeMap<RecordKey, BTreeSet<RecordKey>>,
     pub native_traits: BTreeMap<RecordKey, String>,
     pub first_level: BTreeMap<RecordKey, usize>,
-    order: BTreeMap<RecordKey, (Option<u8>, String)>,
+    selector_order: Arc<OrderingData>,
+    order: OrderingData,
 }
 
 impl BuildCatalog {
@@ -56,13 +69,17 @@ impl BuildCatalog {
         (keys, adopted)
     }
     pub fn level(&self, key: &RecordKey) -> Option<u8> {
-        self.order.get(key).and_then(|v| v.0)
+        self.order
+            .get(key)
+            .or_else(|| self.selector_order.get(key))
+            .and_then(|v| v.0)
     }
     pub fn ordered(&self, keys: &BTreeSet<RecordKey>) -> Vec<RecordKey> {
         let mut result: Vec<_> = keys.iter().cloned().collect();
         result.sort_by_key(|k| {
             self.order
                 .get(k)
+                .or_else(|| self.selector_order.get(k))
                 .map(|(level, name)| (level.unwrap_or(u8::MAX), name))
         });
         result
@@ -83,45 +100,72 @@ pub struct BuildOptions {
 }
 
 impl SqliteIndexReader {
+    fn read_selectors(&self) -> Result<SelectorCatalog, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(SelectorCatalog::default());
+        };
+        let mut members = BTreeMap::new();
+        let mut order = BTreeMap::new();
+        let mut decisions = Vec::new();
+        let admitted = admitted_pack("r", "?1");
+        let sql=format!("SELECT r.key,p.selectors_json,r.level,r.name_lookup_key
+          FROM record_progression p JOIN records r ON r.record_id=p.record_id
+          WHERE p.part=0 AND p.selectors_json IS NOT NULL AND {admitted} ORDER BY r.name_lookup_key,r.key");
+        #[cfg(any(test, feature = "read-metrics"))]
+        self.record_selector_read(|m| m.selector_catalog_scans += 1);
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&sql)?;
+        let mut rows = stmt.query([packs.as_str()])?;
+        while let Some(row) = rows.next()? {
+            #[cfg(any(test, feature = "read-metrics"))]
+            self.record_selector_read(|m| m.selector_catalog_rows += 1);
+            let key = indexed_key(row.get(0)?)?;
+            let terms: selectable::SelectorTerms = serde_json::from_str(&row.get::<_, String>(1)?)?;
+            if terms.source.record != key {
+                return Err(IndexError::Invalid("mismatched decision provider".into()));
+            }
+            if terms.member.is_some() || !terms.decisions.is_empty() {
+                order.insert(key.clone(), (row.get(2)?, row.get(3)?));
+            }
+            if let Some(member) = terms.member {
+                members.insert(key.clone(), member);
+            }
+            for route in terms.decisions {
+                decisions.push((key.clone(), route))
+            }
+        }
+        Ok(SelectorCatalog {
+            packs: Some(packs),
+            decisions,
+            members: Arc::new(members),
+            order: Arc::new(order),
+        })
+    }
+
+    fn selector_catalog(&self) -> Result<&SelectorCatalog, IndexError> {
+        if let Some(base) = self.selectors.get() {
+            return Ok(base);
+        }
+        let base = self.read_selectors()?;
+        Ok(self.selectors.get_or_init(|| base))
+    }
+
     pub fn build_catalog(
         &self,
         providers: Option<&BTreeSet<RecordKey>>,
         reverse: Option<&RecordKey>,
         ancestry: bool,
     ) -> Result<BuildCatalog, IndexError> {
-        let mut catalog = BuildCatalog::default();
-        let Some(packs) = self.family_pack_policy()? else {
-            return Ok(catalog);
+        let base = self.selector_catalog()?;
+        let Some(packs) = &base.packs else {
+            return Ok(BuildCatalog::default());
         };
-        let mut decisions = Vec::new();
-        let admitted = admitted_pack("r", "?1");
-        let sql=format!("SELECT r.key,p.selectors_json,r.level,r.name_lookup_key
-          FROM record_progression p JOIN records r ON r.record_id=p.record_id
-          WHERE p.part=0 AND p.selectors_json IS NOT NULL AND {admitted} ORDER BY r.name_lookup_key,r.key");
-        self.count_statement();
-        let mut stmt = self.native()?.prepare_cached(&sql)?;
-        let mut rows = stmt.query([&packs])?;
-        while let Some(row) = rows.next()? {
-            let key = indexed_key(row.get(0)?)?;
-            let terms: selectable::SelectorTerms = serde_json::from_str(&row.get::<_, String>(1)?)?;
-            if terms.source.record != key {
-                return Err(IndexError::Invalid("mismatched decision provider".into()));
-            }
-            if let Some(member) = terms.member {
-                catalog.members.insert(key.clone(), member);
-                catalog
-                    .order
-                    .insert(key.clone(), (row.get(2)?, row.get(3)?));
-            }
-            if !terms.decisions.is_empty() {
-                catalog
-                    .order
-                    .insert(key.clone(), (row.get(2)?, row.get(3)?));
-            }
-            for route in terms.decisions {
-                decisions.push((key.clone(), route))
-            }
-        }
+        let mut catalog = BuildCatalog {
+            members: Arc::clone(&base.members),
+            selector_order: Arc::clone(&base.order),
+            ..Default::default()
+        };
+        let decisions = &base.decisions;
         if decisions.is_empty() {
             return Ok(catalog);
         }
@@ -139,7 +183,7 @@ impl SqliteIndexReader {
             FROM native_ancestry_feats n JOIN records t ON t.record_id=n.target JOIN records r ON r.record_id=n.source");
             self.count_statement();
             let mut stmt = self.native()?.prepare_cached(&sql)?;
-            let mut rows = stmt.query([&packs])?;
+            let mut rows = stmt.query([packs.as_str()])?;
             while let Some(row) = rows.next()? {
                 let key = indexed_key(row.get(0)?)?;
                 let target = indexed_key(row.get(1)?)?;
@@ -181,13 +225,13 @@ impl SqliteIndexReader {
                 )
         };
         let expand = decisions.iter().any(|(key, d)| requested(key) && wide(d));
-        let local = self.local_candidates(&packs, &mut catalog, &decisions, expand, reverse)?;
-        for (key, d) in &decisions {
+        let local = self.local_candidates(packs, &mut catalog, decisions, expand, reverse)?;
+        for (key, d) in decisions {
             if (!expand && wide(d)) || (!ancestry && d.choice == Some(BuildChoice::Ancestry)) {
                 catalog.deferred.insert(key.clone());
             }
         }
-        for (provider, decision) in decisions {
+        for (provider, decision) in decisions.iter().cloned() {
             let mut candidates = match decision.choice {
                 Some(BuildChoice::Ancestry) => ancestries
                     .iter()
@@ -211,7 +255,7 @@ impl SqliteIndexReader {
                                     .is_some_and(|tier| tier <= decision.level.unwrap_or(0))
                             } else {
                                 decision.level.is_none_or(|limit| {
-                                    catalog.order[*key].0.is_some_and(|level| level <= limit)
+                                    catalog.level(key).is_some_and(|level| level <= limit)
                                 })
                             }
                             && !(decision.mode == Terms::Patron
@@ -224,7 +268,7 @@ impl SqliteIndexReader {
                 None if decision.mode == Terms::Armor => catalog
                     .members
                     .iter()
-                    .filter(|(k, m)| m.armor_modification && catalog.order[*k].0 == Some(1))
+                    .filter(|(k, m)| m.armor_modification && catalog.level(k) == Some(1))
                     .map(|(k, _)| k.clone())
                     .collect(),
                 None if matches!(decision.mode, Terms::Specialization | Terms::Literal) => {

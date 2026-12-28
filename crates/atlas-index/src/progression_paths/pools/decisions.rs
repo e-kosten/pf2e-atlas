@@ -48,7 +48,7 @@ impl Builder<'_> {
     }
 
     pub(super) fn facets(&mut self) -> Result<(), IndexError> {
-        for (member, data) in &self.catalog.members {
+        for (member, data) in self.catalog.members.iter() {
             if !self.scope.includes(member) {
                 continue;
             }

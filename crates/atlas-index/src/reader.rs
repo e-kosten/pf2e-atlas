@@ -17,6 +17,7 @@ pub struct SqliteIndexReader {
     instance: ArtifactInstance,
     session: atlas_storage::ReadSession,
     vector_error: Option<String>,
+    pub(crate) selectors: std::cell::OnceCell<crate::progression_paths::SelectorCatalog>,
     #[cfg(any(test, feature = "read-metrics"))]
     read_metrics: std::cell::Cell<SourceReadMetrics>,
 }
@@ -24,6 +25,10 @@ pub struct SqliteIndexReader {
 #[cfg(any(test, feature = "read-metrics"))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SourceReadMetrics {
+    pub selector_catalog_scans: usize,
+    pub selector_catalog_rows: usize,
+    pub selector_slot_queries: usize,
+    pub selector_slot_rows: usize,
     pub knn_queries: usize,
     pub sql_statements: usize,
     pub source_body_decodes: usize,
@@ -110,6 +115,13 @@ impl SqliteIndexReader {
         self.read_metrics.set(metrics);
     }
 
+    #[cfg(any(test, feature = "read-metrics"))]
+    pub(crate) fn record_selector_read(&self, update: impl FnOnce(&mut SourceReadMetrics)) {
+        let mut metrics = self.read_metrics.get();
+        update(&mut metrics);
+        self.read_metrics.set(metrics);
+    }
+
     pub(crate) fn count_statement(&self) {
         #[cfg(any(test, feature = "read-metrics"))]
         {
@@ -170,6 +182,7 @@ impl SqliteIndexReader {
             instance,
             session,
             vector_error,
+            selectors: Default::default(),
             #[cfg(any(test, feature = "read-metrics"))]
             read_metrics: std::cell::Cell::new(SourceReadMetrics::default()),
         })
