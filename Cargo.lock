@@ -301,7 +301,6 @@ dependencies = [
  "atlas-domain",
  "atlas-embedding",
  "atlas-foundry-model",
- "atlas-local-state",
  "atlas-record",
  "atlas-sqlite-vec",
  "atlas-storage",
