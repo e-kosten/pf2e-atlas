@@ -870,10 +870,11 @@ test(
         info,
       );
       const picker = page.getByRole("dialog", { name: "Add records", exact: true });
-      const query = picker.getByRole("searchbox", { name: "Search records" });
-      await query.fill("Atlas Sentinel");
-      await query.press("Enter");
-      await activate(picker.locator(`[data-record-key="${sentinel}"]`), info);
+      // The device fixture supports browsing without a query model. Pick the
+      // visible record while the old membership response is still held.
+      const candidate = picker.locator(`[data-record-key="${sentinel}"]`);
+      await expect(candidate).toBeVisible();
+      await activate(candidate, info);
       await activate(picker.getByRole("button", { name: "Add", exact: true }), info);
       await expect(picker.getByText("Added to list.", { exact: true })).toBeVisible();
       release.resolve();
