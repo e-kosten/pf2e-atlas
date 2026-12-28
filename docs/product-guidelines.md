@@ -53,6 +53,11 @@ and its [design principles](../web/atlas-ui/docs/frontend-guidelines.md#design-p
   a visible edge at rest so the spacing reads evenly. Use a neutral outline for
   secondary actions and keep the primary action prominent. A group of quiet
   icon buttons may stay borderless. See the [frontend control-group guidance](../web/atlas-ui/docs/frontend-guidelines.md#padding-and-control-group-ownership).
+- Use the [shared action and selection roles](../web/atlas-ui/docs/theme-design.md#choosing-a-role).
+  Distinguish the current choice from a hovered peer and preserve it under
+  keyboard focus. Use a raised neutral choice for view switches, brass for
+  the primary action and solid red for the final destructive action. A linked
+  trait keeps its ordinary chip and underlines only the name.
 - Keep encounter workflows visually stable. Do not use expanding disclosures as
   the default container for unrelated controls or introduce animated layout shifts
   around frequently used actions. Place contextual information beside its action;

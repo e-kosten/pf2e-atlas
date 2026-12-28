@@ -476,6 +476,7 @@ impl Followup<'_> {
             ProgressionResult::Prerequisites { .. }
             | ProgressionResult::GraphRoot { .. }
             | ProgressionResult::SearchMatches(_)
+            | ProgressionResult::DirectOptions { .. }
             | ProgressionResult::Family(_)
             | ProgressionResult::FeatGroups { .. } => {}
             ProgressionResult::RequiredBy { page } => {
@@ -1669,6 +1670,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
             }
         }
         ProgressionResult::SearchMatches(_)
+        | ProgressionResult::DirectOptions { .. }
         | ProgressionResult::Family(_)
         | ProgressionResult::FeatGroups { .. } => {}
         ProgressionResult::Prerequisites { prerequisites }

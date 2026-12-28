@@ -10,12 +10,19 @@ flowchart TD
     source[Foundry checkout] --> ingest[atlas-ingest: load and prepare]
     model[atlas-foundry-model: authored DTO and checked codec] --> ingest
     record[atlas-record: borrowed facts and content policies] --> ingest
-    embedding[atlas-embedding: pinned model and inputs] --> ingest
+    embedding[atlas-embedding: native model execution] --> ingest
+    embedding --> contract[atlas-embedding-contract: model and input identity]
+    index --> contract
     ingest --> index[atlas-index: checked writer and read APIs]
     index --> artifact[Persistent SQLite workspace]
     runtime[atlas-runtime: paths and readiness] --> search[atlas-search: retrieval]
     search --> index
-    runtime --> embedding
+    runtime --> contract
+    search --> contract
+    cli --> maintenance[atlas-maintenance: setup and repair]
+    maintenance --> runtime
+    maintenance --> ingest
+    cli --> embedding
     cli[atlas-cli] --> runtime
     cli --> search
     cli --> app[atlas-app-service]
@@ -188,6 +195,24 @@ use the same selector resolver. Discovery requires one supported selector and a
 matching first feat. A valid later page can be empty after the pool is exhausted.
 Scheduled and fixed grants share the same checked facts across Progression pages, record hints, and Search. During preparation, verified class slots establish scheduled levels. Readers
 use the published class schedule and directed award rows.
+The class schedule is also the authority for scheduled feat choices. The
+service checks the owning class, field, position and level before opening a
+pick. A class overview only lists the occurrences. Opening a pick resolves
+its groups in batches. A named archetype offer uses its own level and cost.
+Keep each supported witness, count distinct records across groups and apply
+the immediate downstream count filter before paging. A required dedication
+uses a checked class archetype entry. Changing an answer affects this visit
+alone. No scheduled pick adds a reverse grant or contributes to class totals.
+
+For restricted Skill picks, a positive skill proficiency in any branch
+can establish a discovery match. Keep the original ranks, other branches
+and access conditions. The reviewed exceptions and feature identities live
+in [the feat declarations](../../crates/atlas-record/src/progression/feat_slots.json).
+Skillful Lessons admits mental skills and Lore. All five verified methodology
+skills already qualify. Stylish Tricks admits Acrobatics plus the selected
+style skill. Without a style, show which styles support each possibility.
+A missing association cannot admit a feat to a restricted pick.
+
 Progression pages keep the offered level, printed feat level and selector
 level distinct. With `browse_selections`, Adopted Ancestry presents the
 verified ancestry choices before their native feat pools. The default read
@@ -352,15 +377,17 @@ effect addresses in the selected page, including when the display order
 differs from the source order.
 
 An overview composes the first prerequisite, dependent and access results within
-one reference snapshot. The browser requests one step of prerequisite evidence
-on record Overview, Prerequisites and GraphRoot reads. The service identifies
-mandatory leaves with exact typed identities and reads eligible direct record
-branches together in the same snapshot. It does not walk grandchildren.
-The browser compares these identities and exact reading destinations within
-the active path. List keeps both direct facts and omits proven repetitions
-inside a branch. Graph can seed a complete connection between existing cards
-once at creation. Its canvas can simplify that path while the inspector keeps
-the original direct occurrences. Drawing or removing a connection edits the
+one reference snapshot. List shows direct relationships and the complete
+prerequisite expression for the selected subject. Following a link opens
+a new subject. Paging continues the current subject's results.
+
+The service supports optional one-step prerequisite evidence for Overview,
+Prerequisites and GraphRoot. The browser requests it only for GraphRoot.
+The service identifies mandatory leaves with exact typed identities and reads
+eligible direct record branches together in the same snapshot. Graph compares
+those identities and exact reading destinations to seed a complete connection
+between existing cards at creation. The canvas can simplify that path while
+the inspector keeps the original direct occurrences. Drawing or removing a connection edits the
 visit. Subsequent probes never reseed it.
 
 Graph opens a focused record header and prerequisite tree.
@@ -599,32 +626,148 @@ faithfully, use a unique attributed passage or open the provider. See the
 [route audit](../development/validation.md#progression-route-audit) for checks
 when updating the source.
 
-A family read returns family-specific details and a `feat_pools` array. Each
-descriptor supplies the grouped request pool and ordered selections. The first
-selection covers all levels. An unlisted level is a separate selection. Class
-and ancestry feats use printed levels. Archetypes use offered levels. Heritage
-pools retain their own trait identity and source evidence. The browser owns
-section order, selected level and navigation. The embedded reader and CLI
-can discover access through the overview without fetching family details.
+The ordinary family API returns family details and descriptors for grouped
+feat reads. Finder opts into named destinations. Its family read keeps class
+advancement, parent and heritage identity while omitting member lists and
+group descriptors. Its record overview and first unsliced Graph page carry
+the same decisions. Search, CLI and the ordinary progression predicate retain
+their independent membership and relationship semantics.
 
-Record Progression List opts into a 72-entry page budget for its
-ordinary bounded reads. Exact class feat levels retain their larger 96-entry
-budget and typed requirement directions retain their 100-entry budget. A read
-uses its selected budget for continuation. Both List hosts automatically
-request subsequent pages for the selected level and open branches, with at
-most two concurrent continuations per mounted List. Inactive tabs pause new
-requests. The finder, Graph and CLI retain their own read policies.
+The index resolves candidate domains and occurrence evidence from admitted
+selectors, class and ancestry families, archetype journals, reviewed
+decisions and spells. The app service gives each declaration one owner.
+A shared question owns its answers. A selection from an established
+collection opens a qualified visit to that collection. A choice of class
+or ancestry access across several pools uses one selector visit for all
+applicable answers, even after narrowing to a single source. Only local
+alternatives without their own destination stay on the provider.
 
-The feat browser reads ordered pages for Any level, an exact
-level, or the explicit unlisted group. Class, native ancestry, versatile
-heritage, and archetype use the same browser contract. Membership and
-printed or offered level are selected before the service hydrates the page's
-prerequisites and evidence. A continuation can extend a group without repeating
-its heading. Advancement choices use the class slot's maximum level for Search.
+Reverse links trace an actual answer back to the supplying step. A trace
+can limit sources without shrinking the browsable set. For example, choosing
+Elf through Adopted Ancestry opens Elf feats. Tracing Elven Lore can identify
+both that feat and the ancestry answer. The ancestry record remains a
+reading destination. Revalidate the provider, occurrence, inputs and member
+before applying an arrival. Equal offers can share a display while the
+underlying visits keep distinct terms and receipts. A comparison to a
+narrower selector uses its own destination and supplies no access to the
+broader domain.
+
+Apply feat filters before paging. An exact level uses the archetype's offered
+levels where applicable and the printed level otherwise. Preserve multiple
+witnesses and an unlisted level. Class, general and skill pools also support
+a maximum prefilled from the offer. A tighter filter preserves the offer and
+its structural count. Widening beyond the cap or clearing it releases its
+dependent terms and opens an ordinary visit. The scoped path stores the
+display filter. Offer equality uses the underlying domain before filtering.
+
+The service checks a path against the same reference on every read. It
+resolves the applicable provider and typed inputs before paging. Class
+identity, access to feats and an ancestry identity are distinct. Multiple
+sources of feat access contribute a union within the selector's limits.
+The prior cantrip for a mind is checked against the producer, prompt,
+option and earlier receipt. A known earlier selection can rule out an
+occurrence. An unknown guard stays conditional. Changing a hypothetical
+answer rechecks dependent answers before projecting the new visit.
+A selection can still matter after a step that has no controls of its
+own. Within a verified offer, the service works back from consumers to
+retain only the answers needed along that route. Visiting a step twice
+with the same input and value adds no new support.
+
+A Finder control identifies a pool, a source of benefits or a condition
+that changes the decision itself. Keep exclusions and prior inventory
+requirements visible without asking the reader to reconstruct a character.
+The receipt of a first cantrip through Psychic Dedication can qualify the
+continuation to Psi Development. Keep that evidence local to the path.
+The ordinary spell and a manually supplied cantrip have no such effect.
+
+Each earlier-choice input has a checked domain and a selection limit.
+A candidate can be excluded by an earlier pick, require a match from
+several inputs, or have no dependency on those inputs. For example,
+Through the Gate filters impulses by the indicated elements and retains
+independent feats. A predicate about equipment or a prerequisite with no
+verified link to an earlier choice remains visible as a condition.
+
+List and Graph count distinct next decisions. The index reads the requested record
+keys as a set, combines direct and qualified prerequisite references, removes
+mandatory awards for that pair, then includes independent offers. A selector
+contributes its immediate candidates, except when a declaration offers
+independent slots with separate terms. Count each such offer once, even
+when the pools overlap. Repeated capacity within one offer leaves it a
+single offer. Preserve unrelated routes to the same members.
+A shared decision alongside other destinations contributes one link.
+For a sole shared decision, the source summary counts distinct candidates
+on that path. In both cases the source offers a named choice. Opening
+that choice supplies the candidates. Displayed levels, pick limits and independent
+qualifications stay on the corresponding route. A member's own count can
+change with its provider.
+
+An immediate lasting spell selection contributes the eligible members
+of its spell list. Later additions retain their slot trigger and rank.
+The base list uses the same spell predicate as editable Search. A slot
+alone supplies no selection. Bind the provider and
+each spell to their reviewed source revisions. Keep restrictions such as
+form, tradition, rank and a different mystery with the pick. A lookup of
+an earlier selection, temporary effect or daily spell preparation adds no
+new decision. A conditional bloodline tradition needs evidence from its
+exemplar selection and retains that condition in either direction.
+
+`atlas-record` checks provider declarations and prepares typed membership
+properties. The reader resolves them under its reference generation and pack
+policy. `atlas-app-service` projects links for both views in both directions. A shared
+decision has a stable family key. A character fact uses its canonical
+requirement key. Each can have a separately checked provider, selected member
+or requirement restriction. Matching a fact enables navigation only. A partial
+contribution retains the missing test and a related fact's dependents never
+enter the decision total. Search and CLI retain their own edge sets.
+
+The first unfiltered record Graph page carries the same decisions and facts
+as the corresponding List overview. Instructions for a local pick belong to
+the first page of its options. Render them once inside that section, including
+when a pool link repeats the rule. The record’s qualifications describe the
+visit itself. A record card carries its own forward count even when reached
+in reverse. The role of the relationship determines
+whether that number belongs on the comparison row. A card can represent several validated visits.
+The service compares selection purpose, effective constraints and the
+complete member set before paging or filtering by a browsing maximum.
+List uses the same comparison for reverse links as Graph uses for cards.
+An immediate pick with continuing access shares the full catalog with
+ordinary access. The concrete offer alone supplies the immediate subset
+and any exception for that pick. Independent daily slots retain their own
+identity. A selection of the same member for the same purpose can also
+converge across distinct pools.
+
+The browser retains the exact visits on the drawn connections. It checks
+members against each participating offer and reads effects in their
+respective scopes. It combines the resulting evidence for display only.
+Adding a separate pool supplies no support for a member until that
+connection is drawn. Removing the last support retracts dependent effects.
+Graph counts the named choice once when drawing the source. Only the
+choice supplies a selection edge to a member. A direct offer on a record
+can independently reach the same member.
+Ordinary record links and related views of a fact are navigation. Actual
+prerequisites, conditional contributions and grants retain their evidence.
+
+Finder uses 72-entry pages for direct options, shared choices, collection
+members and sources in both views, including level-filtered collections.
+Ordinary record pages use 72 entries in List and 12 in Graph. Typed
+requirement directions use 100. The separate service read for feat groups
+retains its 96-entry budget for exact and unlisted class feat levels.
+Continuations use the same budget as the initial request. Both List hosts
+automatically request subsequent pages for the selected level and displayed
+groups, with at most two concurrent continuations per mounted List.
+Inactive tabs pause new requests.
+
+The service specifies which level filters each collection supports.
+Finder presents Any level, At level, Up to and Unlisted as applicable.
+Class, native ancestry, versatile heritage and archetype use the same
+collection contract. Membership and printed or offered level are selected
+before the service hydrates prerequisites and evidence. A continuation can
+extend a group without repeating its heading. Advancement choices use the
+class slot's maximum level for Search.
 Structured browsing returns complete ordered directory groups per
-category. The ancestry directory reports exact heritage counts, and the selected
-ancestry's family read carries the heritage record identities. Mixed subject
-search retains its separate continuation.
+category. The ancestry directory reports exact heritage counts. Finder
+uses the heritage collection to browse members. Mixed subject search
+retains its separate continuation.
 
 `BuildArtifactOptions` composes source paths, locale, selected profile configurations, batching/reuse and output paths.
 `CapturedBuildInputs` owns those options, the source capture and verified supplement
@@ -871,6 +1014,12 @@ the selected native tokenizer checks every officially prefixed final input.
 
 ## Runtime paths and setup
 
+The CLI resolves one `AtlasRuntime` and borrows it through `AtlasMaintenance`
+for setup, source refresh and repair. A query-capable command or web service
+attaches its native provider before sharing the runtime. Lexical commands,
+stored-vector comparisons and status can operate without a provider.
+[ADR 0071](decisions/0071-reader-dependencies.md) explains these boundaries.
+
 The workspace lives in platform application-data storage; source checkouts and
 model assets remain in platform cache storage. Explicit repo mode uses
 `.cache/pf2e/<commit>`, `.cache/hf-models` and `.atlas/workspace.sqlite`. Source path,
@@ -879,7 +1028,7 @@ active reference output. Explicit setup overrides update that intent; omitted
 options preserve it. Adding a profile retains already requested profiles.
 
 Runtime composes reference and saved-domain SQL into the release checkpoint and
-one ordered migration ledger. Storage creates new workspaces at schema 59 and
+one ordered migration ledger. Storage creates new workspaces at schema 60 and
 upgrades authenticated schema 42 through 58 workspaces after runtime captures saved
 state in a recovery archive. See
 [release schema and migration admission](decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
@@ -911,7 +1060,7 @@ physical reclamation retain durable maintenance and validated recovery; a failed
 recovery keeps admission closed. Normal setup preserves the workspace file and
 saved tables. Existing pre-release formats are rejected explicitly.
 
-Setup owns source-fetch/offline policy, pinned model preparation and readiness.
+`atlas-maintenance` owns source-fetch and offline policy, pinned model preparation and setup checks.
 Each executable readiness phase checks records and vectors on one admitted
 reference snapshot. Setup reopens the reader after write-capable steps and retains
 its separate workspace identity and revision checks for desktop publication.

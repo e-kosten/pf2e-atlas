@@ -5,7 +5,7 @@ use crate::{
 };
 use atlas_app_model::*;
 use atlas_local_state::{AbilityStateValue, ParticipantAbilityState};
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 fn resting_creature(extra_items: Vec<serde_json::Value>) -> (FixtureWorker, EncounterSummaryView) {
@@ -28,7 +28,7 @@ fn resting_creature(extra_items: Vec<serde_json::Value>) -> (FixtureWorker, Enco
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)

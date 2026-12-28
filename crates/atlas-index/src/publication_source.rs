@@ -1,7 +1,7 @@
 //! Repeatable publication inputs. The writer consumes one bounded record at a time.
 use crate::{SourceArtifactRecordInput, SourceLexicalUnitInput};
 use atlas_domain::{OwnedContentLocator, RecordKey, SearchProfileId, SourcePassageAddress};
-use atlas_embedding::NativeInputDescriptor;
+use atlas_embedding_contract::NativeInputDescriptor;
 use atlas_record::source_record::SourceSearchSelection;
 use serde::{Deserialize, Serialize};
 

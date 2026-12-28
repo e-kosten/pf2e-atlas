@@ -1261,7 +1261,7 @@ fn graph_keeps_attributed_occurrences_and_owned_targets_but_hides_macro_edges() 
 }
 #[test]
 fn many_embedded_spell_units_expand_a_fixed_window_without_a_root_score_bonus() {
-    let spells=(0..1050).map(|i|json!({"_id":format!("{i:016x}"),"name":format!("Spell {i}"),"type":"spell","system":{"description":{"value":format!("<p>Copied spell body {i}.</p>")}}})).collect::<Vec<_>>();
+    let spells = crate::test_support::dense_spell_items();
     let actor = record(
         "actors",
         "Actor",

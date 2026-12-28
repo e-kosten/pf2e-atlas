@@ -1,3 +1,4 @@
+use atlas_embedding_contract::{EmbeddingModelId, EmbeddingRuntimeConfig, embedding_model_spec};
 use atlas_record::progression::EntryTest;
 mod progression;
 use crate::*;
@@ -10,13 +11,13 @@ struct Fixture(PathBuf);
 
 /// An explicit smoke cache is authoritative. Native loaders still verify every
 /// consumed asset; an invalid override must never select another local cache.
-fn native_smoke_cache(model: atlas_embedding::EmbeddingModelId) -> PathBuf {
+fn native_smoke_cache(model: EmbeddingModelId) -> PathBuf {
     let marker = match model {
-        atlas_embedding::EmbeddingModelId::BgeBaseEnV15 => "onnx/model.onnx",
-        atlas_embedding::EmbeddingModelId::EmbeddingGemma300M => "onnx/model.onnx_data",
+        EmbeddingModelId::BgeBaseEnV15 => "onnx/model.onnx",
+        EmbeddingModelId::EmbeddingGemma300M => "onnx/model.onnx_data",
     };
     let has_model = |root: &Path| {
-        atlas_embedding::EmbeddingRuntimeConfig::new(model, root)
+        EmbeddingRuntimeConfig::new(model, root)
             .model_dir()
             .join(marker)
             .is_file()
@@ -360,13 +361,9 @@ fn bounded_cached_native_windows_deduplicate_without_loading_weights() {
     let cache = PathBuf::from(
         std::env::var_os("ATLAS_TEST_MODEL_CACHE").expect("set ATLAS_TEST_MODEL_CACHE"),
     );
-    let source_config = atlas_embedding::EmbeddingRuntimeConfig::new(
-        atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
-        cache,
-    );
+    let source_config = EmbeddingRuntimeConfig::new(EmbeddingModelId::BgeBaseEnV15, cache);
     let tokenizer_cache = fixture.0.join("tokenizer-only");
-    let config =
-        atlas_embedding::EmbeddingRuntimeConfig::new(source_config.model, &tokenizer_cache);
+    let config = EmbeddingRuntimeConfig::new(source_config.model, &tokenizer_cache);
     fs::create_dir_all(config.model_dir()).unwrap();
     fs::copy(
         source_config.model_dir().join("tokenizer.json"),
@@ -508,8 +505,8 @@ fn bounded_cached_native_windows_deduplicate_without_loading_weights() {
 fn published_passage_replay_matches_fresh_selection_after_dependency_changes() {
     let fixture = Fixture::new();
     let mut options = fixture.options();
-    options.search_profiles = vec![atlas_embedding::EmbeddingRuntimeConfig::new(
-        atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+    options.search_profiles = vec![EmbeddingRuntimeConfig::new(
+        EmbeddingModelId::BgeBaseEnV15,
         std::env::var_os("ATLAS_TEST_MODEL_CACHE").expect("set ATLAS_TEST_MODEL_CACHE"),
     )];
     let source_path = fixture.0.join("packs/items/useful.json");
@@ -725,18 +722,15 @@ fn actual_tokenizer_prepares_identity_for_unavailable_authored_names() {
             cache
                 .join(format!(
                     "BAAI/bge-base-en-v1.5/{}/onnx/model.onnx",
-                    atlas_embedding::embedding_model_spec(
-                        atlas_embedding::EmbeddingModelId::BgeBaseEnV15
-                    )
-                    .model_revision
+                    embedding_model_spec(EmbeddingModelId::BgeBaseEnV15).model_revision
                 ))
                 .is_file()
                 .then_some(cache)
         })
         .unwrap();
     let mut options = fixture.options();
-    options.search_profiles = vec![atlas_embedding::EmbeddingRuntimeConfig::new(
-        atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+    options.search_profiles = vec![EmbeddingRuntimeConfig::new(
+        EmbeddingModelId::BgeBaseEnV15,
         cache,
     )];
     for name in [
@@ -1114,7 +1108,7 @@ fn complete_artifact_snapshots_equal_independently_reloaded_source_models() {
 #[test]
 #[ignore = "requires both verified local embedding models; run explicitly"]
 fn published_seed_refresh_infers_only_the_missing_row_and_verifies_both_profiles() {
-    use atlas_embedding::EmbeddingModelId::{BgeBaseEnV15, EmbeddingGemma300M};
+    use atlas_embedding_contract::EmbeddingModelId::{BgeBaseEnV15, EmbeddingGemma300M};
     use atlas_index::{
         EmbeddingSeed, EmbeddingSeedFile, export_embedding_seed, export_embedding_seed_delta,
     };
@@ -1124,7 +1118,7 @@ fn published_seed_refresh_infers_only_the_missing_row_and_verifies_both_profiles
     let mut options = fixture.options();
     options.search_profiles = [BgeBaseEnV15, EmbeddingGemma300M]
         .into_iter()
-        .map(|model| atlas_embedding::EmbeddingRuntimeConfig::new(model, native_smoke_cache(model)))
+        .map(|model| EmbeddingRuntimeConfig::new(model, native_smoke_cache(model)))
         .collect();
     let revision = atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT;
     fn build_seed_fixture<'a>(
@@ -1361,10 +1355,10 @@ fn published_seed_refresh_infers_only_the_missing_row_and_verifies_both_profiles
 #[ignore = "requires verified local BGE assets; run explicitly"]
 fn actual_model_build_reuses_exact_inputs_with_fresh_source_attribution() {
     let fixture = Fixture::new();
-    let cache = native_smoke_cache(atlas_embedding::EmbeddingModelId::BgeBaseEnV15);
+    let cache = native_smoke_cache(EmbeddingModelId::BgeBaseEnV15);
     let mut options = fixture.options();
-    options.search_profiles = vec![atlas_embedding::EmbeddingRuntimeConfig::new(
-        atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+    options.search_profiles = vec![EmbeddingRuntimeConfig::new(
+        EmbeddingModelId::BgeBaseEnV15,
         cache,
     )];
     let first = build_artifact(options.clone()).unwrap();
@@ -1448,7 +1442,6 @@ fn actual_model_build_reuses_exact_inputs_with_fresh_source_attribution() {
 #[test]
 #[ignore = "requires verified local BGE Base/Gemma assets; bounded tiny source only"]
 fn actual_profile_builds_share_preparation_isolate_reuse_and_publish_atomically() {
-    use atlas_embedding::{EmbeddingModelId, EmbeddingRuntimeConfig};
     let cache = native_smoke_cache(EmbeddingModelId::EmbeddingGemma300M);
     let fixture = Fixture::new();
     let mut options = fixture.options();
@@ -1580,7 +1573,9 @@ fn request_test_configuration(options: &BuildArtifactOptions) {
             search_profiles: options
                 .search_profiles
                 .iter()
-                .map(|config| atlas_embedding::profile_for_model(config.model).profile_id())
+                .map(|config| {
+                    atlas_embedding_contract::profile_for_model(config.model).profile_id()
+                })
                 .collect(),
         },
     )
@@ -1588,19 +1583,18 @@ fn request_test_configuration(options: &BuildArtifactOptions) {
     session.commit().unwrap();
 }
 
-fn gemma_only_cache(cache: &Path, fixture_root: &Path) -> atlas_embedding::EmbeddingRuntimeConfig {
-    use atlas_embedding::{EmbeddingModelId, EmbeddingRuntimeConfig};
+fn gemma_only_cache(cache: &Path, fixture_root: &Path) -> EmbeddingRuntimeConfig {
     let isolated = fixture_root.join("gemma-only-cache");
-    let base_token = atlas_embedding::baseline_tokenizer_cache_file(&isolated);
+    let base_token = atlas_embedding_contract::baseline_tokenizer_cache_file(&isolated);
     fs::create_dir_all(base_token.local_path.parent().unwrap()).unwrap();
     fs::copy(
-        atlas_embedding::baseline_tokenizer_cache_file(cache).local_path,
+        atlas_embedding_contract::baseline_tokenizer_cache_file(cache).local_path,
         &base_token.local_path,
     )
     .unwrap();
     let gemma_source = EmbeddingRuntimeConfig::new(EmbeddingModelId::EmbeddingGemma300M, cache);
     let gemma_target = EmbeddingRuntimeConfig::new(EmbeddingModelId::EmbeddingGemma300M, &isolated);
-    for file in atlas_embedding::required_embedding_model_cache_files(&gemma_target) {
+    for file in atlas_embedding_contract::required_embedding_model_cache_files(&gemma_target) {
         fs::create_dir_all(file.local_path.parent().unwrap()).unwrap();
         fs::hard_link(
             gemma_source.model_dir().join(file.source_path),
@@ -1612,10 +1606,7 @@ fn gemma_only_cache(cache: &Path, fixture_root: &Path) -> atlas_embedding::Embed
         !isolated
             .join(format!(
                 "BAAI/bge-base-en-v1.5/{}/onnx/model.onnx",
-                atlas_embedding::embedding_model_spec(
-                    atlas_embedding::EmbeddingModelId::BgeBaseEnV15
-                )
-                .model_revision
+                embedding_model_spec(EmbeddingModelId::BgeBaseEnV15).model_revision
             ))
             .exists()
     );
@@ -1631,10 +1622,7 @@ fn actual_gemma_only_fresh_build_needs_baseline_tokenizer_but_no_base_weights() 
         .find(|p| {
             p.join(format!(
                 "onnx-community/embeddinggemma-300m-ONNX/{}/onnx/model.onnx_data",
-                atlas_embedding::embedding_model_spec(
-                    atlas_embedding::EmbeddingModelId::EmbeddingGemma300M
-                )
-                .model_revision
+                embedding_model_spec(EmbeddingModelId::EmbeddingGemma300M).model_revision
             ))
             .is_file()
         })
@@ -1693,10 +1681,10 @@ fn actual_model_reuse_rejects_corrupted_published_input_metadata() {
             .collect()
     }
     let fixture = Fixture::new();
-    let cache = native_smoke_cache(atlas_embedding::EmbeddingModelId::BgeBaseEnV15);
+    let cache = native_smoke_cache(EmbeddingModelId::BgeBaseEnV15);
     let mut options = fixture.options();
-    options.search_profiles = vec![atlas_embedding::EmbeddingRuntimeConfig::new(
-        atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+    options.search_profiles = vec![EmbeddingRuntimeConfig::new(
+        EmbeddingModelId::BgeBaseEnV15,
         cache,
     )];
     build_artifact(options.clone()).unwrap();
@@ -1719,10 +1707,8 @@ fn actual_model_reuse_rejects_corrupted_published_input_metadata() {
     // A mistaken cache miss would try to load unavailable weights. Requiring the
     // matched-input token error proves rejection precedes inference and publish.
     let original = &options.search_profiles[0];
-    let tokenizer_only = atlas_embedding::EmbeddingRuntimeConfig::new(
-        original.model,
-        fixture.0.join("tokenizer-only-rejection"),
-    );
+    let tokenizer_only =
+        EmbeddingRuntimeConfig::new(original.model, fixture.0.join("tokenizer-only-rejection"));
     fs::create_dir_all(tokenizer_only.model_dir()).unwrap();
     fs::copy(
         original.model_dir().join("tokenizer.json"),
@@ -1942,10 +1928,7 @@ fn actual_complete_source_semantic_preparation_covers_every_selected_body_and_id
             cache
                 .join(format!(
                     "BAAI/bge-base-en-v1.5/{}/onnx/model.onnx",
-                    atlas_embedding::embedding_model_spec(
-                        atlas_embedding::EmbeddingModelId::BgeBaseEnV15
-                    )
-                    .model_revision
+                    embedding_model_spec(EmbeddingModelId::BgeBaseEnV15).model_revision
                 ))
                 .is_file()
                 .then_some(cache)
@@ -1957,8 +1940,8 @@ fn actual_complete_source_semantic_preparation_covers_every_selected_body_and_id
         output_path: temporary.path().join("preparation.sqlite"),
         manifest_path: None,
         locale: "en".into(),
-        search_profiles: vec![atlas_embedding::EmbeddingRuntimeConfig::new(
-            atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+        search_profiles: vec![EmbeddingRuntimeConfig::new(
+            EmbeddingModelId::BgeBaseEnV15,
             cache,
         )],
         reuse_passage_layouts: false,
@@ -2087,7 +2070,7 @@ fn actual_complete_source_semantic_preparation_covers_every_selected_body_and_id
     let evidence =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scratch/ingest-validation");
     fs::create_dir_all(&evidence).unwrap();
-    fs::write(evidence.join("full-semantic-preparation-census.json"),serde_json::to_vec_pretty(&serde_json::json!({"records":prepared.spool.record_count(),"identity_units":identities.len(),"selected_fields":selected_fields,"selected_sections":selected_sections,"selected_body_bytes":selected_bytes,"prepared_inputs":document_units,"exact_input_tokens":tokens,"maximum_input_tokens":max_tokens,"context_shortened":prepared.context_shortened,"policy_version":atlas_embedding::EMBEDDING_UNIT_POLICY_VERSION,"source_fingerprint":prepared.fingerprint.value,"context_sha256":prepared.spool.context().sha256().unwrap(),"content_interpretation_version":prepared.spool.context().content_interpretation_version,"content_selection_version":prepared.spool.context().content_selection_version,"relationship_policy":prepared.spool.context().relationship_policy,"duration_ms":started.elapsed().as_millis(),"inference_performed":false})).unwrap()).unwrap();
+    fs::write(evidence.join("full-semantic-preparation-census.json"),serde_json::to_vec_pretty(&serde_json::json!({"records":prepared.spool.record_count(),"identity_units":identities.len(),"selected_fields":selected_fields,"selected_sections":selected_sections,"selected_body_bytes":selected_bytes,"prepared_inputs":document_units,"exact_input_tokens":tokens,"maximum_input_tokens":max_tokens,"context_shortened":prepared.context_shortened,"policy_version":atlas_embedding_contract::EMBEDDING_UNIT_POLICY_VERSION,"source_fingerprint":prepared.fingerprint.value,"context_sha256":prepared.spool.context().sha256().unwrap(),"content_interpretation_version":prepared.spool.context().content_interpretation_version,"content_selection_version":prepared.spool.context().content_selection_version,"relationship_policy":prepared.spool.context().relationship_policy,"duration_ms":started.elapsed().as_millis(),"inference_performed":false})).unwrap()).unwrap();
 }
 
 #[test]
@@ -2561,8 +2544,8 @@ fn missing_pack_from_outset_is_rejected_before_tokenizer_or_inference() {
     let fixture = Fixture::new();
     fs::remove_dir_all(fixture.0.join("packs/macros")).unwrap();
     let mut options = fixture.options();
-    options.search_profiles = vec![atlas_embedding::EmbeddingRuntimeConfig::new(
-        atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+    options.search_profiles = vec![EmbeddingRuntimeConfig::new(
+        EmbeddingModelId::BgeBaseEnV15,
         fixture.0.join("missing-models"),
     )];
     let error = build_artifact(options).unwrap_err().to_string();

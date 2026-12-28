@@ -14,10 +14,7 @@ import { Outlet, useRouterState } from "@tanstack/react-router";
 import {
   COLOR_SCHEME_STORAGE_KEY,
   applyAtlasDocumentTheme,
-  atlasPopoverStyles,
-  atlasButtonClassNames,
-  atlasRadioStyles,
-  antDesignTheme,
+  atlasControlDefaults,
   type ColorSchemePreference,
   type ResolvedColorScheme,
 } from "../shared/theme/atlasTheme";
@@ -98,23 +95,13 @@ export function AtlasLayout({ routeError }: { routeError?: ReactNode } = {}) {
   };
   return (
     <ConfigProvider
-      theme={antDesignTheme(resolvedColorScheme)}
+      {...atlasControlDefaults[resolvedColorScheme]}
       textArea={{
         styles: {
           textarea: {
             // Autosizing sets the measured height while the browser tracks the caret.
             transitionProperty: "background-color, border-color, box-shadow, color",
           },
-        },
-      }}
-      button={{ classNames: atlasButtonClassNames }}
-      radio={{ styles: atlasRadioStyles(resolvedColorScheme) }}
-      popover={{
-        styles: atlasPopoverStyles(resolvedColorScheme),
-      }}
-      select={{
-        classNames: {
-          popup: { root: "atlas-select-popup", listItem: "atlas-select-option" },
         },
       }}
     >

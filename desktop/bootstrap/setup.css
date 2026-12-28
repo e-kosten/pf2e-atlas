@@ -1,16 +1,10 @@
 :root {
   color-scheme: light dark;
   --paper: var(--opening-paper);
-  --ink: #302018;
+  --ink: var(--setup-secondary-text);
   --quiet: var(--opening-muted);
-  --line: #d5c5ae;
+  --line: var(--setup-line);
   font-family: -apple-system, BlinkMacSystemFont, sans-serif;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #f6ead5;
-    --line: #554333;
-  }
 }
 * {
   box-sizing: border-box;
@@ -82,7 +76,8 @@ input {
 button {
   background: var(--setup-primary);
   color: var(--setup-on-primary);
-  border: 1px solid transparent;
+  border: 1px solid var(--setup-primary-border);
+  font-weight: 600;
 }
 button:enabled:hover {
   background: var(--setup-primary-hover);
@@ -91,6 +86,7 @@ button:enabled:active {
   background: var(--setup-primary-active);
 }
 button.quiet {
+  font-weight: 400;
   background: var(--setup-secondary-bg);
   color: var(--setup-secondary-text);
   border-color: var(--setup-secondary-border);
@@ -108,7 +104,7 @@ button.quiet:enabled:active {
 input {
   background: transparent;
   color: var(--ink);
-  border: 1px solid var(--line);
+  border: 1px solid var(--setup-secondary-border);
 }
 button:disabled {
   opacity: 0.6;
@@ -116,12 +112,12 @@ button:disabled {
 button:focus-visible,
 input:focus-visible,
 summary:focus-visible {
-  outline: 2px solid var(--setup-interaction-border);
+  outline: 2px solid var(--setup-focus);
   outline-offset: 3px;
 }
 progress {
   width: 100%;
-  accent-color: var(--setup-primary);
+  accent-color: var(--setup-progress);
 }
 #phase {
   margin-top: 6px;

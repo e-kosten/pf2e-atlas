@@ -10,7 +10,7 @@ pub(super) fn both() -> IndexBuildInput {
         .context
         .search_profiles
         .push(SourceSearchProfileIdentity::from_spec(
-            atlas_embedding::SEARCH_PROFILES[1],
+            atlas_embedding_contract::SEARCH_PROFILES[1],
         ));
     let alternate = input.records[1].record.key().clone();
     let mut units = input.semantic_units.clone();
@@ -182,7 +182,7 @@ fn full_segmentation_digest_changes_generation_and_invalidates_each_affected_pro
     let input = both();
     let shared = input.context.preparation_sha256().unwrap();
     let generation = input.context.sha256().unwrap();
-    let digest = atlas_embedding::BASELINE_SEGMENTATION_TOKENIZER_SHA256;
+    let digest = atlas_embedding_contract::BASELINE_SEGMENTATION_TOKENIZER_SHA256;
     let changed_digest = format!("{}{}", &digest[..8], "0".repeat(56));
     for affected in 0..input.context.search_profiles.len() {
         let (_dir, path) = build(&input);
@@ -287,7 +287,7 @@ fn adding_and_removing_profile_preserves_existing_vector_rows() {
                 .context
                 .search_profiles
                 .push(SourceSearchProfileIdentity::from_spec(
-                    atlas_embedding::SEARCH_PROFILES[1],
+                    atlas_embedding_contract::SEARCH_PROFILES[1],
                 ));
             let alternate = input.records[1].record.key();
             let mut units = input.semantic_units.clone();
@@ -402,7 +402,8 @@ fn vector_storage_dimensions_belong_to_each_model_identity() {
     atlas_sqlite_vec::register_sqlite_vec_auto_extension().unwrap();
     let connection = rusqlite::Connection::open_in_memory().unwrap();
     for dimensions in [3, 7] {
-        let mut model = SourceSearchProfileIdentity::from_spec(atlas_embedding::SEARCH_PROFILES[0]);
+        let mut model =
+            SourceSearchProfileIdentity::from_spec(atlas_embedding_contract::SEARCH_PROFILES[0]);
         model.dimensions = dimensions;
         let table = crate::schema::native_vector_table(&model).unwrap();
         connection

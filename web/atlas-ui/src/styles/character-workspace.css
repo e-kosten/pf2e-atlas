@@ -497,7 +497,7 @@ strong.character-status__readout {
   white-space: nowrap;
 }
 .character-sheet [tabindex="-1"]:focus-visible {
-  outline: 2px solid var(--link);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 @container character-checks (min-width: 42rem) {

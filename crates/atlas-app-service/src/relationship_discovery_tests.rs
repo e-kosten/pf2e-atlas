@@ -3,12 +3,12 @@ use crate::{
 };
 use atlas_app_model::*;
 use atlas_domain::{QueryFacetOutcome, QueryLiteral};
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 fn fixture() -> crate::test_support::FixtureWorker {
     fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![
                 record(
                     "items",

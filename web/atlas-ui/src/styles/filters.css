@@ -115,6 +115,10 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
+.common-choice-options[data-paged] {
+  block-size: min(288px, max(96px, 100dvh - 224px));
+  scrollbar-gutter: stable;
+}
 .common-choice-option {
   display: flex;
   align-items: center;
@@ -167,7 +171,7 @@
   contain-intrinsic-size: auto 36px;
 }
 .common-choice-options .common-choice-row:focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .common-choice-marker {
@@ -184,6 +188,12 @@
   gap: 8px;
   padding-top: 8px;
   border-top: 1px solid var(--line);
+}
+/* Keep the current page action focusable during the request and at the
+   boundary. Native disabled would drop keyboard focus from the popup. */
+.common-choice-footer button[aria-disabled="true"] {
+  cursor: not-allowed;
+  opacity: 0.5;
 }
 .common-choice-progress {
   display: flex;
@@ -745,13 +755,13 @@
     box-shadow var(--choice-field-motion);
 }
 .common-choice-operand:hover {
-  border-color: var(--primary-hover);
+  border-color: var(--selection-border);
 }
 .common-choice-operand:has(> .common-choice-operand__opener[aria-expanded="true"]) {
-  border-color: var(--primary);
+  border-color: var(--selection-border);
 }
 .common-choice-operand:has(> .common-choice-operand__opener:focus-visible) {
-  border-color: var(--primary);
+  border-color: var(--focus);
   box-shadow: 0 0 0 var(--choice-field-outline-width) var(--choice-field-outline);
 }
 .common-choice-operand__opener,
@@ -869,7 +879,7 @@
 }
 .common-choice-operand__chip-close:focus-visible,
 .common-choice-operand__clear:focus-visible {
-  outline: 1px solid var(--primary);
+  outline: 2px solid var(--focus);
   outline-offset: -1px;
 }
 .common-choice-menu[data-reference-picker] {

@@ -190,6 +190,9 @@ impl ClassScheduleKind {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ClassScheduleChoiceView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub progression: Option<crate::ProgressionLinkView>,
     pub kind: ClassScheduleKind,
     pub search: Option<atlas_domain::QueryPredicate>,
 }

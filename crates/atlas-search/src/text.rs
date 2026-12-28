@@ -807,7 +807,3 @@ impl AtlasRetrievalService {
         Ok(())
     }
 }
-
-#[cfg(test)]
-#[path = "text_inference_tests.rs"]
-mod inference_tests;

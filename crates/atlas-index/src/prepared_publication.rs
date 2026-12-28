@@ -4,7 +4,7 @@ use crate::{
     BuildFileUsage, IndexError, PublicationSpool, SourceArtifactBuildContext,
     SourceSearchProfileIdentity,
 };
-use atlas_embedding::NativeInputDescriptor;
+use atlas_embedding_contract::NativeInputDescriptor;
 use atlas_storage::{ReferenceRepair, UpdateOwner, Workspace};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::Path;

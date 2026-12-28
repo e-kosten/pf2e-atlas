@@ -4,12 +4,12 @@ use atlas_app_model::{
     AppErrorCode, AppRecoverableAction, RetrievalModeView, SearchCriteria, SearchModeSummary,
     SearchPageRequest, SearchResultsRequest,
 };
-use atlas_search::test_support::{input, open_input_fixture, open_source_fixture, record};
+use atlas_search::test_support::{input, prepare_input_fixture, prepare_source_fixture, record};
 use serde_json::json;
 
 fn fixture(semantic: bool) -> (FixtureWorker, RetrievalExecutor) {
     let executor = RetrievalExecutor::from_test_fixture_factory(2, 16, move || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             (0..4)
                 .map(|i| {
                     record(
@@ -109,7 +109,7 @@ fn exact_journal_page_links_are_scoped_bounded_and_independent_of_passage_eviden
                 };
                 json!({"name":name,"type":"text"})
             }));
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "journals",
@@ -180,6 +180,7 @@ fn exact_journal_page_links_are_scoped_bounded_and_independent_of_passage_eviden
             assert!(link.navigation.field.is_none() && link.navigation.passage.is_none());
             if detail == SearchResultDetail::Records {
                 let mut open = atlas_app_model::RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: Some(page.artifact_generation.clone()),
                     spell_rank: None,
@@ -255,7 +256,7 @@ fn exact_journal_page_links_are_scoped_bounded_and_independent_of_passage_eviden
 #[test]
 fn selected_profile_is_request_local_and_stored_similar_and_lexical_need_no_model_assets() {
     let executor = RetrievalExecutor::from_test_fixture_factory(2, 16, || {
-        Ok(open_input_fixture(atlas_search::test_support::input_with_both_profiles((0..3).map(|i|record("items","Item",json!({"_id":format!("{i:016}"),"name":format!("Record {i}"),"type":"effect"}))).collect()))?)
+        Ok(prepare_input_fixture(atlas_search::test_support::input_with_both_profiles((0..3).map(|i|record("items","Item",json!({"_id":format!("{i:016}"),"name":format!("Record {i}"),"type":"effect"}))).collect()))?)
     });
     let worker = fixture_worker_with_executor(executor).worker;
     let execution = crate::ReadExecutionContext::uncancellable();
@@ -676,7 +677,7 @@ fn restarted_service_rejects_prior_pages_when_only_build_context_changes() {
                 for record in &mut built.records {
                     record.preparation_context_hash = built.context.preparation_sha256()?;
                 }
-                Ok(open_input_fixture(built)?)
+                Ok(prepare_input_fixture(built)?)
             },
         ))
     };
@@ -760,7 +761,7 @@ fn invalid_pages_and_missing_similar_seeds_remain_explicit_errors() {
 fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guards() {
     use atlas_app_model::RelationshipOccurrencesRequest;
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![
                 record(
                     "items",
@@ -924,7 +925,7 @@ fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guar
 fn relationship_source_navigation_opens_structured_owner_and_precise_prose_field() {
     use atlas_app_model::RecordDetailRequest;
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![
                 record(
                     "items",
@@ -981,6 +982,7 @@ fn relationship_source_navigation_opens_structured_owner_and_precise_prose_field
         let opened = f
             .worker
             .record_detail_at(RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: navigation.spell_rank,
@@ -1090,7 +1092,7 @@ fn similarity_inventory_and_explicit_parts_share_generation_and_effective_config
             unit.vector.fill(0.0);
             unit.vector[0] = 1.0;
         }
-        Ok(open_input_fixture(data)?)
+        Ok(prepare_input_fixture(data)?)
     });
     let fixture = fixture_worker_with_executor(executor);
     let execution = crate::ReadExecutionContext::uncancellable();
@@ -1225,7 +1227,7 @@ fn core_source_acknowledges_identity_and_prose_and_identity_navigation_opens_the
             unit.vector.fill(0.0);
             unit.vector[0] = 1.0;
         }
-        Ok(open_input_fixture(data)?)
+        Ok(prepare_input_fixture(data)?)
     });
     let fixture = fixture_worker_with_executor(executor);
     let execution = crate::ReadExecutionContext::uncancellable();
@@ -1299,6 +1301,7 @@ fn core_source_acknowledges_identity_and_prose_and_identity_navigation_opens_the
     let detail = fixture
         .worker
         .record_detail_at(atlas_app_model::RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -1315,7 +1318,7 @@ fn core_source_acknowledges_identity_and_prose_and_identity_navigation_opens_the
 #[test]
 fn core_text_scope_restricts_existing_owned_names_without_adding_paragraph_fts() {
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_input_fixture(input(
+        Ok(prepare_input_fixture(input(
             vec![record(
                 "actors",
                 "Actor",
@@ -1413,7 +1416,7 @@ fn similarity_section_labels_preserve_authored_headings_and_navigate_checked_sou
             } else {
                 input(sources, false)
             };
-            Ok(open_input_fixture(data)?)
+            Ok(prepare_input_fixture(data)?)
         });
         let fixture = fixture_worker_with_executor(executor);
         let execution = crate::ReadExecutionContext::uncancellable();
@@ -1524,6 +1527,7 @@ fn similarity_section_labels_preserve_authored_headings_and_navigate_checked_sou
             let detail = fixture
                 .worker
                 .record_detail_at(atlas_app_model::RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     spell_rank: None,
@@ -1632,7 +1636,7 @@ fn connected_picker_uses_complete_static_scope_and_its_own_filters_before_paging
                 json!({"_id":"unlinked00000000", "name":"Unlinked target", "type":"weapon"}),
             ),
         ]);
-        Ok(open_input_fixture(input(records, false))?)
+        Ok(prepare_input_fixture(input(records, false))?)
     });
     let worker = fixture_worker_with_executor(executor).worker;
     let execution = crate::ReadExecutionContext::uncancellable();
@@ -1751,7 +1755,7 @@ fn connected_picker_uses_complete_static_scope_and_its_own_filters_before_paging
 fn link_edit_self_exclusion_and_counts_use_the_same_static_connected_scope() {
     use atlas_app_model::{ConnectionScopeView, FilterDiscoveryContext};
     let executor = RetrievalExecutor::from_test_fixture_factory(2, 16, || {
-        Ok(open_input_fixture(input(
+        Ok(prepare_input_fixture(input(
             vec![
                 record(
                     "items",
@@ -1918,7 +1922,7 @@ fn standalone_journal_results_are_ordered_before_paging_without_repeating_the_ti
         1,
         8,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "journals",
@@ -2024,7 +2028,7 @@ fn standalone_journal_results_are_ordered_before_paging_without_repeating_the_ti
 fn journal_only_pages_require_explicit_positive_kind_scope_and_respect_search_content() {
     let fixture =
         fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 8, || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record(
                     "journals",
                     "JournalEntry",
@@ -2136,7 +2140,7 @@ fn promoted_page_is_removed_before_counting_other_exact_links_on_its_journal() {
                 json!({"_id":id,"name":"Alter Ego","type":"text",
                     "text":{"format":1,"content":"<p>Useful mechanics.</p>"}})
             });
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record(
                     "journals",
                     "JournalEntry",
@@ -2196,7 +2200,7 @@ fn proficiency_search_filters_without_adding_result_explanations() {
         );
         fixture.context.reference_preparation = Some(crate::progression::graph_preparation());
         fixture.records[0].preparation_context_hash = fixture.context.preparation_sha256().unwrap();
-        Ok(open_input_fixture(fixture)?)
+        Ok(prepare_input_fixture(fixture)?)
     });
     let f = fixture_worker_with_executor(executor);
     let execution = crate::ReadExecutionContext::uncancellable();

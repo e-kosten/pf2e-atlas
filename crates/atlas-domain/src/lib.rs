@@ -13,6 +13,8 @@ pub use proficiency::{
     Expiration, GrantLifetime, ProficiencyChange, ProficiencyState, ProhibitedUse,
     ScopedPermission, SelectionPool,
 };
+mod build_choice;
+pub use build_choice::BuildChoice;
 mod decision;
 pub use decision::{
     BoundRank, Choice, ContributionGroup, Domain, Effect, EffectAddress, Grant, Literal,

@@ -132,7 +132,7 @@
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 12px 8px;
 }
 
 .encounter-condition-footer > :last-child {
@@ -245,6 +245,10 @@
   visibility: hidden;
 }
 @media (max-width: 480px) {
+  /* Keep Apply on the same row so the footer leaves room for the HP choice. */
+  .encounter-condition-footer .ant-btn {
+    padding-inline: var(--space-control);
+  }
   .encounter-persistent-recovery-row--resolved {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -273,6 +277,11 @@
 .encounter-persistent-precedence-handle {
   touch-action: none;
   flex-shrink: 0;
+}
+/* The first column sits flush against the modal's scroll boundary. */
+.encounter-persistent-precedence-handle.ant-btn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
 }
 .encounter-persistent-precedence-label {
   flex: 1;

@@ -5,6 +5,30 @@ per project, alongside interaction and transition assertions. References are
 separated by OS and project; keep the pinned Playwright version, viewport, theme
 and fixture state identical. See CONTRIBUTING.md for deliberate capture/review.
 
+## Parchment and Sealing wax
+
+The theme changes all ten checkpoints in each project. The roster and editor
+share warm surfaces, a brass primary action, blue focus and outlined HP. Titled
+forms gain a fine rule. The phone WebKit preview keeps the HP checkbox above
+the footer in both pending and settled states.
+
+The macOS captures used Playwright 1.65.1 on macOS 27.2.1 arm64 across all
+four projects. The first pass used 897f70123 with a stable disabled-button
+weight. Only the disabled Start turn and Roll labels and their button bounds
+changed from that parent. The phone projects were recaptured on b970b534d
+with narrower horizontal button padding to accommodate wider Linux fonts.
+Only footer buttons changed in the eight affected phone frames.
+
+The [Linux capture](https://github.com/e-kosten/pf2e-atlas/actions/runs/52172084578)
+used the fixture from [PR #593 CI](https://github.com/e-kosten/pf2e-atlas/actions/runs/52171403504),
+merge commit 6bbab22a59941140b0e53f5712ba6063689bdc20 for head f8cbab1a0
+on Ubuntu 24.04 x64 with Playwright 1.65.1. All 12 interaction tests passed
+during capture across the four projects.
+
+Review against main at 5b2860e23 also covered the inset grip focus, fallback
+after removal, recovery anchor, Quickened restrictions and turn damage.
+Ordinary runs retain exact pixel comparisons and the interaction checks.
+
 ## Short encounter roster actions
 
 Short rosters place Add and Roll initiative immediately below the participants.

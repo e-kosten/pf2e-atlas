@@ -13,9 +13,15 @@ export function WorkspaceContextBar({
   return (
     <header className="workspace-context-bar">
       {parentLink && <div>{parentLink}</div>}
-      <div className="workspace-context-bar__main">
+      <div
+        className={
+          title
+            ? "workspace-context-bar__main atlas-title-row"
+            : "workspace-context-bar__main"
+        }
+      >
         <div className="workspace-context-bar__identity">
-          {title && <h2>{title}</h2>}
+          {title && <h2 className="atlas-title">{title}</h2>}
         </div>
         {actions && (
           <div className="action-group workspace-context-bar__actions">{actions}</div>

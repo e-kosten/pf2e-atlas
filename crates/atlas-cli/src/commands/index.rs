@@ -1,8 +1,6 @@
 use atlas_cli_support::write_json_data;
-use atlas_embedding::EmbeddingRuntimeConfig;
-use atlas_ingest::{BuildArtifactOptions, build_artifact_with_revision};
 use atlas_runtime::{
-    AtlasPathMode, AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions, SetupTarget,
+    AtlasPathMode, AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions, ReferenceTarget,
 };
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -13,10 +11,10 @@ pub(crate) fn run_index_build(options: BuildIndexOptions) -> Result<ExitCode, St
     let json = options.json;
     match build_index(options) {
         Ok(report) => write_build_report(report, json),
-        Err(atlas_runtime::ReferenceBuildError::InvalidInput(message)) => {
+        Err(atlas_maintenance::ReferenceBuildError::InvalidInput(message)) => {
             super::product::command_error(json, "invalid_input", message, 2)
         }
-        Err(atlas_runtime::ReferenceBuildError::Environment(message)) => {
+        Err(atlas_maintenance::ReferenceBuildError::Environment(message)) => {
             super::product::command_error(json, "index_build_failed", message, 3)
         }
     }
@@ -24,7 +22,7 @@ pub(crate) fn run_index_build(options: BuildIndexOptions) -> Result<ExitCode, St
 
 fn build_index(
     options: BuildIndexOptions,
-) -> Result<atlas_ingest::BuildArtifactReport, atlas_runtime::ReferenceBuildError> {
+) -> Result<atlas_maintenance::BuildArtifactReport, atlas_maintenance::ReferenceBuildError> {
     let runtime = AtlasRuntime::resolve(AtlasRuntimeOptions {
         default_search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),
         path_mode: crate::cli::runtime_path_mode(options.path_mode),
@@ -35,57 +33,19 @@ fn build_index(
         },
     })
     .map_err(|e| e.to_string())?;
-    let workspace = runtime
-        .workspace_location()
-        .map_err(|error| error.to_string())?;
-    let _setup = workspace.setup_guard().map_err(|error| error.to_string())?;
-    let configuration = runtime.configure_reference_build(
-        &atlas_runtime::RuntimeSetupOptions {
+    let report = atlas_maintenance::AtlasMaintenance::new(&runtime).build_reference(
+        atlas_maintenance::ReferenceBuildOptions {
             target: if options.no_embeddings {
-                SetupTarget::Records
+                ReferenceTarget::Records
             } else {
-                SetupTarget::Full
+                ReferenceTarget::Full
             },
             locale: options.locale,
             search_profiles: options.search_profiles,
-            ..Default::default()
-        },
-        options.manifest.as_deref(),
-    )?;
-    if options.embedding_batch_size == 0 && !configuration.search_profiles.is_empty() {
-        return Err(atlas_runtime::ReferenceBuildError::InvalidInput(
-            "Embedding batch size must be greater than zero.".into(),
-        ));
-    }
-    let paths = runtime.paths();
-    let workspace =
-        atlas_runtime::initialize_workspace(&paths.index_path).map_err(|e| e.to_string())?;
-    let revision = runtime.verified_source_revision(&configuration);
-    let report = build_artifact_with_revision(
-        &workspace,
-        atlas_runtime::WORKSPACE_SCHEMA_VERSION,
-        BuildArtifactOptions {
-            source_root: configuration.source_root,
-            output_path: paths.index_path.clone(),
-            manifest_path: configuration.manifest_path,
-            locale: configuration.indexing_locale,
-            search_profiles: configuration
-                .search_profiles
-                .into_iter()
-                .map(|id| {
-                    atlas_embedding::search_profile(&id)
-                        .map(|profile| {
-                            EmbeddingRuntimeConfig::new(profile.model, &paths.embedding_cache_root)
-                        })
-                        .map_err(|e| e.to_string())
-                })
-                .collect::<Result<Vec<_>, _>>()?,
-            reuse_passage_layouts: true,
             embedding_batch_size: options.embedding_batch_size,
+            manifest: options.manifest,
         },
-        revision,
-    )
-    .map_err(|e| e.to_string())?;
+    )?;
     tracing::info!(target:"atlas_progress",complete=true,"Index build finished");
     Ok(report)
 }
@@ -102,7 +62,8 @@ pub(crate) fn run_index_rebuild(options: RebuildIndexOptions) -> Result<ExitCode
     })
     .map_err(|e| e.to_string())
     .and_then(|runtime| {
-        runtime.rebuild_reference(options.source.as_deref(), options.manifest.as_deref())
+        atlas_maintenance::AtlasMaintenance::new(&runtime)
+            .rebuild_reference(options.source.as_deref(), options.manifest.as_deref())
     });
     match result {
         Ok(report) => {
@@ -116,7 +77,7 @@ pub(crate) fn run_index_rebuild(options: RebuildIndexOptions) -> Result<ExitCode
 }
 
 fn write_build_report(
-    report: atlas_ingest::BuildArtifactReport,
+    report: atlas_maintenance::BuildArtifactReport,
     json: bool,
 ) -> Result<ExitCode, String> {
     if json {
@@ -227,11 +188,11 @@ pub(crate) fn run_index_validate(options: ValidateIndexOptions) -> Result<ExitCo
     })
 }
 
-fn diagnostic_target(no_embeddings: bool) -> SetupTarget {
+fn diagnostic_target(no_embeddings: bool) -> ReferenceTarget {
     if no_embeddings {
-        SetupTarget::Records
+        ReferenceTarget::Records
     } else {
-        SetupTarget::Full
+        ReferenceTarget::Full
     }
 }
 

@@ -305,6 +305,10 @@ for entry in \
   'desktop/release-config.mjs:desktop release windows-desktop' \
   'crates/atlas-cli/src/commands/web/managed.rs:desktop rust windows-desktop' \
   'crates/atlas-desktop-protocol/src/lib.rs:browser desktop rust windows-desktop' \
+  'crates/atlas-maintenance/src/setup.rs:browser desktop rust windows-desktop' \
+  'crates/atlas-maintenance/src/desktop_reference.rs:browser desktop rust windows-desktop' \
+  'crates/atlas-runtime/embedding-seeds.json:browser desktop rust windows-desktop' \
+  'crates/atlas-embedding-contract/src/catalog.rs:browser desktop rust' \
   'crates/atlas-search/src/lib.rs:browser desktop rust' \
   'crates/atlas-web/src/assets.rs:browser desktop rust windows-desktop' \
   'dev-tools/source-contracts/source-pin.json:source windows-desktop' \
@@ -318,6 +322,7 @@ for entry in \
   'web/atlas-ui/playwright.config.ts:corpus web-format' \
   'web/atlas-ui/e2e/journeys.spec.ts:corpus web-format' \
   'web/atlas-ui/e2e/devices/journeys.spec.ts:browser web-format' \
+  'web/atlas-ui/e2e/renderedContrast.ts:browser corpus web-format' \
   'web/atlas-ui/e2e/readingUrl.ts:browser corpus web-format'; do
   printf '%s\n' "${entry%:*}" >"$fixture/paths-input"
   (cd "$fixture"; scripts/verify-changed.sh --paths-file paths-input --list) >"$check_output"

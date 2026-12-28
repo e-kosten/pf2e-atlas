@@ -115,7 +115,7 @@ fn context(n: usize, semantic: bool) -> SourceArtifactBuildContext {
         fts_tokenizer: "unicode61 remove_diacritics 2".into(),
         search_profiles: if semantic {
             vec![SourceSearchProfileIdentity::from_spec(
-                atlas_embedding::SEARCH_PROFILES[0],
+                atlas_embedding_contract::SEARCH_PROFILES[0],
             )]
         } else {
             vec![]

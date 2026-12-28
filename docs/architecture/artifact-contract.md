@@ -428,6 +428,20 @@ The source refresh advances `record-progression/v13` to
 the query catalog from 25 to 26. Setup preserves saved records, their stable
 IDs and compatible embeddings. A stale reference cannot serve reads.
 
+`record-progression/v19` adds reviewed decision routes and candidate
+properties to the existing selector header. The declaration catalog participates
+in reference freshness. Run `atlas setup --check` and `atlas setup` for the
+reference refresh. The workspace schema and saved data stay unchanged.
+Older binaries reject the refreshed reference.
+
+`record-progression/v20` stores effective feat roles and reviewed skill
+associations in the existing membership header. Verified restricted picks
+use the class advancement header. The bundled rulings participate in
+preparation freshness. Run `atlas setup --check` and `atlas setup` once
+to refresh the reference, including previously prepared archetype offers.
+This change preserves the workspace schema, saved data and stable record
+identities. A binary expecting the previous recipe rejects the new reference.
+
 Migration retains populated legacy header sections and compatible record
 edges until preparation. An empty array becomes an absent section. Old
 outcome ordinals cannot identify a new effect, so migration discards all
@@ -848,6 +862,11 @@ bounded check; nonempty results retain ambiguity and truncation. These suggestio
 never change identity or remove independently matching results.
 
 ## Publication, readers and validation
+
+[Maintenance](../../crates/atlas-maintenance/README.md) requests publication
+through the existing ingest, index and storage owners. Readers and native
+execution share the [embedding contract](../../crates/atlas-embedding-contract/README.md).
+Moving these Rust owners leaves the stored recipes and model identities intact.
 
 Canonical reference publication retains exact namespace/token and source-rule
 identities, source catalog/localization evidence, selected prepared definitions

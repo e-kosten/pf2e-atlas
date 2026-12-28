@@ -1,6 +1,6 @@
 use crate::{executor::RetrievalExecutor, test_support::*};
 use atlas_app_model::*;
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 fn fixture(host: &str, target: &str) -> FixtureWorker {
@@ -8,7 +8,7 @@ fn fixture(host: &str, target: &str) -> FixtureWorker {
         let host = host.to_string();
         let target = target.to_string();
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "spells",
@@ -142,6 +142,7 @@ fn inline_content_preserves_checked_embed_landing_in_body_and_section_sidecar() 
         },
     };
     let mut request = RecordDetailRequest {
+        include_build_choices: false,
         include_section_rendering: true,
         expected_artifact_generation: None,
         spell_rank: None,
@@ -412,7 +413,7 @@ fn inline_content_stops_at_the_depth_limit_without_losing_following_rules() {
                 "system":{"description":{"value":format!("<p>Rules at depth {depth}.</p><p>@Embed[Compendium.pf2e.actions.Item.depth{:011} inline]</p>", depth + 1)}}
             })));
             }
-            Ok(open_source_fixture(records, false)?)
+            Ok(prepare_source_fixture(records, false)?)
         },
     ));
     let detail = f.worker.record_detail("spells:hostSpell1000000").unwrap();

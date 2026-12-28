@@ -154,6 +154,7 @@ export function EncounterTurnResources({
                       : "Restore reaction"
                 }
                 aria-pressed={grantReaction ? undefined : Number(stock) > 0}
+                className="encounter-resource-slot"
                 color={Number(stock) > 0 ? "primary" : "default"}
                 variant={Number(stock) > 0 ? "solid" : "outlined"}
                 icon={
@@ -397,6 +398,7 @@ function ResourceCounter({
             aria-pressed={available}
             disabled={disabled || !canEdit || (available && !canSpend)}
             aria-disabled={pending || disabled || !canEdit || (available && !canSpend)}
+            className="encounter-resource-slot"
             color={available ? "primary" : "default"}
             variant={available ? "solid" : "outlined"}
             icon={

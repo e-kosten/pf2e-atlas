@@ -114,6 +114,30 @@ fn selector(
     }))
 }
 
+/// The prepared selection address is the same whether a member is reached
+/// through a named selector or through an individual qualified pool.
+pub(super) fn selection(
+    source: &SourceContentLocator,
+    mechanism: &AccessMechanism,
+    member: &RecordKey,
+    level: Option<u8>,
+) -> crate::AppServiceResult<Option<Occurrence>> {
+    let AccessMechanism::Selectable { pool, .. } = mechanism else {
+        return Ok(None);
+    };
+    let invalid = || crate::AppServiceError::invalid_request("This selection is unavailable.");
+    let name = serde_json::to_value(pool).map_err(|_| invalid())?;
+    let access = IndexedFeatAccess {
+        occurrence_id: format!("choice:{}", name.as_str().ok_or_else(invalid)?),
+        fact: atlas_record::progression::access::FeatAccess {
+            source: source.clone(),
+            target: member.clone(),
+            mechanism: mechanism.clone(),
+        },
+    };
+    Ok(explicit(&access, member, level))
+}
+
 pub(super) fn explicit(
     route: &IndexedFeatAccess,
     target: &RecordKey,
@@ -305,6 +329,7 @@ pub(super) fn occurrence(
     let target = target.to_string();
     let id = self::occurrence_id(&provider, &target, occurrence_id);
     let (kind, label) = match &mechanism {
+        Mechanism::BuildChoice { .. } => (Role::Offer, "Potential choice"),
         Mechanism::ClassFeat {} => (Role::Offer, "Class feat"),
         Mechanism::ArchetypeFeat {
             skill_feat: true, ..

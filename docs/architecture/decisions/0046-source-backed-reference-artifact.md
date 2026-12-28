@@ -54,6 +54,15 @@ Explicit key scopes, saved-list membership and lexical candidate checks keep
 the correlated collection test. Discovery binds eligibility to its current root
 and applies the remaining same-member predicates after removing the edited clause.
 
+Feat exploration separates literal source traits from the effective cost
+of a pick. Foundry supplies category defaults even when a trait is absent.
+The explicit Skill trait and archetype listings on Crusader’s Masquerade
+and I Knew the Heroes establish their Skill cost despite their Class category.
+Preparing one interpretation for selectors and offered routes keeps access
+consistent while literal Search filters remain reproducible. A scheduled
+opportunity describes when to choose. Making every candidate a grant from
+every class would obscure the sources that actually provide the feat.
+
 Positive progression traversal uses its directed record membership directly.
 Each hop selects one of the requested roles, independently of which Graph
 section presents the receipt. Other Boolean shapes, negative membership and

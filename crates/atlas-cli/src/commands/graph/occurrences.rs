@@ -42,6 +42,9 @@ pub(crate) fn run(options: GraphOccurrencesOptions) -> Result<ExitCode, String> 
         let result = match app_result(
             service.record_progression(
                 ProgressionRequest {
+                    include_build_choices: false,
+                    include_option_counts: false,
+                    visit_scope: None,
                     record_key: record.clone(),
                     artifact_generation: options.artifact_generation,
                     read: ProgressionRead::SearchMatches {

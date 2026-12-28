@@ -99,7 +99,7 @@ pub(crate) fn profile(
         .map(|chapter| journal(retrieval, chapter))
         .transpose()?
         .flatten();
-    let advancement = advancement(&schedule, retrieval, journal.as_ref())?;
+    let advancement = advancement(key, &schedule, retrieval, journal.as_ref())?;
     let spell_search = match schedule.slug.as_deref() {
         Some(slug) => spell_search::project(schedule.spell_lists, slug, retrieval)?,
         None => None,
@@ -167,6 +167,7 @@ pub(crate) fn profile(
 }
 
 pub(crate) fn advancement(
+    owner: &RecordKey,
     schedule: &ClassSchedule,
     retrieval: &AtlasRetrievalService,
     source: Option<&ClassJournalView>,
@@ -252,12 +253,19 @@ pub(crate) fn advancement(
         (ClassScheduleKind::SkillIncrease, &schedule.increase_levels),
     ] {
         if let Some(levels) = &levels.value {
-            for &level in levels {
+            for (position, &level) in levels.iter().enumerate() {
                 let choices = &mut rows.entry(level).or_insert_with(|| row(level)).choices;
-                if !choices.iter().any(|choice| choice.kind == kind) {
+                let progression = if schedule.slug.is_some() {
+                    crate::progression::scheduled_link(owner, kind, level, position)?
+                } else {
+                    None
+                };
+                if progression.is_some() || !choices.iter().any(|choice| choice.kind == kind) {
                     choices.push(ClassScheduleChoiceView {
                         kind,
-                        search: feat_slot_search(kind, level, schedule.slug.as_deref()),
+                        progression,
+                        search: (kind == ClassScheduleKind::AncestryFeat)
+                            .then(|| ancestry_search(level)),
                     });
                 }
             }
@@ -419,32 +427,14 @@ fn feat_search(slug: &str) -> ReferenceFilterActionView {
     }
 }
 
-fn feat_slot_search(
-    kind: ClassScheduleKind,
-    level: u8,
-    class_slug: Option<&str>,
-) -> Option<QueryPredicate> {
-    let mut children = match kind {
-        ClassScheduleKind::AncestryFeat => vec![feat_kind("ancestry_feat")],
-        ClassScheduleKind::ClassFeat => class_feat_filters(class_slug?).into(),
-        ClassScheduleKind::GeneralFeat => vec![
-            QueryPredicate::new(QueryExpression::In {
-                field: "kind".into(),
-                values: ["general_feat", "skill_feat"]
-                    .map(|kind| QueryLiteral::String(kind.into()))
-                    .into(),
-            }),
-            trait_filter(QuerySetMatch::IncludesAny, "general"),
-        ],
-        ClassScheduleKind::SkillFeat => vec![feat_kind("skill_feat")],
-        ClassScheduleKind::SkillIncrease => return None,
-    };
+fn ancestry_search(level: u8) -> QueryPredicate {
+    let mut children = vec![feat_kind("ancestry_feat")];
     children.push(QueryPredicate::new(QueryExpression::Compare {
         field: "level".into(),
         op: QueryCompare::Lte,
         value: QueryLiteral::Number(level.into()),
     }));
-    Some(QueryPredicate::new(QueryExpression::AllOf { children }))
+    QueryPredicate::new(QueryExpression::AllOf { children })
 }
 
 fn class_feat_filters(slug: &str) -> [QueryPredicate; 3] {

@@ -10,17 +10,6 @@
   overflow: auto;
 }
 
-.result-row {
-  cursor: pointer;
-}
-.result-row--selected > td {
-  background: var(--selection-bg);
-}
-.result-row:focus-visible {
-  outline: 2px solid var(--selection-border);
-  outline-offset: -2px;
-}
-
 .panel-heading {
   display: flex;
   align-items: center;

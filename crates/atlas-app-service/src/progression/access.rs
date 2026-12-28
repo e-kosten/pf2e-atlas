@@ -26,13 +26,16 @@ use std::collections::{BTreeMap, BTreeSet};
 pub(super) fn pools(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
+    options: super::graph::Options<'_>,
 ) -> AppServiceResult<Vec<ProgressionAccessPoolView>> {
+    let catalog = options.choices;
     let mut result = Vec::new();
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(result);
     }
     let grants = retrieval.progression_grant_kinds(&record.key)?;
-    if record.key.pack().as_str() == "classes"
+    if catalog.is_none()
+        && record.key.pack().as_str() == "classes"
         && !retrieval.class_feat_pool_levels(&record.key)?.is_empty()
     {
         result.push(pool(
@@ -41,11 +44,15 @@ pub(super) fn pools(
             class_schedule(retrieval, &record.key)?,
         ));
     }
-    if grants.contains(&ProgressionAccessKind::ScheduledGrant) {
+    if !options.membership_only && grants.contains(&ProgressionAccessKind::ScheduledGrant) {
         result.push(pool(Pool::ClassFeatures, "Class features", Vec::new()));
     }
-    let selections = retrieval.selection_pool_page(&record.key, 0, 1, true)?;
-    if let Some(group) = selections.entries.first() {
+    if catalog.is_none()
+        && let Some(group) = retrieval
+            .selection_pool_page(&record.key, 0, 1, options.browse_selections, None)?
+            .entries
+            .first()
+    {
         let adopted = matches!(
             &group[0].fact.mechanism,
             AccessMechanism::Selectable {
@@ -53,21 +60,15 @@ pub(super) fn pools(
                 ..
             }
         );
-        let (label, mut notes) = if adopted {
-            ("Ancestry feat access", Vec::new())
+        let label = if adopted {
+            "Ancestry feat access"
         } else {
-            (
-                "Possible choices",
-                vec![
-                    "These are possible choices. Eligibility depends on your character.".to_owned(),
-                ],
-            )
+            "Possible choices"
         };
-        notes.extend(
-            group
-                .iter()
-                .flat_map(|route| access_notes(&route.fact.mechanism)),
-        );
+        let notes = group
+            .iter()
+            .flat_map(|route| access_notes(&route.fact.mechanism))
+            .collect();
         result.push(pool(Pool::Selectable, label, notes));
     }
     let explicit = retrieval.feat_access_from(&record.key)?;
@@ -79,12 +80,13 @@ pub(super) fn pools(
     ] {
         if explicit
             .iter()
-            .any(|route| pool_kind(&route.fact.mechanism) == kind)
+            .any(|route| pool_kind(&route.fact.mechanism) == kind && !represented(catalog, route))
         {
             result.push(pool(kind, label, Vec::new()));
         }
     }
-    if let Some(route) = multiclass_pool(&explicit)
+    if catalog.is_none()
+        && let Some(route) = multiclass_pool(&explicit)
         && !retrieval
             .class_feat_pool_page(
                 &route.fact.target,
@@ -103,7 +105,7 @@ pub(super) fn pools(
         entry.selector = occurrence::indexed_selector(route);
         result.push(entry);
     }
-    if grants.contains(&ProgressionAccessKind::FixedGrant) {
+    if !options.membership_only && grants.contains(&ProgressionAccessKind::FixedGrant) {
         let title = super::qualification::spell_class(&record.key)
             .map(|class| format!("{class} class spells"));
         result.push(pool(
@@ -129,7 +131,8 @@ fn pool(kind: Pool, label: &str, notes: Vec<String>) -> ProgressionAccessPoolVie
 pub(super) struct Projection<'a> {
     pub retrieval: &'a AtlasRetrievalService,
     include_entry_requirements: bool,
-    pub graph: super::graph::Options,
+    include_access_dependents: bool,
+    pub graph: super::graph::Options<'a>,
     pub capabilities: Option<BTreeSet<CompanionCapability>>,
 }
 
@@ -142,6 +145,7 @@ impl<'a> Projection<'a> {
         Self {
             retrieval,
             include_entry_requirements,
+            include_access_dependents: options.include_access_dependents,
             graph: options.graph,
             capabilities: (!options.omit_companion_acquisition).then(BTreeSet::new),
         }
@@ -149,7 +153,11 @@ impl<'a> Projection<'a> {
 
     fn provider_selection<'k>(&self, keys: impl Iterator<Item = &'k RecordKey>) -> Selection {
         let mut selection = Selection::default();
-        if self.include_entry_requirements || self.capabilities.is_some() {
+        if self.include_entry_requirements
+            || self.include_access_dependents
+            || self.capabilities.is_some()
+        {
+            selection.expandable_neighbors = self.include_access_dependents;
             selection.neighbors = keys.cloned().collect();
         } else {
             selection.named = keys.cloned().collect();
@@ -164,11 +172,13 @@ impl<'a> Projection<'a> {
         entry: &mut ProgressionAccessEntryView,
         inputs: &mut super::page::SelectedPage<'_>,
     ) {
-        entry.has_prerequisite_dependents = inputs
-            .projection
-            .branches
-            .get(key)
-            .is_some_and(|branch| branch.has_dependents);
+        if self.include_access_dependents {
+            entry.has_prerequisite_dependents = inputs
+                .projection
+                .branches
+                .get(key)
+                .is_some_and(|branch| branch.has_dependents);
+        }
         if let Some(capabilities) = &mut self.capabilities {
             super::add_companion_capabilities(inputs.requirements(key), capabilities);
             for route in &entry.routes {
@@ -194,7 +204,8 @@ impl<'a> Projection<'a> {
                     .map_err(super::graph::invalid_artifact)
             })
             .collect::<Result<Vec<_>, _>>()?;
-        if self.include_entry_requirements {
+        if self.include_entry_requirements || self.include_access_dependents {
+            selection.expandable_neighbors = self.include_access_dependents;
             selection.neighbors.clone_from(&keys);
         }
         let mut inputs = qualification::project(
@@ -227,8 +238,9 @@ pub(super) fn from_pool(
             offset,
             limit,
             projection.graph.browse_selections,
+            projection.graph.selection,
         )?;
-        if offset == 0 && page.entries.is_empty() {
+        if projection.graph.selection.is_none() && offset == 0 && page.entries.is_empty() {
             return Err(unavailable());
         }
         return project_groups(
@@ -250,6 +262,9 @@ pub(super) fn from_pool(
         );
     }
     if matches!(kind, Pool::FixedGrants | Pool::ClassFeatures) {
+        if projection.graph.membership_only {
+            return Err(unavailable());
+        }
         let direction = SourceRelationshipDirection::Outgoing;
         let grants = retrieval.checked_progression_grants(&record.key, direction)?;
         let grants = grants.iter().filter(|grant| match kind {
@@ -275,12 +290,31 @@ pub(super) fn from_pool(
     }
     let routes = explicit
         .into_iter()
-        .filter(|route| pool_kind(&route.fact.mechanism) == kind)
+        .filter(|route| {
+            pool_kind(&route.fact.mechanism) == kind
+                && !represented(projection.graph.choices, route)
+        })
         .collect::<Vec<_>>();
     if routes.is_empty() {
         return Err(unavailable());
     }
     forward(projection, record, routes, kind, offset, limit, false)
+}
+
+fn represented(catalog: Option<&atlas_search::BuildCatalog>, route: &IndexedFeatAccess) -> bool {
+    catalog.is_some()
+        && matches!(
+            route.fact.mechanism,
+            AccessMechanism::ArchetypeFeat { .. }
+                | AccessMechanism::Selectable { .. }
+                | AccessMechanism::MulticlassPool { .. }
+        )
+        || matches!(route.fact.mechanism, AccessMechanism::ClassOption { .. })
+            && catalog.is_some_and(|catalog| {
+                catalog.from_provider(&route.fact.source.record).any(|r| {
+                    r.decision.choice.is_some() && r.candidates.contains(&route.fact.target)
+                })
+            })
 }
 
 fn multiclass_pool(explicit: &[IndexedFeatAccess]) -> Option<&IndexedFeatAccess> {
@@ -357,6 +391,9 @@ pub(super) fn native_ancestry_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            instructions: Vec::new(),
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries: rows,
             next_offset: page.has_more.then_some(offset + limit),
@@ -403,6 +440,9 @@ pub(super) fn heritage_feat_page(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            instructions: Vec::new(),
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries,
             next_offset: page.has_more.then_some(offset + limit),
@@ -529,7 +569,7 @@ pub(super) fn access_notes(mechanism: &AccessMechanism) -> Vec<String> {
                 Choice::DailyFighterFeat {
                     pick,
                     maximum_level,
-                    may_use_first_pick,
+                    may_use_first_pick: _,
                     expires_at_next_daily_preparations,
                 } => {
                     let lead = if pick == 2 {
@@ -543,9 +583,6 @@ pub(super) fn access_notes(mechanism: &AccessMechanism) -> Vec<String> {
                         "{lead} fighter feat of {} level or lower you qualify for and don’t have.",
                         ordinal(maximum_level)
                     );
-                    if may_use_first_pick {
-                        note.push_str(" Your first choice may help meet its prerequisites.");
-                    }
                     if expires_at_next_daily_preparations {
                         note.push_str(" It lasts until your next daily preparations.");
                     }
@@ -629,6 +666,9 @@ fn project_groups(
         .collect::<Vec<_>>();
     if keys.is_empty() {
         return Ok(ProgressionAccessPageView {
+            instructions: Vec::new(),
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries: vec![],
             next_offset,
@@ -683,6 +723,9 @@ fn project_groups(
     projection.project(
         &owner.key,
         ProgressionAccessPageView {
+            instructions: Vec::new(),
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries,
             next_offset,
@@ -751,6 +794,9 @@ pub(super) fn ancestry_routes(
         entries.push(entry);
     }
     Ok(ProgressionAccessPageView {
+        instructions: Vec::new(),
+        member_counts_complete: false,
+        step: None,
         prompts: inputs.prompts,
         next_offset: matches.has_more.then_some(offset + entries.len()),
         entries,
@@ -767,7 +813,11 @@ pub(super) fn reverse(
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(ProgressionAccessPageView::default());
     }
-    let providers = retrieval.class_feat_providers(&record.key)?;
+    let providers = if projection.graph.choices.is_some() {
+        Default::default()
+    } else {
+        retrieval.class_feat_providers(&record.key)?
+    };
     let direction = SourceRelationshipDirection::Incoming;
     let grants = retrieval.checked_progression_grants(&record.key, direction)?;
     let exact = retrieval.feat_access_to(std::slice::from_ref(&record.key))?;
@@ -784,6 +834,7 @@ pub(super) fn reverse(
     );
     for route in exact
         .iter()
+        .filter(|route| !represented(projection.graph.choices, route))
         .filter(|route| !matches!(route.fact.mechanism, AccessMechanism::MulticlassPool { .. }))
         .chain(&providers.multiclass)
     {
@@ -933,6 +984,9 @@ pub(super) fn reverse(
         projection.finish(&record.key, key, entry, &mut inputs);
     }
     Ok(ProgressionAccessPageView {
+        instructions: Vec::new(),
+        member_counts_complete: false,
+        step: None,
         prompts: inputs.prompts,
         entries,
         next_offset,
@@ -1074,12 +1128,17 @@ impl<'a> AccessRow<'a> {
     ) -> ProgressionAccessEntryView {
         let context = context(retrieval, record);
         ProgressionAccessEntryView {
+            member_offer: None,
+            has_prerequisite_dependents: false,
+            actions: vec![],
+            option_count: None,
+            qualifications: Vec::new(),
+            facts: Vec::new(),
             identity: Some(super::record_identity(record)),
             id: self.id,
             navigation: context.navigation,
             title: context.title,
             level: display_level(record),
-            has_prerequisite_dependents: false,
             context: Vec::new(),
             requirements: ProgressionRequirementCoverage::Omitted,
             routes: Vec::new(),
@@ -1140,6 +1199,9 @@ fn grant_page<'a>(
     projection.project(
         owner,
         ProgressionAccessPageView {
+            instructions: Vec::new(),
+            member_counts_complete: false,
+            step: None,
             prompts: Default::default(),
             entries,
             next_offset,
@@ -1245,6 +1307,9 @@ fn class_feat_page(
         record_keys: &page.entries,
     })?;
     let view = ProgressionAccessPageView {
+        instructions: Vec::new(),
+        member_counts_complete: false,
+        step: None,
         prompts: Default::default(),
         entries: records
             .records

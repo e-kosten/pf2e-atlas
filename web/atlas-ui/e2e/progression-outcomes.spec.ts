@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { catalogOffer, openCatalog } from "./progressionCatalog";
 import type { ProgressionRequest, ProgressionView } from "../src/generated/atlas";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
@@ -333,7 +334,13 @@ test("attribute modifiers keep the exact prerequisite and restore the previous v
     if (fail && key.includes('"minimum":3')) {
       fail = false;
       await gate.promise;
-      return route.abort();
+      return route.fulfill({
+        status: 400,
+        headers: {
+          "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+        },
+        json: { code: "invalid_request", message: "Subject could not load." },
+      });
     }
     return route.fallback();
   });
@@ -356,6 +363,37 @@ test("attribute modifiers keep the exact prerequisite and restore the previous v
   await expect(page).toHaveURL(previous);
   await expect(selector).toBeFocused();
   await expect(page.getByRole("region", { name: "18 records" })).toBeVisible();
+});
+
+test("lost connectivity during a modifier change offers one shell retry and keeps the previous visit", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression?record=feats-srd%3AIrxtH1BFlUOS0DnQ");
+  await page.getByRole("link", { name: "Charisma +2", exact: true }).first().click();
+  const selector = page.getByRole("combobox", { name: "Required modifier" });
+  const original = page.getByRole("region", { name: "18 records" });
+  await expect(original).toBeVisible();
+  const previous = page.url();
+  await page.route("**/api/progression/subject", async (route) => {
+    const { key } = route.request().postDataJSON();
+    if (key.includes('"minimum":3')) return route.abort();
+    return route.fallback();
+  });
+  const change = async () => {
+    await selector.press("ArrowDown");
+    await page.getByRole("option", { name: "+3", exact: true }).click();
+  };
+  await change();
+  const alert = page.getByRole("alert");
+  await expect(alert).toHaveText(/Unable to connect to Atlas/);
+  await expect(page.getByRole("button", { name: "Retry", exact: true })).toHaveCount(1);
+  await expect(original).toBeVisible();
+  await expect(page).toHaveURL(previous);
+  await page.unroute("**/api/progression/subject");
+  await alert.getByRole("button", { name: "Retry" }).click();
+  await expect(alert).toHaveCount(0);
+  await change();
+  await expect(page.getByRole("region", { name: "4 records" })).toBeVisible();
 });
 
 test("keeps automatic replacements scoped to the affected skill", async ({ page }) => {
@@ -816,16 +854,17 @@ test("Animist keeps one reading edge across prerequisite, access, grant, schedul
   const section = page.getByRole("region", { name: "Proficiencies", exact: true });
   const table = section.getByRole("table", { name: "Temporary skill ranks" });
   const list = page.locator(".progression-list-reading");
-  const level = list.getByRole("heading", { name: "Level 4", exact: true });
+  const offer = "Animist archetype feats";
   await expect(table).toBeVisible();
-  await expect(level).toBeVisible();
   await expect(list.locator("[data-list-section]")).toHaveText([
     "Prerequisites",
     /^Available through/,
     "Proficiencies",
-    /^Archetype feats/,
+    /^Required by/,
+    /^Choices/,
   ]);
-  for (const width of [1440, 820, 390, 320, 1440]) {
+  const widths = [1440, 820, 390, 320, 1440];
+  for (const width of widths) {
     await page.setViewportSize({ width, height: 900 });
     const left = await page
       .getByRole("heading", { name: "Animist Dedication", exact: true })
@@ -833,24 +872,41 @@ test("Animist keeps one reading edge across prerequisite, access, grant, schedul
     for (const row of [
       list.getByRole("heading", { name: "Prerequisites", exact: true }),
       list.getByRole("link", { name: "Wisdom +2", exact: true }),
-      list.getByRole("link", { name: "Multitalented", exact: true }),
+      list.getByRole("link", { name: "Choose a spellcasting archetype", exact: true }),
+      list.getByRole("link", {
+        name: "Multiclass dedications · Through Multitalented",
+        exact: true,
+      }),
       section.getByRole("heading", { name: "Proficiencies", exact: true }),
       section.getByRole("link", { name: "Trained in spellcasting", exact: true }),
       section.getByText("Lore skills of your bound apparition.", { exact: true }),
       table.getByRole("columnheader", { name: "When" }),
       table.getByRole("rowheader", { name: "Daily preparations" }),
       section.getByText(/^Choose an apparition/),
-      level,
+      catalogOffer(page, offer),
     ]) {
       await expect(row).toBeVisible();
       expect(
         Math.abs((await row.evaluate((el) => el.getBoundingClientRect().left)) - left),
       ).toBeLessThanOrEqual(1);
     }
-    const first = list
+  }
+  const options = await openCatalog(page, offer);
+  const level = options.getByRole("heading", { name: "Level 4", exact: true });
+  for (const width of widths) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(level).toBeVisible();
+    const left = await page
+      .getByRole("heading", { name: offer, exact: true })
+      .evaluate((el) => el.getBoundingClientRect().left);
+    expect(await level.evaluate((el) => el.getBoundingClientRect().left)).toBeCloseTo(
+      left,
+      0,
+    );
+    const first = options
       .getByRole("link", { name: "Spiritual Awakening", exact: true })
       .first();
-    const second = list
+    const second = options
       .getByRole("link", { name: "Basic Animist Spellcasting", exact: true })
       .first();
     const start = await first.evaluate((el) => el.getBoundingClientRect().left);

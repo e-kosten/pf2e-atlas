@@ -220,6 +220,80 @@ impl SqliteIndexReader {
         Ok(page)
     }
 
+    /// All dependent results for one provider, including separate occurrences
+    /// and conditional grants. Only the contributing grant parts are hydrated.
+    pub fn selection_receipts(
+        &self,
+        owner: &RecordKey,
+    ) -> Result<
+        Vec<(
+            atlas_domain::Receipt,
+            Option<atlas_domain::ActivationCondition>,
+        )>,
+        IndexError,
+    > {
+        self.receipts_for(owner, "o.owner_record_id")
+    }
+
+    /// All checked dependent receipts contributed by this producer. A prompt
+    /// can be hosted on a different record from the provider of a benefit.
+    pub fn contributed_receipts(
+        &self,
+        producer: &RecordKey,
+    ) -> Result<
+        Vec<(
+            atlas_domain::Receipt,
+            Option<atlas_domain::ActivationCondition>,
+        )>,
+        IndexError,
+    > {
+        self.receipts_for(producer, "a.contributor_record_id")
+    }
+
+    fn receipts_for(
+        &self,
+        key: &RecordKey,
+        column: &str,
+    ) -> Result<
+        Vec<(
+            atlas_domain::Receipt,
+            Option<atlas_domain::ActivationCondition>,
+        )>,
+        IndexError,
+    > {
+        self.receipt_paths(key, column)?
+            .into_iter()
+            .map(|path| match path.outcome {
+                Effect::Receive(receipt) => Ok((*receipt, path.condition)),
+                _ => Err(stale()),
+            })
+            .collect()
+    }
+
+    /// Preserve each consumer when binding a selected input to later offers.
+    pub fn contributed_paths(&self, producer: &RecordKey) -> Result<Vec<OutcomePath>, IndexError> {
+        self.receipt_paths(producer, "a.contributor_record_id")
+    }
+
+    fn receipt_paths(&self, key: &RecordKey, column: &str) -> Result<Vec<OutcomePath>, IndexError> {
+        self.count_statement();
+        let mut stmt = self.native()?.prepare_cached(&format!(
+            "SELECT r.key,o.ordinal,o.target_subject,o.operation,0,o.timing,o.earliest_level,
+                o.grant_part,o.step_index,o.effect_index,o.member_index,o.field_path,o.producer,o.option_index,o.selection,c.key,a.role
+             FROM progression_outcomes o
+             JOIN progression_edges a USING(owner_record_id,grant_part,step_index,effect_index,member_index)
+             JOIN records r ON r.record_id=o.owner_record_id
+             JOIN records c ON c.record_id=a.contributor_record_id
+             JOIN records t ON t.record_id=a.target_record_id
+             WHERE {column}=(SELECT record_id FROM records WHERE key=?1)
+               AND a.kind='award' AND t.key=o.target_subject AND o.operation=?2
+             ORDER BY r.key,o.ordinal"))?;
+        let rows = stmt
+            .query_map(params![key.to_string(), DEFERRED_GRANT], Witness::read)?
+            .collect::<Result<Vec<_>, _>>()?;
+        self.resolve_outcomes(rows)
+    }
+
     /// Page scoped decisions first. No contributor is an additional graph edge.
     /// A focused read binds the provider, decision, role and result together.
     pub fn contributed_outcomes(

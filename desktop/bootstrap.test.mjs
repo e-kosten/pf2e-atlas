@@ -371,3 +371,36 @@ test("a busy workspace upgrade shows the remedy and retries preparation", async 
     f.close();
   }
 });
+
+test("generated setup and opening cover share both authored palettes", async () => {
+  await import("./prepare-bootstrap.mjs");
+  const read = (name) => readFileSync(
+    new URL(`./.generated/bootstrap/${name}`, import.meta.url), "utf8",
+  );
+  const branding = read("branding.css");
+  const handoff = read("opening-handoff.js");
+  const setup = read("setup.css");
+  const opening = read("opening.css");
+  const { atlasPalettes } = await import("../web/atlas-ui/src/shared/theme/themeDefinitions.ts");
+  const native = readFileSync(new URL("./src-tauri/src/appearance.rs", import.meta.url), "utf8");
+  const tab = readFileSync(new URL("./src-tauri/src/tab_links.js", import.meta.url), "utf8");
+  for (const { background, action, focus, control, brand } of Object.values(atlasPalettes)) {
+    const rgb = background.slice(1).match(/../g).map(channel => parseInt(channel, 16));
+    assert.ok(native.includes(`Color(${rgb.join(", ")}, 255)`));
+    assert.ok(tab.includes(background.toLowerCase()));
+    assert.ok(opening.includes(background.toLowerCase()));
+    assert.ok(branding.includes(`--brand-text: ${brand.text};`));
+    for (const [role, color] of Object.entries({
+      primary: action.fill, "on-primary": action.text, "primary-border": action.border, focus,
+      "primary-hover": action.hover, "primary-active": action.pressed, progress: control.accent,
+    })) {
+      assert.ok(branding.includes(`--setup-${role}: ${color};`));
+      assert.ok(setup.includes(`var(--setup-${role})`));
+    }
+    const declaration = `--opening-accent: ${control.accent};`;
+    assert.ok(branding.includes(declaration));
+    assert.ok(handoff.includes(declaration));
+  }
+  assert.ok(opening.includes("var(--opening-accent)"));
+  assert.doesNotMatch(branding, /: undefined;/);
+});

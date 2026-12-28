@@ -18,11 +18,66 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use ProgressionBrowseCategory::{Ancestries, Archetypes, Classes};
 
+fn feats(
+    retrieval: &AtlasRetrievalService,
+) -> AppServiceResult<Vec<ProgressionDirectoryGroupView>> {
+    use atlas_app_model::ProgressionSubjectView;
+    use atlas_search::PoolKey;
+
+    let entry = |key, label: String| -> AppServiceResult<_> {
+        Ok(ProgressionDirectoryEntryView {
+            node: ProgressionSubjectView {
+                label,
+                subject: super::collections::subject(&key)?,
+                visit_scope: None,
+                related: vec![],
+                level: None,
+                navigation: None,
+                identity: None,
+                fact: None,
+                facts: vec![],
+                qualifications: vec![],
+                spell_search: None,
+                option_count: None,
+            },
+            explorable: true,
+            source: None,
+            detail: None,
+            journal: None,
+            heritage_count: 0,
+        })
+    };
+    let mut groups = vec![ProgressionDirectoryGroupView {
+        key: "general".into(),
+        label: "General and skill feats".into(),
+        entries: vec![
+            entry(PoolKey::General, "General feats".into())?,
+            entry(PoolKey::Skill, "Skill feats".into())?,
+        ],
+    }];
+    let mut classes = Vec::new();
+    for class in directory_records(retrieval, &QueryPredicate::new(kinds(&["class"])))? {
+        classes.push(entry(
+            PoolKey::Class(class.key.clone()),
+            super::record_title(&class),
+        )?);
+    }
+    if !classes.is_empty() {
+        groups.push(ProgressionDirectoryGroupView {
+            key: "classes".into(),
+            label: "Class feats".into(),
+            entries: classes,
+        });
+    }
+    Ok(groups)
+}
+
 pub(super) fn build(
     retrieval: &AtlasRetrievalService,
     category: ProgressionBrowseCategory,
 ) -> AppServiceResult<Vec<ProgressionDirectoryGroupView>> {
     let filter = QueryPredicate::new(match category {
+        ProgressionBrowseCategory::Feats => return feats(retrieval),
         Classes => kinds(&["class"]),
         Ancestries => kinds(&["ancestry", "heritage"]),
         Archetypes => QueryExpression::SetMatch {
@@ -253,13 +308,18 @@ pub(super) fn is_archetype(record: &SourceRecordSummary) -> bool {
 pub(super) fn family(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
+    finder: bool,
 ) -> AppServiceResult<ProgressionFamilyView> {
     if !retrieval.is_pf2e_record(&record.key) {
         return Ok(other_family());
     }
     let key = &record.key;
     match record.source_type.as_value().map(String::as_str) {
-        Some("class") => class_family(retrieval, record),
+        Some("class") => class_family(retrieval, record, finder),
+        Some("ancestry") if finder => Ok(ProgressionFamilyView {
+            details: Details::Ancestry { choices: vec![] },
+            feat_pools: vec![],
+        }),
         Some("ancestry") => {
             let choices = retrieval
                 .progression_heritages()?
@@ -292,7 +352,10 @@ pub(super) fn family(
                 None
             };
             let mut feat_pools = Vec::new();
-            if versatile && let Some(progression) = retrieval.read_progression(key)? {
+            if !finder
+                && versatile
+                && let Some(progression) = retrieval.read_progression(key)?
+            {
                 for access in progression.ancestry_access {
                     let trait_key = &access.trait_key;
                     let levels = retrieval.ancestry_feat_pool_levels(trait_key)?;
@@ -323,6 +386,10 @@ pub(super) fn family(
                 feat_pools,
             })
         }
+        _ if finder && is_archetype(record) => Ok(ProgressionFamilyView {
+            details: Details::Archetype,
+            feat_pools: vec![],
+        }),
         _ if is_archetype(record) => {
             let offered_levels = access::archetype_offers(retrieval, key)?
                 .iter()
@@ -358,17 +425,22 @@ fn nodes(
 fn class_family(
     retrieval: &AtlasRetrievalService,
     record: &SourceRecordSummary,
+    finder: bool,
 ) -> AppServiceResult<ProgressionFamilyView> {
     let key = &record.key;
     let Some(schedule) = retrieval.class_schedule(key)? else {
         return Ok(other_family());
     };
-    let advancement = class_reader::advancement(&schedule, retrieval, None)?;
+    let advancement = class_reader::advancement(key, &schedule, retrieval, None)?;
     let journal = schedule
         .chapter
         .as_ref()
         .map(|chapter| class_reader::chapter_link(retrieval, chapter));
-    let feat_levels = retrieval.class_feat_pool_levels(key)?;
+    let feat_levels = if finder {
+        Default::default()
+    } else {
+        retrieval.class_feat_pool_levels(key)?
+    };
     let feature_keys = advancement
         .features()
         .filter_map(|feature| feature.grant.navigation.as_ref())
@@ -553,7 +625,7 @@ mod tests {
                 advancement,
                 journal,
                 ..
-            } = class_family(&retrieval, &summary).unwrap().details
+            } = class_family(&retrieval, &summary, false).unwrap().details
             else {
                 panic!("class family")
             };

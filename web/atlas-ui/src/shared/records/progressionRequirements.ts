@@ -19,38 +19,10 @@ export function flatPrerequisites(entries: ProgressionRequirementView[]) {
 // Rust admits the leaves. Their canonical subject and exact read destination
 // identify the same fact across independent authored occurrences.
 export function sharedPrerequisite(item: ProgressionRequirementView) {
-  if (!item.shareable) return;
+  if (!item.shareable || item.destination) return;
   if (item.navigation)
     return recordNavigationIdentity(item.navigation.record_key, item.navigation);
   if (item.subject_key) return "requirement:" + item.subject_key;
-}
-
-export function establishedFacts(
-  inherited: ReadonlySet<string>,
-  entries: ProgressionRequirementView[],
-) {
-  const facts = new Set(inherited);
-  for (const item of flatPrerequisites(entries) ?? []) {
-    const key = sharedPrerequisite(item);
-    if (key) facts.add(key);
-  }
-  return facts;
-}
-
-export function nestedRequirements(
-  entries: ProgressionRequirementView[],
-  established: ReadonlySet<string>,
-) {
-  const simple = flatPrerequisites(entries);
-  if (simple) {
-    const remaining = simple.filter((item) => {
-      const key = sharedPrerequisite(item);
-      return !key || !established.has(key);
-    });
-    if (remaining.length !== simple.length)
-      return { entries: remaining, additional: true };
-  }
-  return { entries, additional: false };
 }
 
 export function qualifiedRecord({ body }: ProgressionRequirementView) {

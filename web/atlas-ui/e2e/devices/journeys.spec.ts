@@ -3954,6 +3954,7 @@ test("reference feedback: edition context is visible above rules and counterpart
     drawer.getByRole("heading", { name: "Modern signal", exact: true }),
   ).toBeVisible();
   await expect(drawer.getByText("Remaster", { exact: true })).toBeVisible();
+  await waitForReferenceDrawer(drawer);
   await activate(
     drawer
       .locator(".record-edition-notice")

@@ -1,6 +1,7 @@
 //! Prepare the small set of reviewed selectors once. Evaluate their bounded
 //! domains against indexed candidates in either direction, including paging.
 use super::*;
+use atlas_record::progression::decisions::{self, Decision, Decisions, Member};
 use atlas_record::{
     progression::RuleInputs,
     progression::access::selectable::{self, Pool},
@@ -9,23 +10,57 @@ use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub(crate) struct SelectorTerms {
-    source: SourceContentLocator,
-    slots: Vec<AccessMechanism>,
+    pub(super) source: SourceContentLocator,
+    pub(super) slots: Vec<AccessMechanism>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(super) decisions: Vec<Decision>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) member: Option<Member>,
 }
 
 #[derive(Default)]
 pub(crate) struct SelectorPreparation {
+    decisions: Decisions,
     checked: BTreeMap<RecordKey, (Pool, u8)>,
 }
 
+impl SelectorTerms {
+    // One declaration may provide distinct slots. Multiple picks or
+    // multiple classes within one slot do not split a decision.
+    pub(super) fn separate_offers(&self) -> bool {
+        self.slots.len() > 1
+    }
+}
+
 impl SelectorPreparation {
-    pub(crate) fn observe(&mut self, rules: &RuleInputs<'_>) {
+    pub(crate) fn observe(&mut self, rules: &RuleInputs<'_>, hash: &str) {
+        self.decisions.observe(rules, hash);
         if let Some(checked) = selectable::checked(rules) {
             self.checked.insert(rules.record().key().clone(), checked);
         }
     }
 
-    pub(crate) fn selectors(&self, key: &RecordKey) -> Option<SelectorTerms> {
+    pub(crate) fn selectors(&self, rules: &RuleInputs<'_>) -> Option<SelectorTerms> {
+        let key = rules.record().key();
+        let decisions = self.decisions.routes(key);
+        let member = decisions::member(rules);
+        let checked = self.checked_slots(key);
+        if checked.is_none() && decisions.is_empty() && member.is_none() {
+            return None;
+        }
+        let (field, slots) = checked.unwrap_or(("system.rules", vec![]));
+        Some(SelectorTerms {
+            source: SourceContentLocator {
+                record: key.clone(),
+                owners: Vec::new(),
+                field: field.into(),
+            },
+            slots,
+            decisions,
+            member,
+        })
+    }
+    fn checked_slots(&self, key: &RecordKey) -> Option<(&'static str, Vec<AccessMechanism>)> {
         let &(pool, level) = self.checked.get(key)?;
         let mut slots = vec![pool.mechanism(level)];
         if pool == Pool::ImprovedFlexibilityFirst {
@@ -40,25 +75,18 @@ impl SelectorPreparation {
             }
             slots.push(Pool::ImprovedFlexibilitySecond.mechanism(level));
         }
-        Some(SelectorTerms {
-            source: SourceContentLocator {
-                record: key.clone(),
-                owners: Vec::new(),
-                field: pool.field().into(),
-            },
-            slots,
-        })
+        Some((pool.field(), slots))
     }
 }
 
 impl SqliteIndexReader {
-    fn selector_terms(
+    pub(super) fn selector_terms(
         &self,
         provider: Option<&RecordKey>,
     ) -> Result<Vec<SelectorTerms>, IndexError> {
         let mut sql = "SELECT p.selectors_json, r.key FROM record_progression p
             JOIN records r ON r.record_id=p.record_id
-            WHERE p.part=0 AND p.selectors_json IS NOT NULL"
+            WHERE p.part=0 AND p.selectors_json IS NOT NULL AND json_array_length(p.selectors_json,'$.slots')<>0"
             .to_string();
         if provider.is_some() {
             sql.push_str(" AND r.key=?1");
@@ -103,14 +131,41 @@ impl SqliteIndexReader {
         packs: &str,
         endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
         parameters: &mut Vec<Value>,
+        batch: bool,
         browse_selections: bool,
     ) -> Result<Option<String>, IndexError> {
         let outgoing = endpoint.and_then(|(key, direction)| {
             (direction == SourceRelationshipDirection::Outgoing).then_some(key)
         });
+        let mut terms = self.selector_terms(outgoing)?;
+        if browse_selections && !batch {
+            // Each independently declared slot has its own pool link.
+            // Reverse access and the pool evaluator still need every member.
+            terms.retain(|t| !t.separate_offers());
+        }
+        self.selection_terms_sql(packs, terms, parameters, batch, browse_selections)
+    }
+    pub(super) fn selection_terms_sql(
+        &self,
+        packs: &str,
+        terms: Vec<SelectorTerms>,
+        parameters: &mut Vec<Value>,
+        batch: bool,
+        browse_selections: bool,
+    ) -> Result<Option<String>, IndexError> {
         let mut branches = Vec::new();
         let mut ancestry = String::new();
-        for terms in self.selector_terms(outgoing)? {
+        let requested = if batch {
+            "AND p.record_id IN (SELECT id FROM wanted)"
+        } else {
+            ""
+        };
+        for terms in terms {
+            let relation = if batch && terms.separate_offers() {
+                "slot"
+            } else {
+                "selectable"
+            };
             let source = parameter(parameters, terms.source.record.to_string().into());
             let locator = parameter(parameters, serde_json::to_string(&terms.source)?.into());
             for fact in terms.slots {
@@ -123,13 +178,13 @@ impl SqliteIndexReader {
                     ));
                 };
                 let mechanism = parameter(parameters, serde_json::to_string(&fact)?.into());
-                if browse_selections && outgoing.is_some() && pool == Pool::AdoptedAncestry {
+                if browse_selections && pool == Pool::AdoptedAncestry {
                     // The choice is an ancestry, not an award of each matching feat.
                     // Its normal level browser uses the same checked memberships.
                     // Search and reverse feat discovery keep the expanded relation.
                     let bindings = native_ancestry_definitions(packs);
                     branches.push(format!(
-                        "SELECT p.record_id AS source,a.source AS target,'selectable' AS kind,
+                        "SELECT p.record_id AS source,a.source AS target,'{relation}' AS kind,
                          'choice:'||json_extract({mechanism},'$.pool') AS witness,
                          {locator} AS evidence,NULL AS occurrence_path,
                          {mechanism} AS mechanism,NULL AS ancestry_trait,a.source AS authored_target
@@ -137,7 +192,7 @@ impl SqliteIndexReader {
                             SELECT DISTINCT source FROM native_ancestry_feats
                             JOIN records f ON f.record_id=target
                             WHERE f.document_kind='Item') a
-                         WHERE p.key={source}"
+                         WHERE p.key={source} {requested}"
                     ));
                     continue;
                 }
@@ -165,12 +220,12 @@ impl SqliteIndexReader {
                     )
                 });
                 branches.push(format!(
-                    "SELECT p.record_id AS source,f.record_id AS target,'selectable' AS kind,
+                    "SELECT p.record_id AS source,f.record_id AS target,'{relation}' AS kind,
                   'choice:'||json_extract({mechanism},'$.pool') AS witness,
                   {locator} AS evidence,NULL AS occurrence_path,
                   {mechanism} AS mechanism,NULL AS ancestry_trait,f.record_id AS authored_target
                FROM records p JOIN records f ON f.record_id<>p.record_id
-               WHERE p.key={source} AND f.document_kind='Item' AND f.source_type='{kind}'
+               WHERE p.key={source} {requested} AND f.document_kind='Item' AND f.source_type='{kind}'
                  AND {admitted} {limit} AND ({condition})"
                 ));
             }
@@ -184,6 +239,7 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
         browse_selections: bool,
+        allowed: Option<&BTreeSet<RecordKey>>,
     ) -> Result<ProgressionPage<Vec<IndexedFeatAccess>>, IndexError> {
         let requested = query_limit(limit)?;
         let empty = || page(Vec::new(), limit);
@@ -199,6 +255,7 @@ impl SqliteIndexReader {
             &packs,
             Some((key, SourceRelationshipDirection::Outgoing)),
             &mut parameters,
+            false,
             browse_selections,
         )?
         else {
@@ -211,9 +268,16 @@ impl SqliteIndexReader {
                 .map_err(|_| IndexError::Invalid("invalid selection offset".into()))?
                 .into(),
         );
+        let scope = if let Some(keys) = allowed {
+            let keys = parameter(&mut parameters, serde_json::to_string(keys)?.into());
+            format!("WHERE f.key IN (SELECT value FROM json_each({keys}))")
+        } else {
+            String::new()
+        };
         let sql = format!(
             "WITH edges AS MATERIALIZED ({edges}),
              targets AS (SELECT DISTINCT f.record_id,f.key,f.level,f.name_lookup_key FROM edges e JOIN records f ON f.record_id=e.target
+                {scope}
                 ORDER BY f.level IS NULL,f.level,f.name_lookup_key,f.key LIMIT {requested} OFFSET {offset})
              SELECT t.key,e.witness,e.evidence,e.mechanism FROM targets t JOIN edges e ON e.target=t.record_id
              ORDER BY t.level IS NULL,t.level,t.name_lookup_key,t.key,e.witness");
@@ -252,7 +316,8 @@ fn predicate(pool: Pool, packs: &str, ancestry: &str) -> String {
         )
     };
     match pool {
-        GeneralTraining => has("general"),
+        GeneralTraining => "EXISTS(SELECT 1 FROM record_progression c WHERE c.record_id=f.record_id
+            AND c.part=0 AND json_extract(c.membership_json,'$.feat') IN ('general','skill'))".into(),
         Multitalented => format!(
             "f.level=2 AND EXISTS(SELECT 1 FROM ability_projection a WHERE a.root_record_id=f.record_id AND a.category='class') AND {} AND {}",
             has("multiclass"),
@@ -266,18 +331,16 @@ fn predicate(pool: Pool, packs: &str, ancestry: &str) -> String {
         ),
         AncestralParagon => format!(
             "{} AND f.traits_state='value' AND NOT {} AND (
-                EXISTS(SELECT 1 FROM record_progression c WHERE c.record_id=f.record_id
-                       AND c.part=0 AND json_extract(c.membership_json,'$.selector.kind')='universal_ancestry')
+                ({universal})
                 OR f.key IN (SELECT t.record_key FROM trait_members t
                     WHERE t.owners_json='[]' AND t.lookup_member=1
                       AND t.value IN (SELECT value FROM json_each({ancestry},'$.traits')
-                        UNION ALL SELECT 'ancestry'
                         UNION ALL SELECT json_extract(c.membership_json,'$.selector.slug')
                         FROM heritage_projection h JOIN record_progression c
                             ON c.record_id=h.root_record_id AND c.part=0
                         WHERE h.versatile=1 AND json_extract(c.membership_json,'$.selector.kind')='heritage_trait'))
             )",
-            ancestry_feat_sql("f"), has("lineage")
+            ancestry_feat_sql("f"), has("lineage"),universal=UNIVERSAL
         ),
         AdoptedAncestry => format!(
             "{} AND f.key IN (SELECT t.record_key FROM trait_members t
@@ -293,6 +356,12 @@ fn predicate(pool: Pool, packs: &str, ancestry: &str) -> String {
         }
     }
 }
+
+pub(super) const UNIVERSAL: &str =
+    "EXISTS(SELECT 1 FROM record_progression c WHERE c.record_id=f.record_id
+    AND c.part=0 AND json_extract(c.membership_json,'$.selector.kind')='universal_ancestry')
+    OR EXISTS(SELECT 1 FROM trait_members t WHERE t.record_key=f.key AND t.value='ancestry'
+        AND t.owners_json='[]' AND t.lookup_member=1)";
 
 #[cfg(test)]
 mod tests {
@@ -312,7 +381,7 @@ mod tests {
         reader.reset_read_metrics();
         for offset in (0..).step_by(72) {
             let exact = reader
-                .selection_pool_page(&adoption, offset, 72, false)
+                .selection_pool_page(&adoption, offset, 72, false, None)
                 .unwrap();
             for route in exact.entries.into_iter().flatten() {
                 assert!(targets.insert(route.fact.target));
@@ -323,10 +392,10 @@ mod tests {
         }
         for offset in (0..).step_by(12) {
             let direct = reader
-                .selection_pool_page(&adoption, offset, 12, true)
+                .selection_pool_page(&adoption, offset, 12, true, None)
                 .unwrap();
             let graph = reader
-                .read_progression_paths(&adoption, Outgoing, offset, 12, true)
+                .read_progression_paths(&adoption, Outgoing, (offset, 12), true, None)
                 .unwrap();
             assert_eq!(direct.has_more, graph.has_more);
             assert!(
@@ -377,7 +446,7 @@ mod tests {
             }
         }
         let reverse = reader
-            .read_progression_paths(&lore, Incoming, 0, 72, true)
+            .read_progression_paths(&lore, Incoming, (0, 72), true, None)
             .unwrap();
         assert!(reverse.entries.iter().any(|e| e.record_key == adoption));
         eprintln!(

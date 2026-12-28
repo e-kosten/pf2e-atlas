@@ -52,7 +52,7 @@ impl Fixture {
         }
         fs::write(
             source.join("module.json"),
-            json!({"id":"pf2e","version":atlas_runtime::desktop_reference_baseline().1,"packs":packs}).to_string(),
+            json!({"id":"pf2e","version":atlas_maintenance::desktop_reference_baseline().1,"packs":packs}).to_string(),
         )
         .unwrap();
         let index = directory.path().join("workspace.sqlite");

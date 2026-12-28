@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 fn index(error: atlas_index::IndexError) -> IngestError {
     IngestError::ArtifactWriteFailed(error.to_string())
 }
-fn embedding(error: atlas_embedding::EmbeddingError) -> IngestError {
+fn embedding(error: atlas_embedding_contract::EmbeddingError) -> IngestError {
     IngestError::DocumentEmbeddingFailed(error.to_string())
 }
 #[derive(Serialize, Deserialize)]

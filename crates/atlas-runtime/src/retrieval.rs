@@ -25,15 +25,19 @@ impl AtlasRuntime {
         &self,
         stored: &[atlas_index::SourceSearchProfileIdentity],
     ) -> Vec<SearchProfileReadiness> {
-        let loaded = self.inference.loaded_profiles();
+        let loaded = self
+            .inference
+            .as_ref()
+            .map(|owner| owner.loaded_profiles())
+            .unwrap_or_default();
         stored
             .iter()
             .filter_map(|stored_profile| {
-                let profile = atlas_embedding::search_profile(&stored_profile.profile_id).ok()?;
+                let profile =
+                    atlas_embedding_contract::search_profile(&stored_profile.profile_id).ok()?;
                 let expected = atlas_index::SourceSearchProfileIdentity::from_spec(profile);
                 let assets_ready = self.profile_assets.ready(
-                    &profile.profile_id(),
-                    &atlas_embedding::EmbeddingRuntimeConfig::new(
+                    &atlas_embedding_contract::EmbeddingRuntimeConfig::new(
                         profile.model,
                         self.embedding_cache_root(),
                     ),
@@ -49,10 +53,21 @@ impl AtlasRuntime {
             })
             .collect()
     }
+    fn query_inference(
+        &self,
+    ) -> Result<&dyn atlas_embedding_contract::QueryInference, SearchError> {
+        self.inference.as_deref().ok_or_else(|| {
+            SearchError::vector_readiness_required(
+                "query embeddings are unavailable in this runtime mode",
+            )
+        })
+    }
+
     /// Warm the active profile without retaining a database snapshot during model load.
     pub fn warm_default_search_profile(&self) -> Result<(), SearchError> {
+        let inference = self.query_inference()?;
         let profile = self.query_profile(None)?;
-        self.inference
+        inference
             .preload(&profile.profile_id)
             .map_err(SearchError::query_embedding)?;
         Ok(())
@@ -65,8 +80,9 @@ impl AtlasRuntime {
         requested: Option<&atlas_domain::SearchProfileId>,
         text: &str,
     ) -> Result<atlas_search::PreparedQueryEmbedding, SearchError> {
+        let inference = self.query_inference()?;
         let profile = self.query_profile(requested)?;
-        atlas_search::PreparedQueryEmbedding::prepare(&self.inference, profile, text)
+        atlas_search::PreparedQueryEmbedding::prepare(inference, profile, text)
     }
 
     fn query_profile(
@@ -94,6 +110,6 @@ pub(crate) fn automatic_search_profile(
 ) -> atlas_domain::SearchProfileId {
     match context.search_profiles.as_slice() {
         [profile] => profile.profile_id.clone(),
-        _ => atlas_domain::SearchProfileId::new(atlas_embedding::DEFAULT_SEARCH_PROFILE),
+        _ => atlas_domain::SearchProfileId::new(atlas_embedding_contract::DEFAULT_SEARCH_PROFILE),
     }
 }

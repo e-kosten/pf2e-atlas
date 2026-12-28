@@ -5,6 +5,7 @@ import type {
   SearchResultsPage,
 } from "../src/generated/atlas";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
+import { catalogOffer, catalogOptions } from "./progressionCatalog";
 
 const battleMedicine = "feats-srd:wYerMk6F1RZb0Fwt";
 const wrestlerDedication = "feats-srd:5npovgLMUlvtot2J";
@@ -162,7 +163,7 @@ test("a result level filter allows a lower-level prerequisite to connect the cha
   await expect(link).toBeVisible();
   const origin = page.url();
   await link.press("Enter");
-  await expect(explore.getByRole("region", { name: "Archetype feats" })).toBeVisible();
+  await expect(catalogOffer(page, "Medic archetype feats")).toBeVisible();
   await expect(page).toHaveURL(origin);
   await expect(visit).toBeVisible();
   await page.goBack();
@@ -466,18 +467,32 @@ test("Saved Lists restores combined connection types beside a Level limit", asyn
     await combatGrab.click();
     await page.getByRole("link", { name: "Progression", exact: true }).click();
     const explore = page.getByRole("region", { name: "Explore record" });
-    const wrestler = explore
-      .getByRole("link", { name: "Wrestler Dedication", exact: true })
-      .first();
-    await expect(wrestler).toBeVisible();
+    const incoming = explore.getByRole("region", {
+      name: "Available through",
+      exact: true,
+    });
+    const pool = incoming.getByRole("link", {
+      name: "Wrestler archetype feats",
+      exact: true,
+    });
+    await expect(pool).toBeVisible();
+    await expect(page).toHaveURL(/record_tab=progression/);
     const origin = page.url();
+    await pool.click();
+    await expect(catalogOptions(page)).toContainText(
+      "Showing sources for Combat Grab.",
+    );
+    const wrestler = incoming.getByRole("link", {
+      name: "Wrestler Dedication",
+      exact: true,
+    });
     await wrestler.click();
-    await expect(
-      explore.getByRole("region", { name: "Archetype feats" }),
-    ).toBeVisible();
+    await expect(catalogOffer(page, "Wrestler archetype feats")).toBeVisible();
     await expect(page).toHaveURL(origin);
     await page.goBack();
     await expect(wrestler).toBeFocused();
+    await page.goBack();
+    await expect(pool).toBeFocused();
     await expect(titanWrestler).toBeVisible();
     await expect(whirlingThrow).toHaveCount(0);
   } finally {

@@ -42,7 +42,7 @@
   "devDependencies": {
     "@types/jest": "30.0.0",
     "@types/jquery": "4.0.1",
-    "@types/node": "22.20.7",
+    "@types/node": "22.20.8",
     "@types/tooltipster": "0.0.35",
     "remeda": "2.62.4"
   }
