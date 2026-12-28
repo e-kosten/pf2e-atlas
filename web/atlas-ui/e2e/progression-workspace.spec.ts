@@ -1925,6 +1925,29 @@ test("keeps the original subject link beside a guarded alternative", async ({
   ).toBeVisible();
 });
 
+test("standalone Graph marks linked requirements within option conditions", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd%3AMJg24e9fJd7OASvF&view=graph",
+  );
+  await page.getByRole("link", { name: "Medic archetype feats", exact: true }).click();
+  const condition = page
+    .locator(".progression-graph__condition")
+    .filter({ hasText: "Trained in Diplomacy and Treat Condition" });
+  const link = condition.getByRole("link", { name: "Treat Condition", exact: true });
+  await expect(condition).toHaveCSS("text-decoration-line", "none");
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+  await link.hover();
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+  await expect(link).toHaveCSS("text-decoration-thickness", "2px");
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Tab");
+  await link.focus();
+  await expect(link).toHaveCSS("outline-style", "solid");
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+});
+
 test("groups archetype offers by offered level and opens the feat record", async ({
   page,
 }) => {

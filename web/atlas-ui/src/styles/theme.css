@@ -295,18 +295,20 @@
     [role="alert"],
     .ant-message,
     .reference-search-entry__source,
+    .progression-casting,
     .search-settings__part-choice
   )
   a.ant-typography[href],
 .prepared-content a[href],
 .actor-activity__name > a[href],
 :is(.detail-panel, .record-reference, .record-explore__task) a.ant-typography[href],
+a.atlas-inline-link[href],
 a.effect-reference-link[href],
 a.reference-name[href] {
   text-decoration: underline solid var(--link-decoration) 1px;
   text-underline-offset: 0.16em;
   &:is(:hover, :focus-visible) {
-    text-decoration-thickness: 2px;
+    text-decoration: underline solid var(--link-decoration) 2px;
   }
 }
 /* Cover native controls and keyboard-scrollable regions. Component focus

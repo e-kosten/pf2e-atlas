@@ -395,6 +395,7 @@ export function AccessRequirements({
           >
             {navigation ? (
               <AtlasLink
+                className="atlas-inline-link"
                 {...recordDestination({
                   recordKey: navigation.record_key,
                   selection: navigation,
