@@ -318,15 +318,16 @@ export async function loadProgression<Read extends ProgressionRead>(
   visitScope?: string,
   initialProvider?: string,
 ) {
+  const includeChoices = read.kind !== "search_matches" || !!visitScope;
   const view = await getProgression(
     {
       record_key: recordKey,
       artifact_generation: generation,
       read,
       ...(listPage && read.kind !== "family" ? { list_page: true } : {}),
-      include_build_choices: true,
+      include_build_choices: includeChoices,
       ...(visitScope ? { visit_scope: visitScope } : {}),
-      include_option_counts: true,
+      include_option_counts: includeChoices,
       ...(read.kind === "graph_root" ? { include_prerequisite_branches: true } : {}),
     },
     signal,

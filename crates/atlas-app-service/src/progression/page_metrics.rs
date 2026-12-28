@@ -174,3 +174,77 @@ fn audit_selected_page_reads() {
         }
     }
 }
+
+#[test]
+#[ignore = "requires an explicit private full-corpus index"]
+fn evidence_skips_choice_preparation_and_visits_share_one_scan_per_read() {
+    use crate::executor::RetrievalExecutor;
+    use serde_json::json;
+    let options = atlas_runtime::AtlasRuntimeOptions {
+        overrides: atlas_runtime::AtlasPathOverrides {
+            index_path: Some(
+                std::env::var_os("ATLAS_AUDIT_INDEX")
+                    .expect("ATLAS_AUDIT_INDEX")
+                    .into(),
+            ),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let command = AtlasAppService::fixture_command(options.clone()).unwrap();
+    let runtime = atlas_runtime::AtlasRuntime::resolve(options).unwrap();
+    let pool = AtlasAppService::fixture_pool(RetrievalExecutor::start(runtime.into()).unwrap());
+    let read = |service: &AtlasAppService, id: &str, read, choices| {
+        service
+            .read_progression_page(
+                ProgressionRecordInput::Key(RecordKey::parse(id).unwrap()),
+                read,
+                None,
+                PageOptions {
+                    include_build_choices: choices,
+                    include_option_counts: choices,
+                    include_access_dependents: !choices,
+                    ..Default::default()
+                },
+                &ReadExecutionContext::uncancellable(),
+            )
+            .unwrap()
+    };
+    let evidence = || ProgressionRead::SearchMatches {
+        filter: serde_json::from_value(json!({
+            "kind":"progression_from", "record_key":"feats-srd:HkbP5zbN2meRiP7w",
+            "link_types":["offers"], "mode":"direct"
+        }))
+        .unwrap(),
+        number: 1,
+    };
+    let weapon = "spells-srd:sUr5KCpeE6AXfvPp";
+    let expected = serde_json::to_value(read(&command, weapon, evidence(), false)).unwrap();
+    assert_eq!(
+        expected["result"]["actions"][0]["contributor"],
+        "classfeatures:8dAm3ULUqaK4N5a7"
+    );
+    for flags in [true, false] {
+        let result = read(&pool, weapon, evidence(), flags);
+        let metrics = pool.last_read_metrics();
+        eprintln!("evidence choices={flags} {metrics:?}");
+        assert_eq!(metrics.selector_catalog_scans, 0);
+        assert_eq!(serde_json::to_value(result).unwrap(), expected);
+    }
+    for id in [
+        "feats-srd:HkbP5zbN2meRiP7w",
+        weapon,
+        "classfeatures:8dAm3ULUqaK4N5a7",
+    ] {
+        let graph = || ProgressionRead::GraphRoot {};
+        let expected = serde_json::to_value(read(&command, id, graph(), true)).unwrap();
+        for _ in 0..2 {
+            let result = read(&pool, id, graph(), true);
+            let metrics = pool.last_read_metrics();
+            eprintln!("{id} {metrics:?}");
+            assert_eq!(metrics.selector_catalog_scans, 1);
+            assert!(metrics.selector_catalog_rows > 0);
+            assert_eq!(serde_json::to_value(result).unwrap(), expected);
+        }
+    }
+}

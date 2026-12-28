@@ -216,9 +216,11 @@ impl AtlasAppService {
             let ancestry = incoming
                 || options.visit_scope.is_some()
                 || record.source_type.as_value().is_some_and(|s| s == "ancestry");
-            let mut projection = options
-                .include_build_choices
-                .then(|| choices::ChoiceProjection::focused(retrieval, Some(&key), ancestry))
+            // Search has already selected its witnesses. Validate scoped visits as
+            // usual, but skip building the decision domain for a plain evidence page.
+            let needs_choices = options.include_build_choices
+                && (options.visit_scope.is_some() || !matches!(read, ProgressionRead::SearchMatches { .. }));
+            let mut projection = needs_choices.then(|| choices::ChoiceProjection::focused(retrieval, Some(&key), ancestry))
                 .transpose()?;
             let visit_scope = options.visit_scope.clone();
             let resolution = projection
@@ -245,34 +247,47 @@ impl AtlasAppService {
                     "The choice view is required.",
                 ));
             }
+            let choices = projection.as_ref().map(|reader| choices::RecordChoices {
+                reader, key: &key, binding, counts:options.include_option_counts,
+            });
+            let ancestry_only = choices.as_ref().is_some_and(choices::RecordChoices::ancestry_only);
             let mut result = match read {
                 ProgressionRead::DirectOptions { offset } => ProgressionResult::DirectOptions {
                     offset,
-                    page: Default::default(),
+                    page: choices.as_ref().ok_or_else(choices::invalid)?.direct_options(offset)?,
                 },
                 ProgressionRead::Overview {
                     include_first_pool,
                     include_ancestry_evidence,
                     include_workspace_header,
                     ..
-                } => ProgressionResult::Overview(Box::new(overview(
+                } => { let mut view=overview(
                     &mut access,
                     &record,
                     include_first_pool,
                     include_ancestry_evidence,
                     include_workspace_header,
                     limit,
-                )?)),
+                )?;
+                    if let Some(c)=&choices {c.overview(&mut view)?;}
+                    ProgressionResult::Overview(Box::new(view))
+                }
                 ProgressionRead::Family {} => {
-                    ProgressionResult::Family(directory::family(retrieval, &record, options.include_build_choices)?)
+                    let mut view=directory::family(retrieval, &record, options.include_build_choices)?;
+                    if let Some(c)=&choices {c.family(&mut view);}
+                    ProgressionResult::Family(view)
                 }
                 ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
-                    prerequisites: prerequisites(retrieval, &key)?,
+                    prerequisites: if ancestry_only {vec![]} else {prerequisites(retrieval, &key)?},
                 },
-                ProgressionRead::GraphRoot {} => ProgressionResult::GraphRoot {
-                    workspace_header: workspace_header(retrieval, &record)?,
-                    prerequisites: prerequisites(retrieval, &key)?,
-                },
+                ProgressionRead::GraphRoot {} => {
+                    let mut workspace_header=workspace_header(retrieval,&record)?;
+                    if let Some(c)=&choices {c.graph_root(&mut workspace_header)?;}
+                    ProgressionResult::GraphRoot {
+                        workspace_header,
+                        prerequisites:if ancestry_only {vec![]} else {prerequisites(retrieval,&key)?},
+                    }
+                }
                 ProgressionRead::RequiredBy {
                     offset,
                     exclude_archetype_offers,
@@ -288,18 +303,21 @@ impl AtlasAppService {
                         Vec::new()
                     };
                     ProgressionResult::RequiredBy {
-                        page: dependents_excluding(retrieval, &key, offset, limit, &exclusions)?,
+                        page: if ancestry_only { Default::default() } else { dependents_excluding(retrieval, &key, offset, limit, &exclusions)? },
                     }
                 }
                 ProgressionRead::AvailableThrough {
                     include_ancestry_evidence,
                     ..
-                } => ProgressionResult::AvailableThrough(available_through(
+                } => {let mut view=available_through(
                     &mut access,
                     &record,
                     include_ancestry_evidence,
                     limit,
-                )?),
+                )?;
+                    if let Some(c)=&choices {view.choices=c.incoming(None)?;}
+                    ProgressionResult::AvailableThrough(view)
+                }
                 ProgressionRead::AccessProviders { offset, .. } => {
                     ProgressionResult::AccessProviders {
                         page: access::reverse(&mut access, &record, offset, limit)?,
@@ -374,8 +392,7 @@ impl AtlasAppService {
                     let subject = atlas_app_model::ProgressionSubject::Record {
                         record_key: key.to_string(),
                     };
-                    ProgressionResult::Graph {
-                        page: graph::record_paths(
+                    let mut page=graph::record_paths(
                             retrieval,
                             &key,
                             direction,
@@ -383,13 +400,17 @@ impl AtlasAppService {
                             scope,
                             limit,
                             access.graph,
-                        )?,
-                        subject,
+                        )?;
+                    if let Some(c)=&choices && offset==0 && scope.is_none(){c.graph(direction,&mut page)?;}
+                    ProgressionResult::Graph {
+                        page,subject,
                         direction,
                         offset,
                         scope,
                     }
                 }
+                ProgressionRead::Pool { .. } if ancestry_only => return Err(choices::invalid()),
+                ProgressionRead::FeatGroups {ref pool,..} if ancestry_only && !matches!(pool,atlas_app_model::ProgressionFeatGroupPool::Ancestry{})=>return Err(choices::invalid()),
                 ProgressionRead::Pool { pool, offset, .. } => {
                     ProgressionResult::Pool(pool_page(&mut access, &record, pool, offset, limit)?)
                 }
@@ -412,9 +433,8 @@ impl AtlasAppService {
                     offset,
                 },
             };
-            if let Some(current) = &projection {
-                choices::record(current, &key, binding, &options, &mut result)?;
-                paths::forward::attach(current, &key, &mut result, options.include_option_counts)?;
+            if let Some(c) = &choices {
+                c.annotate(&mut result, options.graph.browse_selections)?;
             }
             let mut prerequisite_branches = include_branches
                 .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
