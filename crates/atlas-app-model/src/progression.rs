@@ -1634,43 +1634,6 @@ impl ProgressionRouteQualificationView {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn embedded_evidence_is_explicit_and_independent_of_paging_and_ancestry_navigation() {
-        for mut wire in [
-            json!({"kind":"overview", "include_first_pool":true}),
-            json!({"kind":"available_through", "include_ancestry_evidence":true}),
-            json!({"kind":"access_providers", "offset":12}),
-            json!({"kind":"ancestry_routes", "offset":12}),
-            json!({"kind":"pool", "pool":{"kind":"ancestry","trait_key":"elf"}, "offset":12}),
-            json!({"kind":"feat_groups", "pool":{"kind":"class"}, "selection":{"kind":"any"}, "offset":72}),
-        ] {
-            let compact: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
-            assert!(!compact.include_entry_requirements());
-            assert_eq!(serde_json::to_value(&compact).unwrap(), wire);
-            wire["include_entry_requirements"] = json!(true);
-            let full: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
-            assert!(full.include_entry_requirements());
-            assert_eq!(serde_json::to_value(&full).unwrap(), wire);
-            assert_eq!(full.offset(), compact.offset());
-            wire["include_entry_requirements"] = json!(null);
-            assert!(serde_json::from_value::<ProgressionRead>(wire).is_err());
-        }
-        for kind in ["prerequisites", "family", "graph_root"] {
-            assert!(
-                serde_json::from_value::<ProgressionRead>(json!({
-                    "kind":kind, "include_entry_requirements":true
-                }))
-                .is_err()
-            );
-        }
-    }
-}
-
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionScheduledPickView {
@@ -1895,4 +1858,41 @@ pub struct ProgressionPathContextView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub recovery: Option<ProgressionLinkView>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn embedded_evidence_is_explicit_and_independent_of_paging_and_ancestry_navigation() {
+        for mut wire in [
+            json!({"kind":"overview", "include_first_pool":true}),
+            json!({"kind":"available_through", "include_ancestry_evidence":true}),
+            json!({"kind":"access_providers", "offset":12}),
+            json!({"kind":"ancestry_routes", "offset":12}),
+            json!({"kind":"pool", "pool":{"kind":"ancestry","trait_key":"elf"}, "offset":12}),
+            json!({"kind":"feat_groups", "pool":{"kind":"class"}, "selection":{"kind":"any"}, "offset":72}),
+        ] {
+            let compact: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
+            assert!(!compact.include_entry_requirements());
+            assert_eq!(serde_json::to_value(&compact).unwrap(), wire);
+            wire["include_entry_requirements"] = json!(true);
+            let full: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
+            assert!(full.include_entry_requirements());
+            assert_eq!(serde_json::to_value(&full).unwrap(), wire);
+            assert_eq!(full.offset(), compact.offset());
+            wire["include_entry_requirements"] = json!(null);
+            assert!(serde_json::from_value::<ProgressionRead>(wire).is_err());
+        }
+        for kind in ["prerequisites", "family", "graph_root"] {
+            assert!(
+                serde_json::from_value::<ProgressionRead>(json!({
+                    "kind":kind, "include_entry_requirements":true
+                }))
+                .is_err()
+            );
+        }
+    }
 }

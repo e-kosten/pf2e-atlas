@@ -350,6 +350,24 @@ pub enum ImportedListResolutionView {
     Unchecked,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct UpdateSavedListItemNoteRequest {
+    pub note: crate::FieldEdit<Option<String>>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedListItemNoteView {
+    pub list_key: String,
+    pub slug: String,
+    pub record_key: String,
+    pub title: String,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub note: Option<String>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -441,22 +459,4 @@ mod tests {
             })
         );
     }
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct UpdateSavedListItemNoteRequest {
-    pub note: crate::FieldEdit<Option<String>>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SavedListItemNoteView {
-    pub list_key: String,
-    pub slug: String,
-    pub record_key: String,
-    pub title: String,
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub note: Option<String>,
 }

@@ -103,6 +103,16 @@ pub struct DefinitionNoticeView {
     pub source_url: Option<String>,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReferenceContentView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub section_rendering: Option<crate::PreparedSectionRenderingView>,
+    pub body: crate::PreparedFieldBodyView,
+    pub references: Vec<crate::PreparedReferenceView>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -143,14 +153,4 @@ mod tests {
             .is_err()
         );
     }
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct ReferenceContentView {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub section_rendering: Option<crate::PreparedSectionRenderingView>,
-    pub body: crate::PreparedFieldBodyView,
-    pub references: Vec<crate::PreparedReferenceView>,
 }
