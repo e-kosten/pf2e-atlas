@@ -34,8 +34,7 @@
 
 .progression-page__list-controls {
   display: flex;
-  flex: 0 1 auto;
-  max-inline-size: 100%;
+  flex: none;
 }
 
 @container progression-pane (height < 24rem) {
@@ -177,28 +176,16 @@
   max-block-size: min(var(--progression-outline-space), 30rem);
   overflow: auto;
 }
-nav.progression-list-jump,
-.progression-list-shortcuts {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  column-gap: var(--space-group);
-}
-.progression-list-outline .progression-list-shortcuts {
-  padding-inline-start: var(--space-control);
-}
-.progression-list-shortcuts .ant-btn {
-  padding-inline: 0;
-  text-decoration: underline;
-  text-underline-offset: 0.2em;
-  min-block-size: var(--control-height);
-}
 
 .progression-list-outline ul,
 .progression-list-jump ul {
   list-style: none;
   padding: 0;
   margin-block: var(--space-micro) 0;
+}
+
+.progression-list-jump > button {
+  scroll-margin-block: var(--space-control);
 }
 
 .progression-list-jump ul {
@@ -208,7 +195,7 @@ nav.progression-list-jump,
   scroll-padding: var(--space-control);
 }
 
-.progression-list-outline li button,
+.progression-list-outline button,
 .progression-list-jump li button {
   white-space: normal;
   text-align: start;
@@ -229,7 +216,7 @@ nav.progression-list-jump,
   margin-inline-start: 0;
   font-size: 1rem;
 }
-.progression-list-outline li button.ant-btn {
+.progression-list-outline button.ant-btn {
   inline-size: 100%;
   justify-content: space-between;
   padding-inline: var(--space-control);

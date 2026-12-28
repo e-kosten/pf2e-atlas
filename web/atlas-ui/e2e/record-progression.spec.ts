@@ -4404,11 +4404,16 @@ test("keeps direct links aligned and navigates the List on a narrow screen", asy
     0,
   );
   const jumps = page.getByRole("navigation", { name: "On this page" });
-  await jumps.getByRole("button", { name: "How to get it" }).click();
+  const menu = jumps.getByRole("button", { name: "On this page", exact: true });
+  await expect(menu).toBeVisible();
+  await expect(jumps.getByRole("button")).toHaveCount(1);
+  await menu.click();
+  await jumps.getByRole("button", { name: "Available through", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "Available through", exact: true }),
   ).toBeFocused();
-  await jumps.getByRole("button", { name: "Next steps" }).press("Enter");
+  await menu.press("Enter");
+  await jumps.getByRole("button", { name: "Required by", exact: true }).press("Enter");
   await expect(heading).toBeFocused();
   expect(reads.some((r) => r.read.kind === "overview")).toBe(true);
   expect(
@@ -6459,6 +6464,32 @@ test("embedded level selection cancels an unfinished subject change", async ({
   } finally {
     release.resolve();
   }
+});
+
+test("a focused Explore outline stays reachable when it becomes a compact menu", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(
+    "/records/" + BATTLE_MEDICINE + "?record_view=explore&record_tab=progression",
+  );
+  const outline = page.getByRole("navigation", { name: "On this page" });
+  const section = (name: string) => outline.getByRole("button", { name, exact: true });
+  await section("Required by").press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Required by", exact: true }),
+  ).toBeFocused();
+  await section("Granted by").focus();
+  await page.setViewportSize({ width: 390, height: 844 });
+  const trigger = section("On this page");
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Enter");
+  await expect(section("Prerequisites")).toBeInViewport({ ratio: 1 });
+  await section("Granted by").press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Granted by", exact: true }),
+  ).toBeFocused();
 });
 
 test("embedded compact outline stays stable across the reader height threshold", async ({

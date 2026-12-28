@@ -515,9 +515,9 @@ book to read its rules, or use **Back** to return. Switch to **Graph** to
 see several steps together.
 
 List puts requirements and effects before follow-up feats and choices.
-On long pages, use **Next steps** to jump to those relationships and
-**How to get it** to find sources such as **Available through** and
-**Granted by**. **On this page** lists the individual sections. If a choice
+On long pages, use **On this page** to jump to a section. For example,
+select **Choices** to skip a class’s advancement table. To find ways to
+get a feat, look under **Available through** or **Granted by**. If a choice
 requires a source before you can see any options, select a path under
 **Available through** first.
 

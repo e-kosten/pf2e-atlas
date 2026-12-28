@@ -2362,16 +2362,10 @@ panes put the same destinations in the subject header's compact popover. Show
 complete counts in the outline or in parentheses beside headings when there
 is no persistent outline. For a section with a level picker, keep the
 completed count beside its heading at every width. It describes the selected
-level and does not repeat in the outline. Keep shortcuts for large groups
+level and does not repeat in the outline. Keep **On this page** for large groups
 even in a single-section List. A jump scrolls the subject pane and focuses its
 heading. Keep printed and offered feat levels distinct and leave the displayed
 level and rows readable while another selection loads.
-
-On long Lists, offer **Next steps** for dependents or choices and **How to
-get it** for sources alongside the outline or compact trigger. Skip absent
-destinations and jumps to the first heading. On class pages jump past the
-advancement table to choices. Use the same focus and handoff behavior as
-individual section jumps.
 
 List and the selected Graph entry share section keys and level semantics.
 The incoming **Granted by** section in List can appear as **Declared grants**

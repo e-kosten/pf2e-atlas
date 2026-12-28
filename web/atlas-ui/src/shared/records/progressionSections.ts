@@ -316,7 +316,7 @@ const listOrder = {
   source: 6,
 };
 
-export type ListRole = keyof typeof listOrder;
+type ListRole = keyof typeof listOrder;
 const placement = {
   parent: { role: "context", rank: 10 },
   referenced_record: { role: "context", rank: 11 },

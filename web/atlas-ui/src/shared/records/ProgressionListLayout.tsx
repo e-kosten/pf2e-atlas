@@ -1,9 +1,4 @@
-import {
-  listRole,
-  orderListSections,
-  type ListRole,
-  type Section,
-} from "./progressionSections";
+import { listRole, orderListSections, type Section } from "./progressionSections";
 import {
   trackProgressionReading,
   progressionScrollBounds,
@@ -90,28 +85,7 @@ export function listTarget(
 
 export const ProgressionListControls = createContext<HTMLElement | null>(null);
 
-const CurrentRole = createContext<ListRole | undefined>(undefined);
-type SectionTarget = { node: HTMLHeadingElement; title: string; role?: ListRole };
-function listShortcuts(ordered: SectionTarget[]) {
-  const first = ordered[0];
-  // A class table can fill several screens. Go straight to the decisions
-  // even when the class also has ordinary dependents.
-  const choices = ordered.some(
-    ({ node }) => node.dataset.listSection === "class_features",
-  )
-    ? ordered.find(({ role }) => role === "option")
-    : undefined;
-  const next =
-    choices ??
-    ordered.find(({ role }) => role === "dependent" || role === "option") ??
-    ordered.find(({ role }) => role === "rank");
-  const source = ordered.find(({ role }) => role === "source");
-  return [
-    { id: "next", label: "Next steps", target: next },
-    { id: "source", label: "How to get it", target: source },
-  ].filter(({ target }) => target && target !== first);
-}
-
+type SectionTarget = { node: HTMLHeadingElement; title: string };
 type RegisterSection = (target: SectionTarget) => () => void;
 const SectionNavigation = createContext<RegisterSection | undefined>(undefined);
 
@@ -156,13 +130,12 @@ export function ProgressionListHeading({
 }) {
   const fallbackId = useId();
   const register = useContext(SectionNavigation);
-  const role = useContext(CurrentRole);
   const captureHeading = useCallback(
     (node: HTMLHeadingElement | null) => {
       if (!node) return;
-      return navigable ? register?.({ node, title, role }) : undefined;
+      return navigable ? register?.({ node, title }) : undefined;
     },
-    [navigable, register, role, title],
+    [navigable, register, title],
   );
   const Heading = heading;
   const counts = useContext(HeadingCounts);
@@ -253,33 +226,29 @@ export function ProgressionSections({
   const rendered: ReactNode[] = ordered.map(([key, peers]) => {
     const first = peers[0];
     if (peers.every((p) => p.navigable === false && p.body == null)) return null;
+    if (first.standalone) return <Fragment key={key}>{first.body}</Fragment>;
     return (
-      <CurrentRole key={key} value={listRole(first)}>
-        {first.standalone ? (
-          first.body
-        ) : (
-          <ProgressionListSection
-            title={first.title}
-            sectionKey={key}
-            navigable={peers.some((p) => p.navigable !== false)}
-            className={first.compact ? "record-progression__compact-rows" : undefined}
-          >
-            {peers.map(({ body, stream }) =>
-              stream ? (
-                <div
-                  key={stream}
-                  data-progression-pages={stream}
-                  className="record-progression__contribution"
-                >
-                  {body}
-                </div>
-              ) : (
-                <Fragment key={stream ?? key}>{body}</Fragment>
-              ),
-            )}
-          </ProgressionListSection>
+      <ProgressionListSection
+        key={key}
+        title={first.title}
+        sectionKey={key}
+        navigable={peers.some((p) => p.navigable !== false)}
+        className={first.compact ? "record-progression__compact-rows" : undefined}
+      >
+        {peers.map(({ body, stream }) =>
+          stream ? (
+            <div
+              key={stream}
+              data-progression-pages={stream}
+              className="record-progression__contribution"
+            >
+              {body}
+            </div>
+          ) : (
+            <Fragment key={stream ?? key}>{body}</Fragment>
+          ),
         )}
-      </CurrentRole>
+      </ProgressionListSection>
     );
   });
   if (beforeOptions) {
@@ -404,7 +373,7 @@ export function ProgressionListLayout({
   const totals = completedCounts(counts);
   // An incomplete group can already be long enough to need navigation.
   // Reserve the outline now, while withholding the final number.
-  const hasShortcut =
+  const hasLargeGroup =
     counts.some(({ count }) => count > 8) ||
     targets.some(({ node }) => (totals.get(node.dataset.listSection ?? "") ?? 0) > 8);
   const [wide, setWide] = useState(false);
@@ -448,7 +417,7 @@ export function ProgressionListLayout({
         // A long collapsed section still needs navigation. Reserve the same
         // outline before opening it so neither the header nor the text shifts.
         const nextAdmitted =
-          hasShortcut ||
+          hasLargeGroup ||
           (targets.length > 1 &&
             (body.offsetHeight > space + 24 ||
               !!body.querySelector("[data-access-fold]")));
@@ -466,7 +435,14 @@ export function ProgressionListLayout({
     if (frame) observer.observe(frame);
     if (layout.current?.parentElement) observer.observe(layout.current.parentElement);
     return () => observer.disconnect();
-  }, [admitted, compactSlot, retaining, targets.length, hasShortcut, initial.opening]);
+  }, [
+    admitted,
+    compactSlot,
+    retaining,
+    targets.length,
+    hasLargeGroup,
+    initial.opening,
+  ]);
 
   const ordered = [...targets].sort((a, b) =>
     a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
@@ -476,19 +452,20 @@ export function ProgressionListLayout({
     if (!focused) return;
     const active = document.activeElement;
     if (active && active !== document.body && active.isConnected) return;
-    const next =
-      navigation.current?.querySelector<HTMLElement>(
-        `[data-list-shortcut="${CSS.escape(focused)}"]`,
-      ) ??
-      navigation.current?.querySelector<HTMLElement>(
-        !wide
-          ? "button[aria-expanded]"
-          : focused === "trigger" || focused === "next" || focused === "source"
-            ? "[data-section-target]"
-            : `[data-section-target="${CSS.escape(focused)}"]`,
-      );
+    const next = navigation.current?.querySelector<HTMLElement>(
+      focused === "trigger" || !wide
+        ? "button"
+        : `[data-section-target="${CSS.escape(focused)}"]`,
+    );
     if (next) {
       next.focus({ preventScroll: true });
+      // The reader can re-anchor below the compact trigger as the outline
+      // disappears. Reveal it after layout only if it still owns focus.
+      if (!wide)
+        requestAnimationFrame(() => {
+          if (document.activeElement === next)
+            next.scrollIntoView?.({ block: "nearest" });
+        });
       return;
     }
     if (retaining) return;
@@ -554,32 +531,6 @@ export function ProgressionListLayout({
     show && wide
       ? new Map([...totals].filter(([key]) => pickerSections.has(key)))
       : totals;
-  const shortcuts = show ? listShortcuts(ordered) : [];
-  const directions = shortcuts.length > 0 && (
-    <div className="progression-list-shortcuts">
-      {shortcuts.map(
-        ({ id, label, target }) =>
-          target && (
-            <Button
-              key={id}
-              type="link"
-              size="small"
-              data-list-shortcut={id}
-              aria-description={target.title}
-              onFocus={() => {
-                focusKey.current = id;
-              }}
-              onBlur={({ relatedTarget }) => {
-                if (relatedTarget?.isConnected) focusKey.current = undefined;
-              }}
-              onClick={() => jump(target)}
-            >
-              {label}
-            </Button>
-          ),
-      )}
-    </div>
-  );
   const links = show && (
     <ul>
       {ordered.map((target) => {
@@ -639,7 +590,6 @@ export function ProgressionListLayout({
               aria-label="On this page"
             >
               <strong>On this page</strong>
-              {directions}
               {links}
             </nav>
           ) : (
@@ -689,7 +639,6 @@ export function ProgressionListLayout({
                     On this page
                   </Button>
                 </Popover>
-                {directions}
               </nav>,
               compactSlot,
             )

@@ -98,11 +98,14 @@ test("stacks skill directions with outline jumps and one link per read destinati
     name: "Required by",
     exact: true,
   });
-  await outline.getByRole("button", { name: "How to get it" }).click();
-  await expect(
-    available.getByRole("heading", { name: "Available through", exact: true }),
-  ).toBeFocused();
-  await outline.getByRole("button", { name: "Next steps" }).press("Enter");
+  await expect(outline.getByRole("button")).toHaveText([
+    "Previous rank",
+    "Next rank",
+    /^Required by/,
+    /^Available through(?! a skill choice)/,
+    /^Available through a skill choice/,
+  ]);
+  await requiredJump.press("Enter");
   await expect(requiredJump).toHaveAttribute("aria-current", "location");
   await expect(leads.getByRole("heading", { name: "Required by" })).toBeFocused();
   await outline.getByRole("button", { name: "Available through", exact: true }).click();
@@ -2654,7 +2657,6 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
     outline.getByRole("button", { name: "Proficiencies", exact: true }),
   ).toBeVisible();
   for (const name of [
-    "Next steps",
     "Advancement by level",
     "Proficiencies",
     "Choices",
@@ -2698,17 +2700,10 @@ test("section navigation transfers focus and closes its popup across pane sizes"
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(outline).toHaveCount(1);
   await expect(destination).toBeHidden();
-  const next = outline.getByRole("button", { name: "Next steps", exact: true });
-  await next.focus();
   await page.setViewportSize({ width: 1440, height: 1000 });
   await expect(trigger).toHaveCount(0);
-  await expect(next).toBeFocused();
-  await page.setViewportSize({ width: 390, height: 664 });
-  await expect(trigger).toBeVisible();
-  await expect(next).toBeFocused();
-  await next.press("Enter");
   await expect(
-    page.getByRole("heading", { name: "Choices", exact: true }),
+    outline.getByRole("button", { name: "Advancement by level" }),
   ).toBeFocused();
 });
 
