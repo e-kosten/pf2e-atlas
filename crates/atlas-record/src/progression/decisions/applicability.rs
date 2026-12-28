@@ -41,20 +41,14 @@ const HAG_MAGIC: &[(&str, SpellCondition)] = &[
     ("spells-srd:KSAEhNfZyXMO7Z7V", Sweet),
 ];
 
-fn conditions(provider: &str) -> Option<&'static [(&'static str, SpellCondition)]> {
-    match provider {
-        HAG => Some(HAG_MAGIC),
-        SPEAKER => Some(SOURCE),
-        _ => None,
-    }
-}
+type Conditions = &'static [(&'static str, SpellCondition)];
+const SPELLS: [(&str, Conditions); 2] = [(SPEAKER, SOURCE), (HAG, HAG_MAGIC)];
 
 pub(super) fn validate(catalog: &Catalog) -> Result<(), String> {
-    for provider in [HAG, SPEAKER] {
+    for (provider, actual) in SPELLS {
         let entry = catalog
             .get(provider)
             .ok_or_else(|| format!("missing spell provider {provider}"))?;
-        let actual = conditions(provider).unwrap();
         let expected = entry
             .targets
             .keys()
@@ -85,7 +79,7 @@ pub fn spell_condition(
     target: &RecordKey,
 ) -> Option<SpellCondition> {
     let provider = provider.to_string();
-    let entries = conditions(&provider)?;
+    let (_, entries) = SPELLS.iter().find(|(key, _)| *key == provider)?;
     if !declared(&provider, decision) {
         return None;
     }
