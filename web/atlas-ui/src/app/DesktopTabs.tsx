@@ -13,7 +13,10 @@ import {
 } from "react";
 import { createAtlasRouter } from "./router";
 import { createDesktopTabHistory } from "./desktopTabHistory";
-import { antDesignTheme, type ResolvedColorScheme } from "../shared/theme/atlasTheme";
+import {
+  atlasControlDefaults,
+  type ResolvedColorScheme,
+} from "../shared/theme/atlasTheme";
 import { discardProgressionVisits } from "../shared/records/progressionVisit";
 import {
   isSettingsPath,
@@ -476,7 +479,7 @@ export function DesktopTabs({ initialHref }: { initialHref: string }) {
   }, []);
 
   return (
-    <ConfigProvider theme={antDesignTheme(scheme)}>
+    <ConfigProvider {...atlasControlDefaults[scheme]}>
       <div className="desktop-tab-host" data-show-tab-strip={showStrip}>
         {showStrip && (
           <div className="desktop-tab-strip" ref={strip}>

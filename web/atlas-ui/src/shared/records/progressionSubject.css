@@ -580,13 +580,20 @@
   font-weight: 600;
 }
 
+.progression-list-layout a[data-progression-subject]:not([data-finder-result]),
 .record-progression .record-progression__context-link {
   color: var(--muted);
-  text-decoration: underline solid color-mix(in srgb, currentcolor 55%, transparent) 1px;
+  text-decoration: underline solid var(--link-decoration) 1px;
   text-underline-offset: 0.15em;
 }
 
+.progression-list-layout a[data-progression-subject]:not([data-finder-result]) {
+  color: var(--link);
+}
+.progression-list-layout
+  a[data-progression-subject]:not([data-finder-result]):is(:hover, :focus-visible),
 .record-progression .record-progression__context-link:is(:hover, :focus-visible) {
+  text-decoration-thickness: 2px;
   color: var(--link);
   text-decoration-color: currentcolor;
 }

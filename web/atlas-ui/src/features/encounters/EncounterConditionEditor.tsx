@@ -462,7 +462,9 @@ export function EncounterConditionEditor({
                 const eligibility = entry?.eligibility;
                 const immune = eligibility?.kind === "immune";
                 const label = (
-                  <span style={{ opacity: immune ? 0.55 : 1 }}>{option.label}</span>
+                  <span style={{ color: immune ? "var(--muted)" : undefined }}>
+                    {option.label}
+                  </span>
                 );
                 return eligibility?.kind === "needs_context" ? (
                   <Tooltip

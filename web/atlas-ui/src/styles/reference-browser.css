@@ -151,14 +151,11 @@
   content-visibility: auto;
   contain-intrinsic-size: auto 135px;
 }
-.reference-results__scroll[aria-busy="true"] > .reference-result {
-  opacity: var(--reference-loading-opacity, 0.5);
+.reference-result:hover {
+  background: var(--hover);
 }
-.search-workspace {
-  --reference-loading-opacity: 1;
-}
-.search-workspace:has(.search-results-toolbar__status[data-retained-page]) {
-  --reference-loading-opacity: 0.9;
+.reference-result--selected:hover {
+  background: var(--selection-hover-bg);
 }
 .reference-result--selected {
   background: var(--selection-bg);
@@ -315,7 +312,7 @@
 @keyframes reference-landing {
   from {
     background: var(--selection-bg);
-    outline: 2px solid var(--selection-border);
+    outline: 2px solid var(--focus);
   }
   to {
     background: transparent;
@@ -326,7 +323,7 @@
   .reference-landing-highlight {
     animation: none;
     background: var(--selection-bg);
-    outline: 2px solid var(--selection-border);
+    outline: 2px solid var(--focus);
   }
 }
 @media (max-width: 991px) {
@@ -532,7 +529,7 @@
 }
 
 .search-results-table .search-results-table__name a:focus-visible {
-  outline: 2px solid var(--link);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -575,10 +572,6 @@
   min-inline-size: 12rem;
   max-inline-size: 16rem;
   white-space: pre-line;
-}
-
-.reference-results__scroll[aria-busy="true"] .search-results-table > tbody {
-  opacity: var(--reference-loading-opacity, 0.9);
 }
 
 .search-results-table__loading {

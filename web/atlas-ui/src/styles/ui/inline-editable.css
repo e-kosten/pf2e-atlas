@@ -9,13 +9,13 @@
 button.ant-btn.inline-editable:enabled:is(:hover, :active),
 .inline-editable:enabled:focus-visible,
 input.inline-editable:enabled:is(:hover, :focus) {
-  border-color: var(--line);
+  border-color: var(--field-border);
   background: var(--panel);
   box-shadow: none;
 }
 
 .inline-editable:not(:disabled):focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 

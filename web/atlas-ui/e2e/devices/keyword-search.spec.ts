@@ -1,4 +1,5 @@
 import { readUrl } from "../readingUrl";
+import { renderedContrast } from "../renderedContrast";
 import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import {
@@ -185,7 +186,10 @@ test("retains readable rows for paging and clears them for a committed filter ch
       page.locator(".search-results-toolbar").getByText("Loading page 2…"),
     ).toBeVisible();
     await expect(card).toHaveAttribute("data-record-key", firstKey!);
-    await expect(card.locator("..")).toHaveCSS("opacity", "0.9");
+    await expect(card.locator("..")).toHaveCSS("opacity", "1");
+    expect(
+      await renderedContrast(card.locator(".reference-result__title strong")),
+    ).toBeGreaterThanOrEqual(7);
     if (info.project.use.hasTouch !== true) await expect(next).toBeFocused();
   } finally {
     request.release();

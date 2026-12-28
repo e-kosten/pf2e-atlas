@@ -13,11 +13,17 @@
 .result-row {
   cursor: pointer;
 }
-.result-row--selected > td {
+.ant-table .result-row--selected > td.ant-table-cell {
   background: var(--selection-bg);
+  &:first-child {
+    box-shadow: inset 3px 0 var(--selection-border);
+  }
+}
+.ant-table .result-row--selected:hover > td.ant-table-cell {
+  background: var(--selection-hover-bg);
 }
 .result-row:focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 

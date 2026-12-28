@@ -5,89 +5,98 @@
     Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
     sans-serif;
   --wordmark-font: "Lora Variable", Lora, Georgia, serif;
-  --heading-color: #292621;
-  --bg: #f6efe3;
-  --panel: #fffcf4;
-  --panel-subtle: #efe4d4;
-  --panel-elevated: #fffdf8;
-  --text: #292621;
-  --muted: #685f54;
-  --comparison-reference-text: color-mix(in srgb, #292621 64%, #fffcf4);
-  --comparison-reference-badge-text: color-mix(in srgb, #292621 68%, #fffcf4);
-  --comparison-selected-bg: color-mix(in srgb, #eaddcb 35%, #fffcf4);
-  --text-dimmed: color-mix(in srgb, #292621 65%, #fffcf4);
-  --line: #d6c6ad;
-  --split: #d6c6ad;
-  --primary: #8c333a;
-  --primary-hover: #9d4349;
-  --on-primary: #ffffff;
-  --primary-active: #74272e;
-  --destructive-fill: #a01f38;
-  --destructive-hover: #b02743;
-  --destructive-pressed: #7f1730;
-  --destructive-text: #ffffff;
-  --link: #346c63;
-  --selection-bg: #eaddcb;
-  --selection-text: #6e272d;
-  --selection-hover-bg: #e1d0b9;
-  --selection-border: #8c333a;
-  --record-kind-text: #2d625a;
-  --record-kind-bg: #eef4f0;
-  --record-kind-border: #9eb8b1;
-  --context-bar-bg: #fffcf4;
-  --shell-bg: #f6efe3;
-  --shell-text: #292621;
-  --shell-border: #d6c6ad;
-  --shell-nav-hover-text: #9d4349;
-  --shell-nav-selected-text: #8c333a;
-  --shell-nav-selected-bg: #eaddcb;
-  --brand-text: #8c333a;
-  --brand-mark-ring: #8c333a;
-  --brand-mark-cardinal: #fffcf4;
-  --brand-mark-shade: #d6c6ad;
-  --brand-mark-outline: #74272e;
-  --brand-mark-die-rim: #8c333a;
-  --brand-mark-die-field: #f6efe3;
-  --brand-mark-die-face-0: #f6efe3;
-  --brand-mark-die-face-1: #f3ebdd;
-  --brand-mark-die-face-2: #f5ede1;
-  --brand-mark-die-face-3: #f4ecdf;
-  --brand-mark-die-face-4: #f2e9db;
-  --brand-mark-die-face-5: #ddd0bd;
-  --brand-mark-die-face-6: #f1e8d9;
-  --brand-mark-die-face-7: #d5c6b1;
-  --brand-mark-die-face-8: #f3eadc;
-  --brand-mark-die-face-9: #daccb9;
-  --filter-include-text: #2d625a;
-  --filter-include-bg: #eef4f0;
-  --filter-include-border: #9eb8b1;
-  --filter-exclude-text: #8c2934;
-  --filter-exclude-bg: #f6e2e3;
-  --filter-exclude-border: #c87a80;
-  --rarity-common-text: #5d554b;
-  --rarity-common-bg: #f1e9dc;
-  --rarity-common-border: #c3b096;
-  --rarity-uncommon-text: #78451f;
-  --rarity-uncommon-bg: #f5e2d0;
-  --rarity-uncommon-border: #c98b5c;
-  --rarity-rare-text: #7d2730;
-  --rarity-rare-bg: #f4ddde;
-  --rarity-rare-border: #c67a80;
+  --heading-color: #28211d;
+  --bg: #efe5d4;
+  --panel: #faf5ea;
+  --panel-subtle: #efe5d4;
+  --panel-elevated: #fffdf7;
+  --text: #28211d;
+  --muted: #615345;
+  --comparison-reference-text: #7c6b57;
+  --comparison-reference-badge-text: #615345;
+  --comparison-selected-bg: color-mix(in srgb, #f7e0d8 35%, #faf5ea);
+  --text-dimmed: #615345;
+  --line: #dacbb4;
+  --split: #dacbb4;
+  --action-fill: #cba65f;
+  --action-hover: #d6ba86;
+  --action-pressed: #b78d48;
+  --action-text: #28211d;
+  --action-border: #866124;
+  --resource-fill: #654513;
+  --resource-text: #fffdf7;
+  --focus: #185a83;
+  --hover: #efe5d4;
+  --field-border: #7c6b57;
+  --inspected: #7c6b57;
+  --menu-edge: #7c6b57;
+  --destructive-border: #581816;
+  --destructive-fill: #771d19;
+  --destructive-hover: #9d3023;
+  --destructive-pressed: #581816;
+  --destructive-text: #fffdf7;
+  --link: #28211d;
+  --selection-bg: #f7e0d8;
+  --selection-text: #28211d;
+  --selection-hover-bg: #ebd5cd;
+  --selection-border: #771d19;
+  --record-kind-text: #28211d;
+  --record-kind-bg: #efe5d4;
+  --record-kind-border: #7c6b57;
+  --context-bar-bg: #faf5ea;
+  --shell-bg: #efe5d4;
+  --shell-text: #28211d;
+  --shell-border: #dacbb4;
+  --shell-nav-hover-text: #28211d;
+  --shell-nav-selected-text: #771d19;
+  --shell-nav-hover-bg: #dacbb4;
+  --brand-text: #771d19;
+  --brand-mark-ring: #771d19;
+  --brand-mark-cardinal: #fffdf7;
+  --brand-mark-shade: #dacbb4;
+  --brand-mark-outline: #581816;
+  --brand-mark-die-rim: #771d19;
+  --brand-mark-die-field: #efe5d4;
+  --brand-mark-die-face-0: #faf5ea;
+  --brand-mark-die-face-1: #faf5ea;
+  --brand-mark-die-face-2: #faf5ea;
+  --brand-mark-die-face-3: #faf5ea;
+  --brand-mark-die-face-4: #faf5ea;
+  --brand-mark-die-face-5: #dacbb4;
+  --brand-mark-die-face-6: #efe5d4;
+  --brand-mark-die-face-7: #dacbb4;
+  --brand-mark-die-face-8: #faf5ea;
+  --brand-mark-die-face-9: #efe5d4;
+  --filter-include-text: #385c36;
+  --filter-include-bg: #e9efde;
+  --filter-include-border: #537649;
+  --filter-exclude-text: #771d19;
+  --filter-exclude-bg: #f7e0d8;
+  --filter-exclude-border: #9d3023;
+  --rarity-common-text: #615345;
+  --rarity-common-bg: #efe5d4;
+  --rarity-common-border: #7c6b57;
+  --rarity-uncommon-text: #654513;
+  --rarity-uncommon-bg: #faf5ea;
+  --rarity-uncommon-border: #866124;
+  --rarity-rare-text: #771d19;
+  --rarity-rare-bg: #f7e0d8;
+  --rarity-rare-border: #9d3023;
   --rarity-unique-text: #63377d;
   --rarity-unique-bg: #ece0f2;
-  --rarity-unique-border: #a987bd;
-  --warning: #855000;
-  --danger: #8c2934;
-  --shadow: 0 6px 18px rgba(72, 52, 33, 0.18);
-  --overlay-backdrop: rgba(41, 38, 33, 0.5);
-  --hp-current: #2e7d32;
-  --hp-bloodied: #c46a00;
-  --hp-critical: #b12a37;
-  --hp-current-text: #2e6b32;
-  --hp-bloodied-text: #855000;
-  --hp-critical-text: #8c2934;
+  --rarity-unique-border: #855f97;
+  --warning: #654513;
+  --danger: #771d19;
+  --shadow: 0 6px 18px rgba(70, 59, 50, 0.18);
+  --overlay-backdrop: rgba(40, 33, 29, 0.5);
+  --hp-current: #327942;
+  --hp-bloodied: #ac6108;
+  --hp-critical: #b0412c;
+  --hp-current-text: #385c36;
+  --hp-bloodied-text: #654513;
+  --hp-critical-text: #771d19;
   --hp-temp: #74877d;
-  --hp-missing: #f0e8dc;
+  --hp-missing: #efe5d4;
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
@@ -100,24 +109,66 @@
   --space-section: 24px;
   --panel-gap: 16px;
   --panel-padding: 16px;
+  --title-font: "Lora Variable", Lora, Georgia, serif;
+  --title-text: #771d19;
+  --title-rule: #b78d48;
+  --link-decoration: #771d19;
+  --trait-bg: #efe5d4;
+  --trait-border: #dacbb4;
+  --trait-text: #28211d;
+  --segment-selected: #fffdf7;
+  --segment-edge: #7c6b57;
+  --control-accent: #771d19;
+  --hp-edge: #7c6b57;
+  --xp-track: #efe5d4;
+  --xp-edge: #7c6b57;
+  --xp-low: #385c36;
+  --xp-moderate: #654513;
+  --xp-high: #9d3023;
+  --dice-outline: #771d19;
+  --dice-shade: #771d19;
+  --pressed: #dacbb4;
+  --danger-bg: #f7e0d8;
 }
 
-/* Solid destructive confirmations have their own fills and label color. */
-.atlas-destructive-confirm.atlas-destructive-confirm:enabled:not(
-    [aria-disabled="true"]
+/* Button exposes one primary token for both ink and fill. Scope solid states
+   here so an ordinary link or quiet choice never inherits action ink. */
+.atlas-primary-action {
+  --solid-bg: var(--action-fill);
+  --solid-hover: var(--action-hover);
+  --solid-pressed: var(--action-pressed);
+  --solid-ink: var(--action-text);
+  --solid-edge: var(--action-border);
+}
+.atlas-destructive-confirm {
+  --solid-bg: var(--destructive-fill);
+  --solid-hover: var(--destructive-hover);
+  --solid-pressed: var(--destructive-pressed);
+  --solid-ink: var(--destructive-text);
+  --solid-edge: var(--destructive-border);
+}
+.ant-btn:is(.atlas-primary-action, .atlas-destructive-confirm) {
+  font-weight: 600;
+}
+.ant-btn:is(.atlas-primary-action, .atlas-destructive-confirm):not(
+    :disabled,
+    .ant-btn-disabled
   ) {
-  background: var(--destructive-fill);
-  color: var(--destructive-text);
-}
-.atlas-destructive-confirm.atlas-destructive-confirm:enabled:not(
-    [aria-disabled="true"]
-  ):hover {
-  background: var(--destructive-hover);
-}
-.atlas-destructive-confirm.atlas-destructive-confirm:enabled:not(
-    [aria-disabled="true"]
-  ):active {
-  background: var(--destructive-pressed);
+  /* A pending control can retain both focus and hover while saving. */
+  &,
+  &:is(:hover, :active)[aria-disabled="true"] {
+    background: var(--solid-bg);
+    border-color: var(--solid-edge);
+    color: var(--solid-ink);
+  }
+  &:not([aria-disabled="true"]):hover {
+    background: var(--solid-hover);
+    color: var(--solid-ink);
+    border-color: var(--solid-edge);
+  }
+  &:not([aria-disabled="true"]):active {
+    background: var(--solid-pressed);
+  }
 }
 
 /* These classes are supplied through Ant's public Button semantic hook. */
@@ -128,6 +179,7 @@
     [aria-disabled="true"]
   ) {
   border-color: var(--selection-border);
+  font-weight: 600;
   background: var(--selection-bg);
 }
 .atlas-accent-control--filled.atlas-accent-control--filled:not(:disabled):not(
@@ -162,4 +214,151 @@
     [aria-disabled="true"]
   ):is(:hover, :active) {
   background: var(--selection-hover-bg);
+}
+
+.atlas-menu.ant-dropdown-menu {
+  box-shadow:
+    0 0 0 1px var(--menu-edge),
+    var(--shadow);
+}
+.atlas-menu
+  .atlas-menu-item.ant-dropdown-menu-item-selected:not(
+    .ant-dropdown-menu-item-disabled,
+    .ant-dropdown-menu-item-danger
+  ),
+.atlas-select-popup
+  .atlas-select-option.ant-select-item-option-selected:not(
+    .ant-select-item-option-disabled
+  ) {
+  box-shadow: inset 3px 0 var(--selection-border);
+  font-weight: 600;
+  &:hover {
+    background: var(--selection-hover-bg);
+  }
+}
+.atlas-menu
+  .atlas-menu-item:not(.ant-dropdown-menu-item-disabled, .ant-dropdown-menu-item-danger)
+  a {
+  color: inherit;
+}
+.atlas-menu
+  .atlas-menu-item.ant-dropdown-menu-item-danger:not(
+    .ant-dropdown-menu-item-disabled
+  ):is(:hover, .ant-dropdown-menu-item-active) {
+  color: var(--danger);
+  background: var(--filter-exclude-bg);
+}
+.atlas-menu .atlas-menu-item:is(:focus-visible, :has(:focus-visible)) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.atlas-menu .atlas-menu-item a:focus-visible {
+  outline: none;
+}
+/* Even with motion disabled, Ant mounts a zero-width thumb for one frame.
+   Paint the checked label immediately on controls that switch without motion. */
+.atlas-segmented label:has(input:checked) {
+  color: var(--text);
+}
+.atlas-segmented--instant .ant-segmented-thumb {
+  display: none;
+}
+.atlas-segmented--instant label:has(input:checked) {
+  background: var(--segment-selected);
+  box-shadow: inset 0 0 0 1px var(--segment-edge);
+}
+.atlas-segmented label:has(input:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+.atlas-quiet-danger.atlas-quiet-danger:not(:disabled):not([aria-disabled="true"]) {
+  color: var(--danger);
+  &:hover {
+    background: var(--danger-bg);
+  }
+  &:active {
+    background: var(--selection-hover-bg);
+  }
+}
+.ant-input-outlined:focus-within,
+.ant-input-number-outlined:focus-within,
+.ant-select-outlined.ant-select-focused {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+/* Inline links need a persistent cue wherever they share body ink. Keep
+   navigation, directory rows and button links outside this treatment. */
+.markdown-document a[href],
+:is(
+    p,
+    [role="status"],
+    [role="alert"],
+    .ant-message,
+    .reference-search-entry__source,
+    .search-settings__part-choice
+  )
+  a.ant-typography[href],
+.prepared-content a[href],
+.actor-activity__name > a[href],
+:is(.detail-panel, .record-reference, .record-explore__task) a.ant-typography[href],
+a.effect-reference-link[href],
+a.reference-name[href] {
+  text-decoration: underline solid var(--link-decoration) 1px;
+  text-underline-offset: 0.16em;
+  &:is(:hover, :focus-visible) {
+    text-decoration-thickness: 2px;
+  }
+}
+/* Cover native controls and keyboard-scrollable regions. Component focus
+   treatments take precedence, including controls with a separate visible host. */
+:where(:focus-visible),
+a:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (forced-colors: active) {
+  .atlas-segmented:has(input:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+  .atlas-segmented label:has(input:checked) {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+  .atlas-menu-item.ant-dropdown-menu-item-selected,
+  .atlas-select-option.ant-select-item-option-selected {
+    border-inline-start: 3px solid Highlight;
+  }
+}
+
+/* Opt in once on the principal title row, independently of heading level. */
+.atlas-title.atlas-title {
+  font-family: var(--title-font);
+  font-weight: 600;
+  color: var(--title-text);
+  overflow-wrap: anywhere;
+}
+.atlas-title-row.atlas-title-row {
+  position: relative;
+  padding-block-end: 12px;
+  border-block-end: none;
+}
+.atlas-title-row::before,
+.atlas-title-row::after {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  background: var(--title-rule);
+}
+.atlas-title-row::before {
+  inset-inline: 0;
+  inset-block-end: 3px;
+  height: 1px;
+}
+.atlas-title-row::after {
+  width: 5px;
+  height: 5px;
+  inset-inline-start: 1px;
+  inset-block-end: 1px;
+  transform: rotate(45deg);
 }

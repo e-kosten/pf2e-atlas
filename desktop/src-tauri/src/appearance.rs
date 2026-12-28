@@ -13,9 +13,9 @@ pub enum Appearance {
 
 pub fn canvas(dark: bool) -> Color {
     if dark {
-        Color(14, 13, 12, 255)
+        Color(18, 16, 14, 255)
     } else {
-        Color(246, 239, 227, 255)
+        Color(239, 229, 212, 255)
     }
 }
 

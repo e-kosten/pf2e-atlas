@@ -166,7 +166,7 @@
 }
 .progression-finder__results [data-finder-result]:focus-visible,
 .progression-directory :is(h2, h3):focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: 0;
 }
 .progression-finder__matches--skills,

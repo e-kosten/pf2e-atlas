@@ -60,7 +60,7 @@ validation_surface_for_path() {
       printf 'rust browser desktop windows-desktop\n' ;;
     crates/atlas-foundry-model/*) printf 'rust source browser desktop\n' ;;
     crates/* | src/* | tests/* | build.rs) printf 'rust browser desktop\n' ;;
-    web/atlas-ui/e2e/readingUrl.ts) printf 'browser corpus web-format\n' ;;
+    web/atlas-ui/e2e/readingUrl.ts | web/atlas-ui/e2e/renderedContrast.ts) printf 'browser corpus web-format\n' ;;
     web/atlas-ui/e2e/devices/* | web/atlas-ui/playwright.devices.config.ts) printf 'browser web-format\n' ;;
     web/atlas-ui/e2e/* | web/atlas-ui/playwright.config.ts | web/atlas-ui/scripts/list-corpus-tests.mjs) printf 'corpus web-format\n' ;;
     web/atlas-ui/*.test.* | web/atlas-ui/*.spec.* | web/atlas-ui/vitest.config.* | web/atlas-ui/scripts/test/*) printf 'web browser\n' ;;

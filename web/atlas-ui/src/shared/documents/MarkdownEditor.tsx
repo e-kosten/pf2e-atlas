@@ -426,19 +426,13 @@ export function MarkdownEditor({
       <ConfigProvider
         theme={{
           token: { motion: false },
-          components: {
-            Segmented: {
-              itemSelectedBg: "var(--panel-elevated)",
-              itemSelectedColor: "var(--text)",
-              trackBg: "var(--panel)",
-            },
-          },
         }}
       >
         <div className="markdown-editor__toolbar">
           <div className="markdown-editor__mode">
             <Segmented
               size="small"
+              className="atlas-segmented--instant"
               aria-label="Document editor mode"
               options={["Write", "Preview"]}
               value={mode}

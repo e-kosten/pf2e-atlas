@@ -39,19 +39,27 @@ function themeColors(scheme, selector = ":root") {
   dieFaces.forEach((value, index) =>
     variables.push(`--brand-mark-die-face-${index}: ${value};`),
   );
-  const { selection } = palette;
+  const { action, control } = palette;
+  variables.push(
+    `--opening-accent: ${control.accent};`,
+    `--opening-muted: ${palette.muted};`,
+  );
   const setupColors = {
-    primary: palette.primary,
-    "primary-hover": palette.primaryHover,
-    "primary-active": palette.primaryActive,
-    "on-primary": palette.onPrimary,
+    primary: action.fill,
+    "primary-hover": action.hover,
+    "primary-active": action.pressed,
+    "on-primary": action.text,
+    "primary-border": action.border,
+    focus: palette.focus,
+    line: palette.separator,
+    progress: control.accent,
     "secondary-bg": palette.surface,
     "secondary-text": palette.text,
     "secondary-border": palette.border,
-    "interaction-text": selection.text,
-    "interaction-hover": selection.background,
-    "interaction-active": selection.hover,
-    "interaction-border": selection.border,
+    "interaction-text": palette.text,
+    "interaction-hover": palette.hover,
+    "interaction-active": palette.pressed,
+    "interaction-border": palette.border,
   };
   for (const [role, color] of Object.entries(setupColors)) {
     variables.push(`--setup-${role}: ${color};`);

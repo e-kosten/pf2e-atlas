@@ -1,7 +1,7 @@
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import type { ReorderPlacement } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
-import { Button, Empty, Spin, theme } from "antd";
+import { Button, Empty, Spin } from "antd";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { GripVertical, Trash2 } from "lucide-react";
@@ -48,7 +48,6 @@ export function ListItemsPane({
   filtered?: boolean;
   unavailable?: boolean;
 }) {
-  const { token } = theme.useToken();
   const canReorder = !filtered && items.length > 1 && Boolean(onReorder);
   const sortable = useSortableList({
     items,
@@ -67,11 +66,7 @@ export function ListItemsPane({
     const title = item.record?.title ?? item.snapshot.title;
     return (
       <div
-        className={`reference-result list-member${overlay ? " list-member__drag-preview" : ""}`}
-        style={{
-          background: selected ? token.colorPrimaryBg : undefined,
-          borderInlineStart: `3px solid ${selected ? token.colorPrimaryBorder : "transparent"}`,
-        }}
+        className={`reference-result list-member${selected ? " reference-result--selected" : ""}${overlay ? " list-member__drag-preview" : ""}`}
       >
         {reorderEnabled && (
           <Button

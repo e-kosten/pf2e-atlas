@@ -12,6 +12,8 @@ import type {
   ProgressionGraphPageView,
   ProgressionSubjectResponse,
 } from "../src/generated/atlas";
+import { atlasPalettes } from "../src/shared/theme/themeDefinitions";
+import { cssRgb } from "./renderedContrast";
 
 async function simulateLaterMedicinePage(page: Page) {
   const continuations = new Map<string, ProgressionGraphPageView>();
@@ -2485,6 +2487,37 @@ for (const failedOffset of [0, 12]) {
     await expect(opener).toBeFocused();
   });
 }
+
+test("Graph distinguishes persistent selection from keyboard focus in both themes", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  await page.getByRole("link", { name: "Trained in Medicine", exact: true }).click();
+  await page.getByText("Graph", { exact: true }).click();
+  const node = page.locator(".progression-graph__node[data-selected]");
+  const card = node.locator("[data-graph-node]");
+  const fullscreen = page.getByRole("button", { name: "Open fullscreen graph" });
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", scheme);
+    const { selection, focus } = atlasPalettes[scheme];
+    await card.click();
+    await expect(node).toHaveCSS("background-color", cssRgb(selection.background));
+    await expect(node).toHaveCSS("border-top-color", cssRgb(selection.border));
+    await expect(node).toHaveCSS("outline-color", cssRgb(selection.border));
+    await fullscreen.press("Tab");
+    await expect(card).toBeFocused();
+    await expect(node).toHaveCSS("background-color", cssRgb(selection.background));
+    await expect(node).toHaveCSS("outline", "2px solid " + cssRgb(focus));
+    await expect(node).toHaveCSS("outline-offset", "-3px");
+    await expect(node).toHaveCSS("background-clip", "padding-box");
+    await expect(node).toHaveCSS("border-top-color", "rgba(0, 0, 0, 0)");
+    await expect(node).toHaveCSS("box-shadow", "none");
+    await page.keyboard.press("Shift+Tab");
+    await expect(node).toHaveCSS("outline-color", cssRgb(selection.border));
+    await expect(node).toHaveCSS("outline-offset", "-2px");
+  }
+});
 
 test("standalone Graph uses a focused read and returning to List reuses its Overview", async ({
   page,

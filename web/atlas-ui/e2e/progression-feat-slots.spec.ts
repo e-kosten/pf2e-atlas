@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { atlasPalettes } from "../src/shared/theme/themeDefinitions";
+import { cssRgb, renderedContrast } from "./renderedContrast";
 import { catalogOptions, levelPicker } from "./progressionCatalog";
 
 const root = "/characters/progression";
@@ -46,6 +48,14 @@ test("Feats finds General picks with later options and preserves the local maxim
   const generalOnly = page.getByRole("button", { name: "General only", exact: true });
   await generalOnly.click();
   await expect(options(page)).toHaveCount(27);
+  await page.mouse.move(0, 0);
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    const selected = cssRgb(atlasPalettes[scheme].selection.background);
+    await expect(generalOnly).toHaveCSS("background-color", selected);
+    await expect(toggle(page)).not.toHaveCSS("background-color", selected);
+    expect(await renderedContrast(generalOnly)).toBeGreaterThanOrEqual(4.5);
+  }
   await expect(options(page).filter({ hasText: "Battle Medicine" })).toHaveCount(0);
   await toggle(page).press("Space");
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");

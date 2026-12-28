@@ -358,7 +358,7 @@ export function ChoicePicker({
                       }
                     : {}),
                   color: dimmed
-                    ? token.colorTextDisabled
+                    ? token.colorTextSecondary
                     : selectOnly || state === "neutral"
                       ? undefined
                       : state === "include"
@@ -403,7 +403,7 @@ export function ChoicePicker({
               {applied !== "neutral" && (
                 <span className="common-choice-marker" aria-hidden="true">
                   {selectOnly ? (
-                    <CheckOutlined style={{ color: token.colorPrimary }} />
+                    <CheckOutlined style={{ color: "var(--selection-text)" }} />
                   ) : applied === "include" ? (
                     <PlusOutlined />
                   ) : (
@@ -582,7 +582,7 @@ export function ChoicePicker({
               variant="filled"
               styles={{
                 root: {
-                  background: token.colorFillSecondary,
+                  background: "var(--trait-bg)",
                   marginInlineEnd: 0,
                   fontSize: token.fontSize,
                   borderRadius: token.borderRadiusSM,

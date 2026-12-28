@@ -287,7 +287,10 @@ function SettingsPage({ pane, windows }: { pane: Pane; windows: boolean }) {
               <ArrowLeft size={16} /> Settings
             </Link>
           )}
-          <h1 className={windows ? undefined : "sr-only"} tabIndex={-1}>
+          <h1
+            className={windows ? "atlas-title atlas-title-row" : "sr-only"}
+            tabIndex={-1}
+          >
             {windows ? windowsTitles[pane] : paneNames[macPane]}
           </h1>
           {error && <Alert type="error" title={error} />}

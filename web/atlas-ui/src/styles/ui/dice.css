@@ -3,7 +3,7 @@
   width: 40px;
   height: 40px;
   flex: 0 0 40px;
-  color: var(--link);
+  color: var(--dice-outline);
   font-variant-numeric: tabular-nums;
 }
 .atlas-die__drawing,
@@ -20,7 +20,7 @@
   stroke: none;
 }
 .atlas-die__shade {
-  fill: var(--link);
+  fill: var(--dice-shade);
   stroke: none;
 }
 .atlas-die__outline,
@@ -48,8 +48,23 @@
   font-weight: 750;
 }
 .atlas-die--discarded {
-  opacity: 0.45;
-  text-decoration: line-through;
+  position: relative;
+  color: var(--muted);
+  --selection-bg: var(--panel-subtle);
+  --dice-shade: var(--muted);
+  & .atlas-die__value {
+    fill: var(--muted);
+  }
+  &::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    top: 50%;
+    inset-inline: 0;
+    height: 1px;
+    background: currentColor;
+    transform: rotate(-35deg);
+  }
 }
 .atlas-die--nonstandard {
   position: relative;
