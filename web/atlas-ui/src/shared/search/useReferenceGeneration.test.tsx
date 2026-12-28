@@ -32,6 +32,59 @@ function setup() {
 }
 
 describe("reference generation sessions", () => {
+  it.each([null, "A"])(
+    "rechecks the resolved workspace generation after a deferred submission from %s",
+    async (generation) => {
+      const { result, client } = setup();
+      if (generation)
+        act(() => result.current.adopt(result.current.capture(), generation));
+      client.setQueryData(["readiness"], { artifact_generation: "B" });
+      const prepare = deferred();
+      let adoption!: Promise<void>;
+      act(() => {
+        adoption = result.current.applyGeneration("B", () => prepare.promise);
+      });
+      client.setQueryData(["readiness"], { artifact_generation: "C" });
+      const visit = { queryKey: ["visit", "C"], meta: boundReferenceMeta("C") };
+      await client.fetchQuery({ ...visit, queryFn: () => "current" });
+      await act(async () => {
+        prepare.resolve();
+        await adoption;
+      });
+      expect(client.getQueryData(visit.queryKey)).toBe("current");
+      expect(result.current.recovering).toBe(false);
+      expect(result.current.generation).toBe(generation);
+    },
+  );
+
+  it("cannot publish an obsolete default after waiting for cancellation", async () => {
+    const { result, client } = setup();
+    act(() => result.current.adopt(result.current.capture(), "A"));
+    client.setQueryData(["readiness"], { artifact_generation: "B" });
+    const cancellation = deferred();
+    const started = deferred();
+    const cancel = client.cancelQueries.bind(client);
+    vi.spyOn(client, "cancelQueries").mockImplementationOnce(
+      async (filters, options) => {
+        await cancel(filters, options);
+        started.resolve();
+        await cancellation.promise;
+      },
+    );
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = result.current.applyGeneration("B", () => {});
+      await started.promise;
+    });
+    client.setQueryData(["readiness"], { artifact_generation: "C" });
+    await act(async () => {
+      cancellation.resolve();
+      await pending;
+    });
+    expect(result.current.recovering).toBe(false);
+    expect(result.current.generation).toBe("A");
+  });
+
   it("adopts once, seeds the final query immediately and retires that seed before any observer mounts", async () => {
     const { result, client } = setup();
     const ticket = result.current.capture();

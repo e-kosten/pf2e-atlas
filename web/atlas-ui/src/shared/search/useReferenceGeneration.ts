@@ -92,28 +92,21 @@ export function useReferenceGeneration(token: string, active: boolean) {
   async function replace(
     generation: string | null,
     prepare?: () => void | Promise<void>,
+    accepted: () => boolean = () => true,
   ) {
     const operation = ++replacement.current;
-    publish({
-      generation: live.current.generation,
-      epoch: live.current.epoch,
-      recovering: true,
-    });
+    const pending = { generation: live.current.generation, epoch: live.current.epoch };
+    publish({ ...pending, recovering: true });
     live.current.active = false;
     try {
       await prepare?.();
-      if (operation !== replacement.current) return;
+      if (operation !== replacement.current || !accepted()) return;
       await retireReferenceQueries(queryClient);
-      if (operation !== replacement.current) return;
-      publish({ generation, epoch: live.current.epoch + 1, recovering: false });
-    } catch (error) {
-      if (operation === replacement.current)
-        publish({
-          generation: live.current.generation,
-          epoch: live.current.epoch,
-          recovering: false,
-        });
-      throw error;
+      if (operation !== replacement.current || !accepted()) return;
+      publish({ generation, epoch: pending.epoch + 1, recovering: false });
+    } finally {
+      if (operation === replacement.current && live.current.recovering)
+        publish({ ...pending, recovering: false });
     }
   }
   function refresh(prepare?: () => void | Promise<void>) {
@@ -133,20 +126,25 @@ export function useReferenceGeneration(token: string, active: boolean) {
   async function applyGeneration(
     generation: string | undefined,
     apply: () => void | Promise<void>,
-    recover = false,
+    source: "workspace" | "settings" | "recovery" = "workspace",
   ) {
+    // A delayed URL commit or query retirement can outlive the readiness
+    // response. Explicit settings carry their own generation and recovery.
+    const accepted = () =>
+      source !== "workspace" || acceptsWorkspaceGeneration(generation);
+    if (!accepted()) return;
     const previous = live.current.generation;
     if (
-      recover ||
+      source === "recovery" ||
       (generation !== undefined && previous !== null && generation !== previous)
     )
-      return replace(generation ?? null, apply);
+      return replace(generation ?? null, apply, accepted);
     if (generation === undefined || generation === previous) return apply();
     // Joining the current collection must not retire other surfaces' visits.
     const ticket = capture();
     const prepared = apply();
     if (prepared) await prepared;
-    adopt(ticket, generation);
+    if (accepted()) adopt(ticket, generation);
   }
   const reset = useCallback(() => {
     replacement.current += 1;

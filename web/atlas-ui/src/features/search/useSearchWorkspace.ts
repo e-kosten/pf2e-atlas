@@ -1194,7 +1194,7 @@ export function useSearchWorkspace({
             state: true,
           });
         },
-        recoveringCustom,
+        recoveringCustom ? "recovery" : "settings",
       );
     },
     recoverFilterUrl: (restored) => {
