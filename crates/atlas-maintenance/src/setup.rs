@@ -3,13 +3,14 @@ use crate::desktop_reference::{
     DesktopModelSelection, DesktopReferenceOutcome, DesktopRefreshError, Refresh,
 };
 use crate::setup_freshness::{
-    capture_build_inputs, has_current_reference_preparation, source_is_fresh,
+    ReferencePlan, has_current_reference_preparation, matches_requested_profiles, source_is_fresh,
 };
 use crate::setup_model::*;
-use atlas_embedding::prepare_embedding_model_cache;
-use atlas_embedding_contract::{EmbeddingRuntimeConfig, required_embedding_model_cache_files};
-use atlas_ingest::{BuildArtifactOptions, BuildArtifactReport};
+use atlas_embedding_contract::required_embedding_model_cache_files;
+use atlas_ingest::BuildArtifactReport;
 use atlas_runtime::{ReferenceTarget, ResolvedAtlasPaths, open_workspace_index};
+
+mod assets;
 
 fn progress(phase: &str, message: &str) {
     tracing::info!(target:"atlas_progress",phase,"{message}");
@@ -87,20 +88,6 @@ fn stored_reference(
     let read = workspace.read(atlas_runtime::WORKSPACE_SCHEMA_VERSION)?;
     atlas_index::read_reference_upgrade(read.connection())?
         .ok_or_else(|| atlas_index::IndexError::Unavailable("reference context is absent".into()))
-}
-
-fn matches_requested_profiles(
-    context: &atlas_index::SourceArtifactBuildContext,
-    requested: &[atlas_domain::SearchProfileId],
-) -> bool {
-    context.search_profiles.len() == requested.len()
-        && requested.iter().all(|id| {
-            atlas_embedding_contract::search_profile(id).is_ok_and(|spec| {
-                context.search_profile(id).is_ok_and(|stored| {
-                    stored == &atlas_index::SourceSearchProfileIdentity::from_spec(spec)
-                })
-            })
-        })
 }
 
 struct SetupIndexStatus {
@@ -450,114 +437,20 @@ fn run_setup(
     let prepare_embeddings = !options.search_profiles.is_empty();
     let mut checks = Vec::new();
     let mut actions = Vec::new();
-    let mut source_ready = paths.source_root.is_dir();
-    let mut configurations = Vec::new();
-    let mut profile_error = None;
-    let mut seen = std::collections::BTreeSet::new();
-    for id in &options.search_profiles {
-        match atlas_embedding_contract::search_profile(id) {
-            Ok(profile) if seen.insert(id.clone()) => configurations.push(
-                EmbeddingRuntimeConfig::new(profile.model, &paths.embedding_cache_root),
-            ),
-            _ => profile_error = Some(format!("unsupported or duplicate search profile: {id}")),
-        }
-    }
-    configurations
-        .sort_by_key(|c| atlas_embedding_contract::profile_for_model(c.model).profile_id());
-    if options.target.requires_embeddings() && configurations.is_empty() {
-        profile_error = Some("full setup requires at least one search profile".into());
-    }
-    if let Some(reason) = &profile_error {
-        actions.push(SetupAction::with_reason(
-            SetupActionKind::PrepareEmbeddingModel,
-            SetupActionStatus::Failed,
-            reason,
-        ));
-    }
-    let mut source_issue = None;
-    let mut captured = None;
-    if !source_ready && managed_source && profile_error.is_none() && !changing_models {
-        if options.check || options.offline {
-            actions.push(SetupAction::with_reason(
-                SetupActionKind::FetchSource,
-                if options.offline {
-                    SetupActionStatus::Blocked
-                } else {
-                    SetupActionStatus::Planned
-                },
-                format!(
-                    "pinned PF2e {} reference {} is missing",
-                    atlas_foundry_model::generated::REFERENCE_SOURCE_VERSION,
-                    atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT
-                ),
-            ));
-        } else {
-            progress("fetch_source", "Preparing Foundry source");
-            match crate::source_acquisition::acquire(&paths.source_root) {
-                Ok(()) => {
-                    source_ready = true;
-                    actions.push(SetupAction::new(
-                        SetupActionKind::FetchSource,
-                        SetupActionStatus::Done,
-                    ));
-                }
-                Err(error) => {
-                    source_issue = Some(error.clone());
-                    actions.push(SetupAction::with_reason(
-                        SetupActionKind::FetchSource,
-                        SetupActionStatus::Failed,
-                        error,
-                    ));
-                }
-            }
-        }
-    }
-    if source_ready {
-        let validation = if managed_source
-            && !(options.offline && crate::desktop_reference::fixture(paths))
-        {
-            crate::source_acquisition::validate(&paths.source_root).map_err(|error| (error, false))
-        } else {
-            Ok(())
-        }
-        .and_then(|()| {
-            capture_build_inputs(
-                BuildArtifactOptions {
-                    source_root: paths.source_root.clone(),
-                    output_path: paths.index_path.clone(),
-                    manifest_path: configuration.manifest_path.clone(),
-                    locale: configuration.indexing_locale.clone(),
-                    search_profiles: configurations.clone(),
-                    reuse_passage_layouts: !options.force_rebuild,
-                    embedding_batch_size: options.embedding_batch_size,
-                },
-                crate::source_acquisition::revision(
-                    managed_source,
-                    configuration.manifest_path.is_some(),
-                ),
-            )
-            .map_err(|error| {
-                let failed = !matches!(error, atlas_ingest::IngestError::SourceIncompatible(_));
-                (error.to_string(), failed)
-            })
-        });
-        match validation {
-            Ok(inputs) => captured = Some(inputs),
-            Err((error, failed)) => {
-                source_ready = false;
-                source_issue = Some(error.clone());
-                checks.push(SetupAction::with_reason(
-                    SetupActionKind::AnalyzeSource,
-                    if failed {
-                        SetupActionStatus::Failed
-                    } else {
-                        SetupActionStatus::Blocked
-                    },
-                    error,
-                ));
-            }
-        }
-    }
+    let models = assets::SearchModels::resolve(paths, &options, &mut actions);
+    let assets::Source {
+        mut captured,
+        issue: source_issue,
+    } = assets::capture(
+        paths,
+        &options,
+        &configuration,
+        &models,
+        changing_models,
+        &mut checks,
+        &mut actions,
+    );
+    let source_ready = captured.is_some();
     if changing_models
         && !captured.as_ref().is_some_and(|inputs| {
             stored_reference(&paths.index_path)
@@ -607,57 +500,7 @@ fn run_setup(
         None
     };
     let profile_assets = atlas_runtime::ProfileAssets::default();
-    let mut model_ready = prepare_embeddings
-        && profile_error.is_none()
-        && configurations.iter().all(|c| profile_assets.ready(c))
-        && atlas_embedding::TextEmbeddingTokenizer::load_baseline(&paths.embedding_cache_root)
-            .is_ok();
-    if source_ready && prepare_embeddings && !model_ready && profile_error.is_none() {
-        if options.check || options.offline {
-            actions.push(SetupAction::with_reason(
-                SetupActionKind::PrepareEmbeddingModel,
-                if options.offline {
-                    SetupActionStatus::Blocked
-                } else {
-                    SetupActionStatus::Planned
-                },
-                "required pinned embedding assets are missing or invalid",
-            ));
-        } else {
-            progress("prepare_embedding_model", "Preparing search models");
-            match (|| {
-                atlas_embedding::prepare_baseline_tokenizer_cache(&paths.embedding_cache_root)?;
-                for config in &configurations {
-                    prepare_embedding_model_cache(config)?;
-                }
-                Ok::<_, atlas_embedding_contract::EmbeddingError>(())
-            })() {
-                Ok(_) => {
-                    model_ready = true;
-                    actions.push(SetupAction::new(
-                        SetupActionKind::PrepareEmbeddingModel,
-                        SetupActionStatus::Done,
-                    ));
-                }
-                Err(e) => {
-                    let message = if matches!(
-                        e,
-                        atlas_embedding_contract::EmbeddingError::ModelCacheDownloadFailed { .. }
-                    ) {
-                        tracing::warn!(error = %e, "Search model download failed");
-                        "Atlas couldn’t download a search model. Check your connection and retry setup.".into()
-                    } else {
-                        e.to_string()
-                    };
-                    actions.push(SetupAction::with_reason(
-                        SetupActionKind::PrepareEmbeddingModel,
-                        SetupActionStatus::Failed,
-                        message,
-                    ));
-                }
-            }
-        }
-    }
+    let model_ready = models.prepare(paths, &options, &profile_assets, source_ready, &mut actions);
     progress("check_workspace", "Checking workspace index");
     let locale = configuration.indexing_locale.clone();
     let refresh_owner = match refresh
@@ -674,77 +517,27 @@ fn run_setup(
             refresh.workspace.path()
         });
     let prior = stored_reference(reference_path);
-    let freshness: Result<bool, String> = if options.force_rebuild {
-        Ok(false)
-    } else if let Some(inputs) = &captured {
-        Ok(prior
-            .as_ref()
-            .is_ok_and(|(context, _)| source_is_fresh(inputs, context)))
+    let blocked = if source_issue.is_some() {
+        Some(SetupCause::SourceUnavailable)
     } else {
-        Err("source checkout is unavailable for explicit freshness checking".into())
+        models.invalid.then_some(SetupCause::ProfilesChanged)
     };
-    if changing_models
-        && (!matches!(freshness, Ok(true))
-            || !prior.as_ref().is_ok_and(|(context, upgrade)| {
-                *upgrade == atlas_index::ReferenceUpgrade::Current
-                    && context.source_revision.as_deref()
-                        == Some(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT)
-                    && context.indexing_locale == locale
-            }))
-    {
+    let plan = ReferencePlan::assess(
+        &options,
+        prior.as_ref().ok(),
+        captured.as_ref(),
+        &locale,
+        refresh.is_some(),
+        blocked,
+    );
+    if changing_models && !plan.can_change_models {
         return configuration_failure(
             paths,
             &options,
             "Update reference data before changing the installed search models.".into(),
         );
     }
-    match &freshness {
-        Ok(true) => checks.push(SetupAction::new(
-            SetupActionKind::AnalyzeSource,
-            SetupActionStatus::Done,
-        )),
-        Ok(false) => checks.push(SetupAction::with_reason(
-            SetupActionKind::AnalyzeSource,
-            SetupActionStatus::Done,
-            if options.force_rebuild {
-                "source rebuild explicitly requested"
-            } else {
-                "reference inputs or glossary preparation differ from the indexed publication"
-            },
-        )),
-        Err(e) => checks.push(SetupAction::with_reason(
-            SetupActionKind::AnalyzeSource,
-            SetupActionStatus::Blocked,
-            e,
-        )),
-    }
-    let profiles_match = prior
-        .as_ref()
-        .is_ok_and(|(context, _)| matches_requested_profiles(context, &options.search_profiles));
-    let source_build_required = source_issue.is_some()
-        || options.force_rebuild
-        || profile_error.is_some()
-        || prior.is_err()
-        || !profiles_match
-        || freshness.as_ref().is_ok_and(|fresh| !*fresh)
-        || (source_ready && freshness.is_err())
-        || prior.as_ref().is_ok_and(|(context, upgrade)| {
-            context.indexing_locale != locale
-                || (refresh.is_some()
-                    && context.source_revision.as_deref()
-                        != Some(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT))
-                || matches!(
-                    upgrade,
-                    atlas_index::ReferenceUpgrade::SourcePreparation
-                        | atlas_index::ReferenceUpgrade::SourceReplacement
-                )
-        });
-    if !source_build_required
-        && !options.check
-        && prior
-            .as_ref()
-            .is_ok_and(|(_, upgrade)| *upgrade != atlas_index::ReferenceUpgrade::Current)
-    {
+    if !options.check && plan.refresh_projections {
         let upgraded = (|| -> Result<(), DesktopRefreshError> {
             if let Some((refresh, owner)) = refresh.as_ref().zip(refresh_owner.as_ref()) {
                 refresh.check_location(paths)?;
@@ -778,23 +571,36 @@ fn run_setup(
             || (index.require_vectors().is_ok()
                 && matches_requested_profiles(index.context(), &options.search_profiles))
     });
-    let needs_build = source_build_required || !index_ready;
+    let build_cause = plan.build_cause(index_ready);
+    checks.push(plan.analysis);
     let mut build = None;
     let mut embedding_coverage_gap = None;
     let mut build_failed = false;
-    if needs_build {
+    if let Some(cause) = build_cause {
         if options.check {
-            actions.push(SetupAction::with_reason(
-                SetupActionKind::BuildIndex,
-                SetupActionStatus::Planned,
-                "artifact requires rebuild",
-            ));
-        } else if profile_error.is_some() || !source_ready || (prepare_embeddings && !model_ready) {
-            actions.push(SetupAction::with_reason(
-                SetupActionKind::BuildIndex,
-                SetupActionStatus::Blocked,
-                "source or required embedding assets are unavailable",
-            ));
+            actions.push(
+                SetupAction::with_reason(
+                    SetupActionKind::BuildIndex,
+                    SetupActionStatus::Planned,
+                    "artifact requires rebuild",
+                )
+                .because(cause),
+            );
+        } else if models.invalid || !source_ready || (prepare_embeddings && !model_ready) {
+            actions.push(
+                SetupAction::with_reason(
+                    SetupActionKind::BuildIndex,
+                    SetupActionStatus::Blocked,
+                    "source or required embedding assets are unavailable",
+                )
+                .because(if !source_ready {
+                    SetupCause::SourceUnavailable
+                } else if models.invalid {
+                    SetupCause::ProfilesChanged
+                } else {
+                    SetupCause::ModelUnavailable
+                }),
+            );
         } else {
             progress("build_index", "Building search index");
             let mut load = |model: &atlas_index::SourceSearchProfileIdentity,
@@ -881,11 +687,15 @@ fn run_setup(
                         ),
                         _ => (SetupActionKind::BuildIndex, e.to_string()),
                     };
-                    actions.push(SetupAction::with_reason(
-                        kind,
-                        SetupActionStatus::Failed,
-                        reason,
-                    ));
+                    let failure = if kind == SetupActionKind::PrepareEmbeddingSeed {
+                        SetupCause::SeedUnavailable
+                    } else {
+                        SetupCause::IndexUnavailable
+                    };
+                    actions.push(
+                        SetupAction::with_reason(kind, SetupActionStatus::Failed, reason)
+                            .because(failure),
+                    );
                 }
             }
         }
@@ -940,7 +750,8 @@ fn run_setup(
             generation: index.artifact_instance().generation(),
         }
     });
-    let records_ready = current.is_ok() && !build_failed && (!needs_build || build.is_some());
+    let records_ready =
+        current.is_ok() && !build_failed && (build_cause.is_none() || build.is_some());
     let semantic_ready = records_ready && current.as_ref().is_ok_and(|index| index.semantic_ready);
     if semantic_ready
         && let (Some(revision), Some((_, on_publish))) = (staged_revision, staged)
@@ -948,17 +759,29 @@ fn run_setup(
     {
         return configuration_failure(paths, &options, error);
     }
-    checks.push(match &current{Ok(_)=>SetupAction::with_reason(SetupActionKind::ValidateIndex,SetupActionStatus::Done,"cheap executable schema/catalog check; full snapshot validation is a separate operation"),Err(e)=>SetupAction::with_reason(SetupActionKind::ValidateIndex,SetupActionStatus::Blocked,e.to_string())});
-    let readiness = |ready: bool, required: bool, reason: &str| {
-        if ready {
-            SetupReadinessItem::ready(required)
-        } else {
-            SetupReadinessItem::not_ready(required, reason)
-        }
-    };
+    checks.push(match &current {
+        Ok(_) => SetupAction::with_reason(
+            SetupActionKind::ValidateIndex,
+            SetupActionStatus::Done,
+            "cheap executable schema/catalog check; full snapshot validation is a separate operation",
+        ),
+        Err(e) => SetupAction::with_reason(
+            SetupActionKind::ValidateIndex,
+            SetupActionStatus::Blocked,
+            e.to_string(),
+        ).because(SetupCause::IndexUnavailable),
+    });
+    let readiness = SetupReadiness::assess(
+        options.target,
+        source_ready,
+        source_issue.as_deref(),
+        model_ready,
+        records_ready,
+        semantic_ready,
+    );
     let report = SetupReport {
         target: options.target,
-        ready: records_ready && (!options.target.requires_embeddings() || semantic_ready),
+        ready: readiness.satisfied(),
         path_mode: paths.mode.as_str(),
         repo_root: paths.repo_root.as_ref().map(|p| p.display().to_string()),
         offline: options.offline,
@@ -966,40 +789,14 @@ fn run_setup(
         force_rebuild: options.force_rebuild,
         checks,
         actions,
-        readiness: SetupReadiness {
-            source: readiness(
-                source_ready,
-                false,
-                source_issue
-                    .as_deref()
-                    .unwrap_or("source checkout is unavailable"),
-            ),
-            embedding_model: if options.target.requires_embeddings() {
-                readiness(model_ready, true, "required pinned assets unavailable")
-            } else {
-                SetupReadinessItem::skipped("lexical setup does not require embedding assets")
-            },
-            records: readiness(
-                records_ready,
-                true,
-                "artifact is absent, stale, incompatible, or rebuild failed",
-            ),
-            semantic_search: if options.target.requires_embeddings() {
-                readiness(
-                    semantic_ready,
-                    true,
-                    "semantic vectors or query model cache unavailable",
-                )
-            } else {
-                SetupReadinessItem::skipped("lexical setup requested")
-            },
-        },
+        readiness,
         paths: SetupPathsReport {
             source: paths.source_root.display().to_string(),
             embedding_cache: paths.embedding_cache_root.display().to_string(),
             index: paths.index_path.display().to_string(),
         },
-        search_profiles: configurations
+        search_profiles: models
+            .configurations
             .iter()
             .map(|config| {
                 let profile = atlas_embedding_contract::profile_for_model(config.model);

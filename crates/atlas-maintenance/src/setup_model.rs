@@ -149,16 +149,53 @@ impl SetupCleanReport {
     }
 }
 
+/// Why setup needs work. Human-readable action messages are independent of this cause.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SetupCause {
+    SourceUnavailable,
+    ModelUnavailable,
+    SeedUnavailable,
+    Offline,
+    Forced,
+    NoPublication,
+    SourceChanged,
+    PreparationChanged,
+    ProfilesChanged,
+    LocaleChanged,
+    IndexUnavailable,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SetupAction {
+    pub cause: Option<SetupCause>,
     pub kind: SetupActionKind,
     pub status: SetupActionStatus,
     pub reason: Option<String>,
 }
 
 impl SetupAction {
+    pub(crate) fn because(mut self, cause: SetupCause) -> Self {
+        self.cause = Some(cause);
+        self
+    }
+
+    pub(crate) fn missing_asset(
+        kind: SetupActionKind,
+        cause: SetupCause,
+        offline: bool,
+        message: impl Into<String>,
+    ) -> Self {
+        if offline {
+            Self::with_reason(kind, SetupActionStatus::Blocked, message)
+                .because(SetupCause::Offline)
+        } else {
+            Self::with_reason(kind, SetupActionStatus::Planned, message).because(cause)
+        }
+    }
+
     pub(crate) fn new(kind: SetupActionKind, status: SetupActionStatus) -> Self {
         Self {
+            cause: None,
             kind,
             status,
             reason: None,
@@ -171,6 +208,7 @@ impl SetupAction {
         reason: impl Into<String>,
     ) -> Self {
         Self {
+            cause: None,
             kind,
             status,
             reason: Some(reason.into()),
@@ -224,6 +262,62 @@ pub struct SetupReadiness {
     pub embedding_model: SetupReadinessItem,
     pub records: SetupReadinessItem,
     pub semantic_search: SetupReadinessItem,
+}
+
+impl SetupReadiness {
+    pub(crate) fn assess(
+        target: ReferenceTarget,
+        source_ready: bool,
+        source_issue: Option<&str>,
+        model_ready: bool,
+        records_ready: bool,
+        semantic_ready: bool,
+    ) -> Self {
+        let readiness = |ready: bool, required: bool, reason: &str| {
+            if ready {
+                SetupReadinessItem::ready(required)
+            } else {
+                SetupReadinessItem::not_ready(required, reason)
+            }
+        };
+        Self {
+            source: readiness(
+                source_ready,
+                false,
+                source_issue.unwrap_or("source checkout is unavailable"),
+            ),
+            embedding_model: if target.requires_embeddings() {
+                readiness(model_ready, true, "required pinned assets unavailable")
+            } else {
+                SetupReadinessItem::skipped("lexical setup does not require embedding assets")
+            },
+            records: readiness(
+                records_ready,
+                true,
+                "artifact is absent, stale, incompatible, or rebuild failed",
+            ),
+            semantic_search: if target.requires_embeddings() {
+                readiness(
+                    semantic_ready,
+                    true,
+                    "semantic vectors or query model cache unavailable",
+                )
+            } else {
+                SetupReadinessItem::skipped("lexical setup requested")
+            },
+        }
+    }
+
+    pub(crate) fn satisfied(&self) -> bool {
+        [
+            &self.source,
+            &self.records,
+            &self.semantic_search,
+            &self.embedding_model,
+        ]
+        .into_iter()
+        .all(|item| !item.required || item.status == SetupReadinessStatus::Ready)
+    }
 }
 
 #[derive(Debug, Clone)]

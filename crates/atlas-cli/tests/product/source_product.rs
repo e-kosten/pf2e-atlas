@@ -1226,6 +1226,52 @@ fn setup_path_modes_preserve_explicit_overrides_and_global_default() {
 }
 
 #[test]
+fn setup_check_distinguishes_input_drift_from_force_and_first_build() {
+    let fixture = Fixture::new();
+    let before = fs::read(&fixture.index).unwrap();
+    let check = |index: &std::path::Path, extra: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
+            .args(["setup", "--check", "--offline", "--no-embeddings", "--json"])
+            .args(extra)
+            .arg("--source")
+            .arg(&fixture.root)
+            .arg("--index")
+            .arg(index)
+            .arg("--embedding-cache-path")
+            .arg(fixture.root.join("models"))
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(result["status"], "ok");
+        let reasons = result["data"]["not_ready_reasons"].as_array().unwrap();
+        let build = reasons
+            .iter()
+            .find(|r| r["action"] == "build_index")
+            .unwrap();
+        assert_eq!(build["status"], "planned");
+        build["code"].as_str().unwrap().to_string()
+    };
+    fs::write(
+        fixture.root.join("packs/actions/heal.json"),
+        r#"{"_id":"aaaaaaaaaaaaaaaa","name":"New name","type":"action","system":{}}"#,
+    )
+    .unwrap();
+    assert_eq!(
+        check(&fixture.index, &[]),
+        "artifact_stale_source_signature"
+    );
+    assert_eq!(
+        check(&fixture.index, &["--force"]),
+        "force_rebuild_requested"
+    );
+    let missing = fixture.root.join("new.sqlite");
+    assert_eq!(check(&missing, &[]), "action_planned");
+    assert!(!missing.exists());
+    assert!(fs::read(&fixture.index).unwrap() == before);
+}
+
+#[test]
 fn setup_check_and_cache_cleanup_preserve_workspace_and_saved_state() {
     let f = Fixture::new();
     f.data(&["lists", "create", "Keep", "--slug", "keep", "--json"]);
