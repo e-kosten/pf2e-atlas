@@ -90,15 +90,22 @@ test("stacks skill directions with outline jumps and one link per read destinati
     leads.getByRole("listitem").first().boundingBox(),
   ]);
   expect(previous?.y).toBeLessThan(next!.y);
-  expect(next?.y).toBeLessThan(incoming!.y);
-  expect(incoming?.y).toBeLessThan(outgoing!.y);
+  expect(next?.y).toBeLessThan(outgoing!.y);
+  expect(outgoing?.y).toBeLessThan(incoming!.y);
   expect(incoming?.x).toBeCloseTo(outgoing!.x, 1);
   const outline = page.getByRole("navigation", { name: "On this page" });
   const requiredJump = outline.getByRole("button", {
     name: "Required by",
     exact: true,
   });
-  await requiredJump.click();
+  await expect(outline.getByRole("button")).toHaveText([
+    "Previous rank",
+    "Next rank",
+    /^Required by/,
+    /^Available through(?! a skill choice)/,
+    /^Available through a skill choice/,
+  ]);
+  await requiredJump.press("Enter");
   await expect(requiredJump).toHaveAttribute("aria-current", "location");
   await expect(leads.getByRole("heading", { name: "Required by" })).toBeFocused();
   await outline.getByRole("button", { name: "Available through", exact: true }).click();
@@ -1925,6 +1932,29 @@ test("keeps the original subject link beside a guarded alternative", async ({
   ).toBeVisible();
 });
 
+test("standalone Graph marks linked requirements within option conditions", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=feats-srd%3AMJg24e9fJd7OASvF&view=graph",
+  );
+  await page.getByRole("link", { name: "Medic archetype feats", exact: true }).click();
+  const condition = page
+    .locator(".progression-graph__condition")
+    .filter({ hasText: "Trained in Diplomacy and Treat Condition" });
+  const link = condition.getByRole("link", { name: "Treat Condition", exact: true });
+  await expect(condition).toHaveCSS("text-decoration-line", "none");
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+  await link.hover();
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+  await expect(link).toHaveCSS("text-decoration-thickness", "2px");
+  await page.mouse.move(0, 0);
+  await page.keyboard.press("Tab");
+  await link.focus();
+  await expect(link).toHaveCSS("outline-style", "solid");
+  await expect(link).toHaveCSS("text-decoration-line", "underline");
+});
+
 test("groups archetype offers by offered level and opens the feat record", async ({
   page,
 }) => {
@@ -2659,6 +2689,18 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
     await expect(outline.getByRole("button", { name, exact: true })).toBeFocused();
   }
   await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Copy progression link" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Class rules", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Read record", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
   const feature = page
     .getByRole("table", { name: "Advancement by level" })
     .getByRole("link", { name: "Reactive Strike", exact: true });
@@ -2669,9 +2711,7 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   await trigger.press("Enter");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Shift+Tab");
-  await expect(
-    page.getByRole("link", { name: "Read record", exact: true }),
-  ).toBeFocused();
+  await expect(page.getByRole("radio", { name: "List", exact: true })).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
 
@@ -2693,6 +2733,11 @@ test("section navigation transfers focus and closes its popup across pane sizes"
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
   await expect(outline).toHaveCount(1);
   await expect(destination).toBeHidden();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(trigger).toHaveCount(0);
+  await expect(
+    outline.getByRole("button", { name: "Advancement by level" }),
+  ).toBeFocused();
 });
 
 test("a cold Graph opens independently of List and retries incoming records locally", async ({
@@ -2884,7 +2929,7 @@ test("Natural Ambition aligns access rows and keeps the same order in the outlin
     await page.setViewportSize({ width, height: 900 });
     if (width === 390)
       await outline.getByRole("button", { name: "On this page" }).click();
-    const labels = ["Available through", "Options"];
+    const labels = ["Options", "Available through"];
     for (let i = 0; i < labels.length; i++) {
       await expect(headings.nth(i)).toHaveAccessibleName(labels[i]);
       await expect(

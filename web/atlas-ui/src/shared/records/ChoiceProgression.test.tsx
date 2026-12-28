@@ -856,7 +856,7 @@ it("keeps the active offer and its qualifications once above members and other p
   expect(
     within(others).getByRole("link", { name: "Choose an ancestry" }),
   ).toBeVisible();
-  expect(others).toAppearBefore(options);
+  expect(options).toAppearBefore(others);
   expect(within(options).getByText(term)).toAppearBefore(
     within(options).getByRole("link", { name: restricted }),
   );

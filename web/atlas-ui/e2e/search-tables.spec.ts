@@ -44,6 +44,9 @@ test("transfers the selected spell to the drawer and preserves the ranked page",
   }
   await expect(table.getByRole("columnheader", { name: "Cast" })).toBeVisible();
   await expectFirstRowBelowHeader(results);
+  const names = table.locator('th[scope="row"]');
+  await expect(names.first()).toHaveCSS("box-shadow", /inset/);
+  await expect(names.nth(1)).toHaveCSS("box-shadow", "none");
   await expect
     .poll(() =>
       links.evaluateAll((nodes) =>

@@ -1,4 +1,4 @@
-import { isOptionSection, orderSections, type Section } from "./progressionSections";
+import { listRole, orderListSections, type Section } from "./progressionSections";
 import {
   trackProgressionReading,
   progressionScrollBounds,
@@ -21,7 +21,8 @@ import {
 import { createPortal } from "react-dom";
 import { Button, Popover } from "antd";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { TableOfContents } from "lucide-react";
+import { PaneIconButton } from "../ui/actions/PaneAction";
 import { progressionNeedsReload } from "./recordExploreQueries";
 import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { FirstListPage, ListReads, createListReads } from "./progressionListReads";
@@ -208,14 +209,16 @@ export type ListPart = Section & {
 };
 
 export function ProgressionSections({
+  selectSource = false,
   parts,
   beforeOptions,
 }: {
+  selectSource?: boolean;
   parts: readonly ListPart[];
   beforeOptions?: ReactNode;
 }) {
   const sections = new Map<string, ListPart[]>();
-  for (const part of orderSections(parts)) {
+  for (const part of orderListSections(parts, selectSource)) {
     const peers = sections.get(part.key) ?? [];
     peers.push(part);
     sections.set(part.key, peers);
@@ -251,7 +254,15 @@ export function ProgressionSections({
   });
   if (beforeOptions) {
     // Retain one control group even when an answer removes the last option.
-    const index = ordered.findIndex(([, peers]) => isOptionSection(peers[0]));
+    // With no remaining answers the editor still belongs before alternative
+    // sources. Keep a mandatory source prompt ahead of the editor.
+    const index = ordered.findIndex(([, [first]]) => {
+      const role = listRole(first);
+      return (
+        role === "option" ||
+        (role === "source" && !(selectSource && first.kind === "providers"))
+      );
+    });
     rendered.splice(
       index < 0 ? ordered.length : index,
       0,
@@ -363,7 +374,7 @@ export function ProgressionListLayout({
   const totals = completedCounts(counts);
   // An incomplete group can already be long enough to need navigation.
   // Reserve the outline now, while withholding the final number.
-  const hasShortcut =
+  const hasLargeGroup =
     counts.some(({ count }) => count > 8) ||
     targets.some(({ node }) => (totals.get(node.dataset.listSection ?? "") ?? 0) > 8);
   const [wide, setWide] = useState(false);
@@ -382,14 +393,7 @@ export function ProgressionListLayout({
     const measure = () => {
       const pane = progressionScroller(body);
       if (!pane) return;
-      // Only a sibling toolbar reduces the standalone scroll pane's height.
-      // Explore's toolbar scrolls with its content. Counting it here can make
-      // the outline repeatedly appear and disappear near the threshold.
-      const space =
-        pane.clientHeight +
-        (compactSlot?.parentElement === pane.parentElement
-          ? compactSlot.offsetHeight
-          : 0);
+      const space = pane.clientHeight;
       const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const nextWide =
         getComputedStyle(pane).containerName !== "progression-detail" &&
@@ -407,7 +411,7 @@ export function ProgressionListLayout({
         // A long collapsed section still needs navigation. Reserve the same
         // outline before opening it so neither the header nor the text shifts.
         const nextAdmitted =
-          hasShortcut ||
+          hasLargeGroup ||
           (targets.length > 1 &&
             (body.offsetHeight > space + 24 ||
               !!body.querySelector("[data-access-fold]")));
@@ -425,7 +429,7 @@ export function ProgressionListLayout({
     if (frame) observer.observe(frame);
     if (layout.current?.parentElement) observer.observe(layout.current.parentElement);
     return () => observer.disconnect();
-  }, [admitted, compactSlot, retaining, targets.length, hasShortcut, initial.opening]);
+  }, [admitted, retaining, targets.length, hasLargeGroup, initial.opening]);
 
   const ordered = [...targets].sort((a, b) =>
     a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
@@ -442,6 +446,13 @@ export function ProgressionListLayout({
     );
     if (next) {
       next.focus({ preventScroll: true });
+      // The reader can re-anchor below the compact trigger as the outline
+      // disappears. Reveal it after layout only if it still owns focus.
+      if (!wide)
+        requestAnimationFrame(() => {
+          if (document.activeElement === next)
+            next.scrollIntoView?.({ block: "nearest" });
+        });
       return;
     }
     if (retaining) return;
@@ -534,6 +545,11 @@ export function ProgressionListLayout({
                 )
                   focusKey.current = undefined;
               }}
+              // In WebKit a mouse down can focus the reader and dismiss
+              // the popover before the section click arrives.
+              onMouseDown={(event) => {
+                if (!wide) event.preventDefault();
+              }}
               onClick={() => jump(target)}
               onKeyDown={(event) => {
                 if (wide || event.key !== "Escape") return;
@@ -585,7 +601,7 @@ export function ProgressionListLayout({
                 <Popover
                   open={open}
                   onOpenChange={setOpen}
-                  placement="bottomLeft"
+                  placement="bottom"
                   trigger="click"
                   getPopupContainer={(trigger) =>
                     trigger.parentElement ?? document.body
@@ -596,9 +612,14 @@ export function ProgressionListLayout({
                     </div>
                   }
                 >
-                  <Button
-                    size="small"
-                    icon={<ChevronDown aria-hidden="true" size={14} />}
+                  <PaneIconButton
+                    outlined
+                    label="On this page"
+                    title={open ? "" : undefined}
+                    icon={<TableOfContents aria-hidden="true" size={16} />}
+                    onClick={(event) =>
+                      event.currentTarget.focus({ preventScroll: true })
+                    }
                     aria-expanded={open}
                     aria-controls={open ? popoverId : undefined}
                     onFocus={() => {
@@ -611,9 +632,7 @@ export function ProgressionListLayout({
                     onKeyDown={(event) => {
                       if (open && event.key === "Escape") setOpen(false);
                     }}
-                  >
-                    On this page
-                  </Button>
+                  />
                 </Popover>
               </nav>,
               compactSlot,

@@ -309,13 +309,6 @@ function samePool(request: ProgressionPoolId, response: ProgressionPoolId) {
   }
 }
 
-function includePrerequisiteBranches(read: ProgressionRead, listPage: boolean) {
-  return (
-    read.kind === "graph_root" ||
-    (listPage && (read.kind === "overview" || read.kind === "prerequisites"))
-  );
-}
-
 export async function loadProgression<Read extends ProgressionRead>(
   recordKey: string,
   generation: string,
@@ -334,9 +327,7 @@ export async function loadProgression<Read extends ProgressionRead>(
       include_build_choices: true,
       ...(visitScope ? { visit_scope: visitScope } : {}),
       include_option_counts: true,
-      ...(includePrerequisiteBranches(read, listPage)
-        ? { include_prerequisite_branches: true }
-        : {}),
+      ...(read.kind === "graph_root" ? { include_prerequisite_branches: true } : {}),
     },
     signal,
   );
@@ -367,7 +358,7 @@ export function progressionQuery<Read extends ProgressionRead>(
       recordKey,
       read,
       ...(listPage ? ["list", visitScope] : visitScope ? ["scope", visitScope] : []),
-      ...(includePrerequisiteBranches(read, listPage) ? ["branches"] : []),
+      ...(read.kind === "graph_root" ? ["branches"] : []),
       ...(initialProvider ? ["initial", initialProvider] : []),
     ],
     queryFn: ({ signal }) =>

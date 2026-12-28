@@ -41,20 +41,17 @@ import {
   Suspense,
   useCallback,
   useLayoutEffect,
-  useId,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import { ChevronDown, ChevronRight } from "lucide-react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { useAtlasRouter } from "../../app/router";
 import type {
-  ProgressionPrerequisiteBranchView,
   ProgressionAccessEntryView,
   ProgressionEntryView,
   ProgressionAccessPageView,
@@ -73,7 +70,6 @@ import {
   useRejectedReferenceGeneration,
 } from "../queries/referenceQueries";
 import { LoadingStatus } from "../ui/LoadingStatus";
-import { PaneIconButton } from "../ui/actions/PaneAction";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { connectionRuleLink } from "./progressionRuleLinks";
 import { ProgressionError } from "./ProgressionError";
@@ -110,16 +106,14 @@ import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import {
   conditionRows,
-  establishedFacts,
-  nestedRequirements,
   flatPrerequisites,
-  sharedPrerequisite,
   qualifiedRecord,
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
 import {
   followProgressionVisit,
+  progressionListHandoff,
   progressionVisitKey,
   recordVisitSubject,
   progressionVisitQueryOptions,
@@ -141,7 +135,6 @@ import {
   progressionListSelection,
   type ConnectionRead,
   type RecordListSection,
-  progressionQuery,
 } from "./recordExploreQueries";
 
 import {
@@ -156,10 +149,8 @@ interface ProgressionContext {
   visitScope?: string;
   parent?: Parameters<typeof recordCaptions>[1] & { level?: number | null };
   generation: string;
-  ancestors: readonly string[];
   path: readonly string[];
   shownPrerequisiteKeys: ReadonlySet<string>;
-  prerequisiteBranches?: readonly ProgressionPrerequisiteBranchView[];
   expandedBranches: readonly string[];
   setBranchExpanded: (key: string, open: boolean) => void;
   rememberHandoff: (key: string) => void;
@@ -196,6 +187,7 @@ function useListBranches(
   cancel?: () => void,
 ) {
   const client = useQueryClient();
+  const router = useAtlasRouter();
   // A spell collection shares a requirement with provider disclosures.
   // Its expandable member rows use their own independent list of paths.
   const historyKey = progressionVisitKey(
@@ -232,26 +224,25 @@ function useListBranches(
   );
   const rememberHandoff = useCallback(
     (key: string) => {
-      client.setQueryData<ProgressionViewState>(
-        viewKey,
-        (current) => current && { ...current, handoffFocus: key },
-      );
+      progressionListHandoff(router, client, visit, generation, visitSubject, key);
     },
-    [client, viewKey],
+    [router, client, visit, generation, visitSubject],
   );
   const restoreHandoff = useCallback(
     (key: string, link: HTMLElement) => {
-      const current = client.getQueryData<ProgressionViewState>(viewKey);
-      if (current?.handoffFocus !== key) return;
+      if (
+        progressionListHandoff(router, client, visit, generation, visitSubject) !== key
+      )
+        return;
       const restored = restoredHandoff.current;
       if (restored?.visitKey === viewKey && restored.linkKey === key) return;
       // Keep the bookmark for later history traversal, but restore it once per mount.
       restoredHandoff.current = { visitKey: viewKey, linkKey: key };
-      // A deeply expanded row may mount after the reader has already accepted input.
+      // A later page may mount after the reader has already accepted input.
       if (link.ownerDocument.activeElement === link.ownerDocument.body)
         link.focus({ preventScroll: true });
     },
-    [client, viewKey],
+    [router, client, visit, generation, visitSubject, viewKey],
   );
   function setBranchExpanded(key: string, open: boolean) {
     if (expandedBranches.includes(key) !== open) cancel?.();
@@ -634,7 +625,6 @@ function RecordProgressionContent({
             initialPage={initialPage}
             selection={detail.selected}
             generation={generation}
-            ancestors={[]}
             path={[]}
             visitScope={detail.visitScope}
             shownPrerequisiteKeys={NO_SHOWN_PREREQUISITES}
@@ -712,7 +702,6 @@ function ProgressionList({
   const layout = progressionListSelection(familyValue, overview.data?.result);
   const root = {
     ...context,
-    ancestors: [selection.record_key],
     parent: overview.data && {
       ...overview.data.record,
       label: overview.data.record.title,
@@ -770,7 +759,6 @@ function ProgressionList({
   const showDependents = Boolean(
     dependents?.entries.length || dependents?.next_offset != null,
   );
-  const branches = data.prerequisite_branches;
   function fixedSection(section: RecordListSection): ListPart | undefined {
     const standalone = (
       kind: "parent" | "class_features",
@@ -790,15 +778,7 @@ function ProgressionList({
       case "prerequisites":
         return {
           ...describeSection("prerequisites"),
-          body: (
-            <RequirementList
-              entries={prerequisites}
-              context={{
-                ...root,
-                prerequisiteBranches: branches,
-              }}
-            />
-          ),
+          body: <RequirementList entries={prerequisites} context={root} />,
         };
       case "required-by":
         if (!showDependents) return;
@@ -1192,7 +1172,7 @@ function connectionParts(
           ).size;
     return {
       ...group,
-      title: incomingDeclarations && !partial ? "Declared grants" : title,
+      title,
       stream: JSON.stringify(options.queryKey),
       compact: true,
       navigable: populated,
@@ -1368,98 +1348,6 @@ function connectionParts(
   });
 }
 
-function PrerequisiteBranch({
-  context,
-  recordKey,
-  additional,
-}: {
-  context: ProgressionContext;
-  recordKey: string;
-  additional: boolean;
-}) {
-  const query = useQuery(
-    progressionQuery(
-      recordKey,
-      context.generation,
-      { kind: "prerequisites" },
-      true,
-      context.visitScope,
-    ),
-  );
-  if (query.error)
-    return (
-      <ProgressionError
-        error={query.error}
-        retry={() => void query.refetch()}
-        onReload={context.onReload}
-        reloadLabel={context.reloadLabel}
-      />
-    );
-  if (!query.data) return <LoadingStatus label="Loading prerequisites…" />;
-  const original = query.data.result.prerequisites;
-  const visible = additional
-    ? nestedRequirements(original, context.shownPrerequisiteKeys)
-    : undefined;
-  return (
-    <>
-      <h4>{visible?.additional ? "Also requires" : "Requires"}</h4>
-      <RequirementList
-        entries={visible?.entries ?? original}
-        original={original}
-        context={{
-          ...context,
-          prerequisiteBranches: query.data.prerequisite_branches,
-          ancestors: [...context.ancestors, recordKey],
-        }}
-      />
-    </>
-  );
-}
-
-function PrerequisiteReference({
-  item,
-  context,
-  ...props
-}: ReferenceProps & { item: ProgressionRequirementView }) {
-  const key = props.navigation.record_key;
-  const branches = context.prerequisiteBranches;
-  const eligible = item.has_prerequisites && !context.ancestors.includes(key);
-  const branch =
-    eligible && item.shareable
-      ? branches?.find((b) => b.record_key === key)
-      : undefined;
-  // An ancestor or the record itself cannot be its own proof.
-  const inherited = new Set(context.shownPrerequisiteKeys);
-  const self = sharedPrerequisite(item);
-  if (self) inherited.delete(self);
-  const visible = branch && nestedRequirements(branch.prerequisites, inherited);
-  const expand = eligible && !(visible?.additional && !visible.entries.length);
-  return (
-    <ProgressionReference
-      {...props}
-      context={context}
-      direction={expand ? "up" : undefined}
-      upstream={
-        expand && (
-          <PrerequisiteBranch
-            recordKey={key}
-            context={{
-              ...context,
-              shownPrerequisiteKeys: inherited,
-              visitScope:
-                item.destination?.subject.kind === "record" &&
-                item.destination.subject.record_key === key
-                  ? item.destination.visit_scope
-                  : undefined,
-            }}
-            additional={!!visible?.additional}
-          />
-        )
-      }
-    />
-  );
-}
-
 function AccessQualifications({
   occurrences,
   ordinaryRead,
@@ -1622,7 +1510,6 @@ export function ChoiceOptions({
       }
       context={{
         ...branches,
-        ancestors: provider ? [provider] : [],
         path: [owner.key],
         generation,
         onReference,
@@ -1634,8 +1521,6 @@ export function ChoiceOptions({
   );
 }
 
-// Both a provider and the shared decision use the normal record branch.
-// Only a real prerequisite dependent can open the nested Required by list.
 function DirectOptions({
   introduction,
   owner,
@@ -2204,13 +2089,11 @@ function ProgressionResults({
   );
   return (
     <>
-      {context.ancestors.length === 1 && (
-        <ProgressionListCount
-          section="required_by"
-          count={entries.length}
-          partial={!!(query.hasNextPage || query.error || query.isFetching)}
-        />
-      )}
+      <ProgressionListCount
+        section="required_by"
+        count={entries.length}
+        partial={!!(query.hasNextPage || query.error || query.isFetching)}
+      />
       {entries.length > 0 && (
         <ul
           className="record-progression__relations"
@@ -2259,7 +2142,6 @@ function ProgressionResults({
                 witnesses={entry.witnesses}
                 condensableMatch={entry.condensable_match ?? condition?.path}
                 level={entry.level}
-                direction={entry.has_prerequisite_dependents ? "down" : undefined}
               />
             </li>
           ))}
@@ -2303,19 +2185,11 @@ function alsoRequires(
 
 function RequirementList({
   entries,
-  original = entries,
   context,
 }: {
   entries: ProgressionRequirementView[];
-  original?: ProgressionRequirementView[];
   context: ProgressionContext;
 }) {
-  // A filtered list may have several remaining siblings. Only the original
-  // expression proves that those siblings are all mandatory.
-  const shownPrerequisiteKeys = establishedFacts(
-    context.shownPrerequisiteKeys,
-    original,
-  );
   const captionFor = recordCaptions(entries, context.parent);
   const compact = attributeAndSkills(entries);
   if (compact && compact.attribute.subject_key)
@@ -2355,8 +2229,7 @@ function RequirementList({
             }
           >
             {item.navigation ? (
-              <PrerequisiteReference
-                item={item}
+              <ProgressionReference
                 label={item.label}
                 caption={captionFor(item)}
                 linkSuffix={item.link_suffix}
@@ -2365,7 +2238,6 @@ function RequirementList({
                 destination={item.destination}
                 context={{
                   ...context,
-                  shownPrerequisiteKeys,
                   path: [...context.path, "requirement", item.path],
                 }}
               />
@@ -2387,10 +2259,7 @@ function RequirementList({
               <span>{item.label}</span>
             )}
             {children.length > 0 && (
-              <RequirementList
-                entries={children}
-                context={{ ...context, shownPrerequisiteKeys }}
-              />
+              <RequirementList entries={children} context={context} />
             )}
           </li>
         );
@@ -2513,8 +2382,6 @@ type ReferenceProps = {
   details?: ReactNode;
   optionRow?: boolean;
   routeNotes?: readonly string[];
-  direction?: "up" | "down";
-  upstream?: ReactNode;
 };
 
 function ProgressionReference({
@@ -2536,16 +2403,8 @@ function ProgressionReference({
   metadata,
   comparison,
   details,
-  direction,
-  upstream,
   optionRow,
 }: ReferenceProps) {
-  const branchId = useId();
-  const key = JSON.stringify([...context.path, direction]);
-  const canExpand = Boolean(
-    direction && !context.ancestors.includes(navigation.record_key),
-  );
-  const expanded = canExpand && context.expandedBranches.includes(key);
   const additional = alsoRequires(
     requirements ?? [],
     condensableMatch,
@@ -2555,29 +2414,11 @@ function ProgressionReference({
   const ways = result?.actions;
   const grouped = !!ways && ways.length > 1;
   const action = ways?.length === 1 ? ways[0] : destination;
-  const branch = {
-    ...context,
-    ancestors: [...context.ancestors, navigation.record_key],
-    visitScope:
-      action?.subject.kind === "record" &&
-      action.subject.record_key === navigation.record_key
-        ? action.visit_scope
-        : result?.visit_scope,
-  };
   const alternatives =
     witnesses?.length && witnesses.every((witness) => witness.alternative);
   return (
-    <div className="record-progression__branch">
+    <>
       <div className="record-progression__relation">
-        {canExpand && (
-          <PaneIconButton
-            label={expanded ? "Collapse " + label : "Expand " + label}
-            aria-expanded={expanded}
-            aria-controls={expanded ? branchId : undefined}
-            onClick={() => context.setBranchExpanded(key, !expanded)}
-            icon={expanded ? <ChevronDown size={16} /> : <ChevronRight size={16} />}
-          />
-        )}
         <ProgressionRelationshipIdentity
           title={
             grouped ? (
@@ -2645,21 +2486,6 @@ function ProgressionReference({
         </ProgressionRelationshipIdentity>
       </div>
       {!comparison && details}
-      {expanded && (
-        <div className="record-progression__branches" id={branchId}>
-          {direction === "up" ? (
-            upstream
-          ) : (
-            <section>
-              <h4>{sectionTitles.required_by}</h4>
-              <ProgressionResults
-                selection={navigation}
-                context={withPrerequisites(branch, navigation, requirements ?? [])}
-              />
-            </section>
-          )}
-        </div>
-      )}
-    </div>
+    </>
   );
 }

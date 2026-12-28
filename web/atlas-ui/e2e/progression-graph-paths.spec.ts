@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import { renderedContrast } from "./renderedContrast";
 import type { ProgressionSubjectRequest } from "../src/generated/atlas";
 
 const ambition = "feats-srd:PodajLVxqYSAqVox";
@@ -68,8 +69,19 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
   await action(page, "Draw Sudden Charge in graph").press("Enter");
   await expect(charge).toContainText("Fighter");
   const paths = inspector(page).getByRole("group", { name: "Drawn paths" });
-  await paths.getByRole("button", { name: /Wizard/ }).press("Enter");
+  const wizard = paths.getByRole("button", { name: /Wizard/ });
+  await wizard.press("Enter");
   await expect(currentPath(page)).toContainText("Leads to 5 options");
+  await expect(wizard).toHaveAttribute("aria-pressed", "true");
+  const fighter = paths.getByRole("button", { name: /Fighter/ });
+  await wizard.hover();
+  expect(await renderedContrast(wizard)).toBeGreaterThanOrEqual(4.5);
+  await expect(wizard.locator("svg")).toBeVisible();
+  await expect(fighter.locator("svg")).toHaveCount(0);
+  await expect(wizard).not.toHaveCSS(
+    "border-top-color",
+    await fighter.evaluate((el) => getComputedStyle(el).borderTopColor),
+  );
   // Switch from keyboard to pointer while the inspector title has focus.
   // The first click must remove exactly that connection.
   await action(page, "Remove Reach Spell from graph").click();

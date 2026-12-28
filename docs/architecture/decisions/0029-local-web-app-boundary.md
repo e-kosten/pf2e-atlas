@@ -336,13 +336,13 @@ requests the generation-bound Overview with header and reverse ancestry
 evidence, the family, and the first grouped pages for the selected levels.
 Use list_page for List reads that support it, including continuations. Respect
 the returned next_offset and keep optional connection failures local. List
-requests later pages automatically for the active selection. The browser opts
-into `include_prerequisite_branches` on record Overview, Prerequisites and
-GraphRoot reads. A List overview with fewer than two comparable facts needs
-no sibling comparison and returns an empty branch list. Focused trees can
-still match inherited facts. An omitted branch supplies no proof of overlap. Only the
-service marks mandatory leaves as `shareable`. CLI requests default to the
-ordinary reads without this additional evidence. Both
+requests later pages automatically for the active selection. The browser
+requests `include_prerequisite_branches` only on GraphRoot. The service also
+supports it on Overview and Prerequisites. An overview with fewer than two
+comparable facts needs no sibling comparison and returns an empty branch
+list. Focused trees can still match inherited facts. An omitted branch supplies
+no proof of overlap. Only the service marks mandatory leaves as `shareable`.
+CLI requests default to ordinary reads without this evidence. Both
 record graphs use the focused Graph root for the header and prerequisite tree.
 The incoming Records page uses a separate scoped read and can recover
 independently. Opening the reader loads record detail and uses its own

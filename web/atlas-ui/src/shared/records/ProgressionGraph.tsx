@@ -29,6 +29,7 @@ import { Button, Empty, Segmented, type TooltipProps } from "antd";
 import {
   ArrowDown,
   ArrowRight,
+  Check,
   Plus,
   Minus,
   Info,
@@ -1296,17 +1297,16 @@ function GraphWorkspace({
       aria-label={connector ? "Connection paths" : "Drawn paths"}
     >
       {[...paths].map(([key, path]) => (
-        <Button
+        <GraphPathButton
           key={key}
-          size="small"
-          aria-pressed={selectionKey === key}
+          selected={selectionKey === key}
           onClick={() => {
             graph.inspectPath(path);
             focusInspector.current = true;
           }}
         >
           {path.label}
-        </Button>
+        </GraphPathButton>
       ))}
     </div>
   );
@@ -1605,18 +1605,16 @@ function GraphWorkspace({
             aria-label="Drawn paths"
           >
             {(graph.ambiguous ?? item.arrivals)?.map((a) => (
-              <Button
-                type="link"
-                size="small"
+              <GraphPathButton
                 key={a.step.offer}
-                aria-pressed={a === graph.arrival}
+                selected={a === graph.arrival}
                 onClick={() => graph.chooseArrival(a)}
               >
                 {a.label}
                 {countsDiffer && a.count != null
                   ? " · " + a.count + (a.count === 1 ? " option" : " options")
                   : ""}
-              </Button>
+              </GraphPathButton>
             ))}
           </div>
         )}
@@ -2952,6 +2950,29 @@ function InspectionRows({
   );
 }
 
+function GraphPathButton({
+  selected,
+  onClick,
+  children,
+}: {
+  selected: boolean;
+  onClick: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <Button
+      size="small"
+      aria-pressed={selected}
+      icon={selected ? <Check size={15} aria-hidden /> : undefined}
+      color={selected ? "primary" : "default"}
+      variant="outlined"
+      onClick={onClick}
+    >
+      {children}
+    </Button>
+  );
+}
+
 function OptionConditions({
   choices,
   onReference,
@@ -2973,6 +2994,7 @@ function OptionConditions({
           navigation ? (
             <>
               <AtlasLink
+                className="atlas-inline-link"
                 {...recordDestination({
                   recordKey: navigation.record_key,
                   selection: navigation,

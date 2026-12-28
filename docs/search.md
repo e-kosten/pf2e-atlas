@@ -505,12 +505,21 @@ screens, use the menus above the results. A skill’s four rank links each
 open a different requirement.
 
 From a record, choose **Explore related records → Progression** or use the
-**Progression** shortcut when available. For example, start from **Battle
-Medicine** and select **Medic Dedication** in the List. Medic requires both
-**Trained in Medicine** and **Battle Medicine**. Since Battle Medicine only
-requires that same training, there is nothing more to expand on its row.
-Expand other rows to see additional requirements. Atlas keeps alternatives
-and their surrounding conditions together.
+**Progression** shortcut. Start from **Battle Medicine**. Under **Required by**,
+select **Medic Dedication**. Its **Prerequisites** show both **Trained in
+Medicine** and **Battle Medicine**. Under **Required by**, **Resuscitate**
+also requires legendary proficiency in Medicine.
+
+List shows one step in each direction. Select a name to continue, use the
+book to read its rules, or use **Back** to return. Switch to **Graph** to
+see several steps together.
+
+List puts requirements and effects before follow-up feats and choices.
+On long pages, use **On this page** to jump to a section. For example,
+select **Choices** to skip a class’s advancement table. To find ways to
+get a feat, look under **Available through** or **Granted by**. If a choice
+requires a source before you can see any options, select a path under
+**Available through** first.
 
 In List and Graph, **Leads to 5 options** on Medic Dedication counts distinct next
 choices. Open **Medic archetype feats** to see the five feats. **Required
@@ -643,7 +652,7 @@ drawer. If the record header already links to the class or archetype rules,
 use that link.
 
 Use **Open this path in Characters** to continue on the larger page.
-In the same tab, Atlas keeps your filters and expanded branches or graph
+In the same tab, Atlas keeps your filters and open groups or graph
 position. During a Pathbuilder import it opens a new tab so your draft
 stays in place. New tabs start with the subject, its path restrictions
 and the List or Graph view. To share a subject you reached inside Explore,
