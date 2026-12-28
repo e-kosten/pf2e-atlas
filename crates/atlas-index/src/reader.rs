@@ -17,11 +17,11 @@ pub struct SqliteIndexReader {
     instance: ArtifactInstance,
     session: atlas_storage::ReadSession,
     vector_error: Option<String>,
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "read-metrics"))]
     read_metrics: std::cell::Cell<SourceReadMetrics>,
 }
-/// Test-only counts of executed read statements and checked source decodes.
-#[cfg(any(test, feature = "test-support"))]
+/// Opt-in counts of executed read statements and checked source decodes.
+#[cfg(any(test, feature = "read-metrics"))]
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SourceReadMetrics {
     pub knn_queries: usize,
@@ -88,22 +88,22 @@ pub struct SourceSummaryBatch {
 }
 
 impl SqliteIndexReader {
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "read-metrics"))]
     pub fn read_metrics(&self) -> SourceReadMetrics {
         self.read_metrics.get()
     }
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "read-metrics"))]
     pub fn reset_read_metrics(&self) {
         self.read_metrics.set(SourceReadMetrics::default());
     }
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "read-metrics"))]
     pub(crate) fn count_content_batch(&self) {
         let mut m = self.read_metrics.get();
         m.prepared_content_batches += 1;
         self.read_metrics.set(m);
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "read-metrics"))]
     pub(crate) fn count_non_content_relationship_query(&self) {
         let mut metrics = self.read_metrics.get();
         metrics.non_content_relationship_queries += 1;
@@ -111,7 +111,7 @@ impl SqliteIndexReader {
     }
 
     pub(crate) fn count_statement(&self) {
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(test, feature = "read-metrics"))]
         {
             let mut m = self.read_metrics.get();
             m.sql_statements += 1;
@@ -119,7 +119,7 @@ impl SqliteIndexReader {
         }
     }
     pub(crate) fn count_knn(&self) {
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(test, feature = "read-metrics"))]
         {
             let mut m = self.read_metrics.get();
             m.knn_queries += 1;
@@ -170,7 +170,7 @@ impl SqliteIndexReader {
             instance,
             session,
             vector_error,
-            #[cfg(any(test, feature = "test-support"))]
+            #[cfg(any(test, feature = "read-metrics"))]
             read_metrics: std::cell::Cell::new(SourceReadMetrics::default()),
         })
     }
@@ -338,7 +338,7 @@ impl SqliteIndexReader {
         let batch = read_summaries(self.session.connection(), keys, developer)?;
         if !keys.is_empty() {
             self.count_statement();
-            #[cfg(any(test, feature = "test-support"))]
+            #[cfg(any(test, feature = "read-metrics"))]
             {
                 let mut m = self.read_metrics.get();
                 m.summary_batches += 1;
@@ -420,7 +420,7 @@ impl SqliteIndexReader {
         bytes: Vec<u8>,
     ) -> Result<SourceBackedRecord, IndexError> {
         let record = decode_body(key, pack, stored, version, encoding, bytes)?;
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(test, feature = "read-metrics"))]
         {
             let mut m = self.read_metrics.get();
             m.source_body_decodes += 1;

@@ -54,7 +54,7 @@ pub(super) fn fixture(values: Vec<(&str, &str, Value)>, both: bool) -> IndexBuil
             .context
             .search_profiles
             .push(SourceSearchProfileIdentity::from_spec(
-                atlas_embedding::SEARCH_PROFILES[1],
+                atlas_embedding_contract::SEARCH_PROFILES[1],
             ));
         input
             .context
@@ -656,7 +656,7 @@ fn lexical_backfill_refreshes_current_core_atomically_without_rewriting_other_da
         let mut publication =
             PreparedPublication::new_in(&owner, schema, scratch.path(), metadata).unwrap();
         let unit = &input.semantic_units[0];
-        let descriptor = atlas_embedding::NativeInputDescriptor {
+        let descriptor = atlas_embedding_contract::NativeInputDescriptor {
             input_sha256: crate::codec::sha256(b"unpublished input"),
             token_count: unit.input_token_count,
         };

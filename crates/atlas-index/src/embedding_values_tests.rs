@@ -1,9 +1,8 @@
 use crate::{test_support::*, *};
-use atlas_embedding::PreparedNativeInput;
+use atlas_embedding_contract::NativeInputDescriptor;
 
-fn prepared(unit: &SourceSemanticUnitInput) -> PreparedNativeInput {
-    PreparedNativeInput {
-        input: String::new(),
+fn prepared(unit: &SourceSemanticUnitInput) -> NativeInputDescriptor {
+    NativeInputDescriptor {
         input_sha256: unit.input_hash.clone(),
         token_count: unit.input_token_count,
     }
@@ -11,13 +10,13 @@ fn prepared(unit: &SourceSemanticUnitInput) -> PreparedNativeInput {
 fn reused_fixture_values(
     session: &atlas_storage::ReadSession,
     model: &SourceSearchProfileIdentity,
-    inputs: &[PreparedNativeInput],
+    inputs: &[NativeInputDescriptor],
 ) -> Result<std::collections::BTreeMap<String, Vec<f32>>, IndexError> {
     let keys = crate::native_values::NativeModelKey::all(std::slice::from_ref(model))?;
     let binding = crate::native_values::NativeModel::bind(session.connection(), &keys[0], false)?;
     let mut output = std::collections::BTreeMap::new();
     for input in inputs {
-        let descriptor = crate::native_values::NativeInput::new(model, &input.descriptor())?;
+        let descriptor = crate::native_values::NativeInput::new(model, input)?;
         let Some(selected) = binding.select(&descriptor)? else {
             continue;
         };
@@ -32,7 +31,7 @@ fn reused_fixture_values(
 fn stage_fixture_values(
     session: &atlas_storage::WriteSession,
     model: &SourceSearchProfileIdentity,
-    batch: &[(&PreparedNativeInput, &[f32])],
+    batch: &[(&NativeInputDescriptor, &[f32])],
 ) -> Result<(), IndexError> {
     for (input, vector) in batch {
         crate::validation::check_vector(vector, model.dimensions)?;
@@ -146,10 +145,7 @@ fn pending_vector_survives_reopen_without_mutating_published_values() {
     .unwrap();
     assert!(
         publication
-            .stage_inferred(
-                &model,
-                &[(&descriptor.descriptor(), unit.vector.as_slice())]
-            )
+            .stage_inferred(&model, &[(&descriptor, unit.vector.as_slice())])
             .is_err(),
         "selected cached bytes cannot change within an attempt"
     );

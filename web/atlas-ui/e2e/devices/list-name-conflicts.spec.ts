@@ -25,6 +25,7 @@ test("creating a duplicate links to the archived list and preserves the new-list
     await expect(field).toHaveAccessibleDescription(/An archived list named/);
     const link = dialog.getByRole("link", { name, exact: true });
     await expect(link).toHaveAttribute("href", `/lists/${slug}`);
+    await expect(link).toHaveCSS("text-decoration-line", "underline");
     const [existing] = await Promise.all([page.waitForEvent("popup"), link.click()]);
     await expect(existing).toHaveURL(new RegExp(`/lists/${slug}$`));
     await expect(existing.getByRole("heading", { name })).toBeVisible();

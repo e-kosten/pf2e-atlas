@@ -16,38 +16,32 @@ export function recordDetailQueryOptions(
   includeSectionRendering = false,
   includeCharacterSheet = false,
 ) {
-  const readCharacterSheet =
-    includeCharacterSheet &&
-    recordKey?.startsWith("paizo-pregens:") &&
+  const fullRecord =
     !fields?.length &&
     !selection?.embedded_path.length &&
     !selection?.field &&
     !selection?.passage &&
     selection?.spell_rank === undefined;
+  const readCharacterSheet =
+    includeCharacterSheet && recordKey?.startsWith("paizo-pregens:") && fullRecord;
   const request =
-    recordKey !== null &&
-    (readCharacterSheet ||
-      includeSectionRendering ||
-      generation != null ||
-      fields?.length ||
-      selection?.embedded_path.length ||
-      selection?.field ||
-      selection?.passage ||
-      selection?.spell_rank !== undefined ||
-      selection?.source_fingerprint)
-      ? recordDetailRequest(
-          {
-            embedded_path: [],
-            field: null,
-            passage: null,
-            source_fingerprint: null,
-            ...selection,
-            record_key: recordKey,
-          },
-          fields,
-          generation,
-          includeSectionRendering,
-        )
+    recordKey !== null
+      ? {
+          ...recordDetailRequest(
+            {
+              embedded_path: [],
+              field: null,
+              passage: null,
+              source_fingerprint: null,
+              ...selection,
+              record_key: recordKey,
+            },
+            fields,
+            generation,
+            includeSectionRendering,
+          ),
+          ...(fullRecord ? { include_build_choices: true } : {}),
+        }
       : undefined;
   return queryOptions<RecordDetailView>({
     queryKey: [

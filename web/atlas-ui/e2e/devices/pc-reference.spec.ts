@@ -9,6 +9,7 @@ import type {
   PartyView,
   PcReferenceView,
   ProgressionRequest,
+  ProgressionSubjectRequest,
   ProgressionSubjectResponse,
   ProgressionView,
   RecordDetailView,
@@ -440,7 +441,9 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       await directory.evaluate((node, original) => node === original, mountedDirectory),
     ).toBe(true);
     const backToParties = page.getByRole("link", { name: "Back to parties" });
+    const principal = page.locator(".atlas-title-row:visible .atlas-title");
     if ((page.viewportSize()?.width ?? 0) < 768) {
+      await expect(principal).toHaveText(party.name);
       await expect(directory).toBeHidden();
       await activate(backToParties, info);
       await expect(
@@ -449,6 +452,7 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
       await expect(page.locator(`a[href="/parties/${party.party_key}"]`)).toBeFocused();
       await chooseParty();
     } else {
+      await expect(principal).toHaveText("Parties");
       await activate(page.locator(`a[href="/parties/${second.party_key}"]`), info);
       await expect(
         page.getByRole("heading", { name: second.name, exact: true }),
@@ -1735,16 +1739,24 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     releaseFirst = resolve;
   });
   await page.route("**/api/progression/subject", async (route) => {
-    const { artifact_generation, key } = route.request().postDataJSON();
+    const { artifact_generation, key, read, visit_scope }: ProgressionSubjectRequest =
+      route.request().postDataJSON();
     const json: ProgressionSubjectResponse = {
       artifact_generation,
       key,
-      result: {
-        kind: "overview",
-        node: { label: "Trained in Medicine", subject: { kind: "requirement", key } },
-        incoming: { links: [], dependents: [] },
-        outgoing: { links: [], dependents: [] },
-      },
+      visit_scope,
+      result:
+        read.kind === "path_context"
+          ? { kind: "path_context", context: { target: read.subject, visit_scope } }
+          : {
+              kind: "overview",
+              node: {
+                label: "Trained in Medicine",
+                subject: { kind: "requirement", key },
+              },
+              incoming: { links: [], dependents: [] },
+              outgoing: { links: [], dependents: [] },
+            },
     };
     await route.fulfill({
       json,
@@ -1865,7 +1877,7 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
     });
     await expect(heading).toBeVisible();
     const full = explore.getByRole("link", {
-      name: "Open full progression in new tab",
+      name: "Open this path in Characters in a new tab",
     });
     await expect(full).toHaveAttribute("target", "_blank");
     await expect(full).toHaveAttribute("rel", /noopener/);

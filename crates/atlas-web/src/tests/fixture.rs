@@ -19,17 +19,15 @@ pub(super) const ACTOR: &str = "actors:cccccccccccccccc";
 pub(super) const TABLE: &str = "tables:dddddddddddddddd";
 
 pub(super) struct Fixture {
+    router: std::sync::OnceLock<axum::Router>,
     pub service: AtlasAppService,
-    pub encounter_key: String,
-    pub participant_key: String,
-    pub list_key: String,
     pub source_fingerprint: String,
     // Keep the database and isolated source/model paths alive after every handle.
     _directory: tempfile::TempDir,
 }
 
 impl Fixture {
-    pub(super) fn seed_legacy_variant(&self, kind: &str) {
+    pub(super) fn seed_legacy_variant(&self, participant_key: &str, kind: &str) {
         let workspace =
             atlas_runtime::initialize_workspace(self._directory.path().join("workspace.sqlite"))
                 .unwrap();
@@ -40,7 +38,7 @@ impl Fixture {
             write.connection().execute(
                 "UPDATE encounter_participants SET participant_kind=?1, participant_variant='elite',
                     hp_origin='derived_edited', max_hp=43, current_hp=31 WHERE participant_key=?2",
-                [kind, &self.participant_key],
+                [kind, participant_key],
             ).unwrap(),
             1
         );
@@ -76,10 +74,8 @@ impl Fixture {
         })
         .unwrap();
         Self {
+            router: std::sync::OnceLock::new(),
             service,
-            encounter_key: String::new(),
-            participant_key: String::new(),
-            list_key: String::new(),
             source_fingerprint: String::new(),
             _directory: directory,
         }
@@ -143,10 +139,8 @@ impl Fixture {
         })
         .unwrap();
         Self {
+            router: std::sync::OnceLock::new(),
             service,
-            encounter_key: String::new(),
-            participant_key: String::new(),
-            list_key: String::new(),
             source_fingerprint: data.context.source_fingerprint,
             _directory: directory,
         }
@@ -342,6 +336,16 @@ impl Fixture {
             retrieval_mode: AppServiceRetrievalMode::OnDemandNoQueryInference,
         })
         .unwrap();
+        Self {
+            router: std::sync::OnceLock::new(),
+            service,
+            source_fingerprint,
+            _directory: directory,
+        }
+    }
+
+    pub fn seed_ambush(&self) -> (String, String) {
+        let service = &self.service;
         let encounter_key = service
             .create_encounter(CreateEncounterRequest {
                 tags: vec![],
@@ -366,6 +370,11 @@ impl Fixture {
         let participant_key = service.encounter(&encounter_key).unwrap().participants[0]
             .participant_key
             .clone();
+        (encounter_key, participant_key)
+    }
+
+    pub fn seed_research(&self) -> String {
+        let service = &self.service;
         let list_key = service
             .create_saved_list(CreateSavedListRequest {
                 slug: Some("research".into()),
@@ -385,15 +394,9 @@ impl Fixture {
                 },
             )
             .unwrap();
-        Self {
-            service,
-            encounter_key,
-            participant_key,
-            list_key,
-            source_fingerprint,
-            _directory: directory,
-        }
+        list_key
     }
+
     pub fn state(&self, capacity: usize) -> AtlasWebState {
         AtlasWebState::with_blocking_capacity(self.service.clone(), capacity)
     }
@@ -415,7 +418,9 @@ impl Fixture {
             axum::body::Body::empty()
         };
         super::response_json(
-            self.router()
+            self.router
+                .get_or_init(|| self.router())
+                .clone()
                 .oneshot(request.body(body).unwrap())
                 .await
                 .unwrap(),

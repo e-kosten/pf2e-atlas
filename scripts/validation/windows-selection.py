@@ -9,7 +9,7 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def dependency_closure(root, owners=("atlas-storage", "atlas-index", "atlas-runtime")):
+def dependency_closure(root, owners=("atlas-storage", "atlas-index", "atlas-runtime", "atlas-maintenance")):
     workspace = tomllib.loads((root / 'Cargo.toml').read_text())['workspace']
     shared = workspace.get('dependencies', {})
     packages = {}

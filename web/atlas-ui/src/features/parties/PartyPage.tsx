@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { DndContext, DragOverlay } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { Button } from "antd";
+import { Button, Grid } from "antd";
 import { GripVertical, Trash2 } from "lucide-react";
 import { useRef, useState } from "react";
 import { deleteParty, getParty, updateParty } from "../../api/atlasApi";
@@ -70,6 +70,7 @@ export function PartyPage({ partyKey }: { partyKey: string }) {
 }
 
 function PartyRoster({ party }: { party: PartyView }) {
+  const narrow = Grid.useBreakpoint().md === false;
   const navigate = useNavigate();
   const client = useQueryClient();
   const paused = useSavedWritesPaused();
@@ -135,9 +136,15 @@ function PartyRoster({ party }: { party: PartyView }) {
   }
   return (
     <section className="party-roster-pane">
-      <header className="party-page-heading">
+      <header
+        className={narrow ? "party-page-heading atlas-title-row" : "party-page-heading"}
+      >
         <div>
-          <h2 data-party-title tabIndex={-1}>
+          <h2
+            className={narrow ? "atlas-title" : undefined}
+            data-party-title
+            tabIndex={-1}
+          >
             {party.name}
           </h2>
           <span className="character-secondary">

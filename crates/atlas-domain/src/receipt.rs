@@ -85,6 +85,41 @@ pub struct Receipt {
     pub declaration: Option<AwardDeclaration>,
 }
 
+impl Receipt {
+    /// Does this Psi Development option share its exact mind-hosted
+    /// member with the earlier standard cantrip offered at dedication?
+    pub fn matches_prior_cantrip(&self, earlier: &Receipt) -> bool {
+        use crate::{ContributionMember, DeferredGrantScope};
+        let (Some(next), Some(first)) = (&self.contributor, &earlier.contributor) else {
+            return false;
+        };
+        next.scope == DeferredGrantScope::PsychicDedication
+            && first.scope == DeferredGrantScope::PsychicFirstCantrip
+            && next.selector.is_some()
+            && first.selector.is_none()
+            && next.member == Some(ContributionMember::Standard)
+            && first.member == next.member
+            && next.producer == first.producer
+            && next.producer_field == first.producer_field
+            && next.option == first.option
+            && next
+                .prior
+                .as_ref()
+                .is_some_and(|prompt| prompt.owner == next.producer)
+            && next.prior == first.prior
+            && self.target == earlier.target
+            && self.role == ReceiptRole::Offer
+            && self.role == earlier.role
+            && self.lane == ReceiptLane::Outcome
+            && self.lane == earlier.lane
+            && self.spell
+                == Some(SpellBenefit::PsiCantrip {
+                    role: PsiCantripRole::Standard,
+                })
+            && self.spell == earlier.spell
+    }
+}
+
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AwardDeclaration {

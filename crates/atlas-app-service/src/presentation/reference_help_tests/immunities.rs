@@ -114,7 +114,7 @@ fn immunity_fixture(scope: Workspace) -> crate::test_support::FixtureWorker {
                 });
             }
             if matches!(scope, Workspace::TraitsOnly) {
-                return Ok(atlas_search::test_support::open_input_fixture(data)?);
+                return Ok(atlas_search::test_support::prepare_input_fixture(data)?);
             }
             let mut entries: Vec<_> = TOKENS
                 .iter()
@@ -161,7 +161,7 @@ fn immunity_fixture(scope: Workspace) -> crate::test_support::FixtureWorker {
                 entry_keys_sha256,
             });
             Ok(
-                atlas_search::test_support::open_input_fixture_with_references(
+                atlas_search::test_support::prepare_input_fixture_with_references(
                     data,
                     &entries,
                     &[],

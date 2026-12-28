@@ -6,6 +6,10 @@ use crate::{
     persistence::ProjectionRow,
 };
 use atlas_domain::RecordKey;
+use atlas_embedding_contract::{
+    BASELINE_INPUT_RECIPE, BASELINE_SEGMENTATION_TOKENIZER_SHA256, EMBEDDING_UNIT_POLICY_VERSION,
+    SearchProfileSpec, search_profile,
+};
 use atlas_foundry_model::{SNAPSHOT_VERSION, SOURCE_CONTRACT_ID};
 use atlas_record::{
     source_content::{
@@ -37,7 +41,7 @@ pub(crate) fn prior_compatible(c: &Connection) -> Result<bool, IndexError> {
 }
 
 impl SourceSearchProfileIdentity {
-    pub fn from_spec(profile: atlas_embedding::SearchProfileSpec) -> Self {
+    pub fn from_spec(profile: SearchProfileSpec) -> Self {
         let s = profile.model_spec();
         Self {
             profile_id: profile.profile_id(),
@@ -46,8 +50,7 @@ impl SourceSearchProfileIdentity {
             revision: s.model_revision.into(),
             model_sha256: s.model_sha256.into(),
             tokenizer_sha256: s.tokenizer_sha256.into(),
-            segmentation_tokenizer_sha256: atlas_embedding::BASELINE_SEGMENTATION_TOKENIZER_SHA256
-                .into(),
+            segmentation_tokenizer_sha256: BASELINE_SEGMENTATION_TOKENIZER_SHA256.into(),
             dimensions: s.dimensions,
             pooling: s.pooling.as_str().into(),
             normalization: s.normalization.as_str().into(),
@@ -55,12 +58,12 @@ impl SourceSearchProfileIdentity {
             query_prefix: s.query_prefix.into(),
             document_prefix: s.document_prefix.into(),
             token_limit: s.max_input_tokens.unwrap_or(512),
-            unit_policy_version: atlas_embedding::EMBEDDING_UNIT_POLICY_VERSION.into(),
+            unit_policy_version: EMBEDDING_UNIT_POLICY_VERSION.into(),
             tokenizer_id: s.tokenizer_id.into(),
             output_name: s.output_name.into(),
             dtype: s.dtype.as_str().into(),
             execution_policy: s.execution_compatibility.into(),
-            input_recipe: atlas_embedding::BASELINE_INPUT_RECIPE.into(),
+            input_recipe: BASELINE_INPUT_RECIPE.into(),
             assets: s
                 .required_assets
                 .iter()
@@ -138,7 +141,7 @@ pub(crate) fn validate_context(c: &SourceArtifactBuildContext) -> Result<(), Ind
         admission.validate()?;
     }
     for profile in c.canonical_profiles()? {
-        let spec = atlas_embedding::search_profile(&profile.profile_id)
+        let spec = search_profile(&profile.profile_id)
             .map_err(|e| IndexError::Unsupported(e.to_string()))?;
         if profile.model_id != spec.model_spec().model_id
             || profile.dimensions != spec.model_spec().dimensions
@@ -204,7 +207,7 @@ pub(crate) fn validate_input(input: &crate::PublicationSpool) -> Result<(), Inde
     validate_context(&input.context)?;
     crate::source_admission::validate_root_count(&input.context, input.record_count())?;
     for profile in &input.context.search_profiles {
-        let spec = atlas_embedding::search_profile(&profile.profile_id)
+        let spec = search_profile(&profile.profile_id)
             .map_err(|e| IndexError::Unsupported(e.to_string()))?;
         if profile != &SourceSearchProfileIdentity::from_spec(spec) {
             return Err(IndexError::Unsupported(

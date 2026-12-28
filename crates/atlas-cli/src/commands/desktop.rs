@@ -291,7 +291,7 @@ pub(crate) fn probe(args: ProbeArgs) -> Result<ExitCode, String> {
         });
     }
     if args.update_compatibility {
-        let (commit, version) = atlas_runtime::desktop_reference_baseline();
+        let (commit, version) = atlas_maintenance::desktop_reference_baseline();
         atlas_cli_support::write_json_data(serde_json::json!({
             "workspaceSchema": atlas_runtime::WORKSPACE_SCHEMA_VERSION,
             "migrationLedger": atlas_runtime::desktop_migration_ledger(),
@@ -310,9 +310,10 @@ pub(crate) fn probe(args: ProbeArgs) -> Result<ExitCode, String> {
     })
     .map_err(|error| error.to_string())?;
     if args.reference_status {
-        let status = runtime.desktop_reference_status()?;
+        let status =
+            atlas_maintenance::AtlasMaintenance::new(&runtime).desktop_reference_status()?;
         let readiness = runtime.search_profile_readiness(&status.published_profiles);
-        let models = atlas_embedding::SEARCH_PROFILES
+        let models = atlas_embedding_contract::SEARCH_PROFILES
             .iter()
             .map(|profile| {
                 let id = profile.profile_id();
@@ -407,15 +408,17 @@ pub(crate) fn probe(args: ProbeArgs) -> Result<ExitCode, String> {
         workspace,
         status,
         message,
-        stage: runtime.desktop_setup_stage().and_then(|stage| match stage {
-            atlas_runtime::DesktopSetupStage::FirstRun => {
-                Some(atlas_desktop_protocol::SetupStage::FirstRun)
-            }
-            atlas_runtime::DesktopSetupStage::Resume => {
-                Some(atlas_desktop_protocol::SetupStage::Resume)
-            }
-            atlas_runtime::DesktopSetupStage::Fixture => None,
-        }),
+        stage: atlas_maintenance::AtlasMaintenance::new(&runtime)
+            .desktop_setup_stage()
+            .and_then(|stage| match stage {
+                atlas_maintenance::DesktopSetupStage::FirstRun => {
+                    Some(atlas_desktop_protocol::SetupStage::FirstRun)
+                }
+                atlas_maintenance::DesktopSetupStage::Resume => {
+                    Some(atlas_desktop_protocol::SetupStage::Resume)
+                }
+                atlas_maintenance::DesktopSetupStage::Fixture => None,
+            }),
     })?;
     Ok(ExitCode::SUCCESS)
 }

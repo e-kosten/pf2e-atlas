@@ -1,3 +1,13 @@
+import { isCollection, progressionContextQuery } from "./progressionContextQueries";
+import { ProgressionPathSections } from "./progressionContext";
+import { ChoiceList } from "./ChoiceProgression";
+import {
+  ListLinks,
+  ProgressionWays,
+  opensOptions,
+  Qualifications,
+  RequirementLink,
+} from "./ProgressionListLinks";
 import {
   expandedProviderGroups,
   type ProviderDisclosures,
@@ -13,16 +23,18 @@ import {
   type ListTarget,
   ProgressionListCount,
   ProgressionListLayout,
-  ProgressionSections,
   type ListPart,
 } from "./ProgressionListLayout";
+import { useQuery, useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  useQuery,
-  keepPreviousData,
-  useInfiniteQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
-import { useState, lazy, Suspense, useCallback, useLayoutEffect, useRef } from "react";
+  useMemo,
+  useState,
+  lazy,
+  Suspense,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+} from "react";
 import {
   presentation,
   accessSection,
@@ -63,6 +75,7 @@ import {
 } from "./progressionRequirementPresentation";
 import { accessLabel } from "./progressionGraphPresentation";
 import {
+  type ProgressionViewState,
   progressionVisitQueryOptions,
   followProgressionVisit,
   retainProgressionVisit,
@@ -72,7 +85,9 @@ import {
 import { useRecordReadingVisit } from "./recordExploreLocation";
 
 import {
-  requirementConnectionsQuery,
+  choiceOverviewQuery,
+  requirementListConnectionsQuery,
+  type ChoiceOverview,
   type RequirementOverview,
 } from "./recordExploreQueries";
 
@@ -85,6 +100,7 @@ const RequirementGraph = lazy(() =>
 
 export function RequirementProgression({
   generation,
+  visitScope,
   fillPane,
   reloadLabel,
   overview,
@@ -94,9 +110,10 @@ export function RequirementProgression({
   renderLayout,
 }: {
   generation: string;
+  visitScope?: string;
   fillPane: boolean;
   reloadLabel: string;
-  overview: RequirementOverview;
+  overview: RequirementOverview | ChoiceOverview;
   visit: string;
   transition: WorkspaceProgressionMode;
   onReload: () => void;
@@ -107,45 +124,40 @@ export function RequirementProgression({
   const readingVisit = useRecordReadingVisit();
   const graphVisit = scopeProgressionVisit(router, visit);
   const subject = overview.node.subject;
-  const expandedKey = progressionVisitKey(graphVisit, generation, subject, "expanded");
-  const { data: disclosures } = useQuery({
-    ...progressionVisitQueryOptions,
-    queryKey: expandedKey,
-    initialData: { overrides: {} } as ProviderDisclosures,
-    enabled: false,
-  });
-  const expansion = {
-    disclosures,
-    setExpanded: (key: string, open: boolean) => {
-      transition.cancel();
-      client.setQueryData<ProviderDisclosures>(expandedKey, (prior) => ({
-        ...prior,
-        overrides: { ...prior?.overrides, [key]: open },
-      }));
-    },
-  };
+  const visitSubject = useMemo(
+    () => (visitScope ? { ...subject, visit_scope: visitScope } : subject),
+    [subject, visitScope],
+  );
   useLayoutEffect(
-    () => retainProgressionVisit(router, client, graphVisit, generation, subject),
-    [router, client, graphVisit, generation, subject],
+    () => retainProgressionVisit(router, client, graphVisit, generation, visitSubject),
+    [router, client, graphVisit, generation, visitSubject],
   );
   const surface = useRef<HTMLDivElement>(null);
   const getScroller = useCallback(() => progressionScroller(surface.current), []);
   const { mode, pending, error, onGraphPrepared } = transition;
   const staging = mode === "list" && Boolean(onGraphPrepared);
+  // Both modes consume the same bound overview and continuation offsets.
   useLayoutEffect(() => {
     const scroll = getScroller();
-    const offset = client.getQueryData<Partial<Record<ProgressionMode, number>>>(
-      progressionVisitKey(graphVisit, generation, subject, "view"),
-    )?.[mode];
-    if (scroll && offset !== undefined) scroll.scrollTop = offset;
-  }, [client, getScroller, mode, graphVisit, generation, subject]);
+    if (!scroll) return;
+    const key = progressionVisitKey(graphVisit, generation, visitSubject, "view");
+    const offset = client.getQueryData<ProgressionViewState>(key)?.scroll[mode];
+    if (offset !== undefined) scroll.scrollTop = offset;
+    const save = () =>
+      client.setQueryData<ProgressionViewState>(key, (prior) => ({
+        ...prior,
+        scroll: { ...prior?.scroll, [mode]: scroll.scrollTop },
+      }));
+    scroll.addEventListener("scroll", save, { passive: true });
+    return () => scroll.removeEventListener("scroll", save);
+  }, [client, getScroller, mode, graphVisit, generation, visitSubject]);
   const [target, setTarget] = useState<ListTarget>();
   // Only the graph staged for this switch should consume the List jump.
   if (mode === "graph" && target) setTarget(undefined);
 
   function changeView(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
     const saved = client.getQueryData<{ frame?: unknown }>(
-      progressionVisitKey(graphVisit, generation, subject, "graph"),
+      progressionVisitKey(graphVisit, generation, visitSubject, "graph"),
     );
     const destination =
       next === "graph" && mode === "list"
@@ -156,9 +168,12 @@ export function RequirementProgression({
       next,
       () => {
         const scrollTop = getScroller()?.scrollTop;
-        client.setQueryData<Partial<Record<ProgressionMode, number>>>(
-          progressionVisitKey(graphVisit, generation, subject, "view"),
-          (previous) => rememberModeScroll(previous, mode, scrollTop, destination),
+        client.setQueryData<ProgressionViewState>(
+          progressionVisitKey(graphVisit, generation, visitSubject, "view"),
+          (previous) => ({
+            ...previous,
+            scroll: rememberModeScroll(previous?.scroll, mode, scrollTop, destination),
+          }),
         );
       },
       undefined,
@@ -184,18 +199,31 @@ export function RequirementProgression({
       )}
       {mode === "list" && (
         <ProgressionListLayout
-          queryKey={[
-            "progression-subject-list",
-            generation,
-            subject.kind === "requirement" ? subject.key : "",
-          ]}
+          queryKey={["progression-subject-list", generation, visitSubject]}
         >
-          <RequirementList
-            overview={overview}
-            expansion={expansion}
-            generation={generation}
-            onReload={onReload}
-          />
+          {overview.kind === "choice_overview" ? (
+            (visitSubject.kind === "choice" || visitSubject.kind === "pool") && (
+              <ChoiceList
+                target={visitSubject}
+                overview={overview}
+                visit={visit}
+                generation={generation}
+                onReload={onReload}
+                reloadLabel={reloadLabel}
+              />
+            )
+          ) : (
+            <RequirementListVisit
+              visit={visit}
+              graphVisit={graphVisit}
+              visitSubject={visitSubject}
+              cancel={transition.cancel}
+              overview={overview}
+              visitScope={visitScope}
+              generation={generation}
+              onReload={onReload}
+            />
+          )}
         </ProgressionListLayout>
       )}
       {(staging || mode === "graph") && (
@@ -209,6 +237,7 @@ export function RequirementProgression({
             workspace={fillPane}
             generation={generation}
             overview={overview}
+            subject={visitSubject}
             visit={graphVisit}
             onFollow={(graph) =>
               transition.follow
@@ -216,7 +245,12 @@ export function RequirementProgression({
                 : followProgressionVisit(
                     router,
                     client,
-                    { readingVisit, workspaceVisit: visit, generation, subject },
+                    {
+                      readingVisit,
+                      workspaceVisit: visit,
+                      generation,
+                      subject: visitSubject,
+                    },
                     { graph },
                   )
             }
@@ -233,7 +267,46 @@ export function RequirementProgression({
   );
 }
 
+function RequirementListVisit({
+  graphVisit,
+  visitSubject,
+  cancel,
+  ...props
+}: Omit<RequirementListProps, "expansion"> & {
+  graphVisit: string;
+  visitSubject: Parameters<typeof progressionVisitKey>[2];
+  cancel: () => void;
+}) {
+  const { generation } = props;
+  const client = useQueryClient();
+  const expandedKey = progressionVisitKey(
+    graphVisit,
+    generation,
+    visitSubject,
+    "expanded",
+  );
+  const { data: disclosures } = useQuery({
+    ...progressionVisitQueryOptions,
+    queryKey: expandedKey,
+    initialData: { overrides: {} } as ProviderDisclosures,
+    enabled: false,
+  });
+  const expansion = {
+    disclosures,
+    setExpanded: (key: string, open: boolean) => {
+      cancel();
+      client.setQueryData<ProviderDisclosures>(expandedKey, (prior) => ({
+        ...prior,
+        overrides: { ...prior?.overrides, [key]: open },
+      }));
+    },
+  };
+  return <RequirementList {...props} expansion={expansion} />;
+}
+
 type RequirementListProps = {
+  visit: string;
+  visitScope?: string;
   expansion: Pick<GroupState, "setExpanded"> & { disclosures: ProviderDisclosures };
   overview: RequirementOverview;
   generation: string;
@@ -241,45 +314,95 @@ type RequirementListProps = {
 };
 
 function RequirementList(props: RequirementListProps) {
-  const incoming = useRequirementParts("incoming", props);
-  const outgoing = useRequirementParts("outgoing", props);
+  const subject = props.overview.node.subject;
+  const target = { ...subject, visit_scope: props.visitScope };
+  const path = useQuery(progressionContextQuery(target, props.generation));
+  const selfPool = isCollection(target, path.data);
+  const pool = useQuery({
+    ...choiceOverviewQuery(
+      subject.kind === "requirement" ? subject.key : "",
+      props.generation,
+      props.visitScope,
+      "requirement",
+    ),
+    enabled: selfPool,
+  });
+  // A spell list is a single subject. The collection projects these same
+  // providers with their exact terms. Keep the existing list until it arrives.
+  const incoming = useRequirementParts("incoming", props, selfPool);
+  const outgoing = useRequirementParts("outgoing", props, selfPool);
+  if (selfPool && target.kind === "requirement" && pool.data)
+    return (
+      <ChoiceList
+        visit={props.visit}
+        target={target}
+        generation={props.generation}
+        additional={outgoing}
+        overview={{ ...pool.data, node: props.overview.node }}
+        onReload={props.onReload}
+      />
+    );
   return (
     <div className="record-progression record-progression__compact-rows">
-      <ProgressionSections parts={[...incoming, ...outgoing]} />
+      <ProgressionPathSections
+        generation={props.generation}
+        target={target}
+        parts={[...incoming, ...outgoing]}
+        context={path.data}
+      >
+        <Qualifications notes={props.overview.node.qualifications} />
+        <ListLinks links={props.overview.node.facts} />
+        <ListLinks links={props.overview.node.related} />
+      </ProgressionPathSections>
+      {selfPool &&
+        (pool.error ? (
+          <ProgressionError
+            error={pool.error}
+            retry={() => void pool.refetch()}
+            onReload={props.onReload}
+          />
+        ) : (
+          <LoadingStatus label="Loading options…" />
+        ))}
     </div>
   );
 }
 
 function useRequirementParts(
   direction: ProgressionPathDirection,
-  { expansion, overview, generation, onReload }: RequirementListProps,
+  { expansion, overview, generation, onReload, visitScope }: RequirementListProps,
+  selfPool: boolean,
 ): ListPart[] {
   const first = overview[direction];
   const client = useQueryClient();
   const subject = overview.node.subject;
-  const key = subject.kind === "requirement" ? subject.key : "";
-  const queryKey = ["progression-subject-list", generation, key, direction];
+  const key = subject.kind === "record" ? "" : subject.key;
+  const queryKey = ["progression-subject-list", generation, key, visitScope, direction];
   const query = useInfiniteQuery({
     queryKey,
     meta: boundReferenceMeta(generation),
     initialPageParam: 0,
     initialData: { pages: [first], pageParams: [0] },
-    placeholderData: keepPreviousData,
     staleTime: Infinity,
     retry: false,
     queryFn: async ({ pageParam }) =>
       pageParam === 0
         ? first
-        : (
-            await client.fetchQuery(
-              requirementConnectionsQuery(key, generation, direction, pageParam),
-            )
-          ).result.page,
+        : client.fetchQuery(
+            requirementListConnectionsQuery(
+              key,
+              generation,
+              direction,
+              pageParam,
+              visitScope,
+            ),
+          ),
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
   useCompleteList(queryKey, query);
   const pages = isArtifactGenerationChanged(query.error) ? [] : query.data.pages;
   const links = pages.flatMap((page) => page.links);
+  const facts = pages.flatMap((page) => page.facts ?? []);
   const expanded =
     direction === "incoming"
       ? expandedProviderGroups(links, expansion.disclosures)
@@ -291,12 +414,17 @@ function useRequirementParts(
   const settledEmpty =
     !pages.some((page) => page.links.length) &&
     !dependents.length &&
+    !facts.length &&
     !query.hasNextPage &&
     !query.error;
+  if (settledEmpty && selfPool) return [];
   if (
     settledEmpty &&
     direction === "incoming" &&
     (overview.attribute ||
+      overview.outgoing.facts?.length ||
+      overview.node.facts?.length ||
+      overview.node.qualifications?.length ||
       overview.outgoing.links.length ||
       overview.outgoing.dependents.length)
   )
@@ -304,7 +432,11 @@ function useRequirementParts(
   if (
     settledEmpty &&
     direction === "outgoing" &&
-    (overview.incoming.links.length || overview.incoming.dependents.length)
+    (overview.incoming.links.length ||
+      overview.incoming.dependents.length ||
+      overview.incoming.facts?.length ||
+      overview.node.facts?.length ||
+      overview.node.qualifications?.length)
   )
     return [];
   const pagesKey = JSON.stringify(queryKey);
@@ -366,6 +498,19 @@ function useRequirementParts(
       </>
     ),
   }));
+  if (facts.length) {
+    const kind = direction === "incoming" ? "providers" : "facts";
+    const links = <ListLinks links={facts} section={kind} partial={partial} />;
+    const existing = parts.find((part) => part.kind === kind);
+    if (existing)
+      existing.body = (
+        <>
+          {existing.body}
+          {links}
+        </>
+      );
+    else parts.push({ ...section(kind), stream: pagesKey, body: links });
+  }
   if (dependents.length)
     parts.push({
       ...section(
@@ -435,7 +580,12 @@ function providerRows(links: readonly ProgressionGraphLinkView[]) {
       route.kind === "effect" &&
       route.outcome.effect.kind === "proficiency" &&
       neighbor.subject.kind === "record"
-        ? neighbor.subject.record_key
+        ? JSON.stringify([
+            neighbor.subject.record_key,
+            neighbor.visit_scope,
+            neighbor.qualifications,
+            neighbor.facts,
+          ])
         : undefined;
     const existing = key && providers.get(key);
     if (existing) existing.routes.push(route);
@@ -487,6 +637,7 @@ function ConnectionRecord({
         title={
           <ProgressionSubjectLink
             subject={node.subject}
+            visitScope={node.visit_scope}
             label={node.label}
             accessibleLabel={
               caption?.disambiguates ? node.label + " · " + caption.text : undefined
@@ -507,6 +658,8 @@ function ConnectionRecord({
         facts={[...new Set(caption ? [caption.text, ...facts] : facts)]}
         metadata={[...shared].join(" · ")}
       >
+        <Qualifications notes={node.qualifications} />
+        <ListLinks links={node.facts} />
         {routes.map(
           (route) =>
             route.kind === "companion_access" && (
@@ -525,6 +678,8 @@ function DependentRecord({
   entry: ProgressionEntryView;
   caption?: RecordCaption;
 }) {
+  const action = entry.actions?.length === 1 ? entry.actions[0] : undefined;
+  const grouped = !!entry.actions && entry.actions.length > 1;
   const others = entry.condensable_match
     ? flatPrerequisites(entry.requirements)?.filter(
         (item) => item.path !== entry.condensable_match,
@@ -547,15 +702,26 @@ function DependentRecord({
     <li className="record-progression__relation">
       <ProgressionRelationshipIdentity
         title={
-          <ProgressionSubjectLink
-            subject={{ kind: "record", record_key: entry.navigation.record_key }}
-            label={entry.title}
-            accessibleLabel={
-              caption?.disambiguates ? entry.title + " · " + caption.text : undefined
-            }
-          >
-            {entry.title}
-          </ProgressionSubjectLink>
+          grouped ? (
+            entry.title
+          ) : (
+            <ProgressionSubjectLink
+              subject={
+                action?.subject ?? {
+                  kind: "record",
+                  record_key: entry.navigation.record_key,
+                }
+              }
+              label={entry.title}
+              openOptions={action && opensOptions(action)}
+              visitScope={action ? action.visit_scope : entry.visit_scope}
+              accessibleLabel={
+                caption?.disambiguates ? entry.title + " · " + caption.text : undefined
+              }
+            >
+              {entry.title}
+            </ProgressionSubjectLink>
+          )
         }
         actions={
           <ReadRecord
@@ -564,8 +730,14 @@ function DependentRecord({
           />
         }
         level={entry.level}
+        optionCount={
+          grouped ? undefined : action ? action.option_count : entry.option_count
+        }
         facts={caption ? [caption.text] : undefined}
       >
+        <Qualifications notes={action?.qualifications ?? entry.qualifications} />
+        <ProgressionWays actions={entry.actions} title={entry.title} />
+        <ListLinks links={entry.facts} />
         {remaining ? (
           <div className="record-progression__meta">
             <strong>Also requires</strong>{" "}
@@ -578,24 +750,9 @@ function DependentRecord({
           conditions.length > 0 && (
             <div className="record-progression__meta">
               <strong>{others ? "Also requires" : "Prerequisites"}</strong>{" "}
-              {requirementPhrase(conditions, (item) => {
-                const label = item.label + (item.link_suffix ?? "");
-                const subject = item.subject_key
-                  ? { kind: "requirement" as const, key: item.subject_key }
-                  : item.navigation
-                    ? {
-                        kind: "record" as const,
-                        record_key: item.navigation.record_key,
-                      }
-                    : undefined;
-                return subject ? (
-                  <ProgressionSubjectLink subject={subject} label={label}>
-                    {label}
-                  </ProgressionSubjectLink>
-                ) : (
-                  label
-                );
-              })}
+              {requirementPhrase(conditions, (item) => (
+                <RequirementLink item={item} />
+              ))}
             </div>
           )
         )}

@@ -1,4 +1,8 @@
 //! Read-time progression connections shared by graph pages and query membership.
+mod choices;
+pub mod facts;
+mod pools;
+pub use pools::*;
 mod selectable;
 pub(crate) use crate::progression_families::membership_terms;
 use crate::{
@@ -16,6 +20,7 @@ use atlas_record::{
     },
     source_content::SourceContentLocator,
 };
+pub use choices::*;
 use rusqlite::{
     Row, params_from_iter,
     types::{Value, ValueRef},
@@ -197,9 +202,14 @@ fn search_connections(
 /// grants are paged by their own section readers, even if Search can traverse
 /// those same receipts as automatic, conditional or selected destinations.
 enum Traversal<'a> {
+    /// Named destinations own catalog memberships in Finder.
+    Finder,
     Search(&'a BTreeSet<ProgressionLinkType>),
-    Display { browse_selections: bool },
+    Display {
+        browse_selections: bool,
+    },
     ClassProviders,
+    Selections,
 }
 
 fn connection_sql(
@@ -208,6 +218,11 @@ fn connection_sql(
     endpoint: Option<(&RecordKey, SourceRelationshipDirection)>,
     parameters: &mut Vec<Value>,
 ) -> Result<String, IndexError> {
+    // Batch totals bind a wanted(id,key) relation. Restrict each branch
+    // before expanding a pool, leaving Search and ordinary navigation alone.
+    let batch = matches!(traversal, Traversal::Selections);
+    let restrict = |predicate| if batch { predicate } else { "" };
+    let source = restrict(" AND e.source_record_id IN (SELECT id FROM wanted)");
     let materialized = if endpoint.is_none() {
         "MATERIALIZED"
     } else {
@@ -220,14 +235,21 @@ fn connection_sql(
                 NULL AS evidence,
                 e.occurrence_path,NULL AS mechanism,NULL AS ancestry_trait,NULL AS authored_target
          FROM progression_edges e WHERE e.kind='prerequisite' AND e.source_record_id IS NOT NULL"
-        .to_owned();
+        .to_owned()
+        + source;
     use ProgressionLinkType::{
         ConditionalGrants, Grants, Offers, Prerequisites, RequiredDedications,
     };
     let (prerequisites, offers, dedications, awards) = match traversal {
-        Traversal::Display { .. } => (
+        Traversal::Display { .. } | Traversal::Selections => (
             true,
             true,
+            true,
+            Some("e.lane IN ('scheduled','fixed')".to_owned()),
+        ),
+        Traversal::Finder => (
+            true,
+            false,
             true,
             Some("e.lane IN ('scheduled','fixed')".to_owned()),
         ),
@@ -279,6 +301,13 @@ fn connection_sql(
         ));
         let dedication_kind = ProgressionAccessKind::REQUIRED_DEDICATION_KIND;
         let dedication_filter = match (offers, dedications) {
+            // The named destination owns these members in Finder. Filter
+            // them before the cursor is calculated in either direction.
+            _ if matches!(traversal, Traversal::Finder) => {
+                " AND json_extract(e.mechanism_json,'$.kind')
+                  NOT IN ('archetype_feat','multiclass_pool','selectable')"
+                    .to_owned()
+            }
             (true, false) => {
                 format!(" AND json_extract(e.mechanism_json,'$.kind')<>'{dedication_kind}'")
             }
@@ -297,7 +326,7 @@ fn connection_sql(
              JOIN eligible_packs sp ON sp.pack_id=s.pack_id
              JOIN records t ON t.record_id=e.target_record_id
              JOIN eligible_packs tp ON tp.pack_id=t.pack_id
-             WHERE e.kind='feat_access'{dedication_filter}
+             WHERE e.kind='feat_access'{dedication_filter}{source}
          )"
         ));
         branches.push(
@@ -318,10 +347,24 @@ fn connection_sql(
                 browse_selections: true
             }
         );
-        if let Some(selectable) = reader.selection_sql(&packs, endpoint, parameters, browse)? {
+        if let Some(selectable) = reader.selection_sql(
+            &packs,
+            endpoint,
+            parameters,
+            batch,
+            batch
+                || (browse
+                    && endpoint.is_some_and(|(_, d)| d == SourceRelationshipDirection::Outgoing)),
+        )? {
             branches.push(format!("SELECT * FROM ({selectable})"));
         }
-        let class_feats = class_feat_membership_sql(&packs);
+        let class_feats = class_feat_membership_sql(&packs) + restrict(
+            " AND h.record_id IN (SELECT id FROM wanted UNION SELECT target FROM explicit_access
+                 WHERE json_extract(mechanism,'$.kind')='multiclass_pool')"
+        );
+        let unique_pool = restrict(" AND (SELECT count(*) FROM explicit_access sibling
+            WHERE sibling.source=a.source AND json_extract(sibling.mechanism,'$.kind')='multiclass_pool')=1");
+        let requested_pool = restrict(" AND pool.record_id IN (SELECT id FROM wanted)");
         definitions.push(format!("class_feats AS {materialized} ({class_feats})"));
         let selector = multiclass_selector_sql("a.mechanism", "a.source");
         let ancestry_feat = ancestry_feat_sql("r");
@@ -332,7 +375,7 @@ fn connection_sql(
          SELECT a.source,f.feat_id,'multiclass_feat',a.occurrence,a.locator,NULL,a.mechanism,NULL,a.target
          FROM explicit_access a JOIN class_feats f ON f.class_id=a.target
          WHERE json_extract(a.mechanism,'$.kind')='multiclass_pool'
-           AND {selector}
+           AND {selector}{unique_pool}
          UNION ALL
          SELECT pool.record_id,r.record_id,'ancestry_feat',
                 'ancestry:' || json_extract(access.value,'$.trait_key'),
@@ -347,7 +390,7 @@ fn connection_sql(
          JOIN eligible_packs pp ON pp.pack_id=provider.pack_id
          JOIN eligible_packs rp ON rp.pack_id=r.pack_id
          WHERE pool.part=0 AND pool.ancestry_access_json IS NOT NULL AND {ancestry_feat}
-           AND r.record_id<>pool.record_id",
+           AND r.record_id<>pool.record_id{requested_pool}",
             root_member = crate::progression::ROOT_ANCESTRY_TRAIT_MEMBER,
         ));
     }
@@ -357,7 +400,7 @@ fn connection_sql(
                 e.lane || '_grant' AS kind,e.edge_id AS witness,
                 NULL AS evidence,NULL AS occurrence_path,
                 NULL AS mechanism,NULL AS ancestry_trait,NULL AS authored_target
-             FROM progression_edges e WHERE e.kind='award' AND {awards}"
+             FROM progression_edges e WHERE e.kind='award' AND {awards}{source}"
         ));
     }
 
@@ -399,7 +442,7 @@ fn class_feat_sql(record: &str) -> String {
            AND EXISTS(SELECT 1 FROM ability_projection a
                       WHERE a.root_record_id={record}.record_id AND a.category='class')
            AND NOT EXISTS(SELECT 1 FROM trait_members t WHERE t.record_key={record}.key
-                       AND t.owners_json='[]' AND t.value='archetype'))"
+                       AND t.owners_json='[]' AND t.value IN ('archetype','dedication')))"
     )
 }
 
@@ -566,16 +609,21 @@ impl SqliteIndexReader {
         &self,
         key: &RecordKey,
         direction: SourceRelationshipDirection,
-        offset: usize,
-        limit: usize,
+        window: (usize, usize),
         browse_selections: bool,
+        choices: Option<&BuildCatalog>,
     ) -> Result<ProgressionPage<ProgressionPathNeighbor>, IndexError> {
+        let (offset, limit) = window;
         let requested = query_limit(limit)?;
         let mut parameters = Vec::new();
         let anchor = parameter(&mut parameters, key.to_string().into());
         let edges = connection_sql(
             Some(self),
-            Traversal::Display { browse_selections },
+            if choices.is_some() {
+                Traversal::Finder
+            } else {
+                Traversal::Display { browse_selections }
+            },
             Some((key, direction)),
             &mut parameters,
         )?;
@@ -587,9 +635,21 @@ impl SqliteIndexReader {
         let offset = i64::try_from(offset)
             .map_err(|_| IndexError::Invalid("invalid progression offset".into()))?;
         let offset = parameter(&mut parameters, offset.into());
+        // Only a checked named choice replaces the corresponding explicit
+        // class option. Grants or prerequisites on the same pair survive.
+        let mut represented = String::new();
+        if let Some(catalog) = choices {
+            let (keys, _) = catalog.represented(key, direction);
+            if !keys.is_empty() {
+                let keys = parameter(&mut parameters, serde_json::to_string(&keys)?.into());
+                represented = format!(
+                    "AND NOT (kind='class_option' AND {far} IN (SELECT r.record_id FROM json_each({keys}) k JOIN records r ON r.key=k.value))"
+                );
+            }
+        }
         let sql = format!(
             "WITH edges AS MATERIALIZED (
-                SELECT * FROM ({edges}) WHERE {near}=(SELECT record_id FROM records WHERE key={anchor})
+                SELECT * FROM ({edges}) WHERE {near}=(SELECT record_id FROM records WHERE key={anchor}) {represented}
              ), neighbors AS (
                 SELECT DISTINCT r.record_id,r.key,r.level,r.name_lookup_key FROM edges
                 JOIN records r ON r.record_id=edges.{far}

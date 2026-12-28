@@ -20,9 +20,49 @@ import {
   section,
   withOutcomes,
   orderSections,
+  orderListSections,
+  optionRulesFor,
   featSection,
   type SectionKind,
 } from "./progressionSections";
+
+it("shows the offered limit only when the active picker no longer shows it", () => {
+  const fighter = "Fighter class feats";
+  const limit = "Up to level 8";
+  const subject = { kind: "pool" as const, key: "fighter" };
+  const offer = {
+    subject,
+    title: "First daily feat",
+    role: "pool" as const,
+    witness: "first",
+    step: {
+      purpose: "class",
+      provider: "classfeatures:flexibility",
+      offer: "first",
+      pool: "fighter",
+      pool_title: fighter,
+    },
+    qualifications: [fighter, limit, "Once per day."],
+  };
+  const context = {
+    target: subject,
+    offer_maximum: 8,
+    levels: [
+      { key: "exact:2", title: "At level 2" },
+      { key: "6", title: "Up to level 6" },
+      { key: "8", title: limit },
+    ],
+  };
+  expect(optionRulesFor(offer, { ...context, level: "8" }, [fighter, limit])).toEqual([
+    "Once per day.",
+  ]);
+  for (const level of ["exact:2", "6"]) {
+    expect(optionRulesFor(offer, { ...context, level })).toEqual([
+      limit,
+      "Once per day.",
+    ]);
+  }
+});
 
 // These fixtures define expected reading order independently of the production
 // ranks. Extending a generated union requires a placement or a nested use.
@@ -38,6 +78,7 @@ const sections = all<SectionKind>()(
   "rank_increase",
   "prerequisites",
   "native_ancestry",
+
   "providers",
   "skill_choices",
   "companion_sources",
@@ -48,9 +89,12 @@ const sections = all<SectionKind>()(
   "fixed_grants",
   "declared_grants",
   "outcomes",
+  "facts",
   "required_by",
   "referenced_by",
   "contributes_to",
+  "choices",
+  "direct_options",
   "heritage_choice",
   "class_choices",
   "class_archetype_entries",
@@ -93,7 +137,12 @@ const outcomes = all<ProgressionOutcomeSectionKind>()(
 // Pool kinds are section destinations. A class advancement table absorbs
 // class_features, and the dedicated feat browsers replace matching pools.
 const placement = {
-  subjects: all<ProgressionSubject["kind"]>()("record", "requirement"),
+  subjects: all<ProgressionSubject["kind"]>()(
+    "record",
+    "requirement",
+    "choice",
+    "pool",
+  ),
   families: all<ProgressionFamilyDetails["kind"]>()(
     "heritage",
     "ancestry",
@@ -224,6 +273,7 @@ const mechanisms = {
     "class_archetype_dedication",
   ],
   class_choice: [{ kind: "class_choice" }, "offer", "class_choices"],
+  build_choice: [{ kind: "build_choice", picks: 2 }, "offer", "direct_options"],
   class_archetype_choice: [
     { kind: "class_archetype_choice" },
     "offer",
@@ -422,14 +472,111 @@ it("merges only matching jumps and keeps focus through late insertions and same-
     />,
   );
   expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
-    "Ancestry access",
-    "Available through",
     "Required by",
     "Same feats",
     "Same feats",
+    "Ancestry access",
+    "Available through",
   ]);
   expect(screen.getByRole("region", { name: "Available through" })).toHaveTextContent(
     "Additional",
   );
   expect(existing).toHaveFocus();
+});
+
+it("places all the acquisition routes after forward relationships in List", () => {
+  const expected = all<SectionKind>()(
+    "parent",
+    "referenced_record",
+    "previous_rank",
+    "prerequisites",
+    "class_archetype_dedication",
+    "class_features",
+    "fixed_grants",
+    "declared_grants",
+    "outcomes",
+    "facts",
+    "rank_increase",
+    "required_by",
+    "referenced_by",
+    "contributes_to",
+    "choices",
+    "direct_options",
+    "heritage_choice",
+    "class_choices",
+    "class_archetype_entries",
+    "companion_access",
+    "companion_choice",
+    "selectable",
+    "multiclass_feats",
+    "class_feats",
+    "ancestry_feats",
+    "heritage_feats",
+    "archetype_feats",
+    "native_ancestry",
+    "providers",
+    "skill_choices",
+    "companion_sources",
+    "granted_by",
+    "conditional_grants",
+  );
+  const input = [...sections].reverse().map((kind) => section(kind, "Same"));
+  expect(orderListSections(input, false).map((v) => v.kind)).toEqual(expected);
+  const effects = all<ProgressionOutcomeSectionKind>()(
+    "granted_features",
+    "proficiencies",
+    "spellcasting",
+    "senses",
+    "languages",
+    "speeds",
+    "familiar_abilities",
+    "invested_item_limit",
+    "removed_features",
+    "replaced_features",
+    "removed_by",
+    "replaced_by",
+    "proficiency_changes",
+    "spellcasting_changes",
+    "speed_changes",
+    "familiar_ability_limits",
+    "investment_limits",
+    "feature_choices",
+    "spell_choices",
+    "providers",
+    "skill_choices",
+    "conditional_choices",
+    "conditional_grants",
+  );
+  expect(
+    orderListSections(
+      outcomes.map((outcome) => ({ kind: "outcomes" as const, outcome })),
+      false,
+    ).map((v) => v.outcome),
+  ).toEqual(effects);
+});
+
+it("keeps path controls before alternative sources as options change, but leads with required selection", () => {
+  const providers = { ...section("providers"), body: "Choose a source" };
+  const options = { ...section("direct_options"), body: "Pick one" };
+  const facts = { ...section("facts"), body: "Current fact" };
+  const renderParts = (parts: ListPart[], selectSource = false) => (
+    <ProgressionSections
+      parts={parts}
+      selectSource={selectSource}
+      beforeOptions={<button>Edit path</button>}
+    />
+  );
+  const { rerender, container } = render(renderParts([providers, options, facts]));
+  const edit = screen.getByRole("button");
+  edit.focus();
+  expect(container).toHaveTextContent(
+    /Current factEdit pathOptionsPick oneAvailable through/,
+  );
+  rerender(renderParts([providers, facts]));
+  expect(container).toHaveTextContent(/Current factEdit pathAvailable through/);
+  expect(edit).toHaveFocus();
+  rerender(renderParts([facts, providers], true));
+  expect(container).toHaveTextContent(
+    /Choose a sourceCharacter factsCurrent factEdit path/,
+  );
 });

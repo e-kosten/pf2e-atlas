@@ -1,8 +1,9 @@
-use crate::{
-    BODY_TOKEN_BUDGET, EmbeddingError, IDENTITY_TOKEN_BUDGET, OVERLAP_TOKEN_BUDGET,
-    TextEmbeddingTokenizer, hash_document_embedding_input,
-};
+use crate::TextEmbeddingTokenizer;
 use atlas_domain::{SourceByteRange, SourcePassageAddress};
+use atlas_embedding_contract::{
+    BODY_TOKEN_BUDGET, EmbeddingError, IDENTITY_TOKEN_BUDGET, OVERLAP_TOKEN_BUDGET,
+    hash_document_embedding_input,
+};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use text_splitter::{ChunkConfig, TextSplitter};
 

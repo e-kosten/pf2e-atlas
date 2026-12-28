@@ -1,7 +1,5 @@
-import type {
-  ProgressionPathAccessView,
-  RecordNavigationView,
-} from "../../generated/atlas";
+import type { ProgressionRoute } from "./progressionRoute";
+import type { RecordNavigationView } from "../../generated/atlas";
 import { isJournalPassage } from "./journalPassage";
 import { recordNavigationIdentity } from "./recordNavigationIdentity";
 
@@ -38,9 +36,7 @@ export function distinctRuleLinks(
   });
 }
 
-export function connectionRuleLink(
-  route: ProgressionPathAccessView,
-): RuleLink | undefined {
+export function connectionRuleLink(route: ProgressionRoute): RuleLink | undefined {
   if (route.kind !== "offer" || route.mechanism.kind !== "archetype_feat") return;
   const [listing] = route.evidence ?? [];
   if (listing?.kind !== "archetype_listing") return;

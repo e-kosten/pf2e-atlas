@@ -1,5 +1,11 @@
 # atlas-search
 
+Semantic queries use a [query provider](../atlas-embedding-contract/README.md)
+selected by the caller. Search validates the profile and vector before binding
+a prepared query to its text. An admitted read rechecks that binding before use.
+The `read-metrics` feature enables diagnostic counters. Use `test-support` for
+checked input and publication fixtures.
+
 `AtlasRetrievalService` coordinates source-backed product retrieval through the checked `atlas-index` reader. Methods expose typed requests, `SourceRecordSummary` results, selected source detail, attributed passage witnesses, graph occurrences, and explicit candidate coverage.
 
 All product operations exclude Macro tooling. Browse uses the executable filter catalog and stable name/key ordering. Names and verified aliases resolve strictly, with ambiguity preserved. Source details decode one root snapshot and load selected prepared HTML/control fields in bounded batches; product reads never scan the source checkout.

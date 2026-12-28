@@ -1,44 +1,31 @@
 # atlas-embedding
 
-This crate owns the two pinned search profiles, `bge-base` and `embeddinggemma`,
-their token budgets, source-faithful passage splitting, exact inference reuse
-keys and query/document vectors. Fresh setup uses BGE Base; runtime resolves
-omitted launch defaults from the stored manifest. Both emit
-768-dimensional L2-normalized vectors: BGE uses CLS pooling, while Gemma uses its
-exported projected sentence output. FastEmbed owns inference, batching, generic
-pooling and normalization; text-splitter owns generic passage boundaries.
+This crate acquires pinned assets, tokenizes and splits selected source text,
+and runs native query and document inference. The profile specifications, input
+budgets, reuse keys and read-only asset checks live in
+[atlas-embedding-contract](../atlas-embedding-contract/README.md).
 
-Five BGE assets and six Gemma assets are checksum-verified, including Gemma's
-external weights, configuration and special-token files. Setup downloads only
-pinned files into model-ID/revision directories, repairing selected missing or
-checksum-mismatched files through verified temporary download and rename. Old
-revisions remain untouched; incomplete packages are retryable and unusable.
-Inference never invokes Hub downloads. Central rendering applies
-each model's official query/document prefix exactly once. Selected native
-tokenization guards complete formatted inputs: BGE512 and Gemma2048, with native
-special tokens and no silent truncation.
+Setup downloads only the requested pinned files into model-ID and revision
+directories. It repairs missing or checksum-mismatched files through a verified
+temporary download and rename. Every load verifies the bytes passed to the
+native library. Inference never downloads files.
 
-Callers supply selected identity or HTML/plain-text sections and keep root,
-owner and source-field attribution. Prepared inputs carry shared typed passage
-addresses, exact input hashes and execution-bound reuse keys. Prose splitting
-covers all source bytes using the shared BGE tokenizer: up to32 overlap tokens,
-at most256 body tokens,64 explicitly shortened context tokens,480 identity tokens
-and512 baseline assembled tokens. Gemma's native capacity does not expand or
-resplit that baseline. Gemma-only builds need the small shared BGE tokenizer
-asset, without BGE model weights. Persisted profile identities and document reuse
-keys bind its full SHA-256 separately from the selected native tokenizer digest.
-Raw input hashes identify the unprefixed selected strings.
+Callers supply selected identity or HTML and plain-text sections and keep
+root, owner and source-field attribution. The shared BGE tokenizer and
+text-splitter preserve all source bytes. The selected native tokenizer checks
+each complete prefixed input before batching, with special tokens and no
+truncation. Gemma-only builds need the small shared BGE tokenizer asset
+without the BGE model weights. See the
+[artifact contract](../../docs/architecture/artifact-contract.md#lexical-and-semantic-policy)
+for passage limits and vector reuse.
 
-`SharedQueryInference` retains one session per loaded profile behind one global
-native mutex, with four inference threads. Runtime composes this owner across
-SQL workers and bounds admission; the mutex releases before SQL ranking.
+`SharedQueryInference` implements `QueryInference` and retains a FastEmbed
+session per loaded profile. All workers share one inference lane. A readiness
+snapshot can observe loaded profiles without waiting for that lane. Runtime
+limits admission and releases the native lane before SQL ranking.
 
-Source selection and HTML interpretation belong to atlas-record. Artifact rows,
-SQLite vectors and persisted byte layout belong to atlas-index. Root aggregation,
-filter eligibility and ranking belong to atlas-search.
-This crate retains no RichDocument, replacement source DTO or presentation tree.
-
-Run focused tests with `cargo test -p atlas-embedding`. Ignored execution tests
-require the pinned local model cache and are run explicitly with `-- --ignored`.
-Full-corpus preparation and frozen-vector comparison evidence remain separate
-from ordinary tests and from native build or retrieval-quality validation.
+Run `cargo test -p atlas-embedding` for the ordinary suite. With both pinned
+models available, set `ATLAS_TEST_MODEL_CACHE` to their cache root and run
+`cargo test -p atlas-embedding --lib -- --ignored --test-threads=1` for the
+native execution tests. The `check-fixture-inference` example replays frozen
+document inputs independently of workspace loading.

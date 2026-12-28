@@ -1,11 +1,11 @@
 use std::io::IsTerminal;
 use std::process::ExitCode;
 
-use atlas_runtime::{
-    AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions, RuntimeSetupCleanOptions,
-    RuntimeSetupOptions, SetupActionKind, SetupActionStatus, SetupCleanTargetKind,
-    SetupCleanTargetStatus, SetupExitClass, SetupReadinessStatus, SetupTarget,
+use atlas_maintenance::{
+    AtlasMaintenance, SetupActionKind, SetupActionStatus, SetupCleanOptions, SetupCleanTargetKind,
+    SetupCleanTargetStatus, SetupExitClass, SetupOptions, SetupReadinessStatus,
 };
+use atlas_runtime::{AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions, ReferenceTarget};
 use serde::Serialize;
 
 use atlas_cli_support::format_duration_ms;
@@ -13,9 +13,7 @@ use atlas_cli_support::{write_json_data, write_json_error};
 
 pub(crate) mod args;
 
-use args::{
-    DesktopStage, SetupArgs, SetupCleanOptions, SetupCommand, SetupPathOptions, SetupRunOptions,
-};
+use args::{DesktopStage, SetupArgs, SetupCommand, SetupPathOptions, SetupRunOptions};
 
 pub(crate) fn run_setup(args: SetupArgs) -> Result<ExitCode, String> {
     let json = args.paths.json;
@@ -74,13 +72,14 @@ pub(crate) fn run_setup(args: SetupArgs) -> Result<ExitCode, String> {
                 Ok(runtime) => runtime,
                 Err(message) => return invalid_setup_input(json, message),
             };
+            let maintenance = AtlasMaintenance::new(&runtime);
             let models = args
                 .desktop_model_selection
                 .as_deref()
                 .map(serde_json::from_str::<atlas_desktop_protocol::ModelSelection>)
                 .transpose()
                 .map_err(|_| "Invalid desktop search model selection.")?
-                .map(|selection| atlas_runtime::DesktopModelSelection {
+                .map(|selection| atlas_maintenance::DesktopModelSelection {
                     profiles: selection.profiles,
                     preferred: selection.preferred,
                 });
@@ -92,9 +91,9 @@ pub(crate) fn run_setup(args: SetupArgs) -> Result<ExitCode, String> {
                     );
                 }
                 let selection = models.as_ref().ok_or("Select a default search model.")?;
-                if let Err(error) = runtime.set_desktop_search_default(offer, selection) {
-                    if matches!(error, atlas_runtime::DesktopRefreshError::Busy) {
-                        emit_desktop_outcome(atlas_runtime::DesktopReferenceOutcome::Busy);
+                if let Err(error) = maintenance.set_desktop_search_default(offer, selection) {
+                    if matches!(error, atlas_maintenance::DesktopRefreshError::Busy) {
+                        emit_desktop_outcome(atlas_maintenance::DesktopReferenceOutcome::Busy);
                     }
                     write_json_error("search_model_default_failed", error.to_string())?;
                     return Ok(ExitCode::FAILURE);
@@ -104,13 +103,13 @@ pub(crate) fn run_setup(args: SetupArgs) -> Result<ExitCode, String> {
                 return Ok(ExitCode::SUCCESS);
             }
             #[cfg(debug_assertions)]
-            if runtime.holds_desktop_reference_fixture() {
+            if maintenance.holds_desktop_reference_fixture() {
                 tracing::info!(target:"atlas_progress", phase="check_setup", "Checking reference data");
                 loop {
                     std::thread::park();
                 }
             }
-            let report = runtime.refresh_desktop_reference(
+            let report = maintenance.refresh_desktop_reference(
                 args.run.build_embeddings_locally,
                 offer,
                 models.as_ref(),
@@ -178,9 +177,9 @@ pub(crate) fn run_setup(args: SetupArgs) -> Result<ExitCode, String> {
 }
 
 #[cfg(feature = "web")]
-fn emit_desktop_outcome(outcome: atlas_runtime::DesktopReferenceOutcome) {
+fn emit_desktop_outcome(outcome: atlas_maintenance::DesktopReferenceOutcome) {
     use atlas_desktop_protocol::ReferenceRefreshOutcome;
-    use atlas_runtime::DesktopReferenceOutcome;
+    use atlas_maintenance::DesktopReferenceOutcome;
     let outcome = match outcome {
         DesktopReferenceOutcome::Ready {
             generation,
@@ -226,11 +225,12 @@ fn run_setup_install(
     json: bool,
 ) -> Result<ExitCode, String> {
     let checks_embedding_coverage = options.checks_embedding_coverage();
-    let setup_options = RuntimeSetupOptions {
+    let maintenance = AtlasMaintenance::new(&runtime);
+    let setup_options = SetupOptions {
         target: if options.no_embeddings {
-            SetupTarget::Records
+            ReferenceTarget::Records
         } else {
-            SetupTarget::Full
+            ReferenceTarget::Full
         },
         check: options.check,
         offline: options.offline,
@@ -244,11 +244,11 @@ fn run_setup_install(
     };
     let report = if let Some(stage) = desktop_stage {
         let stage = match stage {
-            DesktopStage::FirstRun if fixture => atlas_runtime::DesktopSetupStage::Fixture,
-            DesktopStage::FirstRun => atlas_runtime::DesktopSetupStage::FirstRun,
-            DesktopStage::Resume => atlas_runtime::DesktopSetupStage::Resume,
+            DesktopStage::FirstRun if fixture => atlas_maintenance::DesktopSetupStage::Fixture,
+            DesktopStage::FirstRun => atlas_maintenance::DesktopSetupStage::FirstRun,
+            DesktopStage::Resume => atlas_maintenance::DesktopSetupStage::Resume,
         };
-        runtime.staged_desktop_setup(setup_options, stage, |publication| {
+        maintenance.staged_desktop_setup(setup_options, stage, |publication| {
             #[cfg(feature = "web")]
             {
                 let event = atlas_desktop_protocol::SetupPublication {
@@ -272,9 +272,9 @@ fn run_setup_install(
             let _ = publication;
         })
     } else if checks_embedding_coverage {
-        runtime.audit_embedding_seed(setup_options, options.certify_embedding_coverage)?
+        maintenance.audit_embedding_seed(setup_options, options.certify_embedding_coverage)?
     } else {
-        runtime.ensure_setup(setup_options)
+        maintenance.ensure_setup(setup_options)
     };
     #[cfg(feature = "web")]
     if desktop_stage.is_some() && report.ready {
@@ -284,7 +284,7 @@ fn run_setup_install(
 }
 
 fn finish_setup_report(
-    report: &atlas_runtime::RuntimeSetupReport,
+    report: &atlas_maintenance::SetupReport,
     json: bool,
     audit_embedding_coverage: bool,
 ) -> Result<ExitCode, String> {
@@ -294,7 +294,7 @@ fn finish_setup_report(
     if json {
         let mut data = setup_json_data(report);
         if audit_embedding_coverage {
-            data.embedding_seed_pins = Some(atlas_runtime::published_embedding_seed_pins()?);
+            data.embedding_seed_pins = Some(atlas_maintenance::published_embedding_seed_pins()?);
         }
         write_json_data(data)?;
     } else {
@@ -310,7 +310,7 @@ fn finish_setup_report(
 
 fn run_setup_clean(
     runtime: AtlasRuntime,
-    options: SetupCleanOptions,
+    options: args::SetupCleanOptions,
     json: bool,
 ) -> Result<ExitCode, String> {
     let source = options.all || options.source_checkout;
@@ -333,7 +333,7 @@ fn run_setup_clean(
         }
     }
 
-    let report = runtime.clean_setup(RuntimeSetupCleanOptions {
+    let report = AtlasMaintenance::new(&runtime).clean_setup(SetupCleanOptions {
         source,
         embedding_cache,
         check: options.check,
@@ -379,9 +379,9 @@ struct SetupData {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     not_ready_reasons: Vec<SetupNotReadyReasonData>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    embedding_coverage_gap: Option<atlas_runtime::EmbeddingCoverageGap>,
+    embedding_coverage_gap: Option<atlas_maintenance::EmbeddingCoverageGap>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    embedding_seed_pins: Option<atlas_runtime::EmbeddingSeedPins>,
+    embedding_seed_pins: Option<atlas_maintenance::EmbeddingSeedPins>,
     path_mode: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     repo_root: Option<String>,
@@ -451,7 +451,7 @@ struct SetupEmbeddingData {
 #[derive(Debug, Serialize)]
 struct SetupBuildData {
     admission: atlas_index::SourceAdmissionSummary,
-    profiles: Vec<atlas_ingest::ProfileBuildReport>,
+    profiles: Vec<atlas_maintenance::ProfileBuildReport>,
     source_fingerprint: String,
     record_count: usize,
     product_record_count: usize,
@@ -480,12 +480,12 @@ struct SetupCleanTargetData {
     reason: Option<String>,
 }
 
-fn print_setup_report(report: &atlas_runtime::RuntimeSetupReport) {
+fn print_setup_report(report: &atlas_maintenance::SetupReport) {
     println!("mode: {}", report.path_mode);
     if let Some(repo_root) = &report.repo_root {
         println!("repo root: {repo_root}");
     }
-    println!("target: {}", target_label(report.target));
+    println!("target: {}", report.target.as_str());
     println!(
         "source: {}",
         readiness_label(&report.readiness.source.status)
@@ -560,7 +560,7 @@ fn print_setup_report(report: &atlas_runtime::RuntimeSetupReport) {
     }
 }
 
-fn print_setup_clean_report(report: &atlas_runtime::RuntimeSetupCleanReport) {
+fn print_setup_clean_report(report: &atlas_maintenance::SetupCleanReport) {
     println!("mode: {}", report.path_mode);
     if let Some(repo_root) = &report.repo_root {
         println!("repo root: {repo_root}");
@@ -584,9 +584,9 @@ fn print_setup_clean_report(report: &atlas_runtime::RuntimeSetupCleanReport) {
     }
 }
 
-fn setup_json_data(report: &atlas_runtime::RuntimeSetupReport) -> SetupData {
+fn setup_json_data(report: &atlas_maintenance::SetupReport) -> SetupData {
     SetupData {
-        target: target_label(report.target),
+        target: report.target.as_str(),
         ready: report.ready,
         not_ready_reasons: setup_not_ready_reasons(report),
         embedding_coverage_gap: report.embedding_coverage_gap.clone(),
@@ -633,7 +633,7 @@ fn setup_json_data(report: &atlas_runtime::RuntimeSetupReport) -> SetupData {
 }
 
 fn setup_not_ready_reasons(
-    report: &atlas_runtime::RuntimeSetupReport,
+    report: &atlas_maintenance::SetupReport,
 ) -> Vec<SetupNotReadyReasonData> {
     if report.ready {
         return Vec::new();
@@ -666,7 +666,7 @@ fn setup_not_ready_reasons(
         .collect()
 }
 
-fn setup_not_ready_code(action: &atlas_runtime::SetupAction) -> &'static str {
+fn setup_not_ready_code(action: &atlas_maintenance::SetupAction) -> &'static str {
     if action.kind == SetupActionKind::PrepareEmbeddingSeed {
         return "embedding_seed_unavailable";
     }
@@ -690,7 +690,7 @@ fn setup_not_ready_code(action: &atlas_runtime::SetupAction) -> &'static str {
     }
 }
 
-fn print_setup_step(action: &atlas_runtime::SetupAction) {
+fn print_setup_step(action: &atlas_maintenance::SetupAction) {
     let reason = action
         .reason
         .as_ref()
@@ -704,7 +704,7 @@ fn print_setup_step(action: &atlas_runtime::SetupAction) {
     );
 }
 
-fn setup_clean_json_data(report: &atlas_runtime::RuntimeSetupCleanReport) -> SetupCleanData {
+fn setup_clean_json_data(report: &atlas_maintenance::SetupCleanReport) -> SetupCleanData {
     SetupCleanData {
         path_mode: report.path_mode,
         repo_root: report.repo_root.clone(),
@@ -722,7 +722,7 @@ fn setup_clean_json_data(report: &atlas_runtime::RuntimeSetupCleanReport) -> Set
     }
 }
 
-fn action_json(action: &atlas_runtime::SetupAction) -> SetupActionData {
+fn action_json(action: &atlas_maintenance::SetupAction) -> SetupActionData {
     SetupActionData {
         kind: action_kind_label(&action.kind),
         status: action_status_label(&action.status),
@@ -730,7 +730,7 @@ fn action_json(action: &atlas_runtime::SetupAction) -> SetupActionData {
     }
 }
 
-fn readiness_json(readiness: &atlas_runtime::SetupReadiness) -> SetupReadinessData {
+fn readiness_json(readiness: &atlas_maintenance::SetupReadiness) -> SetupReadinessData {
     SetupReadinessData {
         source: readiness_item_json(&readiness.source),
         embedding_model: readiness_item_json(&readiness.embedding_model),
@@ -739,16 +739,12 @@ fn readiness_json(readiness: &atlas_runtime::SetupReadiness) -> SetupReadinessDa
     }
 }
 
-fn readiness_item_json(item: &atlas_runtime::SetupReadinessItem) -> SetupReadinessItemData {
+fn readiness_item_json(item: &atlas_maintenance::SetupReadinessItem) -> SetupReadinessItemData {
     SetupReadinessItemData {
         status: readiness_json_label(&item.status),
         required: item.required,
         reason: item.reason.clone(),
     }
-}
-
-fn target_label(target: SetupTarget) -> &'static str {
-    target.as_str()
 }
 
 fn action_kind_label(kind: &SetupActionKind) -> &'static str {

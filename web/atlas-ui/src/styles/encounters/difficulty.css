@@ -79,6 +79,8 @@
   gap: var(--space-control);
 }
 .encounter-difficulty-meter__track {
+  background: var(--xp-track);
+  box-shadow: 0 0 0 1px var(--xp-edge);
   position: relative;
   display: flex;
   height: 10px;
@@ -94,8 +96,10 @@
   position: absolute;
   top: 0;
   bottom: 0;
+  /* A two-tone tick remains legible across the projected stripe. */
   border-inline-start: 1px solid var(--panel);
-  transform: translateX(-1px);
+  box-shadow: 1px 0 var(--xp-edge);
+  transform: translateX(-2px);
 }
 .encounter-difficulty-meter__axis {
   position: relative;

@@ -29,10 +29,17 @@ export const ContextualRecordExploreLocation = createContext<
         active: boolean;
         abilityKey?: string;
         visit?: string;
+        owner?: string;
+        inner?: boolean;
+        bookmark?: import("./embeddedProgressionVisit").EmbeddedBookmark;
         registerNested: (
           owns: import("../../app/contextualBack").DraftTraversal,
         ) => () => void;
-        push: (id: string) => void;
+        push: (
+          id: string,
+          bookmark: import("./embeddedProgressionVisit").EmbeddedBookmark,
+          replace?: boolean,
+        ) => void;
       };
     })
   | undefined
@@ -107,9 +114,13 @@ function useRouteExploreLocation(): RecordExploreLocation {
         resetScroll: false,
         state: (state) => ({
           ...state,
-          atlasEmbeddedProgression: replace
-            ? (state.atlasEmbeddedProgression ?? state.__TSR_key)
+          atlasEmbeddedRoot: replace
+            ? (state.atlasEmbeddedRoot ?? state.__TSR_key)
             : undefined,
+          atlasEmbeddedProgression: replace
+            ? state.atlasEmbeddedProgression
+            : undefined,
+          atlasEmbeddedBookmark: replace ? state.atlasEmbeddedBookmark : undefined,
           atlasProgressionFollow: undefined,
         }),
       });

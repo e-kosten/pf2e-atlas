@@ -1,8 +1,7 @@
 use std::{error::Error, path::PathBuf};
 
-use atlas_embedding::{
-    EmbeddingRuntimeConfig, prepare_embedding_model_cache, supported_embedding_model_ids,
-};
+use atlas_embedding::prepare_embedding_model_cache;
+use atlas_embedding_contract::{EmbeddingRuntimeConfig, supported_embedding_model_ids};
 
 fn main() -> Result<(), Box<dyn Error>> {
     let [ref cache] = std::env::args_os().skip(1).collect::<Vec<_>>()[..] else {

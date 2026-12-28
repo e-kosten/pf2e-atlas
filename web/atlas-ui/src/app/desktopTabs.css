@@ -52,7 +52,12 @@
   color: var(--text);
 }
 
+.desktop-tab-card:not([data-selected="true"]):hover {
+  background: var(--hover);
+}
+
 .desktop-tab-card[data-selected="true"] {
+  box-shadow: inset 0 -2px var(--selection-border);
   background: var(--panel);
   color: var(--selection-text);
 }
@@ -74,13 +79,9 @@
   white-space: nowrap;
 }
 
-.desktop-tab-label:hover {
-  color: var(--selection-text);
-}
-
 .desktop-tab-label:focus-visible,
 .desktop-tab-card .ant-btn:focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 

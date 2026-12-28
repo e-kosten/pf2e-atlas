@@ -1,6 +1,6 @@
 use crate::{executor::RetrievalExecutor, test_support::*};
 use atlas_app_model::*;
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 #[test]
@@ -9,7 +9,7 @@ fn declared_grants_appear_in_explore_and_reference_search_without_duplicate_resu
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "backgrounds",
@@ -137,7 +137,7 @@ fn recipient_grants_are_uncapped_but_do_not_appear_on_actors_or_partial_readings
             ];
             // The seventh exact reference is unavailable; the first six all remain visible.
             records.extend((0..6).map(|n| record("feats-srd", "Item", json!({"_id":format!("granted{n:09}"),"name":format!("Benefit {n}"),"type":"feat"}))));
-            Ok(open_source_fixture(records, false)?)
+            Ok(prepare_source_fixture(records, false)?)
         },
     ));
     let detail = f.worker.record_detail("actions:ability000000000").unwrap();
@@ -164,6 +164,7 @@ fn recipient_grants_are_uncapped_but_do_not_appear_on_actors_or_partial_readings
             .is_none()
     );
     let mut request = RecordDetailRequest {
+        include_build_choices: false,
         include_section_rendering: false,
         expected_artifact_generation: None,
         record_key: "actors:actor00000000000".into(),
@@ -203,7 +204,7 @@ fn related_availability_is_exact_owner_scoped_generation_checked_and_nonempty() 
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -317,7 +318,7 @@ fn additional_links_are_filtered_before_the_preview_limit() {
                     "<a href='https://example.com/link{i}'>External {i}</a> "
                 ));
             }
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actions",

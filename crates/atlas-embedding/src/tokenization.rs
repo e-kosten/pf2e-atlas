@@ -1,5 +1,7 @@
-use crate::model_cache::read_verified_asset;
-use crate::{EmbeddingError, EmbeddingModelSpec, EmbeddingRuntimeConfig};
+use atlas_embedding_contract::{
+    CONTEXT_TOKEN_BUDGET, EmbeddingError, EmbeddingModelId, EmbeddingModelSpec,
+    EmbeddingRuntimeConfig,
+};
 use std::path::Path;
 use tokenizers::Tokenizer;
 
@@ -11,7 +13,7 @@ pub struct TextEmbeddingTokenizer {
 impl TextEmbeddingTokenizer {
     pub fn load_baseline(cache_root: impl AsRef<Path>) -> Result<Self, EmbeddingError> {
         Self::load(&EmbeddingRuntimeConfig::new(
-            crate::EmbeddingModelId::BgeBaseEnV15,
+            EmbeddingModelId::BgeBaseEnV15,
             cache_root.as_ref(),
         ))
     }
@@ -22,9 +24,8 @@ impl TextEmbeddingTokenizer {
         spec: EmbeddingModelSpec,
         model_dir: impl AsRef<Path>,
     ) -> Result<Self, EmbeddingError> {
-        crate::catalog::validate_model_spec(spec)?;
         let path = model_dir.as_ref().join("tokenizer.json");
-        let bytes = read_verified_asset(spec, model_dir.as_ref(), "tokenizer.json")?;
+        let bytes = spec.read_verified_asset(model_dir.as_ref(), "tokenizer.json")?;
         let tokenizer =
             Tokenizer::from_bytes(bytes).map_err(|e| EmbeddingError::TokenizerLoadFailed {
                 path: path.display().to_string(),
@@ -79,15 +80,15 @@ impl TextEmbeddingTokenizer {
             .tokenizer
             .encode(text, false)
             .map_err(|e| EmbeddingError::TokenizationFailed(e.to_string()))?;
-        if encoded.len() <= crate::CONTEXT_TOKEN_BUDGET {
+        if encoded.len() <= CONTEXT_TOKEN_BUDGET {
             return Ok((text, false));
         }
-        let mut end = encoded.get_offsets()[crate::CONTEXT_TOKEN_BUDGET - 1].1;
+        let mut end = encoded.get_offsets()[CONTEXT_TOKEN_BUDGET - 1].1;
         while !text.is_char_boundary(end) {
             end -= 1;
         }
         let result = &text[..end];
-        if self.count_tokens(result, false)? > crate::CONTEXT_TOKEN_BUDGET {
+        if self.count_tokens(result, false)? > CONTEXT_TOKEN_BUDGET {
             return Err(EmbeddingError::SplitterFailed(
                 "shortened context still exceeds its budget".into(),
             ));

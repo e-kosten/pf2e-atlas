@@ -161,7 +161,7 @@ fn class_casting_matches_all_pinned_levels_and_verified_absences() {
         );
         assert_eq!(
             projected,
-            super::advancement(&schedule, &retrieval, None)
+            super::advancement(&key, &schedule, &retrieval, None)
                 .unwrap()
                 .casting
                 .unwrap()

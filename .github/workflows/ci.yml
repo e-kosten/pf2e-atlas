@@ -195,11 +195,12 @@ jobs:
         id: model-cache
         with:
           path: target/embedding-models
-          key: embedding-models-v1-${{ hashFiles('crates/atlas-embedding/src/catalog.rs', 'crates/atlas-embedding/src/model_cache.rs') }}
+          key: embedding-models-v1-${{ hashFiles('crates/atlas-embedding-contract/src/catalog.rs', 'crates/atlas-embedding-contract/src/model_cache.rs', 'crates/atlas-embedding/src/model_cache.rs') }}
       - name: Build candidate and verify pinned models
         run: |
           cargo build --locked -p atlas-cli --no-default-features
-          cargo build --locked -p atlas-runtime --example migrate-fixture-workspace --example read-fixture-vectors --example check-fixture-inference
+          cargo build --locked -p atlas-runtime --example migrate-fixture-workspace --example read-fixture-vectors
+          cargo build --locked -p atlas-embedding --example check-fixture-inference
           cargo run --locked -p atlas-embedding --example prepare-model-cache -- target/embedding-models
       - name: Check tokenizer goldens and ingest reuse
         shell: bash

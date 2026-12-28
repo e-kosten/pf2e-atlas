@@ -49,17 +49,20 @@ fn three_psychic_offers_do_not_import_the_class_roster() {
     );
     assert_eq!(class.len(), 5);
     assert!(class.iter().any(|r| r == rain));
-    for (provider, count) in [
-        ("feats-srd:OW3W2vMARiojda7e", 2),
-        ("feats-srd:HkbP5zbN2meRiP7w", 3),
-        ("feats-srd:KgD26HpSrKyciB8f", 3),
+    let figment = "spells-srd:0zU8CPejjQFnhZFI";
+    let shield = "spells-srd:TVKNbcgTee19PXZR";
+    for (provider, expected) in [
+        ("feats-srd:OW3W2vMARiojda7e", &[figment, shield][..]),
+        ("feats-srd:HkbP5zbN2meRiP7w", &[figment, shield, weapon]),
+        ("feats-srd:KgD26HpSrKyciB8f", &[figment, shield, weapon]),
     ] {
         let offered = results(
             &reader,
             &format!("progression_with('{mind}', 'offers', '{provider}')"),
         );
-        assert_eq!(offered.len(), count);
-        assert_eq!(offered.iter().any(|r| r == weapon), count == 3);
+        let mut keys = offered.iter().map(String::as_str).collect::<Vec<_>>();
+        keys.sort_unstable();
+        assert_eq!(keys, expected, "{provider}");
         for depth in ["direct", "indirect", "any_depth"] {
             let from = results(
                 &reader,
@@ -94,7 +97,7 @@ fn three_psychic_offers_do_not_import_the_class_roster() {
                 break;
             }
         }
-        assert_eq!(choices, [count]);
+        assert_eq!(choices, [expected.len()]);
     }
 }
 

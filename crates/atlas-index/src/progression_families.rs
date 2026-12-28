@@ -22,6 +22,10 @@ pub(crate) struct MembershipTerms {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     selector: Option<selectable::MembershipTerms>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    feat: Option<atlas_record::progression::feat_slots::Role>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    associations: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     class_trait: Option<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     chapters: Vec<Chapter>,
@@ -36,8 +40,10 @@ struct Chapter {
 pub(crate) fn membership_terms(
     record: &SourceBackedRecord,
     content: &[SourceContentOutcome],
+    hash: &str,
 ) -> Option<MembershipTerms> {
     let selector = selectable::membership_terms(record);
+    let feat = atlas_record::progression::feat_slots::role(record);
     let class_trait = atlas_record::progression::class_sources::feature_trait(record);
     let mut chapters = Vec::new();
     for outcome in content {
@@ -68,13 +74,14 @@ pub(crate) fn membership_terms(
             }
         }
     }
-    (selector.is_some() || class_trait.is_some() || !chapters.is_empty()).then_some(
-        MembershipTerms {
+    (feat.is_some() || selector.is_some() || class_trait.is_some() || !chapters.is_empty())
+        .then_some(MembershipTerms {
             selector,
+            feat,
+            associations: atlas_record::progression::feat_slots::exceptions(record.key(), hash),
             class_trait,
             chapters,
-        },
-    )
+        })
 }
 
 pub struct ProgressionJournalLink {

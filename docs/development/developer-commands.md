@@ -40,6 +40,11 @@ cargo run -p atlas-dev -- index record actionspf2e:1kGNdIIhuglAjIp9 --index .atl
 cargo test -p atlas-dev -p atlas-cli-support
 ```
 
+The standalone developer build enables `atlas-search/read-metrics` for SQL,
+decode, nearest-neighbor and eligibility counts. To run just the command
+integration tests, use `cargo test --locked -p atlas-dev --test tooling commands::`.
+The [focused checks](validation.md#focused-rust-checks) cover other test modules.
+
 Source and index diagnostics use the same path policy as `atlas`. The default
 is global paths. Use `--path-mode repo` for checkout defaults, or pass
 `--source` or `--index` explicitly. SQLite diagnostics read workspace data
@@ -181,6 +186,9 @@ to compare candidates with prior decisions and review the source evidence.
 ## Refresh published embedding assets
 
 Use `just embedding-seed-refresh --baseline-ref <reviewed-ref> --output <task-directory>`.
+The developer tool reads [the seed manifest](../../crates/atlas-runtime/embedding-seeds.json)
+at that same path in the reviewed commit. It selects the input files and asks
+`atlas-maintenance` to validate and consume them.
 The command records both commits, executable hashes, prior pins, candidate
 source and model identities, and per-profile reuse and inference counts.
 Verified replacements and proposed pins appear under `result/` after the

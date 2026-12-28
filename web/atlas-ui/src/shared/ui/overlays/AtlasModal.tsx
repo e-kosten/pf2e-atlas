@@ -152,7 +152,14 @@ export function AtlasModal({
         transitionName=""
         maskTransitionName=""
         {...props}
-        title={field?.title ?? props.title}
+        title={
+          field?.title ??
+          (layout === "form" && props.title ? (
+            <div className="atlas-title atlas-title-row">{props.title}</div>
+          ) : (
+            props.title
+          ))
+        }
         width={field ? "100%" : props.width}
         closable={
           field

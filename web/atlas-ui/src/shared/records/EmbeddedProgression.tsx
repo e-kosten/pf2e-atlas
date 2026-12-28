@@ -1,10 +1,20 @@
+import { Button } from "antd";
+import {
+  restoreEmbeddedPosition,
+  type EmbeddedBookmark,
+  type EmbeddedPosition as Position,
+} from "./embeddedProgressionVisit";
+import { graphInspectionTarget } from "./progressionGraphVisit";
+import { sameTarget } from "./progressionContextQueries";
+import { rootNavigation } from "./useReferenceReading";
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouterState } from "@tanstack/react-router";
 import { progressionDestination } from "../../app/destinations";
 import { useAtlasRouter } from "../../app/router";
 import type { ProgressionMode } from "../../app/progressionLocation";
-import type { ProgressionSubject, RecordNavigationView } from "../../generated/atlas";
+import type { RecordNavigationView } from "../../generated/atlas";
 import { canFocusTabElement } from "../../app/DesktopTabContext";
 import {
   rejectedReferenceGeneration,
@@ -16,6 +26,7 @@ import {
   ProgressionWorkspace,
   useProgressionRoot,
   workspaceRoot,
+  preparePath,
 } from "./ProgressionWorkspace";
 import { ProgressionError } from "./ProgressionError";
 import {
@@ -31,19 +42,13 @@ import {
 import {
   progressionOpener,
   progressionVisitKey,
+  recordVisitSubject,
   progressionVisitQueryOptions,
   retainProgressionVisit,
   scopeProgressionVisit,
-  type ProgressionViewState,
 } from "./progressionVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 
-type Position = {
-  subject: ProgressionSubject;
-  mode: ProgressionMode;
-  previousIndex?: number;
-  followed?: boolean;
-};
 type Snapshot = {
   graph: GraphVisitSnapshot;
   expanded?: readonly string[];
@@ -56,11 +61,34 @@ export type EmbeddedHost = {
   headerRules?: RecordNavigationView;
   newTab: boolean;
   back?: () => void;
-  changeMode: (mode: ProgressionMode) => void;
-  open: (visit: string, subject: ProgressionSubject, mode: ProgressionMode) => void;
-  follow: (snapshot: Snapshot) => void;
-  full: (trigger: HTMLElement) => void;
+  changeMode: (mode: ProgressionMode, target?: ProgressionTarget) => void;
+  open: (visit: string, subject: ProgressionTarget, mode: ProgressionMode) => void;
+  follow: (snapshot: Snapshot) => string;
+  remember: (target: ProgressionTarget) => void;
+  full: (trigger: HTMLElement, target?: ProgressionTarget) => void;
 };
+
+function useEmbeddedVisit(detail: ProgressionRecordRoot) {
+  const location = useRouterState({ select: readerLocation });
+  const readingVisit = useRecordReadingVisit();
+  const { contextual, progressionGraph } = useRecordExploreLocation();
+  const state = location.state;
+  const owner =
+    (contextual ? contextual.owner : state.atlasEmbeddedRoot) ?? readingVisit;
+  const visit =
+    (contextual ? contextual.visit : state.atlasEmbeddedProgression) ?? owner;
+  const isInner = contextual ? !!contextual.inner : !!state.atlasEmbeddedProgression;
+  const initial = restoreEmbeddedPosition({
+    isInner,
+    visit,
+    owner,
+    reader: detail.selected,
+    generation: detail.artifact_generation,
+    mode: progressionGraph ? "graph" : "list",
+    bookmark: contextual ? contextual.bookmark : state.atlasEmbeddedBookmark,
+  });
+  return { visit, owner, initial, contextual, readingVisit, location };
+}
 
 /** Prepare a returning visit as well as a first visit before hiding a sibling tab. */
 export function useProgressionTab(
@@ -69,12 +97,8 @@ export function useProgressionTab(
 ) {
   const router = useAtlasRouter();
   const client = useQueryClient();
-  const readingVisit = useRecordReadingVisit();
-  const { contextual, tab, mode, setTab } = useRecordExploreLocation();
-  const visit =
-    contextual?.visit ??
-    readerLocation(router.state).state.atlasEmbeddedProgression ??
-    readingVisit;
+  const { visit, contextual, initial, readingVisit } = useEmbeddedVisit(detail);
+  const { tab, mode, setTab } = useRecordExploreLocation();
   const { selected, artifact_generation: generation } = detail;
   const scoped = scopeProgressionVisit(router, visit);
   const scope = JSON.stringify([
@@ -111,25 +135,29 @@ export function useProgressionTab(
       canFocusTabElement(pane);
     setPreparing({ scope });
     try {
-      const position = client.getQueryData<Position>(
-        progressionVisitKey(scoped, generation, selected, "position"),
-      );
-      const subject = position?.subject ?? {
-        kind: "record" as const,
-        record_key: selected.record_key,
-      };
-      const mode = position?.mode ?? "list";
-      const root = await client.fetchQuery(
-        workspaceRoot(client, generation, subject, mode),
-      );
+      const position =
+        client.getQueryData<Position>(
+          progressionVisitKey(scoped, generation, selected, "position"),
+        ) ?? initial;
+      if (!position) {
+        setPreparing(undefined);
+        setTab(next);
+        return;
+      }
+      const { subject, mode } = position;
+      const [root] = await Promise.all([
+        client.fetchQuery(workspaceRoot(client, generation, subject, mode)),
+        preparePath(client, subject, generation),
+      ]);
       if (!current()) return;
       const record =
         root.kind === "record"
-          ? root.detail.selected.record_key === selected.record_key
+          ? !root.detail.visitScope &&
+            root.detail.selected.record_key === selected.record_key
             ? detail
             : root.detail
           : undefined;
-      const identity = record?.selected ?? subject;
+      const identity = record ? recordVisitSubject(record) : subject;
       if (mode === "graph") {
         const graphKey = progressionVisitKey(scoped, generation, identity, "graph");
         if (!client.getQueryData<GraphVisitSnapshot>(graphKey)?.frame) {
@@ -140,20 +168,16 @@ export function useProgressionTab(
               : root,
           ]);
           if (!current()) return;
-          const seed = await prepareProgressionGraph(graph, pane);
+          const seed = await prepareProgressionGraph(graph, pane, undefined, client);
           if (current() && !rejectedReferenceGeneration(client, generation))
             seed(client, scoped);
         }
       } else if (record) {
-        const view = client.getQueryData<ProgressionViewState>(
-          progressionVisitKey(scoped, generation, identity, "view"),
-        );
         await prepareProgressionList(
           client,
           record.selected.record_key,
           generation,
-          view?.featLevel,
-          view?.heritageLevels,
+          record.visitScope,
         );
       }
       if (!current()) return;
@@ -226,13 +250,9 @@ function ReaderSubject({
 }) {
   const router = useAtlasRouter();
   const client = useQueryClient();
-  const location = useRouterState({ select: readerLocation });
-  const readingVisit = useRecordReadingVisit();
-  const { progressionGraph, contextual } = useRecordExploreLocation();
+  const { visit, owner, initial, contextual, location } = useEmbeddedVisit(detail);
   const { selected, artifact_generation: generation } = detail;
   const rejected = useRejectedReferenceGeneration(generation);
-  const visit =
-    contextual?.visit ?? location.state.atlasEmbeddedProgression ?? readingVisit;
   const index = location.state.__TSR_index;
   const scoped = scopeProgressionVisit(router, visit);
   const positionKey = (id: string) =>
@@ -242,36 +262,69 @@ function ReaderSubject({
       selected,
       "position",
     );
-  const initial: Position = {
-    subject: { kind: "record", record_key: selected.record_key },
-    mode: progressionGraph ? "graph" : "list",
-  };
   const { data: position } = useQuery({
     ...progressionVisitQueryOptions,
     queryKey: positionKey(visit),
     enabled: false,
-    queryFn: () => initial,
+    queryFn: (): Position | undefined => initial,
     initialData: initial,
   });
   useLayoutEffect(
     () => retainProgressionVisit(router, client, scoped, generation, selected),
     [router, client, scoped, generation, selected],
   );
+  const { active, root } = useProgressionRoot(
+    generation,
+    position?.subject,
+    position?.mode,
+  );
+  const restart = () =>
+    push(crypto.randomUUID(), {
+      subject: { kind: "record", record_key: selected.record_key },
+      mode: "list",
+      previousIndex: index,
+    });
+  const recovery = (
+    <div className="action-group">
+      {router.history.canGoBack() && (
+        <Button onClick={() => router.history.back()}>Back</Button>
+      )}
+      <Button onClick={restart}>Start from {detail.record.title}</Button>
+    </div>
+  );
+  if (!position)
+    return (
+      <>
+        <p role="alert">
+          This progression path is no longer available for this record.
+        </p>
+        {recovery}
+      </>
+    );
   const { subject, mode } = position;
-  const { active, root } = useProgressionRoot(generation, subject, mode);
-  const outer = subject.kind === "record" && subject.record_key === selected.record_key;
+  const outer =
+    !subject.visit_scope &&
+    subject.kind === "record" &&
+    subject.record_key === selected.record_key;
   const current = outer && active?.kind === "record" ? { ...active, detail } : active;
-  const key = current?.kind === "record" ? current.detail.selected : subject;
+  const key = current?.kind === "record" ? recordVisitSubject(current.detail) : subject;
   const sourceKey = (family: "view" | "graph" | "expanded") =>
     progressionVisitKey(scoped, generation, key, family);
   function seed(
     id: string,
     family: "view" | "graph" | "expanded",
     value: unknown,
-    full = false,
+    full?: ProgressionTarget,
   ) {
     if (value === undefined) return;
-    const target = full && active?.kind === "record" ? active.detail.selected : key;
+    const target =
+      full && !sameTarget(full, subject)
+        ? full.kind === "record" && !full.visit_scope
+          ? rootNavigation(full.record_key)
+          : full
+        : full && active?.kind === "record"
+          ? recordVisitSubject(active.detail)
+          : key;
     client.setQueryData(
       progressionVisitKey(
         scopeProgressionVisit(router, id),
@@ -282,19 +335,32 @@ function ReaderSubject({
       value,
     );
   }
-  function push(id: string, next: Position) {
+  function push(id: string, next: Position, replace = false, fallback = next.subject) {
+    const bookmark: EmbeddedBookmark = {
+      owner,
+      visit: id,
+      reader: selected,
+      generation,
+      subject: fallback,
+      mode: next.mode,
+      previousIndex: next.previousIndex,
+      followed: next.followed,
+    };
     client.setQueryData(positionKey(id), next);
     if (contextual) {
-      contextual.push(id);
+      contextual.push(id, bookmark, replace);
       return;
     }
     void router.navigate({
       href: location.href,
+      replace,
       resetScroll: false,
       hashScrollIntoView: false,
       state: {
         ...location.state,
+        atlasEmbeddedRoot: owner,
         atlasEmbeddedProgression: id,
+        atlasEmbeddedBookmark: bookmark,
         atlasProgressionFollow: next.followed ? id : undefined,
       },
     });
@@ -309,38 +375,46 @@ function ReaderSubject({
       position.previousIndex === index - 1 && router.history.canGoBack()
         ? () => router.history.back()
         : undefined,
-    changeMode: (next) =>
-      client.setQueryData(positionKey(visit), { ...position, mode: next }),
+    changeMode: (next, target) =>
+      push(visit, { ...position, subject: target ?? subject, mode: next }, true),
     open: (id, subject, mode) => push(id, { subject, mode, previousIndex: index }),
+    remember(target) {
+      if (
+        contextual?.active === false ||
+        (!contextual &&
+          router.latestLocation.state.__TSR_key !== location.state.__TSR_key)
+      )
+        return;
+      const previous = contextual
+        ? contextual.bookmark
+        : location.state.atlasEmbeddedBookmark;
+      if (!sameTarget(target, previous?.visit === visit ? previous.subject : subject))
+        push(visit, position, true, target);
+    },
     follow(snapshot) {
       const id = crypto.randomUUID();
       seed(id, "graph", snapshot.graph);
       seed(id, "view", snapshot.view);
       seed(id, "expanded", snapshot.expanded);
       push(id, { subject, mode, previousIndex: index, followed: true });
+      return id;
     },
-    full(trigger) {
+    full(trigger, target = subject) {
       if (!active || rejected || !trigger.isConnected) return;
       const id = crypto.randomUUID();
-      const view = client.getQueryData<ProgressionViewState>(sourceKey("view"));
       const graph = client.getQueryData<GraphVisitSnapshot>(sourceKey("graph"));
       const expanded = client.getQueryData(sourceKey("expanded"));
       // Seed only the accepted navigation. Preserve the reader's own visit on Back.
       const stop = router.subscribe("onBeforeLoad", ({ toLocation }) => {
         if (toLocation.state.atlasProgressionVisit !== id) return;
-        seed(id, "expanded", expanded, true);
-        if (view && subject.kind === "record")
-          seed(
-            id,
-            "view",
-            {
-              featLevel: view.featLevel,
-              heritageLevels: view.heritageLevels,
-              scroll: {},
-            },
-            true,
-          );
-        if (graph?.frame && !graph.staleError)
+        if (sameTarget(subject, target)) seed(id, "expanded", expanded, target);
+        const inspected = graphInspectionTarget(graph);
+        if (
+          graph?.frame &&
+          !graph.staleError &&
+          inspected &&
+          sameTarget(inspected, target)
+        )
           seed(
             id,
             "graph",
@@ -353,7 +427,7 @@ function ReaderSubject({
                 detailJump: undefined,
               },
             },
-            true,
+            target,
           );
         progressionOpener(router, client, visit, generation, key, {
           entry: location.state.__TSR_key ?? location.href,
@@ -364,7 +438,7 @@ function ReaderSubject({
       });
       void router
         .navigate({
-          ...progressionDestination(subject, mode),
+          ...progressionDestination(target, mode),
           state: { atlasProgressionVisit: id },
         })
         .finally(stop);
@@ -372,24 +446,35 @@ function ReaderSubject({
   };
   if (rejected || root.isError)
     return (
-      <ProgressionError
-        error={rejected ?? root.error}
-        onReload={onReload}
-        reloadLabel={reloadLabel}
-        retry={() => void root.refetch()}
-      />
+      <>
+        <ProgressionError
+          error={rejected ?? root.error}
+          onReload={onReload}
+          reloadLabel={reloadLabel}
+          retry={() => void root.refetch()}
+        />
+        {!rejected && !outer && recovery}
+      </>
     );
   return (
-    <ProgressionWorkspace
-      active={current}
-      subject={subject}
-      mode={mode}
-      generation={generation}
-      visit={visit}
-      surfaceEntry={visit}
-      embedded={embedded}
-      reload={onReload ?? (() => void root.refetch())}
-      reloadLabel={reloadLabel}
-    />
+    <>
+      {position.restored && (
+        <p role="status">
+          Reopened this path. The previous drawing and reading position were no longer
+          available.
+        </p>
+      )}
+      <ProgressionWorkspace
+        active={current}
+        subject={subject}
+        mode={mode}
+        generation={generation}
+        visit={visit}
+        surfaceEntry={visit}
+        embedded={embedded}
+        reload={onReload ?? (() => void root.refetch())}
+        reloadLabel={reloadLabel}
+      />
+    </>
   );
 }

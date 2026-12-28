@@ -1,0 +1,316 @@
+{
+  "exceptions": {
+    "feats-srd:0Dy8RlFqrzCVOTl4": {
+      "digest": "8247754f503ae56a9b7b0bcc11b78a4063c2abf60ec36ea8ef758150ffd30320",
+      "skills": [],
+      "title": "Thorough Reports"
+    },
+    "feats-srd:2wq9XTY7YUnUWl0g": {
+      "digest": "a7f30304423031f5c5467a227caa4b9eb4b0708e5e25785fd52946af1053e4a3",
+      "skills": [
+        "Diplomacy"
+      ],
+      "title": "Ivy District Influencer"
+    },
+    "feats-srd:5qXw5Gl9TxbPMZLB": {
+      "digest": "c57edb4cfdc25c1095e157d633b324c7e9dd007bc2973dc39086516880fd54ef",
+      "skills": [
+        "Lore"
+      ],
+      "title": "Orthographic Mastery"
+    },
+    "feats-srd:8NnIrUijGD2Chl55": {
+      "digest": "bbb51f5cf5b08b0660454a7dad7749d9d4917a9a45ae935966c8612f8feae927",
+      "skills": [
+        "Acrobatics"
+      ],
+      "title": "Speedrun Strats"
+    },
+    "feats-srd:9lyFxaoZjF1ZjVN9": {
+      "digest": "9777790b2d902222eb63e764394a462f97daa76cd9b1b8da81106ebd1647eeb7",
+      "skills": [
+        "Lore",
+        "Diplomacy"
+      ],
+      "title": "Know the Beat"
+    },
+    "feats-srd:AHchBBO8lXCCuVxT": {
+      "digest": "2c02759f0705e4eba420d499dc67831f25900809de4ee4ac9a5aa379bdf0e587",
+      "skills": [
+        "Diplomacy"
+      ],
+      "title": "Grudging Compliment"
+    },
+    "feats-srd:B2sX3irC8DEH7JyY": {
+      "digest": "262de11aebcf32d5d620467eaaacfae69c63c2840d7625af3ec90669299c7f70",
+      "skills": [
+        "Performance"
+      ],
+      "title": "Twirl Through"
+    },
+    "feats-srd:BocFD2KV0qgUC76x": {
+      "digest": "54217eadff02b905570d22c24a6e9d2b87808d269a4d90eff6b9ea1d11913e58",
+      "skills": [
+        "Lore"
+      ],
+      "title": "Additional Lore"
+    },
+    "feats-srd:Bvwx5oKridmQErxh": {
+      "digest": "4c749f95665c71aed02750c0c654c2ab10b876d511d0c8a8ccbe275738783aa1",
+      "skills": [
+        "Athletics",
+        "Acrobatics"
+      ],
+      "title": "Boarding Party"
+    },
+    "feats-srd:CR23F2O59fc70RXM": {
+      "digest": "1893d5ad883f9f76678ab9fdc0425e07bfc606c044f8ccd3a9bd4c4d601b998c",
+      "skills": [
+        "Occultism",
+        "Religion"
+      ],
+      "title": "Text Decoder"
+    },
+    "feats-srd:GSDnQyu7KdEx85aK": {
+      "digest": "5646efc4e6dc0a40f0ba43de09d093475c5dd07eec14b768fda0996869c40a95",
+      "skills": [],
+      "title": "Inspired Memory"
+    },
+    "feats-srd:K2R1xGTgBnSCDMUl": {
+      "digest": "c6709d0bb03012ff5f4d8c10c8de997d769c0957bead92d793f05ddf1d9f8bb9",
+      "skills": [
+        "Lore"
+      ],
+      "title": "Express Driver"
+    },
+    "feats-srd:P6icK2DbRoZ3H6kc": {
+      "digest": "ca5f47542c6ccbae9ddff3f544ebc44ed6fbf54d94dea8049adf21629020ff0b",
+      "skills": [
+        "Any"
+      ],
+      "title": "Skill Training"
+    },
+    "feats-srd:R7BO8br4BjCmpjit": {
+      "digest": "b187222fc8c4334e82f48a9e05812aab3d49081ce8f04fdb14c805529fd07d36",
+      "skills": [
+        "Lore"
+      ],
+      "title": "Settlement Scholastics"
+    },
+    "feats-srd:Rgx0AJoX6k6HcC7Q": {
+      "digest": "1873e78454d84e3355911dcd3764b597a6c91a56d00cfb6efb99c63b37c77e2c",
+      "skills": [
+        "Stealth",
+        "Thievery"
+      ],
+      "title": "Fluttering Misdirection"
+    },
+    "feats-srd:SXXyAwe9FGBwhJIW": {
+      "digest": "6ebf10bd28845409410d0c40cdb88c97eb0dcef82a468ecfc2530d1ff237ad3a",
+      "skills": [],
+      "title": "Power Slide"
+    },
+    "feats-srd:SZ8J3NbtiizFaNzz": {
+      "digest": "43555bfe38538bd5e690d6153e7ef0adbec75f9d6a40c257738464b7d0ddf3bd",
+      "skills": [
+        "Deception"
+      ],
+      "title": "Change of Face"
+    },
+    "feats-srd:SmePERlF5BZl6cTo": {
+      "digest": "290a0e99a328e44b5ea2be618ab25412e02d9313f3d7307db0a8a4afee4778f3",
+      "skills": [
+        "Medicine"
+      ],
+      "title": "Blessed Medicine"
+    },
+    "feats-srd:TXXrkkFfNSWgHrn5": {
+      "digest": "f9468dabd35bd69a862db54835f07840dad3517a68225872ebc0129783d75c27",
+      "skills": [],
+      "title": "Chronocognizance"
+    },
+    "feats-srd:UaCHd5SpYsZwf2hM": {
+      "digest": "1c0244a670ebeca6904bb894cdc2acbf9e17492251c43dd58d22bc2046c4e1d0",
+      "skills": [],
+      "title": "Push It"
+    },
+    "feats-srd:WxL8NMW9JQ5igu0C": {
+      "digest": "48c2790c7db3cb51ed0afc2ea4744999297fdfcdcc0bca2baa09c424b96ad9e0",
+      "skills": [],
+      "title": "Diabolic Certitude"
+    },
+    "feats-srd:Y2Tb87cd2P3WAa5j": {
+      "digest": "5c085d76e113601e431d5c24f5b05cbf4199bae2466be5b0740ee897e9b00164",
+      "skills": [
+        "Lore"
+      ],
+      "title": "Dueling Acumen"
+    },
+    "feats-srd:ZC9C6rxPJKrw6Ktx": {
+      "digest": "6af39f620a1722cd4610d06f99c7325897aa1c9f8cd1998bda348e4cf260da17",
+      "skills": [
+        "Deception"
+      ],
+      "title": "In Plain Sight"
+    },
+    "feats-srd:ZiSmhTsnQMLqsmyw": {
+      "digest": "1cb09620cb9596668ba5181292631e07256509ef6f491d8076ac7f80b340ad94",
+      "skills": [],
+      "title": "Final Rest"
+    },
+    "feats-srd:bJ4tF95Byy7wCS65": {
+      "digest": "2b6f41f9d78c11f37d0ccdee0d245fb1d7a3204805a003a8e649d8350470cc1b",
+      "skills": [
+        "Acrobatics"
+      ],
+      "title": "Rolling Landing"
+    },
+    "feats-srd:cmuvvPJvt2R16vGe": {
+      "digest": "760b02bc53ed7bd78d31aafcce4af3282e8e5aa840a8bd75fa0c6a496bd625af",
+      "skills": [
+        "Nature"
+      ],
+      "title": "Fresh Ingredients"
+    },
+    "feats-srd:d86XC1EmGQ7erkul": {
+      "digest": "5f2a1d90f053e65bc28454dc0a8c10eea59843f91facf68c84e08daefbc42a84",
+      "skills": [
+        "Performance",
+        "Lore"
+      ],
+      "title": "Operatic Adventurer"
+    },
+    "feats-srd:dAckQkpg1qyTz8od": {
+      "digest": "52a65964b8ae07367dee7d2c50174d122f0b6c1db254d3adefa1824f85e11a6d",
+      "skills": [],
+      "title": "Resourceful Ritualist"
+    },
+    "feats-srd:e3YE4uKIyDc2uNXl": {
+      "digest": "d23b8a086f1d089819a623241ec3b783c0e891810094934fcd2f0ea26c52ac4d",
+      "skills": [
+        "Society",
+        "Lore"
+      ],
+      "title": "Master Merchant"
+    },
+    "feats-srd:fWyBSrf2IxMEoqNa": {
+      "digest": "caf5d1fcf2c48b96ac8614f6c8b1288a4d5a5a1451f884eff6dfaec25c11eb32",
+      "skills": [
+        "Diplomacy"
+      ],
+      "title": "Petal District Socialite"
+    },
+    "feats-srd:h0d4RFPCZXnMA71w": {
+      "digest": "2544372607346ddaf06959c5e63c6794116486f78309a857fb2f901a7f5d4b6b",
+      "skills": [],
+      "title": "Peer Past the Hedge"
+    },
+    "feats-srd:kIXFNPFBStOKunq4": {
+      "digest": "25ad7f87178805d0f44461d57c25cc30b5b7717a1b0bb9fd05a88de3c6c219e5",
+      "skills": [
+        "RecallKnowledge"
+      ],
+      "title": "Kreighton's Cognitive Crossover"
+    },
+    "feats-srd:mEk2POFNU1Q0TQg2": {
+      "digest": "b392b5a5505a7e5f6de4754bcd2107696dce85a9988d845db62b91b062930007",
+      "skills": [
+        "Medicine"
+      ],
+      "title": "Mortal Healing"
+    },
+    "feats-srd:rfnEcjxIFqwlJwJT": {
+      "digest": "87b27578590095e9378131f5155eeb5c13eff419dfd7b733f5cf001d026b79db",
+      "skills": [
+        "Medicine"
+      ],
+      "title": "Treat Condition"
+    },
+    "feats-srd:rgmX9TTthBYo508T": {
+      "digest": "82bcec9db3a888a0b712274fcc2be888e2dd6429f29bc98b2281d3f948ab2f16",
+      "skills": [
+        "Deception"
+      ],
+      "title": "Flower Street Infamy"
+    },
+    "feats-srd:tjnL4wsriZugnHLn": {
+      "digest": "6c8a7a8184491cb8813b7b07295748958bde749bb8d11c16973f44fcf95a1e25",
+      "skills": [],
+      "title": "Ilverani Purist"
+    },
+    "feats-srd:tnzZvaJ97t0N9g6y": {
+      "digest": "b65c41b6cfd68f592fb5d3650fc9d4d427f7beac516f41f3a7dc5c2fae9379e9",
+      "skills": [
+        "Medicine"
+      ],
+      "title": "Godless Healing"
+    },
+    "feats-srd:ufnznbrEeg7lkShZ": {
+      "digest": "df78a8de1ba34c8202a64bf976aa7e48705bf39fa19648d22599ee6e9e852263",
+      "skills": [
+        "Nature"
+      ],
+      "title": "Pursuing Doom"
+    }
+  },
+  "features": {
+    "classfeatures:4lGhbEjlEoGP4scl": {
+      "digest": "ac9ad54db8a915944ba20b61715e4050e7b8eee0b045e485a56b3a173c905c2e",
+      "style": "Diplomacy",
+      "title": "Wit"
+    },
+    "classfeatures:5HoEwzLDJGTCZtFa": {
+      "digest": "008d7083d7e888ca7af39a5248462b2d0f3e1cade3946ec697bbe9d19b4d633b",
+      "style": "Performance",
+      "title": "Battledancer"
+    },
+    "classfeatures:B7RMnrHwQHlezlJT": {
+      "digest": "497bc012fd1c973cbfb2c25a0b906edd7635c106d2413d8f8ef61de780a7bf27",
+      "style": "Athletics",
+      "title": "Gymnast"
+    },
+    "classfeatures:Jgid6Ja6Y879COlN": {
+      "digest": "8e74519154211a98cf5e225e32d5a24c896517293be06b8c12d9dd7cec07c1e4",
+      "style": "Deception",
+      "title": "Fencer"
+    },
+    "classfeatures:KBhwFjdptrKyN5EM": {
+      "digest": "1be3de33b750d4639c419809756f082f2ada50c6f1595b4d93cb53a20cc0a46d",
+      "style": "Intimidation",
+      "title": "Braggart"
+    },
+    "classfeatures:O3IX7rTxXWWvDVM3": {
+      "digest": "8c53d1219c3847e55d87f95b0371b27d905df08466a6e2aee506c2cbc1b33a1e",
+      "title": "Forensic Medicine Methodology"
+    },
+    "classfeatures:UIHUNNYZyQ3p4Vmo": {
+      "digest": "8b23afd2934d2f3a9ddb5264af12a73a264d90ad9321277fbf9bf36ed10380f5",
+      "title": "Interrogation Methodology"
+    },
+    "classfeatures:XKhg55V7WmpLrvqL": {
+      "digest": "2c3037089ec2a2a665e3c1a3a91d7cd0030ab8e573dc21e0c0c6d062526a6ffa",
+      "style": "Thievery",
+      "title": "Rascal"
+    },
+    "classfeatures:dmK1wya8GBi9MmCB": {
+      "digest": "a6554686ae4cc41bd91c7e7e39d62e17f3a437c4e4d46ed9c1de752ea139a9a8",
+      "title": "Skillful Lessons"
+    },
+    "classfeatures:g3mNzNphtVxyR9Xr": {
+      "digest": "066b0a1a987b19d84928ca2578f6e33ce142375146e06d28c1bff233802efb2f",
+      "title": "Empiricism Methodology"
+    },
+    "classfeatures:ln2Y1a4SxlU9sizX": {
+      "digest": "f7ae5822935b5ad5d0dc50837369b24f068e42a450a64c48b1b1837daf247446",
+      "title": "Alchemical Sciences Methodology"
+    },
+    "classfeatures:ppGGpc3Iv2NpAhys": {
+      "digest": "81c728a95e375e87a7f880ada4201f84d69a6a90579d3c44b3cd1f4b36a70d1f",
+      "title": "Palatine Detective"
+    },
+    "classfeatures:pthjQIK9pDxnbER6": {
+      "digest": "48945b6290a49ac39805181ff380126729762a2f7cfb6d84662021104fca080b",
+      "title": "Stylish Tricks"
+    }
+  }
+}

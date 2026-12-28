@@ -156,11 +156,11 @@ fn fixture_owner_survives_executor_drop_until_accepted_jobs_finish() {
 
     let builds = Arc::new(AtomicUsize::new(0));
     let fixture_builds = Arc::clone(&builds);
-    let (retrieval, artifact) = crate::test_support::fixture_retrieval().unwrap();
+    let artifact = crate::test_support::fixture_artifact().unwrap();
     let path = artifact.path();
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
         fixture_builds.fetch_add(1, Ordering::AcqRel);
-        Ok((retrieval, artifact))
+        Ok(artifact)
     });
     assert_eq!(builds.load(Ordering::Acquire), 1);
 

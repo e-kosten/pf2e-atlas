@@ -1,7 +1,7 @@
 //! Reuse published source addresses without storing a second model-input corpus.
 use crate::IndexError;
 use atlas_domain::{OwnedContentLocator, RecordKey};
-use atlas_embedding::PassageLayout;
+use atlas_embedding_contract::PassageLayout;
 #[cfg(any(test, feature = "test-support"))]
 use atlas_storage::ReadSession;
 #[cfg(any(test, feature = "test-support"))]
@@ -58,10 +58,10 @@ impl<'a> PassageLayoutReader<'a> {
         context: &'a crate::SourceArtifactBuildContext,
     ) -> Result<Option<Self>, IndexError> {
         let Some(profile) = context.search_profiles.iter().find(|profile| {
-            profile.unit_policy_version == atlas_embedding::EMBEDDING_UNIT_POLICY_VERSION
+            profile.unit_policy_version == atlas_embedding_contract::EMBEDDING_UNIT_POLICY_VERSION
                 && profile.segmentation_tokenizer_sha256
-                    == atlas_embedding::BASELINE_SEGMENTATION_TOKENIZER_SHA256
-                && profile.input_recipe == atlas_embedding::BASELINE_INPUT_RECIPE
+                    == atlas_embedding_contract::BASELINE_SEGMENTATION_TOKENIZER_SHA256
+                && profile.input_recipe == atlas_embedding_contract::BASELINE_INPUT_RECIPE
         }) else {
             return Ok(None);
         };

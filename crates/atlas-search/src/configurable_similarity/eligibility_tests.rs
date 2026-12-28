@@ -7,8 +7,9 @@ use serde_json::{Value, json};
 use std::{cell::Cell, path::Path};
 
 fn both_profiles(mut data: atlas_index::IndexBuildInput) -> atlas_index::IndexBuildInput {
-    let gemma =
-        atlas_index::SourceSearchProfileIdentity::from_spec(atlas_embedding::SEARCH_PROFILES[1]);
+    let gemma = atlas_index::SourceSearchProfileIdentity::from_spec(
+        atlas_embedding_contract::SEARCH_PROFILES[1],
+    );
     let mut units = data.semantic_units.clone();
     for unit in &mut units {
         unit.profile_id = gemma.profile_id.clone();

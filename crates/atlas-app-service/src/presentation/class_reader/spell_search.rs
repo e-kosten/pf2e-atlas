@@ -12,10 +12,7 @@ pub(super) fn project(
     slug: &str,
     retrieval: &AtlasRetrievalService,
 ) -> AppServiceResult<Option<ClassSpellSearchView>> {
-    let focus_filter = spell_filter(
-        SpellSet::Focus,
-        trait_filter(QuerySetMatch::IncludesAny, slug),
-    );
+    let focus_filter = focus_filter(trait_filter(QuerySetMatch::IncludesAny, slug));
     let focus = retrieval
         .has_eligible_record(&focus_filter)?
         .then(|| ReferenceFilterActionView {
@@ -46,7 +43,7 @@ pub(super) fn traditions(lists: Option<SpellLists>) -> ClassSpellSearchView {
     let traditions = lists
         .iter()
         .flat_map(SpellLists::alternatives)
-        .map(|(tradition, _)| list(tradition, SpellSet::Tradition))
+        .map(|(tradition, _)| list(tradition, None))
         .collect();
     ClassSpellSearchView {
         tradition_choice,
@@ -55,20 +52,9 @@ pub(super) fn traditions(lists: Option<SpellLists>) -> ClassSpellSearchView {
     }
 }
 
-#[derive(Clone, Copy)]
-enum SpellSet {
-    Focus,
-    Tradition,
-    Cantrips { common_only: bool },
-}
-
-fn spell_filter(set: SpellSet, scope: QueryPredicate) -> QueryPredicate {
-    let kinds: &[&str] = match set {
-        SpellSet::Focus => &["cantrip", "focus_spell"],
-        SpellSet::Tradition => &["cantrip", "spell"],
-        SpellSet::Cantrips { .. } => &["cantrip"],
-    };
-    let mut children = vec![
+fn focus_filter(scope: QueryPredicate) -> QueryPredicate {
+    let kinds: &[&str] = &["cantrip", "focus_spell"];
+    let children = vec![
         QueryPredicate::new(QueryExpression::In {
             field: "kind".into(),
             values: kinds
@@ -79,17 +65,10 @@ fn spell_filter(set: SpellSet, scope: QueryPredicate) -> QueryPredicate {
         QueryPredicate::new(QueryExpression::Compare {
             field: "spell.focus".into(),
             op: QueryCompare::Eq,
-            value: QueryLiteral::Boolean(matches!(set, SpellSet::Focus)),
+            value: QueryLiteral::Boolean(true),
         }),
         scope,
     ];
-    if matches!(set, SpellSet::Cantrips { common_only: true }) {
-        children.push(QueryPredicate::new(QueryExpression::Compare {
-            field: "rarity".into(),
-            op: QueryCompare::Eq,
-            value: QueryLiteral::String("common".into()),
-        }));
-    }
     QueryPredicate::new(QueryExpression::AllOf { children })
 }
 
@@ -97,28 +76,23 @@ pub(crate) fn browse(target: &Capability) -> Option<ReferenceFilterActionView> {
     let Capability::SpellList { tradition } = target else {
         return None;
     };
-    let mut action = list(*tradition, SpellSet::Tradition);
+    let mut action = list(*tradition, None);
     action.label = format!("Browse {} spells", tradition.as_str());
     Some(action)
 }
 
-fn list(tradition: SpellTradition, set: SpellSet) -> ReferenceFilterActionView {
+fn list(tradition: SpellTradition, cantrips: Option<bool>) -> ReferenceFilterActionView {
     let id = tradition.as_str();
-    let scope = QueryPredicate::new(QueryExpression::SetMatch {
-        field: "spell.traditions".into(),
-        op: QuerySetMatch::IncludesAny,
-        values: vec![id.into()],
-    });
     ReferenceFilterActionView {
-        label: match set {
-            SpellSet::Cantrips { .. } => format!("Browse {id} cantrips"),
+        label: match cantrips {
+            Some(_) => format!("Browse {id} cantrips"),
             _ => {
                 let mut title = format!("{id} spells");
                 title[..1].make_ascii_uppercase();
                 title
             }
         },
-        predicate: spell_filter(set, scope),
+        predicate: atlas_record::progression::spell_list_predicate(tradition, cantrips),
     }
 }
 
@@ -137,5 +111,5 @@ pub(crate) fn cantrips(effect: &atlas_domain::Effect) -> Option<ReferenceFilterA
         Benefit::SpellbookCantrips { .. } => true,
         _ => return None,
     };
-    Some(list(spell.tradition, SpellSet::Cantrips { common_only }))
+    Some(list(spell.tradition, Some(common_only)))
 }

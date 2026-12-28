@@ -55,12 +55,12 @@ validation_surface_for_path() {
     crates/atlas-app-model/* | crates/atlas-web/api-contract.json | crates/atlas-web/openapi.json | dev-tools/openapi/* | web/atlas-ui/src/generated/http.ts)
       printf 'rust web browser desktop windows-desktop\n' ;;
     crates/atlas-desktop-protocol/* | crates/atlas-web/build*.rs | crates/atlas-web/src/assets.rs | \
-    crates/atlas-runtime/src/desktop_reference* | crates/atlas-runtime/src/setup* | \
+    crates/atlas-maintenance/* | crates/atlas-runtime/embedding-seeds.json | \
     crates/atlas-runtime/src/runtime.rs | crates/atlas-runtime/src/paths*)
       printf 'rust browser desktop windows-desktop\n' ;;
     crates/atlas-foundry-model/*) printf 'rust source browser desktop\n' ;;
     crates/* | src/* | tests/* | build.rs) printf 'rust browser desktop\n' ;;
-    web/atlas-ui/e2e/readingUrl.ts) printf 'browser corpus web-format\n' ;;
+    web/atlas-ui/e2e/readingUrl.ts | web/atlas-ui/e2e/renderedContrast.ts) printf 'browser corpus web-format\n' ;;
     web/atlas-ui/e2e/devices/* | web/atlas-ui/playwright.devices.config.ts) printf 'browser web-format\n' ;;
     web/atlas-ui/e2e/* | web/atlas-ui/playwright.config.ts | web/atlas-ui/scripts/list-corpus-tests.mjs) printf 'corpus web-format\n' ;;
     web/atlas-ui/*.test.* | web/atlas-ui/*.spec.* | web/atlas-ui/vitest.config.* | web/atlas-ui/scripts/test/*) printf 'web browser\n' ;;

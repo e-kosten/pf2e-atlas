@@ -10,17 +10,23 @@ mod build_condition;
 mod class_choice;
 pub mod class_sources;
 pub mod companions;
+pub mod decisions;
+mod spell_list;
+pub use spell_list::spell_list_predicate;
 mod deferred;
+pub mod facts;
 pub use deferred::DeferredGrantPreparation;
 mod grant_predicate;
 mod rules;
 pub use rules::RuleInputs;
 mod identity;
 pub use identity::{
-    ProgressionSubject, attribute_minimum, capability, capability_key, companion_capability,
-    companion_subject_key, legacy_subject_candidate, legacy_subject_key, proficiency_rank,
-    selected_class_option, skill_rank, skill_rank_subject_key,
+    ProgressionSubject, attribute_minimum, build_condition, build_condition_key, capability,
+    capability_key, companion_capability, companion_subject_key, legacy_subject_candidate,
+    legacy_subject_key, proficiency_rank, selected_class_option, skill_rank,
+    skill_rank_subject_key,
 };
+pub mod feat_slots;
 mod mappings;
 mod outcomes;
 mod parse;
@@ -84,11 +90,13 @@ static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
 
 /// Canonical inputs in reference fingerprint order. Preparation reads the
 /// same bytes lazily, without hashing TOML formatting or filesystem order.
-pub const REFERENCE_INPUTS: [&str; 4] = [
+pub const REFERENCE_INPUTS: [&str; 6] = [
     companions::CATALOG,
     MAPPING_INPUT,
     GRANT_EVIDENCE,
     GRANT_REVIEWS,
+    decisions::DECLARATIONS,
+    feat_slots::DECLARATIONS,
 ];
 
 /// Identifies a reviewed mind for labeling an existing grant pool. Membership
@@ -392,6 +400,8 @@ impl ProgressionCandidate {
 
 impl ProgressionIndex {
     pub fn new() -> Result<Self, &'static str> {
+        decisions::validate()?;
+        feat_slots::validate()?;
         let mappings = prerequisite_mappings()?;
         Ok(Self {
             mappings: &mappings.mappings,

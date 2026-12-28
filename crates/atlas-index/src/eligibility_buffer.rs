@@ -11,6 +11,9 @@ use std::{
     },
 };
 
+// Keep the size-based allocation charge identical in measured and ordinary
+// builds. Only ready/disabled and the live byte budget govern admission.
+const COLLECT_METRICS: bool = cfg!(any(test, feature = "read-metrics"));
 const SLOTS: usize = 16;
 const ALLOCATION_ALLOWANCE: usize = 64;
 // One admitted setup command (raw prefix+unit SQL <= complete encoded key)
@@ -63,7 +66,9 @@ impl Budget {
                 live.checked_add(bytes).filter(|next| *next <= self.limit)
             })
             .ok()?;
-        self.peak.fetch_max(previous + bytes, Ordering::Relaxed);
+        if COLLECT_METRICS {
+            self.peak.fetch_max(previous + bytes, Ordering::Relaxed);
+        }
         Some(Charge {
             budget: Arc::clone(self),
             bytes,
@@ -277,7 +282,7 @@ impl EligibilityStore {
         );
         Self::build(limits)
     }
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "read-metrics"))]
     pub(crate) fn stats(&self) -> EligibilityStats {
         EligibilityStats {
             live: self.budget.live.load(Ordering::Relaxed),
@@ -290,8 +295,10 @@ impl EligibilityStore {
         EligibilityAccountingProbe(Arc::clone(&self.budget))
     }
     fn refuse(&mut self, hash: [u8; 32], reason: Refusal) {
-        self.stats.bypasses += 1;
-        self.stats.oversized += usize::from(reason.oversized());
+        if COLLECT_METRICS {
+            self.stats.bypasses += 1;
+            self.stats.oversized += usize::from(reason.oversized());
+        }
         if let Some(slot) = self.bypass[..self.limits.bypass_entries]
             .iter_mut()
             .find(|slot| slot.is_none())
@@ -344,11 +351,15 @@ impl EligibilityStore {
                     IndexError::Invalid("eligibility lookup entry disappeared".into())
                 })?;
             let json = entry.json.json()?;
-            self.stats.hits += 1;
+            if COLLECT_METRICS {
+                self.stats.hits += 1;
+            }
             return Ok(Some(json));
         }
         if self.stats.disabled || self.bypass.contains(&Some(digest)) {
-            self.stats.bypasses += 1;
+            if COLLECT_METRICS {
+                self.stats.bypasses += 1;
+            }
             return Ok(None);
         }
         if key_len > self.limits.key_bytes {
@@ -383,7 +394,9 @@ impl EligibilityStore {
                 return Ok(None);
             }
         };
-        self.stats.materializations += 1;
+        if COLLECT_METRICS {
+            self.stats.materializations += 1;
+        }
         populate(&mut ids)?;
         let json = match ids.finish() {
             Ok(json) => json,

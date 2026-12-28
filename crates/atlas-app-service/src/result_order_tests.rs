@@ -3,7 +3,7 @@ use crate::{
 };
 use atlas_app_model::*;
 use atlas_domain::ResultSort;
-use atlas_search::test_support::{input, open_input_fixture, record};
+use atlas_search::test_support::{input, prepare_input_fixture, record};
 use serde_json::json;
 fn fixture() -> crate::test_support::FixtureWorker {
     fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
@@ -28,7 +28,7 @@ fn fixture() -> crate::test_support::FixtureWorker {
             &"items:0000000000000002".parse().unwrap(),
             &"items:0000000000000003".parse().unwrap(),
         )?;
-        Ok(open_input_fixture(fixture)?)
+        Ok(prepare_input_fixture(fixture)?)
     }))
 }
 fn search(sort: Option<ResultSort>, criteria: SearchCriteria) -> SearchResultsRequest {

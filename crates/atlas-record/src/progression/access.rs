@@ -589,7 +589,7 @@ pub fn feat_facts(source: &SourceBackedRecord) -> Option<(u8, bool, bool, bool)>
     let traits = system.traits.as_value()?.value.as_value()?;
     Some((
         level,
-        traits.iter().any(|value| value == "skill"),
+        super::feat_slots::role(source).is_some_and(super::feat_slots::Role::skill),
         traits.iter().any(|value| value == "dedication"),
         traits.iter().any(|value| value == "multiclass"),
     ))
