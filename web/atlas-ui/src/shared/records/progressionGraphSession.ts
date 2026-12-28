@@ -46,7 +46,6 @@ import { measureProgressionCards } from "./progressionGraphCards";
 import {
   layoutProgression,
   type CardSize,
-  type GraphLayout,
   type LayoutChange,
 } from "./progressionGraphLayout";
 import {
@@ -80,7 +79,6 @@ import {
   seedPrerequisiteChains,
   subjectId,
   type GraphBranchPage,
-  type GraphContents,
   isComparison,
   type GraphChoice,
   type GraphDirection,
@@ -126,6 +124,19 @@ import {
   type RequirementOverview,
 } from "./recordExploreQueries";
 
+import {
+  applyGraphOperation,
+  rememberPool,
+  sameRelationship,
+  selectEntry,
+  storeRelationship,
+  type GraphFrame as Frame,
+  type GraphBookmark,
+  type GraphVisitSnapshot,
+} from "./progressionGraphTransition";
+
+export type { GraphBookmark, GraphVisitSnapshot } from "./progressionGraphTransition";
+
 export type GraphScope = { key: string; choices: readonly GraphChoice[] };
 export type GraphAction =
   GraphDirection | "collapse-up" | "collapse-down" | "hide" | "unpin";
@@ -134,45 +145,6 @@ export type BranchStatus =
   | { status: "ready" | "inspect" | "exhausted" | "pending" | "checking" }
   | { status: "failed"; error: Error; confirmed: boolean };
 
-type Frame = {
-  version: symbol;
-  layoutRevision?: symbol;
-  orientation: GraphOrientation;
-  graph: GraphModel;
-  contents: GraphContents;
-  canvas: GraphContents;
-  layout: GraphLayout;
-  logicalLayout: GraphLayout;
-};
-export type GraphBookmark = {
-  fullscreen?: boolean;
-  fullscreenTop?: number;
-  returnConnector?: string;
-  detailJump?: { fullscreen: boolean; top: number };
-  entry?: InspectorPosition;
-  details?: InspectorPosition;
-};
-
-export type GraphVisitSnapshot = {
-  undo?: GraphVisitSnapshot;
-  generation?: string;
-  active?: {
-    offer?: string;
-    anchor: string;
-    target: ProgressionTarget;
-    path?: string;
-    preview?: GraphItem;
-  };
-  poolVisits?: ReadonlyMap<string, ProgressionTarget>;
-  disclosures?: ReadonlyMap<string, boolean>;
-  frame?: Frame;
-  selected?: string;
-  relationship?: GraphRelationship;
-  relationshipFacts?: RelationshipFacts;
-  camera?: GraphCamera;
-  bookmark?: GraphBookmark;
-  staleError?: Error;
-};
 type Attachment = {
   queue: Promise<void>;
   requests: Map<string, { token: symbol; expanding: boolean }>;
@@ -242,21 +214,6 @@ function rootTarget(root: ProgressionGraphRoot): ProgressionTarget {
  * state belongs to the old evaluated target, including pending disclosures. */
 // A card identifies its offer. Remember an inspected subset separately so
 // selecting a sibling does not reset the level or alter the drawn evidence.
-function rememberPool(saved: GraphVisitSnapshot, reopen?: string) {
-  const visits = new Map(saved.poolVisits);
-  const binding = saved.active;
-  if (
-    binding &&
-    (binding.target.kind === "pool" || binding.target.kind === "choice") &&
-    !binding.preview
-  ) {
-    if (subjectId(binding.target) === binding.anchor) visits.delete(binding.anchor);
-    else visits.set(binding.offer ?? binding.anchor, binding.target);
-  }
-  if (reopen) visits.delete(reopen);
-  return visits.size ? visits : undefined;
-}
-
 export function transferGraph(
   saved: GraphVisitSnapshot | undefined,
   target: ProgressionTarget,
@@ -395,18 +352,6 @@ function actionKey(id: string, action: GraphAction, scope?: GraphScope) {
 
 function choiceOperationKey(id: string, choice: GraphChoice) {
   return JSON.stringify([id, choice.id, "choice"]);
-}
-
-function sameRelationship(first?: GraphRelationship, second?: GraphRelationship) {
-  if (first === second) return true;
-  if (!first || !second || first.id !== second.id || first.kind !== second.kind)
-    return false;
-  return (
-    first.kind === "connector" ||
-    (second.kind === "choice" &&
-      first.subject === second.subject &&
-      first.direction === second.direction)
-  );
 }
 
 function asError(error: unknown) {
@@ -1229,46 +1174,6 @@ async function reconcilePaths(
     if (graph === before) break;
   }
   return graph;
-}
-
-function storeRelationship(
-  saved: GraphVisitSnapshot,
-  relationship?: GraphRelationship,
-): GraphVisitSnapshot {
-  if (sameRelationship(saved.relationship, relationship)) return saved;
-  return {
-    ...saved,
-    relationship,
-    relationshipFacts: undefined,
-    bookmark: saved.bookmark && {
-      ...saved.bookmark,
-      details: undefined,
-      detailJump: undefined,
-    },
-  };
-}
-
-function selectEntry(
-  saved: GraphVisitSnapshot,
-  id: string,
-  rootId: string,
-  path?: GraphPath,
-): GraphVisitSnapshot {
-  const next = storeRelationship(saved);
-  if ((saved.selected ?? rootId) === id) return next;
-  const poolVisits = rememberPool(saved);
-  // The old inspector's focus and scroll position belong to its own entry.
-  return {
-    ...next,
-    selected: id,
-    poolVisits,
-    active: followVisit(saved, id, path),
-    bookmark: {
-      ...next.bookmark,
-      entry: { inspectorTop: 0 },
-      returnConnector: undefined,
-    },
-  };
 }
 
 function readRelationship(
@@ -2326,18 +2231,23 @@ export function useProgressionGraph(
       !owner.stale &&
       owner.requests.get(operation)?.token === token;
     const activeOwner = graphReadTarget(client.getQueryData<GraphVisitSnapshot>(key));
-    const current = () => {
-      if (!valid()) return false;
+    const applicable = (latest: GraphVisitSnapshot | undefined, frame: Frame) => {
+      if (
+        !valid() ||
+        latest?.staleError ||
+        latest?.generation !== generation ||
+        latest.frame?.version !== frame.version
+      )
+        return false;
       if (
         !scope &&
         !choices?.some((choice) => choice.kind === "access" && choice.route.path)
       )
         return true;
-      const latest = client.getQueryData<GraphVisitSnapshot>(key);
       const target = graphReadTarget(latest);
-      const item = latest?.frame?.canvas.items.get(id);
+      const item = latest.frame.canvas.items.get(id);
       return (
-        (latest?.selected ?? rootId) === id &&
+        (latest.selected ?? rootId) === id &&
         (target
           ? !!activeOwner && sameTarget(target, activeOwner)
           : !!item && !graphSubject(item))
@@ -2345,11 +2255,16 @@ export function useProgressionGraph(
     };
 
     const commit = owner.queue.then(async () => {
-      if (!current()) return;
-      const frame = client.getQueryData<GraphVisitSnapshot>(key)?.frame;
+      // Queue siblings can advance the frame before this operation starts.
+      // Once started, a replacement visit must not receive the old layout.
+      const saved = client.getQueryData<GraphVisitSnapshot>(key);
+      const frame = saved?.frame;
+      if (!frame || !applicable(saved, frame)) return;
+      const current = () =>
+        applicable(client.getQueryData<GraphVisitSnapshot>(key), frame);
       const target =
-        frame?.canvas.items.get(id) ?? (id === selected ? preview : undefined);
-      if (!frame || !target) return;
+        frame.canvas.items.get(id) ?? (id === selected ? preview : undefined);
+      if (!target) return;
       const painted = choiceConnectors(frame.canvas);
       let graph = incoming
         ? expandGraphBranch(frame.graph, target, [incoming])
@@ -2384,59 +2299,18 @@ export function useProgressionGraph(
       if (!current()) return;
       if (!next) throw new GraphClearanceError();
       beforeCommit(frame, next);
-      client.setQueryData<GraphVisitSnapshot>(key, (old) => {
-        if (!old) return old;
-        const selected = old.selected ?? rootId;
-        const nextSelected =
-          next.canvas.items.has(selected) ||
-          (old.active?.preview && !old.frame?.canvas.items.has(selected))
-            ? selected
-            : next.canvas.items.has(id)
-              ? id
-              : graph.anchor;
-        const relationship = old.relationship;
-        const staysSelected =
-          nextSelected === selected &&
-          (relationship?.kind !== "connector" ||
-            next.layout.edges.some(
-              (edge) =>
-                edge.id === relationship.id &&
-                edge.access === frame.canvas.relations.get(edge.id)?.access,
-            ));
-        const updated = staysSelected ? old : selectEntry(old, nextSelected, rootId);
-        const chosen = updated.active?.path;
-        const newCard = next.canvas.items.get(nextSelected);
-        const priorOffer = updated.active?.offer;
-        const supported =
-          !priorOffer || newCard?.arrivals?.some((a) => a.step.offer === priorOffer);
-        const retained =
-          !chosen ||
-          [...next.canvas.relations.values()].some((edge) =>
-            edge.access?.some((route) => route.path?.id === chosen),
-          );
-        return {
-          ...updated,
-          undo: { ...old, undo: undefined, camera: currentCamera.current },
-          poolVisits:
-            updated.poolVisits &&
-            new Map(
-              [...updated.poolVisits].filter(
-                ([anchor]) =>
-                  next.canvas.items.has(anchor) ||
-                  [...next.canvas.items.values()].some((card) =>
-                    card.arrivals?.some((a) => a.step.offer === anchor),
-                  ),
-              ),
-            ),
-          active:
-            !retained || !supported
-              ? undefined
-              : updated.active?.preview && next.canvas.items.has(updated.active.anchor)
-                ? { ...updated.active, preview: undefined }
-                : updated.active,
-          frame: next,
-        };
-      });
+      const camera = currentCamera.current;
+      client.setQueryData<GraphVisitSnapshot>(key, (old) =>
+        old && applicable(old, frame)
+          ? applyGraphOperation(old, {
+              before: frame,
+              next,
+              target: id,
+              rootId,
+              camera,
+            })
+          : old,
+      );
     });
     owner.queue = commit.catch(() => undefined);
     void commit.then(

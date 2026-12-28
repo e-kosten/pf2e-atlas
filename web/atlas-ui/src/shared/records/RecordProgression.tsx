@@ -1,3 +1,10 @@
+import {
+  useConnectionRead,
+  useAccessPages,
+  useDependentPages,
+  useOptionPages,
+} from "./useRecordProgressionPages";
+import { useListBranches, useRecordProgressionView } from "./useRecordProgressionView";
 import { progressionContextQuery } from "./progressionContextQueries";
 import { ProgressionPathSections } from "./progressionContext";
 import { ProgressionWays, opensOptions } from "./ProgressionListLinks";
@@ -6,7 +13,7 @@ import type { ProgressionTarget } from "../../app/progressionLocation";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { ListLinks, Qualifications, RequirementLink } from "./ProgressionListLinks";
 import type { ProgressionLinkView } from "../../generated/atlas";
-import { useCompleteList, useFirstListPage } from "./progressionListReads";
+import { useFirstListPage } from "./progressionListReads";
 import { ProgressionAccessRows } from "./ProgressionAccessRows";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
 import type { AccessGroup } from "./progressionAccessGroups";
@@ -14,9 +21,6 @@ import { ProgressionEntryEvidence } from "./ProgressionEntryEvidence";
 import { progressionScroller } from "./progressionScroller";
 import {
   ProgressionReadStatus,
-  listTarget,
-  rememberModeScroll,
-  type ListTarget,
   ProgressionListHeading,
   ProgressionListCount,
   type ListPart,
@@ -36,17 +40,8 @@ import {
 import { ProgressionOutcomes, SpellPoolLink } from "./ProgressionOutcomes";
 import { ProgressionCasting } from "./ProgressionCasting";
 import { ProgressionPoolLevel } from "./ProgressionLevelPicker";
-import {
-  lazy,
-  Suspense,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { lazy, Suspense, useCallback, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
@@ -103,7 +98,6 @@ import {
 } from "./progressionAccessPresentation";
 import { ClassAdvancement } from "./ReferenceProfiles";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
-import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import {
   conditionRows,
   flatPrerequisites,
@@ -111,29 +105,12 @@ import {
   requirementChildren,
   walkProgressionRequirements,
 } from "./progressionRequirements";
+import { scopeProgressionVisit, type ContributionFocus } from "./progressionVisit";
 import {
-  followProgressionVisit,
-  progressionListHandoff,
-  progressionVisitKey,
-  recordVisitSubject,
-  progressionVisitQueryOptions,
-  retainProgressionVisit,
-  scopeProgressionVisit,
-  type ContributionFocus,
-  type ProgressionViewState,
-} from "./progressionVisit";
-import { recordReadingVisit, useRecordReadingVisit } from "./recordExploreLocation";
-import {
-  optionPagesQuery,
   type ProgressionRecordRoot,
   type ProgressionContributionRead,
-  progressionResultsQuery,
-  progressionAccessQuery,
-  prepareProgressionList,
   progressionListQueries,
-  progressionConnectionsQuery,
   progressionListSelection,
-  type ConnectionRead,
   type RecordListSection,
 } from "./recordExploreQueries";
 
@@ -143,7 +120,6 @@ import {
 } from "./progressionRequirementPresentation";
 
 const ProgressionGraph = lazy(() => import("./ProgressionGraph"));
-type ProgressionMode = "list" | "graph";
 interface ProgressionContext {
   initialPage?: ProgressionGraphPageView;
   visitScope?: string;
@@ -162,7 +138,6 @@ interface ProgressionContext {
 
 type ProgressionEntry = ProgressionPageView["entries"][number];
 type ProgressionWitness = ProgressionEntry["witnesses"][number];
-const NO_EXPANDED_BRANCHES: readonly string[] = [];
 const NO_SHOWN_PREREQUISITES: ReadonlySet<string> = new Set();
 
 export function RecordProgression(
@@ -178,85 +153,6 @@ export function RecordProgression(
   ) : (
     <RecordProgressionContent {...props} />
   );
-}
-
-function useListBranches(
-  visit: string,
-  generation: string,
-  visitSubject: ProgressionTarget | RecordNavigationView,
-  cancel?: () => void,
-) {
-  const client = useQueryClient();
-  const router = useAtlasRouter();
-  // A spell collection shares a requirement with provider disclosures.
-  // Its expandable member rows use their own independent list of paths.
-  const historyKey = progressionVisitKey(
-    visit,
-    generation,
-    visitSubject,
-    "kind" in visitSubject && visitSubject.kind === "requirement"
-      ? "member-expansion"
-      : "expanded",
-  );
-  const { data: expandedBranches } = useQuery({
-    ...progressionVisitQueryOptions,
-    queryKey: historyKey,
-    queryFn: () => NO_EXPANDED_BRANCHES,
-    initialData: NO_EXPANDED_BRANCHES,
-    enabled: false,
-  });
-  const viewKey = useMemo(
-    () => progressionVisitKey(visit, generation, visitSubject, "view"),
-    [generation, visitSubject, visit],
-  );
-  const entry: ProgressionViewState = {
-    scroll: {},
-  };
-  const { data: view } = useQuery({
-    ...progressionVisitQueryOptions,
-    queryKey: viewKey,
-    queryFn: () => entry,
-    initialData: entry,
-    enabled: false,
-  });
-  const restoredHandoff = useRef<{ visitKey: typeof viewKey; linkKey: string }>(
-    undefined,
-  );
-  const rememberHandoff = useCallback(
-    (key: string) => {
-      progressionListHandoff(router, client, visit, generation, visitSubject, key);
-    },
-    [router, client, visit, generation, visitSubject],
-  );
-  const restoreHandoff = useCallback(
-    (key: string, link: HTMLElement) => {
-      if (
-        progressionListHandoff(router, client, visit, generation, visitSubject) !== key
-      )
-        return;
-      const restored = restoredHandoff.current;
-      if (restored?.visitKey === viewKey && restored.linkKey === key) return;
-      // Keep the bookmark for later history traversal, but restore it once per mount.
-      restoredHandoff.current = { visitKey: viewKey, linkKey: key };
-      // A later page may mount after the reader has already accepted input.
-      if (link.ownerDocument.activeElement === link.ownerDocument.body)
-        link.focus({ preventScroll: true });
-    },
-    [router, client, visit, generation, visitSubject, viewKey],
-  );
-  function setBranchExpanded(key: string, open: boolean) {
-    if (expandedBranches.includes(key) !== open) cancel?.();
-    client.setQueryData<readonly string[]>(historyKey, (current) => {
-      if (!current || current.includes(key) === open) return current;
-      return open ? [...current, key] : current.filter((item) => item !== key);
-    });
-  }
-
-  return {
-    view,
-    viewKey,
-    branches: { expandedBranches, setBranchExpanded, rememberHandoff, restoreHandoff },
-  };
 }
 
 function RecordProgressionContent({
@@ -282,315 +178,28 @@ function RecordProgressionContent({
   reloadLabel?: string;
 }) {
   const generation = detail.artifact_generation;
-  const router = useAtlasRouter();
-  const readingVisit = useRecordReadingVisit();
-  const visit = scopeProgressionVisit(router, workspace.visit);
   const transition = workspace.transition;
-  const client = useQueryClient();
-  const selection = detail.selected;
-  const visitSubject = useMemo(
-    () => recordVisitSubject({ selected: selection, visitScope: detail.visitScope }),
-    [selection, detail.visitScope],
-  );
-  const { view, viewKey, branches } = useListBranches(
-    visit,
-    generation,
-    visitSubject,
-    transition.cancel,
-  );
-  useLayoutEffect(
-    () => retainProgressionVisit(router, client, visit, generation, visitSubject),
-    [router, client, visit, generation, visitSubject],
-  );
-  const [target, setTarget] = useState<ListTarget>();
-  // A focused group can render before either outgoing stream. Only seed it
-  // from the same provider and binding as the active List or Graph visit.
-  const initialPage =
-    initialContribution?.artifact_generation === generation &&
-    initialContribution.record.navigation.record_key === selection.record_key &&
-    initialContribution.visit_scope === detail.visitScope
-      ? initialContribution.result.page
-      : undefined;
-  const initialRoute = initialPage?.links.find(
-    (link) =>
-      link.contribution?.group_id === initialFocus?.group &&
-      link.contribution?.decision_id === initialFocus?.decision &&
-      (!initialFocus?.member || link.route.id === initialFocus.member),
-  );
-  const focused =
-    initialFocus && initialRoute
-      ? {
-          focus: initialFocus,
-          section: accessSection(initialRoute.route, false).key,
-          explicit: true,
-        }
-      : undefined;
   const mode = transition.mode;
-  const switchingFrom = useRef<ProgressionMode>(undefined);
   const preparingGraph = mode === "list" && transition.pending === "graph";
   const stagingGraph = mode === "list" && Boolean(transition.onGraphPrepared);
-  const surface = useRef<HTMLDivElement>(null);
-  const pendingReaderRestore = useRef<{
-    key: typeof viewKey;
-    mode: ProgressionMode;
-    offset: number;
-    cancel: () => void;
-  }>(undefined);
-  useLayoutEffect(() => {
-    const panel = surface.current;
-    const scroller = progressionScroller(panel);
-    if (!panel || !scroller) return;
-    const offset = client.getQueryData<ProgressionViewState>(viewKey)?.scroll[mode];
-    const cachedVisit = client.getQueryCache().find({ queryKey: viewKey, exact: true });
-    const stillCurrent = () =>
-      cachedVisit && client.getQueryCache().get(cachedVisit.queryHash) === cachedVisit;
-    let active = true;
-    const pending =
-      offset == null ? undefined : { key: viewKey, mode, offset, cancel: finish };
-    pendingReaderRestore.current = pending;
-    const stillPending = () =>
-      active && pending && pendingReaderRestore.current === pending;
-    function finish() {
-      pendingReaderRestore.current = undefined;
-      observer?.disconnect();
-    }
-    const restoreScroll = () => {
-      if (waitingForRoute || !stillPending() || !pending || !stillCurrent()) return;
-      if (scroller.scrollHeight - scroller.clientHeight + 1 < pending.offset) return;
-      scroller.scrollTop = pending.offset;
-      finish();
-    };
-    const cancelForScroll = (event: Event) => {
-      if (event.defaultPrevented || !stillPending()) return;
-      const target = event.target;
-      if (
-        target instanceof Element &&
-        target !== scroller &&
-        progressionScroller(target) !== scroller
-      )
-        return;
-      finish();
-    };
-    const cancelForScrollKey = (event: Event) => {
-      if (!(event instanceof KeyboardEvent)) return;
-      if (
-        !["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(
-          event.key,
-        )
-      )
-        return;
-      const target = event.target;
-      if (
-        target instanceof HTMLElement &&
-        (target.closest("input, textarea, select, [contenteditable]") ||
-          (event.key === " " && target.closest("button, [role=button]")))
-      )
-        return;
-      cancelForScroll(event);
-    };
-    const cancelForScrollbar = (event: Event) => {
-      if (event.target === scroller) cancelForScroll(event);
-    };
-    const observer =
-      pending && typeof ResizeObserver !== "undefined"
-        ? new ResizeObserver(restoreScroll)
-        : undefined;
-    const scrollEvents = scroller === document.scrollingElement ? document : scroller;
-    const location = router.state.location;
-    // Restore after the router has applied its own page scroll for this entry.
-    let waitingForRoute = router.state.status === "pending";
-    const stopWaitingForRoute = router.subscribe("onRendered", ({ toLocation }) => {
-      if (toLocation.state.__TSR_key !== location.state.__TSR_key) return;
-      waitingForRoute = false;
-      restoreScroll();
-    });
-    let departureOffset: number | undefined;
-    // The destination can change the shell's scroll range before the reader unmounts.
-    const stopWatchingRoute = router.subscribe("onBeforeLoad", (event) => {
-      if (
-        !event.fromLocation ||
-        recordReadingVisit(router, event.fromLocation) !== readingVisit ||
-        stillPending()
-      )
-        return;
-      departureOffset =
-        recordReadingVisit(router, event.toLocation) === readingVisit
-          ? undefined
-          : scroller.scrollTop;
-    });
-    restoreScroll();
-    if (stillPending()) {
-      observer?.observe(panel);
-      observer?.observe(scroller);
-      scrollEvents.addEventListener("wheel", cancelForScroll, { passive: true });
-      scrollEvents.addEventListener("touchmove", cancelForScroll, { passive: true });
-      scrollEvents.addEventListener("keydown", cancelForScrollKey);
-      scrollEvents.addEventListener("pointerdown", cancelForScrollbar);
-    }
-    return () => {
-      stopWatchingRoute();
-      stopWaitingForRoute();
-      const restored = !stillPending();
-      if (!restored) finish();
-      active = false;
-      scrollEvents.removeEventListener("wheel", cancelForScroll);
-      scrollEvents.removeEventListener("touchmove", cancelForScroll);
-      scrollEvents.removeEventListener("keydown", cancelForScrollKey);
-      scrollEvents.removeEventListener("pointerdown", cancelForScrollbar);
-      // A toggle already captured the outgoing offset before changing mode.
-      const stored = stillCurrent()
-        ? client.getQueryData<ProgressionViewState>(viewKey)
-        : undefined;
-      const scrollTop = departureOffset ?? scroller.scrollTop;
-      const rememberedSwitch = switchingFrom.current === mode;
-      if (rememberedSwitch) switchingFrom.current = undefined;
-      if (
-        restored &&
-        stored &&
-        !rememberedSwitch &&
-        stored.scroll[mode] !== scrollTop
-      ) {
-        client.setQueryData(viewKey, {
-          ...stored,
-          scroll: { ...stored.scroll, [mode]: scrollTop },
-        });
-      }
-    };
-  }, [client, readingVisit, router, mode, viewKey]);
-  // A fresh focused URL owns the initial jump. A revisited entry already
-  // has a position. Capture that distinction once, before restoration runs.
-  const pendingContributionFocus = useRef(view.scroll.list == null);
-  useLayoutEffect(() => {
-    const panel = surface.current;
-    if (
-      !initialFocus ||
-      !initialRoute ||
-      !panel ||
-      mode !== "list" ||
-      !pendingContributionFocus.current
-    )
-      return;
-    const controller = new AbortController();
-    const finish = () => {
-      pendingContributionFocus.current = false;
-      controller.abort();
-    };
-    const locate = () => {
-      const group = panel.querySelector<HTMLElement>(
-        `[data-decision="${CSS.escape(initialFocus.decision)}"][data-input-group="${CSS.escape(initialFocus.group)}"]`,
-      );
-      // The List measures its outline while rows have boxes but are hidden.
-      // Wait for the opening batch to release before handing focus to a link.
-      if (
-        !group ||
-        group.closest('.progression-list-layout[aria-busy="true"]') ||
-        !group.getClientRects().length
-      )
-        return;
-      const member =
-        initialFocus.member &&
-        group.querySelector<HTMLElement>(
-          `[data-contribution-route="${CSS.escape(initialFocus.member)}"]`,
-        );
-      if (initialFocus.member && !member) return;
-      const destination = member || group;
-      const link = destination.querySelector<HTMLElement>("a,button");
-      if (!link) return;
-      link.focus({ preventScroll: true });
-      if (document.activeElement !== link) return;
-      destination.scrollIntoView?.({ block: "center" });
-      finish();
-    };
-    const observer = new MutationObserver(locate);
-    observer.observe(panel, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: ["aria-busy", "hidden", "style"],
-    });
-    controller.signal.addEventListener("abort", () => observer.disconnect());
-    for (const event of ["pointerdown", "keydown", "wheel", "touchstart"])
-      panel.addEventListener(event, finish, {
-        signal: controller.signal,
-        passive: true,
-      });
-    locate();
-    return () => controller.abort();
-  }, [initialFocus, initialRoute, mode]);
-  function rememberMode(destination?: ListTarget) {
-    const pending = pendingReaderRestore.current;
-    const pendingOffset =
-      pending?.key === viewKey && pending.mode === mode ? pending.offset : undefined;
-    const scrollTop =
-      pendingOffset ?? progressionScroller(surface.current)?.scrollTop ?? 0;
-    switchingFrom.current = mode;
-    client.setQueryData<ProgressionViewState>(
-      viewKey,
-      (previous) =>
-        previous && {
-          ...previous,
-          scroll: rememberModeScroll(previous.scroll, mode, scrollTop, destination),
-        },
-    );
-  }
-
-  // Only the graph staged for this switch should consume the List jump.
-  if (mode === "graph" && target) setTarget(undefined);
-
+  const {
+    changeMode,
+    surface,
+    initialPage,
+    branches,
+    listJump,
+    graphKey,
+    visit,
+    cancelReaderRestore,
+    followGraph,
+  } = useRecordProgressionView({
+    detail,
+    initialFocus,
+    initialContribution,
+    workspace,
+  });
   if (!detail.progression) {
     return <p>No linked progression is available for this record.</p>;
-  }
-  function followGraph(graph: GraphVisitSnapshot, openOptions?: boolean) {
-    // The destination will scroll to Options once its rows have rendered.
-    const offset = openOptions
-      ? undefined
-      : progressionScroller(surface.current)?.scrollTop;
-    const snapshot = {
-      view: {
-        scroll: { ...view.scroll, graph: offset },
-      } satisfies ProgressionViewState,
-      expanded: branches.expandedBranches,
-      graph,
-    };
-    if (transition.follow) return transition.follow(snapshot);
-    return followProgressionVisit(
-      router,
-      client,
-      {
-        readingVisit,
-        workspaceVisit: workspace.visit,
-        generation,
-        subject: visitSubject,
-      },
-      snapshot,
-    );
-  }
-
-  function changeMode(next: ProgressionMode, recoveryTrigger?: HTMLElement) {
-    let destination: ListTarget | undefined;
-    if (next === "graph" && mode === "list") {
-      const saved = client.getQueryData<GraphVisitSnapshot>(
-        progressionVisitKey(visit, generation, visitSubject, "graph"),
-      );
-      destination = listTarget(
-        surface.current,
-        progressionScroller(surface.current),
-        !!saved?.frame || !!focused,
-      );
-    }
-    setTarget(destination);
-    transition.request(
-      next,
-      () => rememberMode(destination),
-      () =>
-        prepareProgressionList(
-          client,
-          selection.record_key,
-          generation,
-          detail.visitScope,
-        ),
-      recoveryTrigger,
-    );
   }
   const viewControl = (
     <ProgressionModeControl
@@ -642,15 +251,15 @@ function RecordProgressionContent({
           }
         >
           <ProgressionGraph
-            listTarget={target ?? (view.scroll.graph == null ? focused : undefined)}
+            listTarget={listJump}
             initialPage={initialPage}
-            key={JSON.stringify(viewKey)}
+            key={graphKey}
             detail={detail}
             workspace={workspace.fillPane}
             visit={visit}
             surface={surface}
             getScroller={() => progressionScroller(surface.current)}
-            onReaderJump={() => pendingReaderRestore.current?.cancel()}
+            onReaderJump={cancelReaderRestore}
             onReference={onReference}
             onReload={onReload}
             reloadLabel={reloadLabel}
@@ -1038,29 +647,15 @@ function useRecordConnections(
   };
 }
 
-function useConnectionRead(
-  read: ConnectionRead,
-  selection: RecordNavigationView,
-  context: ProgressionContext,
-) {
-  const options = progressionConnectionsQuery(
-    useQueryClient(),
-    selection.record_key,
-    context.generation,
-    read.direction,
-    read.scope,
-    context.visitScope,
-  );
-  const query = useInfiniteQuery({ ...options, enabled: read.enabled });
-  useCompleteList(options.queryKey, query, read.enabled);
-  return { read, options, query };
-}
-
 function connectionParts(
   {
     read: { direction, scope, sectionKey },
     query,
-    options,
+    pages,
+    pagesKey,
+    retry,
+    partial,
+    retired,
   }: ReturnType<typeof useConnectionRead>,
   context: ProgressionContext,
   optionInstructions?: readonly string[],
@@ -1068,7 +663,7 @@ function connectionParts(
   const initial =
     direction === "outgoing" &&
     (scope === "outcomes" || scope === "declared_grants") &&
-    !isArtifactGenerationChanged(query.error)
+    !retired
       ? context.initialPage?.links.filter(({ route }) => {
           // Keep a focused member until its own stream catches up, even
           // when the other outgoing stream has already completed.
@@ -1078,9 +673,6 @@ function connectionParts(
       : undefined;
   if (query.isPending && !initial?.length) return [];
   const heading = sectionTitles[sectionKey];
-  const pages = isArtifactGenerationChanged(query.error)
-    ? undefined
-    : query.data?.pages;
   const links =
     pages?.flatMap((page) => {
       const supplemental: ProgressionGraphLinkView[] = [];
@@ -1149,7 +741,6 @@ function connectionParts(
       group.kind === "granted_by" &&
       entries.length > 0 &&
       rows.every(({ route }) => route.kind === "declared_grant");
-    const partial = query.hasNextPage || query.isFetching || Boolean(query.error);
     const populated = !!(
       entries.length ||
       notes?.length ||
@@ -1173,7 +764,7 @@ function connectionParts(
     return {
       ...group,
       title,
-      stream: JSON.stringify(options.queryKey),
+      stream: pagesKey,
       compact: true,
       navigable: populated,
       body: (
@@ -1332,11 +923,7 @@ function connectionParts(
           {index === groups.length - 1 && (
             <ProgressionReadStatus
               error={query.error}
-              retry={() =>
-                void (query.isFetchNextPageError
-                  ? query.fetchNextPage()
-                  : query.refetch())
-              }
+              retry={retry}
               onReload={context.onReload}
               reloadLabel={context.reloadLabel}
               pending={query.hasNextPage && !query.isPlaceholderData}
@@ -1539,14 +1126,13 @@ function DirectOptions({
   first: ProgressionAccessPageView;
 }) {
   const { generation, onReload, reloadLabel } = context;
-  const read = optionPagesQuery(owner, generation, owner.visit_scope, first, provider);
-  const query = useInfiniteQuery(read);
-  useCompleteList(read.queryKey, query);
-  const rows = isArtifactGenerationChanged(query.error)
-    ? []
-    : query.data.pages.flatMap((page) => page.entries);
+  const { rows, pagesKey, query, partial, retry } = useOptionPages(
+    owner,
+    generation,
+    first,
+    provider,
+  );
   const captionFor = recordCaptions(rows.map((row) => ({ ...row, label: row.title })));
-  const partial = !!(query.isFetching || query.error || query.hasNextPage);
   const groups = new Map<number | null, ProgressionAccessEntryView[]>();
   const collection =
     owner.kind === "pool" || owner.kind === "requirement" || !!controls;
@@ -1580,7 +1166,7 @@ function DirectOptions({
                   ? featLevelLabel(groupLevel)
                   : undefined
               }
-              data-progression-pages={JSON.stringify(read.queryKey)}
+              data-progression-pages={pagesKey}
             >
               {entries.map((entry) => {
                 const { navigation, title, level, requirements } = entry;
@@ -1657,7 +1243,7 @@ function DirectOptions({
       )}
       <ProgressionReadStatus
         error={query.error}
-        retry={() => void query.fetchNextPage()}
+        retry={retry}
         onReload={onReload}
         reloadLabel={reloadLabel}
         pending={query.hasNextPage}
@@ -1904,39 +1490,17 @@ function AccessResults({
   if (pool?.kind === "access" && pool.access_pool === "fixed_grants")
     kind = "fixed_grant";
   else kind = pool ? "access_pool" : "access_providers";
-  const options = progressionAccessQuery(
-    selection.record_key,
-    context.generation,
+  const { entries, pagesKey, query, partial, retry, loaded } = useAccessPages(
+    selection,
+    context,
     ancestryRoutes ? "ancestry_routes" : pool,
-    false,
-    context.visitScope,
+    initialPage,
   );
-  const query = useInfiniteQuery({
-    ...options,
-    initialData: initialPage
-      ? {
-          pages: [
-            {
-              page: initialPage,
-              queryKey: options.queryKey,
-            },
-          ],
-          pageParams: [0],
-        }
-      : undefined,
-  });
-  useCompleteList(options.queryKey, query);
-  const pages = isArtifactGenerationChanged(query.error)
-    ? undefined
-    : query.data?.pages;
-  const entries = pages?.flatMap(({ page }) => page.entries) ?? [];
   const hasEntries = entries.length > 0;
   const captionFor = recordCaptions(
     entries.map((e) => ({ ...e, label: e.title })),
     context.parent,
   );
-  const pagesKey = JSON.stringify(options.queryKey);
-  const partial = !!(query.hasNextPage || query.error || query.isFetching);
   const commonLevel =
     !partial && selectionNotes
       ? sharedSelectionLevel(
@@ -2002,15 +1566,13 @@ function AccessResults({
           )}
         />
       )}
-      {pool && pages && !partial && !hasEntries && (
+      {pool && loaded && !partial && !hasEntries && (
         <p>No linked options in this pool.</p>
       )}
       {query.isPending && <LoadingStatus label="Loading progression…" />}
       <ProgressionReadStatus
         error={query.error}
-        retry={() =>
-          void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
-        }
+        retry={retry}
         onReload={context.onReload}
         reloadLabel={context.reloadLabel}
         pending={query.hasNextPage && !query.isPlaceholderData}
@@ -2053,36 +1615,11 @@ function ProgressionResults({
   context: ProgressionContext;
   initialPage?: ProgressionPageView;
 }) {
-  const { generation } = context;
-  const read = {
-    kind: "required_by",
-  } as const;
-  const options = progressionResultsQuery(
-    selection.record_key,
-    generation,
-    read,
-    context.visitScope,
+  const { entries, pagesKey, query, partial, retry } = useDependentPages(
+    selection,
+    context,
+    initialPage,
   );
-  const query = useInfiniteQuery({
-    ...options,
-    initialData: initialPage
-      ? {
-          pages: [
-            {
-              page: initialPage,
-            },
-          ],
-          pageParams: [0],
-        }
-      : undefined,
-    staleTime: Infinity,
-    retry: false,
-  });
-  useCompleteList(options.queryKey, query);
-  const pages = isArtifactGenerationChanged(query.error)
-    ? undefined
-    : query.data?.pages;
-  const entries = pages?.flatMap(({ page }) => page.entries) ?? [];
   const captionFor = recordCaptions(
     entries.map((e) => ({ ...e, label: e.title })),
     context.parent,
@@ -2092,13 +1629,10 @@ function ProgressionResults({
       <ProgressionListCount
         section="required_by"
         count={entries.length}
-        partial={!!(query.hasNextPage || query.error || query.isFetching)}
+        partial={partial}
       />
       {entries.length > 0 && (
-        <ul
-          className="record-progression__relations"
-          data-progression-pages={JSON.stringify(options.queryKey)}
-        >
+        <ul className="record-progression__relations" data-progression-pages={pagesKey}>
           {conditionRows(
             entries.map((entry) => ({
               entry,
@@ -2150,9 +1684,7 @@ function ProgressionResults({
       {query.isPending && <LoadingStatus label="Loading progression…" />}
       <ProgressionReadStatus
         error={query.error}
-        retry={() =>
-          void (query.isFetchNextPageError ? query.fetchNextPage() : query.refetch())
-        }
+        retry={retry}
         onReload={context.onReload}
         reloadLabel={context.reloadLabel}
         pending={query.hasNextPage && !query.isPlaceholderData}

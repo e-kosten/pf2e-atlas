@@ -1,9 +1,10 @@
-import { isCollection } from "./progressionContextQueries";
+import type { ListTarget } from "./ProgressionListLayout";
+import { useProgressionGraphInspector } from "./useProgressionGraphInspector";
 import { ProgressionPoolLevel } from "./ProgressionLevelPicker";
 import { ProgressionControls } from "./progressionContext";
 import { supportingPaths } from "./progressionGraphPaths";
-import { ChoiceSourceJump, SourceRecord } from "./ChoiceProgression";
-import { opensOptions, Qualifications, ListLinks } from "./ProgressionListLinks";
+import { ChoiceSourceJump } from "./ChoiceProgression";
+import { Qualifications, ListLinks } from "./ProgressionListLinks";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
   progressionScrollBounds,
@@ -11,33 +12,10 @@ import {
   progressionScroller,
   trackProgressionReading,
 } from "./progressionScroller";
-import { conditionRows } from "./progressionRequirements";
-import { ProgressionInspectorGroup } from "./ProgressionInspectorGroup";
-import { requirementPhrase } from "./progressionRequirementPresentation";
-import {
-  accessSelector,
-  levelGroupFacts,
-  qualificationDetails,
-} from "./progressionAccessPresentation";
-import { ProgressionAccessRows, type GroupState } from "./ProgressionAccessRows";
-import { recordCaptions } from "./progressionRecordIdentity";
-import { requirementChildren } from "./progressionRequirements";
-import { ProgressionRelationshipIdentity, ReadRecord } from "./ProgressionRelationship";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GraphPathChooser } from "./GraphPathChooser";
 import { Button, Empty, Segmented, type TooltipProps } from "antd";
-import {
-  ArrowDown,
-  ArrowRight,
-  Check,
-  Plus,
-  Minus,
-  Info,
-  LocateFixed,
-  Maximize2,
-  RotateCw,
-  Undo2,
-} from "lucide-react";
+import { ArrowDown, ArrowRight, Check, Maximize2, RotateCw, Undo2 } from "lucide-react";
 import {
   useContext,
   useEffect,
@@ -61,7 +39,6 @@ import {
   loadingFeedbackDelay,
   useDelayedLoading,
 } from "../ui/LoadingStatus";
-import { InlineIconButton } from "../ui/actions/InlineAction";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -69,17 +46,10 @@ import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { ReferenceHelpHost } from "./ReferenceHelpHost";
 import {
   isJoin,
-  contributionSegments,
-  contributionEdgeId,
   graphNodeId,
   isComparison,
   graphSubject,
-  type Arrival,
-  linkedTarget,
-  type GraphChoice,
   type GraphDirection,
-  type GraphItem,
-  subjectId,
   type GraphPath,
 } from "./progressionGraphModel";
 import {
@@ -91,36 +61,21 @@ import {
 import {
   GraphClearanceError,
   canRestoreGraph,
-  useOpeningInspection,
   useProgressionGraph,
-  type BranchInspection,
-  type BranchStatus,
   type GraphAction,
   type GraphScope,
   type GraphBookmark,
   type GraphVisitSnapshot,
-  type Operation,
   type ProgressionGraphRoot,
 } from "./progressionGraphSession";
+import { SpellListBrowse } from "./ProgressionOutcomes";
+import { contributionGroupKey } from "./progressionContributionGroups";
 import {
-  ProgressionGrants,
-  SpellListBrowse,
-  SpellPoolLink,
-} from "./ProgressionOutcomes";
-import { ProgressionCasting } from "./ProgressionCasting";
-import { memberRoleKey, contributionGroupKey } from "./progressionContributionGroups";
-import { ContributionSubject, DecisionHeading } from "./ProgressionContributions";
-import {
-  inspectorGroups,
   contributionSections,
-  duplicateContributionCommands,
-  levelSections,
   sectionOptions,
   type InspectedChoice,
   type InspectorSection,
   inspectorRowKey,
-  completedInspectorSection,
-  inspectorRowPresentation,
   inspectorRowNode,
   type InspectorRow,
 } from "./progressionGraphInspection";
@@ -128,23 +83,17 @@ import {
   useInspectorBookmark,
   type InspectorPosition,
 } from "./progressionInspectorBookmark";
-import {
-  AccessRequirements,
-  ProgressionConnectionDetails,
-} from "./ProgressionConnectionDetails";
-import type { ExpansionFraming, GraphViewport } from "./progressionGraphCamera";
+import { ProgressionConnectionDetails } from "./ProgressionConnectionDetails";
+import type { GraphViewport } from "./progressionGraphCamera";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 import { edgeStyle } from "./progressionGraphLayout";
 import {
   connectionStyles,
   connectionTreatment,
-  downstreamConnections,
   type ConnectionTreatment,
 } from "./progressionGraphPresentation";
 import { ProgressionError } from "./ProgressionError";
 import {
-  progressionQuery,
-  choiceMembersQuery,
   progressionNeedsReload,
   progressionGraphIncomingQuery,
   progressionGraphRootQuery,
@@ -157,12 +106,14 @@ import {
   ProgressionActivation,
   ProgressionSubjectLink,
 } from "./ProgressionSubjectLink";
+import { isOptionSection } from "./progressionSections";
 import {
-  accessSection,
-  isOptionSection,
-  needsSectionFamily,
-  optionRulesFor,
-} from "./progressionSections";
+  GraphSection,
+  DirectionSection,
+  GraphActionError,
+  highlightGroup,
+} from "./ProgressionGraphInspector";
+import { useGraphCanvasCommands } from "./useGraphCanvasCommands";
 import "./progressionGraph.css";
 
 export { prepareProgressionGraph } from "./progressionGraphSession";
@@ -180,7 +131,6 @@ const layoutOptions = (
   tooltip: { title: name, trigger: layoutTooltipTrigger },
 }));
 
-import type { ListTarget } from "./ProgressionListLayout";
 type GraphProps = {
   listTarget?: ListTarget;
   initialPage?: ProgressionGraphPageView;
@@ -349,46 +299,17 @@ function GraphWorkspace({
   const graph = useProgressionGraph(root, visit, surface, !!onPrepared, initialPage);
   const { frame, selected, connector, relationship, layoutRequest } = graph;
   const [highlightKey, setHighlightKey] = useState<string>();
-  const selectedRecord =
-    graph.activeTarget?.kind === "record" ? graph.activeTarget.record_key : undefined;
-  const selectionKey = graph.activeTarget ? subjectId(graph.activeTarget) : selected;
   const generation =
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
-  const needsFamily =
-    !!selectedRecord &&
-    graph.inspection
-      .get("down")
-      ?.rows.some(
-        ({ choice }) => choice.kind === "access" && needsSectionFamily(choice.route),
-      );
-  const family = useQuery({
-    ...progressionQuery(
-      selectedRecord ?? "",
-      root.kind === "record" ? root.detail.artifact_generation : root.generation,
-      { kind: "family" },
-      false,
-      graph.activeTarget?.visit_scope,
-    ),
-    enabled: !!needsFamily,
-  });
-  const upstream = useOpeningInspection(selectionKey, graph.inspection.get("up"));
-  const collection = isCollection(graph.activeTarget, graph.context);
-  const showPreparedAnswers =
-    !!graph.context?.controls?.length ||
-    collection ||
-    graph.activeTarget?.kind === "choice";
-  const scanned = graph.inspection.get("down");
-  const downstream = useOpeningInspection(
+  const {
     selectionKey,
-    scanned && needsFamily
-      ? {
-          ...scanned,
-          pending: scanned.pending || family.isPending,
-          error: scanned.error ?? family.error ?? undefined,
-        }
-      : scanned,
-    showPreparedAnswers,
-  );
+    upstream,
+    downstream,
+    collection,
+    awaitingFamily,
+    retryInspection,
+    inspectorFor,
+  } = useProgressionGraphInspector(graph, generation);
   const relationshipKey = relationship?.id;
   const layoutPending = layoutRequest?.status === "pending";
   const preparationError =
@@ -471,11 +392,6 @@ function GraphWorkspace({
     placement.fullscreen,
     relationshipKey,
   );
-  const cameraIntent = useRef(0);
-  const pendingExpansion = useRef<(ExpansionFraming & { version: symbol }) | undefined>(
-    undefined,
-  );
-  const [expansionOverflow, setExpansionOverflow] = useState(false);
   const inspectorButton = useRef<HTMLButtonElement>(null);
   const backToGraphButton = useRef<HTMLButtonElement>(null);
   const layoutControl = useRef<HTMLDivElement>(null);
@@ -501,6 +417,22 @@ function GraphWorkspace({
   const restoreConnectionJump = useRef<GraphBookmark["detailJump"]>(undefined);
   const focusInspector = useRef(false);
   const inspectDirection = useRef<GraphDirection>(undefined);
+  const {
+    registerCameraIntent,
+    consumeExpansion,
+    expansionOverflow,
+    setExpansionOverflow,
+    operate,
+    retryIncomingConnections,
+  } = useGraphCanvasCommands({
+    graph,
+    activeBody,
+    inspectorHeading,
+    fullscreenActive,
+    fullscreen: placement.fullscreen,
+    select,
+    pendingTarget,
+  });
   useLayoutEffect(() => {
     if (!ready) return;
     const panel = activeBody.current;
@@ -543,7 +475,7 @@ function GraphWorkspace({
       (!choice &&
         !target.focus &&
         [...graph.inspection.values()].some((branch) => branch.pending)) ||
-      (needsFamily && family.isPending)
+      awaitingFamily
     )
       return;
     const pane = progressionScrollOwner(panel);
@@ -627,13 +559,6 @@ function GraphWorkspace({
       pane.scrollBy(0, targetBounds.top - bounds.top);
     entryReading.current?.anchorAt(start);
   });
-  const focusBeforeChange = useRef<{
-    element: HTMLElement;
-    card?: string;
-    group?: string;
-    direction?: GraphDirection;
-  }>(null);
-
   useLayoutEffect(() => {
     const heading = inspectorHeading.current;
     if (heading && focusInspector.current) {
@@ -650,57 +575,6 @@ function GraphWorkspace({
     )
       inspectDirection.current = undefined;
   }, [selected, relationshipKey, graph.inspection]);
-
-  useEffect(() => {
-    const focus = focusBeforeChange.current;
-    if (!focus) return;
-    const active = document.activeElement;
-    if (active !== focus.element && active !== document.body) {
-      focusBeforeChange.current = null;
-      return;
-    }
-    if (focus.element.isConnected) return;
-    focusBeforeChange.current = null;
-    const card =
-      focus.card &&
-      [
-        ...(activeBody.current?.querySelectorAll<HTMLButtonElement>(
-          "[data-graph-node]",
-        ) ?? []),
-      ].find((node) => node.dataset.graphNode === focus.card);
-    const action = focus.direction
-      ? inspectorHeading.current
-          ?.closest("aside")
-          ?.querySelector<HTMLButtonElement>(`[data-expand="${focus.direction}"]`)
-      : null;
-    const groupAction =
-      focus.group &&
-      activeBody.current?.querySelector<HTMLButtonElement>(
-        `[data-group-key="${CSS.escape(focus.group)}"] button`,
-      );
-    if (card) restoreGraphCardFocus(card);
-    else
-      (groupAction || action || inspectorHeading.current)?.focus({
-        preventScroll: true,
-      });
-  }, [frame, graph.branches]);
-
-  function registerCameraIntent() {
-    cameraIntent.current++;
-    pendingExpansion.current = undefined;
-    setExpansionOverflow(false);
-  }
-
-  function consumeExpansion(version: symbol) {
-    const request = pendingExpansion.current;
-    if (
-      request?.version !== version ||
-      fullscreenActive.current !== placement.fullscreen
-    )
-      return;
-    pendingExpansion.current = undefined;
-    return request;
-  }
 
   function inspectorOuterScroller() {
     return placement.fullscreen
@@ -1005,84 +879,6 @@ function GraphWorkspace({
     if (card) restoreGraphCardFocus(card);
   }
 
-  function operate(
-    id: string,
-    action: GraphAction,
-    trigger: HTMLElement,
-    choice?: GraphChoice,
-    scope?: GraphScope,
-  ) {
-    if (trigger.hasAttribute("data-direction")) select(id);
-    const expanding = action === "up" || action === "down";
-    if (!expanding) registerCameraIntent();
-    const intent = cameraIntent.current;
-    const hadFocus = document.activeElement === trigger;
-    graph.operate(
-      id,
-      action,
-      (before, after) => {
-        if (expanding && intent === cameraIntent.current) {
-          // Several queued commits can reach the canvas in a single React render.
-          const queued = pendingExpansion.current;
-          pendingExpansion.current = {
-            version: after.version,
-            anchor: id,
-            before: queued?.before ?? before.layout,
-          };
-        }
-        // Drawing a focused incoming member opens its exact group. Keep a
-        // bulk draw across unrelated groups on the original subject.
-        const focusedChoice =
-          choice ?? (scope?.choices.length === 1 ? scope.choices[0] : undefined);
-        if (
-          intent === cameraIntent.current &&
-          action === "up" &&
-          focusedChoice?.kind === "access" &&
-          focusedChoice.contribution &&
-          after.canvas.items.has(focusedChoice.source)
-        ) {
-          const { contribution, source, route } = focusedChoice;
-          pendingTarget.current = {
-            subject: source,
-            section: accessSection(route, false, undefined, focusedChoice.fromLink).key,
-            focus: {
-              decision: contribution.decision_id,
-              group: contribution.group_id,
-              member: route.id,
-            },
-            explicit: true,
-          };
-          return;
-        }
-        const active = document.activeElement;
-        const focused =
-          active === document.body && hadFocus
-            ? trigger
-            : active instanceof HTMLElement
-              ? active
-              : undefined;
-        if (!focused || !activeBody.current?.contains(focused)) return;
-        const card = focused
-          .closest(".progression-graph__node")
-          ?.querySelector<HTMLButtonElement>("[data-graph-node]");
-        if (focused === trigger && trigger.hasAttribute("data-direction") && card) {
-          restoreGraphCardFocus(card);
-          return;
-        }
-        const fold = focused.dataset.collapse;
-        focusBeforeChange.current = {
-          element: focused,
-          group: focused.closest<HTMLElement>("[data-group-key]")?.dataset.groupKey,
-          card: card?.dataset.graphNode,
-          direction: fold === "up" || fold === "down" ? fold : undefined,
-        };
-      },
-      choice,
-      undefined,
-      scope,
-    );
-  }
-
   function transfer(fullscreen: boolean) {
     registerCameraIntent();
     const body = activeBody.current;
@@ -1220,11 +1016,18 @@ function GraphWorkspace({
     );
   }
   const statuses = graph.branches.get(selected);
-  const { contents, layout } = frame;
-  const item =
-    graph.preview ??
-    contents.items.get(selected) ??
-    contents.items.get(frame.graph.anchor)!;
+  const { layout } = frame;
+  const {
+    item,
+    paths,
+    through,
+    countsDiffer,
+    activeProvider,
+    optionRules,
+    qualifications,
+    optionSource,
+    groups,
+  } = inspectorFor(frame);
   const navigation = item.navigation;
   const headerHasRecord =
     !placement.fullscreen &&
@@ -1237,55 +1040,7 @@ function GraphWorkspace({
     readerSelection && navigation && sameSelection(navigation, readerSelection);
   const activeTarget = graph.activeTarget;
   const pivot = !connector && selected !== graph.rootId && activeTarget;
-  const paths = new Map<string, GraphPath>();
-  for (const edge of frame.canvas.relations.values()) {
-    if (
-      connector
-        ? edge.id !== connector.id
-        : edge.target !== selected && edge.source !== selected
-    )
-      continue;
-    for (const route of edge.access ?? []) {
-      const path = route.path;
-      if (path?.label) paths.set(subjectId(path.owner), path);
-    }
-  }
   const directions = ["up", "down"] as const;
-  const activeProvider = upstream?.choiceOverview?.active;
-  const optionSource =
-    (activeTarget?.kind === "choice" || collection) &&
-    !graph.ambiguous &&
-    downstream?.choiceOverview?.options
-      ? activeProvider
-      : undefined;
-  const instructions = [
-    ...(downstream?.optionInstructions ?? []),
-    ...(downstream?.choiceOverview?.options
-      ? (downstream.choiceOverview.node.qualifications ?? [])
-      : []),
-  ];
-  const optionRules = optionRulesFor(optionSource?.choice, graph.context, instructions);
-  const sourceName = graph.ambiguous
-    ? undefined
-    : (graph.arrival?.label ?? activeProvider?.provider.label);
-  const through = sourceName && "Through " + sourceName;
-  const qualifications = new Set(
-    graph.ambiguous
-      ? item.qualifications
-      : [
-          ...(downstream?.qualifications ?? item.qualifications ?? []),
-          ...(collection ? (activeProvider?.choice.qualifications ?? []) : []),
-        ],
-  );
-  if (through) qualifications.delete(through);
-  for (const rule of optionSource?.choice.qualifications ?? [])
-    qualifications.delete(rule);
-  for (const instruction of instructions) qualifications.delete(instruction);
-  for (const arrival of item.arrivals ?? [])
-    qualifications.delete("Through " + arrival.label);
-  const countsDiffer =
-    item.arrivals?.some((a) => !!a.count) &&
-    new Set(item.arrivals.map((a) => a.count)).size > 1;
   const jumpToDirection = {
     up: () => focusInspectorSection(inspectorHeading.current, "up"),
     down: () => focusInspectorSection(inspectorHeading.current, "down"),
@@ -1311,36 +1066,6 @@ function GraphWorkspace({
     </div>
   );
   const hiding = graph.operation("hide");
-  const groups = {
-    up: inspectorGroups(
-      selected,
-      "up",
-      contents,
-      layout.edges,
-      upstream?.rows ?? [],
-    ).map((section) =>
-      upstream && !upstream.pending && !upstream.error
-        ? completedInspectorSection(section)
-        : section,
-    ),
-    down: inspectorGroups(
-      selected,
-      "down",
-      contents,
-      layout.edges,
-      downstream?.rows ?? [],
-      {
-        family: family.data?.result,
-        outcomePages: downstream?.outcomePages,
-        options: downstream?.choiceOverview?.options,
-        optionInstructions: graph.ambiguous ? undefined : optionRules,
-      },
-    ).map((section) =>
-      downstream && !downstream.pending && !downstream.error
-        ? completedInspectorSection(section)
-        : section,
-    ),
-  };
   const controls = activeTarget && !graph.ambiguous && (
     <ProgressionControls
       key="path-controls"
@@ -1733,32 +1458,7 @@ function GraphWorkspace({
                 >
                   <ProgressionError
                     error={incomingError}
-                    retry={() => {
-                      if (
-                        document.activeElement?.closest(
-                          '[aria-label="Initial incoming connections"]',
-                        )
-                      ) {
-                        const anchor =
-                          activeBody.current?.querySelector<HTMLButtonElement>(
-                            `[data-graph-node="${CSS.escape(graph.rootId)}"]`,
-                          );
-                        if (anchor) restoreGraphCardFocus(anchor);
-                      }
-                      const intent = cameraIntent.current;
-                      void graph.recoverInitialIncoming(
-                        retryIncoming,
-                        (before, after) => {
-                          if (intent === cameraIntent.current) {
-                            pendingExpansion.current = {
-                              version: after.version,
-                              anchor: graph.rootId,
-                              before: pendingExpansion.current?.before ?? before.layout,
-                            };
-                          }
-                        },
-                      );
-                    }}
+                    retry={() => retryIncomingConnections(retryIncoming)}
                   />
                 </section>
               )}
@@ -1892,11 +1592,7 @@ function GraphWorkspace({
                   grouped={useGroups && single}
                   expandAll={bulk}
                   bulkOperation={expanding}
-                  retry={() => {
-                    graph.retryInspection(direction);
-                    if (direction === "down" && needsFamily && family.error)
-                      void family.refetch();
-                  }}
+                  retry={() => retryInspection(direction)}
                   collapsible={complete && graph.pruning.has(action)}
                   operation={graph.operation(action)}
                   operate={(action, trigger) =>
@@ -2013,329 +1709,6 @@ function GraphWorkspace({
   );
 }
 
-function GraphSection({
-  section,
-  direction,
-  graph,
-  complete,
-  single,
-  grouped,
-  onHighlight: setHighlightKey,
-  operate,
-  rowHandlers,
-  introduction,
-  onReload,
-  reloadLabel,
-}: {
-  section: InspectorSection;
-  direction: GraphDirection;
-  graph: ReturnType<typeof useProgressionGraph>;
-  complete: boolean;
-  single: boolean;
-  grouped: boolean;
-  onHighlight: (key?: string) => void;
-  operate: (
-    id: string,
-    action: GraphAction,
-    trigger: HTMLElement,
-    choice?: GraphChoice,
-    scope?: GraphScope,
-  ) => void;
-  introduction?: ReactNode;
-  rowHandlers: Omit<Parameters<typeof InspectionRows>[0], "rows" | "direction">;
-  onReload?: () => void;
-  reloadLabel?: string;
-}) {
-  const { selected } = graph;
-  const action = direction === "up" ? "collapse-up" : "collapse-down";
-  return renderGroup(section);
-  function renderGroup(group: InspectorSection, level = false): ReactNode {
-    const levels = !grouped || level ? [] : levelSections(group);
-    const inputs = level ? [] : contributionSections(group);
-    const decisions = new Set(inputs.map((input) => input.contribution.decision_id));
-    const ordinaryGrants = group.grants?.filter(
-      ({ id, table }) => table || !decisions.has(id),
-    );
-    const first = group.rows[0];
-    const context = group.contribution;
-    const start =
-      inputs.length > 0 && direction === "down" && group.kind !== "contributes_to";
-    const key = JSON.stringify([selected, direction, group.key]);
-    const traced = graph.context?.traced_member;
-    const open =
-      graph.disclosures?.get(key) ??
-      (!!context ||
-        !level ||
-        section.rows.length <= 10 ||
-        (!!traced &&
-          group.rows.some(
-            (row) =>
-              "choice" in row &&
-              row.choice.kind === "access" &&
-              row.choice.route.path?.answer === traced,
-          )));
-    const duplicate =
-      open && inputs.length > 0
-        ? duplicateContributionCommands(group.rows, inputs)
-        : undefined;
-    const sameScope =
-      open && inputs.length === 1 && group.rows.length === inputs[0].rows.length;
-    const { total, shown, choices, display } = sectionOptions(group.rows, direction);
-    // The visible row can draw its own path. Keep removal on the group,
-    // and keep the draw command available when the row is collapsed.
-    const singleMember = context && open && total === 1;
-    const scope = { key: group.key, choices };
-    const path =
-      first && "choice" in first && first.choice.kind === "access"
-        ? first.choice.route.path
-        : undefined;
-    const input = context?.input.visit_scope
-      ? graph.frame?.canvas.items.get(graphNodeId(context.input))
-      : undefined;
-    const supplier = input?.arrivals?.find((a) => a.step.offer === path?.inputOffer);
-    const inputPath =
-      (direction === "up" && path?.label) ||
-      (supplier && (input?.arrivals?.length ?? 0) > 1
-        ? "Through " + supplier.label
-        : input?.visitLabel);
-    const label = context
-      ? [context.provider.label + " with " + context.input.label, inputPath]
-          .filter(Boolean)
-          .join(" · ")
-      : level
-        ? `${section.title}, ${group.title}`
-        : group.title;
-    const adding = graph.operation(direction, scope);
-    const removing = graph.operation(action, scope);
-    const error =
-      adding?.status === "failed"
-        ? adding.error
-        : removing?.status === "failed"
-          ? removing.error
-          : undefined;
-    const some = group.rows.some(
-      (row) =>
-        !!row.connector &&
-        !("choice" in row && row.choice.kind === "access" && row.choice.comparison),
-    );
-    const missing = group.rows.some(
-      (row) =>
-        "choice" in row &&
-        !row.connector &&
-        !(row.choice.kind === "access" && row.choice.comparison),
-    );
-    const canRemove =
-      complete &&
-      some &&
-      ((choices.length > 0 &&
-        choices.every(
-          (choice) => choice.kind === "access" && choice.route.kind !== "reference",
-        )) ||
-        graph.canCollapse(action, scope));
-    return (
-      <section
-        key={key}
-        aria-label={single && !level ? undefined : label}
-        className={
-          !grouped
-            ? undefined
-            : level
-              ? "progression-graph__level"
-              : "progression-graph__branch-rows"
-        }
-        data-group-key={grouped ? key : undefined}
-        data-group-section={group.key}
-        tabIndex={!grouped && group.kind === "direct_options" ? -1 : undefined}
-      >
-        {grouped && error && (
-          <GraphActionError
-            error={error}
-            onReload={onReload}
-            reloadLabel={reloadLabel}
-          />
-        )}
-        <ProgressionInspectorGroup
-          label={label}
-          title={group.title}
-          subject={
-            context && (
-              <ContributionSubject
-                facts={inputPath ? [inputPath] : undefined}
-                record={
-                  group.kind === "contributes_to" ? context.provider : context.input
-                }
-              />
-            )
-          }
-          grouped={grouped}
-          open={open}
-          total={complete && !sameScope && !singleMember ? total : undefined}
-          rowCount={
-            complete && !sameScope && !singleMember ? display.length : undefined
-          }
-          shown={shown}
-          drawLabel={
-            direction === "down" && isCollection(graph.activeTarget, graph.context)
-              ? "Draw members"
-              : undefined
-          }
-          toggle={() => graph.setDisclosure(key, !open)}
-          highlight={(active) => setHighlightKey(active ? key : undefined)}
-          draw={
-            complete && missing && ((!duplicate?.draw && !singleMember) || adding)
-              ? {
-                  operation: adding,
-                  run: (e) =>
-                    operate(selected, direction, e.currentTarget, undefined, scope),
-                }
-              : undefined
-          }
-          remove={
-            canRemove && (!duplicate?.remove || removing)
-              ? {
-                  operation: removing,
-                  run: (e) =>
-                    operate(selected, action, e.currentTarget, undefined, scope),
-                }
-              : undefined
-          }
-        >
-          {!level && introduction}
-          {(!level || context) && group.notes?.map((note) => <p key={note}>{note}</p>)}
-          {group.selectionLevel != null && (
-            <strong>Level {group.selectionLevel}</strong>
-          )}
-          {context &&
-            (direction === "up" || group.kind === "contributes_to") &&
-            first &&
-            "choice" in first &&
-            first.choice.kind === "access" && (
-              <DecisionHeading
-                context={context}
-                route={first.choice.route}
-                guidance={
-                  direction === "up" ? context.input_label : context.input_condition
-                }
-              />
-            )}
-          {ordinaryGrants && (
-            <ProgressionGrants
-              grants={ordinaryGrants}
-              schedules={{
-                isOpen: (id) => graph.disclosures?.get(id) === true,
-                setOpen: graph.setDisclosure,
-              }}
-            />
-          )}
-          {inputs.map((child, index) => (
-            <div key={child.key} className="progression-graph__decision">
-              {start && child.headingKey !== inputs[index - 1]?.headingKey && (
-                <DecisionHeading context={child.contribution} route={child.route} />
-              )}
-              {renderGroup(child, true)}
-            </div>
-          ))}
-          {group.rows.length > 0 &&
-            (levels.length ? (
-              levels.map((child) => renderGroup(child, true))
-            ) : (
-              <InspectionRows
-                rows={
-                  inputs.length
-                    ? display.filter(
-                        (row) =>
-                          !(
-                            "choice" in row &&
-                            row.choice.kind === "access" &&
-                            row.choice.contribution
-                          ),
-                      )
-                    : display
-                }
-                group={
-                  grouped ||
-                  group.declaredGrants ||
-                  group.grants ||
-                  group.notes?.length ||
-                  group.kind === "providers" ||
-                  group.kind === "native_ancestry" ||
-                  group.kind === "selectable"
-                    ? group
-                    : undefined
-                }
-                groupState={
-                  direction === "up" && !group.declaredGrants && !context
-                    ? {
-                        scope: key,
-                        expanded: [...(graph.disclosures ?? [])]
-                          .filter(([, open]) => open)
-                          .map(([id]) => id),
-                        setExpanded: graph.setDisclosure,
-                        partial: !complete,
-                      }
-                    : undefined
-                }
-                direction={direction}
-                {...rowHandlers}
-              />
-            ))}
-          {group.casting && (
-            <ProgressionCasting
-              schedule={group.casting}
-              schedules={{
-                isOpen: (id) => graph.disclosures?.get(id) === true,
-                setOpen: graph.setDisclosure,
-              }}
-            />
-          )}
-        </ProgressionInspectorGroup>
-      </section>
-    );
-  }
-}
-
-function highlightGroup(
-  groups: Record<GraphDirection, InspectorSection[]>,
-  selected: string,
-  key: string,
-) {
-  const edges = new Set<string>(),
-    nodes = new Set<string>();
-  for (const direction of ["up", "down"] as const) {
-    for (const section of groups[direction]) {
-      const group = [
-        section,
-        ...levelSections(section),
-        ...contributionSections(section),
-      ].find((item) => JSON.stringify([selected, direction, item.key]) === key);
-      if (!group) continue;
-      for (const row of group.rows) {
-        if (!row.connector) continue;
-        edges.add(row.connector);
-        if (
-          "choice" in row &&
-          row.choice.kind === "access" &&
-          row.choice.contribution
-        ) {
-          const { source, target, contribution } = row.choice;
-          for (const [from, to, leg] of contributionSegments(
-            source,
-            target,
-            contribution,
-          )) {
-            edges.add(contributionEdgeId(from, to, leg));
-            nodes.add(from);
-            nodes.add(to);
-          }
-        }
-        const node = inspectorRowNode(row, direction);
-        if (node) nodes.add(node);
-      }
-    }
-  }
-  return { nodes, edges };
-}
-
 function focusInspectorSection(
   heading: HTMLElement | null,
   direction: GraphDirection,
@@ -2362,594 +1735,6 @@ function focusInspectorSection(
 
 // Only request a member proof when its title is opened. A shared pool can
 // use one representative read for display, never for a scoped destination.
-function MemberTitlePath({
-  arrival,
-  owner,
-  member,
-  generation,
-  label,
-  expected,
-}: {
-  arrival: Arrival;
-  owner: Exclude<ProgressionTarget, { kind: "record" }>;
-  member: string;
-  generation: string;
-  label: string;
-  expected: ProgressionTarget;
-}) {
-  const query = useQuery(choiceMembersQuery(owner, generation, [member], arrival.step));
-  const entry = query.data?.entries[0];
-  if (query.isPending) return <span role="status">Loading {arrival.label}…</span>;
-  const candidates = entry?.actions?.filter(
-    (action) =>
-      action.subject.kind === expected.kind &&
-      (action.subject.kind === "record"
-        ? action.subject.record_key === member
-        : expected.kind !== "record" && action.subject.key === expected.key),
-  );
-  const destination = candidates?.length === 1 ? candidates[0] : undefined;
-  const target = destination
-    ? linkedTarget(destination)
-    : entry &&
-        !entry.actions?.length &&
-        expected.kind === "record" &&
-        !expected.visit_scope
-      ? expected
-      : undefined;
-  if (!target)
-    return (
-      <Button type="link" size="small" onClick={() => void query.refetch()}>
-        Retry {arrival.label}
-      </Button>
-    );
-  return (
-    <ProgressionSubjectLink
-      subject={target}
-      label={label}
-      mode="graph"
-      openOptions={!!destination && opensOptions(destination)}
-    >
-      {arrival.label}
-    </ProgressionSubjectLink>
-  );
-}
-
-function InspectionRows({
-  generation,
-  ambiguous,
-  currentOffer,
-  rows,
-  groupState,
-  group,
-  direction,
-  subject,
-  tracedMember,
-  visibleNotes,
-  onOperate,
-  inspectableNode,
-  onFollow,
-  onDetails,
-  onReference,
-  operationFor,
-}: {
-  generation: string;
-  ambiguous?: readonly Arrival[];
-  currentOffer?: string;
-  rows: InspectorRow[];
-  group?: InspectorSection;
-  groupState?: GroupState;
-  direction: GraphDirection;
-  subject: GraphItem;
-  tracedMember?: string;
-  visibleNotes: ReadonlySet<string>;
-  onOperate: (row: InspectedChoice, action: GraphAction, trigger: HTMLElement) => void;
-  inspectableNode: (row: InspectorRow, direction: GraphDirection) => string | undefined;
-  onFollow: (id: string, trigger: HTMLElement, path?: GraphPath) => void;
-  onDetails: (
-    row: InspectorRow,
-    direction: GraphDirection,
-    trigger: HTMLElement,
-  ) => void;
-  onReference: (event: MouseEvent<HTMLElement>, record: RecordNavigationView) => void;
-  operationFor: (choice: GraphChoice) => Operation | undefined;
-}) {
-  const roles = new Set<string>();
-  const firstAlternate = new Map<string, string>();
-  const shown = conditionRows(rows, (row) =>
-    "choice" in row && row.choice.kind === "dependent"
-      ? row.choice.conditionKey
-      : undefined,
-  ).map(({ row, first, key }) => ({
-    row,
-    role: (() => {
-      if (!("choice" in row && row.choice.kind === "access" && row.choice.contribution))
-        return;
-      const context = row.choice.contribution;
-      const role = memberRoleKey(context, row.choice.route);
-      if (roles.has(role)) return;
-      roles.add(role);
-      return [context.member_label, context.restriction].filter(Boolean).join(" · ");
-    })(),
-    heading:
-      first && key && "choice" in row && row.choice.kind === "dependent"
-        ? row.choice.requirementLabel
-        : undefined,
-    display: inspectorRowPresentation(row, subject, direction, group),
-  }));
-  for (const { row, display } of shown)
-    if (
-      "choice" in row &&
-      row.choice.kind === "access" &&
-      row.choice.alternate &&
-      row.choice.read &&
-      !firstAlternate.has(row.choice.read.record_key)
-    )
-      firstAlternate.set(row.choice.read.record_key, display.id);
-  const repeats = new Map<string, (readonly string[])[]>();
-  if (direction === "up")
-    for (const { display } of shown) {
-      const group = repeats.get(display.label) ?? [];
-      group.push(display.facts);
-      repeats.set(display.label, group);
-    }
-  const captionFor = recordCaptions(
-    shown.map(({ display }) => display),
-    subject,
-  );
-  return (
-    <ProgressionAccessRows
-      className="progression-graph__rows"
-      items={shown}
-      state={groupState}
-      rowKey={({ display }) => display.id}
-      describe={({ row, display }) => ({
-        label: display.label,
-        routes:
-          "choice" in row ? row.occurrences?.map((choice) => choice.route) : undefined,
-        identity: display.identity,
-        route:
-          "choice" in row && row.choice.kind === "access"
-            ? row.choice.route
-            : undefined,
-      })}
-      renderRow={(item, onFocus, subgroup) => {
-        const { row, display } = item;
-        const known = "choice" in row ? undefined : row;
-        const choice = "choice" in row ? row.choice : undefined;
-        const { id, label, level, facts, description, navigation, hasDetails } =
-          display;
-        const selector =
-          choice?.kind === "access" ? accessSelector(choice.route) : undefined;
-        const owner =
-          selector && subgroup?.dedications?.get(selector.dedication)?.[0] === item
-            ? selector.dedication_title
-            : undefined;
-        const caption = captionFor(display, subgroup?.mixedKinds);
-        const shared =
-          subgroup?.level != null && choice?.kind === "access"
-            ? levelGroupFacts(choice.route, display.comparison)
-            : undefined;
-        const comparison =
-          shared || subgroup?.dedications ? undefined : display.comparison;
-        const access = choice?.kind === "access" ? choice : undefined;
-        const supplier = access?.supplier?.choice;
-        const current = !!currentOffer && currentOffer === supplier?.step?.offer;
-        const cap =
-          supplier?.offer_maximum != null
-            ? "Up to level " + supplier.offer_maximum
-            : undefined;
-        const summary = comparison
-          ? []
-          : choice?.kind === "access" &&
-              ((direction === "up" &&
-                (choice.action?.role === "provider" ||
-                  choice.action?.role === "decision" ||
-                  choice.action?.role === "pool")) ||
-                (direction === "down" && choice.action?.role === "pool"))
-            ? (shared ?? facts).filter(
-                (note) =>
-                  !visibleNotes.has(note) &&
-                  note !== cap &&
-                  note !== supplier?.step?.pool_title,
-              )
-            : (shared ?? facts);
-        const actionTarget = caption?.disambiguates
-          ? label + " (" + caption.text + ")"
-          : label;
-        const connection = row.connector;
-        const via = "choice" in row ? row.via : undefined;
-        const node = connection || via ? inspectableNode(row, direction) : undefined;
-        const contribution = choice?.kind === "access" && choice.contribution;
-        // A contributor can also grant the very same record independently.
-        const origin =
-          contribution && group?.kind === "contributes_to"
-            ? contribution.provider.label
-            : group?.kind === "fixed_grants" &&
-                choice?.kind === "access" &&
-                "mechanism" in choice.route &&
-                choice.route.award?.receipt.spell
-              ? group.title
-              : undefined;
-        const path = access?.route.path;
-        const peers = repeats.get(label);
-        const distinct =
-          peers && peers.length > 1
-            ? facts.find(
-                (note) => peers.filter((other) => other.includes(note)).length === 1,
-              )
-            : undefined;
-        const qualifier =
-          supplier?.step?.pool_title || cap
-            ? [supplier?.step?.pool_title && supplier.title, cap]
-                .filter(Boolean)
-                .join(" · ")
-            : access?.alternate
-              ? access.action?.title
-              : direction === "up" && contribution
-                ? path?.label
-                : distinct;
-        const actionLabel = [
-          origin ? actionTarget + " via " + origin : actionTarget,
-          qualifier,
-        ]
-          .filter(Boolean)
-          .join(" · ");
-        const titleTarget =
-          display.target &&
-          (access?.action ||
-            access?.contribution ||
-            access?.route.path?.answer ||
-            display.target.kind !== "record" ||
-            display.target.visit_scope)
-            ? display.target
-            : undefined;
-        const member = direction === "down" && subject.step && path?.answer;
-        const variants =
-          direction === "up" && "choice" in row && row.occurrences
-            ? row.occurrences
-            : access?.variants;
-        const routes =
-          ambiguous &&
-          !member &&
-          variants?.flatMap((route) => {
-            if (route.kind !== "access" || !route.action) return [];
-            const proof = route.route.path?.evidence;
-            const via = ambiguous.find(
-              (a) => a.step.offer === (proof?.predecessor ?? proof?.step.offer),
-            );
-            return via ? [{ ...via, target: linkedTarget(route.action) }] : [];
-          });
-        const alternatives = member
-          ? ambiguous
-          : routes && new Set(routes.map((a) => subjectId(a.target))).size > 1
-            ? [...new Map(routes.map((a) => [a.step.offer, a])).values()]
-            : undefined;
-        const operation = choice && operationFor(choice);
-        const action = node
-          ? "Follow"
-          : operation?.status === "failed"
-            ? "Retry drawing"
-            : "Draw";
-        return (
-          <li
-            key={id}
-            onFocusCapture={onFocus}
-            aria-current={
-              direction === "down" && tracedMember && path?.answer === tracedMember
-                ? "true"
-                : undefined
-            }
-            data-inspector-row={id}
-            data-contribution-route={
-              choice?.kind === "access" && choice.contribution
-                ? choice.route.id
-                : undefined
-            }
-            data-choice-kind={choice?.kind}
-            data-drawn={node ? "" : undefined}
-          >
-            {item.role && <div className="record-progression__meta">{item.role}</div>}
-            {item.heading && <strong>{item.heading}</strong>}
-            {access?.alternate &&
-              navigation &&
-              firstAlternate.get(navigation.record_key) === id && (
-                <div className="progression-graph__choice-heading">
-                  <strong>{label}</strong>
-                  <ReadRecord navigation={navigation} label={"Read " + label} />
-                </div>
-              )}
-            {owner && <strong className="progression-dedication">{owner}</strong>}
-            <div className="progression-graph__choice-heading">
-              <ProgressionRelationshipIdentity
-                className="progression-graph__choice-label"
-                actions={
-                  titleTarget &&
-                  !access?.alternate &&
-                  navigation && (
-                    <ReadRecord navigation={navigation} label={"Read " + label} />
-                  )
-                }
-                title={
-                  titleTarget && alternatives ? (
-                    <GraphPathChooser
-                      opener={display.id}
-                      content={alternatives.map((arrival) =>
-                        member && arrival.target.kind !== "record" ? (
-                          <MemberTitlePath
-                            key={arrival.step.offer}
-                            arrival={arrival}
-                            owner={arrival.target}
-                            member={member}
-                            generation={generation}
-                            label={label}
-                            expected={titleTarget}
-                          />
-                        ) : (
-                          <ProgressionSubjectLink
-                            key={arrival.step.offer}
-                            subject={arrival.target}
-                            mode="graph"
-                            label={label}
-                            openOptions={
-                              direction === "down" &&
-                              !!access?.action &&
-                              opensOptions(access.action)
-                            }
-                          >
-                            {arrival.label}
-                          </ProgressionSubjectLink>
-                        ),
-                      )}
-                    >
-                      <Button
-                        size="small"
-                        type="link"
-                        data-progression-path-trigger={display.id}
-                        aria-label={qualifier ? actionLabel : undefined}
-                      >
-                        {access?.alternate
-                          ? (access.action?.title ?? qualifier ?? label)
-                          : label}
-                      </Button>
-                    </GraphPathChooser>
-                  ) : titleTarget ? (
-                    <ProgressionSubjectLink
-                      subject={titleTarget}
-                      openOptions={
-                        direction === "down" &&
-                        !!access?.action &&
-                        opensOptions(access.action)
-                      }
-                      mode="graph"
-                      label={label}
-                      accessibleLabel={qualifier ? actionLabel : undefined}
-                    >
-                      {access?.alternate
-                        ? (access.action?.title ?? qualifier ?? label)
-                        : label}
-                    </ProgressionSubjectLink>
-                  ) : navigation ? (
-                    <AtlasLink
-                      {...recordDestination({
-                        recordKey: navigation.record_key,
-                        selection: navigation,
-                      })}
-                      onClick={(event) => onReference(event, navigation)}
-                    >
-                      {label}
-                    </AtlasLink>
-                  ) : (
-                    label
-                  )
-                }
-                comparison={
-                  comparison && {
-                    ...comparison,
-                    role: selector
-                      ? comparison.role + " through " + selector.dedication_title
-                      : comparison.role,
-                  }
-                }
-                level={level}
-                optionCount={display.optionCount}
-                facts={caption ? [caption.text, ...summary] : summary}
-                metadata={
-                  choice?.kind === "dependent" && choice.conditionKey
-                    ? choice.alternative
-                      ? "Alternative prerequisite"
-                      : undefined
-                    : description
-                }
-              >
-                {access?.supplier?.via && (
-                  <div className="record-progression__meta">
-                    Through <SourceRecord node={access.supplier.via} />
-                  </div>
-                )}
-                {access?.supplier?.through && (
-                  <div className="record-progression__meta">
-                    Through{" "}
-                    <ProgressionSubjectLink
-                      mode="graph"
-                      label={access.supplier.through.title}
-                      subject={linkedTarget(access.supplier.through)}
-                    >
-                      {access.supplier.through.title}
-                    </ProgressionSubjectLink>
-                  </div>
-                )}
-                {supplier &&
-                  (current || cap || supplier.step?.pool_title) &&
-                  !access?.comparison && (
-                    <div
-                      className="record-progression__meta"
-                      aria-current={current || undefined}
-                    >
-                      {[
-                        current && "Current path",
-                        (cap || supplier.step?.pool_title) && qualifier,
-                      ]
-                        .filter(Boolean)
-                        .join(" · ")}
-                    </div>
-                  )}
-                {direction === "up" &&
-                  (access?.action?.role === "decision" ||
-                    access?.action?.role === "pool") &&
-                  access.item.optionCount != null && (
-                    <div className="record-progression__meta">
-                      {access.item.optionCount}{" "}
-                      {access.item.optionCount === 1 ? "option" : "options"}
-                    </div>
-                  )}
-                {access?.comparison && (
-                  <div className="record-progression__meta">
-                    {access.comparison.label}
-                    {cap && " · " + cap}
-                    {access.comparison.optionCount != null
-                      ? " · " + access.comparison.optionCount + " options"
-                      : ""}
-                  </div>
-                )}
-                {choice?.distinction && (
-                  <div className="record-progression__meta">{choice.distinction}</div>
-                )}
-                {choice?.kind === "access" && choice.route.kind !== "build_link" && (
-                  <SpellPoolLink route={choice.route} />
-                )}
-              </ProgressionRelationshipIdentity>
-              {(node || (choice && !connection)) && (
-                <InlineIconButton
-                  className="progression-graph__choice-navigation"
-                  label={
-                    !node && access?.comparison
-                      ? action +
-                        " " +
-                        actionLabel +
-                        " and " +
-                        access.comparison.label +
-                        (access.comparison.optionCount != null
-                          ? " (" + access.comparison.optionCount + " options)"
-                          : "")
-                      : `${action} ${actionLabel} in graph`
-                  }
-                  title={`${action} in graph`}
-                  icon={
-                    node ? (
-                      <LocateFixed aria-hidden="true" />
-                    ) : (
-                      <Plus aria-hidden="true" />
-                    )
-                  }
-                  loading={
-                    operation?.status === "pending"
-                      ? { delay: loadingFeedbackDelay }
-                      : false
-                  }
-                  onClick={(event) => {
-                    if (node) onFollow(node, event.currentTarget, path);
-                    else if ("choice" in row)
-                      onOperate(row, direction, event.currentTarget);
-                  }}
-                />
-              )}
-              {access &&
-                connection &&
-                (access.supplier ||
-                  (direction === "down" &&
-                    (access.alternate ||
-                      access.action?.role === "pool" ||
-                      access.action?.role === "decision" ||
-                      path?.label))) && (
-                  <InlineIconButton
-                    label={"Remove " + actionLabel + " from graph"}
-                    title="Remove this connection"
-                    icon={<Minus aria-hidden="true" />}
-                    onClick={(event) => {
-                      if ("choice" in row)
-                        onOperate(
-                          row,
-                          direction === "up" ? "collapse-up" : "collapse-down",
-                          event.currentTarget,
-                        );
-                    }}
-                  />
-                )}
-              {((connection && !node) || hasDetails) && (
-                <InlineIconButton
-                  className="progression-graph__choice-info"
-                  label={`Details for ${actionLabel}`}
-                  title="Connection details"
-                  icon={<Info aria-hidden="true" />}
-                  onClick={(event) => onDetails(row, direction, event.currentTarget)}
-                />
-              )}
-            </div>
-            {via && choice && (
-              <div className="progression-graph__indirect">
-                <span>Via {via}</span>
-                <Button
-                  type="link"
-                  size="small"
-                  data-inspector-action="direct"
-                  aria-label={`${connection ? "Remove" : "Draw"} direct line for ${actionLabel}`}
-                  loading={
-                    operation?.status === "pending"
-                      ? { delay: loadingFeedbackDelay }
-                      : false
-                  }
-                  onClick={(event) => {
-                    if ("choice" in row)
-                      onOperate(
-                        row,
-                        connection ? "unpin" : direction,
-                        event.currentTarget,
-                      );
-                  }}
-                >
-                  {connection ? "Remove direct line" : "Draw direct line"}
-                </Button>
-              </div>
-            )}
-            {direction === "down" && choice?.kind === "access" && (
-              <OptionConditions
-                choices={("choice" in row && row.occurrences) || [choice]}
-                onReference={onReference}
-              />
-            )}
-            {known && known.inputs.length > 0 && (
-              <InspectionRows
-                generation={generation}
-                ambiguous={ambiguous}
-                visibleNotes={visibleNotes}
-                rows={known.inputs}
-                direction={direction}
-                subject={subject}
-                onOperate={onOperate}
-                inspectableNode={inspectableNode}
-                onFollow={onFollow}
-                onDetails={onDetails}
-                onReference={onReference}
-                operationFor={operationFor}
-              />
-            )}
-            {choice?.kind === "prerequisite" &&
-              requirementChildren(choice.clause).length > 0 && (
-                <AccessRequirements
-                  requirements={requirementChildren(choice.clause)}
-                  onReference={onReference}
-                />
-              )}
-            {operation?.status === "failed" && (
-              <GraphActionError error={operation.error} />
-            )}
-          </li>
-        );
-      }}
-    />
-  );
-}
-
 function GraphPathButton({
   selected,
   onClick,
@@ -2973,47 +1758,6 @@ function GraphPathButton({
   );
 }
 
-function OptionConditions({
-  choices,
-  onReference,
-}: {
-  choices: readonly Extract<GraphChoice, { kind: "access" }>[];
-  onReference: (event: MouseEvent<HTMLElement>, record: RecordNavigationView) => void;
-}) {
-  // Use the conditions for this specific route. Option requirements alone
-  // can include a prerequisite which the current provider already fulfills.
-  return choices.map(({ route, id }) => {
-    if (!("mechanism" in route)) return null;
-    const facts = qualificationDetails(route, "outgoing");
-    if (!facts?.additional.length) return null;
-    return (
-      <div className="progression-graph__condition" key={id}>
-        {choices.length > 1 && <span>{route.label} · </span>}
-        <span>Also requires</span> ·{" "}
-        {requirementPhrase(facts.additional, ({ label, navigation, link_suffix }) =>
-          navigation ? (
-            <>
-              <AtlasLink
-                className="atlas-inline-link"
-                {...recordDestination({
-                  recordKey: navigation.record_key,
-                  selection: navigation,
-                })}
-                onClick={(event) => onReference(event, navigation)}
-              >
-                {label}
-              </AtlasLink>
-              {link_suffix}
-            </>
-          ) : (
-            label + (link_suffix ?? "")
-          ),
-        )}
-      </div>
-    );
-  });
-}
-
 function LegendItem({ kind }: { kind: ConnectionTreatment }) {
   const { label, dash } = connectionStyles[kind];
   return (
@@ -3031,166 +1775,5 @@ function LegendItem({ kind }: { kind: ConnectionTreatment }) {
       </svg>
       {label}
     </span>
-  );
-}
-
-function GraphActionError({
-  error,
-  onReload,
-  reloadLabel,
-}: {
-  error: Error;
-  onReload?: () => void;
-  reloadLabel?: string;
-}) {
-  if (error instanceof GraphClearanceError)
-    return (
-      <div className="progression-graph__meta" role="status">
-        Previous graph kept. This update couldn’t be drawn clearly.
-      </div>
-    );
-  return (
-    <ProgressionError error={error} onReload={onReload} reloadLabel={reloadLabel} />
-  );
-}
-
-function DirectionSection({
-  title,
-  controlLabel,
-  hasRows,
-  sectionKey,
-  grouped,
-  expandAll,
-  bulkOperation,
-  direction,
-  branch,
-  inspection,
-  count,
-  retry,
-  collapsible,
-  operation,
-  operate,
-  onReload,
-  reloadLabel,
-  children,
-}: {
-  title: string;
-  controlLabel?: string;
-  hasRows: boolean;
-  sectionKey?: string;
-  grouped: boolean;
-  expandAll: boolean;
-  bulkOperation?: Operation;
-  direction: GraphDirection;
-  branch?: BranchStatus;
-  inspection?: BranchInspection;
-  count?: number;
-  retry: () => void;
-  collapsible: boolean;
-  operation?: Operation;
-  operate: (action: GraphAction, trigger: HTMLElement) => void;
-  onReload?: () => void;
-  reloadLabel?: string;
-  children: ReactNode;
-}) {
-  const status = bulkOperation?.status ?? branch?.status;
-  const directionLabel =
-    controlLabel ?? (direction === "up" ? "prerequisites" : downstreamConnections);
-  const fold = direction === "up" ? "collapse-up" : "collapse-down";
-  const error =
-    bulkOperation?.status === "failed"
-      ? bulkOperation.error
-      : branch?.status === "failed"
-        ? branch.error
-        : operation?.status === "failed"
-          ? operation.error
-          : undefined;
-  const canExpand =
-    expandAll || status === "ready" || status === "pending" || status === "failed";
-  const hasContent =
-    hasRows || canExpand || collapsible || operation || inspection?.error;
-  if (!hasContent && !inspection?.pending && status !== "checking") return null;
-  return (
-    <section
-      className="progression-graph__requirements"
-      aria-label={title}
-      data-inspector-direction={direction}
-      data-group-section={sectionKey}
-      tabIndex={-1}
-    >
-      {!grouped && hasContent && (
-        <div className="progression-graph__section-heading">
-          <h5>
-            {title}
-            {!inspection?.pending &&
-              !inspection?.error &&
-              count != null &&
-              count > 0 && <span className="progression-graph__meta"> ({count})</span>}
-          </h5>
-          <div className="progression-graph__section-actions">
-            {canExpand && (
-              <Button
-                type="text"
-                size="small"
-                data-expand={direction}
-                aria-label={
-                  status === "failed"
-                    ? `Retry ${directionLabel}`
-                    : `Draw ${directionLabel} on graph`
-                }
-                loading={status === "pending" ? { delay: loadingFeedbackDelay } : false}
-                onClick={(event) => operate(direction, event.currentTarget)}
-              >
-                {status === "failed"
-                  ? "Retry"
-                  : controlLabel === "members"
-                    ? "Draw members"
-                    : expandAll
-                      ? "Draw all"
-                      : "Draw on graph"}
-              </Button>
-            )}
-            {(collapsible || operation) && (
-              <Button
-                type="text"
-                size="small"
-                data-collapse={direction}
-                aria-label={`Remove ${directionLabel} from graph`}
-                loading={
-                  operation?.status === "pending"
-                    ? { delay: loadingFeedbackDelay }
-                    : false
-                }
-                onClick={(event) => operate(fold, event.currentTarget)}
-              >
-                Remove from graph
-              </Button>
-            )}
-          </div>
-        </div>
-      )}
-      {inspection?.pending && (
-        <LoadingStatus
-          className="progression-graph__meta"
-          label={`Checking ${directionLabel}…`}
-        />
-      )}
-      {error && (
-        <GraphActionError error={error} onReload={onReload} reloadLabel={reloadLabel} />
-      )}
-      {children}
-      {inspection?.error && (
-        <div className="progression-graph__retry">
-          <GraphActionError
-            error={inspection.error}
-            onReload={onReload}
-            reloadLabel={reloadLabel}
-          />
-          <Button type="link" size="small" onClick={retry}>
-            Retry {directionLabel}
-          </Button>
-        </div>
-      )}
-    </section>
   );
 }
