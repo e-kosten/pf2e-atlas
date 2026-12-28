@@ -1642,7 +1642,10 @@ function ProgressionSubjectFrame({
   content,
   viewSwitch,
 }: {
-  header: Omit<ComponentProps<typeof ProgressionSubjectHeader>, "viewControl">;
+  header: Omit<
+    ComponentProps<typeof ProgressionSubjectHeader>,
+    "viewControl" | "listControls"
+  >;
   viewControl: ReactNode;
   body?: ReactNode;
   content: React.RefObject<HTMLDivElement | null>;
@@ -1653,13 +1656,9 @@ function ProgressionSubjectFrame({
   const controls = (
     <ProgressionSubjectHeader
       {...header}
-      viewControl={
-        <>
-          <div ref={viewSwitch}>{viewControl}</div>
-          {slot && (
-            <div className="progression-page__list-controls" ref={setListControls} />
-          )}
-        </>
+      viewControl={<div ref={viewSwitch}>{viewControl}</div>}
+      listControls={
+        <div className="progression-page__list-controls" ref={setListControls} />
       }
     />
   );
@@ -1669,14 +1668,7 @@ function ProgressionSubjectFrame({
       data-embedded={!!header.embedded}
       data-mode={header.mode ?? "list"}
     >
-      {slot === null ? null : slot ? (
-        createPortal(controls, slot)
-      ) : (
-        <>
-          {controls}
-          <div className="progression-page__list-controls" ref={setListControls} />
-        </>
-      )}
+      {slot === null ? null : slot ? createPortal(controls, slot) : controls}
       <div className="progression-page__main" ref={content}>
         <ProgressionListControls value={listControls}>{body}</ProgressionListControls>
       </div>
@@ -1754,6 +1746,7 @@ function ProgressionSubjectHeader({
   mode,
   focus,
   viewControl,
+  listControls,
   preparing,
   rules,
 }: {
@@ -1777,6 +1770,7 @@ function ProgressionSubjectHeader({
   mode?: ProgressionMode;
   focus?: ProgressionFocus;
   viewControl: ReactNode;
+  listControls: ReactNode;
   preparing?: boolean;
   rules?: { title: string; navigation: RecordNavigationView };
 }) {
@@ -1893,6 +1887,7 @@ function ProgressionSubjectHeader({
       <div className="action-group progression-page__subject-actions">
         {viewControl}
         <div className="action-group" role="group" aria-label="Subject actions">
+          {listControls}
           <PaneIconButton
             outlined
             label={

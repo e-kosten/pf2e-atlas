@@ -6466,6 +6466,75 @@ test("embedded level selection cancels an unfinished subject change", async ({
   }
 });
 
+for (const host of ["standalone", "embedded"]) {
+  test(`compact Progression actions stay aligned while Graph loads in ${host}`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    const embedded = host === "embedded";
+    await page.goto(
+      embedded
+        ? `/records/${BATTLE_MEDICINE}?record_view=explore&record_tab=progression`
+        : `/characters/progression?record=${BATTLE_MEDICINE}&view=list`,
+    );
+    const view = page.getByRole("radiogroup", { name: "Progression view" });
+    const actions = page.getByRole("group", { name: "Subject actions" });
+    const jump = actions.getByRole("button", { name: "On this page" });
+    const copy = actions.getByRole("button", { name: "Copy progression link" });
+    const first = page.getByRole("heading", { name: "Prerequisites", exact: true });
+    await expect(jump).toBeInViewport({ ratio: 1 });
+    await jump.hover();
+    const hint = page.getByRole("tooltip", { name: "On this page" });
+    await expect(hint).toBeVisible();
+    await jump.click();
+    await expect(hint).toBeHidden();
+    await expect(jump).toHaveAttribute("aria-expanded", "true");
+    await page.keyboard.press("Escape");
+    await expect(jump).toHaveAttribute("aria-expanded", "false");
+    await expect(jump).toBeFocused();
+    if (embedded) {
+      for (const name of ["Referenced by", "Similar"]) {
+        await expect(page.getByRole("tab", { name, exact: true })).toBeInViewport({
+          ratio: 1,
+        });
+      }
+    }
+    const top = async (control: Locator) => (await control.boundingBox())!.y;
+    expect(await top(jump)).toBe(await top(copy));
+    expect(Math.abs((await top(view)) - (await top(jump)))).toBeLessThan(4);
+    const before = await top(first);
+    const release = Promise.withResolvers<void>();
+    await page.route("**/api/records/progression", async (route) => {
+      if (route.request().postDataJSON().read.kind === "graph_root")
+        await release.promise;
+      await route.continue().catch(() => {});
+    });
+    try {
+      await view.getByRole("radio", { name: "List" }).press("ArrowRight");
+      const cancel = page.getByRole("button", { name: "Cancel opening graph" });
+      await expect(cancel).toBeVisible();
+      expect(await top(first)).toBe(before);
+      await cancel.click();
+      await expect(cancel).toBeHidden();
+      expect(await top(first)).toBe(before);
+    } finally {
+      release.resolve();
+    }
+
+    await page.setViewportSize({ width: 320, height: 844 });
+    if (embedded) {
+      for (const tab of await page.getByRole("tab").all()) {
+        await expect(tab).toBeInViewport({ ratio: 1 });
+      }
+    }
+    await jump.click();
+    await page.getByRole("button", { name: "Granted by", exact: true }).click();
+    await expect(
+      page.getByRole("heading", { name: "Granted by", exact: true }),
+    ).toBeFocused();
+  });
+}
+
 test("a focused Explore outline stays reachable when it becomes a compact menu", async ({
   page,
 }) => {

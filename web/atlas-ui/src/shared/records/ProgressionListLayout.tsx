@@ -21,7 +21,8 @@ import {
 import { createPortal } from "react-dom";
 import { Button, Popover } from "antd";
 import { useQueryClient, type QueryKey } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
+import { TableOfContents } from "lucide-react";
+import { PaneIconButton } from "../ui/actions/PaneAction";
 import { progressionNeedsReload } from "./recordExploreQueries";
 import { LoadingStatus, loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { FirstListPage, ListReads, createListReads } from "./progressionListReads";
@@ -392,14 +393,7 @@ export function ProgressionListLayout({
     const measure = () => {
       const pane = progressionScroller(body);
       if (!pane) return;
-      // Only a sibling toolbar reduces the standalone scroll pane's height.
-      // Explore's toolbar scrolls with its content. Counting it here can make
-      // the outline repeatedly appear and disappear near the threshold.
-      const space =
-        pane.clientHeight +
-        (compactSlot?.parentElement === pane.parentElement
-          ? compactSlot.offsetHeight
-          : 0);
+      const space = pane.clientHeight;
       const rootSize = parseFloat(getComputedStyle(document.documentElement).fontSize);
       const nextWide =
         getComputedStyle(pane).containerName !== "progression-detail" &&
@@ -435,14 +429,7 @@ export function ProgressionListLayout({
     if (frame) observer.observe(frame);
     if (layout.current?.parentElement) observer.observe(layout.current.parentElement);
     return () => observer.disconnect();
-  }, [
-    admitted,
-    compactSlot,
-    retaining,
-    targets.length,
-    hasLargeGroup,
-    initial.opening,
-  ]);
+  }, [admitted, retaining, targets.length, hasLargeGroup, initial.opening]);
 
   const ordered = [...targets].sort((a, b) =>
     a.node.compareDocumentPosition(b.node) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1,
@@ -558,6 +545,11 @@ export function ProgressionListLayout({
                 )
                   focusKey.current = undefined;
               }}
+              // In WebKit a mouse down can focus the reader and dismiss
+              // the popover before the section click arrives.
+              onMouseDown={(event) => {
+                if (!wide) event.preventDefault();
+              }}
               onClick={() => jump(target)}
               onKeyDown={(event) => {
                 if (wide || event.key !== "Escape") return;
@@ -609,7 +601,7 @@ export function ProgressionListLayout({
                 <Popover
                   open={open}
                   onOpenChange={setOpen}
-                  placement="bottomLeft"
+                  placement="bottom"
                   trigger="click"
                   getPopupContainer={(trigger) =>
                     trigger.parentElement ?? document.body
@@ -620,9 +612,14 @@ export function ProgressionListLayout({
                     </div>
                   }
                 >
-                  <Button
-                    size="small"
-                    icon={<ChevronDown aria-hidden="true" size={14} />}
+                  <PaneIconButton
+                    outlined
+                    label="On this page"
+                    title={open ? "" : undefined}
+                    icon={<TableOfContents aria-hidden="true" size={16} />}
+                    onClick={(event) =>
+                      event.currentTarget.focus({ preventScroll: true })
+                    }
                     aria-expanded={open}
                     aria-controls={open ? popoverId : undefined}
                     onFocus={() => {
@@ -635,9 +632,7 @@ export function ProgressionListLayout({
                     onKeyDown={(event) => {
                       if (open && event.key === "Escape") setOpen(false);
                     }}
-                  >
-                    On this page
-                  </Button>
+                  />
                 </Popover>
               </nav>,
               compactSlot,

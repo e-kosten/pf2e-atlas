@@ -2666,6 +2666,18 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
     await expect(outline.getByRole("button", { name, exact: true })).toBeFocused();
   }
   await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Copy progression link" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Class rules", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(
+    page.getByRole("link", { name: "Read record", exact: true }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
   const feature = page
     .getByRole("table", { name: "Advancement by level" })
     .getByRole("link", { name: "Reactive Strike", exact: true });
@@ -2676,9 +2688,7 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   await trigger.press("Enter");
   await expect(trigger).toHaveAttribute("aria-expanded", "true");
   await page.keyboard.press("Shift+Tab");
-  await expect(
-    page.getByRole("link", { name: "Read record", exact: true }),
-  ).toBeFocused();
+  await expect(page.getByRole("radio", { name: "List", exact: true })).toBeFocused();
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
 

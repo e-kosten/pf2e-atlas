@@ -13,7 +13,7 @@
   min-inline-size: 0;
 }
 
-/* Keep the title, jump control and first column on the same edge, even
+/* Keep the title and first column on the same edge, even
    when an outline appears or the pane needs a vertical scrollbar. */
 .progression-page__detail[data-embedded="false"][data-mode="list"] {
   inline-size: min(100%, var(--progression-list-width));
@@ -112,7 +112,11 @@
 }
 
 .progression-page__subject-actions {
-  column-gap: var(--space-group);
+  max-inline-size: 100%;
+}
+
+.progression-page__subject-actions > [role="group"] {
+  margin-inline-start: auto;
 }
 
 @container progression-detail (max-width: 48rem) {
