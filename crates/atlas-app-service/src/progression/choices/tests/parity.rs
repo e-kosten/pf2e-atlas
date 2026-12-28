@@ -419,10 +419,10 @@ fn project(
         ProgressionResult::Graph {
             page,
             direction,
-            offset: 0,
-            scope: None,
+            offset,
+            scope,
             ..
-        } => choices.graph(*direction, page).unwrap(),
+        } => choices.graph(*direction, *offset, *scope, page).unwrap(),
         ProgressionResult::DirectOptions { offset, page } => {
             *page = choices.direct_options(*offset).unwrap()
         }

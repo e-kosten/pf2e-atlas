@@ -177,295 +177,343 @@ impl AtlasAppService {
             ));
         }
         self.with_retrieval(execution, move |retrieval| {
-            let generation = retrieval.artifact_generation()?;
-            if let Some(expected) = expected_generation.as_deref()
-                && expected != generation
-            {
-                return Err(AppServiceError::artifact_generation_changed(
-                    expected,
-                    &generation,
-                    AppRecoverableAction::ReloadRecord,
-                ));
-            }
-            let key = resolve_subject(retrieval, subject)?;
-            let record = retrieval
-                .get_records(GetRecordsRequest {
-                    record_keys: std::slice::from_ref(&key),
-                })?
-                .records
-                .into_iter()
-                .next()
-                .ok_or_else(|| {
-                    AppServiceError::new(
-                        AppErrorCode::RecordNotFound,
-                        "Progression record not found.",
-                    )
-                })?;
-            // A reverse offer may grant ancestry access even when the
-            // requested record is a feat and has no ancestry of its own.
-            let incoming = matches!(
-                read,
-                ProgressionRead::Overview { .. }
-                    | ProgressionRead::AvailableThrough { .. }
-                    | ProgressionRead::Graph {
-                        direction: ProgressionPathDirection::Incoming,
-                        offset: 0,
-                        scope: None,
-                    }
-            );
-            let ancestry = incoming
-                || options.visit_scope.is_some()
-                || record.source_type.as_value().is_some_and(|s| s == "ancestry");
-            // Search has already selected its witnesses. Validate scoped visits as
-            // usual, but skip building the decision domain for a plain evidence page.
-            let needs_choices = options.include_build_choices
-                && (options.visit_scope.is_some() || !matches!(read, ProgressionRead::SearchMatches { .. }));
-            let mut projection = needs_choices.then(|| choices::ChoiceProjection::focused(retrieval, Some(&key), ancestry))
-                .transpose()?;
-            let visit_scope = options.visit_scope.clone();
-            let resolution = projection
-                .as_mut()
-                .map(|reader| paths::record(reader, &key, options.visit_scope.as_deref()))
-                .transpose()?;
-            let mut access = access::Projection::new(
+            record_page(
                 retrieval,
-                read.include_entry_requirements(),
-                options.clone(),
-            );
-            access.graph.contributions = resolution.as_ref().map(|r| &r.contributions);
-            access.graph.selection = resolution.as_ref().and_then(|r| r.allowed.as_ref());
-            access.graph.choices = projection.as_ref().map(|l| &l.catalog);
-            let binding = resolution.as_ref().and_then(|r| r.binding.as_ref());
-            if let Some(binding) = binding {
-                binding.restrict(&mut access.graph);
+                subject,
+                read,
+                expected_generation,
+                options,
+                limit,
+            )
+        })
+    }
+}
+
+fn record_page(
+    retrieval: &AtlasRetrievalService,
+    subject: ProgressionRecordInput,
+    read: ProgressionRead,
+    expected_generation: Option<String>,
+    options: PageOptions,
+    limit: usize,
+) -> AppServiceResult<ProgressionView> {
+    let generation = retrieval.artifact_generation()?;
+    if let Some(expected) = expected_generation.as_deref()
+        && expected != generation
+    {
+        return Err(AppServiceError::artifact_generation_changed(
+            expected,
+            &generation,
+            AppRecoverableAction::ReloadRecord,
+        ));
+    }
+    let key = resolve_subject(retrieval, subject)?;
+    let record = retrieval
+        .get_records(GetRecordsRequest {
+            record_keys: std::slice::from_ref(&key),
+        })?
+        .records
+        .into_iter()
+        .next()
+        .ok_or_else(|| {
+            AppServiceError::new(
+                AppErrorCode::RecordNotFound,
+                "Progression record not found.",
+            )
+        })?;
+    // A reverse offer may grant ancestry access even when the
+    // requested record is a feat and has no ancestry of its own.
+    let incoming = matches!(
+        read,
+        ProgressionRead::Overview { .. }
+            | ProgressionRead::AvailableThrough { .. }
+            | ProgressionRead::Graph {
+                direction: ProgressionPathDirection::Incoming,
+                offset: 0,
+                scope: None,
             }
-            if !options.include_build_choices
-                && (options.visit_scope.is_some()
-                    || matches!(read, ProgressionRead::DirectOptions { .. }))
-            {
-                return Err(AppServiceError::invalid_request(
-                    "The choice view is required.",
-                ));
+    );
+    let ancestry = incoming
+        || options.visit_scope.is_some()
+        || record
+            .source_type
+            .as_value()
+            .is_some_and(|s| s == "ancestry");
+    // Search has already selected its witnesses. Validate scoped visits as
+    // usual, but skip building the decision domain for a plain evidence page.
+    let needs_choices = options.include_build_choices
+        && (options.visit_scope.is_some()
+            || !matches!(read, ProgressionRead::SearchMatches { .. }));
+    let mut projection = needs_choices
+        .then(|| choices::ChoiceProjection::focused(retrieval, Some(&key), ancestry))
+        .transpose()?;
+    let visit_scope = options.visit_scope.clone();
+    let resolution = projection
+        .as_mut()
+        .map(|reader| paths::record(reader, &key, options.visit_scope.as_deref()))
+        .transpose()?;
+    let mut access = access::Projection::new(
+        retrieval,
+        read.include_entry_requirements(),
+        options.clone(),
+    );
+    access.graph.contributions = resolution.as_ref().map(|r| &r.contributions);
+    access.graph.selection = resolution.as_ref().and_then(|r| r.allowed.as_ref());
+    access.graph.choices = projection.as_ref().map(|l| &l.catalog);
+    let binding = resolution.as_ref().and_then(|r| r.binding.as_ref());
+    if let Some(binding) = binding {
+        binding.restrict(&mut access.graph);
+    }
+    if !options.include_build_choices
+        && (options.visit_scope.is_some() || matches!(read, ProgressionRead::DirectOptions { .. }))
+    {
+        return Err(AppServiceError::invalid_request(
+            "The choice view is required.",
+        ));
+    }
+    let choices = projection.as_ref().map(|reader| choices::RecordChoices {
+        reader,
+        key: &key,
+        binding,
+        counts: options.include_option_counts,
+    });
+    let ancestry_only = choices
+        .as_ref()
+        .is_some_and(choices::RecordChoices::ancestry_only);
+    let mut result = match read {
+        ProgressionRead::DirectOptions { offset } => ProgressionResult::DirectOptions {
+            offset,
+            page: choices
+                .as_ref()
+                .ok_or_else(choices::invalid)?
+                .direct_options(offset)?,
+        },
+        ProgressionRead::Overview {
+            include_first_pool,
+            include_ancestry_evidence,
+            include_workspace_header,
+            ..
+        } => {
+            let mut view = overview(
+                &mut access,
+                &record,
+                include_first_pool,
+                include_ancestry_evidence,
+                include_workspace_header,
+                limit,
+            )?;
+            if let Some(choices) = &choices {
+                choices.overview(&mut view)?;
             }
-            let choices = projection.as_ref().map(|reader| choices::RecordChoices {
-                reader, key: &key, binding, counts:options.include_option_counts,
-            });
-            let ancestry_only = choices.as_ref().is_some_and(choices::RecordChoices::ancestry_only);
-            let mut result = match read {
-                ProgressionRead::DirectOptions { offset } => ProgressionResult::DirectOptions {
-                    offset,
-                    page: choices.as_ref().ok_or_else(choices::invalid)?.direct_options(offset)?,
+            ProgressionResult::Overview(Box::new(view))
+        }
+        ProgressionRead::Family {} => {
+            let mut view = directory::family(retrieval, &record, options.include_build_choices)?;
+            if let Some(choices) = &choices {
+                choices.family(&mut view);
+            }
+            ProgressionResult::Family(view)
+        }
+        ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
+            prerequisites: if ancestry_only {
+                vec![]
+            } else {
+                prerequisites(retrieval, &key)?
+            },
+        },
+        ProgressionRead::GraphRoot {} => {
+            let mut workspace_header = workspace_header(retrieval, &record)?;
+            if let Some(choices) = &choices {
+                choices.graph_root(&mut workspace_header)?;
+            }
+            ProgressionResult::GraphRoot {
+                workspace_header,
+                prerequisites: if ancestry_only {
+                    vec![]
+                } else {
+                    prerequisites(retrieval, &key)?
                 },
-                ProgressionRead::Overview {
-                    include_first_pool,
-                    include_ancestry_evidence,
-                    include_workspace_header,
-                    ..
-                } => { let mut view=overview(
-                    &mut access,
-                    &record,
-                    include_first_pool,
-                    include_ancestry_evidence,
-                    include_workspace_header,
-                    limit,
-                )?;
-                    if let Some(c)=&choices {c.overview(&mut view)?;}
-                    ProgressionResult::Overview(Box::new(view))
-                }
-                ProgressionRead::Family {} => {
-                    let mut view=directory::family(retrieval, &record, options.include_build_choices)?;
-                    if let Some(c)=&choices {c.family(&mut view);}
-                    ProgressionResult::Family(view)
-                }
-                ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
-                    prerequisites: if ancestry_only {vec![]} else {prerequisites(retrieval, &key)?},
+            }
+        }
+        ProgressionRead::RequiredBy {
+            offset,
+            exclude_archetype_offers,
+        } => {
+            let exclusions = if exclude_archetype_offers {
+                access::archetype_offers(retrieval, &key)?
+                    .into_iter()
+                    .map(|offer| offer.fact.target)
+                    .collect::<BTreeSet<_>>()
+                    .into_iter()
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            ProgressionResult::RequiredBy {
+                page: if ancestry_only {
+                    Default::default()
+                } else {
+                    dependents_excluding(retrieval, &key, offset, limit, &exclusions)?
                 },
-                ProgressionRead::GraphRoot {} => {
-                    let mut workspace_header=workspace_header(retrieval,&record)?;
-                    if let Some(c)=&choices {c.graph_root(&mut workspace_header)?;}
-                    ProgressionResult::GraphRoot {
-                        workspace_header,
-                        prerequisites:if ancestry_only {vec![]} else {prerequisites(retrieval,&key)?},
-                    }
-                }
-                ProgressionRead::RequiredBy {
-                    offset,
-                    exclude_archetype_offers,
-                } => {
-                    let exclusions = if exclude_archetype_offers {
-                        access::archetype_offers(retrieval, &key)?
-                            .into_iter()
-                            .map(|offer| offer.fact.target)
-                            .collect::<BTreeSet<_>>()
-                            .into_iter()
-                            .collect()
-                    } else {
-                        Vec::new()
-                    };
-                    ProgressionResult::RequiredBy {
-                        page: if ancestry_only { Default::default() } else { dependents_excluding(retrieval, &key, offset, limit, &exclusions)? },
-                    }
-                }
-                ProgressionRead::AvailableThrough {
-                    include_ancestry_evidence,
-                    ..
-                } => {let mut view=available_through(
-                    &mut access,
-                    &record,
-                    include_ancestry_evidence,
-                    limit,
-                )?;
-                    if let Some(c)=&choices {view.choices=c.incoming(None)?;}
-                    ProgressionResult::AvailableThrough(view)
-                }
-                ProgressionRead::AccessProviders { offset, .. } => {
-                    ProgressionResult::AccessProviders {
-                        page: access::reverse(&mut access, &record, offset, limit)?,
-                    }
-                }
-                ProgressionRead::AncestryRoutes {
-                    offset,
-                    include_ancestry_evidence,
-                    ..
-                } => ProgressionResult::AncestryRoutes {
-                    page: access::ancestry_routes(
-                        &mut access,
-                        &record,
-                        offset,
-                        include_ancestry_evidence,
-                        limit,
-                    )?,
-                },
-                ProgressionRead::SearchMatches { filter, number } => {
-                    let matches = crate::search_pages::progression_matches(
-                        retrieval,
-                        &filter,
-                        std::slice::from_ref(&key),
-                        number,
-                    )?
-                    .remove(&key)
-                    .ok_or_else(|| {
-                        AppServiceError::invalid_request(
-                            "No matching progression paths on this page.",
-                        )
-                    })?;
-                    ProgressionResult::SearchMatches(matches)
-                }
-                ProgressionRead::Contribution {
-                    contributor,
-                    decision,
-                    target,
-                    role,
-                } => {
-                    let mut paths = retrieval.focused_contribution(
-                        &key,
-                        &contributor,
-                        &decision,
-                        role,
-                        &target,
-                    )?;
-                    if let Some(filter) = access.graph.contributions {
-                        paths.retain(|p| filter.permits(&p.outcome));
-                    }
-                    let mut page = atlas_app_model::ProgressionGraphPageView::default();
-                    page.links = graph::contribution_links(retrieval, paths, &mut page.prompts)?;
-                    if !page.links.iter().any(|link| matches!(&link.neighbor.subject,
+            }
+        }
+        ProgressionRead::AvailableThrough {
+            include_ancestry_evidence,
+            ..
+        } => {
+            let mut view =
+                available_through(&mut access, &record, include_ancestry_evidence, limit)?;
+            if let Some(choices) = &choices {
+                view.choices = choices.incoming(None)?;
+            }
+            ProgressionResult::AvailableThrough(view)
+        }
+        ProgressionRead::AccessProviders { offset, .. } => ProgressionResult::AccessProviders {
+            page: access::reverse(&mut access, &record, offset, limit)?,
+        },
+        ProgressionRead::AncestryRoutes {
+            offset,
+            include_ancestry_evidence,
+            ..
+        } => ProgressionResult::AncestryRoutes {
+            page: access::ancestry_routes(
+                &mut access,
+                &record,
+                offset,
+                include_ancestry_evidence,
+                limit,
+            )?,
+        },
+        ProgressionRead::SearchMatches { filter, number } => {
+            let matches = crate::search_pages::progression_matches(
+                retrieval,
+                &filter,
+                std::slice::from_ref(&key),
+                number,
+            )?
+            .remove(&key)
+            .ok_or_else(|| {
+                AppServiceError::invalid_request("No matching progression paths on this page.")
+            })?;
+            ProgressionResult::SearchMatches(matches)
+        }
+        ProgressionRead::Contribution {
+            contributor,
+            decision,
+            target,
+            role,
+        } => {
+            let mut paths =
+                retrieval.focused_contribution(&key, &contributor, &decision, role, &target)?;
+            if let Some(filter) = access.graph.contributions {
+                paths.retain(|p| filter.permits(&p.outcome));
+            }
+            let mut page = atlas_app_model::ProgressionGraphPageView::default();
+            page.links = graph::contribution_links(retrieval, paths, &mut page.prompts)?;
+            if !page.links.iter().any(|link| matches!(&link.neighbor.subject,
                         atlas_app_model::ProgressionSubject::Record {record_key} if record_key == &target.to_string()
                     )) {
                         return Err(AppServiceError::invalid_request("This progression route is unavailable."));
                     }
-                    ProgressionResult::Graph {
-                        page,
-                        subject: atlas_app_model::ProgressionSubject::Record {
-                            record_key: key.to_string(),
-                        },
-                        direction: ProgressionPathDirection::Outgoing,
-                        offset: 0,
-                        scope: Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
-                    }
-                }
-                ProgressionRead::Graph {
-                    direction,
-                    offset,
-                    scope,
-                } => {
-                    let subject = atlas_app_model::ProgressionSubject::Record {
-                        record_key: key.to_string(),
-                    };
-                    let mut page=graph::record_paths(
-                            retrieval,
-                            &key,
-                            direction,
-                            offset,
-                            scope,
-                            limit,
-                            access.graph,
-                        )?;
-                    if let Some(c)=&choices && offset==0 && scope.is_none(){c.graph(direction,&mut page)?;}
-                    ProgressionResult::Graph {
-                        page,subject,
-                        direction,
-                        offset,
-                        scope,
-                    }
-                }
-                ProgressionRead::Pool { .. } if ancestry_only => return Err(choices::invalid()),
-                ProgressionRead::FeatGroups {ref pool,..} if ancestry_only && !matches!(pool,atlas_app_model::ProgressionFeatGroupPool::Ancestry{})=>return Err(choices::invalid()),
-                ProgressionRead::Pool { pool, offset, .. } => {
-                    ProgressionResult::Pool(pool_page(&mut access, &record, pool, offset, limit)?)
-                }
-                ProgressionRead::FeatGroups {
-                    pool,
-                    selection,
-                    offset,
-                    ..
-                } => ProgressionResult::FeatGroups {
-                    page: access::feat_groups(
-                        &mut access,
-                        &record,
-                        pool.clone(),
-                        selection,
-                        offset,
-                        limit,
-                    )?,
-                    pool,
-                    selection,
-                    offset,
+            ProgressionResult::Graph {
+                page,
+                subject: atlas_app_model::ProgressionSubject::Record {
+                    record_key: key.to_string(),
                 },
-            };
-            if let Some(c) = &choices {
-                c.annotate(&mut result, options.graph.browse_selections)?;
+                direction: ProgressionPathDirection::Outgoing,
+                offset: 0,
+                scope: Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
             }
-            let mut prerequisite_branches = include_branches
-                .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
-                .transpose()?;
-            if let (Some(projection), Some(branches)) = (&projection, &mut prerequisite_branches) {
-                facts::branches(&projection.catalog, branches)?;
-                if options.include_option_counts {
-                    choices::totals::branches(projection, branches)?;
-                }
-            }
-            let companion_acquisition = match access.capabilities {
-                Some(collected) => {
-                    companion_acquisition(retrieval, companion_capabilities(&result, collected))?
-                }
-                None => Vec::new(),
+        }
+        ProgressionRead::Graph {
+            direction,
+            offset,
+            scope,
+        } => {
+            let subject = atlas_app_model::ProgressionSubject::Record {
+                record_key: key.to_string(),
             };
-            Ok(ProgressionView {
-                visit_scope,
-                record: ProgressionRecordView {
-                    identity: Some(record_identity(&record)),
-                    navigation: navigation(&record.key, retrieval),
-                    title: record_title(&record),
-                    level: display_level(&record),
-                },
-                artifact_generation: generation,
-                result,
-                prerequisite_branches,
-                companion_acquisition,
-            })
-        })
+            let mut page = graph::record_paths(
+                retrieval,
+                &key,
+                direction,
+                offset,
+                scope,
+                limit,
+                access.graph,
+            )?;
+            if let Some(choices) = &choices {
+                choices.graph(direction, offset, scope, &mut page)?;
+            }
+            ProgressionResult::Graph {
+                page,
+                subject,
+                direction,
+                offset,
+                scope,
+            }
+        }
+        ProgressionRead::Pool { .. } if ancestry_only => return Err(choices::invalid()),
+        ProgressionRead::FeatGroups { ref pool, .. }
+            if ancestry_only
+                && !matches!(pool, atlas_app_model::ProgressionFeatGroupPool::Ancestry {}) =>
+        {
+            return Err(choices::invalid());
+        }
+        ProgressionRead::Pool { pool, offset, .. } => {
+            ProgressionResult::Pool(pool_page(&mut access, &record, pool, offset, limit)?)
+        }
+        ProgressionRead::FeatGroups {
+            pool,
+            selection,
+            offset,
+            ..
+        } => ProgressionResult::FeatGroups {
+            page: access::feat_groups(
+                &mut access,
+                &record,
+                pool.clone(),
+                selection,
+                offset,
+                limit,
+            )?,
+            pool,
+            selection,
+            offset,
+        },
+    };
+    if let Some(choices) = &choices {
+        choices.annotate(&mut result, options.graph.browse_selections)?;
     }
+    let mut prerequisite_branches = options
+        .include_prerequisite_branches
+        .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
+        .transpose()?;
+    if let (Some(projection), Some(branches)) = (&projection, &mut prerequisite_branches) {
+        facts::branches(&projection.catalog, branches)?;
+        if options.include_option_counts {
+            choices::totals::branches(projection, branches)?;
+        }
+    }
+    let companion_acquisition = match access.capabilities {
+        Some(collected) => {
+            companion_acquisition(retrieval, companion_capabilities(&result, collected))?
+        }
+        None => Vec::new(),
+    };
+    Ok(ProgressionView {
+        visit_scope,
+        record: ProgressionRecordView {
+            identity: Some(record_identity(&record)),
+            navigation: navigation(&record.key, retrieval),
+            title: record_title(&record),
+            level: display_level(&record),
+        },
+        artifact_generation: generation,
+        result,
+        prerequisite_branches,
+        companion_acquisition,
+    })
 }
 
 fn resolve_subject(

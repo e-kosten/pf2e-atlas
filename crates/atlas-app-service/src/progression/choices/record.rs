@@ -282,7 +282,8 @@ impl RecordChoices<'_> {
         view.available_through.choices = self.incoming(Some(&offers))?;
         if let Some(header) = &mut view.workspace_header {
             header.selection = self.selection()?;
-            header.has_progression |= available(&self.reader.catalog, self.key);
+            header.has_progression =
+                header.has_progression || available(&self.reader.catalog, self.key);
         }
         let decisions = self.outgoing(&offers)?;
         view.choices = decisions.choices;
@@ -296,7 +297,8 @@ impl RecordChoices<'_> {
         &self,
         header: &mut ProgressionWorkspaceHeaderView,
     ) -> AppServiceResult<()> {
-        header.has_progression |= available(&self.reader.catalog, self.key);
+        header.has_progression =
+            header.has_progression || available(&self.reader.catalog, self.key);
         header.qualifications = self.context()?;
         header.selection = self.selection()?;
         if self.counts {
@@ -313,8 +315,15 @@ impl RecordChoices<'_> {
     pub(in crate::progression) fn graph(
         &self,
         direction: ProgressionPathDirection,
+        offset: usize,
+        scope: Option<atlas_app_model::ProgressionConnectionScope>,
         page: &mut ProgressionGraphPageView,
     ) -> AppServiceResult<()> {
+        // Choice collections travel with the first unfiltered graph page.
+        // Connection continuations still receive their own annotations.
+        if offset != 0 || scope.is_some() {
+            return Ok(());
+        }
         let decisions = match direction {
             ProgressionPathDirection::Incoming => ProgressionDecisionsView {
                 choices: self.incoming(None)?,

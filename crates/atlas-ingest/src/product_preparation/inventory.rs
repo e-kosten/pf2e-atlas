@@ -171,7 +171,6 @@ impl AliasSources {
     /// before lexical/identity selection. Read only those journals here, one rich
     /// record at a time; their content is deliberately prepared again in the final
     /// slice. Shared search selection still runs exactly once per active root.
-
     pub(super) fn prepare(
         self,
         preparation: &mut Preparation<'_>,
