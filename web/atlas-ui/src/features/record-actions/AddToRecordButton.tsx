@@ -387,7 +387,10 @@ function AddToRecordModal({
           throw error;
         }
         createdDestination.current = destination;
-        void queryClient.invalidateQueries({ queryKey: ["saved-lists"] });
+        void invalidateSavedListQueries(queryClient, [
+          destination.key,
+          destination.slug,
+        ]);
       }
       if (!destination) throw new Error("Choose a destination.");
       if (kind === "list") {

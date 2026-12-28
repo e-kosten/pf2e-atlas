@@ -133,14 +133,17 @@ export function useListEntryNote({
     }) => updateSavedListItemNote(draft.entry.listRef, draft.entry.recordKey, request),
     retry: false,
     onSuccess: (view, { draft: saved }) => {
-      client.setQueryData(noteQuery(saved.entry).queryKey, view);
       setDraft((current) => (current?.token === saved.token ? null : current));
-      void invalidateSavedListQueries(client, [
-        saved.entry.listRef,
-        view.list_key,
-        view.slug,
-        ...(listRouteRef ? [listRouteRef] : []),
-      ]);
+      void invalidateSavedListQueries(
+        client,
+        [
+          saved.entry.listRef,
+          view.list_key,
+          view.slug,
+          ...(listRouteRef ? [listRouteRef] : []),
+        ],
+        () => client.setQueryData(noteQuery(saved.entry).queryKey, view),
+      );
     },
     onError: async (error, { draft: saved }) => {
       if (savedEditConflictFields(error)?.includes("note"))

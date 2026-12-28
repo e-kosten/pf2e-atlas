@@ -1038,7 +1038,12 @@ export function useSearchWorkspace({
       setWaitingForDefault(true);
       void Promise.all([resolveWorkspaceDefault(), commit(urlProfile)])
         .then(async ([current]) => {
-          if (!ownsPendingDefault(pending) || !current) return;
+          if (
+            !ownsPendingDefault(pending) ||
+            !current ||
+            !retrieval.acceptsWorkspaceGeneration(current.generation)
+          )
+            return;
           const generation =
             current.generation === requestGeneration ? undefined : current.generation;
           await retrieval.applyGeneration(generation, async () => {

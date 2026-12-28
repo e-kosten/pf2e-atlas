@@ -13,6 +13,7 @@ import {
 } from "@tanstack/react-query";
 import {
   referenceQueryMeta,
+  rejectedReferenceGeneration,
   retireReferenceQueries,
 } from "../queries/referenceQueries";
 
@@ -73,7 +74,12 @@ export function useReferenceGeneration(token: string, active: boolean) {
     seed?: { queryKey: QueryKey; data: T },
   ) {
     const owner = current(ticket);
-    if (!owner || owner.generation !== null) return;
+    if (
+      !owner ||
+      owner.generation !== null ||
+      rejectedReferenceGeneration(queryClient, generation)
+    )
+      return;
     if (seed) {
       queryClient.getQueryCache().build(queryClient, {
         queryKey: seed.queryKey,
@@ -114,21 +120,50 @@ export function useReferenceGeneration(token: string, active: boolean) {
     if (live.current.recovering) return Promise.resolve();
     return replace(null, prepare);
   }
+  function acceptsWorkspaceGeneration(generation: string | undefined) {
+    if (generation === undefined) return true;
+    const latest = queryClient.getQueryData<{ artifact_generation?: string }>([
+      "readiness",
+    ])?.artifact_generation;
+    return (
+      (!latest || latest === generation) &&
+      !rejectedReferenceGeneration(queryClient, generation)
+    );
+  }
   async function applyGeneration(
     generation: string | undefined,
     apply: () => void | Promise<void>,
     recover = false,
   ) {
-    if (recover || (generation !== undefined && generation !== live.current.generation))
-      await replace(generation ?? null, apply);
-    else await apply();
+    const previous = live.current.generation;
+    if (
+      recover ||
+      (generation !== undefined && previous !== null && generation !== previous)
+    )
+      return replace(generation ?? null, apply);
+    if (generation === undefined || generation === previous) return apply();
+    // Joining the current collection must not retire other surfaces' visits.
+    const ticket = capture();
+    const prepared = apply();
+    if (prepared) await prepared;
+    adopt(ticket, generation);
   }
   const reset = useCallback(() => {
     replacement.current += 1;
     lifetime.current += 1;
     publish({ generation: null, epoch: live.current.epoch + 1, recovering: false });
   }, [publish]);
-  return { ...state, active, capture, current, adopt, refresh, applyGeneration, reset };
+  return {
+    ...state,
+    active,
+    capture,
+    current,
+    adopt,
+    refresh,
+    acceptsWorkspaceGeneration,
+    applyGeneration,
+    reset,
+  };
 }
 
 export function useReferenceGenerationAdoption<T>(

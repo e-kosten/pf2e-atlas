@@ -35,7 +35,10 @@ import {
 } from "../../../test/fixtures";
 import type { SearchResultsPage } from "../../../generated/atlas";
 import { SearchPickerModal } from "./SearchPickerModal";
-import { retireReferenceQueries } from "../../queries/referenceQueries";
+import {
+  referenceQueryMeta,
+  retireReferenceQueries,
+} from "../../queries/referenceQueries";
 
 vi.mock("../../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../../api/atlasApi")>()),
@@ -809,7 +812,17 @@ it("runs an inline handoff query with the resolved workspace model and picker ev
         finish = resolve;
       }),
   );
-  renderPicker({ initialQuery: "Lantern Ward", resolveWorkspaceDefault });
+  const { client } = renderPicker({
+    initialQuery: "Lantern Ward",
+    resolveWorkspaceDefault,
+  });
+  const graph = ["progression-visit", "generation-a", "graph"];
+  client.setQueryData(["readiness"], { artifact_generation: "generation-a" });
+  await client.fetchQuery({
+    queryKey: graph,
+    meta: referenceQueryMeta,
+    queryFn: () => ({ selected: "action" }),
+  });
   await waitFor(() => expect(resolveWorkspaceDefault).toHaveBeenCalledOnce());
   expect(search).not.toHaveBeenCalled();
   const response = result("Lantern Ward", "generation-a", "embeddinggemma");
@@ -818,6 +831,7 @@ it("runs an inline handoff query with the resolved workspace model and picker ev
   search.mockResolvedValue(response);
   await act(async () => finish({ id: "embeddinggemma", generation: "generation-a" }));
   expect(await screen.findByRole("link", { name: /Lantern Ward/ })).toBeVisible();
+  expect(client.getQueryData(graph)).toEqual({ selected: "action" });
   expect(screen.getByRole("searchbox", { name: "Search records" })).toHaveValue(
     "Lantern Ward",
   );

@@ -27,8 +27,14 @@ export function ListRecordPicker({
   );
   const submitting = useRef(false);
   const add = useMutation({
-    mutationFn: ({ listRef, recordRef }: { listRef: string; recordRef: string }) =>
-      addSavedListItem(listRef, { record_ref: recordRef }),
+    mutationFn: ({
+      listRef,
+      recordRef,
+    }: {
+      listRef: string;
+      slug: string;
+      recordRef: string;
+    }) => addSavedListItem(listRef, { record_ref: recordRef }),
     onSuccess: async (view, request) => {
       setReceipt({
         record: request.recordRef,
@@ -39,6 +45,7 @@ export function ListRecordPicker({
       });
       await invalidateSavedListQueries(client, [
         request.listRef,
+        request.slug,
         view.slug,
         view.list_key,
       ]);
@@ -63,7 +70,11 @@ export function ListRecordPicker({
     submitting.current = true;
     setReceipt(null);
     try {
-      await add.mutateAsync({ listRef: list.list_key, recordRef: candidate });
+      await add.mutateAsync({
+        listRef: list.list_key,
+        slug: list.slug,
+        recordRef: candidate,
+      });
     } catch {
       /* Mutation error stays with Add for retry. */
     } finally {

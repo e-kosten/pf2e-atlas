@@ -9,6 +9,7 @@ import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Form, Input } from "antd";
 import { useRef, useState } from "react";
+import { invalidateSavedListQueries } from "./savedListQueries";
 import { createSavedList } from "../../api/atlasApi";
 import type { CreateSavedListRequest } from "../../generated/atlas";
 import { normalizeTags } from "../../shared/savedTags";
@@ -35,7 +36,10 @@ export function CreateListModal({
   const create = useMutation({
     mutationFn: (request: CreateSavedListRequest) => createSavedList(request),
     onSuccess: async (view) => {
-      await queryClient.invalidateQueries({ queryKey: ["saved-lists"] });
+      await invalidateSavedListQueries(queryClient, [
+        view.list.list_key,
+        view.list.slug,
+      ]);
       onCreated(view.list.slug);
       form.resetFields();
     },

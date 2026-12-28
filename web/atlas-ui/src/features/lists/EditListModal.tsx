@@ -133,7 +133,7 @@ function ListEditor({
     onSettled: () => {
       saving.current = false;
     },
-    onSuccess: (view) => publishSavedList(client, view.list, listRef),
+    onSuccess: (view) => publishSavedList(client, view.list, listRef, initialList.slug),
   });
   const deleteListMutation = useMutation({
     retry: false,

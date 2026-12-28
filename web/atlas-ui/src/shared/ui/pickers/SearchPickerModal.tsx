@@ -213,7 +213,7 @@ export function SearchPickerModal<FormValues>({
   const profileReady = execution.ready;
   const retrieval = useReferenceGeneration(
     requestToken,
-    open && !seeding && profileReady,
+    open && (seeding || profileReady),
   );
   const resetGeneration = retrieval.reset;
   useLayoutEffect(() => {
@@ -308,7 +308,7 @@ export function SearchPickerModal<FormValues>({
   useReferenceGenerationAdoption(
     retrieval,
     recordResults,
-    recordResults.data?.artifact_generation,
+    seeding ? undefined : recordResults.data?.artifact_generation,
     resultsKeyForGeneration(recordResults.data?.artifact_generation ?? null),
   );
   const reading = useReferenceReading(
@@ -435,9 +435,14 @@ export function SearchPickerModal<FormValues>({
       apply();
       return;
     }
+    const ticket = retrieval.capture();
     const latest = resolve ? resolve() : Promise.resolve(undefined);
     void latest.then((current) => {
-      if (version !== submission.current) return;
+      if (version !== submission.current || !retrieval.current(ticket)) return;
+      if (!retrieval.acceptsWorkspaceGeneration(current?.generation)) {
+        apply();
+        return;
+      }
       const commit = () => {
         if (version !== submission.current) return;
         if (current) setSubmittedProfile({ id: current.id });
