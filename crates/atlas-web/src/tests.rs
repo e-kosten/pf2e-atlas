@@ -3339,11 +3339,43 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{counted}");
-    assert_eq!(counted["result"]["page"]["entries"][0]["option_count"], 1);
-    let mut graph = request.clone();
-    graph["read"] = json!({"kind":"graph_root"});
-    graph["include_prerequisite_branches"] = json!(true);
-    graph.as_object_mut().unwrap().remove("list_page");
+    let listed = &counted["result"]["page"]["entries"][0];
+    assert_eq!(listed["title"], "Emergency Medic");
+    assert_eq!(listed["option_count"], 1);
+
+    // The same dependent has a different witness on the other alternative.
+    let mut other = request.clone();
+    other["record_key"] = json!("feats:prerequisite0002");
+    let (status, alternate) = fixture
+        .json(
+            Method::POST,
+            "/api/records/progression",
+            Some(other.clone()),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{alternate}");
+    let from_steady_hands = &alternate["result"]["page"]["entries"][0];
+    assert_eq!(from_steady_hands["title"], listed["title"]);
+    assert_eq!(
+        from_steady_hands["witnesses"][0]["path"],
+        alternatives["body"]["children"][1]["path"]
+    );
+    assert_ne!(
+        from_steady_hands["witnesses"][0]["path"],
+        dependent["witnesses"][0]["path"]
+    );
+    other["read"]["offset"] = json!(72);
+    let (status, end) = fixture
+        .json(Method::POST, "/api/records/progression", Some(other))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{end}");
+    assert_eq!(end["result"]["page"]["entries"], json!([]));
+
+    let mut graph = json!({
+        "record_key": "feats:prerequisite0003", "artifact_generation": generation,
+        "include_build_choices":true,"include_option_counts":true,
+        "include_prerequisite_branches":true, "read":{"kind":"graph_root"}
+    });
     let (status, root) = fixture
         .json(
             Method::POST,
@@ -3352,12 +3384,9 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{root}");
-    assert_eq!(root["result"]["workspace_header"]["has_progression"], true);
-    assert!(
-        root["result"]["workspace_header"]["option_count"]
-            .as_u64()
-            .is_some_and(|n| n > 0)
-    );
+    let header = &root["result"]["workspace_header"];
+    assert_eq!(header["has_progression"], true);
+    assert_eq!(header["option_count"], listed["option_count"]);
     graph["visit_scope"] = json!("v1:{}");
     let (status, _) = fixture
         .json(Method::POST, "/api/records/progression", Some(graph))
@@ -3367,15 +3396,27 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         ("include_build_choices", json!(false)),
         ("visit_scope", json!("v1:{}")),
         ("read", json!({"kind":"direct_options","offset":1})),
-        ("artifact_generation", json!("outdated")),
     ] {
         let mut rejected = request.clone();
         rejected[field] = value;
         let (status, response) = fixture
             .json(Method::POST, "/api/records/progression", Some(rejected))
             .await;
-        assert!(status.is_client_error(), "{field}: {response}");
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{field}: {response}");
     }
+    let mut stale = request.clone();
+    stale["artifact_generation"] = json!("outdated");
+    let (status, error) = fixture
+        .json(Method::POST, "/api/records/progression", Some(stale))
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    assert_eq!(error["code"], "artifact_generation_changed");
+
+    let (status, revisited) = fixture
+        .json(Method::POST, "/api/records/progression", Some(request))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(revisited, counted);
 }
 
 #[tokio::test]
