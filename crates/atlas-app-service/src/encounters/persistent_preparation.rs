@@ -147,11 +147,8 @@ impl AtlasAppService {
         encounter_ref: &str,
         request: PreparePersistentDamageRequest,
     ) -> AppServiceResult<PreparedPersistentDamageView> {
-        let snapshot = super::event_execution::snapshot(
-            self,
-            encounter_ref,
-            request.expected_encounter_revision,
-        )?;
+        let snapshot = super::event_execution::Target::Reference(encounter_ref)
+            .snapshot(self, request.expected_encounter_revision)?;
         let participant = snapshot
             .participants
             .iter()

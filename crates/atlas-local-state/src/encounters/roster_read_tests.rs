@@ -5,9 +5,10 @@ use std::cell::RefCell;
 thread_local! {
     static STATEMENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
-fn measured_roster(
+fn trace_statements<T>(
     connection: &mut rusqlite::Connection,
-) -> crate::LocalStateResult<(EncounterWithParticipants, usize)> {
+    run: impl FnOnce(&mut rusqlite::Connection) -> crate::LocalStateResult<T>,
+) -> crate::LocalStateResult<(T, Vec<String>)> {
     STATEMENTS.with(|statements| statements.borrow_mut().clear());
     connection.trace_v2(
         TraceEventCodes::SQLITE_TRACE_STMT,
@@ -17,12 +18,18 @@ fn measured_roster(
             }
         }),
     )?;
-    let result = EncountersRead::from_connection(connection, 1).get_with_participants("test");
+    let result = run(connection);
     connection.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)?;
-    Ok((
-        result?.unwrap(),
-        STATEMENTS.with(|statements| statements.borrow().len()),
-    ))
+    Ok((result?, STATEMENTS.with(|statements| statements.take())))
+}
+
+fn measured_roster(
+    connection: &mut rusqlite::Connection,
+) -> crate::LocalStateResult<(EncounterWithParticipants, usize)> {
+    let (roster, statements) = trace_statements(connection, |connection| {
+        EncountersRead::from_connection(connection, 1).get_with_participants("test")
+    })?;
+    Ok((roster.unwrap(), statements.len()))
 }
 
 #[test]
@@ -50,6 +57,63 @@ fn roster_statement_count_depends_on_collections_instead_of_participant_count()
             );
         }
     }
+    Ok(())
+}
+
+#[test]
+fn participant_guard_and_hp_write_hydrate_a_single_roster() -> crate::LocalStateResult<()> {
+    let store = fixture("hp-write-roster")?;
+    for i in 1..=40 {
+        store
+            .encounters()
+            .add_participant("test", creature(&format!("Actor {i}"), Some(i), 20))?;
+    }
+    let mut connection = store.connection()?;
+    let snapshot = store.encounters().get_with_participants("test")?.unwrap();
+    let actor = &snapshot.participants[0];
+    let key = &snapshot.encounter.encounter_key;
+    let mut change = ParticipantEventChange::preserving(actor);
+    change.current_hp = Some(19);
+    let intent = serde_json::json!({"apply":"damage"});
+    let (_, statements) = trace_statements(&mut connection, |connection| {
+        let tx = connection.transaction()?;
+        let events = EncountersWrite::from_connection(&tx, 1);
+        assert!(
+            events
+                .condition_event_receipt(key, "hit", &intent)?
+                .is_none()
+        );
+        assert_eq!(
+            events.event_participant_revision(key, &actor.participant_key)?,
+            Some(actor.revision)
+        );
+        events.apply_condition_event(
+            key,
+            "hit",
+            &intent,
+            snapshot.encounter.revision,
+            PreparedConditionEvent {
+                participant_changes: vec![change],
+                ..Default::default()
+            },
+        )?;
+        tx.commit()?;
+        Ok(())
+    })?;
+    let rosters = statements
+        .iter()
+        .filter(|sql| sql.contains("participant.initiative IS NULL ASC"))
+        .count();
+    assert_eq!(rosters, 1);
+    assert_eq!(
+        store
+            .encounters()
+            .get_with_participants("test")?
+            .unwrap()
+            .participants[0]
+            .current_hp,
+        Some(19)
+    );
     Ok(())
 }
 

@@ -1,5 +1,5 @@
 //! HP event preparation, receipt recovery and explicit pending lifecycle decisions.
-use super::event_execution::{EncounterEvent, mutation, receipt_request, recover};
+use super::event_execution::{EncounterEvent, Target, execute, receipt_request};
 use super::rules::hp_events::HpEventInput;
 use super::{rules, workflow};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
@@ -11,19 +11,26 @@ impl AtlasAppService {
         encounter_ref: &str,
         participant_key: &str,
         request: ApplyEncounterHpActionRequest,
+        #[cfg(test)] after_receipt_miss: impl FnOnce(),
     ) -> AppServiceResult<EncounterMutationView> {
         let request_id = request.request_id.clone();
         let intent = serde_json::json!({"action":"hp_table_entry","request":receipt_request(&request, "participant_key", participant_key)});
-        if let Some(receipt) = recover(self, encounter_ref, &request_id, &intent)? {
-            return Ok(mutation(receipt));
-        }
-        let snapshot = self.with_state(|session| {
-            session
-                .local_state()?
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))
-        })?;
+        execute(self, encounter_ref, &request_id, &intent, |target| {
+            #[cfg(test)]
+            after_receipt_miss();
+            self.try_hp_amount(target, participant_key, request, &intent)
+        })
+    }
+
+    fn try_hp_amount(
+        &self,
+        target: Target<'_>,
+        participant_key: &str,
+        request: ApplyEncounterHpActionRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<atlas_local_state::EncounterEventReceipt> {
+        let snapshot =
+            self.with_state(|session| target.roster(&session.local_state()?.encounters()))?;
         let participant = snapshot
             .participants
             .iter()
@@ -75,19 +82,18 @@ impl AtlasAppService {
             &input,
             &hp_context_for_subject(context, &subject),
             effective_maximum,
-            &request_id,
+            &request.request_id,
         )?;
         EncounterEvent {
             condition_sources: &[(&participant.participant_key, &subject.source_conditions)],
             encounter_key: &snapshot.encounter.encounter_key,
-            request_id: &request_id,
-            intent: &intent,
+            request_id: &request.request_id,
+            intent,
             expected_revision: snapshot.encounter.revision,
             reference_revision: subject.reference_revision,
             participant_revision: Some((participant_key, request.expected_revision)),
         }
         .commit(self, changes)
-        .map(mutation)
     }
     pub fn pending_encounter_hp_lifecycle(
         &self,
@@ -321,18 +327,25 @@ impl AtlasAppService {
         request: ResolveEncounterHpLifecycleRequest,
     ) -> AppServiceResult<EncounterMutationView> {
         let intent = serde_json::json!({"action":"resolve_hp_lifecycle","request":request});
-        if let Some(receipt) = recover(self, encounter_ref, &request.request_id, &intent)? {
-            return Ok(mutation(receipt));
-        }
+        execute(
+            self,
+            encounter_ref,
+            &request.request_id.clone(),
+            &intent,
+            |target| self.try_hp_lifecycle(target, request, &intent),
+        )
+    }
+
+    fn try_hp_lifecycle(
+        &self,
+        target: Target<'_>,
+        request: ResolveEncounterHpLifecycleRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<atlas_local_state::EncounterEventReceipt> {
         let (snapshot, pending) = self.with_state(|session| {
-            let snapshot = session
-                .local_state()?
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            let pending = session
-                .local_state()?
-                .encounters()
+            let store = session.local_state()?.encounters();
+            let snapshot = target.roster(&store)?;
+            let pending = store
                 .pending_condition_consequences(&snapshot.encounter.encounter_key)?
                 .into_iter()
                 .find(|p| p.consequence_key == request.consequence_key)
@@ -418,13 +431,12 @@ impl AtlasAppService {
             condition_sources: &[(&participant.participant_key, &subject.source_conditions)],
             encounter_key: &snapshot.encounter.encounter_key,
             request_id: &request.request_id,
-            intent: &intent,
+            intent,
             expected_revision: request.expected_encounter_revision,
             reference_revision: subject.reference_revision,
             participant_revision: None,
         }
         .commit(self, changes)
-        .map(mutation)
     }
 }
 fn prepare_hp_sources(

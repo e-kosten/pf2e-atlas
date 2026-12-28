@@ -15,7 +15,13 @@ impl AtlasAppService {
         participant_key: &str,
         request: EncounterAdjustmentRequest,
     ) -> AppServiceResult<EncounterAdjustmentPreviewView> {
-        Ok(prepare(self, encounter_ref, participant_key, &request)?.preview)
+        Ok(prepare(
+            self,
+            event_execution::Target::Reference(encounter_ref),
+            participant_key,
+            &request,
+        )?
+        .preview)
     }
 
     pub fn update_encounter_adjustment(
@@ -29,36 +35,41 @@ impl AtlasAppService {
             "action":"gm_adjustment",
             "request":event_execution::receipt_request(&request, "participant_key", participant_key),
         });
-        if let Some(receipt) =
-            event_execution::recover(self, encounter_ref, &request.request_id, &intent)?
-        {
-            return Ok(event_execution::mutation(receipt));
-        }
-        let prepared = prepare(self, encounter_ref, participant_key, &request)?;
-        if expected_reference_revision != prepared.preview.reference_revision {
-            return Err(AppServiceError::artifact_generation_changed(
-                &format!("{expected_reference_revision:?}"),
-                &format!("{:?}", prepared.preview.reference_revision),
-                AppRecoverableAction::RefreshResults,
-            ));
-        }
-        event_execution::EncounterEvent {
-            condition_sources: &[],
-            encounter_key: &prepared.encounter_key,
-            request_id: &request.request_id,
-            intent: &intent,
-            expected_revision: request.expected_encounter_revision,
-            participant_revision: Some((participant_key, request.expected_participant_revision)),
-            reference_revision: prepared.preview.reference_revision,
-        }
-        .commit(
+        event_execution::execute(
             self,
-            PreparedConditionEvent {
-                adjustments: vec![prepared.change],
-                ..Default::default()
+            encounter_ref,
+            &request.request_id,
+            &intent,
+            |target| {
+                let prepared = prepare(self, target, participant_key, &request)?;
+                if expected_reference_revision != prepared.preview.reference_revision {
+                    return Err(AppServiceError::artifact_generation_changed(
+                        &format!("{expected_reference_revision:?}"),
+                        &format!("{:?}", prepared.preview.reference_revision),
+                        AppRecoverableAction::RefreshResults,
+                    ));
+                }
+                event_execution::EncounterEvent {
+                    condition_sources: &[],
+                    encounter_key: &prepared.encounter_key,
+                    request_id: &request.request_id,
+                    intent: &intent,
+                    expected_revision: request.expected_encounter_revision,
+                    participant_revision: Some((
+                        participant_key,
+                        request.expected_participant_revision,
+                    )),
+                    reference_revision: prepared.preview.reference_revision,
+                }
+                .commit(
+                    self,
+                    PreparedConditionEvent {
+                        adjustments: vec![prepared.change],
+                        ..Default::default()
+                    },
+                )
             },
         )
-        .map(event_execution::mutation)
     }
 }
 
@@ -70,7 +81,7 @@ struct Prepared {
 
 fn prepare(
     service: &AtlasAppService,
-    encounter_ref: &str,
+    target: event_execution::Target<'_>,
     participant_key: &str,
     request: &EncounterAdjustmentRequest,
 ) -> AppServiceResult<Prepared> {
@@ -79,8 +90,7 @@ fn prepare(
             "Invalid adjustment request ID.",
         ));
     }
-    let snapshot =
-        event_execution::snapshot(service, encounter_ref, request.expected_encounter_revision)?;
+    let snapshot = target.snapshot(service, request.expected_encounter_revision)?;
     let participant = snapshot
         .participants
         .iter()

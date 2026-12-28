@@ -1374,3 +1374,74 @@ fn initiative_choice_can_be_edited_without_replaying_hp() {
         Some(0)
     );
 }
+
+#[test]
+fn matching_damage_retry_recovers_a_commit_after_the_initial_receipt_miss() {
+    let (worker, key, participant) = fixture();
+    let before = worker.encounter(&key).unwrap();
+    let request = ApplyEncounterHpActionRequest {
+        request_id: "racing-damage".into(),
+        expected_revision: before.participants[0].revision,
+        action: EncounterHpAction::Damage { amount: "3".into() },
+        context: None,
+    };
+    let mut committed = None;
+    let retry = worker
+        .record_hp_amount("hp-lifecycle", &participant, request.clone(), || {
+            committed = Some(
+                worker
+                    .apply_encounter_hp_action(&key, &participant, request)
+                    .unwrap(),
+            );
+        })
+        .unwrap();
+    assert_eq!(retry, committed.unwrap());
+    assert_eq!(retry.encounter_key, key);
+    let after = worker.encounter(&key).unwrap();
+    assert_eq!(after.participants[0].current_hp, Some(7));
+    assert_eq!(after.revision, before.revision + 1);
+}
+
+#[test]
+fn damage_retry_conflicts_with_different_intent_and_keeps_ordinary_stale_errors() {
+    let (worker, key, participant) = fixture();
+    let request = ApplyEncounterHpActionRequest {
+        request_id: "damage".into(),
+        expected_revision: worker.encounter(&key).unwrap().participants[0].revision,
+        action: EncounterHpAction::Damage { amount: "3".into() },
+        context: None,
+    };
+    let conflict = worker
+        .record_hp_amount(&key, &participant, request.clone(), || {
+            worker
+                .apply_encounter_hp_action(
+                    &key,
+                    &participant,
+                    ApplyEncounterHpActionRequest {
+                        action: EncounterHpAction::Damage { amount: "1".into() },
+                        ..request.clone()
+                    },
+                )
+                .unwrap();
+        })
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(conflict.code, AppErrorCode::InvalidRequest);
+    assert!(conflict.message.contains("different intent"));
+    let stale = worker
+        .apply_encounter_hp_action(
+            &key,
+            &participant,
+            ApplyEncounterHpActionRequest {
+                request_id: "unrelated".into(),
+                ..request
+            },
+        )
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(stale.code, AppErrorCode::EncounterParticipantConflict);
+    assert_eq!(
+        worker.encounter(&key).unwrap().participants[0].current_hp,
+        Some(9)
+    );
+}

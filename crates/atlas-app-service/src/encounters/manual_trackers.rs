@@ -18,13 +18,23 @@ impl AtlasAppService {
         request: UpdateEncounterManualTrackerRequest,
     ) -> AppServiceResult<EncounterMutationView> {
         let intent = serde_json::json!({"action":"manual_tracker","request":event_execution::receipt_request(&request, "participant_key", participant_key)});
-        if let Some(receipt) =
-            event_execution::recover(self, encounter_ref, &request.request_id, &intent)?
-        {
-            return Ok(event_execution::mutation(receipt));
-        }
-        let snapshot =
-            event_execution::snapshot(self, encounter_ref, request.expected_encounter_revision)?;
+        event_execution::execute(
+            self,
+            encounter_ref,
+            &request.request_id,
+            &intent,
+            |target| self.try_manual_tracker(target, participant_key, &request, &intent),
+        )
+    }
+
+    fn try_manual_tracker(
+        &self,
+        target: event_execution::Target<'_>,
+        participant_key: &str,
+        request: &UpdateEncounterManualTrackerRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<atlas_local_state::EncounterEventReceipt> {
+        let snapshot = target.snapshot(self, request.expected_encounter_revision)?;
         let participant = snapshot
             .participants
             .iter()
@@ -93,7 +103,7 @@ impl AtlasAppService {
             condition_sources: &[],
             encounter_key: &snapshot.encounter.encounter_key,
             request_id: &request.request_id,
-            intent: &intent,
+            intent,
             expected_revision: request.expected_encounter_revision,
             reference_revision: None,
             participant_revision: Some((participant_key, request.expected_participant_revision)),
@@ -109,7 +119,6 @@ impl AtlasAppService {
                 ..Default::default()
             },
         )
-        .map(event_execution::mutation)
     }
 }
 fn prepare(

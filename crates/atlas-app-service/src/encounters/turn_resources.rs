@@ -223,15 +223,23 @@ impl AtlasAppService {
         request: UpdateTurnResourcesRequest,
     ) -> AppServiceResult<EncounterMutationView> {
         let intent = serde_json::json!({"action":"turn_resources","request":event_execution::receipt_request(&request, "participant_key", participant_key)});
-        if let Some(receipt) =
-            event_execution::recover(self, encounter_ref, &request.request_id, &intent)?
-        {
-            return Ok(EncounterMutationView {
-                encounter_key: receipt.encounter_key,
-            });
-        }
-        let snapshot =
-            event_execution::snapshot(self, encounter_ref, request.expected_encounter_revision)?;
+        event_execution::execute(
+            self,
+            encounter_ref,
+            &request.request_id.clone(),
+            &intent,
+            |target| self.try_turn_resources(target, participant_key, request, &intent),
+        )
+    }
+
+    fn try_turn_resources(
+        &self,
+        target: event_execution::Target<'_>,
+        participant_key: &str,
+        request: UpdateTurnResourcesRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<atlas_local_state::EncounterEventReceipt> {
+        let snapshot = target.snapshot(self, request.expected_encounter_revision)?;
         let participant = snapshot
             .participants
             .iter()
@@ -400,11 +408,11 @@ impl AtlasAppService {
                 }
             }
         };
-        let receipt = event_execution::EncounterEvent {
+        event_execution::EncounterEvent {
             condition_sources: &[(&participant.participant_key, &source_conditions)],
             encounter_key: &snapshot.encounter.encounter_key,
             request_id: &request.request_id,
-            intent: &intent,
+            intent,
             expected_revision: request.expected_encounter_revision,
             reference_revision,
             participant_revision: Some((&participant.participant_key, participant.revision)),
@@ -416,10 +424,7 @@ impl AtlasAppService {
                 outgoing_boundary_key: None,
             },
             || Ok(changes),
-        )?;
-        Ok(EncounterMutationView {
-            encounter_key: receipt.encounter_key,
-        })
+        )
     }
 }
 

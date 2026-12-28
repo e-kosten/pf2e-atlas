@@ -2803,6 +2803,24 @@ async fn hp_actions_require_explicit_contract_and_use_path_identity_and_receipt(
         fixture.service.encounter("ambush").unwrap().participants[0].current_hp,
         Some(8)
     );
+    // A retry may use the stable key instead of the slug. The body and path
+    // identity still have to match the committed event.
+    let canonical = format!("/api/encounters/{ambush_key}/participants/{kyra_key}/hp");
+    let (status, replay) = fixture
+        .json(Method::POST, &canonical, Some(request.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(replay, body);
+    request["action"] = json!({"kind":"damage","amount":"3"});
+    let (status, conflict) = fixture
+        .json(Method::POST, &canonical, Some(request.clone()))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{conflict}");
+    assert_eq!(conflict["code"], "invalid_request");
+    assert_eq!(
+        fixture.service.encounter("ambush").unwrap().participants[0].current_hp,
+        Some(8)
+    );
     request["action"] = json!({"kind":"damage","amount":12});
     let (status, body) = fixture.json(Method::POST, &path, Some(request)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
