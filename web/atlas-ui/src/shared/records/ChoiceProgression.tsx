@@ -177,6 +177,7 @@ export function ChoiceList({
   );
   const path = useQuery(progressionContextQuery(target, generation));
   const providers = sources;
+  const selectSource = !active && !options;
   const optionSource = options ? active : undefined;
   const terms = optionRulesFor(optionSource?.choice, path.data, [
     ...(options?.instructions ?? []),
@@ -202,7 +203,7 @@ export function ChoiceList({
             count={providers.length}
             partial={partial}
           />
-          {!active && !overview.options && <p>Select a path to view its options.</p>}
+          {selectSource && <p>Select a path to view its options.</p>}
           {shared && !optionSource && <Qualifications notes={notes} />}
           <ul
             className="record-progression__relations"
@@ -288,6 +289,7 @@ export function ChoiceList({
   return (
     <div className="record-progression record-progression__compact-rows">
       <ProgressionPathSections
+        selectSource={selectSource}
         generation={generation}
         parts={parts}
         target={target}

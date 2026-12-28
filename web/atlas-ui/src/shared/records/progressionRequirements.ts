@@ -25,34 +25,6 @@ export function sharedPrerequisite(item: ProgressionRequirementView) {
   if (item.subject_key) return "requirement:" + item.subject_key;
 }
 
-export function establishedFacts(
-  inherited: ReadonlySet<string>,
-  entries: ProgressionRequirementView[],
-) {
-  const facts = new Set(inherited);
-  for (const item of flatPrerequisites(entries) ?? []) {
-    const key = sharedPrerequisite(item);
-    if (key) facts.add(key);
-  }
-  return facts;
-}
-
-export function nestedRequirements(
-  entries: ProgressionRequirementView[],
-  established: ReadonlySet<string>,
-) {
-  const simple = flatPrerequisites(entries);
-  if (simple) {
-    const remaining = simple.filter((item) => {
-      const key = sharedPrerequisite(item);
-      return !key || !established.has(key);
-    });
-    if (remaining.length !== simple.length)
-      return { entries: remaining, additional: true };
-  }
-  return { entries, additional: false };
-}
-
 export function qualifiedRecord({ body }: ProgressionRequirementView) {
   return body.kind === "record" && body.qualification === "other";
 }
