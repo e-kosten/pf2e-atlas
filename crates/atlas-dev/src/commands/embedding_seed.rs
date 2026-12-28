@@ -12,6 +12,7 @@ use atlas_domain::SearchProfileId;
 use atlas_index::{
     EmbeddingSeed, EmbeddingSeedFile, export_embedding_seed, export_embedding_seed_delta,
 };
+use atlas_maintenance::{AtlasMaintenance, LocalEmbeddingSeed, SeedVerification};
 use atlas_runtime::{AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions};
 use clap::{Args, Subcommand};
 use serde_json::json;
@@ -150,13 +151,11 @@ fn verify(
     deltas: &[String],
     add_to_existing: bool,
 ) -> Result<ExitCode, String> {
-    if index.try_exists().map_err(|error| error.to_string())? != add_to_existing {
-        return Err(if add_to_existing {
-            "--add-to-existing requires a disposable existing workspace".into()
-        } else {
-            "complete coverage verification requires a new workspace path".into()
-        });
-    }
+    let verification = if add_to_existing {
+        SeedVerification::AddToExisting
+    } else {
+        SeedVerification::CompleteCoverage
+    };
     let mut files = Vec::new();
     for seed in seeds {
         let mut parts = seed.splitn(3, ',');
@@ -167,7 +166,7 @@ fn verify(
         let profile = SearchProfileId::new(profile);
         if files
             .iter()
-            .any(|entry: &atlas_runtime::LocalEmbeddingSeed| entry.profile == profile)
+            .any(|entry: &LocalEmbeddingSeed| entry.profile == profile)
         {
             return Err(format!("duplicate seed for {profile}"));
         }
@@ -203,12 +202,13 @@ fn verify(
     }
     let runtime = runtime(index, model_cache)?;
     let started = Instant::now();
-    let (build, loaded) = runtime.verify_local_embedding_seeds(&files)?;
+    let (build, loaded) =
+        AtlasMaintenance::new(&runtime).verify_local_embedding_seeds(&files, verification)?;
     println!(
         "{}",
         json!({
             "complete_coverage": !add_to_existing,
-        "build_ms": build.build_duration_ms,
+            "build_ms": build.build_duration_ms,
             "setup_ms": started.elapsed().as_millis(),
             "inferred_inputs": build.inferred_inputs,
             "reused_inputs": build.reused_inputs,
@@ -224,13 +224,13 @@ fn local_file(
     base_sha256: Option<String>,
     sha256: &str,
     path: &str,
-) -> Result<atlas_runtime::LocalEmbeddingSeed, String> {
+) -> Result<LocalEmbeddingSeed, String> {
     let path = PathBuf::from(path);
     let bytes = File::open(&path)
         .and_then(|file| file.metadata())
         .map_err(|error| error.to_string())?
         .len();
-    Ok(atlas_runtime::LocalEmbeddingSeed {
+    Ok(LocalEmbeddingSeed {
         profile,
         path,
         base_sha256,

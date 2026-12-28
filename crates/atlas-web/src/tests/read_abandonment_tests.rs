@@ -141,12 +141,13 @@ fn dropped_read_before_blocking_callback_starts_skips_app_callback() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropped_initiative_response_commits_once_and_rejects_the_stale_retry() {
     let fixture = Fixture::new();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
     let state = fixture.state(1);
     let initial = fixture.service.encounter("ambush").unwrap();
     let participant = initial
         .participants
         .iter()
-        .find(|participant| participant.participant_key == fixture.participant_key)
+        .find(|participant| participant.participant_key == kyra_key)
         .unwrap();
     let request = RollInitiativeRequest {
         artifact_generation: None,
@@ -185,13 +186,13 @@ async fn dropped_initiative_response_commits_once_and_rejects_the_stale_retry() 
     assert!(dropped.unwrap_err().is_cancelled());
     assert_eq!(busy.unwrap_err().0.code, AppErrorCode::ServiceBusy);
     let receipt = receipt.unwrap();
-    assert_eq!(receipt.encounter_key, fixture.encounter_key);
+    assert_eq!(receipt.encounter_key, ambush_key);
     let committed = fixture.service.encounter(&receipt.encounter_key).unwrap();
     assert_eq!(committed.revision, initial.revision + 1);
     let participant = committed
         .participants
         .iter()
-        .find(|participant| participant.participant_key == fixture.participant_key)
+        .find(|participant| participant.participant_key == kyra_key)
         .unwrap();
     assert_eq!(
         participant.initiative,

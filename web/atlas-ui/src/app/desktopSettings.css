@@ -292,7 +292,7 @@
 }
 .desktop-settings a:focus-visible,
 .desktop-settings summary:focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 .desktop-settings__row-end {

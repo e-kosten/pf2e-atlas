@@ -65,6 +65,7 @@ export function ChoicePicker({
   valueEditing,
   singleChoice = false,
   pageKey,
+  paged,
   optionAction,
   reading,
   selectionContainer,
@@ -97,12 +98,15 @@ export function ChoicePicker({
   singleChoice?: boolean;
   valueEditing?: {
     triggerText: string;
+    triggerLabel?: string;
+    unavailable?: (value: string) => boolean;
     scalar?: boolean;
     enterValue?: string;
     manualValue?: string;
     onClear: () => void;
   };
   pageKey?: string;
+  paged?: { error?: ReactNode; searchRef: React.RefObject<InputRef | null> };
   optionAction?: (option: ChoiceOption) => ReactNode;
   reading?: {
     content: ReactNode;
@@ -115,7 +119,8 @@ export function ChoicePicker({
   const { token } = theme.useToken();
   const selectOnly = !!valueEditing || singleChoice;
   const [sessionValues, setSessionValues] = useState<string[]>([]);
-  const input = useRef<InputRef>(null);
+  const defaultInput = useRef<InputRef>(null);
+  const input = paged?.searchRef ?? defaultInput;
   const optionList = useRef<HTMLDivElement>(null);
   const pendingArrow = useRef<ChoiceArrow | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -143,17 +148,18 @@ export function ChoicePicker({
         return () => cancelAnimationFrame(frame);
       }
     }
-  }, [isReading, origin, narrow]);
+  }, [isReading, origin, narrow, input]);
   useLayoutEffect(() => {
     if (searchPending || !pendingArrow.current) return;
     const arrow = pendingArrow.current;
     pendingArrow.current = null;
     if (open && document.activeElement === input.current?.input) {
-      const buttons =
-        optionList.current?.querySelectorAll<HTMLButtonElement>(".common-choice-row");
+      const buttons = optionList.current?.querySelectorAll<HTMLButtonElement>(
+        ".common-choice-row:enabled",
+      );
       buttons?.[arrow === "ArrowDown" ? 0 : buttons.length - 1]?.focus();
     }
-  }, [open, searchPending]);
+  }, [open, searchPending, input]);
   // Keep the server's search page authoritative for advanced operands.
   // Retained rows still support editing on the unsearched page.
   const retained =
@@ -233,8 +239,9 @@ export function ChoicePicker({
 
     const fromSearch = target === input.current?.input;
     const buttons = Array.from(
-      optionList.current?.querySelectorAll<HTMLButtonElement>(".common-choice-row") ??
-        [],
+      optionList.current?.querySelectorAll<HTMLButtonElement>(
+        ".common-choice-row:enabled",
+      ) ?? [],
     );
     const index = buttons.findIndex((button) => button === target);
     if (!fromSearch && index < 0) return;
@@ -255,6 +262,8 @@ export function ChoicePicker({
     <>
       <Input
         {...literalInputProps}
+        spellCheck={false}
+        autoCapitalize="none"
         ref={input}
         aria-label={"Search " + label.toLowerCase() + " choices"}
         name={id + "-choices"}
@@ -284,7 +293,9 @@ export function ChoicePicker({
         ref={optionList}
         className="common-choice-options"
         aria-busy={loading}
+        data-paged={!!paged || undefined}
       >
+        {paged?.error}
         {rows.map((option) => {
           const action = optionAction?.(option);
           const state = stateOf(option.value);
@@ -318,6 +329,7 @@ export function ChoicePicker({
           const button = (
             <Button
               className="common-choice-row"
+              disabled={valueEditing?.unavailable?.(option.value)}
               block
               aria-disabled={editsPending || undefined}
               color={
@@ -346,7 +358,7 @@ export function ChoicePicker({
                       }
                     : {}),
                   color: dimmed
-                    ? token.colorTextDisabled
+                    ? token.colorTextSecondary
                     : selectOnly || state === "neutral"
                       ? undefined
                       : state === "include"
@@ -372,7 +384,10 @@ export function ChoicePicker({
                       : ", activate to select")
                   : `${label}: ${option.label}, ${stateLabel}; activate to ${next === "neutral" ? "clear" : next}`
               }
-              onClick={() => change(option.value, next)}
+              onClick={() => {
+                if (!valueEditing?.unavailable?.(option.value))
+                  change(option.value, next);
+              }}
               onKeyDown={closeOnEscape}
             >
               <span className="common-choice-label">{option.label}</span>
@@ -388,7 +403,7 @@ export function ChoicePicker({
               {applied !== "neutral" && (
                 <span className="common-choice-marker" aria-hidden="true">
                   {selectOnly ? (
-                    <CheckOutlined style={{ color: token.colorPrimary }} />
+                    <CheckOutlined style={{ color: "var(--selection-text)" }} />
                   ) : applied === "include" ? (
                     <PlusOutlined />
                   ) : (
@@ -481,7 +496,9 @@ export function ChoicePicker({
   );
   const openerProps = {
     ref: trigger,
-    "aria-label": "Edit " + label + (valueEditing ? " values" : " filter"),
+    "aria-label":
+      valueEditing?.triggerLabel ??
+      "Edit " + label + (valueEditing ? " values" : " filter"),
     "aria-haspopup": "dialog" as const,
     "aria-expanded": visible,
     "aria-controls": visible ? menuId : undefined,
@@ -528,6 +545,8 @@ export function ChoicePicker({
     >
       <button
         {...openerProps}
+        id={valueEditing?.triggerLabel ? id : undefined}
+        aria-disabled={disabled || editsPending || undefined}
         type="button"
         className="common-choice-operand__opener"
         aria-describedby={menuId + "-selection"}
@@ -555,6 +574,7 @@ export function ChoicePicker({
           {selected.map((value) => (
             <Tag
               key={value}
+              disabled={disabled || editsPending}
               className="common-choice-operand__chip"
               classNames={{
                 close: "common-choice-operand__chip-close",
@@ -562,7 +582,7 @@ export function ChoicePicker({
               variant="filled"
               styles={{
                 root: {
-                  background: token.colorFillSecondary,
+                  background: "var(--trait-bg)",
                   marginInlineEnd: 0,
                   fontSize: token.fontSize,
                   borderRadius: token.borderRadiusSM,

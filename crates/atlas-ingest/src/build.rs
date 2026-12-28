@@ -35,7 +35,9 @@ pub(crate) fn build_context(
         .search_profiles
         .iter()
         .map(|config| {
-            SourceSearchProfileIdentity::from_spec(atlas_embedding::profile_for_model(config.model))
+            SourceSearchProfileIdentity::from_spec(atlas_embedding_contract::profile_for_model(
+                config.model,
+            ))
         })
         .collect::<Vec<_>>();
     search_profiles.sort_by(|a, b| a.profile_id.cmp(&b.profile_id));
@@ -472,7 +474,7 @@ fn requested_configuration(
         search_profiles: options
             .search_profiles
             .iter()
-            .map(|config| atlas_embedding::profile_for_model(config.model).profile_id())
+            .map(|config| atlas_embedding_contract::profile_for_model(config.model).profile_id())
             .collect(),
     }
 }
@@ -643,7 +645,7 @@ fn publication_error(error: atlas_index::IndexError, checked: bool) -> IngestErr
 #[cfg(test)]
 pub(crate) fn publish_fixture_without_inference(
     options: &BuildArtifactOptions,
-) -> Result<Vec<atlas_embedding::NativeInputDescriptor>, IngestError> {
+) -> Result<Vec<atlas_embedding_contract::NativeInputDescriptor>, IngestError> {
     let workspace = atlas_index::test_support::initialize_workspace(&options.output_path)
         .map_err(index_error)?;
     let schema = atlas_index::test_support::TEST_WORKSPACE_SCHEMA_VERSION;

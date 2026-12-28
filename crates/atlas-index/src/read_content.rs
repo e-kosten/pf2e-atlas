@@ -282,7 +282,7 @@ impl SqliteIndexReader {
                 "selected content batch exceeds 256 fields".into(),
             ));
         }
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(test, feature = "read-metrics"))]
         self.count_content_batch();
         if locators.is_empty() {
             return Ok(SourceAttributedContentBundle {
@@ -391,7 +391,7 @@ impl SqliteIndexReader {
         let c = self.native()?;
         self.count_statement();
         let mut statement = c.prepare(&sql)?;
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(test, feature = "read-metrics"))]
         self.count_content_batch();
         let fields = statement
             .query_map(params_from_iter(params), content_row)?
@@ -510,7 +510,7 @@ impl SqliteIndexReader {
         &self,
         request: &SourceRelationshipRequest,
     ) -> Result<SourceRelationshipBundle, IndexError> {
-        #[cfg(any(test, feature = "test-support"))]
+        #[cfg(any(test, feature = "read-metrics"))]
         self.count_non_content_relationship_query();
         self.relationships(request, true)
     }

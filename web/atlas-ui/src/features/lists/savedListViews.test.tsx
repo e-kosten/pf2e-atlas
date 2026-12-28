@@ -1104,7 +1104,14 @@ describe("list views", () => {
       await waitFor(() =>
         expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
           "actions:testAction2",
-          undefined,
+          {
+            record_key: "actions:testAction2",
+            embedded_path: [],
+            fields: [],
+            passage: null,
+            source_fingerprint: null,
+            include_build_choices: true,
+          },
           expect.any(AbortSignal),
         ),
       );

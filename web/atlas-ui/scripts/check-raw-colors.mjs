@@ -4,12 +4,10 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { roleViolations, withoutFallback, cssVariableUse } from "./style-roles.mjs";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 const sourceRoot = join(root, "src");
-const allowedFiles = new Set([
-  "src/shared/theme/themeDefinitions.ts",
-  "src/styles/theme.css",
-]);
 const checkedExtensions = new Set([".css", ".ts", ".tsx"]);
 const rawColorPattern =
   /#[0-9a-fA-F]{3,8}\b|(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(/g;
@@ -33,7 +31,6 @@ const cssColorProperty =
   /(?:^|[;{])\s*(?:color|background(?:-color)?|border-color|fill|stroke)\s*:\s*([a-z]+)\s*[;}]/gi;
 const quotedColorProperty =
   /\b(?:color|backgroundColor|background|borderColor|fill|stroke)\s*[:=]\s*["']([a-z]+)["']/gi;
-const cssVariableUse = /var\((--[a-z0-9-]+)/g;
 const cssVariableDefinition = /(--[a-z0-9-]+)\s*:/g;
 const objectVariableDefinition = /["'](--[a-z0-9-]+)["']\s*:/g;
 const setPropertyVariableDefinition = /setProperty\(["'](--[a-z0-9-]+)["']/g;
@@ -57,12 +54,13 @@ for (const file of walk(sourceRoot)) {
     }
   }
   for (const match of contents.matchAll(cssVariableUse)) {
-    variableUses.push({ name: match[1], file: relativePath });
+    variableUses.push({ name: match[1], file: relativePath, offset: match.index });
   }
-  if (allowedFiles.has(relativePath)) {
+  violations.push(...roleViolations(relativePath, contents));
+  if (relativePath === "src/shared/theme/themeDefinitions.ts") {
     continue;
   }
-  const lines = contents.split(/\r?\n/);
+  const lines = withoutFallback(relativePath, contents).split(/\r?\n/);
   lines.forEach((line, index) => {
     const namedPattern = file.endsWith(".css") ? cssColorProperty : quotedColorProperty;
     const namedColors = Array.from(line.matchAll(namedPattern));
@@ -77,17 +75,26 @@ for (const file of walk(sourceRoot)) {
 }
 
 const undefinedVariables = variableUses.filter(
-  ({ name }) => !variableDefinitions.has(name) && !name.startsWith("--rarity-"),
+  ({ name }) => !variableDefinitions.has(name),
 );
 
 if (violations.length > 0) {
-  console.error("Raw color literals belong in src/shared/theme/themeDefinitions.ts.");
+  console.error(
+    "Use semantic theme roles. Author colors in src/shared/theme/themeDefinitions.ts.",
+  );
   console.error(violations.join("\n"));
 }
 if (undefinedVariables.length > 0) {
   console.error("CSS variables must have a theme, stylesheet, or inline definition.");
   console.error(
-    undefinedVariables.map(({ name, file }) => `${file}: ${name}`).join("\n"),
+    undefinedVariables
+      .map(({ name, file, offset }) => {
+        const line = readFileSync(join(root, file), "utf8")
+          .slice(0, offset)
+          .split("\n").length;
+        return `${file}:${line}: ${name}`;
+      })
+      .join("\n"),
   );
 }
 if (violations.length > 0 || undefinedVariables.length > 0) process.exit(1);

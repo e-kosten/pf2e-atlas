@@ -11,6 +11,7 @@ import {
   BookOpen,
   Search,
   GraduationCap,
+  Award,
   Shield,
   Swords,
   Dna,
@@ -58,6 +59,7 @@ import {
 } from "../../shared/records/recordExploreQueries";
 
 const categoryPresentation = {
+  feats: { label: "Feats", icon: Award },
   skills: { label: "Skills", icon: GraduationCap },
   classes: { label: "Classes", icon: Shield },
   archetypes: { label: "Archetypes", icon: Swords },
@@ -149,7 +151,14 @@ export function ProgressionFinder({
     retry: false,
     queryFn: async ({ pageParam, signal }): Promise<FinderPage> => {
       const result = await findProgressionSubjects(
-        { artifact_generation: generation!, input, offset: pageParam },
+        {
+          artifact_generation: generation!,
+          input,
+          offset: pageParam,
+          ...(input.kind === "browse" && input.category === "ancestries"
+            ? { include_option_counts: true }
+            : {}),
+        },
         signal,
       );
       if (
@@ -409,6 +418,8 @@ export function ProgressionFinder({
     return (
       <ProgressionSubjectLink
         subject={node.subject}
+
+        visitScope={node.visit_scope}
         finderResult={finderResult}
         fromResults
         label={node.label}
@@ -832,6 +843,27 @@ function DirectoryEntries({
         ? "Archetype"
         : "Class";
   const detailTitle = ancestry ? "Heritages" : archetype ? "Level" : "Key attribute";
+  if (category === "feats") {
+    return (
+      <div className="progression-directory__table" data-category={category}>
+        <div className="progression-directory__title">
+          <h2 id={id} tabIndex={-1}>
+            {label}
+          </h2>
+        </div>
+        <ul className="progression-finder__matches" aria-labelledby={id}>
+          {entries.map(({ node }) => (
+            <li
+              key={JSON.stringify(node.subject)}
+              className="progression-finder__match"
+            >
+              <strong>{subjectLink(node)}</strong>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
   const Heading = nested ? "h3" : "h2";
   return (
     <div
@@ -862,7 +894,8 @@ function DirectoryEntries({
       >
         {entries.map(
           ({ node, explorable, source, detail, journal, heritage_count }) => {
-            const record = explorable ? undefined : node.navigation;
+            const available = explorable;
+            const record = available ? undefined : node.navigation;
             const actions = (record || journal) && (
               <>
                 {record && (
@@ -905,7 +938,8 @@ function DirectoryEntries({
               >
                 <div>
                   <ProgressionRelationshipIdentity
-                    title={explorable ? subjectLink(node) : node.label}
+                    title={available ? subjectLink(node) : node.label}
+                    optionCount={available && heritage ? node.option_count : undefined}
                     actions={actions}
                   />
                   {archetype && detail && (

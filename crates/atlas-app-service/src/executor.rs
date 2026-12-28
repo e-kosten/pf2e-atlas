@@ -7,8 +7,6 @@ use atlas_runtime::AtlasRuntime;
 #[cfg(test)]
 use atlas_runtime::AtlasRuntimeOptions;
 use atlas_runtime::WorkspaceRead;
-#[cfg(test)]
-use atlas_search::AtlasRetrievalService;
 use atlas_search::PreparedQueryEmbedding;
 
 use crate::ReadExecutionContext;
@@ -235,9 +233,11 @@ impl RetrievalExecutor {
 
     #[cfg(test)]
     pub(super) fn from_fixture_workers(worker_count: usize, queue_capacity: usize) -> Self {
-        use crate::test_support::fixture_retrieval;
-
-        Self::from_test_fixture_factory(worker_count, queue_capacity, fixture_retrieval)
+        Self::from_test_fixture_factory(
+            worker_count,
+            queue_capacity,
+            crate::test_support::fixture_artifact,
+        )
     }
 
     #[cfg(test)]
@@ -245,15 +245,11 @@ impl RetrievalExecutor {
         worker_count: usize,
         queue_capacity: usize,
         open_fixture: impl FnOnce() -> Result<
-            (
-                AtlasRetrievalService,
-                atlas_search::test_support::FixtureArtifact,
-            ),
+            atlas_search::test_support::FixtureArtifact,
             Box<dyn std::error::Error>,
         >,
     ) -> Self {
-        let (retrieval, artifact) = open_fixture().expect("fixture artifact should be built once");
-        drop(retrieval);
+        let artifact = open_fixture().expect("fixture artifact should be built once");
         atlas_runtime::initialize_workspace(artifact.path())
             .expect("fixture workspace should initialize through runtime migrations");
         let options = AtlasRuntimeOptions {

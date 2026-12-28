@@ -161,7 +161,7 @@ fn fixture(complete: bool) -> crate::test_support::FixtureWorker {
                     content_locale: Some("en".into()),
                 });
             if !complete {
-                return Ok(atlas_search::test_support::open_input_fixture(data)?);
+                return Ok(atlas_search::test_support::prepare_input_fixture(data)?);
             }
             let mut entries = vec![
                 metadata(N::Trait, "fire", "Fire", Some("Fixture.Trait.Fire")),
@@ -285,7 +285,7 @@ fn fixture(complete: bool) -> crate::test_support::FixtureWorker {
                     entry_keys_sha256,
                 });
             Ok(
-                atlas_search::test_support::open_input_fixture_with_references(
+                atlas_search::test_support::prepare_input_fixture_with_references(
                     data,
                     &entries,
                     &[atlas_search::ReferenceNotice {
@@ -307,6 +307,7 @@ fn selected_activity_detail(
     fixture
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             record_key: navigation.record_key,
             owners: navigation.owners,

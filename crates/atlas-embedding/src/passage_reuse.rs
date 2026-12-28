@@ -1,15 +1,9 @@
-use crate::{
-    BODY_TOKEN_BUDGET, EmbeddingError, OVERLAP_TOKEN_BUDGET, PassageSection,
-    PreparedEmbeddingInput, TextEmbeddingTokenizer, hash_document_embedding_input,
-};
+use crate::{PassageSection, PreparedEmbeddingInput, TextEmbeddingTokenizer};
 use atlas_domain::SourcePassageAddress;
-
-/// Published layout evidence; text and token counts are always derived again.
-#[derive(Debug, Clone)]
-pub struct PassageLayout {
-    pub address: SourcePassageAddress,
-    pub input_sha256: String,
-}
+use atlas_embedding_contract::{
+    BODY_TOKEN_BUDGET, EmbeddingError, OVERLAP_TOKEN_BUDGET, PassageLayout,
+    hash_document_embedding_input,
+};
 
 /// Replay a recipe-compatible layout against current text. A miss requires normal
 /// splitting; partial coverage or changed context never supplies partial output.

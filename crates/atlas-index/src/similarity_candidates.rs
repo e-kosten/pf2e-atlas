@@ -241,7 +241,7 @@ impl ConfiguredSimilarityCandidates<'_> {
         }
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "read-metrics"))]
     pub fn stats(&self) -> crate::EligibilityStats {
         self.eligibility.stats()
     }

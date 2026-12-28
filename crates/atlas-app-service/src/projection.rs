@@ -633,7 +633,7 @@ mod tests {
     #[test]
     fn hydrated_summary_preserves_partial_kind_and_duplicate_journal_pack_labels() {
         use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
-        use atlas_search::test_support::{input, open_input_fixture, record};
+        use atlas_search::test_support::{input, prepare_input_fixture, record};
         use serde_json::json;
 
         let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
@@ -670,7 +670,7 @@ mod tests {
                         pack.label = "GM Reference".into();
                     }
                 }
-                Ok(open_input_fixture(source)?)
+                Ok(prepare_input_fixture(source)?)
             },
         ));
         let keys = [

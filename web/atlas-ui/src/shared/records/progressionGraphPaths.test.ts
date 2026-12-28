@@ -1,0 +1,316 @@
+import { describe, expect, it } from "vitest";
+import type { GraphModel, GraphPath } from "./progressionGraphModel";
+import {
+  activeArrival,
+  graphInspectionTarget,
+  unresolvedVisits,
+} from "./progressionGraphVisit";
+import type { GraphVisitSnapshot } from "./progressionGraphSession";
+import {
+  graphContents,
+  addGraphChoices,
+  startGraphForItem,
+  branchChoices,
+  linkItem,
+  choiceConnectors,
+  choiceConnector,
+} from "./progressionGraphModel";
+import { providerChoice } from "./progressionGraphSession";
+import { rootNavigation } from "./useReferenceReading";
+import { sectionOptions } from "./progressionGraphInspection";
+import { supportingPaths, retractPaths } from "./progressionGraphPaths";
+
+type Kind = NonNullable<GraphPath["evidence"]>["kind"];
+function fixture() {
+  const graph: GraphModel = {
+    anchor: "pool",
+    nodes: new Map(),
+    requirements: new Map(),
+    access: new Map(),
+  };
+  function connect(
+    source: string,
+    target: string,
+    kind: Kind,
+    offers: string[],
+    predecessor?: string,
+  ) {
+    const id = source + "-" + target;
+    for (const label of [source, target])
+      graph.nodes.set(label, { label, kind: "record" });
+    graph.access.set(id, {
+      source,
+      target,
+      routes: offers.map((offer) => {
+        const binding = {
+          kind: "record" as const,
+          record_key: target,
+          visit_scope: offer,
+        };
+        return {
+          kind: "build_link",
+          role: "fact",
+          label: id,
+          id,
+          level: null,
+          evidence: null,
+          path: {
+            id: id + offer,
+            owner: { ...binding, record_key: source },
+            anchor: source,
+            witness: "same",
+            evidence: {
+              kind,
+              label: offer,
+              step: { offer, provider: offer, purpose: "primary", pool: "pool" },
+              target: binding,
+              count: offer === "A" ? 1 : 2,
+              predecessor,
+            },
+          },
+        };
+      }),
+    });
+  }
+  return { graph, connect };
+}
+
+describe("support through shared steps", () => {
+  it("matches independent source paths through two joins and every removal subset", () => {
+    const records = ["A", "B", "C"];
+    for (let mask = 1; mask < 8; mask++) {
+      const { graph, connect } = fixture();
+      for (const id of records) connect(id, "pool", "offer", [id]);
+      connect("pool", "selection", "member", records);
+      connect("selection", "common", "consequence", records);
+      connect("selection", "restricted", "consequence", ["A", "C"]);
+      connect("common", "later", "consequence", ["B"]);
+      connect("restricted", "later", "consequence", ["A"]);
+      const access = new Map(graph.access);
+      const retained = records.filter((_, index) => mask & (1 << index));
+      for (const id of records) if (!retained.includes(id)) access.delete(id + "-pool");
+      retractPaths(graph, access);
+      const view = graphContents({ ...graph, access });
+      // Enumerate complete paths independently, using only the fixture rules.
+      for (const [result, allowed] of [
+        ["common", records],
+        ["restricted", ["A", "C"]],
+        ["later", ["A", "B"]],
+      ] as const) {
+        const actual = supportingPaths(view, result)?.nodes;
+        expect(records.filter((id) => actual?.has(id))).toEqual(
+          retained.filter((id) => allowed.some((a) => a === id)),
+        );
+      }
+      if (mask === 7) {
+        expect(view.items.get("later")?.distinction).toBeUndefined();
+        expect(view.relations.get("common-later")?.distinction).toBe("Through B");
+        expect(view.relations.get("restricted-later")?.distinction).toBe("Through A");
+      }
+      const selected = view.items.get("selection")!;
+      expect(selected.arrivals?.map((a) => a.label)).toEqual(retained);
+      expect(selected.optionCount).toBe(mask === 1 ? 1 : mask & 1 ? undefined : 2);
+      expect(view.items.get("restricted")?.distinction).toBe(
+        mask === 7
+          ? "Through A, C"
+          : mask === 3
+            ? "Through A"
+            : mask === 6
+              ? "Through C"
+              : undefined,
+      );
+    }
+  });
+
+  it("retracts a downstream cycle when only an unrelated arrival remains", () => {
+    const { graph, connect } = fixture();
+    connect("A", "pool", "offer", ["A"]);
+    connect("B", "pool", "offer", ["B"]);
+    connect("pool", "answer", "member", ["A", "B"]);
+    connect("answer", "choice", "offer", ["nested"], "A");
+    connect("choice", "last", "member", ["nested"]);
+    connect("last", "choice", "consequence", ["nested"]);
+    expect(supportingPaths(graphContents(graph), "last")?.nodes.has("B")).toBe(false);
+    const access = new Map(graph.access);
+    access.delete("A-pool");
+    retractPaths(graph, access);
+    expect([...access.keys()]).toEqual(["B-pool", "pool-answer"]);
+    expect(graph.access.size).toBe(6);
+  });
+});
+
+describe("shared arrivals", () => {
+  it("keeps the source and read in sync when a supplier is drawn beside a general visit", () => {
+    const { graph, connect } = fixture();
+    connect("provider", "pool", "offer", ["A"]);
+    const canvas = graphContents(graph);
+    const card = canvas.items.get("pool")!;
+    const saved: GraphVisitSnapshot = {
+      selected: "pool",
+      frame: { graph, canvas } as GraphVisitSnapshot["frame"],
+      active: { anchor: "pool", target: { kind: "record", record_key: "pool" } },
+    };
+    expect(graphInspectionTarget(saved)?.visit_scope).toBeUndefined();
+    expect(activeArrival(saved, card)).toBeUndefined();
+    saved.active = undefined;
+    expect(graphInspectionTarget(saved)?.visit_scope).toBe("A");
+    expect(activeArrival(saved, card)?.label).toBe("A");
+  });
+  it.each([
+    ["A", "B"],
+    ["B", "A"],
+  ])(
+    "never chooses a member scope just because %s was drawn first",
+    (first, second) => {
+      const { graph, connect } = fixture();
+      connect("pool", "selection", "member", [first, second]);
+      const saved: GraphVisitSnapshot = {
+        selected: "selection",
+        frame: { graph, canvas: graphContents(graph) } as GraphVisitSnapshot["frame"],
+      };
+      expect(graphInspectionTarget(saved)).toBeUndefined();
+      const candidates = unresolvedVisits(saved)!;
+      expect(candidates.map((a) => a.target.visit_scope).sort()).toEqual(["A", "B"]);
+      saved.active = {
+        anchor: "selection",
+        offer: second,
+        target: candidates[1].target,
+      };
+      expect(graphInspectionTarget(saved)?.visit_scope).toBe(second);
+      expect(unresolvedVisits(saved)).toBeUndefined();
+    },
+  );
+  it("surviving pool metadata belongs to the remaining offer after a source is removed", () => {
+    const { graph, connect } = fixture();
+    connect("Combat", "pool", "offer", ["Combat"]);
+    const route = graph.access.get("Combat-pool")!.routes[0].path!.evidence!;
+    route.target = { kind: "pool", key: "fighter", visit_scope: "Combat" };
+    Object.assign(route, {
+      title: "Fighter class feats",
+      maximum: 8,
+      qualifications: ["Choose a feat each day"],
+    });
+    graph.nodes.set("pool", {
+      kind: "condition",
+      step: route.step,
+      target: { ...route.target, visit_scope: "Improved" },
+      label: "First daily feat",
+      qualifications: ["First daily choice"],
+    });
+    expect(graphContents(graph).items.get("pool")).toMatchObject({
+      label: "Fighter class feats",
+      offerMaximum: 8,
+      qualifications: ["Choose a feat each day"],
+    });
+  });
+});
+
+describe("provider routes", () => {
+  const provider = {
+    label: "Adopted Ancestry",
+    subject: { kind: "record" as const, record_key: "provider" },
+    navigation: rootNavigation("provider"),
+  };
+  const through = {
+    title: "Choose an ancestry",
+    subject: { kind: "choice" as const, key: "ancestry" },
+    role: "decision" as const,
+    visit_scope: "native",
+    witness: "first",
+    step: {
+      provider: "provider",
+      purpose: "ancestry",
+      pool: "ancestries",
+      offer: "first",
+    },
+  };
+  const choice = {
+    title: "Elf feats",
+    subject: { kind: "pool" as const, key: "elf" },
+    role: "pool" as const,
+    visit_scope: "elf",
+    witness: "second",
+    step: { provider: "provider", purpose: "native", pool: "elf", offer: "second" },
+  };
+  const row = { provider, through, member: "elf", choice };
+  it("reverses the actual intermediate answer and matches both forward occurrences without a bypass", () => {
+    const pool = linkItem(choice);
+    const start = startGraphForItem(pool);
+    const reverse = providerChoice(pool, row, pool.target!);
+    const model = addGraphChoices(start, pool, [reverse])!;
+    const graph = graphContents(model);
+    expect(
+      [...graph.relations.values()].map(({ source, target }) => [source, target]),
+    ).toEqual([
+      ["record:provider", "pool/ancestries"],
+      ["pool/ancestries", "pool/elf"],
+    ]);
+    expect(supportingPaths(graph, "pool/elf")?.nodes).toEqual(
+      new Set(["record:provider", "pool/ancestries", "pool/elf"]),
+    );
+    const supplier = graph.items.get("record:provider")!;
+    const step = graph.items.get("pool/ancestries")!;
+    const [first] = branchChoices(supplier, {
+      kind: "graph",
+      subject: provider.subject,
+      direction: "outgoing",
+      offset: 0,
+      page: { links: [], dependents: [], decisions: { choices: [through] } },
+    });
+    const [second] = branchChoices(step, {
+      kind: "graph",
+      subject: through.subject,
+      direction: "outgoing",
+      offset: 0,
+      page: {
+        links: [],
+        dependents: [],
+        decisions: {
+          direct_options: {
+            step: through.step,
+            entries: [
+              {
+                title: "Elf",
+                navigation: rootNavigation("elf"),
+                id: "second",
+                routes: [],
+                actions: [choice],
+                context: [],
+                requirements: { kind: "included", tree: [], witnesses: [] },
+              },
+            ],
+          },
+        },
+      },
+    });
+    for (const c of [first, second, reverse])
+      expect(choiceConnector(choiceConnectors(graph), c)).toBeDefined();
+    // The forward read can enrich a reverse leg with its prerequisites
+    // without creating an additional occurrence.
+    const enriched = addGraphChoices(model, step, [second]) ?? model;
+    expect(enriched.access.size).toBe(2);
+    expect([...enriched.access.values()].map((edge) => edge.routes.length)).toEqual([
+      1, 1,
+    ]);
+  });
+  it("counts a comparison row without allowing a bulk draw to supply it", () => {
+    const pool = linkItem(choice);
+    const same = providerChoice(pool, row, pool.target!);
+    const other = providerChoice(
+      pool,
+      { provider, choice: { ...through, role: "comparison" } },
+      pool.target!,
+    );
+    expect(sectionOptions([{ choice: same }, { choice: other }], "up")).toMatchObject({
+      rowCount: 2,
+      total: 1,
+      choices: [same],
+    });
+    const graph = graphContents(
+      addGraphChoices(startGraphForItem(pool), pool, [other])!,
+    );
+    expect(
+      [...graph.relations.values()].map(({ source, target }) => [source, target]),
+    ).toEqual([["record:provider", "pool/ancestries"]]);
+  });
+});

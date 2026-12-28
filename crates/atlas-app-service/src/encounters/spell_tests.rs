@@ -1,6 +1,6 @@
 use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
 use atlas_app_model::*;
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 fn casting_fixture(items: serde_json::Value) -> (crate::test_support::FixtureWorker, String) {
@@ -17,7 +17,7 @@ fn casting_source_fixture(
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)
@@ -293,7 +293,7 @@ fn recorded_use_is_persistent_shared_within_entry_and_isolated_between_participa
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)
@@ -449,7 +449,7 @@ fn missing_innate_counts_use_rank_independent_markers_without_inventing_limits()
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)
@@ -561,7 +561,7 @@ fn resource_editor_saves_one_complete_entry_atomically() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)

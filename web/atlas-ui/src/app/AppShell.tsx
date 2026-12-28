@@ -99,6 +99,7 @@ export function AppShell({
   ];
   const navItems: MenuProps["items"] = destinations.map((destination) => ({
     key: destination.key,
+    className: selectedView === destination.key ? "topbar__current" : undefined,
     label: (
       <Link
         {...destination.destination}

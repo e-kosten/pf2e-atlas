@@ -4,6 +4,7 @@ use atlas_app_model::{CharacterSheetResponse, SavePathbuilderPcRequest};
 #[tokio::test]
 async fn party_directory_roster_and_list_header_match_their_readers() {
     let fixture = Fixture::new();
+    let research_key = fixture.seed_research();
     let (status, created) = fixture
         .json(
             Method::POST,
@@ -66,7 +67,7 @@ async fn party_directory_roster_and_list_header_match_their_readers() {
         .json(Method::GET, "/api/lists/research/header", None)
         .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(header["list_key"], fixture.list_key);
+    assert_eq!(header["list_key"], research_key);
     assert_eq!(header["item_count"], 1);
     assert!(header.get("items").is_none());
 }

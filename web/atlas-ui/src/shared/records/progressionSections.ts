@@ -1,15 +1,44 @@
+import type { ProgressionRoute } from "./progressionRoute";
 import type {
   ProgressionFamilyView,
+  ProgressionLinkView,
+  ProgressionPathContextView,
   ProgressionOutcomeSectionKind,
   ProgressionGrantView,
   ProgressionOutcomeSection,
   ProgressionGraphPageView,
   ProgressionFeatGroupPool,
-  ProgressionPathAccessView,
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
 
-export function presentation(route: ProgressionPathAccessView) {
+// Once the destination is open, its title and current level already identify
+// those terms. Keep the original limit visible under a narrower selection.
+export function optionRulesFor(
+  choice?: ProgressionLinkView,
+  context?: ProgressionPathContextView,
+  additional?: readonly string[],
+) {
+  if (!choice?.qualifications && !additional) return undefined;
+  const level = context?.levels?.find(({ key }) => key === context.level)?.title;
+  const terms = new Set([...(choice?.qualifications ?? []), ...(additional ?? [])]);
+  return [...terms].filter(
+    (term) => term !== choice?.step?.pool_title && term !== level,
+  );
+}
+
+// Spell access may also describe a choice. Suppress identical rules only on
+// the access route, preserving them on the offer or local options they govern.
+export function optionInstructions(
+  choices?: readonly ProgressionLinkView[],
+  direct?: readonly string[],
+) {
+  return [
+    ...(direct ?? []),
+    ...(choices ?? []).flatMap((choice) => choice.qualifications ?? []),
+  ];
+}
+
+export function presentation(route: ProgressionRoute) {
   return "outcome" in route ? route.outcome?.presentation : undefined;
 }
 
@@ -40,6 +69,7 @@ type OutcomePage = Pick<
   "grants" | "source_notes" | "casting"
 >;
 export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
+  optionInstructions?: readonly string[];
   notes?: string[];
 };
 
@@ -48,6 +78,7 @@ export type OutcomeSection = Pick<OutcomePage, "grants" | "casting"> & {
 export function withOutcomes<T>(
   groups: (Section & { rows: T[] })[],
   pages: readonly OutcomePage[],
+  optionInstructions?: readonly string[],
 ): (Section & OutcomeSection & { rows: T[] })[] {
   const grants = pages.flatMap((page) => page.grants ?? []);
   const notes = pages.flatMap((page) => page.source_notes ?? []);
@@ -71,6 +102,11 @@ export function withOutcomes<T>(
     if (!group.notes?.includes(note.text)) (group.notes ??= []).push(note.text);
     map.set(group.key, group);
   }
+  // Immediate spell selections can also have a Search link in Spellcasting.
+  // Leave their shared instruction with the options and retain other terms.
+  const castingSection = map.get("outcomes/spellcasting");
+  if (castingSection && optionInstructions?.length)
+    castingSection.optionInstructions = optionInstructions;
   return orderSections([...map.values()]);
 }
 
@@ -79,6 +115,9 @@ export function featLevelLabel(level: number | null) {
 }
 
 export const sectionTitles = {
+  choices: "Choices",
+  direct_options: "Options",
+  facts: "Character facts",
   heritage_choice: "Heritage choices",
   parent: "Heritage of",
   prerequisites: "Prerequisites",
@@ -124,7 +163,7 @@ export function section(
 ): Section {
   return { kind, key: kind, title };
 }
-export function featDestination(pool: ProgressionFeatGroupPool) {
+function featDestination(pool: ProgressionFeatGroupPool) {
   const kind = `${pool.kind}_feats` as const;
   return {
     kind,
@@ -134,7 +173,7 @@ export function featDestination(pool: ProgressionFeatGroupPool) {
 export function featSection(pool: ProgressionFeatGroupPool, label: string): Section {
   return { ...featDestination(pool), title: `${label} feats` };
 }
-export function needsSectionFamily(route: ProgressionPathAccessView) {
+export function needsSectionFamily(route: ProgressionRoute) {
   return (
     "mechanism" in route &&
     (route.mechanism.kind === "ancestry_feat" || route.mechanism.kind === "fixed_grant")
@@ -142,12 +181,21 @@ export function needsSectionFamily(route: ProgressionPathAccessView) {
 }
 
 export function accessSection(
-  route: ProgressionPathAccessView,
+  route: ProgressionRoute,
   incoming: boolean,
   family?: ProgressionFamilyView,
   fromLink = false,
 ): Section {
   switch (route.kind) {
+    case "build_link":
+      if (route.role === "membership")
+        return section(incoming ? "providers" : "direct_options");
+      if (incoming) return section("providers");
+      return section(
+        route.role === "decision" || route.role === "pool" || route.role === "provider"
+          ? "choices"
+          : "facts",
+      );
     case "heritage_choice":
       return section(incoming ? "parent" : "heritage_choice");
     case "reference":
@@ -195,6 +243,8 @@ export function accessSection(
       return section("class_features");
     case "class_choice":
       return section("class_choices");
+    case "build_choice":
+      return section("direct_options");
     case "class_archetype_choice":
       return section("class_archetype_entries");
     case "required_dedication":
@@ -229,7 +279,7 @@ export function accessSection(
   }
 }
 
-export function featLevel(route: ProgressionPathAccessView): number | null | undefined {
+export function featLevel(route: ProgressionRoute): number | null | undefined {
   if (!("mechanism" in route)) return;
   switch (route.mechanism.kind) {
     case "ancestry_feat":
@@ -253,63 +303,107 @@ export function groupedSections<T>(
   }
   return orderSections([...groups.values()]);
 }
-// Rank by what the relationship means to the selected subject. A single
-// outcomes stream can contain both immediate effects and later decisions.
-const priority = {
-  parent: 10,
-  referenced_record: 11,
-  previous_rank: 12,
-  rank_increase: 13,
-  prerequisites: 20,
-  native_ancestry: 30,
-  providers: 31,
-  skill_choices: 32,
-  companion_sources: 33,
-  granted_by: 34,
-  conditional_choices: 35,
-  conditional_grants: 36,
-  removed_by: 40,
-  replaced_by: 41,
-  proficiency_changes: 42,
-  spellcasting_changes: 43,
-  speed_changes: 44,
-  familiar_ability_limits: 45,
-  investment_limits: 46,
-  class_archetype_dedication: 50,
-  class_features: 51,
-  fixed_grants: 52,
-  declared_grants: 53,
-  granted_features: 54,
-  outcomes: 55,
-  proficiencies: 55,
-  spellcasting: 56,
-  senses: 57,
-  languages: 58,
-  speeds: 59,
-  familiar_abilities: 60,
-  invested_item_limit: 61,
-  removed_features: 62,
-  replaced_features: 63,
-  required_by: 70,
-  referenced_by: 71,
-  contributes_to: 72,
-  heritage_choice: 80,
-  class_choices: 81,
-  class_archetype_entries: 82,
-  feature_choices: 83,
-  spell_choices: 83.5,
-  companion_access: 84,
-  companion_choice: 85,
-  selectable: 86,
-  multiclass_feats: 87,
-  class_feats: 90,
-  ancestry_feats: 91,
-  heritage_feats: 92,
-  archetype_feats: 93,
-} satisfies Record<SectionKind | ProgressionOutcomeSectionKind, number>;
+
+// The inspector orders relationships within a direction. List combines both
+// directions, keeping ways to acquire the subject after what it enables.
+const listOrder = {
+  context: 0,
+  effect: 1,
+  change: 2,
+  rank: 3,
+  dependent: 4,
+  option: 5,
+  source: 6,
+};
+
+type ListRole = keyof typeof listOrder;
+const placement = {
+  parent: { role: "context", rank: 10 },
+  referenced_record: { role: "context", rank: 11 },
+  previous_rank: { role: "context", rank: 12 },
+  rank_increase: { role: "rank", rank: 13 },
+  prerequisites: { role: "context", rank: 20 },
+  native_ancestry: { role: "source", rank: 30 },
+  providers: { role: "source", rank: 31 },
+  skill_choices: { role: "source", rank: 32 },
+  companion_sources: { role: "source", rank: 33 },
+  granted_by: { role: "source", rank: 34 },
+  conditional_choices: { role: "source", rank: 35 },
+  conditional_grants: { role: "source", rank: 36 },
+  removed_by: { role: "change", rank: 40 },
+  replaced_by: { role: "change", rank: 41 },
+  proficiency_changes: { role: "change", rank: 42 },
+  spellcasting_changes: { role: "change", rank: 43 },
+  speed_changes: { role: "change", rank: 44 },
+  familiar_ability_limits: { role: "change", rank: 45 },
+  investment_limits: { role: "change", rank: 46 },
+  class_archetype_dedication: { role: "context", rank: 50 },
+  class_features: { role: "effect", rank: 51 },
+  fixed_grants: { role: "effect", rank: 52 },
+  declared_grants: { role: "effect", rank: 53 },
+  granted_features: { role: "effect", rank: 54 },
+  outcomes: { role: "effect", rank: 55 },
+  proficiencies: { role: "effect", rank: 55 },
+  spellcasting: { role: "effect", rank: 56 },
+  senses: { role: "effect", rank: 57 },
+  languages: { role: "effect", rank: 58 },
+  speeds: { role: "effect", rank: 59 },
+  familiar_abilities: { role: "effect", rank: 60 },
+  invested_item_limit: { role: "effect", rank: 61 },
+  removed_features: { role: "effect", rank: 62 },
+  replaced_features: { role: "effect", rank: 63 },
+  facts: { role: "effect", rank: 64 },
+  choices: { role: "option", rank: 78 },
+  direct_options: { role: "option", rank: 79 },
+  required_by: { role: "dependent", rank: 70 },
+  referenced_by: { role: "dependent", rank: 71 },
+  contributes_to: { role: "dependent", rank: 72 },
+  heritage_choice: { role: "option", rank: 80 },
+  class_choices: { role: "option", rank: 81 },
+  class_archetype_entries: { role: "option", rank: 82 },
+  feature_choices: { role: "option", rank: 83 },
+  spell_choices: { role: "option", rank: 83.5 },
+  companion_access: { role: "option", rank: 84 },
+  companion_choice: { role: "option", rank: 85 },
+  selectable: { role: "option", rank: 86 },
+  multiclass_feats: { role: "option", rank: 87 },
+  class_feats: { role: "option", rank: 90 },
+  ancestry_feats: { role: "option", rank: 91 },
+  heritage_feats: { role: "option", rank: 92 },
+  archetype_feats: { role: "option", rank: 93 },
+} satisfies Record<
+  SectionKind | ProgressionOutcomeSectionKind,
+  { role: ListRole; rank: number }
+>;
 
 type Placement = Pick<Section, "kind" | "outcome">;
+function position(value: Placement) {
+  return placement[value.outcome ?? value.kind];
+}
+
+export function listRole(value: Placement) {
+  return position(value).role;
+}
+
+export function isOptionSection(value: Placement) {
+  return listRole(value) === "option";
+}
+
+function compareSections(a: Placement, b: Placement) {
+  return position(a).rank - position(b).rank;
+}
+
 export function orderSections<T extends Placement>(items: readonly T[]) {
-  const rank = (value: T) => priority[value.outcome ?? value.kind];
-  return [...items].sort((a, b) => rank(a) - rank(b));
+  return [...items].sort(compareSections);
+}
+
+export function orderListSections<T extends Placement>(
+  items: readonly T[],
+  selectSource: boolean,
+) {
+  function group(item: Placement) {
+    if (selectSource && item.kind === "providers") return -1;
+    return listOrder[listRole(item)];
+  }
+  return [...items].sort((a, b) => group(a) - group(b) || compareSections(a, b));
 }

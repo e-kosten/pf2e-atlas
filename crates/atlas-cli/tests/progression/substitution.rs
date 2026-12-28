@@ -172,7 +172,7 @@ fn fixture() -> (tempfile::TempDir, PathBuf) {
     }
     fs::write(root.join("static/lang/en.json"), "{}").unwrap();
     fs::write(root.join("module.json"),serde_json::json!({
-        "id":"pf2e","version":atlas_runtime::desktop_reference_baseline().1,
+        "id":"pf2e","version":atlas_maintenance::desktop_reference_baseline().1,
         "packs":[{"name":"feats-srd","label":"Feats","path":"packs/feats","type":"Item","system":"pf2e"},
         {"name":"backgrounds","label":"Backgrounds","path":"packs/backgrounds","type":"Item","system":"pf2e"},
         {"name":"heritages","label":"Heritages","path":"packs/heritages","type":"Item","system":"pf2e"}]

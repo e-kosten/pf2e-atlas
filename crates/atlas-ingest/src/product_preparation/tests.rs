@@ -444,13 +444,13 @@ fn tokenizer_only_options(fixture: &SourceFixture) -> BuildArtifactOptions {
     // Validate the consumed asset through its normal owner before copying it.
     TextEmbeddingTokenizer::load_baseline(&shared).unwrap();
     let private = fixture.0.path().join("tokenizer-only");
-    let source = atlas_embedding::baseline_tokenizer_cache_file(&shared);
-    let target = atlas_embedding::baseline_tokenizer_cache_file(&private);
+    let source = atlas_embedding_contract::baseline_tokenizer_cache_file(&shared);
+    let target = atlas_embedding_contract::baseline_tokenizer_cache_file(&private);
     fs::create_dir_all(target.local_path.parent().unwrap()).unwrap();
     fs::copy(source.local_path, &target.local_path).unwrap();
     let mut options = fixture.options("native-structure");
-    options.search_profiles = vec![atlas_embedding::EmbeddingRuntimeConfig::new(
-        atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+    options.search_profiles = vec![atlas_embedding_contract::EmbeddingRuntimeConfig::new(
+        atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
         private,
     )];
     assert!(

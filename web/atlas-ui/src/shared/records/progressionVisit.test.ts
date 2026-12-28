@@ -253,3 +253,19 @@ it("evicts one inactive visit when a Follow source unmounts before its destinati
     close();
   }
 });
+
+it("drops an abandoned forward drawing on a new push after Back", async () => {
+  const client = new QueryClient();
+  const router = tab();
+  const original = await mountedVisit(client, router, "initial");
+  original.release();
+  router.history.push("/characters/progression?record=feats:branchA");
+  const abandoned = await mountedVisit(client, router, "branchA");
+  abandoned.release();
+  router.history.back();
+  expect(abandoned.values()).toEqual(families.map(() => "branchA"));
+  router.history.push("/characters/progression?record=feats:branchB");
+  expect(abandoned.values()).toEqual(families.map(() => undefined));
+  expect(original.values()).toEqual(families.map(() => "initial"));
+  discardProgressionVisits(router, client);
+});

@@ -1,6 +1,8 @@
 //! Bounded profile-native inputs checked before registration or actual inference.
-use crate::{
-    EmbeddingError, EmbeddingModelSpec, TextEmbeddingTokenizer, hash_document_embedding_input,
+use crate::TextEmbeddingTokenizer;
+use atlas_embedding_contract::{
+    EmbeddingError, EmbeddingModelSpec, NATIVE_INFERENCE_BATCH_LIMIT, NativeInputDescriptor,
+    hash_document_embedding_input,
 };
 
 /// Address-free model input; source attribution belongs to the occurrence stream.
@@ -11,12 +13,6 @@ pub struct PreparedNativeInput {
     pub token_count: usize,
 }
 
-/// Exact raw input and native budget identity requested from a numerical value source.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct NativeInputDescriptor {
-    pub input_sha256: String,
-    pub token_count: usize,
-}
 impl PreparedNativeInput {
     pub fn descriptor(&self) -> NativeInputDescriptor {
         NativeInputDescriptor {
@@ -47,7 +43,7 @@ impl PreparedEmbeddingBatch {
         tokenizer: &TextEmbeddingTokenizer,
         mut inputs: Vec<PreparedNativeInput>,
     ) -> Result<Self, EmbeddingError> {
-        if inputs.len() > crate::NATIVE_INFERENCE_BATCH_LIMIT {
+        if inputs.len() > NATIVE_INFERENCE_BATCH_LIMIT {
             return Err(EmbeddingError::PreparedInputMismatch);
         }
         let spec = tokenizer.spec();

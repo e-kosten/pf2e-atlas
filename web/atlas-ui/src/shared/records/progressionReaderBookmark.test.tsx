@@ -11,6 +11,7 @@ import { progressionVisitKey, scopeProgressionVisit } from "./progressionVisit";
 
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
+  getProgressionSubject: (await import("../../test/progression")).emptyPathContext,
   getProgression: (request: ProgressionRequest): Promise<ProgressionView> =>
     Promise.resolve({
       record: { title: "Record", navigation: detail.selected },

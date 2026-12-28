@@ -203,14 +203,14 @@ fn project_addition(
 mod tests {
     use super::*;
     use atlas_app_model::*;
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
 
     #[test]
     fn repeated_root_difficulty_and_prospective_variant_skip_arithmetic_and_presentation() {
         let f = crate::test_support::fixture_worker_with_executor(
             crate::executor::RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     vec![record(
                         "actors",
                         "Actor",

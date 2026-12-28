@@ -1,8 +1,35 @@
+import { atlasPalettes } from "../src/shared/theme/themeDefinitions";
+import { expectRaisedSegment, renderedContrast } from "./renderedContrast";
 import { expect, test } from "@playwright/test";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 
 const seed = "equipment-srd:7jolv0cuttvjI1JD";
 const similar = `/search?similar=${encodeURIComponent(seed)}`;
+
+test("keyboard selection stays marked when another name suggestion is hovered", async ({
+  page,
+}) => {
+  await page.goto("/search");
+  const query = page.getByRole("combobox", { name: "Search records" });
+  await query.fill("battle med");
+  const options = page
+    .getByRole("listbox", { name: "Name suggestions" })
+    .getByRole("option");
+  await options.nth(1).waitFor();
+  await query.press("ArrowDown");
+  await expect(options.first()).toHaveCSS("box-shadow", /inset/);
+  await query.press("ArrowDown");
+  await options.first().hover();
+  await expect(query).toBeFocused();
+  await expect(options.first()).toHaveCSS("box-shadow", "none");
+  await expect(options.nth(1)).toHaveAttribute("aria-selected", "true");
+  await expect(options.nth(1)).toHaveCSS("box-shadow", /inset/);
+  const selectedName = await options.nth(1).locator("strong").innerText();
+  await query.press("Enter");
+  await expect(
+    page.locator(".reference-reader .record-reference__title h2"),
+  ).toContainText(selectedName);
+});
 
 test("selection clear preserves criteria and full-page navigation never flashes in the browse toolbar", async ({
   page,
@@ -162,6 +189,10 @@ test("selected filters keep trigger dimensions stable and restore focus when a c
   let spacing: { padding: string; gap: string } | undefined;
   for (const width of [1440, 1150, 1024, 992, 991, 768, 680, 560, 390, 320]) {
     await page.setViewportSize({ width, height: 844 });
+    // Compact Search starts collapsed until the first explicit preference.
+    if (width === 680) {
+      await page.getByRole("button", { name: "Filters (3)", expanded: false }).click();
+    }
     await expect
       .poll(async () => {
         const trigger = await page
@@ -440,71 +471,6 @@ test("editing a link opens its current target and clearing never restores it", a
   await expect(picker.locator(".record-reference__title")).toHaveCount(0);
 });
 
-async function renderedContrast(
-  locator: import("@playwright/test").Locator,
-  radio = false,
-) {
-  let ratio = 0;
-  await expect
-    .poll(async () => {
-      ratio = await locator.evaluate(async (element, radio) => {
-        const root = radio ? element.closest("label")! : element;
-        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-        getComputedStyle(root).getPropertyValue("color");
-        await Promise.all(
-          root
-            .getAnimations({ subtree: true })
-            .filter(
-              (animation) =>
-                animation.effect?.getComputedTiming().iterations !== Infinity,
-            )
-            .map((animation) => animation.finished.catch(() => {})),
-        );
-        if (!root.isConnected) return 0;
-        const ink = radio ? root.lastElementChild! : root;
-        const channels = (color: string) => color.match(/[\d.]+/g)!.map(Number);
-        let background = [0, 0, 0, 0];
-        for (
-          let current: Element | null = root;
-          current;
-          current = current.parentElement
-        ) {
-          const value = channels(getComputedStyle(current).backgroundColor);
-          const alpha = value[3] ?? 1;
-          background = [
-            ...background
-              .slice(0, 3)
-              .map(
-                (channel, index) =>
-                  channel + value[index] * alpha * (1 - background[3]),
-              ),
-            background[3] + alpha * (1 - background[3]),
-          ];
-          if (background[3] >= 0.999) break;
-        }
-        const luminance = (rgb: number[]) =>
-          rgb
-            .slice(0, 3)
-            .map((value) => value / 255)
-            .map((value) =>
-              value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4,
-            )
-            .reduce(
-              (sum, value, index) => sum + value * [0.2126, 0.7152, 0.0722][index],
-              0,
-            );
-        const values = [
-          luminance(channels(getComputedStyle(ink).color)),
-          luminance(background),
-        ].sort((a, b) => b - a);
-        return (values[0] + 0.05) / (values[1] + 0.05);
-      }, radio);
-      return ratio;
-    })
-    .toBeGreaterThan(0);
-  return ratio;
-}
-
 test("shared selected and hover states keep readable rendered contrast in both themes", async ({
   page,
 }) => {
@@ -544,8 +510,9 @@ test("shared selected and hover states keep readable rendered contrast in both t
     await page.getByRole("button", { name: "Theme", exact: true }).click();
     const appearance = page.getByRole("radio", { name: "System", exact: true });
     await expect(appearance).toBeChecked();
+    await expectRaisedSegment(appearance, atlasPalettes[colorScheme].segment);
     expect(
-      await renderedContrast(appearance, true),
+      await renderedContrast(appearance, "radio"),
       `${colorScheme} selected segmented option`,
     ).toBeGreaterThanOrEqual(4.5);
     await page.keyboard.press("Escape");
@@ -561,7 +528,7 @@ test("shared selected and hover states keep readable rendered contrast in both t
     const solid = picker.getByRole("radio", { name: "Links to", exact: true });
     await expect(solid).toBeChecked();
     expect(
-      await renderedContrast(solid, true),
+      await renderedContrast(solid, "radio"),
       `${colorScheme} selected solid radio`,
     ).toBeGreaterThanOrEqual(4.5);
     const cancel = picker.getByRole("button", { name: "Cancel", exact: true });

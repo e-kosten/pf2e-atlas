@@ -480,7 +480,7 @@ fn sorting_ties_keep_canonical_keys_and_relationship_scopes_do_not_rebind_editio
 }
 #[test]
 fn sorting_adaptive_semantic_windows_preserves_expansion_for_dense_contents() {
-    let spells=(0..1050).map(|i|json!({"_id":format!("{i:016x}"),"name":format!("Spell {i}"),"type":"spell","system":{"description":{"value":format!("<p>Copied spell body {i}.</p>")}}})).collect::<Vec<_>>();
+    let spells = crate::test_support::dense_spell_items();
     let actor = record(
         "actors",
         "Actor",

@@ -101,6 +101,7 @@ async fn oversized_authored_integer_reaches_http_as_an_exact_json_number() {
 #[tokio::test]
 async fn unknown_source_adjustment_uses_normal_for_detail_preview_and_add() {
     let fixture = Fixture::with_actor_adjustment(false, Some("unsupported"));
+    fixture.seed_ambush();
     let detail = response(
         &fixture,
         Method::GET,
@@ -143,6 +144,7 @@ async fn unknown_source_adjustment_uses_normal_for_detail_preview_and_add() {
 #[tokio::test]
 async fn record_addition_requires_an_id_and_rejects_reuse_for_another_intent() {
     let fixture = Fixture::new();
+    fixture.seed_ambush();
     let path = "/api/encounters/ambush/participants/record";
     for id in [
         None,
@@ -181,13 +183,14 @@ async fn record_addition_requires_an_id_and_rejects_reuse_for_another_intent() {
 #[tokio::test]
 async fn encounter_condition_guidance_serializes_on_its_row() {
     let fixture = Fixture::new();
-    apply_condition(&fixture, &fixture.participant_key, "Prone").await;
+    let (_, kyra_key) = fixture.seed_ambush();
+    apply_condition(&fixture, &kyra_key, "Prone").await;
     let encounter = response(&fixture, Method::GET, "/api/encounters/ambush", None).await;
     let participant = encounter["participants"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|participant| participant["participant_key"] == fixture.participant_key)
+        .find(|participant| participant["participant_key"] == kyra_key)
         .unwrap();
     let condition = participant["conditions"]
         .as_array()
@@ -209,6 +212,7 @@ async fn encounter_condition_guidance_serializes_on_its_row() {
 #[tokio::test]
 async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
     let fixture = Fixture::new();
+    let (ambush_key, kyra_key) = fixture.seed_ambush();
     let generation = fixture.service.readiness().artifact_generation.unwrap();
     let trait_records = response(
         &fixture,
@@ -243,10 +247,7 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
     response(
         &fixture,
         Method::POST,
-        &format!(
-            "/api/encounters/ambush/participants/{}/hp",
-            fixture.participant_key
-        ),
+        &format!("/api/encounters/ambush/participants/{kyra_key}/hp"),
         Some(json!({
             "request_id":"unknown-hp",
             "expected_revision":detail.participants[0].revision,
@@ -269,28 +270,28 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
         .unwrap()
         .participant_key
         .clone();
-    apply_condition(&fixture, &fixture.participant_key, "Slowed").await;
+    apply_condition(&fixture, &kyra_key, "Slowed").await;
     let current = fixture.service.encounter("ambush").unwrap();
     let participant = current
         .participants
         .iter()
-        .find(|p| p.participant_key == fixture.participant_key)
+        .find(|p| p.participant_key == kyra_key)
         .unwrap();
-    response(&fixture,Method::POST,&format!("/api/encounters/ambush/participants/{}/manual-trackers",fixture.participant_key),Some(json!({
+    response(&fixture,Method::POST,&format!("/api/encounters/ambush/participants/{kyra_key}/manual-trackers"),Some(json!({
         "request_id":"wire-tracker","expected_encounter_revision":current.revision,
         "expected_participant_revision":participant.revision,
-        "action":{"kind":"add","name":"Breath ready","duration":{"amount":1,"unit":"minutes","remaining_rounds":null,"timing":{"participant_key":fixture.participant_key,"event":"end"}}}
+        "action":{"kind":"add","name":"Breath ready","duration":{"amount":1,"unit":"minutes","remaining_rounds":null,"timing":{"participant_key":kyra_key,"event":"end"}}}
     }))).await;
     let current = fixture.service.encounter("ambush").unwrap();
     let participant = current
         .participants
         .iter()
-        .find(|p| p.participant_key == fixture.participant_key)
+        .find(|p| p.participant_key == kyra_key)
         .unwrap();
-    response(&fixture, Method::POST, &format!("/api/encounters/ambush/participants/{}/manual-trackers", fixture.participant_key), Some(json!({
+    response(&fixture, Method::POST, &format!("/api/encounters/ambush/participants/{kyra_key}/manual-trackers"), Some(json!({
         "request_id":"wire-completion", "expected_encounter_revision":current.revision,
         "expected_participant_revision":participant.revision,
-        "action":{"kind":"add","name":"Countdown","duration":{"amount":1,"unit":"rounds","timing":{"participant_key":fixture.participant_key,"event":"start"}}}
+        "action":{"kind":"add","name":"Countdown","duration":{"amount":1,"unit":"rounds","timing":{"participant_key":kyra_key,"event":"start"}}}
     }))).await;
     let pending = response(&fixture, Method::GET, "/api/encounters/ambush", None).await;
     assert!(pending["participants"][0]["turn_resources"]["regular_total"].is_null());
@@ -308,7 +309,7 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|p| p["participant_key"] == fixture.participant_key)
+        .find(|p| p["participant_key"] == kyra_key)
         .unwrap();
     let tracker = manual["manual_trackers"]
         .as_array()
@@ -352,7 +353,7 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
         Some(json!({
             "expected_encounter_revision":encounter["revision"],
             "action":{"kind":"rest_overnight","healing_mode":"natural","participants":[
-                {"participant_key":fixture.participant_key,"healing":0},
+                {"participant_key":kyra_key,"healing":0},
                 {"participant_key":zero_key,"healing":0}
             ]}
         })),
@@ -371,15 +372,12 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
     let participant = current
         .participants
         .iter()
-        .find(|p| p.participant_key == fixture.participant_key)
+        .find(|p| p.participant_key == kyra_key)
         .unwrap();
     response(
         &fixture,
         Method::POST,
-        &format!(
-            "/api/encounters/ambush/participants/{}/manual-trackers",
-            fixture.participant_key
-        ),
+        &format!("/api/encounters/ambush/participants/{kyra_key}/manual-trackers"),
         Some(json!({
             "request_id":"wire-remove-completion", "expected_encounter_revision":current.revision,
             "expected_participant_revision":participant.revision,
@@ -442,7 +440,7 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
         .as_array()
         .unwrap()
         .iter()
-        .find(|actor| actor["participant_key"] == fixture.participant_key)
+        .find(|actor| actor["participant_key"] == kyra_key)
         .unwrap();
     assert!(
         manual["presentation"]["body"]["value"]
@@ -493,8 +491,8 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
         "flat_check_serialization_control":flat_control
     });
     let identities = BTreeMap::from([
-        (fixture.encounter_key.clone(), "fixture-encounter".into()),
-        (fixture.participant_key.clone(), "fixture-manual".into()),
+        (ambush_key.clone(), "fixture-encounter".into()),
+        (kyra_key.clone(), "fixture-manual".into()),
         (zero_key, "fixture-zero".into()),
         (actor_key, "fixture-actor".into()),
     ]);

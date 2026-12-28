@@ -4,8 +4,10 @@
 
 The build consumes checked DTOs directly, preparing sanitized HTML and interaction caches once under an explicit indexing locale with source-English fallback and selecting attributed units through `atlas-record`. Requested search profiles run sequentially after shared source preparation; an empty profile collection builds lexical content without native vector tables. Both profiles share BGE tokenizer passage/context/identity budgets and raw assembly. Owned headers omit only the pack label; root headers and identity inputs keep the baseline recipe, without parent context. Each selected native tokenizer then counts/guards the officially prefixed input and binds the exact execution reuse key. Gemma never resplits or expands the shared baseline; Gemma-only builds need the shared tokenizer but no BGE weights.
 
-For each current input, the selected native tokenizer binds its exact execution
-reuse key. Ingest reuses selected, unpublished-cache or compatible published values
+[atlas-embedding-contract](../atlas-embedding-contract/README.md) defines
+profile and input identities. [atlas-embedding](../atlas-embedding/README.md)
+prepares checked batches and executes inference. Ingest reuses selected,
+unpublished-cache or compatible published values
 by complete model/input identity, native token count and checksum. Inference runs
 outside database transactions in bounded batches. New results enter the recovery
 cache and owned publication staging before the batch is released. Current source

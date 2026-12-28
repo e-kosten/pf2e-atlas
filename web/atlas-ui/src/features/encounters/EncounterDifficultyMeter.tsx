@@ -1,5 +1,4 @@
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
-import { theme } from "antd";
 import { useLayoutEffect, useRef } from "react";
 import type { EncounterDifficultyView } from "../../generated/atlas";
 
@@ -13,7 +12,6 @@ export function EncounterDifficultyMeter({
   compact?: boolean;
   current?: EncounterDifficultyView;
 }) {
-  const { token } = theme.useToken();
   const maximum = Math.max(0, ...value.budgets.map((budget) => budget.xp));
   const axis = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -48,10 +46,10 @@ export function EncounterDifficultyMeter({
     .sort((left, right) => left - right);
   const ratingColor = (rating: string | null) =>
     rating === "Trivial" || rating === "Low"
-      ? token.colorSuccess
+      ? "var(--xp-low)"
       : rating === "Moderate"
-        ? token.colorWarning
-        : "var(--hp-critical)";
+        ? "var(--xp-moderate)"
+        : "var(--xp-high)";
   const color = ratingColor(value.rating);
   const end = value.total_xp;
   const percent = (xp: number) => Math.min(100, (xp / maximum) * 100);
@@ -74,7 +72,6 @@ export function EncounterDifficultyMeter({
         aria-valuemax={end === null ? undefined : maximum}
         aria-valuenow={end === null ? undefined : Math.min(end, maximum)}
         aria-valuetext={end === null ? undefined : text}
-        style={{ backgroundColor: token.colorFillSecondary }}
       >
         <span
           className="encounter-difficulty-meter__solid"

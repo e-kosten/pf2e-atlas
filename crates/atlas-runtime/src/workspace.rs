@@ -94,8 +94,14 @@ pub fn initialize_workspace(path: impl AsRef<Path>) -> StorageResult<Workspace> 
     Ok(workspace)
 }
 
-pub(crate) fn check_workspace_history(workspace: &Workspace) -> StorageResult<()> {
-    let version = workspace.check_migration_history(RELEASE_HISTORY)?;
+/// Authenticate the migration ledger before deciding whether setup needs exclusive access.
+pub fn authenticated_schema(workspace: &Workspace) -> StorageResult<u32> {
+    register_extensions()?;
+    workspace.check_migration_history(RELEASE_HISTORY)
+}
+
+pub fn check_workspace_history(workspace: &Workspace) -> StorageResult<()> {
+    let version = authenticated_schema(workspace)?;
     if version != WORKSPACE_SCHEMA_VERSION {
         return Err(atlas_storage::StorageError::Schema {
             expected: WORKSPACE_SCHEMA_VERSION,
@@ -105,7 +111,7 @@ pub(crate) fn check_workspace_history(workspace: &Workspace) -> StorageResult<()
     Ok(())
 }
 
-pub(crate) fn begin_reference_repair(
+pub fn begin_reference_repair(
     owner: &atlas_storage::UpdateOwner,
 ) -> Result<
     (
@@ -114,6 +120,7 @@ pub(crate) fn begin_reference_repair(
     ),
     String,
 > {
+    register_extensions().map_err(|e| e.to_string())?;
     let (repair, configuration) = owner
         .begin_reference_repair(
             RELEASE_HISTORY,
@@ -125,7 +132,7 @@ pub(crate) fn begin_reference_repair(
     Ok((repair, configuration))
 }
 
-pub(crate) fn open_workspace_index(
+pub fn open_workspace_index(
     path: &Path,
 ) -> Result<atlas_index::SqliteIndexReader, atlas_index::IndexError> {
     let session = reference_read_session(path)

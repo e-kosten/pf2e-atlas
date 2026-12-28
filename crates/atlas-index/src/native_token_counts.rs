@@ -210,9 +210,10 @@ mod tests {
              INSERT INTO embedding_inputs VALUES (1,randomblob(32),8,NULL);",
         )
         .unwrap();
-        let model = SourceSearchProfileIdentity::from_spec(atlas_embedding::profile_for_model(
-            atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
-        ));
+        let model =
+            SourceSearchProfileIdentity::from_spec(atlas_embedding_contract::profile_for_model(
+                atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
+            ));
         let key = NativeModelKey::new(0, &model).unwrap();
         let proof = scan(&c, &key, 1, |_| Ok(())).unwrap();
         c.execute(

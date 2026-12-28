@@ -11,14 +11,27 @@
   overflow-wrap: anywhere;
 }
 
-.display-chip.ant-tag > a.ant-typography {
+.display-chip.ant-tag {
+  background: var(--trait-bg);
+  border-color: var(--trait-border);
+  color: var(--trait-text);
+}
+.display-chip.ant-tag > a.ant-typography,
+.prepared-content ul[data-atlas-rule-tags] > li a[href] {
+  color: inherit;
+  text-decoration: underline solid var(--link-decoration) 1px;
+  text-underline-offset: 0.16em;
+  &:is(:hover, :focus-visible) {
+    color: inherit;
+    text-decoration-thickness: 2px;
+  }
   font-size: inherit;
   font-weight: inherit;
   line-height: inherit;
 }
 
 .display-chip.ant-tag > a.ant-typography:focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 
@@ -34,11 +47,11 @@
   max-inline-size: 100%;
   overflow-wrap: anywhere;
   margin: 0;
-  border: 1px solid var(--rule-chip-border, transparent);
+  border: 1px solid var(--rule-chip-border, var(--trait-border));
   border-radius: 999px;
   padding-inline: 7px;
-  background: var(--rule-chip-bg, var(--panel-subtle));
-  color: var(--rule-chip-text, var(--text));
+  background: var(--rule-chip-bg, var(--trait-bg));
+  color: var(--rule-chip-text, var(--trait-text));
 }
 
 .prepared-content ul[data-atlas-rule-tags] > li :is(.prepared-rule-tag-link, p) {

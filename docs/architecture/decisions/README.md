@@ -24,6 +24,7 @@ implementation status does not require a new ADR; a new durable decision does.
 
 ### Workspace and workflows
 
+- [0071: Reference readers, maintenance and model execution](0071-reader-dependencies.md)
 - [0021: Runtime/index/retrieval ownership](0021-rust-runtime-index-and-retrieval-boundaries.md)
 - [0022: Artifact policy ownership](0022-rust-artifact-policy-ownership.md)
 - [0048: Atomic mutable workflows](0048-atomic-mutable-workflows.md)

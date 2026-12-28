@@ -41,9 +41,10 @@ export function DocumentIdentityHeader({
       className={`record-reference__header${stacked ? " record-reference__header--stacked" : ""}`}
     >
       {navigation && <div className="record-reference__navigation">{navigation}</div>}
-      <div className="record-reference__title">
+      <div className="record-reference__title atlas-title-row">
         <div className="record-reference__identity">
           <Heading
+            className="atlas-title"
             id={headingId}
             ref={headingRef}
             tabIndex={headingRef ? -1 : undefined}

@@ -127,6 +127,7 @@ impl SqliteIndexReader {
         direction: SourceRelationshipDirection,
         offset: usize,
         limit: usize,
+        catalog: Option<&crate::BuildCatalog>,
     ) -> Result<ProgressionPage<CompanionChoice>, IndexError> {
         let endpoint = match direction {
             SourceRelationshipDirection::Outgoing => "$.source",
@@ -141,6 +142,7 @@ impl SqliteIndexReader {
              WHERE p.part=0 AND p.companions_json IS NOT NULL
                AND json_extract(step.value, ?1)=?2
                AND json_extract(step.value,'$.kind') IN ('Choice','SpecialChoice')
+               AND json_extract(step.value,?5) NOT IN (SELECT value FROM json_each(?6))
                AND NOT EXISTS (
                  SELECT 1 FROM progression_edges e
                  WHERE e.kind='feat_access'
@@ -153,7 +155,17 @@ impl SqliteIndexReader {
             endpoint,
             key.to_string(),
             query_limit(limit)?,
-            offset
+            offset,
+            if endpoint == "$.source" {
+                "$.target"
+            } else {
+                "$.source"
+            },
+            serde_json::to_string(
+                &catalog
+                    .map(|c| c.represented(key, direction).0)
+                    .unwrap_or_default()
+            )?
         ])?;
         let mut entries = Vec::new();
         while let Some(row) = rows.next()? {

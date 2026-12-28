@@ -71,7 +71,7 @@ export function TopbarDropdown({
     >
       <Button
         ref={triggerRef}
-        className={`topbar__dropdown ${className}`}
+        className={`topbar__dropdown ${className}${active ? " topbar__current" : ""}`}
         type="text"
         aria-haspopup="menu"
         aria-expanded={open}

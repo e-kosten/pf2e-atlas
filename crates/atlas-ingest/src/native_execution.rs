@@ -3,6 +3,10 @@ use crate::{BuildArtifactOptions, IngestError, product_preparation::AttributedNa
 use atlas_embedding::{
     NativeInferenceRunner, PreparedEmbeddingBatch, PreparedNativeInput, TextEmbeddingTokenizer,
 };
+use atlas_embedding_contract::{
+    EmbeddingError, EmbeddingRuntimeConfig, NATIVE_INFERENCE_BATCH_LIMIT, SearchProfileSpec,
+    hash_document_embedding_input, profile_for_model,
+};
 use atlas_index::{
     BuildFrameStream, EmbeddingSeed, PreparedPublication, SemanticOccurrence,
     SourceSearchProfileIdentity,
@@ -49,22 +53,22 @@ fn load_delta(
 fn index(error: atlas_index::IndexError) -> IngestError {
     IngestError::ArtifactWriteFailed(error.to_string())
 }
-fn embedding(error: atlas_embedding::EmbeddingError) -> IngestError {
+fn embedding(error: EmbeddingError) -> IngestError {
     IngestError::DocumentEmbeddingFailed(error.to_string())
 }
 fn invalid(message: &str) -> IngestError {
     IngestError::DocumentEmbeddingFailed(message.into())
 }
 fn window() -> usize {
-    atlas_index::NATIVE_VALUE_BATCH_LIMIT.min(atlas_embedding::NATIVE_INFERENCE_BATCH_LIMIT)
+    atlas_index::NATIVE_VALUE_BATCH_LIMIT.min(NATIVE_INFERENCE_BATCH_LIMIT)
 }
-fn counted_progress(model: atlas_embedding::SearchProfileSpec, current: usize, total: usize) {
+fn counted_progress(model: SearchProfileSpec, current: usize, total: usize) {
     tracing::info!(target:"atlas_progress",phase=%format!("{}:reuse_selection",model.id),
         current=current as u64,total=total as u64,unit="passages",profile=model.id,
         "Checking saved {} embeddings",model.label);
 }
 
-fn seed_progress(model: atlas_embedding::SearchProfileSpec, counts: Option<(usize, usize)>) {
+fn seed_progress(model: SearchProfileSpec, counts: Option<(usize, usize)>) {
     tracing::info!(target:"atlas_progress",phase="match_embedding_seed", profile=model.id,
         current=counts.map(|(current, _)| current as u64),
         total=counts.map(|(_, total)| total as u64),unit="passages",
@@ -74,7 +78,7 @@ fn stage_values(
     publication: &mut PreparedPublication<'_>,
     model: &SourceSearchProfileIdentity,
     values: &[(&PreparedNativeInput, &[f32])],
-) -> Result<(), atlas_embedding::EmbeddingError> {
+) -> Result<(), EmbeddingError> {
     let descriptors = values
         .iter()
         .map(|(input, _)| input.descriptor())
@@ -85,9 +89,7 @@ fn stage_values(
         .map(|(descriptor, (_, value))| (descriptor, *value))
         .collect::<Vec<_>>();
     publication.stage_inferred(model, &values).map_err(|error| {
-        atlas_embedding::EmbeddingError::ModelRunFailed(format!(
-            "could not checkpoint inferred batch: {error}"
-        ))
+        EmbeddingError::ModelRunFailed(format!("could not checkpoint inferred batch: {error}"))
     })
 }
 
@@ -100,7 +102,7 @@ pub(crate) struct NativeExecution<'a, 'owner> {
 impl NativeExecution<'_, '_> {
     pub(crate) fn execute_profile(
         self,
-        config: &atlas_embedding::EmbeddingRuntimeConfig,
+        config: &EmbeddingRuntimeConfig,
     ) -> Result<crate::ProfileBuildReport, IngestError> {
         let mut runner = NativeInferenceRunner::new(config, self.options.embedding_batch_size)
             .map_err(embedding)?;
@@ -118,7 +120,7 @@ impl NativeExecution<'_, '_> {
     }
     pub(crate) fn execute_seeded(
         self,
-        config: &atlas_embedding::EmbeddingRuntimeConfig,
+        config: &EmbeddingRuntimeConfig,
         scratch: &Path,
         load: &mut EmbeddingSeedLoader<'_>,
         policy: SeedBuildPolicy,
@@ -131,7 +133,7 @@ impl NativeExecution<'_, '_> {
         let mut first_missing = None;
         let mut runner = None;
         let batch_size = self.options.embedding_batch_size;
-        let profile = atlas_embedding::profile_for_model(config.model);
+        let profile = profile_for_model(config.model);
         let report = self.execute(config, true, |publication, model, batch| {
             let seed_started = std::time::Instant::now();
             let seed_error = |reason| IngestError::EmbeddingSeedUnavailable {
@@ -281,7 +283,7 @@ impl NativeExecution<'_, '_> {
 
     fn execute(
         self,
-        config: &atlas_embedding::EmbeddingRuntimeConfig,
+        config: &EmbeddingRuntimeConfig,
         verify_counts: bool,
         mut infer: impl FnMut(
             &mut PreparedPublication<'_>,
@@ -297,7 +299,7 @@ impl NativeExecution<'_, '_> {
             semantic_units,
             ..
         } = self;
-        let profile = atlas_embedding::profile_for_model(config.model);
+        let profile = profile_for_model(config.model);
         let model = publication
             .context()
             .search_profile(&profile.profile_id())
@@ -350,12 +352,8 @@ impl NativeExecution<'_, '_> {
                 )
             } else {
                 for input in &mut inputs {
-                    if input.input_sha256
-                        != atlas_embedding::hash_document_embedding_input(&input.input)
-                    {
-                        return Err(embedding(
-                            atlas_embedding::EmbeddingError::PreparedInputMismatch,
-                        ));
+                    if input.input_sha256 != hash_document_embedding_input(&input.input) {
+                        return Err(embedding(EmbeddingError::PreparedInputMismatch));
                     }
                     input.token_count = if let Some(count) = counts.count_for(&input.input_sha256) {
                         witnessed_occurrences += 1;
@@ -484,7 +482,7 @@ pub(crate) fn stage_fixture_values(
     raw_inputs: &BuildFrameStream<AttributedNativeInput>,
     options: &BuildArtifactOptions,
     semantic_units: usize,
-    inferred: &mut Vec<atlas_embedding::NativeInputDescriptor>,
+    inferred: &mut Vec<atlas_embedding_contract::NativeInputDescriptor>,
 ) -> Result<(), IngestError> {
     for config in &options.search_profiles {
         NativeExecution {

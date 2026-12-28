@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import { browserFixture } from "../../scripts/browser-fixture.mjs";
 
 const touchSpecs = [
+  "color-roles.spec.ts",
   "selection-search.spec.ts",
   "journeys.spec.ts",
   "reader-typography.spec.ts",

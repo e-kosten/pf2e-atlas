@@ -419,6 +419,8 @@ test("delayed condition previews retain geometry, focus and the HP opt-out", asy
     await expect(effect).toBeChecked();
     await expect(value).toBeFocused();
     expect(await editor.boundingBox()).toEqual(before);
+    // Keep the HP choice visible above the footer while Value has focus.
+    await expect(effect).toBeInViewport({ ratio: 1 });
     await checkpoint(page, info, "preview-settled.png");
     const observed = await monitor.evaluate((state) => state.finish());
     expect(observed.frames).toBeGreaterThan(0);

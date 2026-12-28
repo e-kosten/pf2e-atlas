@@ -17,6 +17,7 @@ pub(super) enum Terms {
 pub(super) struct Selection {
     pub terms: BTreeMap<String, Terms>,
     pub neighbors: Vec<RecordKey>,
+    pub expandable_neighbors: bool,
     pub named: BTreeSet<RecordKey>,
     pub summaries: BTreeMap<RecordKey, SourceRecordSummary>,
     pub offers: Vec<SourceContentLocator>,
@@ -61,6 +62,7 @@ impl<'a> SelectedPage<'a> {
     ) -> AppServiceResult<Self> {
         let Selection {
             neighbors,
+            expandable_neighbors,
             mut named,
             summaries,
             offers,
@@ -78,8 +80,17 @@ impl<'a> SelectedPage<'a> {
             .into_iter()
             .collect::<Vec<_>>();
         named.extend(remaining.keys().cloned());
-        let (projection, summaries) =
-            RequirementProjection::load_selected(retrieval, &keys, named, summaries)?;
+        let (projection, summaries) = RequirementProjection::load_selected(
+            retrieval,
+            &keys,
+            named,
+            summaries,
+            if expandable_neighbors {
+                remaining.keys().cloned().collect()
+            } else {
+                BTreeSet::new()
+            },
+        )?;
         let mut page = Self {
             prompts: Default::default(),
             projection,

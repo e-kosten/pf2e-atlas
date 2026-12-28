@@ -6,7 +6,7 @@ use atlas_record::progression::{
 };
 use atlas_search::{
     ListRecordsRequest, ProgressionPathRoute, SearchPage,
-    test_support::{FixtureArtifact, input, open_input_fixture, record},
+    test_support::{FixtureArtifact, input, open_input_fixture, prepare_input_fixture, record},
 };
 use serde_json::{Value, json};
 
@@ -239,7 +239,7 @@ fn advertised_multiclass_pool_agrees_with_initial_pool_read() {
             .pop()
             .unwrap();
         assert_eq!(
-            pools(&reader, &summary)
+            pools(&reader, &summary, Default::default())
                 .unwrap()
                 .iter()
                 .any(|pool| pool.kind == Pool::MulticlassFeats),
@@ -488,7 +488,13 @@ fn reverse_multiclass_eligibility_matches_graph_and_relationship_search() {
         assert_eq!(providers.native_classes.len(), 1);
         assert_eq!(providers.multiclass.len(), matches);
         let graph = reader
-            .read_progression_paths(&member, SourceRelationshipDirection::Incoming, 0, 32, false)
+            .read_progression_paths(
+                &member,
+                SourceRelationshipDirection::Incoming,
+                (0, 32),
+                false,
+                None,
+            )
             .unwrap();
         let graph_routes = graph
             .entries
@@ -602,7 +608,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
                 ProgressionPathDirection::Incoming,
                 page * PAGE_SIZE,
                 PAGE_SIZE,
-                false,
+                Default::default(),
             )
             .unwrap()
             .entries
@@ -644,7 +650,7 @@ fn selector_occurrences_join_across_pool_provider_and_graph_reads() {
         ProgressionPathDirection::Incoming,
         0,
         PAGE_SIZE,
-        false,
+        Default::default(),
     )
     .unwrap()
     .entries
@@ -722,7 +728,7 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         atlas_app_model::ProgressionPathDirection::Outgoing,
         0,
         PAGE_SIZE,
-        false,
+        Default::default(),
     )
     .unwrap();
     assert_eq!(
@@ -1325,7 +1331,7 @@ fn embedded_ancestry_rows_separate_ordinary_requirements_and_route_navigation() 
             for entry in &mut input.records {
                 entry.preparation_context_hash.clone_from(&hash);
             }
-            Ok(open_input_fixture(input)?)
+            Ok(prepare_input_fixture(input)?)
         },
     ));
     let read = |id, read| {
@@ -1622,7 +1628,23 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
     let general = "feats-srd:D3SuA5MaKucO1flE";
     let multi = "feats-srd:C80vQCKQBGRaqcmq";
     let improved = "classfeatures:W2rwudMNcAxs8VoX";
-    let skill = read(general, 0);
+    // The same batch contains ordinary targets and independently named offers.
+    let counts = reader
+        .build_options(&BTreeSet::from([key(improved), key(multi)]))
+        .unwrap();
+    assert_eq!(counts[&key(improved)].separate_offers, 2);
+    assert_eq!(
+        counts[&key(multi)].elective,
+        BTreeSet::from([key("feats-srd:DedicationTest01")])
+    );
+    // General category implies General even if its redundant trait is absent.
+    let implied = read(general, 0);
+    assert_eq!(implied.next_offset, Some(1));
+    assert_eq!(
+        implied.entries[0].navigation.record_key,
+        "feats-srd:GeneralMissing01"
+    );
+    let skill = read(general, 1);
     assert_eq!(skill.next_offset, None);
     assert!(matches!(
         skill.entries[0].routes[0].mechanism,
@@ -1718,9 +1740,9 @@ fn selectable_pool_candidates_keep_independent_picks_and_conditional_waivers() {
         .read_progression_paths(
             &key(first_key),
             SourceRelationshipDirection::Incoming,
-            0,
-            20,
+            (0, 20),
             false,
+            None,
         )
         .unwrap();
     assert_eq!(

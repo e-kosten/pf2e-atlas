@@ -116,7 +116,8 @@
 }
 
 .encounter-roster__row--selected {
-  outline: 1px solid var(--selection-border);
+  outline: 1px solid var(--inspected);
+  background: var(--hover);
   outline-offset: -1px;
 }
 
@@ -125,8 +126,13 @@
   background: var(--selection-bg);
 }
 
-.encounter-roster__row--current.encounter-roster__row--selected {
-  background: var(--selection-bg);
+/* A filled slot is available to spend. Its outlined peer is already spent. */
+.encounter-resource-slot.atlas-primary-action {
+  --solid-bg: var(--resource-fill);
+  --solid-ink: var(--resource-text);
+  --solid-edge: var(--resource-fill);
+  --solid-hover: color-mix(in srgb, var(--resource-fill) 92%, var(--resource-text));
+  --solid-pressed: var(--resource-fill);
 }
 
 .encounter-roster__select {
@@ -203,7 +209,6 @@
 .encounter-roster__row--inactive .encounter-roster__name,
 .encounter-roster__row--inactive .encounter-roster__hp {
   color: var(--muted);
-  opacity: 0.65;
 }
 
 .party-menu-entry {

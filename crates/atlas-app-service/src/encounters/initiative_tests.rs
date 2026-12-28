@@ -3,7 +3,7 @@ use crate::{
     test_support::{FixtureWorker, fixture_worker_with_executor},
 };
 use atlas_app_model::*;
-use atlas_search::test_support::{input, open_input_fixture, record};
+use atlas_search::test_support::{input, prepare_input_fixture, record};
 use serde_json::json;
 
 fn fixture(revision: &'static str) -> FixtureWorker {
@@ -27,7 +27,7 @@ fn fixture(revision: &'static str) -> FixtureWorker {
             for record in &mut built.records {
                 record.preparation_context_hash = generation.clone();
             }
-            Ok(open_input_fixture(built)?)
+            Ok(prepare_input_fixture(built)?)
         },
     ))
 }
@@ -269,6 +269,7 @@ fn implicit_bleed_is_projected_and_rolled_as_persistent() {
             condition_id: None,
             artifact_generation: detail.artifact_generation.unwrap(),
             selection: RecordDetailRequest {
+                include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 record_key: activity.navigation.record_key.clone(),

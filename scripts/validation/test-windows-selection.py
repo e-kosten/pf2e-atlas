@@ -14,6 +14,7 @@ spec.loader.exec_module(policy)
 class WindowsSelection(unittest.TestCase):
     def test_current_owners_and_global_inputs_retain_native_checks(self):
         native, known = policy.dependency_closure(policy.ROOT)
+        self.assertTrue({'atlas-maintenance', 'atlas-embedding-contract', 'atlas-ingest'} <= native)
         for package in native:
             self.assertTrue(policy.needs_windows([f'crates/{package}/src/lib.rs']))
         for package in known - native:
@@ -24,7 +25,8 @@ class WindowsSelection(unittest.TestCase):
         self.assertTrue(policy.needs_windows(['crates/atlas-cli/src/main.rs', 'crates/atlas-storage/src/lib.rs']))
 
     def test_standalone_developer_routes_by_dependency(self):
-        for crate in ['atlas-dev', 'atlas-cli-support', 'atlas-search', 'atlas-runtime']:
+        for crate in ['atlas-dev', 'atlas-cli-support', 'atlas-search', 'atlas-runtime',
+                      'atlas-maintenance', 'atlas-embedding-contract']:
             self.assertTrue(policy.needs_developer([f'crates/{crate}/src/lib.rs']))
         for crate in ['atlas-cli', 'atlas-web']:
             self.assertFalse(policy.needs_developer([f'crates/{crate}/src/lib.rs']))
@@ -37,7 +39,7 @@ class WindowsSelection(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'Cargo.toml').write_text('[workspace]\n[workspace.dependencies]\nalias = { package = "new-storage", path = "crates/new" }\n')
-            for name in ['atlas-storage', 'atlas-index', 'atlas-runtime', 'new', 'other']:
+            for name in ['atlas-storage', 'atlas-index', 'atlas-runtime', 'atlas-maintenance', 'new', 'other']:
                 path = root / 'crates' / name
                 path.mkdir(parents=True)
                 package = 'new-storage' if name == 'new' else name

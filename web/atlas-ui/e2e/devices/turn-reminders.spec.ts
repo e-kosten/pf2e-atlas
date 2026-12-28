@@ -1,3 +1,4 @@
+import { renderedContrast } from "../renderedContrast";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow, sentinel } from "./reading";
 
@@ -850,7 +851,26 @@ test("real turn counts retain explanations and guard an explicit action", async 
     );
     const spend = page.getByRole("button", { name: "Spend action 1", exact: true });
     await expect(spend).toBeEnabled();
-    await activate(spend, info);
+    expect(
+      await renderedContrast(spend.locator("[data-atlas-action-glyph]")),
+    ).toBeGreaterThanOrEqual(3);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route("**/turn-resources", async (route) => {
+      await pending;
+      await route.continue();
+    });
+    try {
+      await activate(spend, info);
+      await expect(spend).toHaveAttribute("aria-disabled", "true");
+      expect(
+        await renderedContrast(spend.locator("[data-atlas-action-glyph]")),
+      ).toBeGreaterThanOrEqual(3);
+    } finally {
+      release();
+    }
     await expect(
       page.getByRole("button", { name: "Restore action 1", exact: true }),
     ).toBeEnabled();

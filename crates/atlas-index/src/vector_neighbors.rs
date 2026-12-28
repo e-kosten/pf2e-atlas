@@ -14,7 +14,7 @@ impl SourceVectorNeighbors {
         std::mem::size_of_val(self.neighbors.as_ref())
     }
 
-    #[cfg(any(test, feature = "test-support"))]
+    #[cfg(any(test, feature = "read-metrics"))]
     pub fn fixture(neighbors: &[(i64, u64)]) -> Self {
         Self {
             neighbors: neighbors.into(),

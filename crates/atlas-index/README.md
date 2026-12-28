@@ -21,9 +21,12 @@ transactions, the migration ledger and coordinated maintenance admission.
 
 ## Boundaries
 
-Runtime composes the workspace; product retrieval goes through `atlas-search`.
-Ingest owns source admission, content preparation and model execution. This crate
-does not generate embeddings, decide product ranking, or present CLI output.
+Runtime composes the workspace and product retrieval goes through `atlas-search`.
+Ingest owns source admission and content preparation. Stored profile validation,
+passage layouts and vector checks use
+[atlas-embedding-contract](../atlas-embedding-contract/README.md).
+Ingest supplies the model outputs for publication, so index readers and their
+tests can run independently of native inference.
 Saved lists and encounters belong to `atlas-local-state` in the same database.
 
 A reference publication validates its transaction before advancing the reference

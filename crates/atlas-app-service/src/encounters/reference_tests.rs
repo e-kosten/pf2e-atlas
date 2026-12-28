@@ -1,6 +1,6 @@
 use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
 use atlas_app_model::*;
-use atlas_search::test_support::{input, open_input_fixture, open_source_fixture, record};
+use atlas_search::test_support::{input, prepare_input_fixture, prepare_source_fixture, record};
 use serde_json::json;
 
 #[test]
@@ -9,7 +9,7 @@ fn addressed_condition_formula_includes_the_creatures_authored_condition_value()
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -90,6 +90,7 @@ fn addressed_condition_formula_includes_the_creatures_authored_condition_value()
         artifact_generation: current.artifact_generation.unwrap(),
         condition_id: Some(saved.condition_id),
         selection: RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             record_key: "conditionitems:e1XGnhKNSQIm5IXg".into(),
@@ -141,7 +142,7 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("actors", "Actor", source.clone()),
                     record(
@@ -186,6 +187,7 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
         condition_id: None,
         artifact_generation: generation.clone(),
         selection: RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -425,6 +427,7 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
                 condition_id: None,
                 artifact_generation: generation,
                 selection: RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     spell_rank: None,
@@ -465,7 +468,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
                 for record in &mut built.records {
                     record.preparation_context_hash = generation.clone();
                 }
-                Ok(open_input_fixture(built)?)
+                Ok(prepare_input_fixture(built)?)
             },
         ))
     };
@@ -502,6 +505,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
         condition_id: None,
         artifact_generation: generation_a.clone(),
         selection: RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             spell_rank: None,
@@ -627,7 +631,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -679,6 +683,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
         condition_id: None,
         artifact_generation: current.artifact_generation.clone().unwrap(),
         selection: RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             record_key: "actors:contextActor0001".into(),
@@ -746,6 +751,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     let stored = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             record_key: item.selection.address.record_key.clone(),
             owners: item.selection.address.owners.clone(),
@@ -974,6 +980,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
                 condition_id: None,
                 artifact_generation: current.artifact_generation.unwrap(),
                 selection: RecordDetailRequest {
+                    include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
                     record_key: "actors:contextUnknown01".into(),
@@ -998,7 +1005,7 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -1285,6 +1292,7 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
         condition_id: None,
         artifact_generation: reading.artifact_generation.clone(),
         selection: RecordDetailRequest {
+            include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
             record_key: record_key.into(),

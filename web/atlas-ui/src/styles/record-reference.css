@@ -149,11 +149,10 @@
   margin-block-start: 0;
 }
 .prepared-content__table-scroll:focus-visible {
-  outline: 2px solid var(--link);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .record-reference__header {
-  border-bottom: 1px solid var(--line);
   padding-bottom: 16px;
   min-width: 0;
 }
@@ -179,8 +178,6 @@
   max-width: 100%;
 }
 .record-reference__title :is(h1, h2) {
-  font-family: var(--theme-font);
-  color: var(--heading-color);
   margin: 0;
   font-size: 1.5rem;
   line-height: 1.2;
@@ -680,34 +677,15 @@
   cursor: pointer;
   text-decoration: underline;
 }
-/* Prose links mark the words that navigate. Structured links mark interaction. */
-.prepared-content
-  :is(p, li, blockquote)
-  a[href]:not(
-    :is(h1, h2, h3, h4, h5, h6) *,
-    .record-trait-badge *,
-    .effect-reference-link
-  ) {
-  text-decoration: underline solid color-mix(in srgb, currentcolor 55%, transparent) 1px;
-  text-underline-offset: 0.15em;
-}
-.prepared-content
-  a[href]:not(.record-trait-badge *, .effect-reference-link):is(:hover, :focus-visible),
-.actor-activity__name > a[href]:is(:hover, :focus-visible),
-:is(.detail-panel, .record-reference, .record-explore__task)
-  a.ant-typography[href]:not(.record-trait-badge *):is(:hover, :focus-visible) {
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
-}
 .prepared-content :is(a, [role="button"]):focus-visible,
 .actor-activity__name > a[href]:focus-visible,
 :is(.detail-panel, .record-reference, .record-explore__task)
   a.ant-typography:where([href]:not(.record-trait-badge *)):focus-visible {
-  outline: 2px solid var(--selection-border);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .prepared-content [role="button"]:focus-visible {
-  outline-color: var(--link);
+  outline-color: var(--focus);
 }
 
 .record-reference__prerequisites {
@@ -870,7 +848,9 @@
 .comparison-source .record-reference .effect-reference-link {
   color: var(--link);
 }
-.comparison-source .record-reference .record-trait-badge {
+.comparison-source
+  .record-reference
+  :is(.record-trait-badge, [data-atlas-rule-tags] > li:not([data-atlas-rarity])) {
   color: var(--comparison-badge-text);
 }
 .comparison-source .record-reference .record-trait-badge a {
@@ -900,7 +880,7 @@
   color: var(--comparison-normal-link);
 }
 .comparison-source .record-reference :is(a, [role="button"]):focus-visible {
-  outline: 2px solid var(--comparison-normal-link);
+  outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 

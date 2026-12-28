@@ -100,6 +100,37 @@ reviews and dependency links. Preserve active output and live dependency targets
 such as `node_modules` while another checkout uses them. For cleanup work, report
 what was removed or retained and the measured space recovered.
 
+### Interpreting build size
+
+In a December 27, 2026 comparison on Apple silicon with Rust 1.100.1 and
+Nextest 0.9.150, the [reader split](../architecture/decisions/0071-reader-dependencies.md)
+and test changes had different effects at different stages. Each checkout began
+with an empty local target, cached dependencies and a built UI. The rows below
+are cumulative, using `du -sk target` and dividing by 1,048,576 for GiB.
+
+| Last step in order | Before (GiB) | After (GiB) |
+| --- | ---: | ---: |
+| Compile the `atlas-app-service` library tests | 4.46 | 3.78 |
+| Touch `progression.rs` and recompile three times | 4.42 | 3.74 |
+| Build `atlas-cli` | 9.59 | 9.19 |
+| Build `atlas-dev` separately | 11.66 | 12.24 |
+| List CLI-only tests with Nextest | 15.00 | 15.51 |
+| List workspace tests with Nextest | 27.64 | 27.51 |
+| Run workspace tests with Nextest | 27.54 | 27.51 |
+
+At workspace inventory time the linked test executables fell from 3,963 to
+3,341 MiB, counting each file identity once. Incremental output grew from
+11.73 to 12.00 GiB. The focused build skips native inference and ingestion.
+A later standalone developer build can then need more dependency variants
+than the earlier sequence had to compile. Grouping integration tests also
+means a single test edit can relink a larger executable.
+
+Compare the same commands in the same order. These measurements include
+development and test builds with default profiles. Clippy, desktop packaging,
+other profiles and long edit histories can add substantial output. The
+[focused test commands](validation.md#focused-rust-checks) help during iteration.
+Keep the full gates for final validation.
+
 ## Development Data And Task Cleanup
 
 Establish ownership, retention needs and authorization before deleting development

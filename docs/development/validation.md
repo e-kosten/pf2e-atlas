@@ -46,6 +46,8 @@ export ATLAS_PF2E_SOURCE="$ATLAS_AUDIT_SOURCE"
 export ATLAS_PROGRESSION_CORPUS="$ATLAS_AUDIT_INDEX"
 export ATLAS_TRAINING_REPORT="$PWD/.atlas/training.json"
 export ATLAS_AUDIT_CANDIDATE="$(git rev-parse HEAD)"
+export ATLAS_POOL_REPORT="$PWD/.atlas/pool-inventory.json"
+export ATLAS_SPELL_REPORT="$PWD/.atlas/lasting-spell-counts.json"
 export ATLAS_AUDIT_REPORT="$PWD/.atlas/route-qualification.json"
 export ATLAS_AUDIT_EARLIER="$PWD/.atlas/earlier-awards.json"
 
@@ -56,6 +58,23 @@ cargo test --locked -p atlas-cli --test progression -- --include-ignored
 cargo test --locked -p atlas-app-service --lib progression:: -- --ignored --nocapture
 ```
 
+The record tests include `audit_feat_slot_declarations` against the source
+pin. The service tests include `audit_feat_slots` against the private index.
+Compare the class fields with every emitted occurrence and the positive
+filter with an exhaustive walk of unfiltered pages. Check native and
+archetype levels independently. In a browser, compare Rogue’s level 3
+General and Skill picks, then use the Feats finder to reach Battle Medicine
+and follow Medic Dedication beyond the starting maximum. Verify that
+changing a style or provider leaves other graph branches intact.
+
+For shared progression choices, compare the service grouping with the
+complete declared domains and check both directions. Draw a member before
+and after adding another source. Verify that a different pool requires a
+separate member draw, including on later pages. Check common and exclusive
+outcomes, failed reads, source removal and Undo. Switch between List and
+Graph on a followed path and on an ambiguous card in both hosts. Verify
+that changing a maximum preserves the other source's browsing settings.
+
 Run these commands in order on the committed candidate. The service compares
 rendered training groups with the report written by the record audit. The
 ingest audit checks the pin against the prepared index. The index audit walks
@@ -63,6 +82,33 @@ reverse pages against all matching witnesses, including lookahead and empty
 pages. The earlier-awards report checks that an earlier selection and a
 declaration of the same award share one connection in both directions.
 Use separate files for each candidate and keep reports outside version control.
+The pool inventory records domain members, source occurrences, selector
+limits and dependent receipts. The spell report lists the providers whose
+totals changed, the added alternatives and any learning or timing conditions.
+Compare these with qualified service pages
+and their reverse paths. Include both slots for a repeated member, an empty
+pool, a conditional spell list and an earlier pick that rules out a later one.
+For Improved Flexibility, compare the two offers and the ordinary Fighter
+class feats page at the same maximum. Check the visible members, original
+limits, drawn connections and Back separately. For Psychic Dedication,
+compare a mind alone, a first cantrip from that mind, and the ordinary
+spell. Verify the continuation only on the selected cantrip. Compare all
+seven causes from Champion Dedication with the different sets of five reached
+through Sarenrae and Asmodeus. Check **View all causes** and Back, including
+the source and sanctification requirements. Exercise the Ancestral Paragon
+picker on **Choose an ancestry feat** through scrolling, paging, failed
+searches and Retry. Combine Human and Elf and compare against each alone.
+Check that Elf exposes separate heritages and feats. Trace Elven Lore back
+through the feat pool and the intermediate Adopted Ancestry choice. Verify
+Combat Grab at level 2 from Fighter and level 4 from Wrestler. Exercise
+both exact and maximum edits on a daily offer and check Back after widening.
+
+The service audits compare prepared providers and members against the
+checked declarations and source packs. They walk List and Graph relationships
+in both directions, including restricted visits and pages after the first.
+Check the reported membership, binding and contribution totals separately.
+A shared choice can have several providers and multiple qualifying paths. Test the browser separately for count placement before and after
+drawing, view changes, alternative sources and history restoration.
 
 The ignored tests also compare choice captions to the pinned English catalog
 and print SQL and content read counts for representative pages. Compare counts
@@ -72,6 +118,14 @@ compare the provider's literal or prompt, the receiving choice and the written
 grant separately. Inspect both acquisition contexts for every changed
 qualification. Check for distinct branch passages and compare award counts
 and evidence in both directions, including repeated grants to the same target.
+
+Check List and Graph counts and fact links separately from the existing route comparison.
+The ignored service tests compare member sets against the source packs and
+walk provider, choice and requirement pages. Check candidates as well as
+totals. For example, Makari Lizardfolk offers two cantrips and has three
+later dependents. Verify the spell links back to the heritage. For a shared
+choice, compare the same member under two sources and confirm that switching
+paths preserves the applicable restrictions in both directions.
 
 Pass the prior report path in `ATLAS_AUDIT_BASELINE` for comparison. Check
 the same source pin, seed count and occurrence coverage. Compare default
@@ -101,6 +155,33 @@ by owning record and ordered clause path, including records outside access
 routes. Check labels, source locations and the counts of authored and
 unavailable leaves separately from route occurrences. The audit checks
 projection consistency. It cannot decide tabletop rules from automation alone.
+
+## Focused Rust checks
+
+For a progression change, run only the owning library during iteration.
+Use each command separately when checking which dependencies it needs.
+
+```sh
+cargo test --locked -p atlas-app-service --lib progression::
+cargo test --locked -p atlas-index --lib progression
+cargo test --locked -p atlas-cli --test product workspace_recovery::
+cargo test --locked -p atlas-dev --test tooling commands::
+```
+
+The `product` target groups `source_product`, `workspace_recovery`,
+`web_lifecycle` and `native_queries`. The `tooling` target groups `commands`,
+`artifact_read_evidence` and `retrieval_evidence`. Select a module with its
+`::` prefix in the test name. The web lifecycle module requires the default
+web feature. Grouping reduces linked output and may increase relink time for
+one edited module. Keep the dedicated desktop and managed preview checks.
+
+For dependency work use `cargo tree --locked -p atlas-search -e normal,build`
+and `cargo test --locked -p atlas-search --lib --no-run --message-format=json`.
+Inspect compiler artifacts as well as the tree. Repeat separately for index,
+runtime and app-service. Workspace builds unify features, including fixture
+support. `read-metrics` alone enables diagnostics without publishing test data.
+During local iteration `cargo test --tests` may defer building ordinary examples.
+Keep the full gates below and the examples they cover for final validation.
 
 ## Local Rust gate
 
