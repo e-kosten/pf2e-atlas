@@ -91,8 +91,8 @@ fn real_producer_judged_retrieval_and_witness_evidence() {
             output_path: output.clone(),
             manifest_path: None,
             locale: "en".into(),
-            search_profiles: vec![atlas_embedding::EmbeddingRuntimeConfig::new(
-                atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+            search_profiles: vec![atlas_embedding_contract::EmbeddingRuntimeConfig::new(
+                atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
                 &cache,
             )],
             reuse_passage_layouts: true,

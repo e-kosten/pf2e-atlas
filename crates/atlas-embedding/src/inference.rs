@@ -1,7 +1,8 @@
-use crate::model_cache::read_verified_asset;
-use crate::{
-    EmbeddingError, EmbeddingModelId, EmbeddingModelSpec, EmbeddingRuntimeConfig, PoolingStrategy,
-    PreparedEmbeddingBatch, TextEmbeddingTokenizer, embedding_model_spec,
+use crate::{PreparedEmbeddingBatch, TextEmbeddingTokenizer};
+use atlas_embedding_contract::{
+    EmbeddingError, EmbeddingModelId, EmbeddingModelSpec, EmbeddingRuntimeConfig,
+    NATIVE_INFERENCE_BATCH_LIMIT, PoolingStrategy, embedding_model_for_model_id,
+    embedding_model_spec, profile_for_model, validate_embedding_vector,
 };
 use fastembed::{
     InitOptionsUserDefined, OutputKey, Pooling, TextEmbedding, TokenizerFiles,
@@ -22,14 +23,13 @@ impl TextEmbedder {
         spec: EmbeddingModelSpec,
         directory: impl AsRef<Path>,
     ) -> Result<Self, EmbeddingError> {
-        crate::catalog::validate_model_spec(spec)?;
         let directory = directory.as_ref();
-        let onnx_file = read_verified_asset(spec, directory, "onnx/model.onnx")?;
-        let tokenizer_file = read_verified_asset(spec, directory, "tokenizer.json")?;
-        let config_file = read_verified_asset(spec, directory, "config.json")?;
-        let tokenizer_config_file = read_verified_asset(spec, directory, "tokenizer_config.json")?;
+        let onnx_file = spec.read_verified_asset(directory, "onnx/model.onnx")?;
+        let tokenizer_file = spec.read_verified_asset(directory, "tokenizer.json")?;
+        let config_file = spec.read_verified_asset(directory, "config.json")?;
+        let tokenizer_config_file = spec.read_verified_asset(directory, "tokenizer_config.json")?;
         let special_tokens_map_file =
-            read_verified_asset(spec, directory, "special_tokens_map.json")?;
+            spec.read_verified_asset(directory, "special_tokens_map.json")?;
         let native_tokenizer = tokenizers::Tokenizer::from_bytes(&tokenizer_file)
             .map_err(|e| load_error(directory, e))?;
         let mut model = UserDefinedEmbeddingModel::new(
@@ -48,14 +48,14 @@ impl TextEmbedder {
             PoolingStrategy::ExportedSentenceEmbedding => Pooling::Mean,
         });
         model.output_key = Some(OutputKey::ByName(spec.output_name));
-        for &(path, _) in crate::model_cache::model_assets(spec)? {
+        for &(path, _) in spec.required_assets {
             if let Some(file_name) = path
                 .strip_prefix("onnx/")
                 .filter(|name| *name != "model.onnx")
             {
                 model = model.with_external_initializer(
                     file_name.into(),
-                    read_verified_asset(spec, directory, path)?,
+                    spec.read_verified_asset(directory, path)?,
                 );
             }
         }
@@ -216,24 +216,6 @@ fn load_error(directory: &Path, error: impl std::fmt::Display) -> EmbeddingError
     }
 }
 
-pub fn validate_embedding_vector(vector: &[f32], dimensions: usize) -> Result<(), EmbeddingError> {
-    if vector.len() != dimensions {
-        return Err(EmbeddingError::DimensionMismatch {
-            expected: dimensions,
-            actual: vector.len(),
-        });
-    }
-    let squared = vector.iter().map(|v| f64::from(*v).powi(2)).sum::<f64>();
-    if vector.iter().any(|v| !v.is_finite()) || !squared.is_finite() || (squared - 1.0).abs() > 1e-4
-    {
-        return Err(EmbeddingError::InvalidVector);
-    }
-    Ok(())
-}
-
-/// Maximum resident numerical input/output window, independent of corpus size.
-pub const NATIVE_INFERENCE_BATCH_LIMIT: usize = 128;
-
 struct NativeInferenceState<M> {
     config: EmbeddingRuntimeConfig,
     batch_size: usize,
@@ -291,7 +273,7 @@ impl<M> NativeInferenceState<M> {
     }
 }
 fn generation_progress(spec: EmbeddingModelSpec, durable_inputs: usize) {
-    let profile = crate::embedding_model_for_model_id(spec.model_id).map(crate::profile_for_model);
+    let profile = embedding_model_for_model_id(spec.model_id).map(profile_for_model);
     let label = profile.map_or(spec.model_id, |profile| profile.label);
     let id = profile.map_or(spec.model_id, |profile| profile.id);
     // Distinct future work is unknown while streaming selection. No total is
@@ -337,7 +319,7 @@ impl NativeInferenceRunner {
         checkpoint: impl FnMut(&[(&crate::PreparedNativeInput, &[f32])]) -> Result<(), EmbeddingError>,
     ) -> Result<usize, EmbeddingError> {
         self.state.infer(batch, |config| {
-            let profile = crate::profile_for_model(config.model);
+            let profile = profile_for_model(config.model);
             tracing::info!(target:"atlas_progress",phase="load_embeddings",model=config.model_spec().model_id,
                 "Loading {} model", profile.label);
             TextEmbedder::load(config)
@@ -357,8 +339,7 @@ mod bounded_runner_tests {
                     .unwrap()
                     .remove(0);
             let batch = PreparedEmbeddingBatch::prepare(&tokenizer, vec![input.into(); 5]).unwrap();
-            let config =
-                EmbeddingRuntimeConfig::new(crate::EmbeddingModelId::BgeBaseEnV15, "/unused");
+            let config = EmbeddingRuntimeConfig::new(EmbeddingModelId::BgeBaseEnV15, "/unused");
             let mut state = NativeInferenceState {
                 config,
                 batch_size: 2,
@@ -441,8 +422,8 @@ mod compatibility_tests {
             "First line\n\nSecond line with AC +2.",
         ];
         for (key, model) in [
-            ("bge", crate::EmbeddingModelId::BgeBaseEnV15),
-            ("gemma", crate::EmbeddingModelId::EmbeddingGemma300M),
+            ("bge", EmbeddingModelId::BgeBaseEnV15),
+            ("gemma", EmbeddingModelId::EmbeddingGemma300M),
         ] {
             let tokenizer =
                 TextEmbeddingTokenizer::load(&EmbeddingRuntimeConfig::new(model, &cache)).unwrap();
@@ -468,8 +449,8 @@ mod compatibility_tests {
     fn mixed_length_unicode_batches_match_single_input_inference() {
         let cache = std::env::var_os("ATLAS_TEST_MODEL_CACHE").expect("set ATLAS_TEST_MODEL_CACHE");
         for model in [
-            crate::EmbeddingModelId::BgeBaseEnV15,
-            crate::EmbeddingModelId::EmbeddingGemma300M,
+            EmbeddingModelId::BgeBaseEnV15,
+            EmbeddingModelId::EmbeddingGemma300M,
         ] {
             let mut embedder =
                 TextEmbedder::load(&EmbeddingRuntimeConfig::new(model, &cache)).unwrap();

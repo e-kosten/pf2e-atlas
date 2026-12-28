@@ -863,6 +863,11 @@ never change identity or remove independently matching results.
 
 ## Publication, readers and validation
 
+[Maintenance](../../crates/atlas-maintenance/README.md) requests publication
+through the existing ingest, index and storage owners. Readers and native
+execution share the [embedding contract](../../crates/atlas-embedding-contract/README.md).
+Moving these Rust owners leaves the stored recipes and model identities intact.
+
 Canonical reference publication retains exact namespace/token and source-rule
 identities, source catalog/localization evidence, selected prepared definitions
 or verified pointers, availability and required notices. Trait publication remains

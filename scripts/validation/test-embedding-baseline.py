@@ -119,6 +119,27 @@ class Routing(unittest.TestCase):
                 self.assertEqual(self.select("HEAD", False)["model"], ["ubuntu-24.04"])
                 self.git("rm", "-f", str(path))
 
+    def test_each_new_owner_selects_its_compatibility_checks(self):
+        full = STACK["FULL_MATRIX"]
+        for name, models, upgrades in (
+            ("atlas-embedding-contract/src/catalog.rs", full, []),
+            ("atlas-embedding/examples/check-fixture-inference.rs", full, []),
+            ("atlas-runtime/src/retrieval.rs", full, []),
+            ("atlas-cli/src/client/mod.rs", full, []),
+            ("atlas-maintenance/src/setup.rs", full[:1], full),
+            ("atlas-maintenance/src/seed_build.rs", full[:1], full),
+            ("atlas-runtime/embedding-seeds.json", full[:1], full),
+        ):
+            with self.subTest(name=name):
+                path = self.root / "crates" / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text("// changed")
+                self.git("add", str(path))
+                for packaged in (False, True):
+                    self.assertEqual(self.select("HEAD", False, packaged=packaged),
+                                     {"model": models, "workspace": upgrades})
+                self.git("rm", "-f", str(path))
+
     def test_native_lockfile_change_runs_matrix_even_with_receipt_update(self):
         lockfile = self.root / "Cargo.lock"
         lockfile.write_text(lockfile.read_text().replace(
@@ -223,6 +244,9 @@ class Routing(unittest.TestCase):
         depth = STACK["probe_depth"]
         for name, expected in (
             (".github/workflows/ci.yml", {"build": False, "near_limit": False}),
+            ("crates/atlas-embedding-contract/src/catalog.rs", {"build": False, "near_limit": True}),
+            ("crates/atlas-maintenance/src/setup.rs", {"build": False, "near_limit": True}),
+            ("crates/atlas-runtime/embedding-seeds.json", {"build": False, "near_limit": True}),
             ("crates/atlas-ingest/src/build.rs", {"build": True, "near_limit": False}),
             ("crates/atlas-embedding/src/inference.rs", {"build": False, "near_limit": True}),
             ("crates/atlas-ingest/src/native_execution.rs", {"build": True, "near_limit": True}),

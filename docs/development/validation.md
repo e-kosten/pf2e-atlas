@@ -156,6 +156,33 @@ routes. Check labels, source locations and the counts of authored and
 unavailable leaves separately from route occurrences. The audit checks
 projection consistency. It cannot decide tabletop rules from automation alone.
 
+## Focused Rust checks
+
+For a progression change, run only the owning library during iteration.
+Use each command separately when checking which dependencies it needs.
+
+```sh
+cargo test --locked -p atlas-app-service --lib progression::
+cargo test --locked -p atlas-index --lib progression
+cargo test --locked -p atlas-cli --test product workspace_recovery::
+cargo test --locked -p atlas-dev --test tooling commands::
+```
+
+The `product` target groups `source_product`, `workspace_recovery`,
+`web_lifecycle` and `native_queries`. The `tooling` target groups `commands`,
+`artifact_read_evidence` and `retrieval_evidence`. Select a module with its
+`::` prefix in the test name. The web lifecycle module requires the default
+web feature. Grouping reduces linked output and may increase relink time for
+one edited module. Keep the dedicated desktop and managed preview checks.
+
+For dependency work use `cargo tree --locked -p atlas-search -e normal,build`
+and `cargo test --locked -p atlas-search --lib --no-run --message-format=json`.
+Inspect compiler artifacts as well as the tree. Repeat separately for index,
+runtime and app-service. Workspace builds unify features, including fixture
+support. `read-metrics` alone enables diagnostics without publishing test data.
+During local iteration `cargo test --tests` may defer building ordinary examples.
+Keep the full gates below and the examples they cover for final validation.
+
 ## Local Rust gate
 
 Rust workspace tests are the primary validation surface. Add or update behavioral

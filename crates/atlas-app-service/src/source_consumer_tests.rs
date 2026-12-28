@@ -1,6 +1,6 @@
 use crate::{executor::RetrievalExecutor, test_support::*};
 use atlas_app_model::*;
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{open_source_fixture, prepare_source_fixture, record};
 use serde_json::json;
 
 const ACTOR: &str = "actors:testCreature1000";
@@ -21,7 +21,7 @@ fn standard_record_reads_skip_family_verification_and_exact_fields_keep_only_the
                 "category":"other", "level":{"value":3}, "description":{"value":"<p>Orb rules.</p>"}
             }
         }))).collect();
-            Ok(open_source_fixture(records, false)?)
+            Ok(prepare_source_fixture(records, false)?)
         }));
     let mut request: RecordDetailRequest = serde_json::from_value(json!({
         "record_key":"equipment-srd:X345VfEx9DZwO47G"
@@ -183,7 +183,7 @@ fn table_results_preserve_collection_states_and_have_one_authoritative_list() {
             1,
             16,
             move || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     vec![record("tables", "RollTable", table.clone())],
                     false,
                 )?)
@@ -245,7 +245,7 @@ fn table_rows_serialize_only_meaningful_authored_names() {
                     {"type": "text", "range": [6, 6]}
                 ]
             });
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("tables", "RollTable", table),
                     record(
@@ -285,7 +285,7 @@ fn physical_details_do_not_require_an_applicable_usage_field() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "items",
@@ -355,7 +355,7 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
     let table = json!({"_id":"table00000000000","name":"Authored Table","formula":"1d4","results":[{"_id":"result0000000000","type":"document","range":[1,2],"weight":2,"documentUuid":"Compendium.pf2e.items.Item.item000000000000","description":"Equipment result"},{"_id":"result0000000001","type":"document","range":[3,4],"documentUuid":"Compendium.pf2e.macros.Macro.macro00000000000","description":"Tool macro"}]});
     let actor = json!({"_id":"actor00000000000","type":"npc","name":"Caster","items":[spell.clone(),physical.clone()]});
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![
                 record("spells", "Item", spell.clone()),
                 record("items", "Item", physical.clone()),
@@ -640,7 +640,7 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
     let children = (0..600).map(|i|json!({"type":"action","name":format!("Ability {i}"),"system":{"description":{"value":format!("<p>Owned explanation {i}</p>")}}})).collect::<Vec<_>>();
     let source = json!({"_id":"testCreature1000","type":"npc","name":"Large creature","system":{"details":{"publicNotes":"<p>Only root prose</p>"}},"items":children});
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![record("actors", "Actor", source.clone())],
             false,
         )?)
@@ -772,7 +772,7 @@ fn list_results_are_body_free_and_only_product_summaries_are_serialized() {
 fn missing_progression_from_retains_the_saved_list_and_allows_filter_recovery() {
     let f =
         fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record(
                     "actions",
                     "Item",
@@ -841,7 +841,7 @@ fn saved_lists_over_1024_batch_summaries_preserve_missing_snapshots_and_export_o
                 )
             })
             .collect::<Vec<_>>();
-        Ok(open_source_fixture(records, false)?)
+        Ok(prepare_source_fixture(records, false)?)
     });
     let f = fixture_worker_with_executor(executor);
     let items = (0..1031)
@@ -1107,7 +1107,7 @@ fn editor_uses_shared_catalog_validation_and_rejects_unsupported_facet_removal()
 #[test]
 fn explicitly_selected_empty_and_null_prose_keep_distinct_availability() {
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![record(
                 "actions",
                 "Item",
@@ -1152,7 +1152,7 @@ fn explicitly_selected_empty_and_null_prose_keep_distinct_availability() {
 
 #[test]
 fn rebuilt_snapshot_rejects_navigation_to_a_reordered_unstable_child() {
-    use atlas_search::test_support::{input, open_input_fixture};
+    use atlas_search::test_support::{input, prepare_input_fixture};
     let make = |reverse: bool, fingerprint: char| {
         RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
             let mut children = vec![
@@ -1178,7 +1178,7 @@ fn rebuilt_snapshot_rejects_navigation_to_a_reordered_unstable_child() {
             for record in &mut data.records {
                 record.preparation_context_hash = hash.clone();
             }
-            Ok(open_input_fixture(data)?)
+            Ok(prepare_input_fixture(data)?)
         })
     };
     let before = fixture_worker_with_executor(make(false, 'a'));
@@ -1440,7 +1440,7 @@ fn explicit_option_counts_defer_text_without_inference_and_validate_literals_fir
 #[test]
 fn vocabulary_uses_artifact_or_saved_membership_without_search_conditions_or_counts() {
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![
                 record(
                     "items",
@@ -1780,7 +1780,7 @@ fn multi_field_projection_reopens_without_record_wide_edges_or_duplicate_fields(
                 "description":{"value":"<p>Main text</p>","gm":"<p>Hidden text</p>"},
                 "rules":[{"key":"GrantItem","uuid":"Compendium.pf2e.actions.Item.target0000000000"}]
             }});
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("actions", "Item", action.clone()),
                     record(
@@ -1863,7 +1863,7 @@ fn defenses_only_skips_unrelated_activities_and_edges_and_retains_defense_facts(
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",

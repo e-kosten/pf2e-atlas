@@ -946,7 +946,7 @@ fn applying_an_updated_stunned_source_preserves_its_identity_and_edited_metadata
 
 fn source_condition_fixture(items: serde_json::Value) -> (FixtureWorker, String, String) {
     use crate::executor::RetrievalExecutor;
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
     let f = crate::test_support::fixture_worker_with_executor(
         RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
@@ -971,7 +971,7 @@ fn source_condition_fixture(items: serde_json::Value) -> (FixtureWorker, String,
                     "system":{"slug":definition.slug,"value":{"isValued":definition.has_value,"value":definition.default_value}}
                 })));
             }
-            Ok(open_source_fixture(records, false)?)
+            Ok(prepare_source_fixture(records, false)?)
         }),
     );
     let key = f

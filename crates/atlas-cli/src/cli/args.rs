@@ -25,7 +25,7 @@ impl From<CliSearchContent> for atlas_domain::SimilaritySourceSections {
 }
 pub(crate) fn parse_search_profile(value: &str) -> Result<atlas_domain::SearchProfileId, String> {
     let id = atlas_domain::SearchProfileId::new(value);
-    atlas_embedding::search_profile(&id).map_err(|_| {
+    atlas_embedding_contract::search_profile(&id).map_err(|_| {
         format!("unsupported search profile `{value}`; expected bge-base or embeddinggemma")
     })?;
     Ok(id)

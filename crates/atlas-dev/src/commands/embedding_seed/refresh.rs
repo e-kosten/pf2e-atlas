@@ -7,9 +7,9 @@ use std::{
 };
 
 use atlas_domain::SearchProfileId;
-use atlas_runtime::{
-    EmbeddingSeedDeltaPin, EmbeddingSeedPin, LocalEmbeddingSeed, RuntimeSetupOptions,
-    download_embedding_seed, parse_embedding_seed_pins,
+use atlas_maintenance::{
+    AtlasMaintenance, EmbeddingSeedDeltaPin, EmbeddingSeedPin, LocalEmbeddingSeed,
+    SeedVerification, download_embedding_seed, parse_embedding_seed_pins,
 };
 use clap::Args;
 use serde_json::{Value, json};
@@ -98,12 +98,10 @@ pub(super) fn run(args: RefreshArgs) -> Result<ExitCode, String> {
         }
     }
     let producer = attempt.path().join("producer.sqlite");
-    let options = RuntimeSetupOptions {
-        search_profiles: PROFILES.into_iter().map(SearchProfileId::new).collect(),
-        ..Default::default()
-    };
+    let profiles = PROFILES.into_iter().map(SearchProfileId::new).collect();
     let producer_runtime = runtime(producer.clone(), None)?;
-    let built = producer_runtime.refresh_embedding_seeds(options, &files, &rebuild)?;
+    let built = AtlasMaintenance::new(&producer_runtime)
+        .refresh_embedding_seeds(profiles, &files, &rebuild)?;
     require_profiles(&built)?;
     let mut replacements = BTreeMap::new();
     let mut proposed_pins = pins.clone();
@@ -203,7 +201,8 @@ pub(super) fn run(args: RefreshArgs) -> Result<ExitCode, String> {
 
     let proof = attempt.path().join("verification.sqlite");
     let verifier = runtime(proof.clone(), None)?;
-    let (verified, _) = verifier.verify_local_embedding_seeds(&files)?;
+    let (verified, _) = AtlasMaintenance::new(&verifier)
+        .verify_local_embedding_seeds(&files, SeedVerification::CompleteCoverage)?;
     require_profiles(&verified)?;
     for profile in PROFILES {
         if query(&atlas, &producer, profile)? != query(&atlas, &proof, profile)? {
@@ -245,7 +244,7 @@ fn local_base<'a>(
         .ok_or_else(|| format!("missing local base for {profile}"))
 }
 
-fn require_profiles(build: &atlas_runtime::SetupBuildReport) -> Result<(), String> {
+fn require_profiles(build: &atlas_maintenance::SetupBuildReport) -> Result<(), String> {
     if build.profiles.len() != PROFILES.len()
         || PROFILES.iter().any(|profile| {
             !build.profiles.iter().any(|entry| {

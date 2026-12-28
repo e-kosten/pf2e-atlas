@@ -98,7 +98,7 @@ fn validate_delta_binding(
 }
 
 pub fn published_embedding_seed_pins() -> Result<EmbeddingSeedPins, String> {
-    parse_embedding_seed_pins(include_str!("../embedding-seeds.json"))
+    parse_embedding_seed_pins(include_str!("../../atlas-runtime/embedding-seeds.json"))
 }
 
 pub(crate) type SeedSource<'a> = dyn FnMut(
@@ -109,7 +109,6 @@ pub(crate) type SeedSource<'a> = dyn FnMut(
     ) -> Result<Option<EmbeddingSeed>, String>
     + 'a;
 
-#[cfg(feature = "seed-tools")]
 pub struct LocalEmbeddingSeed {
     pub profile: atlas_domain::SearchProfileId,
     pub path: std::path::PathBuf,
@@ -117,7 +116,6 @@ pub struct LocalEmbeddingSeed {
     pub base_sha256: Option<String>,
 }
 
-#[cfg(feature = "seed-tools")]
 impl LocalEmbeddingSeed {
     pub fn open(&self, scratch: &Path) -> Result<EmbeddingSeed, String> {
         let file = std::fs::File::open(&self.path).map_err(|error| error.to_string())?;
@@ -125,7 +123,6 @@ impl LocalEmbeddingSeed {
     }
 }
 
-#[cfg(feature = "seed-tools")]
 pub(crate) fn open_local(
     files: &[LocalEmbeddingSeed],
     model: &SourceSearchProfileIdentity,
@@ -186,7 +183,7 @@ pub(crate) fn open_published(
 }
 
 fn profile_label(profile: &atlas_domain::SearchProfileId) -> &str {
-    atlas_embedding::search_profile(profile).map_or(profile.as_str(), |spec| spec.label)
+    atlas_embedding_contract::search_profile(profile).map_or(profile.as_str(), |spec| spec.label)
 }
 
 fn download_seed(
@@ -216,7 +213,6 @@ fn download_seed(
     Ok(())
 }
 
-#[cfg(feature = "seed-tools")]
 pub fn download_embedding_seed(
     profile: atlas_domain::SearchProfileId,
     pin: &EmbeddingSeedPin,
@@ -288,6 +284,40 @@ mod tests {
         delta["base_sha256"] = digest("c").into();
         current["profiles"]["bge-base"]["delta"] = delta;
         assert!(parse_embedding_seed_pins(&current.to_string()).is_err());
+    }
+
+    #[test]
+    fn offline_setup_cannot_fetch_and_local_deltas_need_the_exact_base() {
+        let scratch = tempfile::tempdir().unwrap();
+        let profile = atlas_embedding_contract::search_profile(
+            &atlas_domain::SearchProfileId::new("bge-base"),
+        )
+        .unwrap();
+        let model = SourceSearchProfileIdentity::from_spec(profile);
+        let error = open_published(&model, scratch.path(), true, SeedPart::Base)
+            .err()
+            .expect("offline setup cannot fetch a base");
+        assert!(error.contains("offline"), "{error}");
+        let local = |sha: &str, parent| LocalEmbeddingSeed {
+            profile: model.profile_id.clone(),
+            path: scratch.path().join("absent"),
+            file: EmbeddingSeedFile {
+                sha256: sha.repeat(64),
+                bytes: 1,
+            },
+            base_sha256: parent,
+        };
+        let mut files = vec![local("b", Some("c".repeat(64)))];
+        let open = |files: &[LocalEmbeddingSeed]| {
+            open_local(files, &model, scratch.path(), SeedPart::Delta)
+        };
+        let error = open(&files).err().expect("delta without base");
+        assert!(error.contains("no local base"), "{error}");
+        files.push(local("a", None));
+        let error = open(&files).err().expect("wrong base digest");
+        assert!(error.contains("exact base"), "{error}");
+        files.remove(0);
+        assert!(open(&files).unwrap().is_none());
     }
 
     #[test]

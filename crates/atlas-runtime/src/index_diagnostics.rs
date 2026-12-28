@@ -1,11 +1,30 @@
 //! Admission failures and completed checks have different diagnostic outcomes.
-use crate::{AtlasRuntime, SetupTarget};
+use crate::AtlasRuntime;
 use atlas_index::{
     ArtifactValidationReport, IndexError, SourceArtifactStatistics, SourceCheckCounts,
     SqliteIndexReader,
 };
 use atlas_storage::StorageError;
 use std::fmt;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReferenceTarget {
+    Full,
+    Records,
+}
+
+impl ReferenceTarget {
+    pub const fn requires_embeddings(self) -> bool {
+        matches!(self, Self::Full)
+    }
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Full => "full",
+            Self::Records => "records",
+        }
+    }
+}
 
 #[derive(Debug)]
 pub enum IndexDiagnosticError {
@@ -54,7 +73,7 @@ impl std::error::Error for IndexDiagnosticError {}
 impl AtlasRuntime {
     fn diagnostic_index(
         &self,
-        target: SetupTarget,
+        target: ReferenceTarget,
     ) -> Result<SqliteIndexReader, IndexDiagnosticError> {
         let session = crate::workspace::reference_read_session(self.index_path())
             .map_err(IndexDiagnosticError::could_not_run)?;
@@ -72,7 +91,7 @@ impl AtlasRuntime {
 
     pub fn check_index_counts(
         &self,
-        target: SetupTarget,
+        target: ReferenceTarget,
     ) -> Result<SourceCheckCounts, IndexDiagnosticError> {
         self.diagnostic_index(target)?
             .check_counts()
@@ -81,7 +100,7 @@ impl AtlasRuntime {
 
     pub fn check_index_report(
         &self,
-        target: SetupTarget,
+        target: ReferenceTarget,
     ) -> Result<SourceArtifactStatistics, IndexDiagnosticError> {
         self.diagnostic_index(target)?
             .statistics()
@@ -90,7 +109,7 @@ impl AtlasRuntime {
 
     pub fn validate_index_report(
         &self,
-        target: SetupTarget,
+        target: ReferenceTarget,
     ) -> Result<ArtifactValidationReport, IndexDiagnosticError> {
         let index = self.diagnostic_index(target)?;
         atlas_index::validate_reference_with_token_count_digests(

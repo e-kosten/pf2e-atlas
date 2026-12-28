@@ -449,9 +449,9 @@ async fn serve(
         secret: rand::random(),
         launch_id,
     };
-    let service =
-        AtlasAppService::from_runtime(Arc::new(runtime), AppServiceRetrievalMode::FullPool)
-            .map_err(|error| error.into_app_error().message)?;
+    let mode = AppServiceRetrievalMode::FullPool;
+    let service = AtlasAppService::from_runtime(crate::client::share_runtime(runtime, mode), mode)
+        .map_err(|error| error.into_app_error().message)?;
     let model_ready = Arc::new(Notify::new());
     let warmup = service.clone();
     let warm_signal = model_ready.clone();

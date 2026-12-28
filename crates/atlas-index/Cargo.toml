@@ -7,17 +7,17 @@ publish.workspace = true
 rust-version.workspace = true
 
 [features]
-test-support = ["dep:atlas-local-state"]
+read-metrics = []
+test-support = ["read-metrics"]
 
 [dependencies]
-atlas-local-state = { workspace = true, optional = true }
 atlas-domain.workspace = true
 atlas-storage.workspace = true
 atlas-foundry-model.workspace = true
 flate2 = "1"
 tempfile = "3"
 cel.workspace = true
-atlas-embedding.workspace = true
+atlas-embedding-contract.workspace = true
 atlas-record.workspace = true
 atlas-sqlite-vec.workspace = true
 rusqlite.workspace = true
@@ -29,7 +29,6 @@ tracing.workspace = true
 
 [dev-dependencies]
 tracing-subscriber.workspace = true
-atlas-local-state.workspace = true
 atlas-storage = { workspace = true, features = ["diagnostics"] }
 
 [[example]]

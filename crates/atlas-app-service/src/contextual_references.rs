@@ -166,7 +166,7 @@ pub(crate) fn attach_ranked_effects(
 mod tests {
     use super::*;
     use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
 
     #[test]
@@ -188,7 +188,7 @@ mod tests {
             let wand = json!({"_id":"wwwwwwwwwwwwwwww","name":"Wand","type":"consumable","system":{"category":"wand","spell":spell,"description":{"value":if mode == "no_inline" {"<p>Cast the spell.</p>"} else {"<p>Cast @UUID[Compendium.pf2e.spells.Item.Heal].</p>"}}}});
             let fixture = fixture_worker_with_executor(
                 RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-                    Ok(open_source_fixture(
+                    Ok(prepare_source_fixture(
                         vec![
                             record("equipment", "Item", wand.clone()),
                             record(

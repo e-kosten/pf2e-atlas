@@ -21,9 +21,21 @@ impl ClientOptions {
                 embedding_cache_root: self.embedding_cache.clone(),
             },
         })
-        .map(Arc::new)
+        .map(|runtime| share_runtime(runtime, self.retrieval_mode))
         .map_err(|error| AppServiceError::from(error).into_app_error())
     }
+}
+
+/// Resolve paths once, before attaching the single inference owner shared by workers.
+pub(crate) fn share_runtime(
+    runtime: AtlasRuntime,
+    mode: AppServiceRetrievalMode,
+) -> Arc<AtlasRuntime> {
+    Arc::new(if mode.requires_query_inference() {
+        runtime.with_query_inference(|root| atlas_embedding::SharedQueryInference::new(root))
+    } else {
+        runtime
+    })
 }
 
 pub(crate) fn connect(options: ClientOptions) -> Result<AtlasAppService, AppError> {

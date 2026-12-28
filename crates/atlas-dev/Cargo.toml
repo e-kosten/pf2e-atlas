@@ -20,7 +20,8 @@ atlas-search = { workspace = true, features = ["read-metrics"] }
 atlas-domain.workspace = true
 atlas-foundry-model.workspace = true
 sha2.workspace = true
-atlas-runtime = { workspace = true, features = ["seed-tools"] }
+atlas-runtime.workspace = true
+atlas-maintenance.workspace = true
 clap.workspace = true
 serde_json.workspace = true
 serde.workspace = true
@@ -32,6 +33,7 @@ ureq.workspace = true
 signal-hook = "0.3.18"
 
 [dev-dependencies]
+atlas-embedding-contract.workspace = true
 atlas-runtime = { workspace = true, features = ["test-support"] }
 atlas-index = { workspace = true, features = ["test-support"] }
 atlas-embedding.workspace = true

@@ -50,11 +50,11 @@ fn mixed_level_suggestions_preserve_the_choice_and_outlier_budget() {
 #[test]
 fn source_effective_levels_hazard_xp_and_saved_overrides_are_projected_together() {
     use atlas_app_model::*;
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
     let f = crate::test_support::fixture_worker_with_executor(
         crate::executor::RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -329,11 +329,11 @@ fn party_snapshots_supply_mixed_references_and_unknown_levels_stay_unknown() {
 
 #[test]
 fn curated_rules_open_the_exact_journal_pages() {
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
     let f = crate::test_support::fixture_worker_with_executor(
         crate::executor::RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record(
                     "journals",
                     "JournalEntry",
@@ -378,11 +378,11 @@ fn curated_rules_open_the_exact_journal_pages() {
 #[test]
 fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing() {
     use atlas_app_model::*;
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
     let f = crate::test_support::fixture_worker_with_executor(
         crate::executor::RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -606,7 +606,7 @@ fn awards_are_size_adjusted_suggestions_separate_from_difficulty_budgets() {
 #[test]
 fn scenario_elite_preview_and_add_preserve_the_published_stat_block() {
     use atlas_app_model::*;
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
 
     let base = "pfs-season-1-bestiary:7PXPcv8x3Wnc730i";
@@ -630,7 +630,7 @@ fn scenario_elite_preview_and_add_preserve_the_published_stat_block() {
                     }),
                 )
             };
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     npc(
                         "7PXPcv8x3Wnc730i",

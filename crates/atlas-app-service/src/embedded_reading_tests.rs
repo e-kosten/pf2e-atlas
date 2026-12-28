@@ -1,6 +1,6 @@
 use crate::{executor::RetrievalExecutor, test_support::*};
 use atlas_app_model::*;
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 const ACTOR: &str = "actors:testCreature1000";
@@ -35,7 +35,7 @@ fn finite_batches_decode_once_and_direct_late_targets_skip_predecessors() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("actors", "Actor", source.clone()),
                     record(
@@ -202,7 +202,7 @@ fn heavy_reference_fields_are_explicitly_bounded_without_breaking_other_fields()
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("actors", "Actor", source.clone()),
                     record(
@@ -360,7 +360,7 @@ fn table_reading_batches_complete_text_and_checked_result_links() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "tables",
@@ -437,7 +437,7 @@ fn embedded_feat_prerequisites_keep_addresses_links_and_unavailable_members() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -519,7 +519,7 @@ fn ability_groups_filter_before_paging_and_target_the_same_source_identity() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)
@@ -607,7 +607,7 @@ fn hazard_free_actions_and_reactions_share_exact_bounded_activation_reading() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)
@@ -684,7 +684,7 @@ fn actor_root_text_is_bounded_attributed_and_independent_of_owned_items() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("actors", "Actor", source.clone()),
                     record(
@@ -763,7 +763,7 @@ fn actor_root_text_uses_existing_visibility_and_keeps_plain_blurb() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)

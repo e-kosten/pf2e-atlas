@@ -74,3 +74,16 @@ pub(crate) fn sql_rows(
         .collect::<Result<_, _>>()
         .unwrap()
 }
+
+/// Private local paths for isolated workspace and setup tests.
+pub fn fixture_paths(dir: &std::path::Path) -> crate::ResolvedAtlasPaths {
+    crate::ResolvedAtlasPaths {
+        managed_source_root: dir.join("managed-source"),
+        source_root_explicit: true,
+        mode: crate::ResolvedPathMode::Global,
+        repo_root: None,
+        source_root: dir.join("source"),
+        embedding_cache_root: dir.join("models"),
+        index_path: dir.join("atlas.sqlite"),
+    }
+}

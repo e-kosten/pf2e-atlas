@@ -7,7 +7,6 @@ publish.workspace = true
 rust-version.workspace = true
 
 [features]
-seed-tools = []
 test-support = ["atlas-index/test-support"]
 
 [dependencies]
@@ -15,25 +14,22 @@ atlas-domain.workspace = true
 atlas-desktop-protocol.workspace = true
 atlas-foundry-model.workspace = true
 tempfile = "3.23.0"
-atlas-embedding.workspace = true
-atlas-ingest.workspace = true
+atlas-embedding-contract.workspace = true
 atlas-index.workspace = true
 atlas-local-state.workspace = true
 atlas-storage.workspace = true
 atlas-sqlite-vec.workspace = true
 atlas-search.workspace = true
 tracing.workspace = true
-sha2.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
-ureq.workspace = true
-flate2 = "1.1"
-tar = { version = "0.4.46", default-features = false }
 
 [target.'cfg(windows)'.dependencies]
 winapi-util = "0.1"
 
 [dev-dependencies]
+sha2.workspace = true
+flate2 = "1.1"
 atlas-record.workspace = true
 rusqlite.workspace = true
 atlas-search = {workspace = true, features=["test-support"]}

@@ -10,12 +10,14 @@ members = [
   "crates/atlas-web",
   "crates/atlas-domain",
   "crates/atlas-embedding",
+  "crates/atlas-embedding-contract",
   "crates/atlas-ingest",
   "crates/atlas-foundry-model",
   "crates/atlas-index",
   "crates/atlas-local-state",
   "crates/atlas-record",
   "crates/atlas-runtime",
+  "crates/atlas-maintenance",
   "crates/atlas-search",
   "crates/atlas-sqlite-vec",
   "crates/atlas-storage",
@@ -40,12 +42,14 @@ atlas-app-model = { path = "crates/atlas-app-model" }
 atlas-app-service = { path = "crates/atlas-app-service" }
 atlas-web = { path = "crates/atlas-web" }
 atlas-embedding = { path = "crates/atlas-embedding" }
+atlas-embedding-contract = { path = "crates/atlas-embedding-contract" }
 atlas-foundry-model = { path = "crates/atlas-foundry-model" }
 atlas-ingest = { path = "crates/atlas-ingest" }
 atlas-index = { path = "crates/atlas-index" }
 atlas-local-state = { path = "crates/atlas-local-state" }
 atlas-record = { path = "crates/atlas-record" }
 atlas-runtime = { path = "crates/atlas-runtime" }
+atlas-maintenance = { path = "crates/atlas-maintenance" }
 atlas-search = { path = "crates/atlas-search" }
 atlas-sqlite-vec = { path = "crates/atlas-sqlite-vec" }
 atlas-storage = { path = "crates/atlas-storage" }

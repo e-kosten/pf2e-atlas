@@ -160,7 +160,9 @@ impl AtlasRuntime {
         Ok(WorkspaceRead {
             retrieval: AtlasRetrievalService::from_index(
                 index,
-                atlas_domain::SearchProfileId::new(atlas_embedding::DEFAULT_SEARCH_PROFILE),
+                atlas_domain::SearchProfileId::new(
+                    atlas_embedding_contract::DEFAULT_SEARCH_PROFILE,
+                ),
                 None,
             )?,
         })

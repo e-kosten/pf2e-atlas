@@ -4,7 +4,7 @@ use std::io::{self, BufReader, BufWriter, Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use atlas_embedding::NativeInputDescriptor;
+use atlas_embedding_contract::NativeInputDescriptor;
 use flate2::{Compression, bufread::GzDecoder, write::GzEncoder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -496,8 +496,8 @@ mod tests {
     use super::*;
 
     fn model() -> SourceSearchProfileIdentity {
-        SourceSearchProfileIdentity::from_spec(atlas_embedding::profile_for_model(
-            atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+        SourceSearchProfileIdentity::from_spec(atlas_embedding_contract::profile_for_model(
+            atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
         ))
     }
 

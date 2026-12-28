@@ -41,7 +41,7 @@ fn read_archive(path: &Path) -> Value {
 }
 
 fn fixture() -> Value {
-    serde_json::from_str(include_str!("fixtures/workspace-archive-1.0.json")).unwrap()
+    serde_json::from_str(include_str!("../fixtures/workspace-archive-1.0.json")).unwrap()
 }
 
 #[test]
@@ -137,7 +137,7 @@ fn legacy_blank_titles_survive_recovery_and_allow_unrelated_edits_and_repairs() 
     initialize_workspace(&db).unwrap();
     let input = temp.path().join("legacy.json");
     let mut archive: Value =
-        serde_json::from_str(include_str!("fixtures/workspace-archive-rich-1.0.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/workspace-archive-rich-1.0.json")).unwrap();
     let owner = &mut archive["saved"]["owners"][1];
     owner["lists"][0]["name"] = " ".into();
     owner["encounters"][0]["snapshot"]["encounter"]["name"] = "\t".into();
@@ -181,7 +181,7 @@ fn archived_lists_survive_workspace_recovery_and_can_be_restored_from_the_cli() 
     let input = temp.path().join("archive.json");
     let exported = temp.path().join("exported.json");
     let archive: Value =
-        serde_json::from_str(include_str!("fixtures/workspace-archive-2.0.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/workspace-archive-2.0.json")).unwrap();
 
     let mut incompatible = archive.clone();
     incompatible["version"] = "1.0".into();
@@ -455,7 +455,7 @@ fn recovery_collects_record_links_from_current_and_outgoing_encounter_notes() {
     let input = temp.path().join("before.json");
     let output = temp.path().join("after.json");
     let mut archive: Value =
-        serde_json::from_str(include_str!("fixtures/workspace-archive-rich-1.0.json")).unwrap();
+        serde_json::from_str(include_str!("../fixtures/workspace-archive-rich-1.0.json")).unwrap();
     let encounter = &mut archive["saved"]["owners"][1]["encounters"][0];
     let current = "# Gatehouse\n\n[Watch](record:actions:watch)";
     let previous = "[Bell](record:equipment:bell)";

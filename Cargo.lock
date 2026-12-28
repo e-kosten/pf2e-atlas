@@ -148,6 +148,7 @@ dependencies = [
  "atlas-app-model",
  "atlas-dice",
  "atlas-domain",
+ "atlas-embedding-contract",
  "atlas-foundry-model",
  "atlas-local-state",
  "atlas-record",
@@ -172,8 +173,10 @@ dependencies = [
  "atlas-dice",
  "atlas-domain",
  "atlas-embedding",
+ "atlas-embedding-contract",
  "atlas-index",
  "atlas-ingest",
+ "atlas-maintenance",
  "atlas-record",
  "atlas-runtime",
  "atlas-search",
@@ -227,9 +230,11 @@ dependencies = [
  "atlas-cli-support",
  "atlas-domain",
  "atlas-embedding",
+ "atlas-embedding-contract",
  "atlas-foundry-model",
  "atlas-index",
  "atlas-ingest",
+ "atlas-maintenance",
  "atlas-record",
  "atlas-runtime",
  "atlas-search",
@@ -272,16 +277,26 @@ name = "atlas-embedding"
 version = "0.1.0"
 dependencies = [
  "atlas-domain",
+ "atlas-embedding-contract",
  "fastembed",
  "serde",
  "serde_json",
- "sha2",
  "tempfile",
  "text-splitter",
- "thiserror",
  "tokenizers",
  "tracing",
  "ureq",
+]
+
+[[package]]
+name = "atlas-embedding-contract"
+version = "0.1.0"
+dependencies = [
+ "atlas-domain",
+ "serde",
+ "sha2",
+ "tempfile",
+ "thiserror",
 ]
 
 [[package]]
@@ -299,9 +314,8 @@ name = "atlas-index"
 version = "0.1.0"
 dependencies = [
  "atlas-domain",
- "atlas-embedding",
+ "atlas-embedding-contract",
  "atlas-foundry-model",
- "atlas-local-state",
  "atlas-record",
  "atlas-sqlite-vec",
  "atlas-storage",
@@ -323,6 +337,7 @@ version = "0.1.0"
 dependencies = [
  "atlas-domain",
  "atlas-embedding",
+ "atlas-embedding-contract",
  "atlas-foundry-model",
  "atlas-index",
  "atlas-record",
@@ -358,6 +373,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "atlas-maintenance"
+version = "0.1.0"
+dependencies = [
+ "atlas-domain",
+ "atlas-embedding",
+ "atlas-embedding-contract",
+ "atlas-foundry-model",
+ "atlas-index",
+ "atlas-ingest",
+ "atlas-local-state",
+ "atlas-runtime",
+ "atlas-search",
+ "atlas-storage",
+ "flate2",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tar",
+ "tempfile",
+ "tracing",
+ "ureq",
+]
+
+[[package]]
 name = "atlas-record"
 version = "0.1.0"
 dependencies = [
@@ -382,10 +422,9 @@ version = "0.1.0"
 dependencies = [
  "atlas-desktop-protocol",
  "atlas-domain",
- "atlas-embedding",
+ "atlas-embedding-contract",
  "atlas-foundry-model",
  "atlas-index",
- "atlas-ingest",
  "atlas-local-state",
  "atlas-record",
  "atlas-search",
@@ -396,10 +435,8 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "tar",
  "tempfile",
  "tracing",
- "ureq",
  "winapi-util",
 ]
 
@@ -408,7 +445,7 @@ name = "atlas-search"
 version = "0.1.0"
 dependencies = [
  "atlas-domain",
- "atlas-embedding",
+ "atlas-embedding-contract",
  "atlas-foundry-model",
  "atlas-index",
  "atlas-record",

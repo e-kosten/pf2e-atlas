@@ -26,6 +26,22 @@ RELEASE_TARGETS = {
 }
 FULL_MATRIX = list(RELEASE_TARGETS.values())
 
+# Maintenance owns setup, upgrades and seed admission. The released seed
+# manifest stays at its historical path for comparisons with prior commits.
+SETUP_INPUTS = (
+    "crates/atlas-maintenance/src/",
+    "crates/atlas-runtime/embedding-seeds.json",
+    "crates/atlas-runtime/src/profile_assets.rs",
+    "crates/atlas-cli/src/commands/setup",
+)
+EMBEDDING_INPUTS = ("crates/atlas-embedding/", "crates/atlas-embedding-contract/")
+QUERY_INPUTS = {
+    "crates/atlas-search/src/text.rs",
+    "crates/atlas-search/src/service.rs",
+    "crates/atlas-runtime/src/retrieval.rs",
+    "crates/atlas-cli/src/client/mod.rs",
+}
+
 
 def git(*args):
     return subprocess.check_output(["git", *args], cwd=ROOT, text=True)
@@ -85,13 +101,12 @@ def probe_depth(base):
             for path in paths
         ),
         "near_limit": before != after or any(
-            path.startswith(("crates/atlas-embedding/src/", ".cargo/"))
+            path.startswith((*EMBEDDING_INPUTS, ".cargo/"))
             or (path.startswith("crates/") and path.endswith("/Cargo.toml"))
             or path in {"Cargo.toml", "rust-toolchain.toml", "dist-workspace.toml",
                         ".github/workflows/release-build-check.yml",
                         "crates/atlas-ingest/src/native_execution.rs"}
-            or path.startswith(("crates/atlas-cli/src/commands/setup",
-                                "crates/atlas-runtime/src/setup"))
+            or path.startswith(SETUP_INPUTS)
             for path in paths
         ),
     }
@@ -113,17 +128,15 @@ def selected_checks(base, manual, reusable=False, packaged=False):
         ".github/workflows/release-build-check.yml", "scripts/validation/embedding-stack.py",
         "scripts/validation/probe-embedding-upgrade.py", "scripts/validation/test-embedding-baseline.py",
         "crates/atlas-runtime/examples/read-fixture-vectors.rs",
-        "crates/atlas-runtime/examples/check-fixture-inference.rs",
         "crates/atlas-runtime/examples/migrate-fixture-workspace.rs", ".gitattributes", "rust-toolchain.toml",
-        "dist-workspace.toml", "crates/atlas-search/src/text.rs",
-        "crates/atlas-search/src/service.rs",
+        "dist-workspace.toml", *QUERY_INPUTS,
     }
     if packaged:
         watched = {".gitattributes", "rust-toolchain.toml", "dist-workspace.toml",
-                   "crates/atlas-search/src/text.rs", "crates/atlas-search/src/service.rs"}
+                   *QUERY_INPUTS}
     model_paths = paths - {path for path in paths if schema_path(path)}
     full = (model_paths & watched
-            or any(path.startswith((".cargo/", "crates/atlas-sqlite-vec/", "crates/atlas-embedding/"))
+            or any(path.startswith((".cargo/", "crates/atlas-sqlite-vec/", *EMBEDDING_INPUTS))
                    or (path.startswith("crates/") and path.endswith("/Cargo.toml")) or path == "Cargo.toml"
                    or path == "crates/atlas-ingest/src/native_execution.rs" for path in model_paths)
             or [row for row in before["packages"] if row["name"] in native]
@@ -133,10 +146,10 @@ def selected_checks(base, manual, reusable=False, packaged=False):
     integration = before != after or any(path.startswith((
         "crates/atlas-index/", "crates/atlas-ingest/", "crates/atlas-record/",
         "crates/atlas-runtime/", "crates/atlas-search/", "crates/atlas-storage/",
+        "crates/atlas-maintenance/",
     )) for path in model_paths)
     setup = any(path.startswith(("crates/atlas-ingest/tests/fixtures/foundry-source/core-record-types/",
-                                 "crates/atlas-cli/src/commands/setup",
-                                 "crates/atlas-runtime/src/setup")) for path in paths)
+                                 *SETUP_INPUTS)) for path in paths)
     return {
         "model": FULL_MATRIX if full else FULL_MATRIX[:1] if integration else [],
         "workspace": FULL_MATRIX if schema or setup else [],

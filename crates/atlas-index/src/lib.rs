@@ -112,7 +112,7 @@ mod read_content;
 mod read_core;
 mod read_similarity;
 mod similarity_candidates;
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(test, feature = "read-metrics"))]
 pub use eligibility_buffer::EligibilityStats;
 pub use similarity_candidates::ConfiguredSimilarityCandidates;
 mod read_similarity_sections;
@@ -163,7 +163,7 @@ pub use read_units::{
     SourceLexicalHit, SourceLexicalRootHit, SourceRemasterPair, SourceVectorCandidateRequest,
     SourceVectorHit, validate_lexical_text,
 };
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(any(test, feature = "read-metrics"))]
 pub use reader::SourceReadMetrics;
 pub use reader::{
     SourceArtifactStatistics, SourceCheckCounts, SourceProfileStatistics, SourceReadCapabilities,

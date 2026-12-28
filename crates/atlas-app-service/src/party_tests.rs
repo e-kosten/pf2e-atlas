@@ -27,13 +27,7 @@ fn runtime_options(path: &Path) -> AtlasRuntimeOptions {
 }
 
 fn service_at(path: &Path) -> crate::AtlasAppService {
-    crate::AtlasAppService::new(
-        crate::service::RetrievalBackend::command(
-            crate::service::CommandRetrievalMode::NoQueryInference,
-        ),
-        runtime_options(path),
-    )
-    .unwrap()
+    crate::AtlasAppService::fixture_command(runtime_options(path)).unwrap()
 }
 
 fn capture_archive(path: &Path) -> Vec<u8> {

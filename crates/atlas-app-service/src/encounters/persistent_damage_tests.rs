@@ -375,8 +375,11 @@ fn typed_protections_preserve_missing_hardness_and_source_exceptions() {
     );
 }
 
-#[test]
-fn petrified_hardness_reduces_the_simultaneous_event_once() {
+fn petrified_actor_with_persistent_damage() -> (
+    FixtureWorker,
+    String,
+    atlas_local_state::EncounterParticipant,
+) {
     let (f, key, _) = fixture();
     f.worker
         .add_encounter_record_participant(
@@ -391,11 +394,10 @@ fn petrified_hardness_reduces_the_simultaneous_event_once() {
             },
         )
         .unwrap();
-    let before = snapshot(&f, &key);
-    let statue = before
+    let actor = snapshot(&f, &key)
         .participants
-        .iter()
-        .find(|participant| participant.record_key.is_some())
+        .into_iter()
+        .find(|p| p.record_key.is_some())
         .unwrap();
     f.worker
         .with_write(|session| {
@@ -424,7 +426,7 @@ fn petrified_hardness_reduces_the_simultaneous_event_once() {
                 ),
             ] {
                 store.add_condition(AddEncounterParticipantCondition {
-                    participant_key: statue.participant_key.clone(),
+                    participant_key: actor.participant_key.clone(),
                     condition_key: Some(condition_key.into()),
                     name: "Fixture".into(),
                     value: None,
@@ -441,6 +443,12 @@ fn petrified_hardness_reduces_the_simultaneous_event_once() {
             Ok(())
         })
         .unwrap();
+    (f, key, actor)
+}
+
+#[test]
+fn petrified_hardness_reduces_the_simultaneous_event_once() {
+    let (f, key, statue) = petrified_actor_with_persistent_damage();
     let request = ApplyPersistentDamageRequest {
         recoveries: vec![],
         boundary_key: None,
@@ -1875,69 +1883,7 @@ fn prepared_recovery_keeps_damage_due_and_commits_all_changes_once() {
 
 #[test]
 fn prepared_rolls_keep_shared_hardness_and_reject_changed_subjects() {
-    let (f, key, _) = fixture();
-    f.worker
-        .add_encounter_record_participant(
-            &key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "actors:testCreature1000".into(),
-                quantity: 1,
-                initiative: Some(8),
-            },
-        )
-        .unwrap();
-    let actor = snapshot(&f, &key)
-        .participants
-        .into_iter()
-        .find(|p| p.record_key.is_some())
-        .unwrap();
-    f.worker
-        .with_write(|session| {
-            let store = session.local_state()?.encounters();
-            for (condition_key, parameters) in [
-                ("conditionitems:dTwPJuKgBQCMxixg", ConditionParameters::None),
-                (
-                    "conditionitems:lDVqvLKA6eF3Df60",
-                    ConditionParameters::PersistentDamage {
-                        formula: "10".into(),
-                        damage_type: "fire".into(),
-                        multiplier: DamageMultiplier::Normal,
-                        recovery: PersistentRecovery::Standard,
-                        episode_id: "fire-statue".into(),
-                    },
-                ),
-                (
-                    "conditionitems:lDVqvLKA6eF3Df60",
-                    ConditionParameters::PersistentDamage {
-                        formula: "10".into(),
-                        damage_type: "acid".into(),
-                        multiplier: DamageMultiplier::Normal,
-                        recovery: PersistentRecovery::Standard,
-                        episode_id: "acid-statue".into(),
-                    },
-                ),
-            ] {
-                store.add_condition(AddEncounterParticipantCondition {
-                    participant_key: actor.participant_key.clone(),
-                    condition_key: Some(condition_key.into()),
-                    name: "Fixture".into(),
-                    value: None,
-                    source_participant_key: None,
-                    scope: Default::default(),
-                    extra_action: Default::default(),
-                    immunity_override: false,
-                    parameters,
-                    origin: None,
-                    duration: None,
-                    note: None,
-                })?;
-            }
-            Ok(())
-        })
-        .unwrap();
+    let (f, key, actor) = petrified_actor_with_persistent_damage();
     let before = snapshot(&f, &key);
     let generation = f.worker.encounter(&key).unwrap().artifact_generation;
     let mut groups = Vec::new();

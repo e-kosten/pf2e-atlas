@@ -86,21 +86,17 @@ fn encounter_index_counts_saved_participants_without_reference_reads() {
 
 #[test]
 fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
-    let path = crate::test_support::fixture_workspace_path();
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("workspace.sqlite");
     atlas_runtime::initialize_workspace(&path).unwrap();
-    let worker = crate::AtlasAppService::new(
-        crate::service::RetrievalBackend::command(
-            crate::service::CommandRetrievalMode::NoQueryInference,
-        ),
-        atlas_runtime::AtlasRuntimeOptions {
-            default_search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),
-            path_mode: atlas_runtime::AtlasPathMode::Global,
-            overrides: atlas_runtime::AtlasPathOverrides {
-                index_path: Some(path),
-                ..Default::default()
-            },
+    let worker = crate::AtlasAppService::fixture_command(atlas_runtime::AtlasRuntimeOptions {
+        default_search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),
+        path_mode: atlas_runtime::AtlasPathMode::Global,
+        overrides: atlas_runtime::AtlasPathOverrides {
+            index_path: Some(path),
+            ..Default::default()
         },
-    )
+    })
     .unwrap();
     assert!(worker.record_detail("actors:testCreature1000").is_err());
     let encounter = worker
@@ -145,7 +141,7 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
         EncounterParticipantStatusView::Manual
     );
     assert_eq!(detail.participants[0].current_hp, Some(0));
-    let mut invalid = worker
+    let mut saved = worker
         .with_state(|session| {
             Ok(session
                 .local_state()?
@@ -153,22 +149,12 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
                 .get_with_participants(&encounter.encounter_key)?)
         })
         .unwrap()
-        .unwrap()
-        .participants
-        .remove(0);
+        .unwrap();
+    let mut invalid = saved.participants.remove(0);
     invalid.participant_kind = atlas_local_state::ParticipantKind::Creature;
     invalid.record_key = Some("invalid source address".into());
     let projected = super::projection::encounter_detail_from_records(
-        worker
-            .with_state(|session| {
-                Ok(session
-                    .local_state()?
-                    .encounters()
-                    .get_with_participants(&encounter.encounter_key)?)
-            })
-            .unwrap()
-            .unwrap()
-            .encounter,
+        saved.encounter,
         vec![],
         vec![invalid],
         None,
@@ -1992,10 +1978,10 @@ fn hp_numeric_policy_does_not_coerce_fractional_or_unsigned_out_of_range_values(
 #[test]
 fn inherited_elite_applies_once_and_unrecognized_adjustment_defaults_to_normal() {
     use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![
                 record(
                     "actors",
@@ -2207,13 +2193,13 @@ fn conditions_stack_known_penalties_and_preserve_unapplied_context() {
 #[test]
 fn movement_restrictions_do_not_compound_across_sources_or_depend_on_order() {
     use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::{Number, json};
     let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
         1,
         16,
         || {
-            Ok(open_source_fixture([30i64, i64::MAX,4,0].into_iter().enumerate().map(|(i,speed)| record("actors","Actor",json!({"_id":format!("speed{i:011}"),"type":"npc","name":format!("Speed {speed}"),"system":{"attributes":{"adjustment":null,"speed":{"value":speed,"otherSpeeds":[]}}}}))).collect(),false)?)
+            Ok(prepare_source_fixture([30i64, i64::MAX,4,0].into_iter().enumerate().map(|(i,speed)| record("actors","Actor",json!({"_id":format!("speed{i:011}"),"type":"npc","name":format!("Speed {speed}"),"system":{"attributes":{"adjustment":null,"speed":{"value":speed,"otherSpeeds":[]}}}}))).collect(),false)?)
         },
     ));
     for (baseline, expected) in [
@@ -2535,7 +2521,7 @@ fn omitted_adjustment_under_known_attributes_defaults_local_hp_without_rewriting
         }
     }
     let executor = crate::executor::RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(atlas_search::test_support::open_source_fixture(
+        Ok(atlas_search::test_support::prepare_source_fixture(
             vec![atlas_search::test_support::record(
                 "actors",
                 "Actor",
@@ -3289,10 +3275,10 @@ fn strike_range_uses_authored_range_instead_of_trait_spelling() {
 #[test]
 fn add_adjustment_replaces_inherited_variant_and_initializes_each_copy_once() {
     use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![
                 record(
                     "actors",
@@ -3668,7 +3654,7 @@ fn initiative_entry_takes_a_turn_without_actor_resources_and_round_trips() {
 fn creature_recall_knowledge_preserves_skills_when_effective_level_is_unknown() {
     use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
     use atlas_local_state::{ParticipantVariant, ParticipantVariantOrigin};
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
 
     let source = json!({
@@ -3688,7 +3674,7 @@ fn creature_recall_knowledge_preserves_skills_when_effective_level_is_unknown() 
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("actors", "Actor", source.clone()),
                     record("actors", "Actor", level_less.clone()),

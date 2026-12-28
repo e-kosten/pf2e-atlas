@@ -22,12 +22,12 @@ impl Fixture {
         fs::write(path.join("static/lang/en.json"), "{}").unwrap();
         fs::write(
             path.join("module.json"),
-            include_str!("fixtures/module.json"),
+            include_str!("../fixtures/module.json"),
         )
         .unwrap();
         fs::write(
             path.join("packs/actions/action.json"),
-            include_str!("fixtures/action.json"),
+            include_str!("../fixtures/action.json"),
         )
         .unwrap();
         Self(path)
@@ -195,7 +195,7 @@ fn developer_inspection_decodes_checked_snapshot_and_only_reads_verified_origina
             .output()
             .unwrap(),
     );
-    let original: Value = serde_json::from_str(include_str!("fixtures/action.json")).unwrap();
+    let original: Value = serde_json::from_str(include_str!("../fixtures/action.json")).unwrap();
     assert_eq!(v["original_source"], original);
     fs::write(f.0.join("packs/actions/action.json"), "{}").unwrap();
     let o = Command::new(env!("CARGO_BIN_EXE_atlas-dev"))

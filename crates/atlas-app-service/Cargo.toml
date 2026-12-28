@@ -25,6 +25,7 @@ thiserror.workspace = true
 time.workspace = true
 
 [dev-dependencies]
+atlas-embedding-contract.workspace = true
 atlas-runtime = { workspace = true, features = ["test-support"] }
 atlas-search = { workspace = true, features = ["test-support"] }
 tempfile = "3.23.0"

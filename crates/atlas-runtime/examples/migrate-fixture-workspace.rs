@@ -3,7 +3,7 @@ use std::{error::Error, path::PathBuf};
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if args == ["--describe"] {
-        let profiles = atlas_embedding::SEARCH_PROFILES
+        let profiles = atlas_embedding_contract::SEARCH_PROFILES
             .iter()
             .copied()
             .map(atlas_index::SourceSearchProfileIdentity::from_spec)

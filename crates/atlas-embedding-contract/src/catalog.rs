@@ -4,6 +4,12 @@ use std::{
     str::FromStr,
 };
 
+/// Persisted numerical compatibility ID. Preserve it across implementations
+/// verified to produce compatible query and document embeddings. The original
+/// library labels are part of the existing ID. Record current versions separately.
+const BASE_EXECUTION_COMPATIBILITY: &str =
+    "fastembed5.15.0/tokenizers0.22.2/f32/native-specials/no-truncation/right-padding/threads4";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmbeddingModelId {
     BgeBaseEnV15,
@@ -138,7 +144,7 @@ pub const fn embedding_model_spec(model: EmbeddingModelId) -> EmbeddingModelSpec
         distance_metric: DistanceMetric::Cosine,
         document_prefix: "",
         query_prefix: "Represent this sentence for searching relevant passages: ",
-        execution_compatibility: crate::BASE_EXECUTION_COMPATIBILITY,
+        execution_compatibility: BASE_EXECUTION_COMPATIBILITY,
         required_assets: crate::model_cache::BASE_ASSETS,
     };
     match model {
@@ -156,7 +162,7 @@ pub const fn embedding_model_spec(model: EmbeddingModelId) -> EmbeddingModelSpec
             dimensions: 768,
             document_prefix: "title: none | text: ",
             query_prefix: "task: search result | query: ",
-            execution_compatibility: crate::BASE_EXECUTION_COMPATIBILITY,
+            execution_compatibility: BASE_EXECUTION_COMPATIBILITY,
             required_assets: crate::model_cache::GEMMA_ASSETS,
             ..base
         },

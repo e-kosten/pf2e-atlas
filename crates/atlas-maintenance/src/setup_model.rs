@@ -1,4 +1,5 @@
 use atlas_domain::SearchProfileId;
+use atlas_runtime::ReferenceTarget;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesktopSetupStage {
@@ -18,8 +19,8 @@ pub struct SetupPublication {
 pub type DesktopWorkspaceCheck = fn(&atlas_storage::Workspace) -> Result<(), String>;
 
 #[derive(Debug, Clone)]
-pub struct RuntimeSetupOptions {
-    pub target: SetupTarget,
+pub struct SetupOptions {
+    pub target: ReferenceTarget,
     pub check: bool,
     pub offline: bool,
     pub force_rebuild: bool,
@@ -34,16 +35,16 @@ pub struct RuntimeSetupOptions {
 }
 
 #[derive(Debug, Clone, Default)]
-pub struct RuntimeSetupCleanOptions {
+pub struct SetupCleanOptions {
     pub source: bool,
     pub embedding_cache: bool,
     pub check: bool,
 }
 
-impl Default for RuntimeSetupOptions {
+impl Default for SetupOptions {
     fn default() -> Self {
         Self {
-            target: SetupTarget::Full,
+            target: ReferenceTarget::Full,
             check: false,
             offline: false,
             force_rebuild: false,
@@ -52,25 +53,6 @@ impl Default for RuntimeSetupOptions {
             embedding_batch_size: 32,
             locale: None,
             desktop_workspace_check: None,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SetupTarget {
-    Full,
-    Records,
-}
-
-impl SetupTarget {
-    pub const fn requires_embeddings(self) -> bool {
-        matches!(self, Self::Full)
-    }
-
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Full => "full",
-            Self::Records => "records",
         }
     }
 }
@@ -146,14 +128,14 @@ impl SetupCleanTarget {
 }
 
 #[derive(Debug, Clone)]
-pub struct RuntimeSetupCleanReport {
+pub struct SetupCleanReport {
     pub path_mode: &'static str,
     pub repo_root: Option<String>,
     pub check: bool,
     pub targets: Vec<SetupCleanTarget>,
 }
 
-impl RuntimeSetupCleanReport {
+impl SetupCleanReport {
     pub fn exit_code_class(&self) -> SetupExitClass {
         if self
             .targets
@@ -245,8 +227,8 @@ pub struct SetupReadiness {
 }
 
 #[derive(Debug, Clone)]
-pub struct RuntimeSetupReport {
-    pub target: SetupTarget,
+pub struct SetupReport {
+    pub target: ReferenceTarget,
     pub ready: bool,
     pub path_mode: &'static str,
     pub repo_root: Option<String>,
@@ -262,7 +244,7 @@ pub struct RuntimeSetupReport {
     pub embedding_coverage_gap: Option<atlas_ingest::EmbeddingCoverageGap>,
 }
 
-impl RuntimeSetupReport {
+impl SetupReport {
     pub fn exit_code_class(&self) -> SetupExitClass {
         if self
             .checks

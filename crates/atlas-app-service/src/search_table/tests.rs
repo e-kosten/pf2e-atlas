@@ -2,7 +2,7 @@ use super::*;
 use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
 use atlas_app_model::SearchTableFacts;
 use atlas_record::source_record::SourceNodeView;
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 #[test]
@@ -64,7 +64,7 @@ fn table_page_preserves_key_order_and_projects_the_same_source_generation() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "equipment",
@@ -220,7 +220,7 @@ fn hazard_table_defers_an_over_budget_field_in_one_content_batch() {
                     -1,
                 ),
             ];
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 hazards
                     .into_iter()
                     .map(|(id, disable, stealth)| {
