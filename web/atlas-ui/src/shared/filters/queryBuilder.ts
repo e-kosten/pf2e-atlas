@@ -299,17 +299,33 @@ export function isClearedOperand(rule: RuleType, field: QueryFieldDefinition): b
     (field.field_type === "set" && Array.isArray(value) && !value.length)
   );
 }
+export function isBuilderGroup(value: unknown): value is RuleGroupType {
+  return (
+    !!value &&
+    typeof value === "object" &&
+    "rules" in value &&
+    Array.isArray(value.rules) &&
+    "combinator" in value &&
+    (value.combinator === "and" || value.combinator === "or")
+  );
+}
+
+/** Some collection controls require an explicit choice, including “Any”. */
+export function requiresMemberCondition(path: string) {
+  return (
+    path === "senses" ||
+    path === PROFICIENCY_GRANTS ||
+    path === PROGRESSION_EFFECTS ||
+    path === CASTING_PREREQUISITES ||
+    path === COMPANION_PREREQUISITES
+  );
+}
 export function builderPredicate(
   group: RuleGroupType,
   fields: QueryFieldDefinition[],
   scope: string | null = null,
 ): QueryPredicate | null {
-  if (
-    !group ||
-    !Array.isArray(group.rules) ||
-    !["and", "or"].includes(group.combinator)
-  )
-    throw new Error("Choose a valid condition group");
+  if (!isBuilderGroup(group)) throw new Error("Choose a valid condition group");
   const children: QueryPredicate[] = [];
   for (const node of group.rules) {
     if ("rules" in node) {
@@ -431,15 +447,7 @@ export function builderPredicate(
     } else if (node.operator === "exists") {
       if (scope !== null) throw new Error("Nested collection filters are unavailable");
       const child = builderPredicate(node.value ?? emptyGroup(), fields, field.path);
-      if (
-        !child &&
-        (field.path === "senses" ||
-          field.path === PROFICIENCY_GRANTS ||
-          field.path === PROGRESSION_EFFECTS ||
-          field.path === CASTING_PREREQUISITES ||
-          field.path === COMPANION_PREREQUISITES)
-      )
-        continue;
+      if (!child && requiresMemberCondition(field.path)) continue;
       append({
         kind: "exists",
         clause_id,

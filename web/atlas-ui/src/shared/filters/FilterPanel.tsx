@@ -78,12 +78,9 @@ import type { SearchWorkspaceState } from "../../features/search/useSearchWorksp
 import {
   builderPredicate,
   commonDraftCondition,
+  isBuilderGroup,
   commonDraftRange,
   BOOLEAN_CONDITION,
-  CASTING_PREREQUISITES,
-  COMPANION_PREREQUISITES,
-  PROFICIENCY_GRANTS,
-  PROGRESSION_EFFECTS,
   LINK_CONDITION,
   PROGRESSION_FROM_CONDITION,
   RELATED_CONDITION,
@@ -96,7 +93,6 @@ import {
   type PredicateRule,
 } from "./queryBuilder";
 import {
-  chipLinkClauses,
   clearAllFilters,
   commonCondition,
   conditionRange,
@@ -123,36 +119,20 @@ import { useFilterEditor } from "./useFilterEditor";
 import { isAdditivePath, replacementContext } from "./replacementContext";
 import { useDelayedLoading } from "../ui/LoadingStatus";
 import { existingClauseId, useReplacementFields } from "./useFilterDiscovery";
-import { isBuilderGroup, normalizeBuilderEdit } from "./builderEdits";
-import {
-  LinkPicker,
-  LinkPickerContext,
-  type LinkPickerProps,
-} from "./LinkPickerContext";
+import { normalizeBuilderEdit } from "./builderEdits";
+import { LinkPicker } from "./LinkPickerContext";
+import { LinkEditingContext, useLinkConditionEditing } from "./useLinkConditionEditing";
 import { LinkFilterControls } from "./LinkFilterControls";
+import { countLinkConditions, linkClauses } from "./linkPredicates";
+import { RelatedEntryEditor, RelatedEntrySummary } from "./RelatedEntryEditor";
+import { isEmbeddedEntryField } from "./relatedEntryRules";
+import { CollectionCondition } from "./CollectionCondition";
+import { isPrerequisite } from "./prerequisiteRules";
 import {
-  countLinkConditions,
-  linkClauses,
-  sameRelationship,
-  type LinkLeaf,
-} from "./linkPredicates";
-import {
-  RelatedEntryEditor,
-  RelatedEntrySummary,
-  isEmbeddedEntryField,
-} from "./RelatedEntryEditor";
-import { OutcomeInput, compactOutcome } from "./OutcomeInput";
-import { CollectionValueInput, isCompactCollection } from "./CollectionValueInput";
-import {
-  CastingPrerequisiteInput,
-  compactCastingSelection,
-} from "./CastingPrerequisiteInput";
-import {
-  CompanionPrerequisiteInput,
-  companionCategoryField,
-  compactCompanionSelection,
-} from "./CompanionPrerequisiteInput";
-import { transitionOperand } from "./operatorTransitions";
+  operatorChoices,
+  selectOperator,
+  transitionOperand,
+} from "./operatorTransitions";
 import { ActorMetricPicker } from "./ActorMetricPicker";
 import {
   ACTOR_METRIC_CHOOSERS,
@@ -175,15 +155,6 @@ function isCompactToolbar() {
 
 const getAdvancedPopupContainer = (trigger?: HTMLElement) =>
   trigger?.closest<HTMLElement>(".advanced-filter-drawer-root") ?? document.body;
-
-const LinkEditingContext = createContext<{
-  open: (
-    rule: PredicateRule,
-    replace: (next: PredicateRule) => void,
-    opener?: HTMLElement,
-  ) => void;
-  title: (leaf: LinkLeaf) => string;
-} | null>(null);
 
 export function FilterPanel({
   workspace,
@@ -256,7 +227,6 @@ export function FilterControls({
     null,
   );
   const advancedTrigger = useRef<HTMLButtonElement>(null);
-  const linksTrigger = useRef<HTMLButtonElement>(null);
   const [draftRevision, setDraftRevision] = useState(0);
   const editor = workspace.filterEditor;
   const fields = useMemo(
@@ -299,177 +269,8 @@ export function FilterControls({
       focusedQuickControl.current = null;
     }
   });
-  const Picker = useContext(LinkPickerContext);
-  const [picker, setPicker] = useState<
-    (LinkPickerProps & { key: string; advanced: boolean }) | null
-  >(null);
-  const [draftLabels, setDraftLabels] = useState<
-    Record<
-      string,
-      { relationship: QueryRelationship; title: string; generation: string }
-    >
-  >({});
-  const latestEditor = useRef(prepared);
-  useLayoutEffect(() => {
-    latestEditor.current = prepared;
-  }, [prepared]);
-  const generation =
-    workspace.filterDiscoveryContext?.expected_artifact_generation ??
-    editor?.artifact_generation;
-  const latestContext = useRef({ generation, filter: search.filter });
-  useLayoutEffect(() => {
-    latestContext.current = { generation, filter: search.filter };
-  }, [generation, search.filter]);
-  function linkTitle(leaf: LinkLeaf): string {
-    const draft = draftLabels[leaf.clause_id ?? ""];
-    const presentation = editor?.relationship_clauses.find(
-      (entry) =>
-        entry.clause_id === leaf.clause_id &&
-        sameRelationship(entry.relationship, leaf.relationship),
-    );
-    if (
-      presentation &&
-      (!workspace.filterDiscoveryContext?.expected_artifact_generation ||
-        editor?.artifact_generation ===
-          workspace.filterDiscoveryContext.expected_artifact_generation)
-    )
-      return presentation.status === "available"
-        ? presentation.title +
-            (leaf.relationship.selection.embedded_path.length
-              ? ` · ${presentation.record?.title ?? presentation.title}`
-              : "")
-        : "Record unavailable";
-    if (
-      draft &&
-      generation === draft.generation &&
-      sameRelationship(draft.relationship, leaf.relationship)
-    )
-      return draft.title;
-    return workspace.filterDiscoveryError
-      ? "Couldn’t load record name"
-      : "Loading record…";
-  }
-  function openPicker(
-    initial: QueryRelationship | undefined,
-    id: string,
-    confirm: (relationship: QueryRelationship, excluded: boolean) => string | null,
-    {
-      opener,
-      advanced = false,
-      initialExcluded = false,
-    }: {
-      opener?: HTMLElement;
-      advanced?: boolean;
-      initialExcluded?: boolean;
-    } = {},
-  ) {
-    if (!Picker) throw new Error("Link condition picker provider is required");
-    const openingQuery = prepared.query;
-    let restoreToolbarFocus = false;
-    const parentContext = prepared.linkDiscoveryContext(id, advanced);
-    setPicker({
-      key: crypto.randomUUID(),
-      advanced,
-      open: true,
-      initial,
-      initialExcluded,
-      parent: {
-        ...parentContext,
-        filter: workspace.fixedFilter
-          ? {
-              kind: "all_of",
-              children: [
-                workspace.fixedFilter,
-                ...[parentContext.filter].flatMap((filter) => (filter ? [filter] : [])),
-              ],
-            }
-          : parentContext.filter,
-        expected_artifact_generation: generation ?? null,
-        list_ref:
-          workspace.filterDiscoveryContext?.kind === "saved_list"
-            ? workspace.filterDiscoveryContext.list_ref
-            : null,
-        connection_scope: workspace.resultRequest?.connection_scope ?? null,
-      },
-      afterClose: () => {
-        const target = restoreToolbarFocus
-          ? (linksTrigger.current ?? advancedTrigger.current)
-          : opener;
-        if (target?.isConnected) target.focus({ preventScroll: true });
-      },
-      onCancel: () =>
-        setPicker((current) => (current ? { ...current, open: false } : null)),
-      onConfirm: (relationship, selection, excluded) => {
-        const currentGeneration = latestContext.current.generation;
-        if (
-          selection &&
-          currentGeneration &&
-          selection.artifact_generation !== currentGeneration
-        )
-          return "The reference collection changed. Refresh results before changing this condition.";
-        if (
-          advanced &&
-          JSON.stringify(latestEditor.current.query) !== JSON.stringify(openingQuery)
-        )
-          return "Filters changed. Reopen this condition before applying changes.";
-        if (
-          !advanced &&
-          initial &&
-          !chipLinkClauses(latestContext.current.filter).some(
-            (leaf) =>
-              leaf.clause_id === id && sameRelationship(leaf.relationship, initial),
-          )
-        )
-          return "This condition changed. Reopen it before applying changes.";
-        const error = confirm(relationship, excluded);
-        if (error) return error;
-        restoreToolbarFocus = !advanced && !!initial && excluded;
-        if (selection)
-          setDraftLabels((current) => ({
-            ...current,
-            [id]: {
-              relationship,
-              title: selection.record.title,
-              generation: selection.artifact_generation,
-            },
-          }));
-        setPicker((current) => (current ? { ...current, open: false } : null));
-        return null;
-      },
-    });
-  }
-  const linkEditing = {
-    title: linkTitle,
-    open: (
-      rule: PredicateRule,
-      replace: (next: PredicateRule) => void,
-      opener?: HTMLElement,
-    ) => {
-      const initial = rule.value?.selection
-        ? ({ ...rule.value, direction: rule.operator } as QueryRelationship)
-        : undefined;
-      const id = rule.id ?? crypto.randomUUID();
-      openPicker(
-        initial,
-        id,
-        (relationship, excluded) => {
-          replace({
-            ...rule,
-            id,
-            operator: relationship.direction,
-            value: relationship,
-            meta: { ...rule.meta, atlasExcluded: excluded },
-          });
-          return null;
-        },
-        {
-          advanced: true,
-          initialExcluded: !!rule.meta?.atlasExcluded,
-          opener,
-        },
-      );
-    },
-  };
+  const links = useLinkConditionEditing(workspace, prepared, advancedTrigger);
+  const { picker } = links;
   const countWorkspace = {
     ...workspace,
     filterCountsEnabled:
@@ -694,7 +495,7 @@ export function FilterControls({
         </div>
         {includeLinks && !pane && (
           <Button
-            ref={linksTrigger}
+            ref={links.trigger}
             color={linksApplied ? "primary" : "default"}
             variant="outlined"
             aria-description={linksApplied ? "Filter applied" : undefined}
@@ -704,14 +505,7 @@ export function FilterControls({
                 setAdvanced(true);
                 return;
               }
-              const id = crypto.randomUUID();
-              openPicker(
-                undefined,
-                id,
-                (relationship, excluded) =>
-                  latestEditor.current.addLink(relationship, id, excluded),
-                { opener: linksTrigger.current ?? undefined },
-              );
+              links.add();
             }}
           >
             Links <DownOutlined aria-hidden="true" />
@@ -818,24 +612,10 @@ export function FilterControls({
       {!pane && (
         <LinkFilterControls
           filter={search.filter}
-          title={linkTitle}
+          title={links.editing.title}
           limit={editor?.limits.relationship_leaves}
-          onEdit={(leaf, opener) =>
-            openPicker(
-              leaf.relationship,
-              leaf.clause_id!,
-              (next, excluded) => latestEditor.current.editLink(leaf, next, excluded),
-              { opener },
-            )
-          }
-          onRemove={(leaf) => {
-            const trigger = linksTrigger.current ?? advancedTrigger.current;
-            restoreOverlayFocus(
-              trigger,
-              trigger?.ownerDocument.activeElement as HTMLElement | null,
-            );
-            latestEditor.current.editLink(leaf, null);
-          }}
+          onEdit={links.edit}
+          onRemove={links.remove}
         />
       )}
     </div>
@@ -859,7 +639,7 @@ export function FilterControls({
           !event.defaultPrevented &&
           disclosure.current?.getClientRects().length &&
           !advanced &&
-          !picker?.open &&
+          !picker?.props.open &&
           event.currentTarget.contains(event.target as Node)
         ) {
           event.preventDefault();
@@ -874,7 +654,7 @@ export function FilterControls({
     </div>
   );
   return (
-    <LinkEditingContext value={linkEditing}>
+    <LinkEditingContext value={links.editing}>
       <aside
         ref={toolbarFrame}
         className={
@@ -894,7 +674,7 @@ export function FilterControls({
             searchEntry={searchEntry}
             summary={pane.summary}
             count={filterCount}
-            childOverlayOpen={advanced || Boolean(picker?.open)}
+            childOverlayOpen={advanced || Boolean(picker?.props.open)}
             clear={clear}
             canClear={canClear}
           >
@@ -991,15 +771,13 @@ export function FilterControls({
                 </Typography.Text>
               )}
             {advancedEditor}
-            {Picker && picker?.advanced && <LinkPicker {...picker} key={picker.key} />}
+            {picker?.advanced && <LinkPicker key={picker.key} {...picker.props} />}
             {inlineError}
           </AdvancedFilterSurface>
         </Drawer>
         {!pane && feedback}
       </aside>
-      {Picker && picker && !picker.advanced && (
-        <LinkPicker {...picker} key={picker.key} />
-      )}
+      {picker && !picker.advanced && <LinkPicker key={picker.key} {...picker.props} />}
     </LinkEditingContext>
   );
 }
@@ -2120,55 +1898,8 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
   if (editing && (levelBounds(editing.rule) || booleanComparison(field, editing.rule)))
     return null;
   const excluded = !!editing?.rule.meta?.atlasExcluded;
-  const prerequisite =
-    props.field === "feat.skill_prerequisites" ||
-    props.field === "feat.attribute_prerequisites" ||
-    props.field === CASTING_PREREQUISITES ||
-    props.field === COMPANION_PREREQUISITES;
+  const prerequisite = isPrerequisite(props.field);
   if (prerequisite && props.value === "exists" && !excluded) return null;
-  const operators =
-    field?.operators.filter(
-      (operator) => operator.operator !== "state" || props.value === "state",
-    ) ?? [];
-  const outcome =
-    props.field === PROFICIENCY_GRANTS || props.field === PROGRESSION_EFFECTS;
-  const options = operators.map((operator) => ({
-    value: operator.operator,
-    label:
-      operator.operator === "exists"
-        ? outcome
-          ? "matches"
-          : "has"
-        : operator.operator === "excludes_any"
-          ? "includes none"
-          : operator.label,
-  }));
-  for (const operator of operators) {
-    if (
-      ["in", "exists"].includes(operator.operator) ||
-      (excluded && operator.operator === props.value)
-    ) {
-      options.push({
-        value: "not:" + operator.operator,
-        label:
-          operator.operator === "exists"
-            ? outcome
-              ? "doesn’t match"
-              : "has no"
-            : operator.operator === "in"
-              ? "is none of"
-              : operator.operator === "eq"
-                ? "is not"
-                : operator.operator === "neq"
-                  ? "is"
-                  : operator.operator === "includes"
-                    ? "excludes"
-                    : operator.operator === "includes_all"
-                      ? "doesn’t include all"
-                      : "not " + operator.label,
-      });
-    }
-  }
   return (
     <CompactSelect
       className={props.className}
@@ -2178,11 +1909,10 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
       options={
         props.field === BOOLEAN_CONDITION
           ? [{ value: "constant", label: "Matches" }]
-          : options
+          : operatorChoices(field, props.value, excluded)
       }
       onChange={(next) => {
         if (!editing) return props.handleOnChange(next);
-        const negate = next.startsWith("not:");
         if (prerequisite && next === "exists") {
           const active = document.activeElement as HTMLElement | null;
           restoreOverlayFocus(
@@ -2192,11 +1922,7 @@ function BuilderOperatorSelector(props: OperatorSelectorProps) {
             active,
           );
         }
-        editing.replace({
-          ...editing.rule,
-          operator: negate ? next.slice(4) : next,
-          meta: { ...editing.rule.meta, atlasExcluded: negate },
-        });
+        editing.replace(selectOperator(editing.rule, next));
       }}
       disabled={props.disabled}
     />
@@ -2404,97 +2130,30 @@ function BuilderValueEditor(props: ValueEditorProps) {
   }
   if (props.operator === "exists") {
     const memberQuery = isBuilderGroup(props.value) ? props.value : emptyGroup();
-    if (compactOutcome(props.field, memberQuery)) {
-      return (
-        <div className="filter-rule-value filter-collection-condition">
-          <OutcomeInput
-            key={props.field}
-            field={field}
-            editor={editor}
-            workspace={workspace}
-            query={memberQuery}
-            canAddFacet={isAdditivePath(query, props.path)}
-            excluded={!!props.rule.meta?.atlasExcluded}
-            onChange={(value) => {
-              if (editing) editing.replace({ ...editing.rule, value }, false);
-              else props.handleOnChange(value);
-            }}
-          />
-        </div>
-      );
-    }
-    if (props.field === COMPANION_PREREQUISITES) {
-      const category = fields.find(
-        ({ definition }) => definition.id === companionCategoryField,
-      );
-      const selection = category && compactCompanionSelection(memberQuery, category);
-      if (category && selection)
-        return (
-          <div className="filter-collection-condition">
-            <CompanionPrerequisiteInput
-              field={category}
-              query={memberQuery}
-              selection={selection}
-              disabled={props.disabled}
-              onChange={(value) => {
-                if (editing) editing.replace({ ...editing.rule, value }, false);
-                else props.handleOnChange(value);
-              }}
-            />
-          </div>
-        );
-    }
-    if (props.field === CASTING_PREREQUISITES) {
-      const selection = compactCastingSelection(memberQuery);
-      const spellField = fields.find(
-        ({ definition }) => definition.id === CASTING_PREREQUISITES + "[].spell",
-      );
-      if (selection && spellField) {
-        return (
-          <div className="filter-collection-condition">
-            <CastingPrerequisiteInput
-              selection={selection}
-              field={spellField}
-              query={memberQuery}
-              workspace={workspace}
-              canAddFacet={isAdditivePath(query, props.path)}
-              excluded={!!props.rule.meta?.atlasExcluded}
-              disabled={props.disabled}
-              onChange={(value) => {
-                if (editing) editing.replace({ ...editing.rule, value }, false);
-                else props.handleOnChange(value);
-              }}
-            />
-          </div>
-        );
-      }
-    }
-    if (isCompactCollection(field, memberQuery))
-      return (
-        <div className="filter-collection-condition">
-          <CollectionValueInput
-            field={field}
-            editor={editor}
-            query={memberQuery}
-            onChange={(value) => {
-              // The compact control updates member operators and values together.
-              if (editing) editing.replace({ ...editing.rule, value }, false);
-              else props.handleOnChange(value);
-            }}
-            workspace={workspace}
-          />
-        </div>
-      );
     return (
-      <div className="filter-collection-condition">
+      <CollectionCondition
+        field={field}
+        fields={fields}
+        editor={editor}
+        workspace={workspace}
+        query={memberQuery}
+        canAddFacet={isAdditivePath(query, props.path)}
+        excluded={!!props.rule.meta?.atlasExcluded}
+        disabled={props.disabled}
+        onChange={(value) => {
+          // Compact controls replace member operators and values together.
+          if (editing) editing.replace({ ...editing.rule, value }, false);
+          else props.handleOnChange(value);
+        }}
+      >
         <StructuredBuilder
           editor={editor}
-          query={isBuilderGroup(props.value) ? props.value : emptyGroup()}
+          query={memberQuery}
           onChange={props.handleOnChange}
           scope={field.definition.path}
           workspace={workspace}
         />
-      </div>
+      </CollectionCondition>
     );
   }
   let error: string | null = null;

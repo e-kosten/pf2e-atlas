@@ -202,6 +202,7 @@ function renderPicker({
     },
     setProfile: (next: string) => {
       profile = next;
+      resolveWorkspaceDefault = undefined;
       view.rerender(content());
     },
   };
@@ -848,6 +849,35 @@ it("runs an inline handoff query with the resolved workspace model and picker ev
     }),
   ]);
 });
+
+it.each(["bge-base", "embeddinggemma"])(
+  "keeps a handoff usable with explicit profile %s while the old default is pending",
+  async (profile) => {
+    let finish!: (value: WorkspaceSearchDefault) => void;
+    const resolveWorkspaceDefault = vi.fn(
+      () =>
+        new Promise<WorkspaceSearchDefault>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const picker = renderPicker({ initialQuery: "Lantern", resolveWorkspaceDefault });
+    await waitFor(() => expect(resolveWorkspaceDefault).toHaveBeenCalledOnce());
+    const page = result("Lantern", "generation-a", profile);
+    page.mode = { kind: "text_search", mode: "hybrid", query: "Lantern" };
+    page.sort = { kind: "relevance" };
+    search.mockResolvedValue(page);
+    picker.setProfile(profile);
+    expect(await screen.findByRole("link", { name: /Lantern/ })).toBeVisible();
+    await act(async () =>
+      finish({ id: "outdated-profile", generation: "generation-old" }),
+    );
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.calls[0][0]).toMatchObject({
+      search_profile: profile,
+      criteria: { query: "Lantern" },
+    });
+  },
+);
 
 it("focuses the handoff search field when the model cannot run the query", async () => {
   renderPicker({ initialQuery: "Lantern Ward", usable: false });

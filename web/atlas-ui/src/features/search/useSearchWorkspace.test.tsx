@@ -564,6 +564,55 @@ describe("useSearchWorkspace", () => {
     });
   });
 
+  it.each(["submit", "profile", "Back"] as const)(
+    "discards a delayed workspace default after %s takes ownership of the search",
+    async (change) => {
+      history.replaceState(null, "", "/search?q=fire&search_profile=bge-base");
+      const first = deferred<{ id: string }>();
+      const adopt = vi.fn();
+      const resolve = vi
+        .fn()
+        .mockReturnValueOnce(first.promise)
+        .mockResolvedValue(undefined);
+      const { result, rerender } = renderHook(
+        ({ explicit }) =>
+          useSearchWorkspace({
+            searchProfile: "bge-base",
+            resolveWorkspaceDefault: explicit ? undefined : resolve,
+            adoptWorkspaceDefault: adopt,
+          }),
+        { wrapper: queryClientWrapper(), initialProps: { explicit: false } },
+      );
+      if (change === "Back") {
+        apiMocks.getRecordDetail.mockResolvedValue(detailFixture("items:seed"));
+        await act(async () => {
+          await atlasRouter.navigate(
+            searchDestination({
+              query: "q=fire&search_profile=bge-base",
+              selectedRecordKey: "items:seed",
+            }),
+          );
+        });
+      }
+      const submit = () =>
+        act(() => result.current.setSearch(result.current.search, "submit"));
+      submit();
+      await waitFor(() => expect(resolve).toHaveBeenCalledOnce());
+      if (change === "submit") submit();
+      if (change === "profile") rerender({ explicit: true });
+      if (change === "Back") {
+        act(() => atlasRouter.history.back());
+        await waitFor(() => expect(location.pathname).toBe("/search"));
+      }
+      await act(async () => first.resolve({ id: "another-model" }));
+      expect(adopt).not.toHaveBeenCalled();
+      expect(new URLSearchParams(location.search).get("search_profile")).not.toBe(
+        "another-model",
+      );
+      expect(result.current.search.query).toBe("fire");
+    },
+  );
+
   it("requests fresh evidence for the applied page and keeps it readable through retry and rapid toggles", async () => {
     history.replaceState(null, "", "/search?q=fire&page=2");
     const page = searchResultsPage(["spell:fireball"], { pageNumber: 2 });

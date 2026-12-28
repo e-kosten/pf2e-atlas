@@ -1,3 +1,4 @@
+import { ReferencePreviews } from "../../app/ReferencePreviews";
 import { markdownSource, replaceMarkdown } from "../../test/markdownEditor";
 import { AtlasConnectionError } from "../../api/availability";
 import { AtlasApiError } from "../../api/apiError";
@@ -731,6 +732,7 @@ describe("list views", () => {
           <VocabularyProbe scope={{ kind: "artifact" }} label="artifact values" />
         </App>
       </QueryClientProvider>,
+      { wrapper: ReferencePreviews },
     );
     for (const alias of [...aliases, "other-list"])
       await waitFor(() =>
@@ -955,6 +957,7 @@ describe("list views", () => {
           />
         </App>
       </QueryClientProvider>,
+      { wrapper: ReferencePreviews },
     );
     await screen.findByText("Record unavailable in this reference collection");
     fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
@@ -990,6 +993,7 @@ describe("list views", () => {
             />
           </App>
         </QueryClientProvider>,
+        { wrapper: ReferencePreviews },
       );
       await screen.findByText("Record unavailable in this reference collection");
       await waitFor(() =>

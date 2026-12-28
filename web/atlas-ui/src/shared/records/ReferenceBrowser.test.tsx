@@ -1,3 +1,4 @@
+import { ReferencePreviews } from "../../app/ReferencePreviews";
 import type { MatchDisplay } from "../search/searchPreferences";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -88,37 +89,39 @@ function Harness({
   const [selected, select] = useState<string | null>(null);
   const reading = useReferenceReading();
   return (
-    <ReferenceBrowser
-      positions={positions}
-      query={query}
-      matchDisplay={matchDisplay}
-      rows={resultRows}
-      relationshipClauses={relationships}
-      filter={
-        relationships?.length
-          ? {
-              kind: "all_of",
-              children: relationships.map((entry) => ({
-                kind: "relationship" as const,
-                relationship: entry.relationship,
-                clause_id: entry.clause_id,
-              })),
-            }
-          : null
-      }
-      generation={generation}
-      selectedRecordKey={selected}
-      onSelect={(row, request) => {
-        select(row.record.record_key);
-        reading.select(request);
-      }}
-      reading={reading}
-      onClearSelection={() => {
-        select(null);
-        reading.select(null);
-      }}
-      loading={false}
-    />
+    <ReferencePreviews>
+      <ReferenceBrowser
+        positions={positions}
+        query={query}
+        matchDisplay={matchDisplay}
+        rows={resultRows}
+        relationshipClauses={relationships}
+        filter={
+          relationships?.length
+            ? {
+                kind: "all_of",
+                children: relationships.map((entry) => ({
+                  kind: "relationship" as const,
+                  relationship: entry.relationship,
+                  clause_id: entry.clause_id,
+                })),
+              }
+            : null
+        }
+        generation={generation}
+        selectedRecordKey={selected}
+        onSelect={(row, request) => {
+          select(row.record.record_key);
+          reading.select(request);
+        }}
+        reading={reading}
+        onClearSelection={() => {
+          select(null);
+          reading.select(null);
+        }}
+        loading={false}
+      />
+    </ReferencePreviews>
   );
 }
 function renderBrowser(positions?: BrowsePositions) {

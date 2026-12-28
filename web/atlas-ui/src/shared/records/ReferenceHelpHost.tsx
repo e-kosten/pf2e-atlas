@@ -1,12 +1,23 @@
 import { useAtlasRouter } from "../../app/router";
-import { useEffect, type ReactNode } from "react";
+import {
+  createContext,
+  createElement,
+  useContext,
+  useEffect,
+  type ReactNode,
+} from "react";
 import {
   ReferenceHelpProvider,
   useReferenceHelpHandler,
   useReferenceRecordNavigation,
 } from "./ReferenceHelp";
-import { RecordPreviewDrawer } from "./RecordPreviewDrawer";
+import type { RecordPreviewDrawer } from "./RecordPreviewDrawer";
 import { useRecordPreview } from "./useRecordPreview";
+
+/** The application supplies the drawer so hosts inside record content don't import it. */
+export const ReferencePreviewRenderer = createContext<
+  typeof RecordPreviewDrawer | null
+>(null);
 
 export type ReferencePreviewOptions = {
   preview: ReturnType<typeof useRecordPreview>;
@@ -76,6 +87,7 @@ function ReferenceHelpSession({
   fallbackFocus,
   primaryCopy,
 }: HelpHostProps & ReferencePreviewOptions) {
+  const Drawer = useContext(ReferencePreviewRenderer);
   const atlasRouter = useAtlasRouter();
   const { destination, closeForNavigation } = preview;
   useEffect(() => {
@@ -85,6 +97,8 @@ function ReferenceHelpSession({
         closeForNavigation();
     });
   }, [destination, closeForNavigation, atlasRouter]);
+  if (!Drawer)
+    throw new Error("ReferenceHelpHost requires a reference preview renderer");
   return (
     <ReferenceHelpProvider
       onHelp={preview.openHelp}
@@ -92,15 +106,15 @@ function ReferenceHelpSession({
       generation={generation}
     >
       {children}
-      <RecordPreviewDrawer
-        preview={preview}
-        primaryCopy={primaryCopy}
-        actions={preview.detail && recordActions?.(preview.detail.record)}
-        visibleOwnerRecordKey={visibleOwnerRecordKey}
-        readingContext={readingContext}
-        fallbackFocus={fallbackFocus}
-        restoreAnchorFocus={Boolean(fallbackFocus)}
-      />
+      {createElement(Drawer, {
+        preview,
+        primaryCopy,
+        actions: preview.detail && recordActions?.(preview.detail.record),
+        visibleOwnerRecordKey,
+        readingContext,
+        fallbackFocus,
+        restoreAnchorFocus: Boolean(fallbackFocus),
+      })}
     </ReferenceHelpProvider>
   );
 }

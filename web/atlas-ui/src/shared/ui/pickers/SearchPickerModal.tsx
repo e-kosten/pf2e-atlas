@@ -1,3 +1,4 @@
+import { resolveSubmissionProfile } from "../../search/submissionProfile";
 import { ReferenceHelpHost } from "../../records/ReferenceHelpHost";
 import { LoadingStatus } from "../LoadingStatus";
 import { useDismissOnReadingNavigation } from "../overlays/useDismissOnReadingNavigation";
@@ -147,12 +148,15 @@ export function SearchPickerModal<FormValues>({
   const [submittedProfile, setSubmittedProfile] = useState<{ id: string | null }>();
   const submission = useRef(0);
   const seedRequested = useRef(false);
-  useEffect(
+  const followsDefault = Boolean(inheritedProfile.resolveWorkspaceDefault);
+  // A new explicit choice invalidates the old resolution, even if the ID is unchanged.
+  // An uncommitted handoff still needs to run with that new choice.
+  useLayoutEffect(
     () => () => {
       submission.current += 1;
       seedRequested.current = false;
     },
-    [open],
+    [open, inheritedProfile.id, followsDefault],
   );
   const selected = inheritedProfile.profiles.find(
     (model) => model.id === submittedProfile?.id,
@@ -436,13 +440,17 @@ export function SearchPickerModal<FormValues>({
       return;
     }
     const ticket = retrieval.capture();
-    const latest = resolve ? resolve() : Promise.resolve(undefined);
-    void latest.then((current) => {
-      if (version !== submission.current || !retrieval.current(ticket)) return;
-      if (!retrieval.acceptsWorkspaceGeneration(current?.generation)) {
+    void resolveSubmissionProfile(
+      resolve,
+      retrieval,
+      () => version === submission.current && Boolean(retrieval.current(ticket)),
+    ).then((result) => {
+      if (result.kind === "stale") return;
+      if (result.kind === "rejected") {
         apply();
         return;
       }
+      const current = result.kind === "resolved" ? result.profile : undefined;
       const commit = () => {
         if (version !== submission.current) return;
         if (current) setSubmittedProfile({ id: current.id });
@@ -461,7 +469,7 @@ export function SearchPickerModal<FormValues>({
   useEffect(() => {
     if (open && seeding && !inheritedProfile.loading && !seedRequested.current)
       submitSeed();
-  }, [open, seeding, inheritedProfile.loading]);
+  }, [open, seeding, inheritedProfile.loading, inheritedProfile.id, followsDefault]);
   const rerunSemantic =
     !disabled &&
     !connectionScope &&

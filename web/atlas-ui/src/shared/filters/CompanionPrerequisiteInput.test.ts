@@ -1,10 +1,7 @@
 import type { RuleType } from "react-querybuilder";
 import type { QueryPredicate } from "../../generated/atlas";
 import { editorFixture, fieldFixture } from "../../test/fixtures";
-import {
-  companionCategoryField,
-  compactCompanionSelection,
-} from "./CompanionPrerequisiteInput";
+import { companionCategoryField, compactCompanionSelection } from "./prerequisiteRules";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
 import {
   builderPredicate,

@@ -985,6 +985,7 @@ describe("shared common and maintained advanced filters", () => {
       editorFixture([
         fieldFixture("armor.ac_bonus", "number", "Armor bonus"),
         fieldFixture("senses", "collection", "Senses"),
+        fieldFixture("feat.casting_prerequisites", "collection", "Casting requirement"),
       ]),
     );
     fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
@@ -1002,13 +1003,15 @@ describe("shared common and maintained advanced filters", () => {
       target: { value: "3" },
     });
     expect(apply).toBeEnabled();
-    fireEvent.mouseDown(dialog.getByRole("combobox", { name: "Add condition" }));
-    fireEvent.click(screen.getAllByText("Senses", { exact: true }).slice(-1)[0]);
-    expect(apply).toBeDisabled();
-    fireEvent.click(
-      dialog.getAllByRole("button", { name: "Remove condition" }).slice(-1)[0],
-    );
-    expect(apply).toBeEnabled();
+    for (const condition of ["Senses", "Casting requirement"]) {
+      fireEvent.mouseDown(dialog.getByRole("combobox", { name: "Add condition" }));
+      fireEvent.click(screen.getAllByText(condition, { exact: true }).slice(-1)[0]);
+      expect(apply).toBeDisabled();
+      fireEvent.click(
+        dialog.getAllByRole("button", { name: "Remove condition" }).slice(-1)[0],
+      );
+      expect(apply).toBeEnabled();
+    }
     expect(change).not.toHaveBeenCalled();
     fireEvent.click(apply);
     await waitFor(() =>

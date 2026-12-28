@@ -1,3 +1,5 @@
+import { prepareSearchSubmission, urlCriteria } from "./searchSubmission";
+import { usePendingSearchDefault } from "./usePendingSearchDefault";
 import { useAtlasRouter } from "../../app/router";
 import {
   userErrorMessage,
@@ -53,14 +55,11 @@ import type {
   QueryPredicate,
 } from "../../generated/atlas";
 import {
-  decodeSearchStateFromParams,
   buildFilterDiscoveryContext,
   buildSearchRequest,
   effectiveResultSort,
-  browseSortForRankedSearch,
   normalizeSortTransition,
   DEFAULT_SEARCH_STATE,
-  SIMILAR_QUERY_CONFLICT,
   encodeSearchState,
   hasExecutableSearch,
   searchStateQueryString,
@@ -174,7 +173,6 @@ function matchesRankedContext(
     )
   );
 }
-type PendingDefault = { criteria: string; profile: string | null };
 
 export type SearchWorkspaceState = {
   search: SearchFormState;
@@ -243,15 +241,6 @@ type UseAtlasWorkspaceOptions = {
   includeSearchProfileInUrl?: boolean;
   searchPreferences?: SearchPreferences;
 };
-function urlCriteria(query: string) {
-  const decoded = decodeSearchStateFromParams(new URLSearchParams(query));
-  return JSON.stringify([
-    searchStateQueryString(decoded),
-    decoded.filterError,
-    decoded.filterWasReset,
-  ]);
-}
-
 export function useSearchWorkspace({
   enabled = true,
   tableEnabled = enabled,
@@ -286,17 +275,9 @@ export function useSearchWorkspace({
   );
   const { search, selectedRecordKey, activeSearch, resetToken } = interaction;
   const searchVersion = useRef(0);
-  const pendingDefault = useRef<PendingDefault | null>(null);
-  const [waitingForDefault, setWaitingForDefault] = useState(false);
-  function clearPendingDefault() {
-    pendingDefault.current = null;
-    setWaitingForDefault(false);
-  }
   useEffect(
     () => () => {
       searchVersion.current += 1;
-      pendingDefault.current = null;
-      setWaitingForDefault(false);
     },
     [enabled],
   );
@@ -334,17 +315,6 @@ export function useSearchWorkspace({
     initialRoute !== null &&
     failedFilterTransport("search", atlasRouter.latestLocation.search);
   const previousUrlCriteria = useRef(urlCriteria(atlasRouter.latestLocation.searchStr));
-  function ownsPendingDefault(pending: PendingDefault): boolean {
-    const location = atlasRouter.latestLocation;
-    return (
-      pendingDefault.current === pending &&
-      currentSearchLocation(atlasRouter) !== null &&
-      resetToken === location.state.atlasSearchReset &&
-      pending.criteria === urlCriteria(location.searchStr) &&
-      pending.profile === (location.search.search_profile ?? null) &&
-      urlSearchPage(location.search) === 1
-    );
-  }
   const resetPending = resetToken !== atlasRouter.latestLocation.state.atlasSearchReset;
   const previousUrlReading = useRef(urlReadingIdentity(initialRoute));
   const pendingUrlReading = useRef<{ incoming: string; previous: string } | null>(null);
@@ -387,6 +357,14 @@ export function useSearchWorkspace({
   const requestGeneration =
     retrieval.generation ??
     (retrieval.epoch === 0 ? (initialReferenceGeneration ?? null) : null);
+  const pendingDefault = usePendingSearchDefault({
+    enabled,
+    searchProfile,
+    resolveWorkspaceDefault,
+    adoptWorkspaceDefault,
+    retrieval,
+    requestGeneration,
+  });
   const visibleSource = searchSeed(search);
   const activeSource = searchSeed(activeSearch);
   const sameSource = sameSimilaritySeed(visibleSource, activeSource);
@@ -405,7 +383,7 @@ export function useSearchWorkspace({
   const canUseResults = canUseSearch && hasExecutableSearch(activeSearch);
   const canRunResultSearch =
     canUseResults &&
-    !waitingForDefault &&
+    !pendingDefault.waiting &&
     !searchDebouncing &&
     activeSearchReady &&
     sameSource &&
@@ -462,8 +440,7 @@ export function useSearchWorkspace({
       resetToken !== atlasRouter.latestLocation.state.atlasSearchReset;
     const criteriaChanged =
       previousUrlCriteria.current !== incomingCriteria || resetChanged;
-    const pending = pendingDefault.current;
-    if (pending && !ownsPendingDefault(pending)) clearPendingDefault();
+    pendingDefault.reconcileLocation();
     if (criteriaChanged) {
       searchVersion.current += 1;
     }
@@ -822,14 +799,14 @@ export function useSearchWorkspace({
     pausedError ??
     (requested &&
     sameSource &&
-    !waitingForDefault &&
+    !pendingDefault.waiting &&
     !searchDebouncing &&
     !resultsQuery.isFetching
       ? resultsQuery.error
       : null);
   const resultsPaused = isArtifactGenerationChanged(resultsError);
   function refreshResults() {
-    clearPendingDefault();
+    pendingDefault.cancel();
     return retrieval.refresh(async () => {
       await atlasRouter.navigate({
         to: ".",
@@ -944,42 +921,24 @@ export function useSearchWorkspace({
     catalogIdentity: [retrieval.epoch],
   });
   function setSearch(
-    next: SearchFormState,
+    input: SearchFormState,
     intent: SearchUpdateIntent = "edit",
     submission?: SearchSubmission,
     rerunSemantic = false,
   ) {
     searchVersion.current += 1;
-    clearPendingDefault();
-    if ((!next.similarSeed || next.query.trim()) && search.similarSeed)
-      next = {
-        ...next,
-        similarity: undefined,
-        similarLocation: undefined,
-        similarityGeneration: undefined,
-        sourceSections: undefined,
-      };
-    // A submitted canonical address is navigation, independent of search eligibility.
-    const recordKey = next.query.trim();
-    if (next.query !== search.query && /^[^:\s]+:[^:\s]+$/u.test(recordKey)) {
-      selectRecord(recordKey, undefined, submission);
+    pendingDefault.cancel();
+    const transition = prepareSearchSubmission(
+      search,
+      input,
+      intent,
+      atlasRouter.latestLocation.state.atlasSearchBrowseSort,
+    );
+    if (transition.kind === "record") {
+      selectRecord(transition.recordKey, undefined, submission);
       return;
     }
-    // Keyword entry intentionally replaces similarity, while ordinary filters retain it.
-    if (next.query.trim()) next = { ...next, similarSeed: null, mode: "text_search" };
-    else next = { ...next, mode: next.similarSeed ? "similar_records" : "browse" };
-    next = { ...next, query: recordKey };
-    const enteringText = Boolean(next.query && !search.query.trim());
-    const returningToBrowse =
-      next.mode === "browse" && Boolean(search.query.trim() || search.similarSeed);
-    const rememberedBrowseSort = atlasRouter.latestLocation.state.atlasSearchBrowseSort;
-    if (enteringText) next = { ...next, sort: undefined };
-    else if (returningToBrowse) next = { ...next, sort: rememberedBrowseSort };
-    if (
-      next.filterError === SIMILAR_QUERY_CONFLICT &&
-      (next.query !== search.query || next.similarSeed !== search.similarSeed)
-    )
-      next = { ...next, filterError: null };
+    const next = transition.search;
     const kind = filterDiscovery.filterEditor?.groups
       .flatMap((group) => group.fields)
       .find((field) => field.definition.path === "kind");
@@ -1009,19 +968,9 @@ export function useSearchWorkspace({
           query: searchStateQueryString(next, selected),
           page: 1,
         }),
-        replace:
-          intent !== "recover" &&
-          sameSimilaritySeed(searchSeed(search), searchSeed(next)),
+        replace: transition.replace,
+        state: transition.state,
         resetScroll: false,
-        state:
-          enteringText || returningToBrowse
-            ? (previous) => ({
-                ...previous,
-                atlasSearchBrowseSort: enteringText
-                  ? browseSortForRankedSearch(search, rememberedBrowseSort)
-                  : undefined,
-              })
-            : true,
       });
     };
     if (
@@ -1030,47 +979,11 @@ export function useSearchWorkspace({
       !next.filterError &&
       resolveWorkspaceDefault
     ) {
-      const pending = {
-        criteria: urlCriteria(searchStateQueryString(next, urlProfile)),
-        profile: urlProfile,
-      };
-      pendingDefault.current = pending;
-      setWaitingForDefault(true);
-      void Promise.all([resolveWorkspaceDefault(), commit(urlProfile)])
-        .then(async ([current]) => {
-          if (
-            !ownsPendingDefault(pending) ||
-            !current ||
-            !retrieval.acceptsWorkspaceGeneration(current.generation)
-          )
-            return;
-          const generation =
-            current.generation === requestGeneration ? undefined : current.generation;
-          await retrieval.applyGeneration(generation, async () => {
-            if (!ownsPendingDefault(pending)) return;
-            const profile = current.id === searchProfile ? urlProfile : current.id;
-            pending.profile = profile;
-            adoptWorkspaceDefault?.(current.id);
-            if (
-              profile !== (atlasRouter.latestLocation.search.search_profile ?? null)
-            ) {
-              await atlasRouter.navigate({
-                to: ".",
-                search: (previous) => ({
-                  ...previous,
-                  search_profile: profile ?? undefined,
-                }),
-                hash: true,
-                replace: true,
-                resetScroll: false,
-                state: true,
-              });
-            }
-          });
-        })
-        .finally(() => {
-          if (pendingDefault.current === pending) clearPendingDefault();
-        });
+      void pendingDefault.submit(
+        searchStateQueryString(next, urlProfile),
+        urlProfile,
+        () => commit(urlProfile),
+      );
     } else if (model && promoteKeyword) {
       void retrieval.refresh(() => commit(model));
     } else {
@@ -1117,7 +1030,7 @@ export function useSearchWorkspace({
     candidate &&
     !retrieval.recovering &&
     (canRunResultSearch ||
-      (canUseResults && (!activeSearchReady || waitingForDefault))) &&
+      (canUseResults && (!activeSearchReady || pendingDefault.waiting))) &&
     matchesRankedContext(candidate, requested, retrieval.epoch) &&
     matchesSimilaritySource(candidate.page, visibleSource) &&
     candidate.page.page.number === pageNumber &&
@@ -1137,7 +1050,7 @@ export function useSearchWorkspace({
     !retrieval.recovering &&
     (searchDebouncing ||
       awaitingSource ||
-      waitingForDefault ||
+      pendingDefault.waiting ||
       resultsQuery.isFetching ||
       correctingPage),
   );
@@ -1257,7 +1170,7 @@ export function useSearchWorkspace({
         : undefined,
     applySettings: async (next, profile) => {
       searchVersion.current += 1;
-      clearPendingDefault();
+      pendingDefault.cancel();
       const committed = normalizeSortTransition(search, next);
       const nextGeneration = committed.similarityGeneration;
       const recoveringCustom = resultsPaused && Boolean(search.similarityGeneration);
@@ -1285,7 +1198,7 @@ export function useSearchWorkspace({
       );
     },
     recoverFilterUrl: (restored) => {
-      clearPendingDefault();
+      pendingDefault.cancel();
       dispatch({
         type: "url.restored",
         resetToken: atlasRouter.latestLocation.state.atlasSearchReset,

@@ -1,3 +1,4 @@
+import { ReferencePreviews } from "../app/ReferencePreviews";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { RouterContextProvider } from "@tanstack/react-router";
 import { atlasRouter, type AtlasRouter } from "../app/router";
@@ -21,5 +22,9 @@ export function RouterTestContext({
     void router.load();
     return unsubscribe;
   }, [router]);
-  return <RouterContextProvider router={router}>{children}</RouterContextProvider>;
+  return (
+    <ReferencePreviews>
+      <RouterContextProvider router={router}>{children}</RouterContextProvider>
+    </ReferencePreviews>
+  );
 }
