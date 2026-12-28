@@ -1,7 +1,8 @@
 //! Requested preparation state survives failed or incompatible reference builds.
-use crate::{ResolvedAtlasPaths, RuntimeSetupOptions, WORKSPACE_SCHEMA_VERSION};
+use crate::SetupOptions;
 use atlas_domain::SearchProfileId;
 use atlas_index::RequestedReferenceConfig;
+use atlas_runtime::{ResolvedAtlasPaths, WORKSPACE_SCHEMA_VERSION};
 
 #[derive(Debug)]
 pub enum ReferenceBuildError {
@@ -25,7 +26,7 @@ impl From<String> for ReferenceBuildError {
 
 pub(crate) fn resolve_configuration(
     paths: &ResolvedAtlasPaths,
-    options: &RuntimeSetupOptions,
+    options: &SetupOptions,
     manifest_override: Option<&std::path::Path>,
 ) -> Result<RequestedReferenceConfig, ReferenceBuildError> {
     resolve(paths, options, manifest_override, false)
@@ -33,20 +34,20 @@ pub(crate) fn resolve_configuration(
 
 pub(crate) fn resolve_setup_configuration(
     paths: &ResolvedAtlasPaths,
-    options: &RuntimeSetupOptions,
+    options: &SetupOptions,
 ) -> Result<RequestedReferenceConfig, String> {
     resolve(paths, options, None, true).map_err(|e| e.to_string())
 }
 
 fn resolve(
     paths: &ResolvedAtlasPaths,
-    options: &RuntimeSetupOptions,
+    options: &SetupOptions,
     manifest_override: Option<&std::path::Path>,
     setup: bool,
 ) -> Result<RequestedReferenceConfig, ReferenceBuildError> {
     let mut requested = std::collections::BTreeSet::new();
     for profile in &options.search_profiles {
-        atlas_embedding::search_profile(profile)
+        atlas_embedding_contract::search_profile(profile)
             .map_err(|e| ReferenceBuildError::InvalidInput(e.to_string()))?;
         if !requested.insert(profile) {
             return Err(ReferenceBuildError::InvalidInput(format!(
@@ -59,19 +60,18 @@ fn resolve(
     }) {
         return Err(ReferenceBuildError::InvalidInput("indexing locale must be nonempty and contain no surrounding whitespace or control characters".into()));
     }
-    crate::workspace::register_extensions().map_err(|e| e.to_string())?;
     let workspace = if options.check {
         if paths.index_path.exists() {
             let workspace =
                 atlas_storage::Workspace::existing(&paths.index_path).map_err(|e| e.to_string())?;
-            crate::workspace::check_workspace_history(&workspace).map_err(|e| e.to_string())?;
+            atlas_runtime::check_workspace_history(&workspace).map_err(|e| e.to_string())?;
             Some(workspace)
         } else {
             None
         }
     } else {
         let workspace =
-            crate::initialize_workspace(&paths.index_path).map_err(|e| e.to_string())?;
+            atlas_runtime::initialize_workspace(&paths.index_path).map_err(|e| e.to_string())?;
         Some(workspace)
     };
     let owner = if !options.check {
@@ -134,11 +134,11 @@ fn resolve(
     }
     if fresh && config.search_profiles.is_empty() && options.target.requires_embeddings() {
         config.search_profiles.push(SearchProfileId::new(
-            atlas_embedding::DEFAULT_SEARCH_PROFILE,
+            atlas_embedding_contract::DEFAULT_SEARCH_PROFILE,
         ));
     }
     for profile in &config.search_profiles {
-        atlas_embedding::search_profile(profile).map_err(|e| e.to_string())?;
+        atlas_embedding_contract::search_profile(profile).map_err(|e| e.to_string())?;
     }
     config.search_profiles.sort();
     if !options.check {
@@ -160,14 +160,14 @@ mod tests {
 
     fn resolve_configuration(
         paths: &ResolvedAtlasPaths,
-        options: &RuntimeSetupOptions,
+        options: &SetupOptions,
     ) -> Result<RequestedReferenceConfig, String> {
         super::resolve_configuration(paths, options, None).map_err(|e| e.to_string())
     }
 
     fn paths(root: &std::path::Path) -> ResolvedAtlasPaths {
         ResolvedAtlasPaths {
-            mode: crate::ResolvedPathMode::Global,
+            mode: atlas_runtime::ResolvedPathMode::Global,
             repo_root: None,
             source_root: root.join("source"),
             managed_source_root: root.join("managed-source"),
@@ -185,14 +185,14 @@ mod tests {
         paths.managed_source_root = cache.join("a".repeat(40));
         paths.source_root = paths.managed_source_root.clone();
         paths.source_root_explicit = false;
-        let options = RuntimeSetupOptions::default();
+        let options = SetupOptions::default();
         let old = super::resolve_setup_configuration(&paths, &options)
             .unwrap()
             .source_root;
 
         paths.managed_source_root = cache.join("b".repeat(40));
         paths.source_root = paths.managed_source_root.clone();
-        let check = RuntimeSetupOptions {
+        let check = SetupOptions {
             check: true,
             ..options.clone()
         };
@@ -233,7 +233,7 @@ mod tests {
         let paths = paths(directory.path());
         let initial = resolve_configuration(
             &paths,
-            &RuntimeSetupOptions {
+            &SetupOptions {
                 locale: Some("fr".into()),
                 ..Default::default()
             },
@@ -243,10 +243,10 @@ mod tests {
             initial.search_profiles,
             vec![SearchProfileId::new("bge-base")]
         );
-        assert!(crate::workspace::open_workspace_index(&paths.index_path).is_err());
+        assert!(atlas_runtime::open_workspace_index(&paths.index_path).is_err());
         let updated = resolve_configuration(
             &paths,
-            &RuntimeSetupOptions {
+            &SetupOptions {
                 search_profiles: vec![SearchProfileId::new("embeddinggemma")],
                 ..Default::default()
             },
@@ -262,8 +262,8 @@ mod tests {
         );
         let lexical = resolve_configuration(
             &paths,
-            &RuntimeSetupOptions {
-                target: crate::SetupTarget::Records,
+            &SetupOptions {
+                target: atlas_runtime::ReferenceTarget::Records,
                 ..Default::default()
             },
         )
@@ -275,12 +275,12 @@ mod tests {
     fn stored_source_path_wins_over_defaults_but_explicit_override_wins() {
         let directory = tempfile::tempdir().unwrap();
         let mut paths = paths(directory.path());
-        let initial = resolve_configuration(&paths, &RuntimeSetupOptions::default()).unwrap();
+        let initial = resolve_configuration(&paths, &SetupOptions::default()).unwrap();
         paths.source_root = directory.path().join("another-default");
-        let unchanged = resolve_configuration(&paths, &RuntimeSetupOptions::default()).unwrap();
+        let unchanged = resolve_configuration(&paths, &SetupOptions::default()).unwrap();
         assert_eq!(unchanged.source_root, initial.source_root);
         paths.source_root_explicit = true;
-        let updated = resolve_configuration(&paths, &RuntimeSetupOptions::default()).unwrap();
+        let updated = resolve_configuration(&paths, &SetupOptions::default()).unwrap();
         assert_eq!(updated.source_root, paths.source_root);
     }
 
@@ -290,7 +290,7 @@ mod tests {
         let paths = paths(directory.path());
         resolve_configuration(
             &paths,
-            &RuntimeSetupOptions {
+            &SetupOptions {
                 check: true,
                 ..Default::default()
             },
@@ -298,7 +298,7 @@ mod tests {
         .unwrap();
         assert!(!paths.index_path.exists());
         std::fs::write(&paths.index_path, b"invalid database").unwrap();
-        assert!(resolve_configuration(&paths, &RuntimeSetupOptions::default()).is_err());
+        assert!(resolve_configuration(&paths, &SetupOptions::default()).is_err());
         assert_eq!(
             std::fs::read(&paths.index_path).unwrap(),
             b"invalid database"

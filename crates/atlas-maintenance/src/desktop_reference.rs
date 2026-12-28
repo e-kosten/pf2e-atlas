@@ -6,7 +6,7 @@ use atlas_storage::{StorageError, UpdateOwner, Workspace};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
-use crate::{ResolvedAtlasPaths, ResolvedPathMode, WORKSPACE_SCHEMA_VERSION, workspace};
+use atlas_runtime::{ResolvedAtlasPaths, ResolvedPathMode, WORKSPACE_SCHEMA_VERSION};
 
 /// The packaged debug smoke uses a disposable, offline managed-source fixture.
 pub(crate) fn fixture(paths: &ResolvedAtlasPaths) -> bool {
@@ -49,7 +49,7 @@ impl DesktopModelSelection {
             || self
                 .profiles
                 .iter()
-                .any(|id| atlas_embedding::search_profile(id).is_err())
+                .any(|id| atlas_embedding_contract::search_profile(id).is_err())
             || self
                 .preferred
                 .as_ref()
@@ -170,8 +170,7 @@ fn commit_id(value: &str) -> bool {
 
 fn snapshot(paths: &ResolvedAtlasPaths, workspace: &Workspace) -> Result<Snapshot, String> {
     let file_identity = workspace_file_identity(paths, workspace)?;
-    workspace::register_extensions().map_err(|e| e.to_string())?;
-    workspace::check_workspace_history(workspace).map_err(|e| e.to_string())?;
+    atlas_runtime::check_workspace_history(workspace).map_err(|e| e.to_string())?;
     let read = workspace
         .read(WORKSPACE_SCHEMA_VERSION)
         .map_err(|e| e.to_string())?;
@@ -424,7 +423,7 @@ fn installed_ids(profiles: &[SourceSearchProfileIdentity]) -> Vec<SearchProfileI
 }
 
 pub(crate) fn set_default(
-    runtime: &crate::AtlasRuntime,
+    runtime: &atlas_runtime::AtlasRuntime,
     paths: &ResolvedAtlasPaths,
     offer: &str,
     selection: &DesktopModelSelection,
@@ -487,7 +486,7 @@ fn workspace_file_identity(
     if current.path() != workspace.path() {
         return Err(workspace_changed());
     }
-    crate::workspace_file_id(current.path()).map_err(|e| e.to_string())
+    atlas_runtime::workspace_file_id(current.path()).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
@@ -506,7 +505,7 @@ mod tests {
             embedding_cache_root: home.path().join("models"),
             index_path: home.path().join("workspace.sqlite"),
         };
-        let workspace = crate::initialize_workspace(&paths.index_path).unwrap();
+        let workspace = atlas_runtime::initialize_workspace(&paths.index_path).unwrap();
         let mut input = atlas_search::test_support::input(
             vec![atlas_search::test_support::record(
                 "actions",
@@ -558,8 +557,8 @@ mod tests {
     #[test]
     fn default_only_requires_current_offer_and_reuses_setup_contention() {
         let (home, paths, workspace) = fixture(REFERENCE_SOURCE_COMMIT);
-        let runtime = crate::AtlasRuntime::resolve(crate::AtlasRuntimeOptions {
-            overrides: crate::AtlasPathOverrides {
+        let runtime = atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
+            overrides: atlas_runtime::AtlasPathOverrides {
                 index_path: Some(workspace.path().into()),
                 ..Default::default()
             },

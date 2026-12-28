@@ -127,7 +127,7 @@ mod tests {
     use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
     use atlas_app_model::ContentControlKindView;
     use atlas_app_model::PreparedFieldBodyView;
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
 
     #[test]
@@ -155,7 +155,7 @@ mod tests {
             1,
             16,
             || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     vec![record(
                         "items",
                         "Item",
@@ -242,7 +242,7 @@ mod tests {
             1,
             16,
             || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     vec![record(
                         "items",
                         "Item",

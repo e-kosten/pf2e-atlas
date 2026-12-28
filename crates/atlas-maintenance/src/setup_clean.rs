@@ -1,16 +1,16 @@
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 
-use crate::ResolvedAtlasPaths;
 use crate::setup_model::{
-    RuntimeSetupCleanOptions, RuntimeSetupCleanReport, SetupCleanTarget, SetupCleanTargetKind,
+    SetupCleanOptions, SetupCleanReport, SetupCleanTarget, SetupCleanTargetKind,
     SetupCleanTargetStatus,
 };
+use atlas_runtime::ResolvedAtlasPaths;
 
 pub(crate) fn clean_setup(
     paths: &ResolvedAtlasPaths,
-    options: RuntimeSetupCleanOptions,
-) -> RuntimeSetupCleanReport {
+    options: SetupCleanOptions,
+) -> SetupCleanReport {
     let guard = if options.check {
         Ok(None)
     } else {
@@ -41,7 +41,7 @@ pub(crate) fn clean_setup(
         ));
     }
 
-    RuntimeSetupCleanReport {
+    SetupCleanReport {
         path_mode: paths.mode.as_str(),
         repo_root: paths
             .repo_root
@@ -149,7 +149,7 @@ fn resolve_without_creating(path: &Path) -> std::io::Result<PathBuf> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ResolvedPathMode;
+    use atlas_runtime::ResolvedPathMode;
 
     fn paths(root: &Path) -> ResolvedAtlasPaths {
         ResolvedAtlasPaths {
@@ -181,7 +181,7 @@ mod tests {
             for check in [true, false] {
                 let report = clean_setup(
                     &paths,
-                    RuntimeSetupCleanOptions {
+                    SetupCleanOptions {
                         source: in_source,
                         embedding_cache: !in_source,
                         check,
@@ -198,7 +198,7 @@ mod tests {
             fs::remove_file(&paths.index_path).unwrap();
             let report = clean_setup(
                 &paths,
-                RuntimeSetupCleanOptions {
+                SetupCleanOptions {
                     source: in_source,
                     embedding_cache: !in_source,
                     check: false,
@@ -217,7 +217,7 @@ mod tests {
         fs::create_dir_all(&paths.embedding_cache_root).unwrap();
         let report = clean_setup(
             &paths,
-            RuntimeSetupCleanOptions {
+            SetupCleanOptions {
                 source: true,
                 embedding_cache: true,
                 check: true,
@@ -237,7 +237,7 @@ mod tests {
         fs::write(&paths.index_path, "saved state").unwrap();
         let report = clean_setup(
             &paths,
-            RuntimeSetupCleanOptions {
+            SetupCleanOptions {
                 source: true,
                 embedding_cache: true,
                 check: false,

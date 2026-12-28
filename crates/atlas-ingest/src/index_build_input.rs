@@ -1,9 +1,10 @@
 //! Record-sized passage preparation shared by the bounded product pipeline.
 use crate::IngestError;
 use atlas_embedding::{
-    IDENTITY_TOKEN_BUDGET, PassageSection, PreparedEmbeddingInput, TextEmbeddingTokenizer,
-    prepare_embedding_section, reuse_embedding_section,
+    PassageSection, PreparedEmbeddingInput, TextEmbeddingTokenizer, prepare_embedding_section,
+    reuse_embedding_section,
 };
+use atlas_embedding_contract::IDENTITY_TOKEN_BUDGET;
 use atlas_record::source_record::{SOURCE_CONTENT_SELECTION_VERSION, SourceSearchSelection};
 use std::collections::BTreeMap;
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -182,6 +183,6 @@ fn push_pending(
     };
     output(unit, input)
 }
-fn embedding_error(error: atlas_embedding::EmbeddingError) -> IngestError {
+fn embedding_error(error: atlas_embedding_contract::EmbeddingError) -> IngestError {
     IngestError::DocumentEmbeddingFailed(error.to_string())
 }

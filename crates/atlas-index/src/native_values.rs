@@ -1,7 +1,7 @@
 //! Input-addressed numerical operations owned by the publishing transaction.
 //! Every operation uses the supplied connection; no workspace or secondary session is opened.
 use crate::{IndexError, SourceSearchProfileIdentity};
-use atlas_embedding::NativeInputDescriptor;
+use atlas_embedding_contract::NativeInputDescriptor;
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub(crate) fn expected_bytes(model: &SourceSearchProfileIdentity) -> Result<usize, IndexError> {
@@ -639,8 +639,8 @@ mod tests {
     }
 
     fn model() -> SourceSearchProfileIdentity {
-        SourceSearchProfileIdentity::from_spec(atlas_embedding::profile_for_model(
-            atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+        SourceSearchProfileIdentity::from_spec(atlas_embedding_contract::profile_for_model(
+            atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
         ))
     }
 

@@ -36,7 +36,15 @@ pub enum AppServiceRetrievalMode {
     OnDemandNoQueryInference,
 }
 
+impl AppServiceRetrievalMode {
+    pub fn requires_query_inference(self) -> bool {
+        matches!(self, Self::FullPool | Self::OnDemandEmbeddings)
+    }
+}
+
 impl AtlasAppService {
+    /// Open a no-query command directly. Query-capable callers must compose a
+    /// provider on their resolved runtime and call [Self::from_runtime].
     pub fn start(options: AtlasAppServiceOptions) -> AppServiceResult<Self> {
         let runtime = Arc::new(AtlasRuntime::resolve(runtime_options(&options))?);
         Self::from_runtime(runtime, options.retrieval_mode)
@@ -46,24 +54,29 @@ impl AtlasAppService {
         runtime: Arc<AtlasRuntime>,
         retrieval_mode: AppServiceRetrievalMode,
     ) -> AppServiceResult<Self> {
+        if runtime.has_query_inference() != retrieval_mode.requires_query_inference() {
+            return Err(AppServiceError::invalid_request(
+                "query inference provider does not match the requested retrieval mode",
+            ));
+        }
         runtime.check_workspace_if_present()?;
         let retrieval = match retrieval_mode {
             AppServiceRetrievalMode::FullPool => {
                 RetrievalBackend::Pooled(RetrievalExecutor::start(Arc::clone(&runtime))?)
             }
-            AppServiceRetrievalMode::OnDemandEmbeddings => {
-                RetrievalBackend::command(CommandRetrievalMode::QueryEmbeddings)
-            }
-            AppServiceRetrievalMode::OnDemandNoQueryInference => {
-                RetrievalBackend::command(CommandRetrievalMode::NoQueryInference)
-            }
+            AppServiceRetrievalMode::OnDemandEmbeddings
+            | AppServiceRetrievalMode::OnDemandNoQueryInference => RetrievalBackend::Command,
         };
-        Ok(Self {
+        Ok(Self::assemble(runtime, retrieval))
+    }
+
+    fn assemble(runtime: Arc<AtlasRuntime>, retrieval: RetrievalBackend) -> Self {
+        Self {
             retrieval,
             runtime,
             #[cfg(feature = "search-recovery")]
             search_recovery_vocabulary: Default::default(),
-        })
+        }
     }
 
     pub fn warm_default_search_profile(&self) -> Result<(), atlas_search::SearchError> {
@@ -174,21 +187,22 @@ impl AtlasAppService {
                 .last_read_metrics
                 .lock()
                 .expect("operation read metrics"),
-            RetrievalBackend::Command { .. } => panic!("metrics require fixture executor"),
+            RetrievalBackend::Command => panic!("metrics require fixture executor"),
         }
     }
 
     #[cfg(test)]
-    pub(super) fn new(
-        retrieval: RetrievalBackend,
-        runtime_options: AtlasRuntimeOptions,
-    ) -> AppServiceResult<Self> {
-        Ok(Self {
-            retrieval,
-            runtime: Arc::new(AtlasRuntime::resolve(runtime_options)?),
-            #[cfg(feature = "search-recovery")]
-            search_recovery_vocabulary: Default::default(),
-        })
+    pub(super) fn fixture_command(runtime_options: AtlasRuntimeOptions) -> AppServiceResult<Self> {
+        Ok(Self::assemble(
+            Arc::new(AtlasRuntime::resolve(runtime_options)?),
+            RetrievalBackend::Command,
+        ))
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture_pool(executor: RetrievalExecutor) -> Self {
+        let runtime = executor.runtime.as_ref().expect("fixture runtime").clone();
+        Self::assemble(runtime, RetrievalBackend::Pooled(executor))
     }
 
     pub(super) fn with_retrieval<T>(
@@ -227,7 +241,7 @@ impl AtlasAppService {
             RetrievalBackend::Pooled(executor) => {
                 executor.submit_prepared(execution.clone(), prepared, task)
             }
-            RetrievalBackend::Command { .. } => {
+            RetrievalBackend::Command => {
                 let mut workspace = self.runtime.read_workspace(prepared)?;
                 execution.check()?;
                 task(&mut workspace)
@@ -287,7 +301,7 @@ impl AtlasAppService {
             RetrievalBackend::Pooled(executor) => {
                 executor.submit_operation(ReadExecutionContext::uncancellable(), task)
             }
-            RetrievalBackend::Command { .. } => task(&self.runtime),
+            RetrievalBackend::Command => task(&self.runtime),
         }
     }
 
@@ -319,17 +333,6 @@ impl AtlasAppService {
         if !mode.uses_vector() || text.trim().is_empty() {
             return Ok(None);
         }
-        if matches!(
-            self.retrieval,
-            RetrievalBackend::Command {
-                mode: CommandRetrievalMode::NoQueryInference
-            }
-        ) {
-            return Err(AppServiceError::new(
-                AppErrorCode::VectorReadinessRequired,
-                "query embeddings are unavailable in this runtime mode",
-            ));
-        }
         Ok(Some(self.runtime.prepare_query(profile, text)?))
     }
 }
@@ -342,7 +345,7 @@ impl Default for AtlasAppServiceOptions {
             source_root: None,
             embedding_cache_root: None,
             index_path: None,
-            retrieval_mode: AppServiceRetrievalMode::FullPool,
+            retrieval_mode: AppServiceRetrievalMode::OnDemandNoQueryInference,
         }
     }
 }
@@ -362,17 +365,7 @@ pub(super) fn runtime_options(options: &AtlasAppServiceOptions) -> AtlasRuntimeO
 #[derive(Clone)]
 pub(super) enum RetrievalBackend {
     Pooled(RetrievalExecutor),
-    Command { mode: CommandRetrievalMode },
-}
-impl RetrievalBackend {
-    pub(super) fn command(mode: CommandRetrievalMode) -> Self {
-        Self::Command { mode }
-    }
-}
-#[derive(Clone, Copy)]
-pub(super) enum CommandRetrievalMode {
-    QueryEmbeddings,
-    NoQueryInference,
+    Command,
 }
 
 #[cfg(test)]
@@ -395,7 +388,7 @@ mod tests {
             std::process::id(),
             unique_suffix()
         ));
-        let result = AtlasAppService::start(AtlasAppServiceOptions {
+        let result = lifetime_tests::start(AtlasAppServiceOptions {
             default_search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),
             path_mode: AtlasPathMode::Global,
             source_root: None,
@@ -436,7 +429,7 @@ mod tests {
             AppServiceRetrievalMode::OnDemandNoQueryInference,
             AppServiceRetrievalMode::FullPool,
         ] {
-            let service = AtlasAppService::start(AtlasAppServiceOptions {
+            let service = lifetime_tests::start(AtlasAppServiceOptions {
                 default_search_profile: None,
                 path_mode: AtlasPathMode::Global,
                 source_root: None,

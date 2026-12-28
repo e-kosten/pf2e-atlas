@@ -146,7 +146,7 @@ mod service_tests {
     use super::*;
     use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
     use atlas_app_model::RecordDetailRequest;
-    use atlas_search::test_support::{open_source_fixture, record};
+    use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
 
     #[test]
@@ -155,7 +155,7 @@ mod service_tests {
             1,
             16,
             || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     vec![
                         record(
                             "tables",
@@ -288,7 +288,7 @@ mod service_tests {
             1,
             16,
             move || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     tables
                         .into_iter()
                         .map(|table| record("tables", "RollTable", table))

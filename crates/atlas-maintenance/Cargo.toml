@@ -1,0 +1,33 @@
+[package]
+name = "atlas-maintenance"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+rust-version.workspace = true
+description = "Atlas source acquisition, setup, reference publication and repair"
+
+[dependencies]
+atlas-runtime.workspace = true
+atlas-domain.workspace = true
+atlas-foundry-model.workspace = true
+atlas-embedding-contract.workspace = true
+atlas-embedding.workspace = true
+atlas-ingest.workspace = true
+atlas-index.workspace = true
+atlas-storage.workspace = true
+tempfile = "3.23.0"
+tracing.workspace = true
+sha2.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+ureq.workspace = true
+flate2 = "1.1"
+tar = { version = "0.4.46", default-features = false }
+
+[dev-dependencies]
+atlas-local-state.workspace = true
+atlas-index = { workspace = true, features = ["test-support"] }
+atlas-runtime = { workspace = true, features = ["test-support"] }
+atlas-search = { workspace = true, features = ["test-support"] }
+rusqlite.workspace = true

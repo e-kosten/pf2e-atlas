@@ -1,25 +1,25 @@
-//! Explicit setup is the sole runtime path allowed to inspect or acquire the managed source snapshot.
+//! Plan or apply explicit setup, including managed source acquisition and publication.
 use crate::desktop_reference::{
     DesktopModelSelection, DesktopReferenceOutcome, DesktopRefreshError, Refresh,
 };
 use crate::setup_freshness::{
     capture_build_inputs, has_current_reference_preparation, source_is_fresh,
 };
-use crate::workspace::open_workspace_index;
-use crate::{ResolvedAtlasPaths, setup_model::*};
-use atlas_embedding::{
-    EmbeddingRuntimeConfig, prepare_embedding_model_cache, required_embedding_model_cache_files,
-};
+use crate::setup_model::*;
+use atlas_embedding::prepare_embedding_model_cache;
+use atlas_embedding_contract::{EmbeddingRuntimeConfig, required_embedding_model_cache_files};
 use atlas_ingest::{BuildArtifactOptions, BuildArtifactReport};
+use atlas_runtime::{ReferenceTarget, ResolvedAtlasPaths, open_workspace_index};
+
 fn progress(phase: &str, message: &str) {
     tracing::info!(target:"atlas_progress",phase,"{message}");
 }
 fn configuration_failure(
     paths: &ResolvedAtlasPaths,
-    options: &RuntimeSetupOptions,
+    options: &SetupOptions,
     error: String,
-) -> RuntimeSetupReport {
-    RuntimeSetupReport {
+) -> SetupReport {
+    SetupReport {
         target: options.target,
         ready: false,
         path_mode: paths.mode.as_str(),
@@ -58,10 +58,10 @@ fn configuration_failure(
 
 fn reference_failure(
     paths: &ResolvedAtlasPaths,
-    options: &RuntimeSetupOptions,
+    options: &SetupOptions,
     error: DesktopRefreshError,
     refresh_request: &mut Option<RefreshRequest<'_>>,
-) -> RuntimeSetupReport {
+) -> SetupReport {
     let message = match error {
         DesktopRefreshError::Busy => {
             if let Some(request) = refresh_request {
@@ -84,7 +84,7 @@ fn stored_reference(
     atlas_index::IndexError,
 > {
     let workspace = atlas_storage::Workspace::at(path)?;
-    let read = workspace.read(crate::WORKSPACE_SCHEMA_VERSION)?;
+    let read = workspace.read(atlas_runtime::WORKSPACE_SCHEMA_VERSION)?;
     atlas_index::read_reference_upgrade(read.connection())?
         .ok_or_else(|| atlas_index::IndexError::Unavailable("reference context is absent".into()))
 }
@@ -95,7 +95,7 @@ fn matches_requested_profiles(
 ) -> bool {
     context.search_profiles.len() == requested.len()
         && requested.iter().all(|id| {
-            atlas_embedding::search_profile(id).is_ok_and(|spec| {
+            atlas_embedding_contract::search_profile(id).is_ok_and(|spec| {
                 context.search_profile(id).is_ok_and(|stored| {
                     stored == &atlas_index::SourceSearchProfileIdentity::from_spec(spec)
                 })
@@ -109,10 +109,7 @@ struct SetupIndexStatus {
     generation: String,
 }
 
-pub(crate) fn ensure_setup(
-    paths: &ResolvedAtlasPaths,
-    options: RuntimeSetupOptions,
-) -> RuntimeSetupReport {
+pub(crate) fn ensure_setup(paths: &ResolvedAtlasPaths, options: SetupOptions) -> SetupReport {
     ensure_setup_with_seed_policy(
         paths,
         options,
@@ -136,7 +133,7 @@ fn desktop_stage(
     ),
     String,
 > {
-    if paths.mode != crate::ResolvedPathMode::Global || paths.source_root_explicit {
+    if paths.mode != atlas_runtime::ResolvedPathMode::Global || paths.source_root_explicit {
         return Err("staged setup requires the managed Atlas workspace".into());
     }
     let workspace = match atlas_storage::Workspace::existing(&paths.index_path) {
@@ -146,9 +143,9 @@ fn desktop_stage(
         }
         Err(error) => return Err(error.to_string()),
     };
-    crate::workspace::register_extensions().map_err(|error| error.to_string())?;
+    atlas_runtime::check_workspace_history(&workspace).map_err(|error| error.to_string())?;
     let read = workspace
-        .read(crate::WORKSPACE_SCHEMA_VERSION)
+        .read(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
         .map_err(|error| error.to_string())?;
     let config =
         atlas_index::read_requested_reference_config(&read).map_err(|error| error.to_string())?;
@@ -221,10 +218,10 @@ fn report_publication(
 
 pub(crate) fn staged_desktop_setup(
     paths: &ResolvedAtlasPaths,
-    options: RuntimeSetupOptions,
+    options: SetupOptions,
     stage: DesktopSetupStage,
     mut on_publish: impl FnMut(SetupPublication),
-) -> RuntimeSetupReport {
+) -> SetupReport {
     run_setup(
         paths,
         options,
@@ -243,11 +240,11 @@ struct RefreshRequest<'a> {
 
 pub(crate) fn refresh_desktop_reference(
     paths: &ResolvedAtlasPaths,
-    options: RuntimeSetupOptions,
+    options: SetupOptions,
     offer: &str,
     models: Option<&DesktopModelSelection>,
     mut on_complete: impl FnMut(DesktopReferenceOutcome),
-) -> RuntimeSetupReport {
+) -> SetupReport {
     run_setup(
         paths,
         options,
@@ -264,21 +261,21 @@ pub(crate) fn refresh_desktop_reference(
 
 pub(crate) fn ensure_setup_with_seed_policy(
     paths: &ResolvedAtlasPaths,
-    options: RuntimeSetupOptions,
+    options: SetupOptions,
     seed_source: &mut crate::embedding_seeds::SeedSource<'_>,
     seed_policy: atlas_ingest::SeedBuildPolicy,
-) -> RuntimeSetupReport {
+) -> SetupReport {
     run_setup(paths, options, seed_source, seed_policy, None, None)
 }
 
 fn run_setup(
     paths: &ResolvedAtlasPaths,
-    mut options: RuntimeSetupOptions,
+    mut options: SetupOptions,
     seed_source: &mut crate::embedding_seeds::SeedSource<'_>,
     seed_policy: atlas_ingest::SeedBuildPolicy,
     mut staged: Option<(DesktopSetupStage, &mut dyn FnMut(SetupPublication))>,
     mut refresh_request: Option<RefreshRequest<'_>>,
-) -> RuntimeSetupReport {
+) -> SetupReport {
     // Emit progress before configuration and workspace checks, which can take
     // noticeable time on a fresh install or a large existing workspace.
     progress("check_setup", "Checking setup");
@@ -321,9 +318,9 @@ fn run_setup(
         match admitted {
             Ok(refresh) => {
                 options.target = if refresh.configuration.search_profiles.is_empty() {
-                    SetupTarget::Records
+                    ReferenceTarget::Records
                 } else {
-                    SetupTarget::Full
+                    ReferenceTarget::Full
                 };
                 Some(refresh)
             }
@@ -400,8 +397,8 @@ fn run_setup(
             Ok(workspace) => workspace,
             Err(error) => return configuration_failure(paths, &options, error.to_string()),
         };
-        match workspace.check_migration_history(crate::workspace::RELEASE_HISTORY) {
-            Ok(version) if version < crate::WORKSPACE_SCHEMA_VERSION => {
+        match atlas_runtime::authenticated_schema(&workspace) {
+            Ok(version) if version < atlas_runtime::WORKSPACE_SCHEMA_VERSION => {
                 match workspace.service_guard() {
                     Ok(guard) => Some(guard),
                     Err(atlas_storage::StorageError::Busy) => {
@@ -436,7 +433,7 @@ fn run_setup(
     let paths = &effective_paths;
     options.search_profiles = configuration.search_profiles.clone();
     if options.search_profiles.is_empty() {
-        options.target = SetupTarget::Records;
+        options.target = ReferenceTarget::Records;
     }
     let use_seeds = managed_source
         && !paths.source_root_explicit
@@ -458,14 +455,15 @@ fn run_setup(
     let mut profile_error = None;
     let mut seen = std::collections::BTreeSet::new();
     for id in &options.search_profiles {
-        match atlas_embedding::search_profile(id) {
+        match atlas_embedding_contract::search_profile(id) {
             Ok(profile) if seen.insert(id.clone()) => configurations.push(
                 EmbeddingRuntimeConfig::new(profile.model, &paths.embedding_cache_root),
             ),
             _ => profile_error = Some(format!("unsupported or duplicate search profile: {id}")),
         }
     }
-    configurations.sort_by_key(|c| atlas_embedding::profile_for_model(c.model).profile_id());
+    configurations
+        .sort_by_key(|c| atlas_embedding_contract::profile_for_model(c.model).profile_id());
     if options.target.requires_embeddings() && configurations.is_empty() {
         profile_error = Some("full setup requires at least one search profile".into());
     }
@@ -587,7 +585,7 @@ fn run_setup(
             ) {
                 progress("build_keyword_index", "Building keyword search index");
                 inputs
-                    .build_keyword_stage(&workspace, crate::WORKSPACE_SCHEMA_VERSION)
+                    .build_keyword_stage(&workspace, atlas_runtime::WORKSPACE_SCHEMA_VERSION)
                     .map_err(|error| error.to_string())?;
                 report_publication(paths, false, 1, *on_publish)
             } else {
@@ -608,12 +606,10 @@ fn run_setup(
     } else {
         None
     };
-    let profile_assets = crate::profile_assets::ProfileAssets::default();
+    let profile_assets = atlas_runtime::ProfileAssets::default();
     let mut model_ready = prepare_embeddings
         && profile_error.is_none()
-        && configurations.iter().all(|c| {
-            profile_assets.ready(&atlas_embedding::profile_for_model(c.model).profile_id(), c)
-        })
+        && configurations.iter().all(|c| profile_assets.ready(c))
         && atlas_embedding::TextEmbeddingTokenizer::load_baseline(&paths.embedding_cache_root)
             .is_ok();
     if source_ready && prepare_embeddings && !model_ready && profile_error.is_none() {
@@ -634,7 +630,7 @@ fn run_setup(
                 for config in &configurations {
                     prepare_embedding_model_cache(config)?;
                 }
-                Ok::<_, atlas_embedding::EmbeddingError>(())
+                Ok::<_, atlas_embedding_contract::EmbeddingError>(())
             })() {
                 Ok(_) => {
                     model_ready = true;
@@ -646,7 +642,7 @@ fn run_setup(
                 Err(e) => {
                     let message = if matches!(
                         e,
-                        atlas_embedding::EmbeddingError::ModelCacheDownloadFailed { .. }
+                        atlas_embedding_contract::EmbeddingError::ModelCacheDownloadFailed { .. }
                     ) {
                         tracing::warn!(error = %e, "Search model download failed");
                         "Atlas couldn’t download a search model. Check your connection and retry setup.".into()
@@ -755,7 +751,7 @@ fn run_setup(
                 atlas_index::refresh_reference_projections(
                     &refresh.workspace,
                     owner,
-                    crate::WORKSPACE_SCHEMA_VERSION,
+                    atlas_runtime::WORKSPACE_SCHEMA_VERSION,
                     || {
                         refresh
                             .check_location(paths)
@@ -764,10 +760,13 @@ fn run_setup(
                 )?;
                 return Ok(());
             }
-            let workspace =
-                crate::initialize_workspace(&paths.index_path).map_err(|e| e.to_string())?;
-            atlas_index::ensure_reference_projections(&workspace, crate::WORKSPACE_SCHEMA_VERSION)
+            let workspace = atlas_runtime::initialize_workspace(&paths.index_path)
                 .map_err(|e| e.to_string())?;
+            atlas_index::ensure_reference_projections(
+                &workspace,
+                atlas_runtime::WORKSPACE_SCHEMA_VERSION,
+            )
+            .map_err(|e| e.to_string())?;
             Ok(())
         })();
         if let Err(error) = upgraded {
@@ -819,7 +818,7 @@ fn run_setup(
                     inputs.refresh_reference(
                         &refresh.workspace,
                         owner,
-                        crate::WORKSPACE_SCHEMA_VERSION,
+                        atlas_runtime::WORKSPACE_SCHEMA_VERSION,
                         (use_seeds || !options.build_embeddings_locally).then_some(&mut load),
                         &|| {
                             refresh
@@ -832,18 +831,18 @@ fn run_setup(
                     let workspace = atlas_storage::Workspace::existing(&paths.index_path)?;
                     inputs.build_semantic_stage(
                         &workspace,
-                        crate::WORKSPACE_SCHEMA_VERSION,
+                        atlas_runtime::WORKSPACE_SCHEMA_VERSION,
                         revision,
                         use_seeds.then_some(&mut load),
                     )
                 } else {
-                    let workspace =
-                        crate::initialize_workspace(&paths.index_path).map_err(|error| {
+                    let workspace = atlas_runtime::initialize_workspace(&paths.index_path)
+                        .map_err(|error| {
                             atlas_ingest::IngestError::ArtifactWriteFailed(error.to_string())
                         })?;
                     inputs.build_with_seed_policy(
                         &workspace,
-                        crate::WORKSPACE_SCHEMA_VERSION,
+                        atlas_runtime::WORKSPACE_SCHEMA_VERSION,
                         use_seeds.then_some(&mut load),
                         seed_policy,
                     )
@@ -898,13 +897,16 @@ fn run_setup(
     }
     if staged.is_none() && refresh.is_none() && !options.check && !build_failed && build.is_none() {
         let reclaimed = (|| -> Result<(), String> {
-            let workspace =
-                crate::initialize_workspace(&paths.index_path).map_err(|e| e.to_string())?;
-            let owner = workspace.update_owner().map_err(|e| e.to_string())?;
-            atlas_index::recover_reference_publication(&owner, crate::WORKSPACE_SCHEMA_VERSION)
+            let workspace = atlas_runtime::initialize_workspace(&paths.index_path)
                 .map_err(|e| e.to_string())?;
+            let owner = workspace.update_owner().map_err(|e| e.to_string())?;
+            atlas_index::recover_reference_publication(
+                &owner,
+                atlas_runtime::WORKSPACE_SCHEMA_VERSION,
+            )
+            .map_err(|e| e.to_string())?;
             owner
-                .reclaim_space(crate::WORKSPACE_SCHEMA_VERSION)
+                .reclaim_space(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
                 .map_err(|e| {
                     format!("Reference data is retained; database space was not reclaimed: {e}")
                 })?;
@@ -954,7 +956,7 @@ fn run_setup(
             SetupReadinessItem::not_ready(required, reason)
         }
     };
-    let report = RuntimeSetupReport {
+    let report = SetupReport {
         target: options.target,
         ready: records_ready && (!options.target.requires_embeddings() || semantic_ready),
         path_mode: paths.mode.as_str(),
@@ -1000,7 +1002,7 @@ fn run_setup(
         search_profiles: configurations
             .iter()
             .map(|config| {
-                let profile = atlas_embedding::profile_for_model(config.model);
+                let profile = atlas_embedding_contract::profile_for_model(config.model);
                 SetupEmbeddingReport {
                     profile_id: profile.profile_id(),
                     stored: current
@@ -1009,8 +1011,7 @@ fn run_setup(
                     model: config.model_spec().model_id.into(),
                     model_path: config.model_dir().display().to_string(),
                     cache_root: paths.embedding_cache_root.display().to_string(),
-                    ready: options.target.requires_embeddings()
-                        && profile_assets.ready(&profile.profile_id(), config),
+                    ready: options.target.requires_embeddings() && profile_assets.ready(config),
                     missing_files: required_embedding_model_cache_files(config)
                         .iter()
                         .filter(|file| !file.local_path.is_file())

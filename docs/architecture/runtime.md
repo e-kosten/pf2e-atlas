@@ -10,12 +10,19 @@ flowchart TD
     source[Foundry checkout] --> ingest[atlas-ingest: load and prepare]
     model[atlas-foundry-model: authored DTO and checked codec] --> ingest
     record[atlas-record: borrowed facts and content policies] --> ingest
-    embedding[atlas-embedding: pinned model and inputs] --> ingest
+    embedding[atlas-embedding: native model execution] --> ingest
+    embedding --> contract[atlas-embedding-contract: model and input identity]
+    index --> contract
     ingest --> index[atlas-index: checked writer and read APIs]
     index --> artifact[Persistent SQLite workspace]
     runtime[atlas-runtime: paths and readiness] --> search[atlas-search: retrieval]
     search --> index
-    runtime --> embedding
+    runtime --> contract
+    search --> contract
+    cli --> maintenance[atlas-maintenance: setup and repair]
+    maintenance --> runtime
+    maintenance --> ingest
+    cli --> embedding
     cli[atlas-cli] --> runtime
     cli --> search
     cli --> app[atlas-app-service]
@@ -1005,6 +1012,12 @@ the selected native tokenizer checks every officially prefixed final input.
 
 ## Runtime paths and setup
 
+The CLI resolves one `AtlasRuntime` and borrows it through `AtlasMaintenance`
+for setup, source refresh and repair. A query-capable command or web service
+attaches its native provider before sharing the runtime. Lexical commands,
+stored-vector comparisons and status can operate without a provider.
+[ADR 0071](decisions/0071-reader-dependencies.md) explains these boundaries.
+
 The workspace lives in platform application-data storage; source checkouts and
 model assets remain in platform cache storage. Explicit repo mode uses
 `.cache/pf2e/<commit>`, `.cache/hf-models` and `.atlas/workspace.sqlite`. Source path,
@@ -1045,7 +1058,7 @@ physical reclamation retain durable maintenance and validated recovery; a failed
 recovery keeps admission closed. Normal setup preserves the workspace file and
 saved tables. Existing pre-release formats are rejected explicitly.
 
-Setup owns source-fetch/offline policy, pinned model preparation and readiness.
+`atlas-maintenance` owns source-fetch and offline policy, pinned model preparation and setup checks.
 Each executable readiness phase checks records and vectors on one admitted
 reference snapshot. Setup reopens the reader after write-capable steps and retains
 its separate workspace identity and revision checks for desktop publication.

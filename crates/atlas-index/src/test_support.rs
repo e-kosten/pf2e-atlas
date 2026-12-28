@@ -257,7 +257,7 @@ fn spool_input_in(
             field: unit.field.clone(),
             address: unit.address.clone(),
             chunk_ordinal: unit.chunk_ordinal,
-            input: atlas_embedding::NativeInputDescriptor {
+            input: atlas_embedding_contract::NativeInputDescriptor {
                 input_sha256: unit.input_hash.clone(),
                 token_count: unit.input_token_count,
             },
@@ -431,14 +431,14 @@ pub fn alter_retained_html_for_fixture(
 #[derive(Debug)]
 pub(crate) struct FixtureNativeValue<'a> {
     pub model: &'a SourceSearchProfileIdentity,
-    pub input: atlas_embedding::NativeInputDescriptor,
+    pub input: atlas_embedding_contract::NativeInputDescriptor,
     pub vector: &'a [f32],
 }
 
 pub(crate) fn fixture_native_values<'a>(
     input: &'a IndexBuildInput,
 ) -> Result<Vec<FixtureNativeValue<'a>>, IndexError> {
-    use atlas_embedding::NativeInputDescriptor;
+    use atlas_embedding_contract::NativeInputDescriptor;
     let mut selected = BTreeMap::<(String, String), FixtureNativeValue<'a>>::new();
     let mut accept = |profile: &atlas_domain::SearchProfileId,
                       hash: &str,

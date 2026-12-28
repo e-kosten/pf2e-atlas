@@ -4,7 +4,7 @@ use crate::{
     test_support::{FixtureWorker, fixture_worker_with_executor},
 };
 use atlas_app_model::*;
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 fn fixture(items: serde_json::Value) -> (FixtureWorker, String, String) {
@@ -39,7 +39,7 @@ fn fixture_for_actor(
                 "system":{"slug":definition.slug,"value":{"isValued":definition.has_value,"value":definition.default_value}}
             })));
             }
-            Ok(open_source_fixture(records, false)?)
+            Ok(prepare_source_fixture(records, false)?)
         },
     ));
     let key = f

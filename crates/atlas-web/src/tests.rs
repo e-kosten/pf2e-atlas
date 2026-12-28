@@ -2609,7 +2609,7 @@ async fn participant_variant_patch_rejects_ineligible_actors_and_preserves_legac
         let fixture = Fixture::new();
         let (ambush_key, kyra_key) = fixture.seed_ambush();
         fixture.seed_legacy_variant(&kyra_key, kind);
-        let path = format!("/api/encounters/{}/participants/{}", ambush_key, kyra_key);
+        let path = format!("/api/encounters/{ambush_key}/participants/{kyra_key}");
         let read = || fixture.service.encounter(&ambush_key).unwrap();
         let original = read();
         let participant = &original.participants[0];

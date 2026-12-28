@@ -1,4 +1,8 @@
-use crate::{PassageSection, hash_document_embedding_input, prepare_embedding_section};
+use crate::{PassageSection, prepare_embedding_section};
+use atlas_embedding_contract::{
+    BASELINE_INPUT_RECIPE, BASELINE_SEGMENTATION_TOKENIZER_SHA256, EMBEDDING_UNIT_POLICY_VERSION,
+    EmbeddingModelId, embedding_model_spec, hash_document_embedding_input,
+};
 use serde_json::{Value, json};
 
 const HISTORICAL_RECIPES: &[(&str, &str)] = &[(
@@ -12,7 +16,7 @@ fn fixture_digest(source: &str) -> String {
 
 fn current_output(case: &Value) -> Value {
     let tokenizer = crate::TextEmbeddingTokenizer::from_tokenizer(
-        crate::embedding_model_spec(crate::EmbeddingModelId::BgeBaseEnV15),
+        embedding_model_spec(EmbeddingModelId::BgeBaseEnV15),
         tokenizers::Tokenizer::from_bytes(include_bytes!(
             "fixtures/passage-recipes/wordlevel-v1.json"
         ))
@@ -54,9 +58,9 @@ fn current_output(case: &Value) -> Value {
 #[test]
 fn historical_recipe_keeps_its_published_layout_and_input_identity() {
     let current = json!({
-        "unit_policy_version": crate::EMBEDDING_UNIT_POLICY_VERSION,
-        "segmentation_tokenizer_sha256": crate::BASELINE_SEGMENTATION_TOKENIZER_SHA256,
-        "input_recipe": crate::BASELINE_INPUT_RECIPE,
+        "unit_policy_version": EMBEDDING_UNIT_POLICY_VERSION,
+        "segmentation_tokenizer_sha256": BASELINE_SEGMENTATION_TOKENIZER_SHA256,
+        "input_recipe": BASELINE_INPUT_RECIPE,
     });
     let mut matched = false;
     for &(source, digest) in HISTORICAL_RECIPES {

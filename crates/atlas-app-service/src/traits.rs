@@ -181,7 +181,7 @@ mod tests {
     fn embedded_membership_navigates_to_the_exact_owner_without_tagging_its_parent() {
         let fixture = crate::test_support::fixture_worker_with_executor(
             crate::executor::RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-                Ok(atlas_search::test_support::open_source_fixture(
+                Ok(atlas_search::test_support::prepare_source_fixture(
                     vec![atlas_search::test_support::record(
                         "actors",
                         "Actor",

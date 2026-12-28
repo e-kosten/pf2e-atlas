@@ -1,5 +1,6 @@
 //! Replays frozen document inputs without opening a predecessor workspace.
-use atlas_embedding::{EmbeddingError, EmbeddingModelId, EmbeddingRuntimeConfig, TextEmbedder};
+use atlas_embedding::TextEmbedder;
+use atlas_embedding_contract::{EmbeddingError, EmbeddingModelId, EmbeddingRuntimeConfig};
 use serde::Deserialize;
 use std::{error::Error, fs::File, path::PathBuf, time::Instant};
 
@@ -30,7 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let load_seconds = start.elapsed().as_secs_f64();
     let inference_start = Instant::now();
     for sample in &samples {
-        if atlas_embedding::hash_document_embedding_input(&sample.text) != sample.hash
+        if atlas_embedding_contract::hash_document_embedding_input(&sample.text) != sample.hash
             || embedder.tokenizer().validate_document_input(&sample.text)? != sample.tokens
         {
             return Err(

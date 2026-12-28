@@ -55,7 +55,7 @@ validation_surface_for_path() {
     crates/atlas-app-model/* | crates/atlas-web/api-contract.json | crates/atlas-web/openapi.json | dev-tools/openapi/* | web/atlas-ui/src/generated/http.ts)
       printf 'rust web browser desktop windows-desktop\n' ;;
     crates/atlas-desktop-protocol/* | crates/atlas-web/build*.rs | crates/atlas-web/src/assets.rs | \
-    crates/atlas-runtime/src/desktop_reference* | crates/atlas-runtime/src/setup* | \
+    crates/atlas-maintenance/* | crates/atlas-runtime/embedding-seeds.json | \
     crates/atlas-runtime/src/runtime.rs | crates/atlas-runtime/src/paths*)
       printf 'rust browser desktop windows-desktop\n' ;;
     crates/atlas-foundry-model/*) printf 'rust source browser desktop\n' ;;

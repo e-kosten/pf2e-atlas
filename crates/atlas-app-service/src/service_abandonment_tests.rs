@@ -22,11 +22,7 @@ fn missing_artifact_options() -> AtlasRuntimeOptions {
 
 #[test]
 fn abandoned_public_read_never_opens_lazy_command_reader() {
-    let service = AtlasAppService::new(
-        RetrievalBackend::command(CommandRetrievalMode::NoQueryInference),
-        missing_artifact_options(),
-    )
-    .unwrap();
+    let service = AtlasAppService::fixture_command(missing_artifact_options()).unwrap();
     let execution = ReadExecutionContext::tracked();
     execution.abandon();
     let error = service
@@ -57,11 +53,7 @@ fn abandoned_public_read_never_opens_lazy_command_reader() {
 
 #[test]
 fn abandoned_submission_never_enters_callback_or_opens_reader() {
-    let service = AtlasAppService::new(
-        RetrievalBackend::command(CommandRetrievalMode::NoQueryInference),
-        missing_artifact_options(),
-    )
-    .unwrap();
+    let service = AtlasAppService::fixture_command(missing_artifact_options()).unwrap();
     let called = Arc::new(AtomicBool::new(false));
     let callback_called = Arc::clone(&called);
     let execution = ReadExecutionContext::tracked();
@@ -79,11 +71,7 @@ fn abandoned_submission_never_enters_callback_or_opens_reader() {
 
 #[test]
 fn abandoned_discovery_checks_before_saved_visit_scope_reads_or_lazy_open() {
-    let service = AtlasAppService::new(
-        RetrievalBackend::command(CommandRetrievalMode::NoQueryInference),
-        missing_artifact_options(),
-    )
-    .unwrap();
+    let service = AtlasAppService::fixture_command(missing_artifact_options()).unwrap();
     let execution = ReadExecutionContext::tracked();
     execution.abandon();
     let context = FilterDiscoveryContext::SavedList {

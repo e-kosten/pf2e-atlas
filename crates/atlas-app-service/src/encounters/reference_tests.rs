@@ -1,6 +1,6 @@
 use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
 use atlas_app_model::*;
-use atlas_search::test_support::{input, open_input_fixture, open_source_fixture, record};
+use atlas_search::test_support::{input, prepare_input_fixture, prepare_source_fixture, record};
 use serde_json::json;
 
 #[test]
@@ -9,7 +9,7 @@ fn addressed_condition_formula_includes_the_creatures_authored_condition_value()
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -142,7 +142,7 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("actors", "Actor", source.clone()),
                     record(
@@ -468,7 +468,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
                 for record in &mut built.records {
                     record.preparation_context_hash = generation.clone();
                 }
-                Ok(open_input_fixture(built)?)
+                Ok(prepare_input_fixture(built)?)
             },
         ))
     };
@@ -631,7 +631,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -1005,7 +1005,7 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",

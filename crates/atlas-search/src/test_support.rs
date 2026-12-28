@@ -3,7 +3,6 @@ use atlas_domain::{SourceByteRange, SourcePassageAddress};
 use atlas_foundry_model::{
     SNAPSHOT_VERSION, SOURCE_CONTRACT_ID, SourceContext, admit_document_source,
 };
-pub use atlas_index::TraitDefinition;
 pub use atlas_index::test_support::publish_input;
 use atlas_index::*;
 pub use atlas_index::{
@@ -11,6 +10,7 @@ pub use atlas_index::{
     ReferencePermissionDisposition, ReferencePreparation, ReferenceProvenance,
     ReferenceRecordMapping, reference_inventory_identity,
 };
+pub use atlas_index::{SourceArtifactRecordInput, TraitDefinition};
 use atlas_record::{
     source_content::{CONTENT_INTERPRETATION_VERSION, ContentAudience, ContentVisibilityRule},
     source_record::{
@@ -79,15 +79,7 @@ pub fn open_source_fixture(
 pub fn open_input_fixture(
     input: IndexBuildInput,
 ) -> Result<(crate::AtlasRetrievalService, FixtureArtifact), crate::SearchError> {
-    let artifact = FixtureArtifact {
-        directory: tempfile::tempdir()
-            .map_err(|e| crate::SearchError::query_failed(e.to_string()))?,
-    };
-    publish_input(artifact.path(), &input)?;
-    let reader = atlas_index::test_support::open_reader(artifact.path())?;
-    if !input.context.search_profiles.is_empty() {
-        reader.require_vectors()?;
-    }
+    let (reader, artifact) = checked_fixture(input, &[], &[])?;
     Ok((
         crate::AtlasRetrievalService::from_index(
             reader,
@@ -98,12 +90,33 @@ pub fn open_input_fixture(
     ))
 }
 
-/// Publish explicit reference evidence through the canonical fixture publisher.
-pub fn open_input_fixture_with_references(
+/// Retain only the checked artifact when a runtime owns subsequent reads.
+pub fn prepare_source_fixture(
+    records: Vec<SourceArtifactRecordInput>,
+    semantic: bool,
+) -> Result<FixtureArtifact, crate::SearchError> {
+    prepare_input_fixture(input(records, semantic))
+}
+
+pub fn prepare_input_fixture(
+    input: IndexBuildInput,
+) -> Result<FixtureArtifact, crate::SearchError> {
+    prepare_input_fixture_with_references(input, &[], &[])
+}
+
+pub fn prepare_input_fixture_with_references(
     input: IndexBuildInput,
     entries: &[ReferenceEntry],
     notices: &[ReferenceNotice],
-) -> Result<(crate::AtlasRetrievalService, FixtureArtifact), crate::SearchError> {
+) -> Result<FixtureArtifact, crate::SearchError> {
+    checked_fixture(input, entries, notices).map(|(_, artifact)| artifact)
+}
+
+fn checked_fixture(
+    input: IndexBuildInput,
+    entries: &[ReferenceEntry],
+    notices: &[ReferenceNotice],
+) -> Result<(SqliteIndexReader, FixtureArtifact), crate::SearchError> {
     let artifact = FixtureArtifact {
         directory: tempfile::tempdir()
             .map_err(|e| crate::SearchError::query_failed(e.to_string()))?,
@@ -118,15 +131,9 @@ pub fn open_input_fixture_with_references(
     if !input.context.search_profiles.is_empty() {
         reader.require_vectors()?;
     }
-    Ok((
-        crate::AtlasRetrievalService::from_index(
-            reader,
-            atlas_domain::SearchProfileId::new("bge-base"),
-            None,
-        )?,
-        artifact,
-    ))
+    Ok((reader, artifact))
 }
+
 pub fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
@@ -170,7 +177,7 @@ pub fn context(semantic: bool) -> SourceArtifactBuildContext {
         used_trait_labels: BTreeMap::new(),
         search_profiles: if semantic {
             vec![SourceSearchProfileIdentity::from_spec(
-                atlas_embedding::SEARCH_PROFILES[0],
+                atlas_embedding_contract::SEARCH_PROFILES[0],
             )]
         } else {
             vec![]
@@ -344,7 +351,8 @@ pub fn set_input_source_fingerprint(
 /// Structural same-dimension fixtures for profile isolation and model-free app tests.
 pub fn input_with_both_profiles(records: Vec<SourceArtifactRecordInput>) -> IndexBuildInput {
     let mut input = input(records, true);
-    let gemma = SourceSearchProfileIdentity::from_spec(atlas_embedding::SEARCH_PROFILES[1]);
+    let gemma =
+        SourceSearchProfileIdentity::from_spec(atlas_embedding_contract::SEARCH_PROFILES[1]);
     let mut units = input.semantic_units.clone();
     for unit in &mut units {
         unit.profile_id = gemma.profile_id.clone();

@@ -1,5 +1,5 @@
 use crate::SourceEnrichmentReport;
-use atlas_embedding::EmbeddingRuntimeConfig;
+use atlas_embedding_contract::EmbeddingRuntimeConfig;
 use std::path::PathBuf;
 #[derive(Debug, Clone)]
 pub struct BuildArtifactOptions {

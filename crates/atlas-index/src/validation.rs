@@ -898,7 +898,7 @@ fn validate_profile_storage_from(
     Ok(())
 }
 pub(crate) fn check_vector(vector: &[f32], dimensions: usize) -> Result<(), IndexError> {
-    atlas_embedding::validate_embedding_vector(vector, dimensions)
+    atlas_embedding_contract::validate_embedding_vector(vector, dimensions)
         .map_err(|error| bad(error.to_string()))
 }
 // Compare index postings against SQLite's own tokenizer output, without writing the artifact.

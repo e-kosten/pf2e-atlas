@@ -81,7 +81,7 @@ fn native_signatures(
             let mut hash = Sha256::new();
             let limit = options
                 .embedding_batch_size
-                .clamp(1, atlas_embedding::NATIVE_INFERENCE_BATCH_LIMIT);
+                .clamp(1, atlas_embedding_contract::NATIVE_INFERENCE_BATCH_LIMIT);
             let mut pending = Vec::with_capacity(limit);
             let mut flush = |pending: &mut Vec<PreparedNativeInput>| {
                 let batch =
@@ -160,10 +160,10 @@ fn published_layout_reuse_full_corpus_benchmark() {
         output_path: index.clone(),
         manifest_path: None,
         locale: "en".into(),
-        search_profiles: atlas_embedding::SEARCH_PROFILES
+        search_profiles: atlas_embedding_contract::SEARCH_PROFILES
             .iter()
             .map(|profile| {
-                atlas_embedding::EmbeddingRuntimeConfig::new(profile.model, models.clone())
+                atlas_embedding_contract::EmbeddingRuntimeConfig::new(profile.model, models.clone())
             })
             .collect(),
         reuse_passage_layouts: true,

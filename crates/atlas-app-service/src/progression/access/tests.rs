@@ -6,7 +6,7 @@ use atlas_record::progression::{
 };
 use atlas_search::{
     ListRecordsRequest, ProgressionPathRoute, SearchPage,
-    test_support::{FixtureArtifact, input, open_input_fixture, record},
+    test_support::{FixtureArtifact, input, open_input_fixture, prepare_input_fixture, record},
 };
 use serde_json::{Value, json};
 
@@ -1331,7 +1331,7 @@ fn embedded_ancestry_rows_separate_ordinary_requirements_and_route_navigation() 
             for entry in &mut input.records {
                 entry.preparation_context_hash.clone_from(&hash);
             }
-            Ok(open_input_fixture(input)?)
+            Ok(prepare_input_fixture(input)?)
         },
     ));
     let read = |id, read| {

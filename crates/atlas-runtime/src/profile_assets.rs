@@ -1,6 +1,6 @@
 //! Retained-runtime availability snapshots; native loading still verifies bytes.
 use atlas_domain::SearchProfileId;
-use atlas_embedding::{EmbeddingRuntimeConfig, required_embedding_model_cache_files};
+use atlas_embedding_contract::{EmbeddingRuntimeConfig, required_embedding_model_cache_files};
 use std::{collections::BTreeMap, fs, sync::Mutex, time::SystemTime};
 
 #[derive(PartialEq, Eq)]
@@ -37,12 +37,14 @@ struct VerifiedPackage {
     ready: bool,
 }
 #[derive(Default)]
-pub(crate) struct ProfileAssets(Mutex<BTreeMap<SearchProfileId, VerifiedPackage>>);
+/// Per-operation or retained observations of the pinned assets, without inference.
+pub struct ProfileAssets(Mutex<BTreeMap<SearchProfileId, VerifiedPackage>>);
 impl ProfileAssets {
-    pub(crate) fn ready(&self, id: &SearchProfileId, config: &EmbeddingRuntimeConfig) -> bool {
-        self.check(id, config, || {
+    pub fn ready(&self, config: &EmbeddingRuntimeConfig) -> bool {
+        let id = atlas_embedding_contract::profile_for_model(config.model).profile_id();
+        self.check(&id, config, || {
             let started = std::time::Instant::now();
-            let ready = atlas_embedding::validate_embedding_model_cache(config).is_ok();
+            let ready = atlas_embedding_contract::validate_embedding_model_cache(config).is_ok();
             // This completed observation must not start an open-ended CLI progress phase.
             tracing::info!(
                 phase = "verify_query_assets",
@@ -121,7 +123,7 @@ mod tests {
     fn completed_asset_checks_emit_diagnostics_without_starting_cli_progress() {
         let directory = tempfile::tempdir().unwrap();
         let config = EmbeddingRuntimeConfig::new(
-            atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+            atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
             directory.path(),
         );
         for file in required_embedding_model_cache_files(&config) {
@@ -132,9 +134,8 @@ mod tests {
         let subscriber = EventTargets(Arc::clone(&targets));
         tracing::subscriber::with_default(subscriber, || {
             let assets = ProfileAssets::default();
-            let id = SearchProfileId::new("bge-base");
-            assert!(!assets.ready(&id, &config));
-            assert!(!assets.ready(&id, &config));
+            assert!(!assets.ready(&config));
+            assert!(!assets.ready(&config));
         });
         assert_eq!(
             *targets.lock().unwrap(),
@@ -147,7 +148,7 @@ mod tests {
     fn unchanged_packages_do_not_rehash_and_atomic_repair_recovers_unloaded_profile() {
         let directory = tempfile::tempdir().unwrap();
         let config = EmbeddingRuntimeConfig::new(
-            atlas_embedding::EmbeddingModelId::EmbeddingGemma300M,
+            atlas_embedding_contract::EmbeddingModelId::EmbeddingGemma300M,
             directory.path(),
         );
         let id = SearchProfileId::new("embeddinggemma");
@@ -186,7 +187,7 @@ mod tests {
     fn asset_replacement_during_verification_cannot_cache_a_stale_success() {
         let directory = tempfile::tempdir().unwrap();
         let config = EmbeddingRuntimeConfig::new(
-            atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+            atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
             directory.path(),
         );
         let files = required_embedding_model_cache_files(&config);
@@ -220,7 +221,7 @@ mod tests {
         })
         .unwrap();
         let profile = atlas_index::SourceSearchProfileIdentity::from_spec(
-            atlas_embedding::SEARCH_PROFILES[1],
+            atlas_embedding_contract::SEARCH_PROFILES[1],
         );
         let rows = runtime.search_profile_readiness(&[profile]);
         assert_eq!(rows.len(), 1);
@@ -239,7 +240,7 @@ mod tests {
     fn checksum_failed_snapshot_is_rechecked_after_normal_replacement() {
         let directory = tempfile::tempdir().unwrap();
         let config = EmbeddingRuntimeConfig::new(
-            atlas_embedding::EmbeddingModelId::BgeBaseEnV15,
+            atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
             directory.path(),
         );
         let files = required_embedding_model_cache_files(&config);

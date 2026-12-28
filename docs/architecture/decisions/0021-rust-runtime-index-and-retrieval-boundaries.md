@@ -4,6 +4,7 @@
 
 Partially superseded by [ADR 0046](./0046-source-backed-reference-artifact.md).
 
+[ADR 0071](0071-reader-dependencies.md) separates maintenance and model execution from readers.
 The runtime/index/search ownership boundaries remain. Concrete checked index
 readers and retrieval methods replace the capability-trait bundle and writer
 interface described below; there is no compatibility implementation of them.

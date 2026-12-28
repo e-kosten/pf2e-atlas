@@ -1,6 +1,6 @@
 use super::*;
 use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{open_source_fixture, prepare_source_fixture, record};
 use serde_json::json;
 
 fn actor(p: &RecordPresentationView) -> &ActorPresentationView {
@@ -207,7 +207,7 @@ fn classification_uses_typed_rank_and_level_including_zero_and_unavailable() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "items",
@@ -799,7 +799,7 @@ fn selected_local_spell_and_casting_entry_keep_customization_and_typed_associati
     let spell = json!({"_id":"ssssssssssssssss","type":"spell","name":"Local Fireball","system":{"level":{"value":3},"time":{"value":"2"},"location":{"value":"eeeeeeeeeeeeeeee","heightenedLevel":6},"range":{"value":"250 feet"},"damage":{"custom":{"formula":"12d6","type":"fire","category":null,"materials":[]}}}});
     let actor_source = json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster","items":[{"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","name":"Arcane Prepared Spells","system":{"spelldc":{"dc":33,"value":23},"prepared":{"value":"prepared"},"tradition":{"value":"arcane"}}},spell]});
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![record("actors", "Actor", actor_source.clone())],
             false,
         )?)
@@ -1023,7 +1023,7 @@ fn hazard_save_omission_requires_the_complete_known_zero_blank_detail_shape() {
 fn encounter_save_adjustments_restore_an_omitted_legacy_hazard_block() {
     use crate::encounters::mechanics::{StatBlockView, StatValueView};
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![record(
                 "hazards",
                 "Actor",
@@ -1093,7 +1093,7 @@ fn encounter_save_adjustments_restore_an_omitted_legacy_hazard_block() {
 fn hazard_readouts_follow_effective_and_unresolved_participant_statistics() {
     use crate::encounters::mechanics::{StatBlockView, StatValueView, StatisticTarget};
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![
                 record(
                     "hazards",
@@ -1203,7 +1203,7 @@ fn selected_duplicate_casting_entry_does_not_guess_members_and_rejects_stale_own
     let entry = json!({"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","name":"Duplicate entry","system":{"spelldc":{"dc":25,"value":15}}});
     let source = json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster","items":[entry.clone(),entry,{"_id":"ssssssssssssssss","type":"spell","name":"Unresolved local spell","system":{"level":{"value":2},"location":{"value":"eeeeeeeeeeeeeeee"}}}]});
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![record("actors", "Actor", source.clone())],
             false,
         )?)
@@ -1305,7 +1305,7 @@ fn reference_details_flag_agrees_with_actual_selected_spell_and_physical_dispatc
         {"_id":"dddddddddddddddd","type":"spell","name":"Spell","system":{"description":{"value":""},"level":{"value":1}}}
     ]});
     let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-        Ok(open_source_fixture(
+        Ok(prepare_source_fixture(
             vec![record("actors", "Actor", source.clone())],
             false,
         )?)
@@ -1357,7 +1357,7 @@ fn heightened_identity_uses_effective_traits_without_rewriting_source() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("spells", "Item", source.clone())],
                 false,
             )?)
@@ -1443,7 +1443,7 @@ fn unsupported_heightening_is_visible_and_does_not_claim_effective_rank() {
             1,
             16,
             move || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     vec![record("spells", "Item", source.clone())],
                     false,
                 )?)
@@ -1766,7 +1766,7 @@ fn reference_self_effect_navigation_survives_storage_and_selected_activity_readi
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -1842,7 +1842,7 @@ fn spell_subtype_labels_match_root_and_embedded_records_at_selected_ranks() {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("spells", "Item", ritual.clone()),
                     record("spells", "Item", cantrip.clone()),
@@ -2016,7 +2016,7 @@ fn rich_prerequisites_are_prepared_attributed_and_keep_unavailable_entries() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "feats",
@@ -2096,7 +2096,7 @@ fn journal_page_collections_distinguish_empty_missing_null_and_invalid() {
             1,
             16,
             move || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     vec![record("journals", "JournalEntry", journal.clone())],
                     false,
                 )?)
@@ -2131,7 +2131,7 @@ fn unavailable_prerequisite_collections_remain_visible_in_selected_reference() {
             1,
             16,
             move || {
-                Ok(open_source_fixture(
+                Ok(prepare_source_fixture(
                     vec![record(
                         "feats",
                         "Item",
@@ -2224,7 +2224,7 @@ fn selected_kind_labels_describe_documents_without_changing_source_identifiers()
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -2529,7 +2529,7 @@ fn modified_gunslinger_keeps_authored_weapon_training_and_omits_canonical_feat_s
                     })
                 })
                 .collect();
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record(
                     "classes",
                     "Item",
@@ -2717,7 +2717,7 @@ fn creature_reading_preserves_supplied_movement_languages_and_exact_owned_effect
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("actors", "Actor", npc.clone()),
                     record("actors", "Actor", pc.clone()),
@@ -2887,7 +2887,7 @@ fn embedded_publication_edition_uses_its_own_source_metadata() {
             "items":[{"_id":"bbbbbbbbbbbbbbbb","name":"Local action","type":"action",
                 "system":{"publication":publication,"description":{"value":"<p>Action.</p>"}}}]});
         let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record("actors", "Actor", source.clone())],
                 false,
             )?)
@@ -2925,7 +2925,7 @@ fn embedded_publication_edition_uses_its_own_source_metadata() {
 #[test]
 fn strike_effect_links_use_owned_items_before_the_exact_glossary() {
     use atlas_search::test_support::{
-        ReferencePreparation, hash, input, open_input_fixture, reference_inventory_identity,
+        ReferencePreparation, hash, input, prepare_input_fixture, reference_inventory_identity,
     };
     const GLOSSARY: &str = "bestiary-ability-glossary-srd";
     const ACTOR: &str = "actors:actor00000000001";
@@ -2987,7 +2987,7 @@ fn strike_effect_links_use_owned_items_before_the_exact_glossary() {
                 expected_entry_count,
                 entry_keys_sha256,
             });
-            Ok(open_input_fixture(data)?)
+            Ok(prepare_input_fixture(data)?)
         },
     ));
     let detail = worker.worker.record_detail(ACTOR).unwrap();
@@ -3149,7 +3149,7 @@ fn sole_journal_page_reuses_the_exact_read_and_keeps_root_ownership() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "journals",
@@ -3260,7 +3260,7 @@ fn sole_journal_page_reuses_the_exact_read_and_keeps_root_ownership() {
 fn creature_identification_shows_known_dc_or_skills_and_excludes_other_actors() {
     let f =
         fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 [
                     (
                         "recallbrainchild",

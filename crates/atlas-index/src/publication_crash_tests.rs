@@ -364,7 +364,7 @@ fn publication_crashes_preserve_exact_old_or_new_state_and_allow_the_next_build(
             let expected = next_input();
             for unit in &expected.semantic_units {
                 let model = &expected.context.search_profiles[0];
-                let input = atlas_embedding::NativeInputDescriptor {
+                let input = atlas_embedding_contract::NativeInputDescriptor {
                     input_sha256: unit.input_hash.clone(),
                     token_count: unit.input_token_count,
                 };

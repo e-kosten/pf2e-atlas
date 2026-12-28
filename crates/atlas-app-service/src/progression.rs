@@ -2057,7 +2057,7 @@ mod tests {
     fn focused_progression_reads_keep_witnesses_on_the_same_generation_across_pages() {
         use crate::executor::RetrievalExecutor;
         use crate::test_support::fixture_worker_with_executor;
-        use atlas_search::test_support::{input, open_input_fixture, record};
+        use atlas_search::test_support::{input, prepare_input_fixture, record};
         use serde_json::json;
 
         let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
@@ -2102,7 +2102,7 @@ mod tests {
                 for entry in &mut input.records {
                     entry.preparation_context_hash.clone_from(&preparation);
                 }
-                Ok(open_input_fixture(input)?)
+                Ok(prepare_input_fixture(input)?)
             },
         ));
         let service = &fixture.worker;

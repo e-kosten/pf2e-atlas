@@ -1,4 +1,29 @@
+use atlas_domain::SourcePassageAddress;
 use sha2::{Digest, Sha256};
+
+/// Persisted passage recipe ID. The original version label is part of this opaque ID.
+pub const EMBEDDING_UNIT_POLICY_VERSION: &str = "source-passages/v2/text-splitter0.29.3/body256-context64-overlap32/identity480/baseline-bge512/native-final-by-profile";
+pub const BODY_TOKEN_BUDGET: usize = 256;
+pub const CONTEXT_TOKEN_BUDGET: usize = 64;
+pub const OVERLAP_TOKEN_BUDGET: usize = 32;
+pub const IDENTITY_TOKEN_BUDGET: usize = 480;
+
+/// Maximum resident numerical input/output window, independent of corpus size.
+pub const NATIVE_INFERENCE_BATCH_LIMIT: usize = 128;
+
+/// Published layout evidence; text and token counts are always derived again.
+#[derive(Debug, Clone)]
+pub struct PassageLayout {
+    pub address: SourcePassageAddress,
+    pub input_sha256: String,
+}
+
+/// Exact raw input and native budget identity requested from a numerical value source.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NativeInputDescriptor {
+    pub input_sha256: String,
+    pub token_count: usize,
+}
 
 impl crate::EmbeddingModelSpec {
     /// Binds raw document input to every pinned asset and execution policy.
@@ -33,7 +58,7 @@ impl crate::EmbeddingModelSpec {
                 .map_or_else(|| "none".to_owned(), |n| n.to_string()),
             spec.document_prefix,
             spec.query_prefix,
-            crate::EMBEDDING_UNIT_POLICY_VERSION,
+            EMBEDDING_UNIT_POLICY_VERSION,
             spec.execution_compatibility,
             crate::BASELINE_INPUT_RECIPE,
         );

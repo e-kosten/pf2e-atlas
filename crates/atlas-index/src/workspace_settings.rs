@@ -48,7 +48,7 @@ pub fn set_preferred_search_profile(
     id: Option<&SearchProfileId>,
 ) -> Result<(), IndexError> {
     if let Some(id) = id {
-        atlas_embedding::search_profile(id)
+        atlas_embedding_contract::search_profile(id)
             .map_err(|error| IndexError::Invalid(error.to_string()))?;
         let published: bool = connection.query_row(
             "SELECT EXISTS(SELECT 1 FROM search_profiles WHERE profile_id=?)",

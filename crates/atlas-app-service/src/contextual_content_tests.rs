@@ -1,6 +1,6 @@
 use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
 use atlas_app_model::*;
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 fn html(view: &RecordDetailView) -> &str {
@@ -48,7 +48,7 @@ fn selected_rank_resolves_both_spell_aliases_without_borrowing_an_actor() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![record(
                     "spells",
                     "Item",
@@ -126,7 +126,7 @@ fn actor_parent_values_do_not_turn_standalone_feats_or_effect_defaults_into_cont
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actors",
@@ -173,7 +173,7 @@ fn check_details_follow_item_ownership_overrides_and_foreign_inclusions() {
         1,
         16,
         || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record(
                         "actions",

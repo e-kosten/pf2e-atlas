@@ -30,7 +30,7 @@ impl Fixture {
             root.join("module.json"),
             json!({
                 "id": "pf2e",
-                "version": atlas_runtime::desktop_reference_baseline().1,
+                "version": atlas_maintenance::desktop_reference_baseline().1,
                 "packs": [{"name":"feats","label":"Feats","type":"Item","system":"pf2e","path":"packs/feats"}]
             }).to_string(),
         ).unwrap();

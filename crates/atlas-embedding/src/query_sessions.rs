@@ -1,28 +1,31 @@
 //! Shared retained native sessions. Runtime composes one owner across SQL workers.
-use crate::{EmbeddingError, EmbeddingRuntimeConfig, TextEmbedder, search_profile};
+use crate::TextEmbedder;
 use atlas_domain::SearchProfileId;
+use atlas_embedding_contract::{
+    EmbeddingError, EmbeddingModelId, EmbeddingRuntimeConfig, QueryInference, SEARCH_PROFILES,
+    search_profile,
+};
 use std::{
     collections::BTreeMap,
     path::PathBuf,
     sync::{
-        Arc, Mutex, MutexGuard,
+        Mutex, MutexGuard,
         atomic::{AtomicU8, Ordering},
     },
 };
 
-#[derive(Clone)]
 pub struct SharedQueryInference {
     cache_root: PathBuf,
-    sessions: Arc<Mutex<BTreeMap<SearchProfileId, TextEmbedder>>>,
-    loaded: Arc<AtomicU8>,
+    sessions: Mutex<BTreeMap<SearchProfileId, TextEmbedder>>,
+    loaded: AtomicU8,
 }
 
 impl SharedQueryInference {
     pub fn new(cache_root: impl Into<PathBuf>) -> Self {
         Self {
             cache_root: cache_root.into(),
-            sessions: Arc::new(Mutex::new(BTreeMap::new())),
-            loaded: Arc::new(AtomicU8::new(0)),
+            sessions: Mutex::new(BTreeMap::new()),
+            loaded: AtomicU8::new(0),
         }
     }
     fn lock(
@@ -50,44 +53,44 @@ impl SharedQueryInference {
             }
         })
     }
-    pub fn preload(&self, id: &SearchProfileId) -> Result<(), EmbeddingError> {
+}
+
+impl QueryInference for SharedQueryInference {
+    fn preload(&self, id: &SearchProfileId) -> Result<(), EmbeddingError> {
         let mut sessions = self.lock()?;
         self.load(&mut sessions, id)?;
         Ok(())
     }
     /// The single global lane covers loading and inference, then releases before SQL ranking.
     /// Caller admission is bounded by the runtime's existing retrieval worker queue.
-    pub fn embed_query(
-        &self,
-        id: &SearchProfileId,
-        text: &str,
-    ) -> Result<Vec<f32>, EmbeddingError> {
+    fn embed_query(&self, id: &SearchProfileId, text: &str) -> Result<Vec<f32>, EmbeddingError> {
         let mut sessions = self.lock()?;
         self.load(&mut sessions, id)?.embed_query(text)
     }
     /// A retained-session snapshot must not wait behind model loading/inference.
-    pub fn loaded_profiles(&self) -> Vec<SearchProfileId> {
+    fn loaded_profiles(&self) -> Vec<SearchProfileId> {
         let loaded = self.loaded.load(Ordering::Acquire);
-        crate::SEARCH_PROFILES
+        SEARCH_PROFILES
             .iter()
             .filter(|profile| loaded & model_flag(profile.model) != 0)
             .map(|profile| profile.profile_id())
             .collect()
     }
 }
-fn model_flag(model: crate::EmbeddingModelId) -> u8 {
+fn model_flag(model: EmbeddingModelId) -> u8 {
     match model {
-        crate::EmbeddingModelId::BgeBaseEnV15 => 1,
-        crate::EmbeddingModelId::EmbeddingGemma300M => 2,
+        EmbeddingModelId::BgeBaseEnV15 => 1,
+        EmbeddingModelId::EmbeddingGemma300M => 2,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::Arc;
     #[test]
     fn readiness_snapshot_does_not_wait_for_the_native_lane() {
-        let inference = SharedQueryInference::new("/missing/cache");
+        let inference = Arc::new(SharedQueryInference::new("/missing/cache"));
         let worker = inference.clone();
         let native_lane = inference.lock().unwrap();
         let (sender, receiver) = std::sync::mpsc::channel();
@@ -99,31 +102,26 @@ mod tests {
     }
     #[test]
     fn cloned_workers_share_one_global_inference_lane_without_eager_loads() {
-        let inference = SharedQueryInference::new("/missing/cache");
-        let worker = inference.clone();
-        assert!(Arc::ptr_eq(&inference.sessions, &worker.sessions));
+        let empty = tempfile::tempdir().unwrap();
+        let inference = Arc::new(SharedQueryInference::new(empty.path()));
+        let worker = Arc::clone(&inference);
         assert!(inference.loaded_profiles().is_empty());
         let guard = inference.lock().unwrap();
         assert!(worker.sessions.try_lock().is_err());
         drop(guard);
         assert!(worker.sessions.try_lock().is_ok());
+        let provider: &dyn QueryInference = &*worker;
+        assert!(matches!(
+            provider.preload(&SearchProfileId::new("bge-base")),
+            Err(EmbeddingError::ModelLoadFailed { .. })
+        ));
+        assert!(inference.loaded_profiles().is_empty());
     }
     #[test]
     #[ignore = "requires verified local BGE Base/Gemma assets and native runtime"]
     fn actual_shared_sessions_warm_default_load_secondary_once_and_retain_both() {
-        let cache = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .ancestors()
-            .map(|p| p.join(".cache/hf-models"))
-            .find(|p| {
-                p.join(format!(
-                    "onnx-community/embeddinggemma-300m-ONNX/{}/onnx/model.onnx_data",
-                    crate::embedding_model_spec(crate::EmbeddingModelId::EmbeddingGemma300M)
-                        .model_revision
-                ))
-                .is_file()
-            })
-            .unwrap();
-        let inference = SharedQueryInference::new(cache);
+        let cache = crate::tests::local_model_config().cache_root;
+        let inference: Arc<dyn QueryInference> = Arc::new(SharedQueryInference::new(cache));
         let base = SearchProfileId::new("bge-base");
         let gemma = SearchProfileId::new("embeddinggemma");
         assert!(inference.loaded_profiles().is_empty());

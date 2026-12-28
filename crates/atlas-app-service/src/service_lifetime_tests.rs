@@ -1,15 +1,47 @@
 use super::*;
 use crate::test_support::publish_input;
 use atlas_app_model::{CreateEncounterRequest, SearchPageRequest};
-use atlas_search::test_support::{FixtureArtifact, input, open_input_fixture, record};
+use atlas_embedding_contract::{EmbeddingError, QueryInference};
+use atlas_search::test_support::{FixtureArtifact, input, prepare_input_fixture, record};
 use serde_json::json;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
-fn command(artifact: &FixtureArtifact, mode: AppServiceRetrievalMode) -> AtlasAppService {
+struct TestInference<F>(F);
+
+impl<F: Fn() -> Vec<f32> + Send + Sync> QueryInference for TestInference<F> {
+    fn embed_query(
+        &self,
+        _: &atlas_domain::SearchProfileId,
+        _: &str,
+    ) -> Result<Vec<f32>, EmbeddingError> {
+        Ok(self.0())
+    }
+
+    fn preload(&self, _: &atlas_domain::SearchProfileId) -> Result<(), EmbeddingError> {
+        panic!("startup must not preload models")
+    }
+
+    fn loaded_profiles(&self) -> Vec<atlas_domain::SearchProfileId> {
+        vec![]
+    }
+}
+
+pub(super) fn start(options: AtlasAppServiceOptions) -> AppServiceResult<AtlasAppService> {
+    let runtime = AtlasRuntime::resolve(runtime_options(&options))?;
+    let runtime = if options.retrieval_mode.requires_query_inference() {
+        runtime.with_query_inference(|_| TestInference(|| panic!("unexpected inference")))
+    } else {
+        runtime
+    };
+    AtlasAppService::from_runtime(Arc::new(runtime), options.retrieval_mode)
+}
+
+fn command(artifact: &FixtureArtifact) -> AtlasAppService {
     atlas_runtime::initialize_workspace(artifact.path()).unwrap();
     AtlasAppService::start(AtlasAppServiceOptions {
         index_path: Some(artifact.path()),
         embedding_cache_root: Some(artifact.path().with_file_name("missing-model-assets")),
-        retrieval_mode: mode,
+        retrieval_mode: AppServiceRetrievalMode::OnDemandNoQueryInference,
         ..Default::default()
     })
     .unwrap()
@@ -35,9 +67,8 @@ fn command_reads_see_new_revision_and_preserve_saved_state() {
             false,
         )
     };
-    let (reader, artifact) = open_input_fixture(source("Original")).unwrap();
-    drop(reader);
-    let service = command(&artifact, AppServiceRetrievalMode::OnDemandNoQueryInference);
+    let artifact = prepare_input_fixture(source("Original")).unwrap();
+    let service = command(&artifact);
     let saved = service
         .create_encounter(CreateEncounterRequest {
             tags: vec![],
@@ -103,9 +134,8 @@ fn sole_gemma_manifest_resolves_omitted_requests_and_readiness_without_model_ass
     input
         .semantic_units
         .retain(|p| p.profile_id.as_str() == "embeddinggemma");
-    let (reader, artifact) = open_input_fixture(input).unwrap();
-    drop(reader);
-    let service = command(&artifact, AppServiceRetrievalMode::OnDemandNoQueryInference);
+    let artifact = prepare_input_fixture(input).unwrap();
+    let service = command(&artifact);
     let readiness = service.readiness();
     assert_eq!(readiness.status, atlas_app_model::AppReadinessStatus::Ready);
     assert_eq!(readiness.default_search_profile.as_str(), "embeddinggemma");
@@ -165,24 +195,39 @@ fn sole_gemma_manifest_resolves_omitted_requests_and_readiness_without_model_ass
 
 #[test]
 fn no_query_command_supports_lexical_search_and_explicitly_prohibits_query_inference() {
-    let (reader, artifact) = open_input_fixture(input(
-        vec![record(
-            "items",
-            "Item",
-            json!({"_id":"testAction100000","type":"action","name":"Test action"}),
-        )],
-        true,
-    ))
-    .unwrap();
-    drop(reader);
-    let service = command(&artifact, AppServiceRetrievalMode::OnDemandNoQueryInference);
+    let artifact = query_artifact();
+    let service = command(&artifact);
     assert!(
         service
             .prepare_query(None, " ", atlas_search::RetrievalMode::Vector)
             .unwrap()
             .is_none()
     );
-    let request = |mode| atlas_app_model::SearchResultsRequest {
+    let lexical = service
+        .search_page(
+            text_request(atlas_app_model::RetrievalModeView::Lexical),
+            &ReadExecutionContext::uncancellable(),
+        )
+        .unwrap();
+    assert_eq!(lexical.rows.len(), 1);
+    for mode in [
+        atlas_app_model::RetrievalModeView::Semantic,
+        atlas_app_model::RetrievalModeView::Hybrid,
+    ] {
+        let error = service
+            .search_page(text_request(mode), &ReadExecutionContext::uncancellable())
+            .unwrap_err()
+            .into_app_error();
+        assert_eq!(error.code, AppErrorCode::VectorReadinessRequired);
+        assert_eq!(
+            error.message,
+            "query embeddings are unavailable in this runtime mode"
+        );
+    }
+}
+
+fn text_request(mode: atlas_app_model::RetrievalModeView) -> atlas_app_model::SearchResultsRequest {
+    atlas_app_model::SearchResultsRequest {
         include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,
@@ -202,33 +247,39 @@ fn no_query_command_supports_lexical_search_and_explicitly_prohibits_query_infer
             size: 10,
         },
         expected_artifact_generation: None,
-    };
-    let lexical = service
-        .search_page(
-            request(atlas_app_model::RetrievalModeView::Lexical),
-            &ReadExecutionContext::uncancellable(),
-        )
-        .unwrap();
-    assert_eq!(lexical.rows.len(), 1);
-    for mode in [
-        atlas_app_model::RetrievalModeView::Semantic,
-        atlas_app_model::RetrievalModeView::Hybrid,
-    ] {
-        let error = service
-            .search_page(request(mode), &ReadExecutionContext::uncancellable())
-            .unwrap_err()
-            .into_app_error();
-        assert_eq!(error.code, AppErrorCode::VectorReadinessRequired);
-        assert_eq!(
-            error.message,
-            "query embeddings are unavailable in this runtime mode"
-        );
     }
 }
 
 #[test]
-fn query_capable_command_and_pool_report_missing_query_assets_from_runtime() {
-    let (reader, artifact) = open_input_fixture(input(
+fn service_rejects_a_mode_without_the_matching_query_capability() {
+    for mode in [
+        AppServiceRetrievalMode::OnDemandEmbeddings,
+        AppServiceRetrievalMode::FullPool,
+    ] {
+        let result = AtlasAppService::start(AtlasAppServiceOptions {
+            retrieval_mode: mode,
+            ..Default::default()
+        });
+        assert_eq!(
+            result.err().unwrap().into_app_error().code,
+            AppErrorCode::InvalidRequest
+        );
+    }
+    let runtime = AtlasRuntime::resolve(AtlasRuntimeOptions::default())
+        .unwrap()
+        .with_query_inference(|_| TestInference(|| panic!("unexpected inference")));
+    let result = AtlasAppService::from_runtime(
+        Arc::new(runtime),
+        AppServiceRetrievalMode::OnDemandNoQueryInference,
+    );
+    assert_eq!(
+        result.err().unwrap().into_app_error().code,
+        AppErrorCode::InvalidRequest
+    );
+}
+
+fn query_artifact() -> FixtureArtifact {
+    prepare_input_fixture(input(
         vec![record(
             "items",
             "Item",
@@ -236,13 +287,43 @@ fn query_capable_command_and_pool_report_missing_query_assets_from_runtime() {
         )],
         true,
     ))
-    .unwrap();
-    drop(reader);
+    .unwrap()
+}
+
+fn query_service(
+    artifact: &FixtureArtifact,
+    mode: AppServiceRetrievalMode,
+    infer: impl Fn() -> Vec<f32> + Send + Sync + 'static,
+) -> AtlasAppService {
+    atlas_runtime::initialize_workspace(artifact.path()).unwrap();
+    let options = AtlasAppServiceOptions {
+        index_path: Some(artifact.path()),
+        embedding_cache_root: Some(artifact.path().with_file_name("models")),
+        retrieval_mode: mode,
+        ..Default::default()
+    };
+    let runtime = AtlasRuntime::resolve(runtime_options(&options))
+        .unwrap()
+        .with_query_inference(|path| {
+            assert_eq!(Some(path), options.embedding_cache_root.as_deref());
+            TestInference(infer)
+        });
+    AtlasAppService::from_runtime(Arc::new(runtime), mode).unwrap()
+}
+
+#[test]
+fn lexical_and_blank_queries_skip_the_provider_in_command_and_pool() {
+    let artifact = query_artifact();
     for capability in [
         AppServiceRetrievalMode::OnDemandEmbeddings,
         AppServiceRetrievalMode::FullPool,
     ] {
-        let service = command(&artifact, capability);
+        let calls = Arc::new(AtomicUsize::new(0));
+        let count = calls.clone();
+        let service = query_service(&artifact, capability, move || {
+            count.fetch_add(1, Ordering::Relaxed);
+            vec![]
+        });
         assert!(
             service
                 .prepare_query(None, "Test action", atlas_search::RetrievalMode::Fts)
@@ -255,20 +336,76 @@ fn query_capable_command_and_pool_report_missing_query_assets_from_runtime() {
                 .unwrap()
                 .is_none()
         );
-        for mode in [
-            atlas_search::RetrievalMode::Vector,
-            atlas_search::RetrievalMode::Hybrid,
-        ] {
-            let error = service
-                .prepare_query(None, "Test action", mode)
-                .err()
-                .expect("missing assets must prevent query inference")
-                .into_app_error();
-            assert_eq!(error.code, AppErrorCode::EmbeddingModelUnavailable);
-            assert_ne!(
-                error.message,
-                "query embeddings are unavailable in this runtime mode"
-            );
-        }
+        assert_eq!(calls.load(Ordering::Relaxed), 0);
     }
+}
+
+#[test]
+fn publishing_while_inference_is_paused_invalidates_the_requested_generation() {
+    use std::{
+        sync::{Mutex, mpsc},
+        time::Duration,
+    };
+    let source = |name| {
+        input(
+            vec![record(
+                "items",
+                "Item",
+                json!({
+                    "_id":"testAction100000", "type":"action", "name":name
+                }),
+            )],
+            true,
+        )
+    };
+    let artifact = prepare_input_fixture(source("Original")).unwrap();
+    let (entered, started) = mpsc::channel();
+    let (release, resume) = mpsc::channel();
+    let resume = Mutex::new(resume);
+    let timeout = Duration::from_secs(15);
+    let service = query_service(&artifact, AppServiceRetrievalMode::FullPool, move || {
+        entered.send(()).unwrap();
+        resume.lock().unwrap().recv_timeout(timeout).unwrap();
+        let mut vector = vec![0.0; 768];
+        vector[0] = 1.0;
+        vector
+    });
+    let mut request = text_request(atlas_app_model::RetrievalModeView::Semantic);
+    request.expected_artifact_generation = Some(service.readiness().artifact_generation.unwrap());
+    let handle = std::thread::spawn(move || {
+        service.search_page(request, &ReadExecutionContext::uncancellable())
+    });
+    started
+        .recv_timeout(timeout)
+        .expect("query must reach the provider");
+    // Publication drains admitted readers. It must finish before inference returns.
+    publish_input(artifact.path(), &source("Replacement")).unwrap();
+    release.send(()).unwrap();
+    let error = handle.join().unwrap().unwrap_err().into_app_error();
+    assert_eq!(error.code, AppErrorCode::ArtifactGenerationChanged);
+}
+
+#[test]
+fn abandonment_during_inference_does_not_return_a_ranked_page() {
+    let artifact = query_artifact();
+    let execution = ReadExecutionContext::tracked();
+    let stop = execution.clone();
+    let service = query_service(
+        &artifact,
+        AppServiceRetrievalMode::OnDemandEmbeddings,
+        move || {
+            stop.abandon();
+            let mut vector = vec![0.0; 768];
+            vector[0] = 1.0;
+            vector
+        },
+    );
+    let error = service
+        .search_page(
+            text_request(atlas_app_model::RetrievalModeView::Hybrid),
+            &execution,
+        )
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::OperationCancelled);
 }

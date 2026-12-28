@@ -1,5 +1,5 @@
 use atlas_domain::QueryError;
-use atlas_embedding::EmbeddingError;
+use atlas_embedding_contract::EmbeddingError;
 use atlas_index::IndexError;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchErrorKind {

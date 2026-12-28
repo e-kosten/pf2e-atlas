@@ -1,6 +1,6 @@
 use crate::SearchError;
 use atlas_domain::SearchProfileId;
-use atlas_embedding::SharedQueryInference;
+use atlas_embedding_contract::QueryInference;
 use atlas_index::SqliteIndexReader;
 
 pub struct AtlasRetrievalService {
@@ -19,7 +19,7 @@ impl AtlasRetrievalService {
         self.artifact_context()
             .search_profiles
             .iter()
-            .any(|stored| atlas_embedding::search_profile(&stored.profile_id).is_ok())
+            .any(|stored| atlas_embedding_contract::search_profile(&stored.profile_id).is_ok())
     }
 
     /// Whether the admitted reference corpus declares this record's pack as PF2e.
@@ -170,7 +170,7 @@ impl PreparedQueryEmbedding {
     }
 
     pub fn prepare(
-        inference: &SharedQueryInference,
+        inference: &dyn QueryInference,
         profile: atlas_index::SourceSearchProfileIdentity,
         text: &str,
     ) -> Result<Self, SearchError> {
@@ -180,7 +180,8 @@ impl PreparedQueryEmbedding {
             ));
         }
         let id = &profile.profile_id;
-        let spec = atlas_embedding::search_profile(id).map_err(SearchError::query_embedding)?;
+        let spec =
+            atlas_embedding_contract::search_profile(id).map_err(SearchError::query_embedding)?;
         if !profile
             .vector_compatible_with(&atlas_index::SourceSearchProfileIdentity::from_spec(spec))
         {
@@ -191,6 +192,8 @@ impl PreparedQueryEmbedding {
         let vector = inference
             .embed_query(id, text)
             .map_err(SearchError::query_embedding)?;
+        atlas_embedding_contract::validate_embedding_vector(&vector, profile.dimensions)
+            .map_err(SearchError::query_embedding)?;
         Ok(Self {
             profile,
             text: text.into(),
@@ -198,3 +201,7 @@ impl PreparedQueryEmbedding {
         })
     }
 }
+
+#[cfg(test)]
+#[path = "query_binding_tests.rs"]
+mod query_binding_tests;

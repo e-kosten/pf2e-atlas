@@ -1548,7 +1548,7 @@ fn unsupported_cel_and_inconsistent_workspace_schema_fail_closed() {
 #[test]
 #[ignore = "requires pinned local Base/Gemma assets; bounded normal CLI setup/search/progress"]
 fn actual_profile_setup_preserves_manifest_defaults_and_reports_cache_heavy_progress() {
-    use atlas_embedding::{EmbeddingModelId, EmbeddingRuntimeConfig};
+    use atlas_embedding_contract::{EmbeddingModelId, EmbeddingRuntimeConfig};
     let cache = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
         .map(|p| p.join(".cache/hf-models"))
@@ -1563,14 +1563,14 @@ fn actual_profile_setup_preserves_manifest_defaults_and_reports_cache_heavy_prog
     let isolated_root = f.root.join("gemma-only-cache");
     let gemma = EmbeddingRuntimeConfig::new(EmbeddingModelId::EmbeddingGemma300M, &isolated_root);
     let original = EmbeddingRuntimeConfig::new(EmbeddingModelId::EmbeddingGemma300M, &cache);
-    for file in atlas_embedding::required_embedding_model_cache_files(&gemma) {
+    for file in atlas_embedding_contract::required_embedding_model_cache_files(&gemma) {
         fs::create_dir_all(file.local_path.parent().unwrap()).unwrap();
         fs::hard_link(original.model_dir().join(file.source_path), file.local_path).unwrap();
     }
-    let baseline = atlas_embedding::baseline_tokenizer_cache_file(&isolated_root);
+    let baseline = atlas_embedding_contract::baseline_tokenizer_cache_file(&isolated_root);
     fs::create_dir_all(baseline.local_path.parent().unwrap()).unwrap();
     fs::copy(
-        atlas_embedding::baseline_tokenizer_cache_file(&cache).local_path,
+        atlas_embedding_contract::baseline_tokenizer_cache_file(&cache).local_path,
         baseline.local_path,
     )
     .unwrap();

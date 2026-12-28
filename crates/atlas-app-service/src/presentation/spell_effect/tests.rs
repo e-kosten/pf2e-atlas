@@ -1,6 +1,6 @@
 use super::*;
 use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_executor};
-use atlas_search::test_support::{open_source_fixture, record};
+use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::{Value, json};
 fn bear() -> Value {
     serde_json::from_str(include_str!(
@@ -19,7 +19,7 @@ fn worker(effect: Value) -> crate::test_support::FixtureWorker {
         1,
         16,
         move || {
-            Ok(open_source_fixture(
+            Ok(prepare_source_fixture(
                 vec![
                     record("effects", "Item", effect.clone()),
                     record(
