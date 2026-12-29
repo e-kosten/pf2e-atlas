@@ -512,7 +512,14 @@ test("a long saved-list choice stays bounded through a pending and failed Add", 
     else await page.mouse.click(2, 2);
     await expect(dialog).toBeVisible();
     release();
-    await expect(dialog.getByRole("alert")).toContainText("Record could not be added");
+    await expect(dialog.getByRole("alert")).toContainText(
+      "List addition could not be confirmed",
+    );
+    await expect(
+      dialog.getByRole("button", { name: "Add", exact: true }),
+    ).toBeDisabled();
+    await activate(dialog.getByRole("button", { name: "Check list directory" }), info);
+    await expect(dialog.getByText(/Record not in this list/)).toBeVisible();
     await expect(
       dialog.getByRole("button", { name: /^(?:loading\s+)?Add$/ }),
     ).toBeEnabled();
@@ -593,7 +600,7 @@ test("focused titles and list text filters follow their primary page", async ({
   const { list } = await created.json();
   try {
     for (const record_ref of [sentinel, "browser-conditions:offguard00000001"]) {
-      const added = await page.request.post(`/api/lists/${slug}/items`, {
+      const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
         data: { record_ref },
       });
       expect(added.ok()).toBeTruthy();
@@ -660,7 +667,7 @@ test("list drops retain order and geometry through delayed writes and refreshes"
   let refreshStarted = false;
   try {
     for (const key of keys) {
-      const added = await page.request.post(`/api/lists/${slug}/items`, {
+      const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
         data: { record_ref: key },
       });
       expect(added.ok()).toBeTruthy();
@@ -2352,7 +2359,7 @@ test(
     try {
       expect(
         (
-          await page.request.post(`/api/lists/${slug}/items`, {
+          await page.request.post(`/api/lists/${list.list_key}/items`, {
             data: { record_ref: sentinel },
           })
         ).ok(),

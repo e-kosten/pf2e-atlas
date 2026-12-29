@@ -20,7 +20,7 @@ test("copy actions target the loaded list and record independently", async ({
   expect(create.ok()).toBe(true);
   const { list } = await create.json();
   try {
-    const added = await page.request.post(`/api/lists/${slug}/items`, {
+    const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
       data: { record_ref: sentinel },
     });
     expect(added.ok()).toBe(true);

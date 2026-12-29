@@ -123,7 +123,7 @@ test("saved-list controls stay local and retain search while clearing structured
   const { list } = await created.json();
   try {
     for (const record_ref of [sentinel, offGuard]) {
-      const added = await page.request.post(`/api/lists/${slug}/items`, {
+      const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
         data: { record_ref },
       });
       expect(added.ok()).toBeTruthy();
@@ -834,7 +834,7 @@ test(
     const { list } = await created.json();
     const release = Promise.withResolvers<void>();
     try {
-      const added = await page.request.post(`/api/lists/${slug}/items`, {
+      const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
         data: { record_ref: offGuard },
       });
       expect(added.ok()).toBeTruthy();
