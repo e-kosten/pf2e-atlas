@@ -119,12 +119,21 @@ impl InitiativeOrder {
         Ok(())
     }
 
-    fn detach(&mut self, index: usize) {
-        let group = self.entries[index].initiative;
-        self.groups
-            .get_mut(&group)
-            .expect("member belongs to its tie")
-            .retain(|&i| i != index);
+    fn member_slot(&mut self, index: usize) -> LocalStateResult<(&mut Vec<usize>, usize)> {
+        let entry = &self.entries[index];
+        let missing = || LocalStateError::ParticipantNotFound(entry.key.clone());
+        let indices = self.groups.get_mut(&entry.initiative).ok_or_else(missing)?;
+        let slot = indices
+            .iter()
+            .position(|&i| i == index)
+            .ok_or_else(missing)?;
+        Ok((indices, slot))
+    }
+
+    fn detach(&mut self, index: usize) -> LocalStateResult<()> {
+        let (indices, slot) = self.member_slot(index)?;
+        indices.remove(slot);
+        Ok(())
     }
 
     fn append(&mut self, index: usize, group: Initiative) -> LocalStateResult<()> {
@@ -149,7 +158,7 @@ impl InitiativeOrder {
     pub(super) fn change(&mut self, index: usize, target: Initiative) -> LocalStateResult<()> {
         let old = self.entries[index].initiative;
         if old != target {
-            self.detach(index);
+            self.detach(index)?;
             self.append(index, target)?;
             self.compact(old)?;
         }
@@ -171,15 +180,8 @@ impl InitiativeOrder {
             ));
         }
         let old = self.entries[index].initiative;
-        self.detach(index);
-        let indices = self
-            .groups
-            .get_mut(&group)
-            .expect("target belongs to its tie");
-        let at = indices
-            .iter()
-            .position(|&i| i == target)
-            .expect("distinct target");
+        self.detach(index)?;
+        let (indices, at) = self.member_slot(target)?;
         indices.insert(
             at + usize::from(request.placement == ReorderPlacement::After),
             index,
@@ -205,7 +207,7 @@ impl InitiativeOrder {
         for (key, state) in replacements {
             let index = self.index(key)?;
             if self.entries[index].initiative != state.initiative {
-                self.detach(index);
+                self.detach(index)?;
                 moves.push((index, state.initiative));
             }
         }

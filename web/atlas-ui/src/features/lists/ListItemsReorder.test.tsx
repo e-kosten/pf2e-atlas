@@ -94,9 +94,7 @@ it("retains the dropped order during a slow save and refresh, blocks another mov
   await act(async () => {
     complete(true);
   });
-  const canonical = [items[1], items[0], items[2]].map((item, index) => ({
-    ...item,
-  }));
+  const canonical = [items[1], items[0], items[2]];
   view.rerender(pane({ onReorder, items: canonical }));
   await act(async () => {
     await vi.advanceTimersByTimeAsync(32);

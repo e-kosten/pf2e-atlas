@@ -69,8 +69,7 @@ pub(crate) fn run_setup(mut args: SetupArgs) -> Result<ExitCode, String> {
                     args.paths.source.as_ref()
                         == Some(&std::path::PathBuf::from(home).join("source"))
                 });
-        if matches!(intent, Setup::Check {})
-            || !matches!(args.paths.path_mode, atlas_cli_support::CliPathMode::Global)
+        if !matches!(args.paths.path_mode, atlas_cli_support::CliPathMode::Global)
             || args.paths.embedding_cache_path.is_some()
             || args
                 .paths
@@ -83,19 +82,22 @@ pub(crate) fn run_setup(mut args: SetupArgs) -> Result<ExitCode, String> {
         {
             return invalid_setup_input(json, "Invalid desktop setup request.".into());
         }
-        std::thread::spawn(|| {
-            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-            let _ =
-                atlas_cli_support::write_json_data(atlas_desktop_protocol::request::Request::new(
-                    atlas_desktop_protocol::request::Completion::Cancelled {},
-                ));
-            std::process::exit(130);
-        });
-        let runtime = setup_runtime(args.paths)?;
+        let start_desktop = || {
+            std::thread::spawn(|| {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                let _ = atlas_cli_support::write_json_data(
+                    atlas_desktop_protocol::request::Request::new(
+                        atlas_desktop_protocol::request::Completion::Cancelled {},
+                    ),
+                );
+                std::process::exit(130);
+            });
+            setup_runtime(args.paths)
+        };
         match intent {
-            Setup::Check {} => unreachable!(),
+            Setup::Check {} => invalid_setup_input(json, "Invalid desktop setup request.".into()),
             Setup::Upgrade {} => {
-                let outcome = match runtime.upgrade_desktop_workspace(
+                let outcome = match start_desktop()?.upgrade_desktop_workspace(
                     crate::commands::desktop_workspace::verify_expected_workspace,
                 ) {
                     Ok(()) => Completion::Ready {},
@@ -121,18 +123,18 @@ pub(crate) fn run_setup(mut args: SetupArgs) -> Result<ExitCode, String> {
                     Setup::Stage { stage, .. } => Some(stage),
                     _ => None,
                 };
-                run_setup_install(runtime, args.run, stage, fixture, true, true)
+                run_setup_install(start_desktop()?, args.run, stage, fixture, true, true)
             }
             Setup::Refresh { offer, local } => {
-                desktop_reference(&runtime, offer, None, false, local)
+                desktop_reference(&start_desktop()?, offer, None, false, local)
             }
             Setup::Models {
                 offer,
                 selection,
                 local,
-            } => desktop_reference(&runtime, offer, Some(selection), false, local),
+            } => desktop_reference(&start_desktop()?, offer, Some(selection), false, local),
             Setup::SetDefault { offer, selection } => {
-                desktop_reference(&runtime, offer, Some(selection), true, false)
+                desktop_reference(&start_desktop()?, offer, Some(selection), true, false)
             }
         }
     }

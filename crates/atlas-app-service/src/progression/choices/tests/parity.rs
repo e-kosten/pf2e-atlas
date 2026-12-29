@@ -80,12 +80,33 @@ fn audit_progression_view_parity() {
         };
         let ProgressionResult::GraphRoot {
             workspace_header,
-            prerequisites,
+            mut prerequisites,
         } = read(id, scope, ProgressionRead::GraphRoot {})
         else {
             unreachable!()
         };
         assert_eq!(workspace_header.option_count, count, "{id} {scope:?}");
+        // Only Graph requests branch evidence. Verify its sharing hints
+        // separately, then compare every prerequisite including source paths.
+        if id == "feats-srd:MJg24e9fJd7OASvF" {
+            let shared: Vec<_> = prerequisites[0]
+                .children()
+                .iter()
+                .filter(|leaf| leaf.shareable)
+                .map(|leaf| leaf.label.as_str())
+                .collect();
+            assert_eq!(shared, ["Trained in Medicine", "Battle Medicine"]);
+        }
+        for root in &mut prerequisites {
+            if let atlas_app_model::ProgressionRequirementBody::AllOf { children } = &mut root.body
+            {
+                for leaf in children {
+                    leaf.shareable = false;
+                }
+            } else {
+                root.shareable = false;
+            }
+        }
         assert_eq!(prerequisites, list.prerequisites, "{id}");
         let decisions = graph(id, scope, Outgoing);
         assert_eq!(decisions.choices, list.choices, "{id}");

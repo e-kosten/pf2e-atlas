@@ -292,7 +292,9 @@ pub(super) fn add_participants(
     for (position, input) in (start..).zip(participants) {
         let tie = ties
             .get_mut(&input.initiative)
-            .expect("reserved for every initiative");
+            .ok_or(LocalStateError::InvalidRecordAddition(
+                "Missing initiative reservation for a new participant.",
+            ))?;
         let key = insert_participant(connection, owner_id, id, input, position, *tie)?;
         *tie += 1;
         rows.push(
