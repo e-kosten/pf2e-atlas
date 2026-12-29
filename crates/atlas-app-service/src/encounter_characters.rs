@@ -1,13 +1,11 @@
-use crate::{
-    AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext, pathbuilder,
-};
+use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::{
     AddEncounterCharacterRequest, AddEncounterPartyRequest, EncounterCharacterMutationView,
     EncounterCharacterSource, EncounterMutationView,
 };
 use atlas_local_state::{
-    AddEncounterParticipant, Character, LocalStateRead, ParticipantHpOrigin, ParticipantKind,
-    ParticipantSide, ParticipantVariant, ParticipantVariantOrigin, PcAdditionReceipt,
+    AddEncounterParticipant, Character, ParticipantHpOrigin, ParticipantKind, ParticipantSide,
+    ParticipantVariant, ParticipantVariantOrigin, PcAdditionReceipt,
 };
 
 impl AtlasAppService {
@@ -16,151 +14,46 @@ impl AtlasAppService {
         encounter: &str,
         request: AddEncounterCharacterRequest,
     ) -> AppServiceResult<EncounterCharacterMutationView> {
-        self.add_encounter_character_impl(
-            encounter,
-            request,
-            #[cfg(test)]
-            || {},
-        )
-    }
-
-    pub(crate) fn add_encounter_character_impl(
-        &self,
-        encounter: &str,
-        request: AddEncounterCharacterRequest,
-        #[cfg(test)] after_receipt_miss: impl FnOnce(),
-    ) -> AppServiceResult<EncounterCharacterMutationView> {
-        let (source_digest, imported) = match &request.source {
+        let source = match &request.source {
             EncounterCharacterSource::Existing {
                 character_key,
                 expected_character_revision,
-            } => (
-                crate::characters::intent_digest(&(
-                    "existing",
-                    character_key,
-                    expected_character_revision,
-                ))?,
-                None,
-            ),
+            } => crate::characters::intent_digest(&(
+                "existing",
+                character_key,
+                expected_character_revision,
+            ))?,
             EncounterCharacterSource::Manual {
                 name,
                 level,
                 max_hp,
                 initiative,
-            } => (
-                crate::characters::intent_digest(&(
-                    "manual",
-                    name.trim(),
-                    level,
-                    max_hp,
-                    initiative,
-                ))?,
-                None,
-            ),
-            EncounterCharacterSource::Pathbuilder {
-                json,
-                expected_artifact_generation,
-                rule_links,
-            } => {
-                let imported = pathbuilder::import(json)?;
-                let authored = imported.authored();
-                let digest = crate::pc_reference::import_intent_digest(
-                    &(
-                        "pathbuilder",
-                        &authored.name,
-                        authored.level,
-                        &authored.reference,
-                        expected_artifact_generation,
-                    ),
-                    rule_links,
-                )?;
-                (
-                    digest,
-                    Some((imported, expected_artifact_generation, rule_links)),
-                )
-            }
+            } => crate::characters::intent_digest(&(
+                "manual",
+                name.trim(),
+                level,
+                max_hp,
+                initiative,
+            ))?,
         };
+        // Saved command identity includes a null party slot even though new
+        // encounter additions cannot assign party membership.
         let digest = crate::characters::intent_digest(&(
-            source_digest,
-            &request.party,
+            source,
+            serde_json::Value::Null,
             request.expected_encounter_revision,
         ))?;
-        let legacy_intent = serde_json::json!({"digest":digest});
-        let full_intent = imported
-            .as_ref()
-            .and_then(|(imported, _, _)| imported.current())
-            .map(|source| {
-                crate::pc_reference::full_import_digest(&digest, source.json()).map(
-                    |digest| serde_json::json!({"digest":digest,"pathbuilder_source_version":2}),
-                )
-            })
-            .transpose()?;
-        let intents = [Some(&legacy_intent), full_intent.as_ref()];
-        let (encounter_key, recovered) = self.with_state(|session| {
-            let state = session.local_state()?;
-            let encounters = state.encounters();
-            let current = encounters.get(encounter)?.ok_or_else(|| {
-                atlas_local_state::LocalStateError::EncounterNotFound(encounter.into())
-            })?;
-            let recovered = recover_addition(
-                &state,
-                &current.encounter_key,
-                &request.request_id,
-                &intents,
-            )?;
-            Ok((current.encounter_key, recovered))
-        })?;
-        if let Some(recovered) = recovered {
-            return Ok(recovered);
-        }
-        #[cfg(test)]
-        after_receipt_miss();
-        let prepared = if let Some((imported, expected, rule_links)) = imported {
-            let prepared = (|| {
-                let source = imported.into_source().map_err(pathbuilder::import_error)?;
-                let mut reference = source.authored().reference.clone();
-                let expected = expected.clone();
-                let rule_links = rule_links.clone();
-                let (reference, revision) =
-                    self.with_workspace(&ReadExecutionContext::uncancellable(), move |session| {
-                        crate::pc_reference::require_generation(session, &expected)?;
-                        crate::pc_reference::resolve_import(
-                            session.retrieval(),
-                            &mut reference,
-                            rule_links,
-                        )?;
-                        Ok((reference, session.reference_revision()?))
-                    })?;
-                Ok((reference, revision, source))
-            })();
-            match prepared {
-                Ok(prepared) => Some(prepared),
-                Err(error) => {
-                    return self
-                        .with_state(|session| {
-                            recover_addition(
-                                &session.local_state()?,
-                                &encounter_key,
-                                &request.request_id,
-                                &intents,
-                            )
-                        })?
-                        .ok_or(error);
-                }
-            }
-        } else {
-            None
-        };
+        let intent = serde_json::json!({"digest":digest});
         self.with_write(|session| {
             let state = session.local_state()?;
             let encounters = state.encounters();
-            let encounter = encounters.get(&encounter_key)?.ok_or_else(|| {
-                atlas_local_state::LocalStateError::EncounterNotFound(encounter_key.clone())
+            let encounter = encounters.get(encounter)?.ok_or_else(|| {
+                atlas_local_state::LocalStateError::EncounterNotFound(encounter.into())
             })?;
             if let Some(receipt) = encounters.pc_addition_receipt(
                 &encounter.encounter_key,
                 &request.request_id,
-                &intents,
+                &[Some(&intent)],
             )? {
                 return addition_view(&state.characters(), &encounter.encounter_key, &receipt);
             }
@@ -181,25 +74,7 @@ impl AtlasAppService {
                     max_hp,
                     initiative,
                 } => (characters.create(name, *level, None)?, *max_hp, *initiative),
-                EncounterCharacterSource::Pathbuilder { .. } => {
-                    let (reference, revision, source) = prepared.as_ref().ok_or_else(|| {
-                        AppServiceError::invalid_request("Review the import before adding it.")
-                    })?;
-                    session.require_reference_revision(*revision)?;
-                    let authored = source.authored();
-                    (
-                        characters.create_imported(
-                            &authored.name,
-                            authored.level,
-                            reference,
-                            source,
-                        )?,
-                        None,
-                        None,
-                    )
-                }
             };
-            crate::characters::join_party(&state, request.party.as_ref(), &character)?;
             let participant = encounters.add_participant(
                 &encounter.encounter_key,
                 participant(&character, max_hp, initiative),
@@ -216,7 +91,7 @@ impl AtlasAppService {
             encounters.record_pc_addition(
                 &encounter.encounter_key,
                 &request.request_id,
-                full_intent.as_ref().unwrap_or(&legacy_intent),
+                &intent,
                 &receipt,
             )?;
             addition_view(&characters, &encounter.encounter_key, &receipt)
@@ -344,19 +219,6 @@ fn participant(
         temporary_hp: 0,
         note: None,
     }
-}
-
-fn recover_addition(
-    state: &LocalStateRead<'_>,
-    encounter: &str,
-    request: &str,
-    intents: &[Option<&serde_json::Value>],
-) -> AppServiceResult<Option<EncounterCharacterMutationView>> {
-    state
-        .encounters()
-        .pc_addition_receipt(encounter, request, intents)?
-        .map(|receipt| addition_view(&state.characters(), encounter, &receipt))
-        .transpose()
 }
 
 fn addition_view(

@@ -1,6 +1,6 @@
 import type React from "react";
 import type { HistoryState } from "@tanstack/react-router";
-import { atlasRouter, type AtlasRouter } from "./router";
+import type { AtlasRouter } from "./router";
 import * as destinations from "./destinations";
 import { recordDestination } from "./destinations";
 import {
@@ -12,8 +12,8 @@ import { encodeReadingAddress } from "./readingUrl";
 import type { RecordNavigationView } from "../generated/atlas";
 
 export type Destination = ReturnType<(typeof destinations)[keyof typeof destinations]>;
-export function destinationHref(destination: Destination) {
-  return atlasRouter.buildLocation(destination).href;
+export function destinationHref(destination: Destination, router: AtlasRouter) {
+  return router.buildLocation(destination).href;
 }
 
 /** Full-page embedded reading remembers its checked parent context. */
@@ -24,7 +24,7 @@ export function navigateDestination(
     returnOrigin?: HistoryState["atlasReturnOrigin"];
     searchBrowseSort?: HistoryState["atlasSearchBrowseSort"];
   } = {},
-  router: AtlasRouter = atlasRouter,
+  router: AtlasRouter,
 ) {
   const next = router.buildLocation(destination);
   const nextRecordKey = router
@@ -68,10 +68,13 @@ export function navigateDestination(
 export function ownerReturnHref(
   parent: string,
   landing: RecordNavigationView,
-  router: AtlasRouter = atlasRouter,
+  router: AtlasRouter,
 ): string {
   const current = router.latestLocation;
-  const fallback = destinationHref(recordDestination({ recordKey: parent, landing }));
+  const fallback = destinationHref(
+    recordDestination({ recordKey: parent, landing }),
+    router,
+  );
   const origin = current.state.atlasOwnerOrigin;
   function wholeParentUrl(href: string, requireRoot: boolean): URL | undefined {
     try {
@@ -108,7 +111,7 @@ export function ownerReturnHref(
   return url.pathname + url.search;
 }
 
-export function navigatePath(path: string, router: AtlasRouter = atlasRouter) {
+export function navigatePath(path: string, router: AtlasRouter) {
   const url = new URL(path, window.location.origin);
   if (url.origin !== window.location.origin) return;
   // Raw native destinations have already been projected by the shared reader.

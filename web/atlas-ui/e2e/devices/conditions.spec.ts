@@ -1,3 +1,4 @@
+import { addEncounterPc } from "../encounterPc";
 import { expect, test } from "./fixtures";
 import type { Page } from "@playwright/test";
 import { activate, noPageOverflow } from "./reading";
@@ -13,7 +14,7 @@ test("condition edits recover from failed previews and stay open during Apply", 
   const path = `/api/encounters/${encounter.encounter_key}`;
   let release: (() => void) | undefined;
   try {
-    const actorResponse = await page.request.post(`${path}/participants/manual`, {
+    const actorResponse = await addEncounterPc(page, path, {
       data: { display_name: "Condition hero", max_hp: 30, current_hp: 30 },
     });
     expect(actorResponse.ok()).toBeTruthy();
@@ -154,7 +155,7 @@ test("persistent sources stay visible after reload and Remove acts directly with
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Condition Hero",
             max_hp: 30,

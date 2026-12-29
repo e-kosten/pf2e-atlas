@@ -5,7 +5,7 @@ import {
   getEmbeddedReading,
   getEncounter,
   getRecordDetail,
-  getTraitDetail,
+  getDefinitionDetail,
 } from "./atlasApi";
 import {
   API_CONTRACT,
@@ -172,7 +172,8 @@ async function readPreparedBody(
       presentation: presentation(preparedBody),
     };
     respond(response);
-    return (await getRecordDetail(identity.record_key)).presentation.content[0].body;
+    return (await getRecordDetail({ record_key: identity.record_key })).presentation
+      .content[0].body;
   }
   if (root === "embedded") {
     const response: Atlas.EmbeddedReadingBatchView = {
@@ -195,18 +196,19 @@ async function readPreparedBody(
     expect(result.total).toBe(1);
     return result.entries[0].content[0].body;
   }
-  const response: Atlas.TraitDetailView = {
+  const response: Atlas.DefinitionDetailView = {
     artifact_generation: generation,
-    trait_key: "trait:fire",
+    definition_key: "trait:fire",
     label: "Fire",
     content: { body: preparedBody, references: [] },
-    catalogs: ["traits"],
-    source_revision: null,
-    indexing_locale: "en",
+    help: null,
+    publications: [],
+    notices: [],
+    related_filters: [],
   };
   respond(response);
-  const result = await getTraitDetail({
-    trait_key: response.trait_key,
+  const result = await getDefinitionDetail({
+    definition_key: response.definition_key,
     expected_artifact_generation: generation,
   });
   expect(result.content).not.toBeNull();
@@ -251,7 +253,7 @@ async function readPresentation(input: Atlas.RecordPresentationView) {
     ...detailFixture(identity.record_key, identity.title),
     presentation: input,
   });
-  return (await getRecordDetail(identity.record_key)).presentation;
+  return (await getRecordDetail({ record_key: identity.record_key })).presentation;
 }
 
 it("preserves nested kit adjustments through physical and recursive item branches", async () => {

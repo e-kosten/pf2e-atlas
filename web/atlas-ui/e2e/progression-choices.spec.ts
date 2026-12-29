@@ -339,8 +339,6 @@ test("a failed choice continuation keeps the first page, then retries its exact 
     expect(request).toMatchObject({
       artifact_generation: reads[0].artifact_generation,
       visit_scope: reads[0].visit_scope,
-      include_option_counts: true,
-      include_build_choices: true,
     });
   const path = page.url();
   const torag = link(page, "Torag");
@@ -788,8 +786,6 @@ test("a failed Graph switch keeps the scoped record and retries its exact path",
         new URL(url).searchParams.get("scope")!,
         "base64url",
       ).toString(),
-      include_build_choices: true,
-      include_option_counts: true,
     });
   }
 });

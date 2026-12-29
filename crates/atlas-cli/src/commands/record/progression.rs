@@ -172,10 +172,7 @@ impl ProgressionOptions {
                 include_workspace_header: false,
             },
             Direction::Prerequisites if self.offset.is_none() => ProgressionRead::Prerequisites {},
-            Direction::RequiredBy => ProgressionRead::RequiredBy {
-                offset,
-                exclude_archetype_offers: false,
-            },
+            Direction::RequiredBy => ProgressionRead::RequiredBy { offset },
             Direction::AvailableThrough => match self.access_section {
                 Some(AccessSection::Providers) => ProgressionRead::AccessProviders {
                     include_entry_requirements,
@@ -476,9 +473,7 @@ impl Followup<'_> {
             ProgressionResult::Prerequisites { .. }
             | ProgressionResult::GraphRoot { .. }
             | ProgressionResult::SearchMatches(_)
-            | ProgressionResult::DirectOptions { .. }
-            | ProgressionResult::Family(_)
-            | ProgressionResult::FeatGroups { .. } => {}
+            | ProgressionResult::DirectOptions { .. } => {}
             ProgressionResult::RequiredBy { page } => {
                 self.next_json(&mut node["page"], PageRead::RequiredBy, page.next_offset);
             }
@@ -1669,10 +1664,7 @@ fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
                 println!("No progression recorded.");
             }
         }
-        ProgressionResult::SearchMatches(_)
-        | ProgressionResult::DirectOptions { .. }
-        | ProgressionResult::Family(_)
-        | ProgressionResult::FeatGroups { .. } => {}
+        ProgressionResult::SearchMatches(_) | ProgressionResult::DirectOptions { .. } => {}
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             heading("Prerequisites");

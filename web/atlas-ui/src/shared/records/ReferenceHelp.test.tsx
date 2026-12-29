@@ -133,7 +133,7 @@ it("uses one mixed Drawer session through nested hosts while preserving the draf
   fireEvent.click(opener);
   const drawer = await screen.findByRole("dialog", { name: "Darkvision" });
   expect(screen.getAllByRole("dialog")).toHaveLength(1);
-  expect(vi.mocked(getRecordDetail).mock.calls[0]?.[1]).toMatchObject({
+  expect(vi.mocked(getRecordDetail).mock.calls[0]?.[0]).toMatchObject({
     record_key: record.selected.record_key,
     expected_artifact_generation: "generation-a",
     fields: [],

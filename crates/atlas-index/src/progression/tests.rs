@@ -2437,11 +2437,6 @@ fn progression_reuses_record_edges_without_entering_ordinary_graph() {
         page.entries[0].leaf_paths,
         vec![progression.record_targets()[0].leaf_path.clone()]
     );
-    let excluded = reader
-        .read_prerequisite_dependents_excluding(&target, 0, 1, std::slice::from_ref(&dependant))
-        .unwrap();
-    assert!(excluded.entries.is_empty());
-    assert!(!excluded.has_more);
     let query = QueryRelationship {
         direction: QueryRelationshipDirection::Incoming,
         selection: QueryRecordSelection {

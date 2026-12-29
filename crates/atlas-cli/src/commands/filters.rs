@@ -1,50 +1,85 @@
 //! CLI conveniences lower to the same validated predicate as CEL and the web editor.
 use crate::cli::args::FilterOptions;
 use atlas_app_model::{AppError, AppErrorCode, RecordRefResolutionView};
-use atlas_app_service::AtlasAppService;
+use atlas_app_service::{AtlasAppService, ResolvedRecordRefs};
 use atlas_domain::{
     QueryExpression, QueryLiteral, QueryPredicate, QueryRecordSelection, QueryRelationship,
     QueryRelationshipDirection, QuerySetMatch, RecordKey, assign_relationship_clause_ids,
 };
-use serde_json::Value;
 
-pub(crate) fn build_filter(
-    options: &FilterOptions,
-) -> Result<(Option<QueryPredicate>, Option<Value>), AppError> {
-    build_filter_using(options, |reference| {
-        RecordKey::parse(reference).map_err(|_| {
+pub(super) fn build_filter(options: &FilterOptions) -> Result<Option<QueryPredicate>, AppError> {
+    let plan = FilterPlan::parse(options)?;
+    let mut keys = Vec::with_capacity(plan.links.len());
+    for link in &plan.links {
+        keys.push(RecordKey::parse(link.reference).map_err(|_| {
             AppError::new(
                 AppErrorCode::FilterInvalid,
                 "--print-filter requires canonical keys for link filters. Resolve the name with `atlas record resolve <NAME> --json` and use a returned key.",
             )
-        })
-    })
+        })?);
+    }
+    plan.finish(keys)
 }
 
-pub(crate) fn resolve_filter(
+pub(super) struct ResolvedFilter {
+    pub predicate: Option<QueryPredicate>,
+    pub generation: Option<String>,
+}
+
+pub(super) fn resolve_filter(
     options: &FilterOptions,
     service: &AtlasAppService,
     expected_generation: Option<&str>,
-) -> Result<Option<QueryPredicate>, AppError> {
-    build_filter_using(options, |reference| {
-        resolve_reference(service, reference, expected_generation)
-    })
-    .map(|(predicate, _)| predicate)
+) -> Result<ResolvedFilter, AppError> {
+    let plan = FilterPlan::parse(options)?;
+    if plan.links.is_empty() {
+        return Ok(ResolvedFilter {
+            predicate: plan.finish(Vec::new())?,
+            generation: expected_generation.map(str::to_owned),
+        });
+    }
+    let batch = plan.resolve(service, expected_generation, None)?;
+    plan.resolved(batch)
 }
 
-pub(crate) fn resolve_reference(
+/// Default retrieval depends on the same workspace that supplied any link targets.
+pub(super) fn resolve_default_text(
+    options: &FilterOptions,
     service: &AtlasAppService,
-    reference: &str,
     expected_generation: Option<&str>,
-) -> Result<RecordKey, AppError> {
-    match service
-        .resolve_record_ref(
-            reference.to_owned(),
-            None,
-            expected_generation.map(str::to_owned),
-        )
-        .map_err(|error| error.into_app_error())?
-    {
+) -> Result<(ResolvedFilter, atlas_app_model::RetrievalModeView), AppError> {
+    use atlas_app_model::RetrievalModeView;
+    let plan = FilterPlan::parse(options)?;
+    let batch = plan.resolve(service, expected_generation, None)?;
+    let mode = if batch.keyword_only {
+        RetrievalModeView::Lexical
+    } else {
+        RetrievalModeView::Hybrid
+    };
+    Ok((plan.resolved(batch)?, mode))
+}
+
+pub(super) fn resolve_similar(
+    options: &FilterOptions,
+    service: &AtlasAppService,
+    expected_generation: Option<&str>,
+    seed: &str,
+) -> Result<(ResolvedFilter, RecordKey), AppError> {
+    let plan = FilterPlan::parse(options)?;
+    let mut batch = plan.resolve(service, expected_generation, Some(seed))?;
+    let seed = batch.resolutions.pop().ok_or_else(invalid_batch)?;
+    Ok((plan.resolved(batch)?, require_key(seed)?))
+}
+
+fn invalid_batch() -> AppError {
+    AppError::new(
+        AppErrorCode::InternalError,
+        "Record resolution did not return one result for each input.",
+    )
+}
+
+fn require_key(resolution: RecordRefResolutionView) -> Result<RecordKey, AppError> {
+    match resolution {
         RecordRefResolutionView::Key(key) => Ok(key),
         RecordRefResolutionView::Miss => Err(AppError::new(
             AppErrorCode::RecordResolutionMiss,
@@ -60,96 +95,148 @@ pub(crate) fn resolve_reference(
     }
 }
 
-fn build_filter_using(
-    options: &FilterOptions,
-    mut resolve: impl FnMut(&str) -> Result<RecordKey, AppError>,
-) -> Result<(Option<QueryPredicate>, Option<Value>), AppError> {
-    let invalid = |error: atlas_domain::QueryError| {
-        AppError::new(AppErrorCode::FilterInvalid, error.to_string())
-            .with_details(serde_json::json!({"query_error":error}))
-    };
-    let mut children = Vec::new();
-    if let Some(expression) = &options.where_expression {
-        children.push(
-            atlas_index::parse_where(expression)
-                .map_err(invalid)?
-                .predicate()
-                .clone(),
-        );
-    }
-    for (field, values) in [
-        ("kind", &options.kinds),
-        ("source.pack.id", &options.pack_names),
-        ("rarity", &options.rarities),
-    ] {
-        if !values.is_empty() {
-            children.push(QueryPredicate::new(QueryExpression::In {
-                field: field.into(),
-                values: values.iter().cloned().map(QueryLiteral::String).collect(),
+struct Link<'a> {
+    reference: &'a str,
+    direction: QueryRelationshipDirection,
+    include_contents: bool,
+}
+
+struct FilterPlan<'a> {
+    children: Vec<QueryPredicate>,
+    links: Vec<Link<'a>>,
+}
+
+fn invalid(error: atlas_domain::QueryError) -> AppError {
+    AppError::new(AppErrorCode::FilterInvalid, error.to_string())
+        .with_details(serde_json::json!({"query_error":error}))
+}
+
+impl<'a> FilterPlan<'a> {
+    fn parse(options: &'a FilterOptions) -> Result<Self, AppError> {
+        let mut children = Vec::new();
+        if let Some(expression) = &options.where_expression {
+            children.push(
+                atlas_index::parse_where(expression)
+                    .map_err(invalid)?
+                    .predicate()
+                    .clone(),
+            );
+        }
+        for (field, values) in [
+            ("kind", &options.kinds),
+            ("source.pack.id", &options.pack_names),
+            ("rarity", &options.rarities),
+        ] {
+            if !values.is_empty() {
+                children.push(QueryPredicate::new(QueryExpression::In {
+                    field: field.into(),
+                    values: values.iter().cloned().map(QueryLiteral::String).collect(),
+                }));
+            }
+        }
+        if !options.traits.is_empty() {
+            children.push(QueryPredicate::new(QueryExpression::SetMatch {
+                field: "traits".into(),
+                op: QuerySetMatch::IncludesAll,
+                values: options.traits.clone(),
             }));
         }
+        let mut links = Vec::new();
+        for (references, direction, include_contents) in [
+            (
+                &options.links_to,
+                QueryRelationshipDirection::Incoming,
+                true,
+            ),
+            (
+                &options.linked_from,
+                QueryRelationshipDirection::Outgoing,
+                true,
+            ),
+            (
+                &options.links_to_main_entry,
+                QueryRelationshipDirection::Incoming,
+                false,
+            ),
+            (
+                &options.linked_from_main_entry,
+                QueryRelationshipDirection::Outgoing,
+                false,
+            ),
+        ] {
+            for reference in references {
+                links.push(Link {
+                    reference,
+                    direction,
+                    include_contents,
+                });
+            }
+        }
+        Ok(Self { children, links })
     }
-    if !options.traits.is_empty() {
-        children.push(QueryPredicate::new(QueryExpression::SetMatch {
-            field: "traits".into(),
-            op: QuerySetMatch::IncludesAll,
-            values: options.traits.clone(),
-        }));
+
+    fn resolve(
+        &self,
+        service: &AtlasAppService,
+        expected_generation: Option<&str>,
+        seed: Option<&str>,
+    ) -> Result<ResolvedRecordRefs, AppError> {
+        let references = self
+            .links
+            .iter()
+            .map(|link| link.reference)
+            .chain(seed)
+            .map(str::to_owned)
+            .collect();
+        service
+            .resolve_record_refs_at(references, expected_generation.map(str::to_owned))
+            .map_err(|error| error.into_app_error())
     }
-    for (references, direction, include_contents) in [
-        (
-            &options.links_to,
-            QueryRelationshipDirection::Incoming,
-            true,
-        ),
-        (
-            &options.linked_from,
-            QueryRelationshipDirection::Outgoing,
-            true,
-        ),
-        (
-            &options.links_to_main_entry,
-            QueryRelationshipDirection::Incoming,
-            false,
-        ),
-        (
-            &options.linked_from_main_entry,
-            QueryRelationshipDirection::Outgoing,
-            false,
-        ),
-    ] {
-        for reference in references {
+
+    fn resolved(self, batch: ResolvedRecordRefs) -> Result<ResolvedFilter, AppError> {
+        let keys = batch
+            .resolutions
+            .into_iter()
+            .map(require_key)
+            .collect::<Result<_, _>>()?;
+        Ok(ResolvedFilter {
+            predicate: self.finish(keys)?,
+            generation: Some(batch.artifact_generation),
+        })
+    }
+
+    fn finish(self, keys: Vec<RecordKey>) -> Result<Option<QueryPredicate>, AppError> {
+        if keys.len() != self.links.len() {
+            return Err(invalid_batch());
+        }
+        let mut children = self.children;
+        for (link, record_key) in self.links.into_iter().zip(keys) {
             children.push(QueryPredicate::new(QueryExpression::Relationship {
                 relationship: QueryRelationship {
-                    direction,
+                    direction: link.direction,
                     selection: QueryRecordSelection {
-                        record_key: resolve(reference)?,
+                        record_key,
                         owners: Vec::new(),
                         field: None,
                         passage: None,
                         source_fingerprint: None,
                         spell_rank: None,
                     },
-                    include_contents,
+                    include_contents: link.include_contents,
                 },
             }));
         }
+        let mut predicate = match children.len() {
+            0 => None,
+            1 => children.pop(),
+            _ => Some(QueryPredicate::new(QueryExpression::AllOf { children })),
+        };
+        if let Some(predicate) = &mut predicate {
+            assign_relationship_clause_ids(predicate).map_err(invalid)?;
+            atlas_index::validate_query(predicate).map_err(invalid)?;
+        }
+        Ok(predicate)
     }
-    let mut predicate = match children.len() {
-        0 => None,
-        1 => children.pop(),
-        _ => Some(QueryPredicate::new(QueryExpression::AllOf { children })),
-    };
-    if let Some(predicate) = &mut predicate {
-        assign_relationship_clause_ids(predicate).map_err(invalid)?;
-        atlas_index::validate_query(predicate).map_err(invalid)?;
-    }
-    let value = predicate
-        .as_ref()
-        .map(serde_json::to_value)
-        .transpose()
-        .map_err(|error| AppError::new(AppErrorCode::InternalError, error.to_string()))?;
-    Ok((predicate, value))
 }
 
 #[cfg(test)]
@@ -157,7 +244,7 @@ mod tests {
     use super::*;
     #[test]
     fn convenience_and_cel_share_validated_predicate() {
-        let (predicate, _) = build_filter(&FilterOptions {
+        let predicate = build_filter(&FilterOptions {
             where_expression: Some("defenses.hp.maximum >= 80".into()),
             kinds: vec!["creature".into()],
             traits: vec!["undead".into()],
@@ -199,20 +286,25 @@ mod tests {
     }
     #[test]
     fn named_flags_are_resolved_independently_and_keep_each_direction_and_scope() {
-        let mut references = Vec::new();
-        let (predicate, _) = build_filter_using(
-            &FilterOptions {
-                links_to: vec!["Armor".into()],
-                linked_from_main_entry: vec!["Guardian".into()],
-                ..Default::default()
-            },
-            |reference| {
-                references.push(reference.to_owned());
-                Ok(RecordKey::parse("actions:aaaaaaaaaaaaaaaa").unwrap())
-            },
-        )
-        .unwrap();
-        assert_eq!(references, ["Armor", "Guardian"]);
+        let options = FilterOptions {
+            links_to: vec!["Armor".into()],
+            linked_from_main_entry: vec!["Guardian".into()],
+            ..Default::default()
+        };
+        let plan = FilterPlan::parse(&options).unwrap();
+        assert_eq!(
+            plan.links
+                .iter()
+                .map(|link| link.reference)
+                .collect::<Vec<_>>(),
+            ["Armor", "Guardian"]
+        );
+        let predicate = plan
+            .finish(vec![
+                RecordKey::parse("actions:aaaaaaaaaaaaaaaa").unwrap();
+                2
+            ])
+            .unwrap();
         let QueryExpression::AllOf { children } = predicate.unwrap().expression else {
             panic!("expected AND")
         };

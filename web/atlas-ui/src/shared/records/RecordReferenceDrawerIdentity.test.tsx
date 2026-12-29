@@ -1,4 +1,5 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { screen, waitFor, within } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { activityFixture, detailFixture, knownFact } from "../../test/fixtures";
 import { RecordReferenceDrawer } from "./RecordReferenceDrawer";

@@ -102,9 +102,8 @@ fn actual_bge_prepared_queries_support_filtered_pages_and_stored_similarity() {
             let mut service = atlas_search::AtlasRetrievalService::from_index(
                 atlas_index::test_support::open_reader(artifact.path()).unwrap(),
                 profile,
-                Some(prepared),
-            )
-            .unwrap();
+            );
+            service.bind_query(prepared).unwrap();
             let result = service
                 .search_text(TextSearchRequest {
                     lexical: Default::default(),
@@ -134,9 +133,7 @@ fn actual_bge_prepared_queries_support_filtered_pages_and_stored_similarity() {
     let mut service = atlas_search::AtlasRetrievalService::from_index(
         atlas_index::test_support::open_reader(artifact.path()).unwrap(),
         atlas_domain::SearchProfileId::new("bge-base"),
-        None,
-    )
-    .unwrap();
+    );
     let lexical = service
         .search_text(TextSearchRequest {
             lexical: Default::default(),

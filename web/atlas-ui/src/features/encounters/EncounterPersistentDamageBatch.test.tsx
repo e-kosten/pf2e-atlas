@@ -1,5 +1,6 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { ConfigProvider } from "antd";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type {
   EncounterParticipantView,
   PersistentDamageResultView,
@@ -74,15 +75,12 @@ const participant: EncounterParticipantView = {
   variant_origin: "explicit",
   participant_variant: "normal",
   status: "active",
-  position: 1,
   side: "enemy",
-  initiative_order: 1,
   temporary_hp: 0,
   defeated: false,
   hazard_disabled: false,
   cast_unavailable_reason: null,
   hidden: false,
-  note_hint: null,
   conditions: [],
   track_dying: true,
   mortality: "alive",

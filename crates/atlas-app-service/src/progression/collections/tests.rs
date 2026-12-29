@@ -209,8 +209,6 @@ fn walk_choice(
     loop {
         let request = ProgressionSubjectRequest {
             visit_scope: link.visit_scope.clone(),
-            include_build_choices: true,
-            include_option_counts: false,
             artifact_generation: reader.artifact_generation().unwrap(),
             key: key.clone(),
             read: ProgressionSubjectRead::ChoiceOptions { offset: seen.len() },
@@ -362,4 +360,96 @@ fn audit_reverse_links(
         "Verified {checked} public reverse choices across {} records",
         members.len()
     );
+}
+
+// Compare the public collection visits with independently partitioned source
+// witnesses. One target can be selectable at multiple offered levels.
+pub(in crate::progression) fn check_level_partitions(
+    retrieval: &atlas_search::AtlasRetrievalService,
+    mut observe: impl FnMut(&ProgressionAccessOccurrenceView),
+) -> usize {
+    let reader = ChoiceProjection::new(retrieval).unwrap();
+    let pools = reader
+        .progression_pools(&reader.catalog, PoolQuery::All)
+        .unwrap();
+    let mut checked = 0;
+    for (key, pool) in &pools.pools {
+        if !matches!(
+            key,
+            PoolKey::Class(_) | PoolKey::Ancestry(_) | PoolKey::Archetype(_)
+        ) {
+            continue;
+        }
+        let mut expected = BTreeMap::<Option<u8>, BTreeSet<RecordKey>>::new();
+        for member in &pool.members {
+            let mut offered = false;
+            for route in pool
+                .offers
+                .iter()
+                .filter(|o| matches!(o.source, PoolSource::Archetype))
+                .filter_map(|o| o.witnesses.get(member))
+                .flatten()
+            {
+                expected
+                    .entry(Some(route.fact.mechanism.level()))
+                    .or_default()
+                    .insert(member.clone());
+                offered = true;
+            }
+            if !offered {
+                expected
+                    .entry(pool.level(member))
+                    .or_default()
+                    .insert(member.clone());
+            }
+        }
+        let all = Visit::bind(&reader, key, &pools, None).unwrap();
+        let mut offset = 0;
+        let mut seen = BTreeSet::new();
+        loop {
+            let page = all.options(&reader, offset, false).unwrap();
+            for entry in page.entries {
+                assert!(seen.insert(RecordKey::parse(&entry.navigation.record_key).unwrap()));
+                for witness in entry.routes {
+                    observe(&witness);
+                }
+            }
+            let Some(next) = page.next_offset else { break };
+            assert_eq!(next, offset + LIST_PAGE_SIZE);
+            offset = next;
+        }
+        assert_eq!(seen, pool.members, "{key:?}");
+        for (level, members) in expected {
+            let exact = level.map_or(levels::Exact::Unlisted, levels::Exact::At);
+            let scope = Route {
+                exact: Some(exact),
+                ..Default::default()
+            }
+            .scope(key)
+            .unwrap();
+            let visit = Visit::bind(&reader, key, &pools, scope.as_deref()).unwrap();
+            checked += walk(&reader, &visit, &members);
+        }
+    }
+    checked
+}
+
+pub(in crate::progression) fn level_page(
+    retrieval: &atlas_search::AtlasRetrievalService,
+    key: PoolKey,
+    level: Option<Option<u8>>,
+) -> ProgressionAccessPageView {
+    let reader = ChoiceProjection::new(retrieval).unwrap();
+    let pools = reader
+        .progression_pools(&reader.catalog, PoolQuery::Pool(&key))
+        .unwrap();
+    let route = Route {
+        exact: level.map(|level| level.map_or(levels::Exact::Unlisted, levels::Exact::At)),
+        ..Default::default()
+    };
+    let scope = route.scope(&key).unwrap();
+    Visit::bind(&reader, &key, &pools, scope.as_deref())
+        .unwrap()
+        .options(&reader, 0, false)
+        .unwrap()
 }

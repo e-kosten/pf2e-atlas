@@ -209,6 +209,25 @@ fn collection_discovery_lists_members_and_suggests_the_collection_path() {
     let groups = f.data(&["filters", "fields", "--json"]);
     let full = f.data(&["filters", "fields", "--detail", "full", "--json"]);
     let full_groups = full["groups"].as_array().unwrap();
+    let fields: std::collections::BTreeMap<_, _> = full_groups
+        .iter()
+        .flat_map(|group| group["fields"].as_array().unwrap())
+        .map(|field| (field["definition"]["id"].as_str().unwrap(), field))
+        .collect();
+    assert!(
+        fields
+            .values()
+            .all(|field| field.get("placement").is_none())
+    );
+    assert_eq!(fields["spell.duration_text"]["existing_only"], true);
+    assert_eq!(
+        fields["skills.athletics.rank"]["actor_metric"]["measure"],
+        "rank"
+    );
+    assert_eq!(
+        fields["campaign_feature.category"]["contextual_label"]["row"],
+        "Feature category"
+    );
     let directory: Vec<_> = full_groups
         .iter()
         .map(|group| {
@@ -2372,9 +2391,10 @@ fn list_notes_edit_clear_and_preserve_unavailable_entries_and_exports() {
     ]);
     let after = f.data(&["lists", "show", "research", "--json"]);
     assert_eq!(
-        after["items"][0]["position"],
-        before["items"][0]["position"]
+        after["items"][0]["record_key"],
+        before["items"][0]["record_key"]
     );
+    assert!(after["items"][0].get("position").is_none());
     assert_eq!(after["items"][0]["status"], "unresolved");
     assert_eq!(after["items"][0]["note"], "Still useful context");
     assert_eq!(sorted_snapshot()["items"], after["items"]);

@@ -17,9 +17,16 @@ impl AtlasAppService {
         &self,
         request: EmbeddedReadingRequest,
     ) -> AppServiceResult<EmbeddedReadingBatchView> {
-        self.with_retrieval(&crate::ReadExecutionContext::uncancellable(), move |r| {
-            read_embedded(r, request, None)
-        })
+        self.embedded_reading_with_execution(request, &crate::ReadExecutionContext::uncancellable())
+    }
+
+    pub fn embedded_reading_with_execution(
+        &self,
+        request: EmbeddedReadingRequest,
+        execution: &crate::ReadExecutionContext,
+    ) -> AppServiceResult<EmbeddedReadingBatchView> {
+        let check = execution.clone();
+        self.with_retrieval(execution, move |r| read_embedded(r, request, None, &check))
     }
 
     pub fn encounter_embedded_reading(
@@ -27,37 +34,36 @@ impl AtlasAppService {
         encounter_ref: &str,
         participant_key: &str,
         request: EncounterEmbeddedReadingRequest,
+        execution: &crate::ReadExecutionContext,
     ) -> AppServiceResult<EmbeddedReadingBatchView> {
         let encounter_ref = encounter_ref.to_owned();
         let participant_key = participant_key.to_owned();
-        self.with_workspace(
-            &crate::ReadExecutionContext::uncancellable(),
-            move |workspace| {
-                let (encounter, index) = crate::encounters::reference::read_participant(
-                    workspace,
-                    &encounter_ref,
-                    &participant_key,
-                    Some(request.expected_encounter_revision),
-                )?;
-                let participant = &encounter.participants[index];
-                if participant.record_key.as_deref()
-                    != Some(request.reading.parent.record_key.as_str())
-                    || matches!(
-                        request.reading.selection,
-                        EmbeddedReadingSelection::TableResults { .. }
-                    )
-                {
-                    return Err(AppServiceError::invalid_request(
-                        "Select this participant's actor content.",
-                    ));
-                }
-                read_embedded(
-                    workspace.retrieval_mut(),
-                    request.reading,
-                    Some((participant, &encounter.encounter.encounter_key)),
+        let check = execution.clone();
+        self.with_workspace(execution, move |workspace| {
+            let (encounter, index) = crate::encounters::reference::read_participant(
+                workspace,
+                &encounter_ref,
+                &participant_key,
+                Some(request.expected_encounter_revision),
+            )?;
+            let participant = &encounter.participants[index];
+            if participant.record_key.as_deref() != Some(request.reading.parent.record_key.as_str())
+                || matches!(
+                    request.reading.selection,
+                    EmbeddedReadingSelection::TableResults { .. }
                 )
-            },
-        )
+            {
+                return Err(AppServiceError::invalid_request(
+                    "Select this participant's actor content.",
+                ));
+            }
+            read_embedded(
+                workspace.retrieval_mut(),
+                request.reading,
+                Some((participant, &encounter.encounter.encounter_key)),
+                &check,
+            )
+        })
     }
 }
 
@@ -65,6 +71,7 @@ fn read_embedded(
     r: &mut atlas_search::AtlasRetrievalService,
     request: EmbeddedReadingRequest,
     participant: Option<(&atlas_local_state::EncounterParticipant, &str)>,
+    execution: &crate::ReadExecutionContext,
 ) -> AppServiceResult<EmbeddedReadingBatchView> {
     let key = RecordKey::parse(&request.parent.record_key)
         .map_err(|e| AppServiceError::invalid_request(e.to_string()))?;
@@ -221,6 +228,7 @@ fn read_embedded(
     let mut selected = vec![];
     let mut selected_fields = 0;
     for navigation in &page {
+        execution.check()?;
         let child = detail
             .source
             .node_at(&navigation.owners)
@@ -269,6 +277,7 @@ fn read_embedded(
     let content = r.read_attributed_content(&locators)?;
     let mut entries = vec![];
     for (navigation, fields) in &selected {
+        execution.check()?;
         let table_links = if table_reading {
             r.read_non_content_relationships(&atlas_search::SourceRelationshipRequest {
                 record: key.clone(),

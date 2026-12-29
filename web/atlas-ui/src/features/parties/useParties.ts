@@ -1,11 +1,12 @@
 import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { invalidateSavedReads } from "../../shared/queries/savedQueries";
 import { getParties, getParty } from "../../api/atlasApi";
 import type { PartyDirectoryView, PartyView } from "../../generated/atlas";
 
 export function useParties(enabled = true) {
   return useQuery({
     queryKey: ["parties"],
-    queryFn: getParties,
+    queryFn: ({ signal }) => getParties(signal),
     enabled,
     retry: false,
   });
@@ -23,10 +24,8 @@ export function useParty(key: string, enabled: boolean) {
 export async function cacheParty(client: QueryClient, saved: PartyView) {
   const queryKey = ["parties"];
   const rosterKey = ["parties", "roster", saved.party_key];
-  await Promise.all([
-    client.cancelQueries({ queryKey, exact: true }),
-    client.cancelQueries({ queryKey: rosterKey, exact: true }),
-  ]);
+  void client.cancelQueries({ queryKey, exact: true });
+  void client.cancelQueries({ queryKey: rosterKey, exact: true });
   client.setQueryData<PartyView>(rosterKey, (current) =>
     current && current.revision > saved.revision ? current : saved,
   );
@@ -47,5 +46,8 @@ export async function cacheParty(client: QueryClient, saved: PartyView) {
         ),
       },
   );
-  await client.invalidateQueries({ queryKey: ["parties", "rosters"] });
+  await invalidateSavedReads(
+    client,
+    ({ queryKey: [kind, scope] }) => kind === "parties" && scope === "rosters",
+  );
 }

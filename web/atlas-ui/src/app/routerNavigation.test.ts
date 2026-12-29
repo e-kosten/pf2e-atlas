@@ -1,7 +1,7 @@
 import { encodeFilterUrl } from "../shared/filters/filterUrl";
 import { beforeEach, expect, it } from "vitest";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { atlasRouter } from "./router";
+import { atlasRouter } from "../test/router";
 import {
   destinationHref,
   navigateDestination,
@@ -33,11 +33,11 @@ it("uses generated routes for reserved and Unicode identities without double enc
     selection,
     section: "atlas-section-雪",
   });
-  const href = destinationHref(destination);
+  const href = destinationHref(destination, atlasRouter);
   expect(href.split("?")[0]).toBe(
     "/records/actors:key%2Fwith%20space%3Fquery%23fragment%25%E9%9B%AA:tail",
   );
-  await navigateDestination(destination);
+  await navigateDestination(destination, undefined, atlasRouter);
   expect(
     atlasRouter.state.matches.some(
       (match) => "recordKey" in match.params && match.params.recordKey === recordKey,
@@ -62,7 +62,7 @@ it("retains repeated sorting and exact selected reading across Search navigation
       query: `?q=Leather&sort=level_desc&sort=name_asc&filter=${filter}`,
     }),
   );
-  expect(currentSearchLocation()).toMatchObject({
+  expect(currentSearchLocation(atlasRouter)).toMatchObject({
     selectedRecordKey: "equipment:armor",
   });
   expect(atlasRouter.state.location.search.sort).toEqual(["level_desc", "name_asc"]);
@@ -74,6 +74,7 @@ it("retains repeated sorting and exact selected reading across Search navigation
         selectedRecordKey: "equipment:armor",
         query: "?sort=name_desc&sort=level_asc",
       }),
+      atlasRouter,
     ),
   ).toBe(
     "/lists/a%2Fb%20%E9%9B%AA/records/equipment:armor?sort=name_desc&sort=level_asc",
@@ -94,8 +95,12 @@ it("retains the owner workspace when opening an embedded full page", async () =>
     passage: null,
     source_fingerprint: "snapshot:one",
   };
-  await navigateDestination(recordDestination({ recordKey: "actors:one", selection }));
-  const back = ownerReturnHref("actors:one", selection);
+  await navigateDestination(
+    recordDestination({ recordKey: "actors:one", selection }),
+    undefined,
+    atlasRouter,
+  );
+  const back = ownerReturnHref("actors:one", selection, atlasRouter);
   expect(back).toContain("/search/records/actors:one?q=one&sort=name_asc&focus=");
   expect(
     selectedNavigation(
@@ -131,14 +136,14 @@ it.each(["search", "list", "record"])(
               query,
             })
           : recordDestination({ ...input, recordKey: parent });
-    const directHref = destinationHref(destination);
+    const directHref = destinationHref(destination, atlasRouter);
     atlasRouter.update({
       history: createMemoryHistory({ initialEntries: [directHref] }),
     });
     await atlasRouter.load();
     expect(atlasRouter.latestLocation.state.atlasOwnerOrigin).toBeUndefined();
 
-    const returnHref = ownerReturnHref(parent, selection);
+    const returnHref = ownerReturnHref(parent, selection, atlasRouter);
     const returned = new URL(returnHref, window.location.origin);
     expect(returned.pathname).toBe(
       new URL(directHref, window.location.origin).pathname,
@@ -155,7 +160,7 @@ it.each(["search", "list", "record"])(
     expect(
       selectedNavigation(parseSearchParams(returned.search), parent, "focus"),
     ).toEqual(selection);
-    await navigatePath(returnHref);
+    await navigatePath(returnHref, atlasRouter);
     expect(
       selectedNavigation(atlasRouter.latestLocation.search, parent),
     ).toBeUndefined();
@@ -189,8 +194,13 @@ it("prefers an inherited whole-parent workspace and preserves only its explicit 
   };
   await navigateDestination(
     recordDestination({ recordKey: parent, selection: embedded }),
+    undefined,
+    atlasRouter,
   );
-  const returned = new URL(ownerReturnHref(parent, embedded), window.location.origin);
+  const returned = new URL(
+    ownerReturnHref(parent, embedded, atlasRouter),
+    window.location.origin,
+  );
   expect(returned.pathname).toBe("/search/records/spells:parent");
   expect(returned.searchParams.get("q")).toBe("parent");
   expect(returned.searchParams.get("rank")).toBe("5");
@@ -244,9 +254,14 @@ it.each(["search field", "list passage"])(
     };
     await navigateDestination(
       recordDestination({ recordKey: parent, selection: embedded }),
+      undefined,
+      atlasRouter,
     );
 
-    const returned = new URL(ownerReturnHref(parent, embedded), window.location.origin);
+    const returned = new URL(
+      ownerReturnHref(parent, embedded, atlasRouter),
+      window.location.origin,
+    );
     expect(returned.pathname).toBe(originPath);
     expect(returned.searchParams.get("q")).toBe("parent");
     expect(returned.searchParams.get("filter")).toBe("3.opaque");
@@ -280,13 +295,14 @@ it.each(["embedded", "sibling"])(
         selectedRecordKey: kind === "sibling" ? "actors:sibling" : parent,
         selection: kind === "embedded" ? selection : undefined,
       }),
+      atlasRouter,
     );
     await atlasRouter.navigate({
       ...recordDestination({ recordKey: parent, selection }),
       state: { atlasOwnerOrigin: { recordKey: parent, href: originHref } },
     });
     const returned = new URL(
-      ownerReturnHref(parent, selection),
+      ownerReturnHref(parent, selection, atlasRouter),
       window.location.origin,
     );
     expect(returned.pathname).toBe("/records/actors:parent");

@@ -87,22 +87,14 @@ impl AtlasAppService {
         &self,
         select: impl FnOnce(&AtlasRetrievalService) -> AppServiceResult<T> + Send + 'static,
     ) -> AppServiceResult<AppServiceResult<T>> {
-        self.with_saved_operation(move |runtime| {
+        self.with_saved_operation(&ReadExecutionContext::uncancellable(), move |runtime| {
             let state = runtime.read_state()?;
             let metadata = runtime
-                .reference_read(state, None)
+                .reference_read(state)
                 .map_err(AppServiceError::from)
                 .and_then(|workspace| select(workspace.retrieval()));
             Ok(metadata)
         })
-    }
-
-    /// A blocked reference workspace keeps the requested search path and its normal error.
-    pub fn keyword_only_workspace(&self) -> bool {
-        matches!(
-            self.reference_metadata(|r| Ok(!r.has_recognized_search_profiles())),
-            Ok(Ok(true))
-        )
     }
 
     pub fn readiness(&self) -> AppReadinessView {
@@ -224,25 +216,11 @@ impl AtlasAppService {
     where
         T: Send + 'static,
     {
-        self.with_prepared_workspace(execution, None, task)
-    }
-
-    pub(crate) fn with_prepared_workspace<T>(
-        &self,
-        execution: &ReadExecutionContext,
-        prepared: Option<atlas_search::PreparedQueryEmbedding>,
-        task: impl FnOnce(&mut atlas_runtime::WorkspaceRead) -> AppServiceResult<T> + Send + 'static,
-    ) -> AppServiceResult<T>
-    where
-        T: Send + 'static,
-    {
         execution.check()?;
         match &self.retrieval {
-            RetrievalBackend::Pooled(executor) => {
-                executor.submit_prepared(execution.clone(), prepared, task)
-            }
+            RetrievalBackend::Pooled(executor) => executor.submit(execution.clone(), task),
             RetrievalBackend::Command => {
-                let mut workspace = self.runtime.read_workspace(prepared)?;
+                let mut workspace = self.runtime.read_workspace()?;
                 execution.check()?;
                 task(&mut workspace)
             }
@@ -252,6 +230,7 @@ impl AtlasAppService {
     /// Load saved data once, then attach reference capabilities to that snapshot if needed.
     pub(crate) fn with_saved_detail<S, T>(
         &self,
+        execution: &ReadExecutionContext,
         open_reference: fn(
             &AtlasRuntime,
             atlas_runtime::StateRead,
@@ -287,22 +266,26 @@ impl AtlasAppService {
             }
             result
         };
-        self.with_saved_operation(task)
+        self.with_saved_operation(execution, task)
     }
 
     pub(crate) fn with_saved_operation<T>(
         &self,
+        execution: &ReadExecutionContext,
         task: impl FnOnce(&AtlasRuntime) -> AppServiceResult<T> + Send + 'static,
     ) -> AppServiceResult<T>
     where
         T: Send + 'static,
     {
-        match &self.retrieval {
+        execution.check()?;
+        let result = match &self.retrieval {
             RetrievalBackend::Pooled(executor) => {
-                executor.submit_operation(ReadExecutionContext::uncancellable(), task)
+                executor.submit_operation(execution.clone(), task)
             }
             RetrievalBackend::Command => task(&self.runtime),
-        }
+        }?;
+        execution.check()?;
+        Ok(result)
     }
 
     pub(crate) fn with_state<T>(
@@ -321,19 +304,6 @@ impl AtlasAppService {
         let result = task(&write)?;
         write.commit()?;
         Ok(result)
-    }
-
-    pub(crate) fn prepare_query(
-        &self,
-        profile: Option<&atlas_domain::SearchProfileId>,
-        text: &str,
-        mode: atlas_search::RetrievalMode,
-    ) -> AppServiceResult<Option<atlas_search::PreparedQueryEmbedding>> {
-        mode.validate_input_before_inference(text)?;
-        if !mode.uses_vector() || text.trim().is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(self.runtime.prepare_query(profile, text)?))
     }
 }
 
@@ -410,6 +380,7 @@ mod tests {
         fixture
             .worker
             .create_saved_list(atlas_app_model::CreateSavedListRequest {
+                first_item: None,
                 slug: Some("retained".into()),
                 name: "Retained".into(),
                 description: None,

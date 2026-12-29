@@ -83,9 +83,9 @@ export function CharacterEditor({
       write.characterKey !== undefined
         ? updateCharacter(write.characterKey, write.request)
         : createCharacter(write.request),
-    onError: () => void refreshCharacters(client),
+    onError: () => void refreshCharacters(client, character?.character_key),
     onSuccess: async (saved) => {
-      await refreshCharacters(client);
+      await refreshCharacters(client, saved.character_key);
       if (!saved.available) return;
       committed.current = true;
       setClosing(true);

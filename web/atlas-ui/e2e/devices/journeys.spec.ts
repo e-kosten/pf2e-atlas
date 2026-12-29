@@ -1,3 +1,5 @@
+import { addReviewedRecord } from "../reviewedAddition";
+import { addEncounterPc } from "../encounterPc";
 import { expectControlGaps } from "./controlGeometry";
 import {
   markdownSource,
@@ -236,8 +238,8 @@ test("variant comparison bounds complete documents on wide screens and stays rea
   const sourceKey = "browser-spells:spell00000000001";
   const targetKey = "browser-rules:rule000000000001";
   const [sourceResponse, targetResponse] = await Promise.all([
-    page.request.get(`/api/records/${sourceKey}`),
-    page.request.get(`/api/records/${targetKey}`),
+    page.request.post("/api/records/detail", { data: { record_key: sourceKey } }),
+    page.request.post("/api/records/detail", { data: { record_key: targetKey } }),
   ]);
   expect(sourceResponse.ok()).toBeTruthy();
   expect(targetResponse.ok()).toBeTruthy();
@@ -407,7 +409,7 @@ test("both list creation forms accept Unicode display names and use their return
     expect(directoryList.slug).not.toBe(recordList.slug);
     await expect(dialog).toBeHidden();
     const saved = await (
-      await page.request.get(`/api/lists/${recordList.list_key}`)
+      await page.request.post(`/api/lists/${recordList.list_key}/filter`, { data: {} })
     ).json();
     expect(saved.items.map((item: { record_key: string }) => item.record_key)).toEqual([
       sentinel,
@@ -530,7 +532,11 @@ test("a long saved-list choice stays bounded through a pending and failed Add", 
     await expect(trigger).toBeFocused();
     expect(writes).toBe(1);
     expect(
-      (await (await page.request.get(`/api/lists/${list.list_key}`)).json()).items,
+      (
+        await (
+          await page.request.post(`/api/lists/${list.list_key}/filter`, { data: {} })
+        ).json()
+      ).items,
     ).toHaveLength(0);
   } finally {
     release();
@@ -667,7 +673,11 @@ test("list drops retain order and geometry through delayed writes and refreshes"
     const sourceName = (await source.getAttribute("aria-label"))!;
     const persistedKeys = async () =>
       (
-        (await (await page.request.get(`/api/lists/${slug}`)).json()).items as {
+        (
+          await (
+            await page.request.post(`/api/lists/${slug}/filter`, { data: {} })
+          ).json()
+        ).items as {
           record_key: string;
         }[]
       ).map((item) => item.record_key);
@@ -1282,7 +1292,11 @@ test("list tags, editing and explicit Add survive constrained space", async ({
     }
     // Reading alone must leave the list unchanged. Add is the durable action.
     expect(
-      (await (await page.request.get(`/api/lists/${list.slug}`)).json()).items,
+      (
+        await (
+          await page.request.post(`/api/lists/${list.slug}/filter`, { data: {} })
+        ).json()
+      ).items,
     ).toHaveLength(0);
     let addArrived = false;
     const pendingAdd = new Promise<void>((resolve) => {
@@ -1324,9 +1338,11 @@ test("list tags, editing and explicit Add survive constrained space", async ({
     await noPageOverflow(page);
     await expect
       .poll(async () =>
-        (await (await page.request.get(`/api/lists/${list.slug}`)).json()).items.map(
-          (item: { record_key: string }) => item.record_key,
-        ),
+        (
+          await (
+            await page.request.post(`/api/lists/${list.slug}/filter`, { data: {} })
+          ).json()
+        ).items.map((item: { record_key: string }) => item.record_key),
       )
       .toEqual([sentinel]);
   } finally {
@@ -1351,7 +1367,7 @@ test("roster actions follow short content and stay visible while a long roster s
   const rows = participants.locator("[data-participant-key]");
   const open = () => page.goto(`/encounters/${encounter.slug}`);
   async function append(quantity: number) {
-    const response = await page.request.post(`${path}/participants/record`, {
+    const response = await addReviewedRecord(page.request, path, {
       data: { request_id: crypto.randomUUID(), record_ref: sentinel, quantity },
     });
     expect(response.ok()).toBeTruthy();
@@ -1401,7 +1417,7 @@ test("encounter strike controls send and display attack and damage variants", as
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${path}/participants/record`, {
+    const added = await addReviewedRecord(page.request, path, {
       data: { request_id: crypto.randomUUID(), record_ref: sentinel, quantity: 1 },
     });
     expect(added.ok()).toBeTruthy();
@@ -1473,7 +1489,7 @@ test("encounter references retain their owner, scroll and native destination", a
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/record`, {
+        await addReviewedRecord(page.request, path, {
           data: {
             request_id: crypto.randomUUID(),
             record_ref: sentinel,
@@ -1667,7 +1683,7 @@ test("the narrow inspector returns from initiative to the available turn action"
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${path}/participants/record`, {
+    const added = await addReviewedRecord(page.request, path, {
       data: { request_id: crypto.randomUUID(), record_ref: sentinel, quantity: 1 },
     });
     expect(added.ok()).toBeTruthy();
@@ -1705,7 +1721,7 @@ test("encounter roster, repeated Add, settings focus and HP intents survive narr
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/record`, {
+        await addReviewedRecord(page.request, path, {
           data: {
             request_id: crypto.randomUUID(),
             record_ref: sentinel,
@@ -1723,7 +1739,7 @@ test("encounter roster, repeated Add, settings focus and HP intents survive narr
     ].entries()) {
       expect(
         (
-          await page.request.post(`${path}/participants/manual`, {
+          await addEncounterPc(page, path, {
             data: {
               display_name: name,
               max_hp: 40,
@@ -2133,7 +2149,11 @@ test("list entry notes stay beneath the reader and removal confirms in place", a
     await activate(page.getByRole("button", { name: "Remove", exact: true }), info);
     await expect(remove).toBeHidden();
     expect(
-      (await (await page.request.get(`/api/lists/${list.list_key}`)).json()).items,
+      (
+        await (
+          await page.request.post(`/api/lists/${list.list_key}/filter`, { data: {} })
+        ).json()
+      ).items,
     ).toHaveLength(0);
   } finally {
     expect(
@@ -2233,7 +2253,7 @@ test(
       await expect(row).not.toContainText(/Round 1|Draft|Preparing/);
       expect(
         (
-          await page.request.post(`${path}/participants/manual`, {
+          await addEncounterPc(page, path, {
             data: { display_name: "Meris", initiative: 20, max_hp: 24, current_hp: 17 },
           })
         ).ok(),
@@ -2337,7 +2357,9 @@ test(
           })
         ).ok(),
       ).toBeTruthy();
-      const before = await (await page.request.get(`/api/lists/${slug}`)).json();
+      const before = await (
+        await page.request.post(`/api/lists/${slug}/filter`, { data: {} })
+      ).json();
       const executed: string[] = [];
       page.on("request", (request) => {
         if (
@@ -2364,7 +2386,9 @@ test(
       ).toHaveValue("");
       await expect(page.locator("[data-record-key]")).toHaveCount(0);
       expect(executed).toEqual([]);
-      const after = await (await page.request.get(`/api/lists/${slug}`)).json();
+      const after = await (
+        await page.request.post(`/api/lists/${slug}/filter`, { data: {} })
+      ).json();
       expect(after).toEqual(before);
     } finally {
       await page.request.delete(`/api/lists/${list.list_key}`);
@@ -2553,7 +2577,11 @@ test("Search linked previews add the linked record and retain the reading contex
     await expect(trigger).toBeFocused();
     expect(page.url()).toBe(url);
     expect(
-      (await (await page.request.get(`/api/lists/${list.list_key}`)).json()).items,
+      (
+        await (
+          await page.request.post(`/api/lists/${list.list_key}/filter`, { data: {} })
+        ).json()
+      ).items,
     ).toEqual([
       expect.objectContaining({ record_key: "browser-conditions:offguard00000001" }),
     ]);
@@ -2813,7 +2841,9 @@ test("record picker saves an optional entry note and brings the changed list fir
     ).toBeLessThanOrEqual(1);
     await expect.poll(() => markdownSource(note)).toBe(noteText);
     await expect(dialog).toBeVisible();
-    const beforeAdd = await page.request.get(`/api/lists/${created[0]}`);
+    const beforeAdd = await page.request.post(`/api/lists/${created[0]}/filter`, {
+      data: {},
+    });
     expect((await beforeAdd.json()).items).toEqual([]);
     await expect(note).toBeVisible();
     await noPageOverflow(page);
@@ -2896,9 +2926,8 @@ test("landing-only reader navigation reuses its raw parent document", async ({
   page.on("request", (request) => {
     const path = decodeURIComponent(new URL(request.url()).pathname);
     if (
-      path === `/api/records/${sentinel}` ||
-      (path === "/api/records/detail" &&
-        request.postDataJSON()?.record_key === sentinel)
+      path === "/api/records/detail" &&
+      request.postDataJSON()?.record_key === sentinel
     )
       parentReads++;
   });
@@ -3258,7 +3287,9 @@ test("routine budgets and check trait disclosures retain keyboard and touch read
   await expect(
     page.getByText("(7 actions; illusion, mental)", { exact: false }),
   ).toHaveCount(0);
-  const response = await page.request.get(`/api/records/${key}`);
+  const response = await page.request.post("/api/records/detail", {
+    data: { record_key: key },
+  });
   const wire = await response.json();
   const routine = wire.presentation.content.find(
     (field: { role: string }) => field.role === "routine",

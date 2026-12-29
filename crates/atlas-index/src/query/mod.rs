@@ -9,7 +9,10 @@ mod membership;
 mod prerequisites;
 pub mod root_kind;
 pub(crate) mod validation;
-pub use catalog::{QUERY_CAPABILITY_VERSION, query_capabilities};
+pub use catalog::{
+    ActorFilterMetric, QUERY_CAPABILITY_VERSION, actor_filter_metrics, field_definitions,
+    query_capabilities,
+};
 pub use cel::parse_where;
 pub(crate) use membership::{RootScope, compile_root_membership, grouped_root_counts};
 pub(crate) use prerequisites::prerequisite_members;

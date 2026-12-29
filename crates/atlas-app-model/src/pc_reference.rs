@@ -175,10 +175,9 @@ mod tests {
         let encounter =
             json!({"kind": "pathbuilder", "json": "{}", "expected_artifact_generation": "ready"});
         let save_request: SavePathbuilderPcRequest = from_value(save.clone()).unwrap();
-        let encounter_source: EncounterCharacterSource = from_value(encounter.clone()).unwrap();
+        assert!(from_value::<EncounterCharacterSource>(encounter.clone()).is_err());
         assert!(save_request.rule_links.is_empty());
         assert_eq!(to_value(save_request).unwrap(), save);
-        assert_eq!(to_value(encounter_source).unwrap(), encounter);
 
         let links = json!({"ability-key": "feats:linked0000000001"});
         let mut save = save;
@@ -191,9 +190,6 @@ mod tests {
         assert_eq!(to_value(request).unwrap(), save);
         let mut encounter = encounter;
         encounter["rule_links"] = links;
-        let source: EncounterCharacterSource = from_value(encounter.clone()).unwrap();
-        assert_eq!(to_value(source).unwrap(), encounter);
-        encounter["rule_links"] = serde_json::Value::Null;
         assert!(from_value::<EncounterCharacterSource>(encounter).is_err());
     }
 }

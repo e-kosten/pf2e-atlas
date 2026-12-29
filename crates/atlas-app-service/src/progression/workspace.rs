@@ -51,7 +51,7 @@ impl AtlasAppService {
                             .collect(),
                         _ => {
                             groups = directory::build(retrieval, category)?;
-                            if request.include_option_counts && category == Category::Ancestries {
+                            if category == Category::Ancestries {
                                 super::choices::totals::directory(
                                     &super::choices::ChoiceProjection::focused(
                                         retrieval, None, false,
@@ -106,29 +106,19 @@ impl AtlasAppService {
                     | ProgressionSubjectRead::ChoiceSources { .. }
                     | ProgressionSubjectRead::ChoiceOptions { .. }
             );
-            if request.include_option_counts && !request.include_build_choices {
-                return Err(AppServiceError::invalid_request(
-                    "The choice view is required.",
-                ));
-            }
             let pool = if choice {
                 super::collections::key(&request.key)?
             } else {
                 None
             };
-            let mut projection = request
-                .include_build_choices
-                .then(|| {
-                    super::choices::ChoiceProjection::focused(
-                        retrieval,
-                        None,
-                        matches!(pool, Some(atlas_search::PoolKey::Ancestry(_)))
-                            || choice && request.key == atlas_domain::BuildChoice::Ancestry.id(),
-                    )
-                })
-                .transpose()?;
+            let mut projection = super::choices::ChoiceProjection::focused(
+                retrieval,
+                None,
+                matches!(pool, Some(atlas_search::PoolKey::Ancestry(_)))
+                    || choice && request.key == atlas_domain::BuildChoice::Ancestry.id(),
+            )?;
             let mut result = if choice {
-                let reader = projection.as_mut().ok_or_else(not_found)?;
+                let reader = &mut projection;
                 if super::collections::slots::is_key(&request.key) {
                     super::collections::slots::read(reader, &request)?
                 } else if super::paths::selector::is_key(&request.key) {
@@ -138,13 +128,9 @@ impl AtlasAppService {
                 } else {
                     super::paths::choice(reader, &request)?
                 }
-            } else if let Some(current) = &projection
-                && let Some(result) = super::collections::spell_subject(current, &request)?
-            {
+            } else if let Some(result) = super::collections::spell_subject(&projection, &request)? {
                 result
-            } else if let Some(current) = &projection
-                && let Some(result) = super::facts::subject(current, &request)?
-            {
+            } else if let Some(result) = super::facts::subject(&projection, &request)? {
                 result
             } else {
                 if request.visit_scope.is_some() {
@@ -169,11 +155,7 @@ impl AtlasAppService {
                     entry.member_offer = Some(step.offer.clone());
                 }
             }
-            if request.include_option_counts
-                && let Some(current) = &projection
-            {
-                super::choices::totals::subject(current, &mut result)?;
-            }
+            super::choices::totals::subject(&projection, &mut result)?;
             Ok(ProgressionSubjectResponse {
                 visit_scope: request.visit_scope,
                 artifact_generation: generation,

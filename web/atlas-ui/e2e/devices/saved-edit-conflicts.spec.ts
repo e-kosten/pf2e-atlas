@@ -100,7 +100,9 @@ test("reorder in the same list view preserves an open note draft and both saves"
     await page.keyboard.press("Space");
     await expect
       .poll(async () => {
-        const response = await page.request.get(`/api/lists/${slug}`);
+        const response = await page.request.post(`/api/lists/${slug}/filter`, {
+          data: {},
+        });
         expect(response.ok()).toBeTruthy();
         return (await response.json()).items.map(
           (item: { record_key: string }) => item.record_key,
@@ -112,7 +114,7 @@ test("reorder in the same list view preserves an open note draft and both saves"
     await expect(
       region.getByText("Edited after opening", { exact: true }),
     ).toBeVisible();
-    const saved = await page.request.get(`/api/lists/${slug}`);
+    const saved = await page.request.post(`/api/lists/${slug}/filter`, { data: {} });
     expect(
       (await saved.json()).items.map((item: { record_key: string; note?: string }) => [
         item.record_key,

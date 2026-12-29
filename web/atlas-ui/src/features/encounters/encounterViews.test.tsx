@@ -45,7 +45,7 @@ import { EncounterIndexView } from "./EncounterIndexView";
 import { useEncounterQuery } from "./useEncounterQuery";
 import { EditEncounterForm } from "./EncounterModals";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
-import { atlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
 import { RouterTestContext } from "../../test/router";
 
 function DirectEncounterEditor({ route }: { route: { slug: string } }) {
@@ -53,7 +53,7 @@ function DirectEncounterEditor({ route }: { route: { slug: string } }) {
     <EncounterDetailView
       route={route}
       onCloseDirectEditor={(slug) =>
-        navigateDestination(encounterDestination({ slug }))
+        navigateDestination(encounterDestination({ slug }), undefined, atlasRouter)
       }
     />
   );
@@ -72,10 +72,10 @@ const apiMocks = vi.hoisted(() => ({
   getEncounterTurnReview: vi.fn(),
   advanceEncounterTurn: vi.fn(),
   handleEncounterOutgoingTurn: vi.fn(),
-  addEncounterManualParticipant: vi.fn(),
   addEncounterCharacter: vi.fn(),
   addEncounterParticipantCondition: vi.fn(),
   addEncounterRecordParticipant: vi.fn(),
+  compareEncounterAddition: vi.fn(),
   createEncounter: vi.fn(),
   deleteEncounter: vi.fn(),
   getEncounter: vi.fn(),
@@ -115,10 +115,10 @@ vi.mock("../../api/atlasApi", async (importOriginal) => ({
   getEncounterTurnReview: apiMocks.getEncounterTurnReview,
   advanceEncounterTurn: apiMocks.advanceEncounterTurn,
   handleEncounterOutgoingTurn: apiMocks.handleEncounterOutgoingTurn,
-  addEncounterManualParticipant: apiMocks.addEncounterManualParticipant,
   addEncounterCharacter: apiMocks.addEncounterCharacter,
   addEncounterParticipantCondition: apiMocks.addEncounterParticipantCondition,
   addEncounterRecordParticipant: apiMocks.addEncounterRecordParticipant,
+  compareEncounterAddition: apiMocks.compareEncounterAddition,
   createEncounter: apiMocks.createEncounter,
   deleteEncounter: apiMocks.deleteEncounter,
   getEncounter: apiMocks.getEncounter,
@@ -393,11 +393,12 @@ describe("encounter views", () => {
     apiMocks.getEncounterConditionDefinitions.mockResolvedValue(
       conditionDefinitionsFixture(),
     );
-    apiMocks.getRecordDetail.mockImplementation((recordKey: string) =>
-      Promise.resolve({
-        ...recordDetailFixture(recordKey),
-        artifact_generation: "generation-a",
-      }),
+    apiMocks.getRecordDetail.mockImplementation(
+      ({ record_key: recordKey }: { record_key: string }) =>
+        Promise.resolve({
+          ...recordDetailFixture(recordKey),
+          artifact_generation: "generation-a",
+        }),
     );
     apiMocks.searchPage.mockImplementation(async (request: SearchResultsRequest) => ({
       ...searchResultsFixture(),
@@ -422,6 +423,16 @@ describe("encounter views", () => {
     const receipt = {
       encounter_key: encounterIndexFixture().encounters[0].encounter_key,
     };
+    apiMocks.compareEncounterAddition.mockImplementation(
+      async (encounter_key, { addition }) => ({
+        encounter_key,
+        record_key: addition.record_ref,
+        revision: serverEncounter.revision,
+        artifact_generation: serverEncounter.artifact_generation,
+        current: serverEncounter.difficulty,
+        projected: serverEncounter.difficulty,
+      }),
+    );
     apiMocks.advanceEncounterTurn.mockResolvedValue({
       ...receipt,
       boundary_key: "outgoing",
@@ -433,7 +444,6 @@ describe("encounter views", () => {
       apiMocks.updateEncounter,
       apiMocks.updateEncounterParticipant,
       apiMocks.addEncounterRecordParticipant,
-      apiMocks.addEncounterManualParticipant,
       apiMocks.reorderEncounterParticipant,
       apiMocks.removeEncounterParticipant,
       apiMocks.addEncounterParticipantCondition,
@@ -634,6 +644,7 @@ describe("encounter views", () => {
     const editor = within(await screen.findByRole("dialog", { name: "Settings" }));
     expect(apiMocks.getEncounterSettings).toHaveBeenCalledExactlyOnceWith(
       "encounter_ambush",
+      expect.any(AbortSignal),
     );
     const name = editor.getByLabelText("Name");
     fireEvent.change(name, { target: { value: "My name" } });
@@ -873,7 +884,10 @@ describe("encounter views", () => {
           exact: true,
         }),
       );
-      expect(apiMocks.getEncounter).toHaveBeenLastCalledWith("encounter_ambush");
+      expect(apiMocks.getEncounter).toHaveBeenLastCalledWith(
+        "encounter_ambush",
+        expect.any(AbortSignal),
+      );
       expect(name).toHaveValue("My name");
       if (surface === "direct link") {
         fireEvent.click(
@@ -885,7 +899,10 @@ describe("encounter views", () => {
       await waitFor(() =>
         expect(markdownSource(editor.getByLabelText("Note"))).toBe("Fresh note"),
       );
-      expect(apiMocks.getEncounter).toHaveBeenLastCalledWith("encounter_ambush");
+      expect(apiMocks.getEncounter).toHaveBeenLastCalledWith(
+        "encounter_ambush",
+        expect.any(AbortSignal),
+      );
       expect(editor.getByLabelText("Name")).toBe(name);
       fireEvent.click(editor.getByRole("button", { name: "Save" }));
       await waitFor(() =>
@@ -905,7 +922,10 @@ describe("encounter views", () => {
         await waitFor(() =>
           expect(screen.getByLabelText("Name")).toHaveValue("Replacement"),
         );
-        expect(apiMocks.getEncounter).toHaveBeenLastCalledWith("ambush");
+        expect(apiMocks.getEncounter).toHaveBeenLastCalledWith(
+          "ambush",
+          expect.any(AbortSignal),
+        );
       }
     },
   );
@@ -1041,7 +1061,10 @@ describe("encounter views", () => {
     const save = screen.getByRole("button", { name: "Save" });
     fireEvent.click(save);
     const keepName = await screen.findByRole("button", { name: "Keep mine for Name" });
-    expect(apiMocks.getEncounter).toHaveBeenCalledWith("encounter_ambush");
+    expect(apiMocks.getEncounter).toHaveBeenCalledWith(
+      "encounter_ambush",
+      expect.any(AbortSignal),
+    );
     expect(
       within(screen.getByRole("group", { name: "Name" })).getByText("Other name", {
         exact: false,
@@ -1124,8 +1147,8 @@ describe("encounter views", () => {
     expect(name).toHaveValue("My name");
     expect(apiMocks.updateEncounter).toHaveBeenCalledOnce();
     expect(apiMocks.getEncounter.mock.calls.slice(-2)).toEqual([
-      ["encounter_ambush"],
-      ["encounter_ambush"],
+      ["encounter_ambush", expect.any(AbortSignal)],
+      ["encounter_ambush", expect.any(AbortSignal)],
     ]);
 
     fireEvent.click(save);
@@ -1150,6 +1173,11 @@ describe("encounter views", () => {
       expect(apiMocks.getEncounterConditionDefinitions).toHaveBeenCalledWith(
         "encounter_ambush",
         "participant_a",
+        expect.any(AbortSignal),
+        {
+          expected_revision: Number.MAX_SAFE_INTEGER,
+          expected_artifact_generation: "generation-a",
+        },
       ),
     );
   });
@@ -2111,8 +2139,10 @@ describe("encounter views", () => {
 
     await waitFor(() =>
       expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-        "rules:linked",
-        expect.objectContaining({ expected_artifact_generation: "generation-a" }),
+        expect.objectContaining({
+          record_key: "rules:linked",
+          expected_artifact_generation: "generation-a",
+        }),
         expect.any(AbortSignal),
       ),
     );
@@ -2145,8 +2175,10 @@ describe("encounter views", () => {
     fireEvent.click(linkedRuleButtonAfterReselect);
     await waitFor(() =>
       expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-        "rules:linked",
-        expect.objectContaining({ expected_artifact_generation: "generation-a" }),
+        expect.objectContaining({
+          record_key: "rules:linked",
+          expected_artifact_generation: "generation-a",
+        }),
         expect.any(AbortSignal),
       ),
     );
@@ -2549,6 +2581,9 @@ describe("encounter views", () => {
     fireEvent.change(within(dialog).getByLabelText("Quantity"), {
       target: { value: "2" },
     });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
 
     await waitFor(() =>
@@ -2557,6 +2592,8 @@ describe("encounter views", () => {
         {
           request_id: expect.any(String),
           record_ref: "actors:goblin",
+          expected_revision: 0,
+          expected_artifact_generation: "generation-a",
           quantity: 2,
           participant_variant: "elite",
         },
@@ -2567,13 +2604,18 @@ describe("encounter views", () => {
     );
     expect(search).toHaveValue("goblin");
     expect(within(dialog).getByText("Added 2 × Goblin Warrior.")).toBeVisible();
-    expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled();
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
+    );
     apiMocks.addEncounterRecordParticipant.mockRejectedValueOnce(
       new Error("Lost response"),
     );
     fireEvent.change(within(dialog).getByLabelText("Quantity"), {
       target: { value: "3" },
     });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
     await waitFor(() =>
       expect(apiMocks.addEncounterRecordParticipant).toHaveBeenLastCalledWith(
@@ -2581,6 +2623,8 @@ describe("encounter views", () => {
         {
           request_id: expect.any(String),
           record_ref: "actors:goblin",
+          expected_revision: 0,
+          expected_artifact_generation: "generation-a",
           quantity: 3,
         },
       ),
@@ -2634,6 +2678,9 @@ describe("encounter views", () => {
     fireEvent.change(within(dialog).getByLabelText("Quantity"), {
       target: { value: "2" },
     });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
+    );
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
     await within(dialog).findByText("Saved, but the encounter could not refresh");
     expect(within(dialog).getByLabelText("Quantity")).toHaveValue("2");
@@ -3357,6 +3404,7 @@ describe("encounter views", () => {
     await waitFor(() =>
       expect(apiMocks.getEncounterSettings).toHaveBeenLastCalledWith(
         "encounter_ambush",
+        expect.any(AbortSignal),
       ),
     );
     expect(screen.queryByRole("dialog", { name: "Settings" })).toBeNull();
@@ -3390,6 +3438,7 @@ describe("encounter views", () => {
     await waitFor(() =>
       expect(apiMocks.getEncounterSettings).toHaveBeenLastCalledWith(
         "encounter_ambush",
+        expect.any(AbortSignal),
       ),
     );
     const newer = {
@@ -3812,7 +3861,10 @@ describe("encounter views", () => {
     await waitFor(() => expect(screen.getByLabelText("Name")).toHaveValue("Other"));
     await act(async () => saving.resolve({ encounter_key: "encounter_ambush" }));
     await waitFor(() =>
-      expect(apiMocks.getEncounter).toHaveBeenCalledWith("encounter_ambush"),
+      expect(apiMocks.getEncounter).toHaveBeenCalledWith(
+        "encounter_ambush",
+        expect.any(AbortSignal),
+      ),
     );
     expect(window.location.pathname).toBe("/encounters/other/edit");
     expect(screen.getByLabelText("Name")).toHaveValue("Other");
@@ -4181,16 +4233,13 @@ function participantFixture(
     participant_kind: "creature",
     participant_variant: "normal",
     status: "active",
-    position: 1,
     display_name: "Participant",
     side: "enemy",
-    initiative_order: 1,
     temporary_hp: 0,
     defeated: false,
     hazard_disabled: false,
     cast_unavailable_reason: null,
     hidden: false,
-    note_hint: null,
     conditions: [],
     ...overrides,
   };

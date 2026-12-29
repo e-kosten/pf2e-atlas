@@ -1,6 +1,7 @@
 use super::*;
 use atlas_app_model::{
-    EncounterDifficultyAddition, EncounterDifficultyComparison, PreviewEncounterDifficultyRequest,
+    CompareEncounterAdditionRequest, EncounterDifficultyAddition, EncounterDifficultyComparison,
+    PreviewEncounterDifficultyRequest,
 };
 
 impl AtlasAppService {
@@ -12,7 +13,13 @@ impl AtlasAppService {
             &crate::ReadExecutionContext::uncancellable(),
             move |session| {
                 let reference = local_reference(EncounterDifficultyReferenceInput::default());
-                let (_, current, projected) = project_addition(session, &[], reference, addition)?;
+                let (_, current, projected) = project_addition(
+                    session,
+                    &[],
+                    reference,
+                    addition,
+                    &crate::ReadExecutionContext::uncancellable(),
+                )?;
                 Ok(atlas_app_model::DraftEncounterPreviewView {
                     artifact_generation: session.retrieval().artifact_generation()?,
                     current,
@@ -27,33 +34,46 @@ impl AtlasAppService {
         encounter_ref: &str,
         request: PreviewEncounterDifficultyRequest,
     ) -> AppServiceResult<EncounterDifficultyView> {
+        self.preview_encounter_difficulty_with_execution(
+            encounter_ref,
+            request,
+            &crate::ReadExecutionContext::uncancellable(),
+        )
+    }
+
+    pub fn preview_encounter_difficulty_with_execution(
+        &self,
+        encounter_ref: &str,
+        request: PreviewEncounterDifficultyRequest,
+        execution: &crate::ReadExecutionContext,
+    ) -> AppServiceResult<EncounterDifficultyView> {
         let reference = local_reference(request.reference);
         reference.validate()?;
-        if let Some(addition) = &request.addition {
-            super::super::record_addition::validate_quantity(addition.quantity)?;
-        }
-        let initial = self.with_state(|session| {
-            session
-                .local_state()?
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::super::projection::encounter_not_found(encounter_ref))
-        })?;
-        if request.addition.is_none()
-            && !initial.participants.iter().any(|p| {
-                p.record_key
-                    .as_deref()
-                    .is_some_and(|key| atlas_domain::RecordKey::parse(key).is_ok())
-            })
-        {
-            guard_revision(&initial.encounter, request.expected_revision)?;
-            return Ok(project(reference, &initial.participants, |_| None));
-        }
         let encounter_ref = encounter_ref.to_owned();
-        // One workspace snapshot owns saved state and all source-backed XP inputs.
-        self.with_workspace(
-            &crate::ReadExecutionContext::uncancellable(),
-            move |session| read_preview(session, &encounter_ref, request, reference),
+        let projection = execution.clone();
+        self.with_saved_detail(
+            execution,
+            atlas_runtime::AtlasRuntime::record_detail_read,
+            move |state| {
+                let (snapshot, linked) =
+                    super::super::workflow::encounter_roster(state, &encounter_ref)?;
+                guard_revision(&snapshot.encounter, request.expected_revision)?;
+                Ok((snapshot, linked))
+            },
+            move |snapshot, session| {
+                let mut records = Default::default();
+                if let Some(session) = session? {
+                    super::super::hydration::load_participant_sources(
+                        session.retrieval_mut(),
+                        &snapshot.participants,
+                        &mut records,
+                        &projection,
+                    )?;
+                }
+                Ok(project(reference, &snapshot.participants, |key| {
+                    records.get(key)
+                }))
+            },
         )
     }
 
@@ -61,66 +81,69 @@ impl AtlasAppService {
     pub fn compare_encounter_addition(
         &self,
         encounter_ref: &str,
-        expected_revision: Option<i64>,
+        request: CompareEncounterAdditionRequest,
         overrides: EncounterDifficultyReferenceInput,
-        addition: EncounterDifficultyAddition,
     ) -> AppServiceResult<EncounterDifficultyComparison> {
-        super::super::record_addition::validate_quantity(addition.quantity)?;
-        let encounter_ref = encounter_ref.to_owned();
-        self.with_workspace(
+        self.compare_encounter_addition_with_execution(
+            encounter_ref,
+            request,
+            overrides,
             &crate::ReadExecutionContext::uncancellable(),
-            move |session| {
-                let snapshot = session
-                    .local_state()?
-                    .encounters()
-                    .get_with_participants(&encounter_ref)?
-                    .ok_or_else(|| super::super::projection::encounter_not_found(&encounter_ref))?;
-                if let Some(expected) = expected_revision {
-                    guard_revision(&snapshot.encounter, expected)?;
-                }
-                let reference = with_overrides(snapshot.encounter.difficulty_reference, overrides)?;
-                let (record_key, current, projected) =
-                    project_addition(session, &snapshot.participants, reference, addition)?;
-                Ok(EncounterDifficultyComparison {
-                    record_key,
-                    encounter_key: snapshot.encounter.encounter_key,
-                    revision: snapshot.encounter.revision,
-                    artifact_generation: session.retrieval().artifact_generation()?,
-                    current,
-                    projected,
-                })
-            },
         )
     }
-}
 
-fn read_preview(
-    session: &mut atlas_runtime::WorkspaceRead,
-    encounter_ref: &str,
-    request: PreviewEncounterDifficultyRequest,
-    reference: EncounterDifficultyReference,
-) -> AppServiceResult<EncounterDifficultyView> {
-    let snapshot = session
-        .local_state()?
-        .encounters()
-        .get_with_participants(encounter_ref)?
-        .ok_or_else(|| super::super::projection::encounter_not_found(encounter_ref))?;
-    guard_revision(&snapshot.encounter, request.expected_revision)?;
-    if let Some(addition) = request.addition {
-        let (_, _, mut projected) =
-            project_addition(session, &snapshot.participants, reference, addition)?;
-        projected.addition_generation = Some(session.generation()?);
-        return Ok(projected);
+    pub fn compare_encounter_addition_with_execution(
+        &self,
+        encounter_ref: &str,
+        request: CompareEncounterAdditionRequest,
+        overrides: EncounterDifficultyReferenceInput,
+        execution: &crate::ReadExecutionContext,
+    ) -> AppServiceResult<EncounterDifficultyComparison> {
+        let CompareEncounterAdditionRequest {
+            expected_revision,
+            expected_artifact_generation,
+            addition,
+        } = request;
+        super::super::record_addition::validate_quantity(addition.quantity)?;
+        let encounter_ref = encounter_ref.to_owned();
+        let projection = execution.clone();
+        self.with_workspace(execution, move |session| {
+            let snapshot = session
+                .local_state()?
+                .encounters()
+                .get_with_participants(&encounter_ref)?
+                .ok_or_else(|| super::super::projection::encounter_not_found(&encounter_ref))?;
+            if let Some(expected) = expected_revision {
+                guard_revision(&snapshot.encounter, expected)?;
+            }
+            let generation = session.generation()?;
+            if let Some(expected) = expected_artifact_generation
+                && expected != generation
+            {
+                return Err(crate::AppServiceError::artifact_generation_changed(
+                    &expected,
+                    &generation,
+                    atlas_app_model::AppRecoverableAction::ReloadRecord,
+                ));
+            }
+            let reference = with_overrides(snapshot.encounter.difficulty_reference, overrides)?;
+            let (record_key, current, projected) = project_addition(
+                session,
+                &snapshot.participants,
+                reference,
+                addition,
+                &projection,
+            )?;
+            Ok(EncounterDifficultyComparison {
+                record_key,
+                encounter_key: snapshot.encounter.encounter_key,
+                revision: snapshot.encounter.revision,
+                artifact_generation: generation,
+                current,
+                projected,
+            })
+        })
     }
-    let mut records = std::collections::BTreeMap::new();
-    super::super::hydration::load_participant_sources(
-        session.retrieval_mut(),
-        &snapshot.participants,
-        &mut records,
-    )?;
-    Ok(project(reference, &snapshot.participants, |key| {
-        records.get(key)
-    }))
 }
 
 fn project_addition(
@@ -128,6 +151,7 @@ fn project_addition(
     participants: &[EncounterParticipant],
     reference: EncounterDifficultyReference,
     addition: EncounterDifficultyAddition,
+    execution: &crate::ReadExecutionContext,
 ) -> AppServiceResult<(String, EncounterDifficultyView, EncounterDifficultyView)> {
     super::super::record_addition::validate_quantity(addition.quantity)?;
     let mut records = std::collections::BTreeMap::new();
@@ -135,7 +159,9 @@ fn project_addition(
         session.retrieval_mut(),
         participants,
         &mut records,
+        execution,
     )?;
+    execution.check()?;
     let current = project(reference, participants, |key| records.get(key));
     let mut view = current.clone();
     let key =
@@ -253,18 +279,15 @@ mod tests {
         }
         let before = f.worker.encounter(&encounter.encounter_key).unwrap();
         let key = encounter.encounter_key.clone();
-        let request = PreviewEncounterDifficultyRequest {
-            expected_revision: before.revision,
-            reference: EncounterDifficultyReferenceInput {
-                party_level: Some(5),
-                party_size: Some(4),
-            },
-            addition: Some(EncounterDifficultyAddition {
-                creature_scenario: None,
-                record_ref: "actors:aaaaaaaaaaaaaaaa".into(),
-                quantity: 1,
-                participant_variant: Some(EncounterParticipantVariantView::Weak),
-            }),
+        let reference = local_reference(EncounterDifficultyReferenceInput {
+            party_level: Some(5),
+            party_size: Some(4),
+        });
+        let addition = EncounterDifficultyAddition {
+            creature_scenario: None,
+            record_ref: "actors:aaaaaaaaaaaaaaaa".into(),
+            quantity: 1,
+            participant_variant: Some(EncounterParticipantVariantView::Weak),
         };
         let (preview, metrics, authored, baselines) = f
             .worker
@@ -274,8 +297,18 @@ mod tests {
                     workspace.retrieval().reset_read_metrics();
                     crate::presentation::actor::authored_projection_count(true);
                     super::super::super::mechanics::baseline_count(true);
-                    let reference = local_reference(request.reference);
-                    let view = read_preview(workspace, &key, request, reference)?;
+                    let roster = workspace
+                        .local_state()?
+                        .encounters()
+                        .get_with_participants(&key)?
+                        .unwrap();
+                    let (_, _, view) = project_addition(
+                        workspace,
+                        &roster.participants,
+                        reference,
+                        addition,
+                        &crate::ReadExecutionContext::uncancellable(),
+                    )?;
                     Ok((
                         view,
                         workspace.retrieval().read_metrics(),

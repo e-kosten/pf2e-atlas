@@ -5,7 +5,6 @@ import type {
   ProgressionAccessPoolKind,
   ProgressionConnectionScope,
   ProgressionFamilyDetails,
-  ProgressionFeatGroupPool,
   ProgressionOutcomeSectionKind,
   ProgressionPathAccessKind,
   ProgressionAccessOccurrenceView,
@@ -22,7 +21,7 @@ import {
   orderSections,
   orderListSections,
   optionRulesFor,
-  featSection,
+  heritageFeatSection,
   type SectionKind,
 } from "./progressionSections";
 
@@ -149,12 +148,6 @@ const placement = {
     "archetype",
     "class",
     "other",
-  ),
-  catalogs: all<ProgressionFeatGroupPool["kind"]>()(
-    "class",
-    "ancestry",
-    "heritage",
-    "archetype",
   ),
   pools: all<ProgressionAccessPoolKind>()(
     "class_archetype_dedication",
@@ -376,19 +369,9 @@ it("places each record mechanism by direction and separates native ancestry from
       kind === "declared_grant" ? "granted_by" : "providers",
     );
     if (mechanism.kind === "ancestry_feat") {
-      expect(accessSection(route, true, undefined, true).kind).toBe("native_ancestry");
+      expect(accessSection(route, true, true).kind).toBe("native_ancestry");
       expect(
-        accessSection(route, false, {
-          details: { kind: "heritage", versatile: true },
-          feat_pools: [
-            {
-              label: "Elf",
-              level_kind: "printed",
-              pool: { kind: "heritage", trait_key: "elf" },
-              selections: [{ kind: "any" }],
-            },
-          ],
-        }),
+        accessSection({ ...route, section_heading: "Elf feats" }, false),
       ).toMatchObject({
         kind: "heritage_feats",
         key: '["heritage_feats","elf"]',
@@ -455,7 +438,7 @@ it("merges only matching jumps and keeps focus through late insertions and same-
     body: <button>Existing provider</button>,
   };
   const pools = ["first", "second"].map((trait_key) => ({
-    ...featSection({ kind: "heritage", trait_key }, "Same"),
+    ...heritageFeatSection(trait_key, "Same feats"),
     body: trait_key,
   }));
   const parts = [...pools, providers, { ...section("required_by"), body: "Dependent" }];

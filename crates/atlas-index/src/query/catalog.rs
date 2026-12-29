@@ -1908,6 +1908,61 @@ pub(crate) fn descriptor(
 #[cfg(test)]
 thread_local! {pub(crate) static DESCRIPTOR_EXPORTS:std::cell::Cell<usize> = const {std::cell::Cell::new(0)};}
 
+/// Borrow executable fields without materializing a discovery export.
+pub fn field_definitions()
+-> Result<impl Iterator<Item = &'static QueryFieldDefinition>, atlas_domain::QueryError> {
+    Ok(descriptors()?
+        .iter()
+        .map(|descriptor| &descriptor.definition))
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum ActorFilterMetric {
+    AbilityModifier(&'static str),
+    SkillModifier(&'static str),
+    SkillRank(&'static str),
+}
+
+/// Group the fields by the same projection bindings used to build this catalog.
+/// These hints never participate in query compilation or the catalog fingerprint.
+pub fn actor_filter_metrics() -> Result<
+    &'static std::collections::BTreeMap<&'static str, ActorFilterMetric>,
+    atlas_domain::QueryError,
+> {
+    use ActorFilterMetric::*;
+    static METRICS: OnceLock<std::collections::BTreeMap<&str, ActorFilterMetric>> = OnceLock::new();
+    let descriptors = descriptors()?;
+    Ok(METRICS.get_or_init(|| {
+        let columns =
+            crate::projections::ABILITY_FIELDS
+                .iter()
+                .map(|&(key, column)| (column, AbilityModifier(key)))
+                .chain(crate::projections::SKILL_FIELDS.iter().flat_map(
+                    |&(key, modifier, rank)| {
+                        [(modifier, SkillModifier(key)), (rank, SkillRank(key))]
+                    },
+                ))
+                .collect::<std::collections::BTreeMap<_, _>>();
+        descriptors
+            .iter()
+            .filter_map(|descriptor| {
+                if descriptor.definition.scope.is_none()
+                    && let Binding::Family {
+                        table: "actor_projection",
+                        column,
+                        ..
+                    } = descriptor.binding
+                {
+                    return columns
+                        .get(column)
+                        .map(|metric| (descriptor.definition.id.as_str(), *metric));
+                }
+                None
+            })
+            .collect()
+    }))
+}
+
 pub fn query_capabilities() -> Result<QueryCapability, atlas_domain::QueryError> {
     #[cfg(test)]
     DESCRIPTOR_EXPORTS.with(|count| count.set(count.get() + 1));

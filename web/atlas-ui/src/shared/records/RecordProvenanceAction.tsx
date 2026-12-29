@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { referenceDestination, useReferenceHelpNavigation } from "./ReferenceHelp";
 import { BookCopy } from "lucide-react";
@@ -11,6 +12,7 @@ export function RecordProvenanceAction({
   help: ReferenceHelpView;
   title?: string;
 }) {
+  const atlasRouter = useRouter();
   const label = title ? `Open general entry: ${title}` : "Open general entry";
   const openHelp = useReferenceHelpNavigation();
   return (
@@ -18,6 +20,7 @@ export function RecordProvenanceAction({
       outlined
       href={destinationHref(
         referenceDestination(help.destination, help.definition_key),
+        atlasRouter,
       )}
       label={label}
       icon={<BookCopy size={16} aria-hidden="true" />}

@@ -143,7 +143,7 @@ mod tests {
             assert!(product_link(&base, &base.join(path).unwrap()), "{path}");
         }
         for path in [
-            "/api/records/items%3Aid",
+            "/api/records/detail",
             "/assets/index.js",
             "/unknown",
             "/settings",

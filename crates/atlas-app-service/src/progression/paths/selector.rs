@@ -437,13 +437,9 @@ pub(in crate::progression) fn read(
     selector.validate(reader, &path.answers)?;
     let members = selector.members(&path.answers);
     let trace = selector.trace(&path, &members)?;
-    let counts = request.include_option_counts;
-    let mut link = selector.link(&path, &members)?;
-    if !counts {
-        link.option_count = None;
-    }
+    let link = selector.link(&path, &members)?;
     let options = |keys: &BTreeSet<RecordKey>, offset| -> AppServiceResult<_> {
-        let mut page = selector.options(reader, &path.answers, keys, offset, counts)?;
+        let mut page = selector.options(reader, &path.answers, keys, offset, true)?;
         // Membership lookup returns only requested rows, without narrowing
         // the identity of the offer that supplied them.
         page.step = link.step.clone();

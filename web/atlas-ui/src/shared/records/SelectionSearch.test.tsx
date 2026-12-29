@@ -1,11 +1,5 @@
-import {
-  act,
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { SearchProfileProvider } from "../../test/SearchProfileProvider";
 import { navigateDestination } from "../../app/navigation";
 import { SelectionSearch } from "./SelectionSearch";

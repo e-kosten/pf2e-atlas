@@ -10,11 +10,11 @@ import {
   buildSearchRequest,
 } from "../../shared/filters/searchState";
 import { TraitView } from "./TraitView";
-import type { TraitDetailView, TraitRecordsRequest } from "../../generated/atlas";
+import type { DefinitionDetailView, TraitRecordsRequest } from "../../generated/atlas";
 import { detailFixture, summaryFixture } from "../../test/fixtures";
 
 const api = vi.hoisted(() => ({
-  getTraitDetail: vi.fn(),
+  getDefinitionDetail: vi.fn(),
   getTraitRecords: vi.fn(),
   getRecordDetail: vi.fn(),
   searchPage: vi.fn(),
@@ -23,8 +23,8 @@ vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   ...api,
 }));
-const definition: TraitDetailView = {
-  trait_key: "trait:agile",
+const definition: DefinitionDetailView = {
+  definition_key: "trait:agile",
   label: "Agile",
   artifact_generation: "generation-one",
   content: {
@@ -36,16 +36,27 @@ const definition: TraitDetailView = {
     },
     references: [],
   },
-  catalogs: ["weaponTraits"],
-  source_revision: "source-pin",
-  indexing_locale: "en",
+  help: null,
+  publications: [],
+  notices: [],
+  related_filters: [
+    {
+      label: "With this trait",
+      predicate: {
+        kind: "set_match",
+        field: "traits",
+        op: "includes_any",
+        values: ["agile"],
+      },
+    },
+  ],
 };
 beforeEach(() => {
   history.replaceState(null, "", "/traits/trait:agile");
   api.getRecordDetail
     .mockReset()
     .mockResolvedValue(detailFixture("actors:creature", "Creature"));
-  api.getTraitDetail.mockReset().mockResolvedValue(definition);
+  api.getDefinitionDetail.mockReset().mockResolvedValue(definition);
   api.searchPage.mockReset();
   api.getTraitRecords.mockReset().mockImplementation(async () => ({
     search_profile: null,
@@ -99,9 +110,9 @@ it("retains the definition and focus during failed same-trait refresh", async ()
   member.focus();
   const scroll = member.closest(".detail-panel")!;
   scroll.scrollTop = 120;
-  api.getTraitDetail.mockRejectedValueOnce(new Error("Refresh failed"));
+  api.getDefinitionDetail.mockRejectedValueOnce(new Error("Refresh failed"));
   await act(async () => {
-    await client.invalidateQueries({ queryKey: ["trait-detail"] });
+    await client.invalidateQueries({ queryKey: ["definition-detail"] });
   });
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Previously loaded content remains below.",
@@ -111,7 +122,7 @@ it("retains the definition and focus during failed same-trait refresh", async ()
   expect(scroll.scrollTop).toBe(120);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
-  expect(api.getTraitDetail).toHaveBeenCalledTimes(3);
+  expect(api.getDefinitionDetail).toHaveBeenCalledTimes(3);
   expect(screen.getByText("Multiple attack penalty is reduced.")).toBeVisible();
 });
 it("shares the normal document identity chrome without routine navigation or refresh controls", async () => {
@@ -162,7 +173,7 @@ it("offers generation recovery only after a stale association and rereads the tr
     name: "Reload trait",
   });
   expect(screen.getByRole("status")).toHaveTextContent("Reference collection changed");
-  api.getTraitDetail.mockResolvedValue({
+  api.getDefinitionDetail.mockResolvedValue({
     ...definition,
     artifact_generation: "generation-two",
   });
@@ -187,7 +198,7 @@ it("offers generation recovery only after a stale association and rereads the tr
 it.each([undefined, "?tab=references", "?tab=similar"])(
   "uses the generic missing destination for a bodyless trait URL %s",
   async (query) => {
-    api.getTraitDetail.mockResolvedValueOnce({
+    api.getDefinitionDetail.mockResolvedValueOnce({
       ...definition,
       content: null,
     });
@@ -207,9 +218,9 @@ it("stops presenting the trait page when a successful refresh removes its conten
   const client = setup();
   expect(await screen.findByText("Multiple attack penalty is reduced.")).toBeVisible();
   await screen.findByRole("heading", { name: "With this trait" });
-  api.getTraitDetail.mockResolvedValue({ ...definition, content: null });
+  api.getDefinitionDetail.mockResolvedValue({ ...definition, content: null });
   await act(async () => {
-    await client.invalidateQueries({ queryKey: ["trait-detail"] });
+    await client.invalidateQueries({ queryKey: ["definition-detail"] });
   });
   expect(await screen.findByText("Link not found")).toBeVisible();
   expect(screen.queryByText("Multiple attack penalty is reduced.")).toBeNull();
@@ -251,8 +262,10 @@ it("keeps exact embedded membership addresses in native links and navigation", a
   const drawer = await screen.findByRole("dialog");
   expect(drawer).toBeVisible();
   expect(api.getRecordDetail).toHaveBeenCalledWith(
-    "actors:creature",
-    expect.objectContaining({ embedded_path: navigation.embedded_path }),
+    expect.objectContaining({
+      record_key: "actors:creature",
+      embedded_path: navigation.embedded_path,
+    }),
     expect.any(AbortSignal),
   );
   expect(location.pathname).toBe("/traits/trait:agile");

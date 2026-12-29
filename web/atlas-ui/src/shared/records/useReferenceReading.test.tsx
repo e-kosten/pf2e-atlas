@@ -38,7 +38,6 @@ it("sends an explicit zero rank to the detail service", async () => {
   });
   await waitFor(() => expect(result.current.detail?.selected.spell_rank).toBe(0));
   expect(api).toHaveBeenCalledWith(
-    "spells:cantrip",
     {
       record_key: "spells:cantrip",
       embedded_path: [],
@@ -72,7 +71,6 @@ it("reopens a returned multi-field projection in its generation without loading 
     expect(result.current.detail?.selected_fields).toEqual(detail.selected_fields),
   );
   expect(api).toHaveBeenCalledWith(
-    detail.record.record_key,
     {
       ...recordDetailRequest(detail.selected),
       fields: detail.selected_fields,
@@ -112,7 +110,6 @@ it("requests the specified generation for retained roots, and selector markup on
   );
   await waitFor(() =>
     expect(api).toHaveBeenLastCalledWith(
-      "actors:ghoul",
       {
         ...recordDetailRequest(
           rootNavigation("actors:ghoul"),
@@ -128,7 +125,6 @@ it("requests the specified generation for retained roots, and selector markup on
   act(() => result.current.inspect({ navigation: rootNavigation("items:linked") }));
   await waitFor(() =>
     expect(api).toHaveBeenLastCalledWith(
-      "items:linked",
       {
         ...recordDetailRequest(
           rootNavigation("items:linked"),
@@ -163,7 +159,6 @@ it.each([null, "/system/description/value"])(
     await waitFor(() => expect(result.current.error).toBe(changed));
     expect(result.current.detail).toBeUndefined();
     expect(api).toHaveBeenLastCalledWith(
-      navigation.record_key,
       {
         ...recordDetailRequest(navigation, undefined, published.artifact_generation),
         ...(field === null ? { include_build_choices: true } : {}),
@@ -208,7 +203,6 @@ it("reads an exact field address even when its owner is a parent activity", asyn
   );
   await waitFor(() => expect(result.current.detail?.selected).toEqual(match));
   expect(api).toHaveBeenLastCalledWith(
-    "actors:ghoul",
     recordDetailRequest(match, undefined, "test-generation"),
     expect.any(AbortSignal),
   );
@@ -236,7 +230,7 @@ it("does not start an addressed child read after an abandoned parent finishes la
   await waitFor(() =>
     expect(result.current.detail?.record.record_key).toBe("spells:heal"),
   );
-  expect(api.mock.calls[0][2]?.aborted).toBe(true);
+  expect(api.mock.calls[0][1]?.aborted).toBe(true);
   await act(async () => finish(detailFixture("actors:ghoul")));
   expect(api).toHaveBeenCalledTimes(2);
   expect(result.current.detail?.record.record_key).toBe("spells:heal");
@@ -291,7 +285,6 @@ it("changes a matched spell's rank without re-reading its old match or adding hi
   expect(result.current.detail).toEqual(selected);
   expect(result.current.canGoBack).toBe(false);
   expect(api).toHaveBeenLastCalledWith(
-    "actors:caster",
     recordDetailRequest(ranked, undefined, selected.artifact_generation),
     expect.any(AbortSignal),
   );
@@ -328,14 +321,12 @@ it("reloads a ranked document against the current collection after its own guard
   await waitFor(() => expect(result.current.error).toBeInstanceOf(AtlasApiError));
   expect(result.current.detail).toBeUndefined();
   expect(api).toHaveBeenLastCalledWith(
-    key,
     recordDetailRequest(ranked, undefined, initial.artifact_generation),
     expect.any(AbortSignal),
   );
   act(() => result.current.retry());
   await waitFor(() => expect(result.current.detail).toEqual(replacement));
   expect(api).toHaveBeenLastCalledWith(
-    key,
     recordDetailRequest(ranked),
     expect.any(AbortSignal),
   );

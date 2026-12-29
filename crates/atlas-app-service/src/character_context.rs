@@ -135,7 +135,8 @@ impl AtlasAppService {
         let selected = selected_sections(&request)?;
         let reference = reference.to_owned();
         self.with_saved_detail(
-            |runtime, state| runtime.reference_read(state, None),
+            &crate::ReadExecutionContext::uncancellable(),
+            atlas_runtime::AtlasRuntime::reference_read,
             move |state| {
                 let key = resolve_character(state, &reference)?;
                 let saved = load(state, &key, selected.contains(&CharacterSection::Abilities))?;
@@ -166,7 +167,8 @@ impl AtlasAppService {
         let selected = selected_sections(&request)?;
         let reference = reference.to_owned();
         self.with_saved_detail(
-            |runtime, state| runtime.reference_read(state, None),
+            &crate::ReadExecutionContext::uncancellable(),
+            atlas_runtime::AtlasRuntime::reference_read,
             move |state| {
                 let key = resolve_party(state, &reference)?;
                 let party = state.local_state()?.parties().get(&key)?;

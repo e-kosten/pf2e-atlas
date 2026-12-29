@@ -1,5 +1,5 @@
 use atlas_app_model::{SearchRecoveryAction, SearchRecoveryView};
-use atlas_search::{JournalPageSearch, SearchRecovery, SearchRecoveryRequest};
+use atlas_search::{SearchRecovery, SearchRecoveryRequest};
 
 use crate::{AppServiceResult, AtlasAppService, ReadExecutionContext};
 
@@ -17,17 +17,10 @@ impl AtlasAppService {
                 Some(&request.expected_artifact_generation),
                 &generation,
             )?;
-            let journal_pages = if !request.include_journal_pages {
-                JournalPageSearch::Disabled
-            } else if request
-                .filter
-                .as_ref()
-                .is_some_and(crate::search_toolbar::journal_only_kind_scope)
-            {
-                JournalPageSearch::JournalOnly
-            } else {
-                JournalPageSearch::General
-            };
+            let journal_pages = crate::search_toolbar::journal_page_search(
+                request.include_journal_pages,
+                request.filter.as_ref(),
+            );
             let action = retrieval.search_recovery(
                 SearchRecoveryRequest {
                     text: &request.query,

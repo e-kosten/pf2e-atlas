@@ -233,19 +233,12 @@ impl RecordChoices<'_> {
         view.facts = facts::outcomes(retrieval, key, selected)?;
         Ok(view)
     }
-    pub(in crate::progression) fn family(&self, view: &mut ProgressionFamilyView) {
-        if self.ancestry_only() {
-            if let ProgressionFamilyDetails::Ancestry { choices } = &mut view.details {
-                choices.clear();
-            }
-            view.feat_pools
-                .retain(|pool| matches!(pool.pool, ProgressionFeatGroupPool::Ancestry {}));
-        }
+    fn family(&self, view: &mut ProgressionFamilyDetails) {
         if let ProgressionFamilyDetails::Class {
             advancement,
             explorable_features,
             ..
-        } = &mut view.details
+        } = view
         {
             for feature in advancement
                 .features()
@@ -265,6 +258,9 @@ impl RecordChoices<'_> {
         &self,
         view: &mut ProgressionOverviewView,
     ) -> AppServiceResult<()> {
+        if let Some(family) = &mut view.family {
+            self.family(family);
+        }
         if self.ancestry_only() {
             view.prerequisites.clear();
             view.required_by.entries.clear();

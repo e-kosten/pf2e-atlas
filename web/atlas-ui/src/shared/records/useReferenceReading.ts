@@ -1,3 +1,4 @@
+import { useRelatedFamily } from "./useRelatedFamily";
 import { useContextualBack } from "../../app/contextualBack";
 import { isJournalPassage } from "./journalPassage";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
@@ -168,6 +169,7 @@ export function useReferenceReading(
     (sectionRenderingRecord !== undefined &&
       sectionRenderingRecord === request?.navigation.record_key) ||
     isJournalPassage(request?.landing);
+  const includeSimilarityFamily = useRelatedFamily();
   const parentOptions = recordDetailQueryOptions(
     request?.navigation.record_key ?? null,
     request?.navigation,
@@ -175,6 +177,7 @@ export function useReferenceReading(
     request?.fields,
     renderSections,
     includeCharacterSheet,
+    includeSimilarityFamily,
   );
   const client = useQueryClient();
   // A cold link may already have opened this exact document. Preserve its
@@ -188,6 +191,7 @@ export function useReferenceReading(
           request.fields,
           renderSections,
           includeCharacterSheet,
+          includeSimilarityFamily,
         )
       : undefined;
   const latest = currentOptions

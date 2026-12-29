@@ -15,6 +15,13 @@ pub struct CheckedSimilaritySource {
 }
 
 impl AtlasRetrievalService {
+    pub fn core_family(
+        &self,
+        record: &atlas_domain::RecordKey,
+    ) -> Result<atlas_domain::CoreSectionFamily, SearchError> {
+        Ok(self.index.core_family(record)?)
+    }
+
     /// Resolve document identity without reading an inventory or using a search profile.
     pub fn similarity_source(
         &self,

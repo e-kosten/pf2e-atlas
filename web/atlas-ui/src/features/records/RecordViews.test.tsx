@@ -14,7 +14,7 @@ import { RecordView } from "./RecordViews";
 import { destinationHref } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import { readingView, selectedNavigation } from "../../app/urlState";
-import { atlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
 
 const apiMocks = vi.hoisted(() => ({
   addSavedListItem: vi.fn(),
@@ -34,8 +34,9 @@ describe("record route views", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     history.replaceState(null, "", "/");
-    apiMocks.getRecordDetail.mockImplementation((recordKey: string) =>
-      Promise.resolve(recordDetailFixture(recordKey)),
+    apiMocks.getRecordDetail.mockImplementation(
+      ({ record_key: recordKey }: { record_key: string }) =>
+        Promise.resolve(recordDetailFixture(recordKey)),
     );
     apiMocks.getSavedLists.mockResolvedValue(savedListIndexFixture());
     apiMocks.addSavedListItem.mockImplementation(
@@ -62,23 +63,22 @@ describe("record route views", () => {
         "/records/spell:heal?record_tab=similar" +
           (view === "explore" ? "&record_view=explore" : ""),
       );
-      apiMocks.getRecordDetail.mockImplementation(
-        (key: string, request?: RecordDetailRequest) => {
-          const detail = detailFixture(key);
-          const rank = request?.spell_rank ?? 3;
-          return Promise.resolve({
-            ...detail,
-            selected: { ...detail.selected, spell_rank: rank },
-            presentation: {
-              ...detail.presentation,
-              body: {
-                kind: "spell",
-                value: { ...spellFixture(), rank: numberFact(rank) },
-              },
+      apiMocks.getRecordDetail.mockImplementation((request: RecordDetailRequest) => {
+        const key = request.record_key;
+        const detail = detailFixture(key);
+        const rank = request?.spell_rank ?? 3;
+        return Promise.resolve({
+          ...detail,
+          selected: { ...detail.selected, spell_rank: rank },
+          presentation: {
+            ...detail.presentation,
+            body: {
+              kind: "spell",
+              value: { ...spellFixture(), rank: numberFact(rank) },
             },
-          });
-        },
-      );
+          },
+        });
+      });
       render(<RecordHarness />, { wrapper: queryClientWrapper() });
       await screen.findByRole("button", { name: /Change rank/ });
       const entries = history.length;
@@ -93,8 +93,8 @@ describe("record route views", () => {
         );
         await waitFor(() =>
           expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-            "spell:heal",
             expect.objectContaining({
+              record_key: "spell:heal",
               spell_rank: rank,
               expected_artifact_generation:
                 detailFixture("spell:heal").artifact_generation,
@@ -227,24 +227,23 @@ describe("record route views", () => {
     const primary = selected("actors:primary", 0);
     const first = selected("actors:first", 1);
     const second = selected("actors:second", 2);
-    apiMocks.getRecordDetail.mockImplementation(
-      (recordKey: string, selection?: RecordDetailRequest) => {
-        const result = recordDetailFixture(recordKey);
-        result.relationships[0].destination = {
-          kind: "resolved_embedded",
-          target: recordKey === primary.record_key ? first : second,
+    apiMocks.getRecordDetail.mockImplementation((selection: RecordDetailRequest) => {
+      const recordKey = selection.record_key;
+      const result = recordDetailFixture(recordKey);
+      result.relationships[0].destination = {
+        kind: "resolved_embedded",
+        target: recordKey === primary.record_key ? first : second,
+      };
+      if (selection)
+        result.selected = {
+          record_key: selection.record_key,
+          embedded_path: selection.embedded_path ?? [],
+          field: selection.fields?.[0] ?? null,
+          passage: selection.passage ?? null,
+          source_fingerprint: selection.source_fingerprint ?? null,
         };
-        if (selection)
-          result.selected = {
-            record_key: selection.record_key,
-            embedded_path: selection.embedded_path ?? [],
-            field: selection.fields?.[0] ?? null,
-            passage: selection.passage ?? null,
-            source_fingerprint: selection.source_fingerprint ?? null,
-          };
-        return Promise.resolve(result);
-      },
-    );
+      return Promise.resolve(result);
+    });
     history.replaceState(
       null,
       "",
@@ -253,6 +252,7 @@ describe("record route views", () => {
           recordKey: primary.record_key,
           selection: primary,
         }),
+        atlasRouter,
       ),
     );
     render(<RecordHarness />, { wrapper: queryClientWrapper() });
@@ -273,6 +273,7 @@ describe("record route views", () => {
           recordKey: second.record_key,
           selection: second,
         }),
+        atlasRouter,
       ),
     );
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -283,7 +284,6 @@ describe("record route views", () => {
       selectedNavigation(atlasRouter.latestLocation.search, primary.record_key),
     ).toEqual(primary);
     expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-      second.record_key,
       {
         record_key: second.record_key,
         expected_artifact_generation: recordDetailFixture(first.record_key)

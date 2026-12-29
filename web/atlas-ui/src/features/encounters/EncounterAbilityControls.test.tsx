@@ -1,11 +1,5 @@
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { EncounterAbilityControls } from "./EncounterAbilityControls";
 import { EncounterAbilityStates } from "./EncounterAbilityStates";
 import type { EncounterAbilityStateView } from "../../generated/atlas";

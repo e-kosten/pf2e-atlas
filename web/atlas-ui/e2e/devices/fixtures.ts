@@ -1,3 +1,4 @@
+import { cleanupEncounterPcs } from "../encounterPc";
 import { test as base, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -6,6 +7,13 @@ import { browserFixture } from "../../../../scripts/browser-fixture.mjs";
 const fixture = browserFixture();
 
 export const test = base.extend<{ verifiedCandidate: void }>({
+  page: async ({ page }, use) => {
+    try {
+      await use(page);
+    } finally {
+      await cleanupEncounterPcs({ page });
+    }
+  },
   verifiedCandidate: [
     async ({ request }, use) => {
       const response = await request.get("/");

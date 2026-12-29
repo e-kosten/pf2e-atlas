@@ -1,3 +1,4 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { ReferencePreviews } from "../../app/ReferencePreviews";
 import type { MatchDisplay } from "../search/searchPreferences";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -5,7 +6,6 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -24,7 +24,7 @@ import {
 } from "../../test/fixtures";
 import { ReferenceBrowser } from "./ReferenceBrowser";
 import { useBrowsePositions, type BrowsePositions } from "./useBrowsePositions";
-import { atlasRouter } from "../../app/router";
+import { atlasRouter, RouterTestContext } from "../../test/router";
 import { parentShowsActivity, useReferenceReading } from "./useReferenceReading";
 import type {
   EmbeddedReadingBatchView,
@@ -166,7 +166,9 @@ it("shows reviewed scenario context on compact reference results", () => {
 beforeEach(() => {
   getDetail.mockReset();
   getAbilities.mockReset();
-  getDetail.mockImplementation((key) => Promise.resolve(detailFixture(key)));
+  getDetail.mockImplementation(({ record_key: key }) =>
+    Promise.resolve(detailFixture(key)),
+  );
 });
 
 it("clears a loading selection and ignores its eventual response, restoring result focus", async () => {
@@ -283,7 +285,7 @@ it.each([
       ],
     };
     getAbilities.mockResolvedValue(batch);
-    getDetail.mockImplementation((key) =>
+    getDetail.mockImplementation(({ record_key: key }) =>
       Promise.resolve(
         key === "actors:ghoul"
           ? parent
@@ -302,7 +304,7 @@ it.each([
           </QueryClientProvider>
         </StrictMode>
       );
-      const view = render(tree(true));
+      const view = render(tree(true), { wrapper: RouterTestContext });
       const reader = document.querySelector<HTMLElement>(".reference-reader__scroll")!;
       geometry = readingScrollGeometry(reader);
       const summary = screen.getByRole("link", { name: /^Ghoul/ });
@@ -351,7 +353,7 @@ it.each([
       fireEvent.scroll(reader);
       nested.focus();
       const parentReads = getDetail.mock.calls.filter(
-        ([key]) => key === "actors:ghoul",
+        ([{ record_key: key }]) => key === "actors:ghoul",
       ).length;
       const abilityReads = getAbilities.mock.calls.length;
       fireEvent.click(nested);
@@ -362,7 +364,7 @@ it.each([
       await waitFor(() => expect(nested).toHaveFocus());
       expect(reader.scrollTop).toBe(425);
       expect(
-        getDetail.mock.calls.filter(([key]) => key === "actors:ghoul"),
+        getDetail.mock.calls.filter(([{ record_key: key }]) => key === "actors:ghoul"),
       ).toHaveLength(parentReads);
       expect(getAbilities).toHaveBeenCalledTimes(abilityReads);
       expect(document.documentElement.scrollTop).toBe(0);
@@ -399,11 +401,7 @@ it("previews the whole summary without selecting on focus or inventing radio con
   expect(screen.queryByRole("radio")).toBeNull();
   fireEvent.click(link);
   await waitFor(() =>
-    expect(getDetail).toHaveBeenCalledWith(
-      "actors:ghoul",
-      ghoulRootRequest,
-      expect.any(AbortSignal),
-    ),
+    expect(getDetail).toHaveBeenCalledWith(ghoulRootRequest, expect.any(AbortSignal)),
   );
   expect(link).toHaveAttribute("aria-current", "true");
   expect(link.closest(".reference-result")).toHaveClass("reference-result--selected");
@@ -426,7 +424,7 @@ it("shows search context only after selection without an automatic match jump", 
   const context = await screen.findByRole("region", { name: "Search matches" });
   expect(within(context).getByRole("link", { name: "Jaws" })).toBeVisible();
   expect(getDetail).toHaveBeenCalledTimes(1);
-  expect(getDetail.mock.calls[0][1]).toEqual(ghoulRootRequest);
+  expect(getDetail.mock.calls[0][0]).toEqual(ghoulRootRequest);
 });
 it("keeps typed inline activities in their parent but excludes spells and precise passages", () => {
   const parent = detailFixture("actors:ghoul");
@@ -461,7 +459,8 @@ it("retains a precise field bookmark through Activity and lands a fresh selectio
       matches: [{ ...rows[0].matches[0], navigation: target, label: "Description" }],
     },
   ];
-  getDetail.mockImplementation((key, request) => {
+  getDetail.mockImplementation((request) => {
+    const key = request.record_key;
     const detail = detailFixture(key, "Ghoul");
     if (request?.fields?.includes(target.field)) detail.selected = target;
     return Promise.resolve(detail);
@@ -476,7 +475,7 @@ it("retains a precise field bookmark through Activity and lands a fresh selectio
       </QueryClientProvider>
     </StrictMode>
   );
-  const view = render(tree(true));
+  const view = render(tree(true), { wrapper: RouterTestContext });
   const reader = view.container.querySelector<HTMLElement>(
     ".reference-reader__scroll",
   )!;
@@ -530,7 +529,7 @@ it.each(["hidden", "navigation"])(
         </QueryClientProvider>
       </StrictMode>
     );
-    const view = render(tree(true));
+    const view = render(tree(true), { wrapper: RouterTestContext });
     fireEvent.click(screen.getByRole("link", { name: /^Heal/ }));
     await screen.findByRole("heading", { name: "Heal" });
     const list = view.container.querySelector<HTMLElement>(
@@ -607,9 +606,17 @@ it.each([true, false])(
     const reader = document.querySelector(".reference-reader__scroll")!;
     list.scrollTop = 211;
     reader.scrollTop = 400;
-    await act(async () => {
-      await atlasRouter.navigate({ to: "/lists" });
-    });
+    // Mount the transition listener only for this navigation. The isolated
+    // reader doesn't own an initial route load or an application shell.
+    const unsubscribe = atlasRouter.history.subscribe(() => void atlasRouter.load());
+    try {
+      await act(async () => {
+        await atlasRouter.navigate({ to: "/lists" });
+      });
+    } finally {
+      unsubscribe();
+    }
+
     if (desktop) expect(positions.saveList).toHaveBeenLastCalledWith(211);
     else expect(positions.saveList).not.toHaveBeenCalled();
     expect(positions.saveReader).toHaveBeenLastCalledWith(
@@ -623,7 +630,7 @@ it.each([true, false])(
   "preserves reader scroll and returns preview focus without changing the selected row (desktop=%s)",
   async (desktop) => {
     vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: desktop });
-    getDetail.mockImplementation((key) =>
+    getDetail.mockImplementation(({ record_key: key }) =>
       Promise.resolve(
         detailFixture(
           key,
@@ -660,7 +667,7 @@ it.each([true, false])(
 );
 
 it("shows text and reference-link evidence in the selected reader without a result-row menu", async () => {
-  getDetail.mockImplementation((key) =>
+  getDetail.mockImplementation(({ record_key: key }) =>
     Promise.resolve({
       ...detailFixture(key, key === "items:armor" ? "Leather Armor" : undefined),
       artifact_generation: "generation-a",
@@ -773,7 +780,8 @@ it("keeps similarity evidence in the selected reader and uses shared exact match
   const resultRows = [
     { ...rows[0], similarity: similarityEvidenceFixture(candidate, seed) },
   ];
-  getDetail.mockImplementation((key, request) => {
+  getDetail.mockImplementation((request) => {
+    const key = request.record_key;
     const detail = detailFixture(key, key === seed.record_key ? "Brown Mold" : "Ghoul");
     if (request?.fields?.includes(candidate.field))
       detail.selected = key === seed.record_key ? seed : candidate;
@@ -800,7 +808,6 @@ it("keeps similarity evidence in the selected reader and uses shared exact match
   const drawer = await screen.findByRole("dialog", { name: "Brown Mold" });
   expect(drawer).toBeVisible();
   expect(getDetail).toHaveBeenCalledWith(
-    seed.record_key,
     expect.objectContaining({
       fields: [seed.field],
       source_fingerprint: seed.source_fingerprint,
@@ -824,7 +831,6 @@ it("keeps similarity evidence in the selected reader and uses shared exact match
     expect(screen.queryByRole("region", { name: "Similarity comparison" })).toBeNull(),
   );
   expect(getDetail).toHaveBeenCalledWith(
-    candidate.record_key,
     expect.objectContaining({
       fields: [candidate.field],
       source_fingerprint: candidate.source_fingerprint,

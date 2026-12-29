@@ -1,3 +1,4 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { ReferencePreviews } from "../../app/ReferencePreviews";
 import { markdownSource, replaceMarkdown } from "../../test/markdownEditor";
 import { AtlasConnectionError } from "../../api/availability";
@@ -16,14 +17,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { retireReferenceQueries } from "../../shared/queries/referenceQueries";
 import { App, ConfigProvider, Grid } from "antd";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { Profiler, type ReactNode } from "react";
 import type {
   RecordDetailView,
@@ -79,7 +73,6 @@ const apiMocks = vi.hoisted(() => ({
   discoverFilterValues: vi.fn(),
   filterSavedList: vi.fn(),
   getRecordDetail: vi.fn(),
-  getSavedList: vi.fn(),
   getSavedListHeader: vi.fn(),
   getSavedListItemNote: vi.fn(),
   updateSavedListItemNote: vi.fn(),
@@ -101,7 +94,6 @@ vi.mock("../../api/atlasApi", async (original) => ({
   discoverFilterValues: apiMocks.discoverFilterValues,
   filterSavedList: apiMocks.filterSavedList,
   getRecordDetail: apiMocks.getRecordDetail,
-  getSavedList: apiMocks.getSavedList,
   getSavedListHeader: apiMocks.getSavedListHeader,
   getSavedListItemNote: apiMocks.getSavedListItemNote,
   updateSavedListItemNote: apiMocks.updateSavedListItemNote,
@@ -119,7 +111,6 @@ describe("list views", () => {
     history.replaceState(null, "", "/lists");
     apiMocks.getEncounters.mockResolvedValue({ encounters: [] });
     apiMocks.getSavedLists.mockResolvedValue(savedListIndexFixture());
-    apiMocks.getSavedList.mockResolvedValue(savedListDetailFixture());
     apiMocks.getSavedListHeader.mockResolvedValue(savedListDetailFixture().list);
     apiMocks.getSavedListItemNote.mockImplementation((_list, key) =>
       Promise.resolve({
@@ -160,8 +151,9 @@ describe("list views", () => {
         { record: summaryFixture("rules:nested", "Nested Rule"), matches: [] },
       ],
     });
-    apiMocks.getRecordDetail.mockImplementation((recordKey: string) =>
-      Promise.resolve(recordDetailFixture(recordKey)),
+    apiMocks.getRecordDetail.mockImplementation(
+      ({ record_key: recordKey }: { record_key: string }) =>
+        Promise.resolve(recordDetailFixture(recordKey)),
     );
     apiMocks.addSavedListItem.mockResolvedValue({
       list_key: "list_research",
@@ -783,19 +775,22 @@ describe("list views", () => {
       spell_rank: 0,
     };
     apiMocks.getRecordDetail.mockImplementation(
-      async (recordKey: string, request?: RecordDetailRequest) => ({
-        ...recordDetailFixture(recordKey),
-        selected: request
-          ? {
-              record_key: recordKey,
-              embedded_path: request.embedded_path,
-              field: request.fields?.[0] ?? null,
-              passage: request.passage,
-              source_fingerprint: request.source_fingerprint,
-              spell_rank: request.spell_rank,
-            }
-          : recordDetailFixture(recordKey).selected,
-      }),
+      async (request: RecordDetailRequest) => {
+        const recordKey = request.record_key;
+        return {
+          ...recordDetailFixture(recordKey),
+          selected: request
+            ? {
+                record_key: recordKey,
+                embedded_path: request.embedded_path,
+                field: request.fields?.[0] ?? null,
+                passage: request.passage,
+                source_fingerprint: request.source_fingerprint,
+                spell_rank: request.spell_rank,
+              }
+            : recordDetailFixture(recordKey).selected,
+        };
+      },
     );
     const route = { slug: "research", selectedRecordKey: key, selection };
     const view = render(<ListDetailView route={route} />, {
@@ -803,7 +798,6 @@ describe("list views", () => {
     });
     await waitFor(() =>
       expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-        key,
         {
           record_key: key,
           embedded_path: selection.embedded_path,
@@ -828,8 +822,8 @@ describe("list views", () => {
     );
     await waitFor(() =>
       expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-        key,
         expect.objectContaining({
+          record_key: key,
           embedded_path: selection.embedded_path,
           spell_rank: 8,
         }),
@@ -900,8 +894,10 @@ describe("list views", () => {
 
     await waitFor(() =>
       expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-        "rules:nested",
-        expect.objectContaining({ expected_artifact_generation: "generation-a" }),
+        expect.objectContaining({
+          record_key: "rules:nested",
+          expected_artifact_generation: "generation-a",
+        }),
         expect.any(AbortSignal),
       ),
     );
@@ -1018,8 +1014,8 @@ describe("list views", () => {
         "true",
       );
       expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-        "actions:testAction1",
         expect.objectContaining({
+          record_key: "actions:testAction1",
           embedded_path: selection.embedded_path,
           spell_rank: 0,
         }),
@@ -1077,12 +1073,13 @@ describe("list views", () => {
       });
       apiMocks.filterSavedList.mockResolvedValue(list);
       let finish!: (detail: RecordDetailView) => void;
-      apiMocks.getRecordDetail.mockImplementation((key: string) =>
-        key === "actions:testAction2"
-          ? new Promise((resolve) => {
-              finish = resolve;
-            })
-          : Promise.resolve(recordDetailFixture(key)),
+      apiMocks.getRecordDetail.mockImplementation(
+        ({ record_key: key }: { record_key: string }) =>
+          key === "actions:testAction2"
+            ? new Promise((resolve) => {
+                finish = resolve;
+              })
+            : Promise.resolve(recordDetailFixture(key)),
       );
       const frames: boolean[] = [];
       render(
@@ -1107,7 +1104,6 @@ describe("list views", () => {
       else fireEvent.keyDown(link, { key: " " });
       await waitFor(() =>
         expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-          "actions:testAction2",
           {
             record_key: "actions:testAction2",
             embedded_path: [],
@@ -1164,10 +1160,11 @@ describe("list views", () => {
       record: summaryFixture("actions:testAction2", "Test Action 2"),
     });
     apiMocks.filterSavedList.mockResolvedValue(list);
-    apiMocks.getRecordDetail.mockImplementation((key: string) =>
-      key === "actions:testAction2"
-        ? Promise.reject(new Error("Read failed"))
-        : Promise.resolve(recordDetailFixture(key)),
+    apiMocks.getRecordDetail.mockImplementation(
+      ({ record_key: key }: { record_key: string }) =>
+        key === "actions:testAction2"
+          ? Promise.reject(new Error("Read failed"))
+          : Promise.resolve(recordDetailFixture(key)),
     );
     render(
       <ListDetailView
@@ -1209,7 +1206,6 @@ describe("list views", () => {
     ].map((record_key, index) => ({
       ...list.items[0],
       record_key,
-      position: index + 1,
       note: index === 2 ? undefined : "Shared preparation note",
       snapshot: { title: `Test Action ${index + 1}` },
     }));
@@ -1253,7 +1249,6 @@ describe("list views", () => {
     sortableList.items.push({
       ...sortableList.items[0]!,
       record_key: "actions:testAction2",
-      position: 2,
       snapshot: { title: "Test Action 2", kind: "rule" },
       record: summaryFixture("actions:testAction2", "Test Action 2"),
     });
@@ -1585,7 +1580,6 @@ describe("list views", () => {
       client.invalidateQueries({ queryKey: ["saved-list-header", "list_other"] }),
     );
     expect(apiMocks.getSavedListHeader).toHaveBeenCalledWith("list_other");
-    expect(apiMocks.getSavedList).not.toHaveBeenCalled();
   });
 
   it("keeps a dirty setting's original value through refresh and reviews a conflict by key", async () => {
@@ -2067,7 +2061,6 @@ function savedListDetailFixture(): SavedListDetailView {
     items: [
       {
         record_key: "actions:testAction1",
-        position: 1,
         status: "active",
         snapshot: {
           title: "Test Action 1",

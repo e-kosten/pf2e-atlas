@@ -7,25 +7,24 @@ import {
   getReadiness,
   getRecordDetail,
   getRelatedRecords,
-  getTraitDetail,
   getDefinitionDetail,
   getTraitRecords,
   searchPage,
   getRelationshipOccurrences,
   discoverFilterValues,
   discoverFilterEditor,
+  discoverFilterApplicability,
   discoverFilterCounts,
   createSavedList,
   deleteSavedList,
   removeSavedListItem,
   filterSavedList,
-  getSavedList,
   getSavedLists,
   AtlasApiError,
   getEncounter,
   getEncounterConditionLifecycleActions,
   updateEncounterParticipant,
-  addEncounterManualParticipant,
+  addEncounterCharacter,
   updateEncounter,
   addEncounterRecordParticipant,
   reorderEncounterParticipant,
@@ -89,6 +88,39 @@ it("sends the list-item DELETE body and never replays an incompatible mutation",
 });
 
 describe("source-backed API transport", () => {
+  it("rejects stale turn or mismatched participant reviews and sends both lifecycle guards", async () => {
+    const conflict = { appError: { code: "encounter_turn_conflict" } };
+    respond({
+      encounter_key: "owner",
+      expected_revision: 9,
+      reminders: [],
+      outgoing: null,
+      incoming: null,
+    });
+    await expect(getEncounterTurnReview("owner", undefined, 8)).rejects.toMatchObject(
+      conflict,
+    );
+    respond({
+      encounter_key: "owner",
+      participant_key: "other",
+      encounter_revision: 8,
+      actions: [],
+    });
+    await expect(
+      getEncounterConditionLifecycleActions("owner", "actor", "frozen", undefined, {
+        expected_revision: 8,
+        expected_artifact_generation: "g",
+      }),
+    ).rejects.toMatchObject(conflict);
+    const request = new URL(fetchMock.mock.calls[1][0], "https://atlas.example");
+    expect(Object.fromEntries(request.searchParams)).toEqual({
+      expected_revision: "8",
+      expected_artifact_generation: "g",
+      participant_key: "actor",
+      boundary_key: "frozen",
+    });
+  });
+
   it("normalizes original boundary sources and grouped recovery identities without requiring one condition ID", async () => {
     respond({
       encounter_key: "ambush",
@@ -296,8 +328,6 @@ describe("source-backed API transport", () => {
   const participantJson = {
     revision: 7,
     participant_key: "ghoul",
-    position: 1,
-    initiative_order: 2,
     temporary_hp: 0,
     current_hp: 20,
     max_hp: 30,
@@ -323,7 +353,6 @@ describe("source-backed API transport", () => {
     variant_origin: "default_unadjusted",
     participant_kind: "creature",
     status: "active",
-    note_hint: null,
   };
   it("normalizes persistent source identity and recovery DCs together", async () => {
     respond({
@@ -458,8 +487,6 @@ describe("source-backed API transport", () => {
     expect(detail.encounter.round_number).toBe(1);
     expect(participant).toMatchObject({
       revision: 7,
-      position: 1,
-      initiative_order: 2,
       initiative: -1,
       current_hp: 20,
       max_hp: 30,
@@ -530,20 +557,27 @@ describe("source-backed API transport", () => {
     },
     {
       name: "record addition",
-      path: "/api/encounters/test/participants/record",
+      path: "/api/encounters/test/participants/record?expected_revision=7&expected_artifact_generation=generation",
       method: "POST",
       call: () =>
         addEncounterRecordParticipant("test", {
           request_id: "goblin-batch",
+          expected_revision: 7,
+          expected_artifact_generation: "generation",
           record_ref: "actors:ghoul",
           quantity: 2,
         }),
     },
     {
-      name: "manual addition",
-      path: "/api/encounters/test/participants/manual",
+      name: "character addition",
+      path: "/api/encounters/test/participants/character",
       method: "POST",
-      call: () => addEncounterManualParticipant("test", { display_name: "PC" }),
+      call: () =>
+        addEncounterCharacter("test", {
+          request_id: "new-pc",
+          expected_encounter_revision: 1,
+          source: { kind: "manual", name: "PC" },
+        }),
     },
     {
       name: "participant edit",
@@ -723,15 +757,16 @@ describe("source-backed API transport", () => {
       await expect(getEncounter("test")).rejects.toThrow("Invalid numeric field");
     }
   });
-  it("rejects unsafe integer request values with either sign before serialization", async () => {
+  it("rejects unsafe integer request values with either sign before serialization", () => {
     respond({});
     for (const max_hp of [9007199254740992, -9007199254740992]) {
-      await expect(
-        addEncounterManualParticipant("test", {
-          display_name: "Manual",
-          max_hp,
+      expect(() =>
+        addEncounterCharacter("test", {
+          request_id: "new-pc",
+          expected_encounter_revision: 1,
+          source: { kind: "manual", name: "Manual", max_hp },
         }),
-      ).rejects.toThrow("safe numeric range");
+      ).toThrow("safe numeric range");
     }
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -782,7 +817,7 @@ describe("source-backed API transport", () => {
     respond(detail);
     const { field: _field, ...address } = detail.selected;
     const request = { ...address, fields: ["system.description.value"] };
-    await getRecordDetail(request.record_key, request, controller.signal);
+    await getRecordDetail(request, controller.signal);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toContain("/api/records/detail");
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(request);
@@ -792,7 +827,7 @@ describe("source-backed API transport", () => {
     const controller = new AbortController();
     const detail = detailFixture("actors:ghoul", "Ghoul");
     respond(detail);
-    await getRecordDetail("actors:ghoul", undefined, controller.signal);
+    await getRecordDetail({ record_key: "actors:ghoul" }, controller.signal);
     respond({
       selection: detail.selected,
       artifact_generation: detail.artifact_generation,
@@ -805,13 +840,23 @@ describe("source-backed API transport", () => {
       controller.signal,
     );
     respond({ fields: [], scopes: [] });
-    await discoverFilterEditor(
-      {
-        selected_field_ids: [],
-      },
-      controller.signal,
-    );
+    await discoverFilterEditor({}, controller.signal);
+    const applicability = {
+      artifact_generation: "generation-a",
+      excluded_field_ids: ["level"],
+    };
+    respond(applicability);
+    expect(
+      await discoverFilterApplicability(
+        {
+          expression: { kind: "boolean_constant", value: true },
+          expected_artifact_generation: "generation-a",
+        },
+        controller.signal,
+      ),
+    ).toEqual(applicability);
     expect(fetchMock.mock.calls.map((call) => call[1].signal)).toEqual([
+      controller.signal,
       controller.signal,
       controller.signal,
       controller.signal,
@@ -837,7 +882,7 @@ describe("source-backed API transport", () => {
       },
     };
     respond(real);
-    expect(await getRecordDetail("actors:ghoul")).toEqual(real);
+    expect(await getRecordDetail({ record_key: "actors:ghoul" })).toEqual(real);
     respond({
       ...detail,
       presentation: {
@@ -854,7 +899,9 @@ describe("source-backed API transport", () => {
         },
       },
     });
-    await expect(getRecordDetail("actors:ghoul")).rejects.toThrow("safe numeric range");
+    await expect(getRecordDetail({ record_key: "actors:ghoul" })).rejects.toThrow(
+      "safe numeric range",
+    );
     respond({
       ...detail,
       presentation: {
@@ -876,7 +923,9 @@ describe("source-backed API transport", () => {
         },
       },
     });
-    await expect(getRecordDetail("actors:ghoul")).rejects.toThrow("safe numeric range");
+    await expect(getRecordDetail({ record_key: "actors:ghoul" })).rejects.toThrow(
+      "safe numeric range",
+    );
   });
   it("sends typed predicates and distinguishes retrieval mode", async () => {
     const controller = new AbortController();
@@ -970,11 +1019,7 @@ describe("source-backed API transport", () => {
       limits: { source_bytes: 16384, nodes: 256, depth: 32, literal_list: 128 },
       groups: [],
     });
-    expect(
-      await discoverFilterEditor({
-        selected_field_ids: [],
-      }),
-    ).toMatchObject({ catalog_version: 4 });
+    expect(await discoverFilterEditor({})).toMatchObject({ catalog_version: 4 });
   });
   it("passes cancellation through a saved-list filter without treating it as a write", async () => {
     const controller = new AbortController();
@@ -1021,17 +1066,20 @@ describe("source-backed API transport", () => {
       },
     ]);
   });
-  it("keeps safe saved-list JSON counts and positions as numbers with response validation", async () => {
+  it("keeps safe saved-list JSON counts as numbers with response validation", async () => {
     respond({ lists: [{ item_count: 2 }] });
     expect((await getSavedLists()).lists[0].item_count).toBe(2);
-    respond({ list: { item_count: 2 }, items: [{ position: 0 }, { position: 1 }] });
-    const detail = await getSavedList("research");
+    respond({
+      list: { item_count: 2 },
+      items: [{ record_key: "a" }, { record_key: "b" }],
+    });
+    const detail = await filterSavedList("research", {});
     expect(detail.list.item_count).toBe(2);
-    expect(detail.items.map((item) => item.position)).toEqual([0, 1]);
-    respond({ items: [{ position: Number.MAX_SAFE_INTEGER + 1 }] });
-    await expect(getSavedList("research")).rejects.toThrow("safe numeric range");
+    expect(detail.items.map((item) => item.record_key)).toEqual(["a", "b"]);
+    respond({ list: { item_count: Number.MAX_SAFE_INTEGER + 1 }, items: [] });
+    await expect(filterSavedList("research", {})).rejects.toThrow("safe numeric range");
     respond([]);
-    await expect(getSavedList("research")).rejects.toThrow(
+    await expect(filterSavedList("research", {})).rejects.toThrow(
       "Invalid saved-list response",
     );
   });
@@ -1095,14 +1143,6 @@ it("normalizes saved HP decisions and sends guarded resolution without another H
     resolution: "apply" as const,
     context: { ...row.context, keep_current_initiative: true },
   };
-  respond({
-    ...pending,
-    context: { ...context, keep_current_initiative: true },
-    required_facts: [],
-  });
-  expect(
-    (await api.previewEncounterHpLifecycle("test", request)).required_facts,
-  ).toEqual([]);
   respond({ encounter_key: "test" });
   await api.resolveEncounterHpLifecycle("test", request);
   expect(fetchMock).toHaveBeenLastCalledWith(
@@ -1237,13 +1277,13 @@ it("normalizes both reference checks while sending only the selected strike and 
 });
 
 it("rejects trait responses from another identity or artifact generation", async () => {
-  respond({ trait_key: "trait:deadly-d12" });
+  respond({ definition_key: "trait:deadly-d12" });
   await expect(
-    getTraitDetail({
-      trait_key: "trait:deadly-d8",
+    getDefinitionDetail({
+      definition_key: "trait:deadly-d8",
       expected_artifact_generation: null,
     }),
-  ).rejects.toThrow("does not match");
+  ).rejects.toThrow("identity mismatch");
   const request = {
     trait_key: "trait:agile",
     expected_artifact_generation: "current",

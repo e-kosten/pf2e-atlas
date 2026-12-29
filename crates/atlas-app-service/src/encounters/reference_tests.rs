@@ -90,6 +90,8 @@ fn addressed_condition_formula_includes_the_creatures_authored_condition_value()
         artifact_generation: current.artifact_generation.unwrap(),
         condition_id: Some(saved.condition_id),
         selection: RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -187,6 +189,8 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
         condition_id: None,
         artifact_generation: generation.clone(),
         selection: RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -427,6 +431,8 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
                 condition_id: None,
                 artifact_generation: generation,
                 selection: RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
@@ -505,6 +511,8 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
         condition_id: None,
         artifact_generation: generation_a.clone(),
         selection: RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -683,6 +691,8 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
         condition_id: None,
         artifact_generation: current.artifact_generation.clone().unwrap(),
         selection: RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -751,6 +761,8 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     let stored = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             record_key: item.selection.address.record_key.clone(),
@@ -980,6 +992,8 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
                 condition_id: None,
                 artifact_generation: current.artifact_generation.unwrap(),
                 selection: RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
@@ -1177,6 +1191,7 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
                     &encounter.slug,
                     who,
                     selected_reading(current.revision),
+                    &crate::ReadExecutionContext::uncancellable(),
                 )
                 .unwrap(),
         )
@@ -1292,6 +1307,8 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
         condition_id: None,
         artifact_generation: reading.artifact_generation.clone(),
         selection: RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -1318,6 +1335,7 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
         &encounter.slug,
         conditioned,
         selected_reading(before.revision),
+        &crate::ReadExecutionContext::uncancellable(),
     );
     assert_eq!(
         stale_read.unwrap_err().into_app_error().code,

@@ -750,13 +750,6 @@ export const ActorSave = {
   will: 'will',
 } as const;
 
-export interface CharacterPartyTarget {
-  expected_revision: number;
-  party_key: string;
-}
-
-export type RecordKey = string;
-
 export type EncounterCharacterSource = {
   character_key: string;
   expected_character_revision: number;
@@ -770,16 +763,10 @@ export type EncounterCharacterSource = {
   /** @nullable */
   max_hp?: number | null;
   name: string;
-} | {
-  expected_artifact_generation: string;
-  json: string;
-  kind: 'pathbuilder';
-  rule_links?: {[key: string]: RecordKey};
 };
 
 export interface AddEncounterCharacterRequest {
   expected_encounter_revision: number;
-  party?: CharacterPartyTarget | null;
   request_id: string;
   source: EncounterCharacterSource;
 }
@@ -791,16 +778,6 @@ export interface AddEncounterInitiativeEntryRequest {
   /** @nullable */
   note?: string | null;
   request_id: string;
-}
-
-export interface AddEncounterManualParticipantRequest {
-  /** @nullable */
-  current_hp?: number | null;
-  display_name: string;
-  /** @nullable */
-  initiative?: number | null;
-  /** @nullable */
-  max_hp?: number | null;
 }
 
 export type PersistentDamageSourceRefView = {
@@ -1284,6 +1261,8 @@ export interface CapabilityChange {
   /** @nullable */
   written: string | null;
 }
+
+export type RecordKey = string;
 
 export type SpellAdvancementEffect = {
   /** @minimum 0 */
@@ -2664,6 +2643,11 @@ export interface CharacterMutationView {
   character_key: string;
 }
 
+export interface CharacterPartyTarget {
+  expected_revision: number;
+  party_key: string;
+}
+
 export type SheetCastingMode = typeof SheetCastingMode[keyof typeof SheetCastingMode];
 
 
@@ -2887,7 +2871,7 @@ export interface CharacterSheetView {
 export interface CharacterSheetResponse {
   character_key: string;
   character_revision: number;
-  sheet?: CharacterSheetView;
+  sheet: CharacterSheetView;
 }
 
 export interface CheckDetailsView {
@@ -3700,6 +3684,8 @@ export interface ProgressionAccessOccurrenceView {
   qualification?: ProgressionRouteQualificationView;
   /** The level used by this route. Selectors carry their own level and limits. */
   route_level?: ProgressionRouteLevelView;
+  /** A source-specific heading on an outgoing Graph route. */
+  section_heading?: string;
   target: string;
 }
 
@@ -4080,6 +4066,25 @@ export interface CompanionAcquisitionView {
   capability: CompanionCapability;
   label: string;
   providers: CompanionProviderView[];
+}
+
+export interface EncounterDifficultyAddition {
+  creature_scenario?: CreatureScenarioContext | null;
+  participant_variant?: EncounterParticipantVariantView | null;
+  /**
+     * @minimum 1
+     * @maximum 50
+     */
+  quantity: number;
+  record_ref: string;
+}
+
+export interface CompareEncounterAdditionRequest {
+  addition: EncounterDifficultyAddition;
+  /** @nullable */
+  expected_artifact_generation?: string | null;
+  /** @nullable */
+  expected_revision?: number | null;
 }
 
 export interface CompatibilityConflict {
@@ -4677,6 +4682,7 @@ export interface CreatePartyRequest {
 export interface CreateSavedListRequest {
   /** @nullable */
   description?: string | null;
+  first_item?: AddSavedListItemRequest | null;
   name: string;
   slug?: string;
   tags?: string[];
@@ -4685,6 +4691,15 @@ export interface CreateSavedListRequest {
 export interface CreatedEncounterAdditionView {
   available: boolean;
   encounter_key: string;
+}
+
+/**
+ * Creation commits before an optional attachment is attempted.
+ */
+export interface CreatedListView {
+  list_key: string;
+  name: string;
+  slug: string;
 }
 
 export interface CreatureAdditionContextView {
@@ -4817,8 +4832,6 @@ export interface DefinitionDetailRequest {
   definition_key: string;
   /** @nullable */
   expected_artifact_generation?: string | null;
-  /** Include section-annotated HTML for selecting Similar source passages. */
-  include_section_rendering?: boolean;
 }
 
 export type RecordReferenceDestinationView = {
@@ -5149,7 +5162,6 @@ export interface DiscoverFilterEditorRequest {
   expected_artifact_generation?: string | null;
   filter?: QueryPredicateInputSchema | null;
   include_search_toolbar?: boolean;
-  selected_field_ids?: string[];
 }
 
 export type FilterVocabularyScope = {
@@ -5160,6 +5172,19 @@ export type FilterVocabularyScope = {
 };
 
 export type DiscoverFilterValuesRequest = {
+  /** @nullable */
+  clause_id?: string | null;
+  context: FilterDiscoveryContext;
+  field_id: string;
+  kind: 'picker';
+  /** @minimum 0 */
+  limit: number;
+  /** @minimum 0 */
+  offset?: number;
+  selected_values?: QueryLiteral[];
+  /** @nullable */
+  text?: string | null;
+} | {
   /** @nullable */
   clause_id?: string | null;
   context: FilterDiscoveryContext;
@@ -5236,8 +5261,6 @@ export interface EncounterDifficultyRuleView {
 }
 
 export interface EncounterDifficultyView {
-  /** Reference generation used to preview a record addition to a saved encounter. */
-  addition_generation?: string;
   /** @nullable */
   award_note: string | null;
   basis: string;
@@ -5542,13 +5565,6 @@ export interface EncounterActionCheckSourceView {
 export interface EncounterActionCheckView {
   dc: number;
   sources: EncounterActionCheckSourceView[];
-}
-
-export interface EncounterAdditionContextView {
-  /** @nullable */
-  artifact_generation: string | null;
-  difficulty: EncounterDifficultyView;
-  revision: number;
 }
 
 export interface EncounterAdjustmentTimingInput {
@@ -6514,7 +6530,6 @@ export interface EncounterParticipantView {
   hp_origin: string;
   inherent_conditions?: InherentConditionsView;
   initiative?: number;
-  initiative_order: number;
   knockout_options: KnockoutOptionView[];
   knockout_unavailable_reason?: string;
   level_override?: number;
@@ -6522,13 +6537,10 @@ export interface EncounterParticipantView {
   max_hp?: number;
   mortality: MortalityStateView;
   note?: string;
-  /** @nullable */
-  note_hint: string | null;
   participant_key: string;
   participant_kind: EncounterParticipantKindView;
   participant_variant: EncounterParticipantVariantView;
   persistent_damage_groups: PersistentDamageGroupView[];
-  position: number;
   presentation?: RecordPresentationView;
   record?: RecordSummaryView;
   record_key?: string;
@@ -6554,15 +6566,16 @@ export interface EncounterDetailView {
   revision: number;
 }
 
-export interface EncounterDifficultyAddition {
-  creature_scenario?: CreatureScenarioContext | null;
-  participant_variant?: EncounterParticipantVariantView | null;
-  /**
-     * @minimum 1
-     * @maximum 50
-     */
-  quantity: number;
-  record_ref: string;
+/**
+ * Current and prospective XP, calculated from the same saved roster and reference generation.
+ */
+export interface EncounterDifficultyComparison {
+  artifact_generation: string;
+  current: EncounterDifficultyView;
+  encounter_key: string;
+  projected: EncounterDifficultyView;
+  record_key: string;
+  revision: number;
 }
 
 /**
@@ -7031,6 +7044,40 @@ export interface FieldEditI64 {
   value: number;
 }
 
+export type FilterMetricKind = typeof FilterMetricKind[keyof typeof FilterMetricKind];
+
+
+export const FilterMetricKind = {
+  ability: 'ability',
+  skill: 'skill',
+} as const;
+
+export type FilterMetricMeasure = typeof FilterMetricMeasure[keyof typeof FilterMetricMeasure];
+
+
+export const FilterMetricMeasure = {
+  modifier: 'modifier',
+  rank: 'rank',
+} as const;
+
+export interface FilterActorMetric {
+  entity: string;
+  entity_label: string;
+  kind: FilterMetricKind;
+  measure: FilterMetricMeasure;
+}
+
+export interface FilterApplicabilityRequest {
+  expected_artifact_generation: string;
+  expression: QueryPredicateInputSchema;
+  fallback_kind?: QueryPredicateInputSchema | null;
+}
+
+export interface FilterApplicabilityView {
+  artifact_generation: string;
+  excluded_field_ids: string[];
+}
+
 export interface FilterChoiceView {
   help?: ReferenceHelpView;
   label: string;
@@ -7044,6 +7091,11 @@ export interface FilterCollectionControlView {
   amount_field_id: string | null;
   category_field_id: string;
   qualifier_field_id?: string;
+}
+
+export interface FilterContextualLabel {
+  menu: string;
+  row: string;
 }
 
 export type FilterControlView = typeof FilterControlView[keyof typeof FilterControlView];
@@ -7156,31 +7208,25 @@ export interface FilterOperatorView {
   operator: string;
 }
 
-export type FilterFieldPlacement = typeof FilterFieldPlacement[keyof typeof FilterFieldPlacement];
-
-
-export const FilterFieldPlacement = {
-  initially_visible: 'initially_visible',
-  addable: 'addable',
-} as const;
-
 export interface FilterUnitFieldView {
   field_id: string;
   unit: string;
 }
 
 export interface FilterEditorFieldView {
+  actor_metric?: FilterActorMetric;
   allow_custom_values?: boolean;
   applicable: boolean;
   choices: FilterChoiceView[];
   collection_control?: FilterCollectionControlView;
+  contextual_label?: FilterContextualLabel;
   control: FilterControlView;
   definition: QueryFieldDefinition;
+  existing_only?: boolean;
   /** @nullable */
   help: string | null;
   label: string;
   operators: FilterOperatorView[];
-  placement: FilterFieldPlacement;
   short_choices: boolean;
   unit_fields: FilterUnitFieldView[];
 }
@@ -7190,6 +7236,8 @@ export interface FilterEditorGroupView {
   id: string;
   label: string;
 }
+
+export type FilterEditorIntent = FilterApplicabilityRequest | DiscoverFilterEditorRequest;
 
 export interface QueryLimits {
   /** @minimum 0 */
@@ -7274,6 +7322,8 @@ export interface FilterEditorView {
   sense_qualifiers?: SenseQualifierView[];
 }
 
+export type FilterEditorResponse = FilterApplicabilityView | FilterEditorView;
+
 export type SortDirection = typeof SortDirection[keyof typeof SortDirection];
 
 
@@ -7314,22 +7364,6 @@ export interface FilterSavedListRequest {
   /** @nullable */
   query?: string | null;
   sort?: ResultSort | null;
-}
-
-export interface QueryError {
-  /** @nullable */
-  clause_id: string | null;
-  code: string;
-  /** @nullable */
-  field: string | null;
-  message: string;
-  /** @nullable */
-  source_span: [number, number] | null;
-}
-
-export interface FilterValidationResult {
-  errors: QueryError[];
-  predicate: QueryPredicate | null;
 }
 
 export interface FilterValueOptionView {
@@ -7387,6 +7421,7 @@ export type FilterValueListView = {
   artifact_generation: string;
   kind: 'vocabulary';
   scope: FilterVocabularyScope;
+  search_profile?: SearchProfileId;
   values: FilterVocabularyView;
 };
 
@@ -7583,6 +7618,15 @@ export interface LexicalOptions {
   match?: LexicalMatch;
 }
 
+export type ListAttachmentView = {
+  outcome: 'added';
+} | {
+  outcome: 'already_present';
+} | {
+  error: AppError;
+  outcome: 'failed';
+};
+
 export type MatchPreviewView = {
   blocks: string[];
   kind: 'text';
@@ -7686,20 +7730,15 @@ export type PcAbilitySelection = {
 };
 
 export interface PendingConditionConsequenceView {
-  condition_ref: string;
   consequence_key: string;
+  /**
+     * Place an unambiguous pending loss next to the live Drained row.
+     * Historical events only identify their participant, not a condition ID.
+     */
+  display_condition_id?: number;
   magnitude_increase: number;
   participant_key: string;
 }
-
-export type PendingConditionRecoveryView = {
-  condition_ids: number[];
-  consequence_key: string;
-  kind: 'confused_damage';
-  participant_key: string;
-  /** @nullable */
-  qualifying_damage: boolean | null;
-};
 
 export interface PendingHpLifecycleView {
   after_hp: number;
@@ -7817,6 +7856,7 @@ export interface PersistentReviewView {
   damage_applied: boolean;
   damage_groups: PersistentDamageGroupView[];
   damage_result: PersistentDamageResultView | null;
+  damage_types: EncounterDamageTypeView[];
   encounter_revision: number;
   episodes: PersistentEpisodeReviewView[];
   recovery_results: PersistentRecoveryResultView[];
@@ -7858,7 +7898,6 @@ export interface PreparedPersistentDamageView {
 }
 
 export interface PreviewEncounterDifficultyRequest {
-  addition?: EncounterDifficultyAddition | null;
   expected_revision: number;
   reference: EncounterDifficultyReferenceInput;
 }
@@ -7922,14 +7961,6 @@ export interface ProgressionAccessEntryView {
   /** A selector offered by this record. Concrete choices carry their selector on the route. */
   selector?: ProgressionSelectorView;
   title: string;
-}
-
-export interface ProgressionAccessEvidenceView {
-  location: ContentLocationView;
-  navigation: RecordNavigationView;
-  /** @nullable */
-  occurrence?: string | null;
-  role: string;
 }
 
 /**
@@ -8060,6 +8091,8 @@ export const ProgressionConnectionScope = {
 } as const;
 
 export interface ProgressionContributionView {
+  /** The provider's source field for replaying the focused contribution request. */
+  decision_field: string;
   decision_id: string;
   group_id: string;
   guidance: string;
@@ -8138,7 +8171,6 @@ export type ProgressionFamilyDetails = {
   journal?: RecordNavigationView | null;
   kind: 'class';
 } | {
-  choices: ProgressionSubjectView[];
   kind: 'ancestry';
 } | {
   kind: 'heritage';
@@ -8150,64 +8182,6 @@ export type ProgressionFamilyDetails = {
   kind: 'other';
 };
 
-export type ProgressionPoolLevelKind = typeof ProgressionPoolLevelKind[keyof typeof ProgressionPoolLevelKind];
-
-
-export const ProgressionPoolLevelKind = {
-  printed: 'printed',
-  offered: 'offered',
-} as const;
-
-export type ProgressionFeatGroupPool = {
-  kind: 'class';
-} | {
-  kind: 'ancestry';
-} | {
-  kind: 'archetype';
-} | {
-  kind: 'heritage';
-  trait_key: string;
-};
-
-export type ProgressionFeatGroupSelection = {
-  kind: 'any';
-} | {
-  kind: 'level';
-  /** @minimum 0 */
-  level: number;
-} | {
-  kind: 'unlisted';
-};
-
-export interface ProgressionFeatPoolView {
-  label: string;
-  level_kind: ProgressionPoolLevelKind;
-  pool: ProgressionFeatGroupPool;
-  /** Any comes first, then ascending levels and Unlisted when present. */
-  selections: ProgressionFeatGroupSelection[];
-  source?: ProgressionAccessEvidenceView | null;
-}
-
-export interface ProgressionFamilyView {
-  details: ProgressionFamilyDetails;
-  feat_pools: ProgressionFeatPoolView[];
-}
-
-export interface ProgressionFeatGroupView {
-  entries: ProgressionAccessEntryView[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  level: number | null;
-}
-
-export interface ProgressionFeatGroupPageView {
-  groups: ProgressionFeatGroupView[];
-  /** @minimum 0 */
-  next_offset?: number;
-}
-
 export type ProgressionFinderInput = {
   kind: 'search';
   text: string;
@@ -8218,7 +8192,6 @@ export type ProgressionFinderInput = {
 
 export interface ProgressionFinderRequest {
   artifact_generation: string;
-  include_option_counts?: boolean;
   input: ProgressionFinderInput;
   /** @minimum 0 */
   offset: number;
@@ -8571,6 +8544,8 @@ export interface ProgressionOverviewView {
   choices?: ProgressionLinkView[];
   direct_options?: ProgressionAccessPageView;
   facts?: ProgressionLinkView[];
+  /** Class schedule, heritage parent or family classification for a List visit. */
+  family?: ProgressionFamilyDetails;
   incoming?: ProgressionGraphPageView | null;
   outgoing?: ProgressionGraphPageView | null;
   pool_preview?: ProgressionPoolPageView;
@@ -8625,8 +8600,6 @@ export type ProgressionRead = {
   include_workspace_header?: boolean;
   kind: 'overview';
 } | {
-  kind: 'family';
-} | {
   kind: 'prerequisites';
 } | {
   kind: 'graph_root';
@@ -8642,7 +8615,6 @@ export type ProgressionRead = {
   role: ContributionRole;
   target: RecordKey;
 } | {
-  exclude_archetype_offers?: boolean;
   kind: 'required_by';
   /** @minimum 0 */
   offset: number;
@@ -8677,27 +8649,11 @@ export type ProgressionRead = {
   /** @minimum 0 */
   offset: number;
   pool: ProgressionPoolId;
-} | {
-  /** Include the displayed access records' ordinary prerequisites and matching evidence. */
-  include_entry_requirements?: boolean;
-  kind: 'feat_groups';
-  /** @minimum 0 */
-  offset: number;
-  pool: ProgressionFeatGroupPool;
-  selection: ProgressionFeatGroupSelection;
 };
 
 export interface ProgressionRequest {
   artifact_generation: string;
-  /** Browse the provider's actual selection before expanding its possible results. */
-  browse_selections?: boolean;
-  include_build_choices?: boolean;
-  include_option_counts?: boolean;
-  /** Include one level of prerequisite evidence for an overview, graph root or focused tree. */
-  include_prerequisite_branches?: boolean;
   list_page?: boolean;
-  /** Skip the separate provider directory when the caller follows typed subjects. */
-  omit_companion_acquisition?: boolean;
   read: ProgressionRead;
   record_key: string;
   visit_scope?: string;
@@ -8712,8 +8668,6 @@ export type ProgressionResult = ProgressionMatchesView & {
   page: ProgressionAccessPageView;
 } | ProgressionOverviewView & {
   kind: 'overview';
-} | ProgressionFamilyView & {
-  kind: 'family';
 } | {
   kind: 'prerequisites';
   prerequisites: ProgressionRequirementView[];
@@ -8742,13 +8696,6 @@ export type ProgressionResult = ProgressionMatchesView & {
   subject: ProgressionSubject;
 } | ProgressionPoolPageView & {
   kind: 'pool';
-} | {
-  kind: 'feat_groups';
-  /** @minimum 0 */
-  offset: number;
-  page: ProgressionFeatGroupPageView;
-  pool: ProgressionFeatGroupPool;
-  selection: ProgressionFeatGroupSelection;
 };
 
 export type ProgressionSubjectRead = {
@@ -8787,8 +8734,6 @@ export type ProgressionSubjectRead = {
 
 export interface ProgressionSubjectRequest {
   artifact_generation: string;
-  include_build_choices?: boolean;
-  include_option_counts?: boolean;
   key: string;
   read: ProgressionSubjectRead;
   visit_scope?: string;
@@ -8876,8 +8821,12 @@ export interface RecordDetailRequest {
   expected_artifact_generation?: string | null;
   fields?: string[];
   include_build_choices?: boolean;
+  /** Include a published pregen sheet on eligible whole-record reads. */
+  include_character_sheet?: boolean;
   /** Include section-annotated HTML for selecting Similar source passages. */
   include_section_rendering?: boolean;
+  /** Request the verified Core family for Related, without enumerating parts. */
+  include_similarity_family?: boolean;
   passage?: SourcePassageAddressInputSchema | null;
   record_key: string;
   /** @nullable */
@@ -8980,6 +8929,7 @@ export interface RecordDetailView {
   selected: RecordNavigationView;
   /** Explicit multi-field projection in declared order. Reapply it when reopening the anchor. */
   selected_fields?: string[];
+  similarity_family?: CoreSectionFamily | null;
   source_remaster_context?: RelatedCategoryViewRemasterSourceContextView;
 }
 
@@ -9227,6 +9177,11 @@ export interface SavePcAbilityLinkRequest {
   selection: PcAbilitySelection;
 }
 
+export interface SavedListCreationView {
+  attachment?: ListAttachmentView | null;
+  list: CreatedListView;
+}
+
 export interface SavedListItemSnapshotView {
   kind?: string;
   title: string;
@@ -9243,7 +9198,6 @@ export const SavedListItemStatusView = {
 
 export interface SavedListItemView {
   note?: string;
-  position: number;
   record?: RecordSummaryView;
   record_key: string;
   snapshot: SavedListItemSnapshotView;
@@ -9809,7 +9763,6 @@ export interface SimilarityPartsView {
   search_profile: SearchProfileId;
   seed: SimilaritySeed;
   source?: SimilaritySourceDescriptor;
-  supports_corresponding_parts: boolean;
 }
 
 export interface SimilaritySourceRequest {
@@ -9834,26 +9787,6 @@ export interface TableRollView {
   invalid_ranges: RecordNavigationView[];
   matches: TableRollMatchView[];
   outcome: RollOutcome;
-}
-
-export interface TraitDetailRequest {
-  /** @nullable */
-  expected_artifact_generation?: string | null;
-  /** Include section-annotated HTML for selecting Similar source passages. */
-  include_section_rendering?: boolean;
-  trait_key: string;
-}
-
-export interface TraitDetailView {
-  artifact_generation: string;
-  catalogs: string[];
-  content: ReferenceContentView | null;
-  /** @nullable */
-  indexing_locale: string | null;
-  label: string;
-  /** @nullable */
-  source_revision: string | null;
-  trait_key: string;
 }
 
 export interface TraitRecordView {
@@ -10018,31 +9951,44 @@ export type CharacterImportDetailsParams = {
   expected_character_revision: number;
 };
 
+export type PendingEncounterConditionConsequencesParams = {
+  expected_revision?: number;
+};
+
 export type ConditionLifecycleActionsParams = {
   participant_key: string;
   boundary_key?: string;
+  expected_revision?: number;
+  expected_artifact_generation?: string;
+};
+
+export type PendingEncounterHpLifecycleParams = {
+  expected_revision?: number;
+  expected_artifact_generation?: string;
 };
 
 export type AddEncounterRecordParticipantParams = {
   /** Encounter revision used for the reviewed addition. */
-  expected_revision?: number;
+  expected_revision: number;
   /** Reference generation returned by the addition preview. */
+  expected_artifact_generation: string;
+};
+
+export type ParticipantEncounterConditionDefinitionsParams = {
+  expected_revision?: number;
   expected_artifact_generation?: string;
 };
 
 export type PersistentDamageReviewParams = {
   participant_key: string;
   boundary_key?: string;
+  expected_revision?: number;
+  expected_artifact_generation?: string;
 };
 
 export type SavedListsParams = {
   /** Include archived lists */
   include_archived?: boolean;
-};
-
-export type RecordDetailAtParams = {
-  /** Include the read-only character sheet for a full built-in pregen read. */
-  include_character_sheet?: boolean;
 };
 
 export const getCharactersUrl = () => {
@@ -10570,27 +10516,6 @@ return fetchGenerated<EncounterCreateView>(getCreateEncounterUrl(),
 
 
 
-export const getEncounterConditionDefinitionsUrl = () => {
-
-
-
-
-  return `/api/encounters/condition-definitions`
-}
-
-export const encounterConditionDefinitions = async ( options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterConditionCatalogView> => {
-
-  return fetchGenerated<EncounterConditionCatalogView>(getEncounterConditionDefinitionsUrl(),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
 export const getDeleteEncounterUrl = (encounterRef: string,) => {
 
 
@@ -10669,7 +10594,7 @@ return fetchGenerated<EncounterMutationView>(getUpdateEncounterUrl(encounterRef)
 
 
 
-export const getEncounterAdditionContextUrl = (encounterRef: string,) => {
+export const getCompareEncounterAdditionUrl = (encounterRef: string,) => {
 
 
 
@@ -10677,14 +10602,29 @@ export const getEncounterAdditionContextUrl = (encounterRef: string,) => {
   return `/api/encounters/${encodeURIComponent(String(encounterRef))}/addition-context`
 }
 
-export const encounterAdditionContext = async (encounterRef: string, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterAdditionContextView> => {
+export const compareEncounterAddition = async (encounterRef: string,
+    compareEncounterAdditionRequest: CompareEncounterAdditionRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterDifficultyComparison> => {
 
-  return fetchGenerated<EncounterAdditionContextView>(getEncounterAdditionContextUrl(encounterRef),
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return fetchGenerated<EncounterDifficultyComparison>(getCompareEncounterAdditionUrl(encounterRef),
   {
     ...options,
-    method: 'GET'
-
-
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(compareEncounterAdditionRequest)
   }
 );}
 
@@ -10762,17 +10702,26 @@ return fetchGenerated<EncounterCastingRemindersView>(getEncounterCastingReminder
 
 
 
-export const getPendingEncounterConditionConsequencesUrl = (encounterRef: string,) => {
+export const getPendingEncounterConditionConsequencesUrl = (encounterRef: string,
+    params?: PendingEncounterConditionConsequencesParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/encounters/${encodeURIComponent(String(encounterRef))}/condition-consequences`
+  return stringifiedParams.length > 0 ? `/api/encounters/${encodeURIComponent(String(encounterRef))}/condition-consequences?${stringifiedParams}` : `/api/encounters/${encodeURIComponent(String(encounterRef))}/condition-consequences`
 }
 
-export const pendingEncounterConditionConsequences = async (encounterRef: string, options?: Parameters<typeof fetchGenerated>[1]): Promise<PendingConditionConsequenceView[]> => {
+export const pendingEncounterConditionConsequences = async (encounterRef: string,
+    params?: PendingEncounterConditionConsequencesParams, options?: Parameters<typeof fetchGenerated>[1]): Promise<PendingConditionConsequenceView[]> => {
 
-  return fetchGenerated<PendingConditionConsequenceView[]>(getPendingEncounterConditionConsequencesUrl(encounterRef),
+  return fetchGenerated<PendingConditionConsequenceView[]>(getPendingEncounterConditionConsequencesUrl(encounterRef,params),
   {
     ...options,
     method: 'GET'
@@ -10921,27 +10870,6 @@ export const conditionLifecycleActions = async (encounterRef: string,
 
 
 
-export const getPendingConditionRecoveriesUrl = (encounterRef: string,) => {
-
-
-
-
-  return `/api/encounters/${encodeURIComponent(String(encounterRef))}/condition-recoveries`
-}
-
-export const pendingConditionRecoveries = async (encounterRef: string, options?: Parameters<typeof fetchGenerated>[1]): Promise<PendingConditionRecoveryView[]> => {
-
-  return fetchGenerated<PendingConditionRecoveryView[]>(getPendingConditionRecoveriesUrl(encounterRef),
-  {
-    ...options,
-    method: 'GET'
-
-
-  }
-);}
-
-
-
 export const getSetEncounterDifficultyUrl = (encounterRef: string,) => {
 
 
@@ -11014,58 +10942,31 @@ return fetchGenerated<EncounterDifficultyView>(getPreviewEncounterDifficultyUrl(
 
 
 
-export const getPendingEncounterHpLifecycleUrl = (encounterRef: string,) => {
+export const getPendingEncounterHpLifecycleUrl = (encounterRef: string,
+    params?: PendingEncounterHpLifecycleParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/encounters/${encodeURIComponent(String(encounterRef))}/hp-lifecycle`
+  return stringifiedParams.length > 0 ? `/api/encounters/${encodeURIComponent(String(encounterRef))}/hp-lifecycle?${stringifiedParams}` : `/api/encounters/${encodeURIComponent(String(encounterRef))}/hp-lifecycle`
 }
 
-export const pendingEncounterHpLifecycle = async (encounterRef: string, options?: Parameters<typeof fetchGenerated>[1]): Promise<PendingHpLifecycleView[]> => {
+export const pendingEncounterHpLifecycle = async (encounterRef: string,
+    params?: PendingEncounterHpLifecycleParams, options?: Parameters<typeof fetchGenerated>[1]): Promise<PendingHpLifecycleView[]> => {
 
-  return fetchGenerated<PendingHpLifecycleView[]>(getPendingEncounterHpLifecycleUrl(encounterRef),
+  return fetchGenerated<PendingHpLifecycleView[]>(getPendingEncounterHpLifecycleUrl(encounterRef,params),
   {
     ...options,
     method: 'GET'
 
 
-  }
-);}
-
-
-
-export const getPreviewEncounterHpLifecycleUrl = (encounterRef: string,) => {
-
-
-
-
-  return `/api/encounters/${encodeURIComponent(String(encounterRef))}/hp-lifecycle/preview`
-}
-
-export const previewEncounterHpLifecycle = async (encounterRef: string,
-    resolveEncounterHpLifecycleRequest: ResolveEncounterHpLifecycleRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<PendingHpLifecycleView> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return fetchGenerated<PendingHpLifecycleView>(getPreviewEncounterHpLifecycleUrl(encounterRef),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(resolveEncounterHpLifecycleRequest)
   }
 );}
 
@@ -11236,42 +11137,6 @@ return fetchGenerated<EncounterMutationView>(getAddEncounterInitiativeEntryUrl(e
 
 
 
-export const getAddEncounterManualParticipantUrl = (encounterRef: string,) => {
-
-
-
-
-  return `/api/encounters/${encodeURIComponent(String(encounterRef))}/participants/manual`
-}
-
-export const addEncounterManualParticipant = async (encounterRef: string,
-    addEncounterManualParticipantRequest: AddEncounterManualParticipantRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterMutationView> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return fetchGenerated<EncounterMutationView>(getAddEncounterManualParticipantUrl(encounterRef),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(addEncounterManualParticipantRequest)
-  }
-);}
-
-
-
 export const getAddEncounterPartyUrl = (encounterRef: string,) => {
 
 
@@ -11309,7 +11174,7 @@ return fetchGenerated<EncounterMutationView>(getAddEncounterPartyUrl(encounterRe
 
 
 export const getAddEncounterRecordParticipantUrl = (encounterRef: string,
-    params?: AddEncounterRecordParticipantParams,) => {
+    params: AddEncounterRecordParticipantParams,) => {
   const normalizedParams = new URLSearchParams();
 
   Object.entries(params || {}).forEach(([key, value]) => {
@@ -11326,7 +11191,7 @@ export const getAddEncounterRecordParticipantUrl = (encounterRef: string,
 
 export const addEncounterRecordParticipant = async (encounterRef: string,
     addEncounterRecordParticipantRequest: AddEncounterRecordParticipantRequest,
-    params?: AddEncounterRecordParticipantParams, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterMutationView> => {
+    params: AddEncounterRecordParticipantParams, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterMutationView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -11565,18 +11430,27 @@ return fetchGenerated<EncounterAdjustmentPreviewView>(getPreviewEncounterAdjustm
 
 
 export const getParticipantEncounterConditionDefinitionsUrl = (encounterRef: string,
-    participantKey: string,) => {
+    participantKey: string,
+    params?: ParticipantEncounterConditionDefinitionsParams,) => {
+  const normalizedParams = new URLSearchParams();
 
+  Object.entries(params || {}).forEach(([key, value]) => {
 
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
 
+  const stringifiedParams = normalizedParams.toString();
 
-  return `/api/encounters/${encodeURIComponent(String(encounterRef))}/participants/${encodeURIComponent(String(participantKey))}/condition-definitions`
+  return stringifiedParams.length > 0 ? `/api/encounters/${encodeURIComponent(String(encounterRef))}/participants/${encodeURIComponent(String(participantKey))}/condition-definitions?${stringifiedParams}` : `/api/encounters/${encodeURIComponent(String(encounterRef))}/participants/${encodeURIComponent(String(participantKey))}/condition-definitions`
 }
 
 export const participantEncounterConditionDefinitions = async (encounterRef: string,
-    participantKey: string, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterConditionCatalogView> => {
+    participantKey: string,
+    params?: ParticipantEncounterConditionDefinitionsParams, options?: Parameters<typeof fetchGenerated>[1]): Promise<EncounterConditionCatalogView> => {
 
-  return fetchGenerated<EncounterConditionCatalogView>(getParticipantEncounterConditionDefinitionsUrl(encounterRef,participantKey),
+  return fetchGenerated<EncounterConditionCatalogView>(getParticipantEncounterConditionDefinitionsUrl(encounterRef,participantKey,params),
   {
     ...options,
     method: 'GET'
@@ -12612,7 +12486,7 @@ export const getDiscoverFilterEditorUrl = () => {
   return `/api/filters/editor`
 }
 
-export const discoverFilterEditor = async (discoverFilterEditorRequest: DiscoverFilterEditorRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<FilterEditorView> => {
+export const discoverFilterEditor = async (filterEditorIntent: FilterEditorIntent, options?: Parameters<typeof fetchGenerated>[1]): Promise<FilterEditorResponse> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -12628,47 +12502,12 @@ export const discoverFilterEditor = async (discoverFilterEditorRequest: Discover
     }
     return headers;
   };
-return fetchGenerated<FilterEditorView>(getDiscoverFilterEditorUrl(),
+return fetchGenerated<FilterEditorResponse>(getDiscoverFilterEditorUrl(),
   {
     ...options,
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(discoverFilterEditorRequest)
-  }
-);}
-
-
-
-export const getValidateFilterUrl = () => {
-
-
-
-
-  return `/api/filters/validate`
-}
-
-export const validateFilter = async (queryPredicateInputSchema: QueryPredicateInputSchema, options?: Parameters<typeof fetchGenerated>[1]): Promise<FilterValidationResult> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return fetchGenerated<FilterValidationResult>(getValidateFilterUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(queryPredicateInputSchema)
+    body: JSON.stringify(filterEditorIntent)
   }
 );}
 
@@ -12745,7 +12584,7 @@ export const getCreateSavedListUrl = () => {
   return `/api/lists`
 }
 
-export const createSavedList = async (createSavedListRequest: CreateSavedListRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<SavedListMutationView> => {
+export const createSavedList = async (createSavedListRequest: CreateSavedListRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<SavedListCreationView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -12761,7 +12600,7 @@ export const createSavedList = async (createSavedListRequest: CreateSavedListReq
     }
     return headers;
   };
-return fetchGenerated<SavedListMutationView>(getCreateSavedListUrl(),
+return fetchGenerated<SavedListCreationView>(getCreateSavedListUrl(),
   {
     ...options,
     method: 'POST',
@@ -12786,27 +12625,6 @@ export const deleteSavedList = async (listRef: string, options?: Parameters<type
   {
     ...options,
     method: 'DELETE'
-
-
-  }
-);}
-
-
-
-export const getSavedListUrl = (listRef: string,) => {
-
-
-
-
-  return `/api/lists/${encodeURIComponent(String(listRef))}`
-}
-
-export const savedList = async (listRef: string, options?: Parameters<typeof fetchGenerated>[1]): Promise<SavedListDetailView> => {
-
-  return fetchGenerated<SavedListDetailView>(getSavedListUrl(listRef),
-  {
-    ...options,
-    method: 'GET'
 
 
   }
@@ -13337,23 +13155,15 @@ export const readiness = async ( options?: Parameters<typeof fetchGenerated>[1])
 
 
 
-export const getRecordDetailAtUrl = (params?: RecordDetailAtParams,) => {
-  const normalizedParams = new URLSearchParams();
+export const getRecordDetailAtUrl = () => {
 
-  Object.entries(params || {}).forEach(([key, value]) => {
 
-    if (value !== undefined) {
-      normalizedParams.append(key, value === null ? 'null' : String(value))
-    }
-  });
 
-  const stringifiedParams = normalizedParams.toString();
 
-  return stringifiedParams.length > 0 ? `/api/records/detail?${stringifiedParams}` : `/api/records/detail`
+  return `/api/records/detail`
 }
 
-export const recordDetailAt = async (recordDetailRequest: RecordDetailRequest,
-    params?: RecordDetailAtParams, options?: Parameters<typeof fetchGenerated>[1]): Promise<RecordDetailView> => {
+export const recordDetailAt = async (recordDetailRequest: RecordDetailRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<RecordDetailView> => {
 
     const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
     if (!h) return {};
@@ -13369,7 +13179,7 @@ export const recordDetailAt = async (recordDetailRequest: RecordDetailRequest,
     }
     return headers;
   };
-return fetchGenerated<RecordDetailView>(getRecordDetailAtUrl(params),
+return fetchGenerated<RecordDetailView>(getRecordDetailAtUrl(),
   {
     ...options,
     method: 'POST',
@@ -13445,27 +13255,6 @@ return fetchGenerated<ProgressionView>(getRecordProgressionUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(progressionRequest)
-  }
-);}
-
-
-
-export const getGetRecordDetailUrl = (recordKey: string,) => {
-
-
-
-
-  return `/api/records/${encodeURIComponent(String(recordKey))}`
-}
-
-export const getRecordDetail = async (recordKey: string, options?: Parameters<typeof fetchGenerated>[1]): Promise<RecordDetailView> => {
-
-  return fetchGenerated<RecordDetailView>(getGetRecordDetailUrl(recordKey),
-  {
-    ...options,
-    method: 'GET'
-
-
   }
 );}
 
@@ -13872,41 +13661,6 @@ return fetchGenerated<SearchTablePage>(getSearchTableUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(searchTableRequest)
-  }
-);}
-
-
-
-export const getTraitDefinitionUrl = () => {
-
-
-
-
-  return `/api/traits/detail`
-}
-
-export const traitDefinition = async (traitDetailRequest: TraitDetailRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<TraitDetailView> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return fetchGenerated<TraitDetailView>(getTraitDefinitionUrl(),
-  {
-    ...options,
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(traitDetailRequest)
   }
 );}
 

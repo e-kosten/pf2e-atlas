@@ -49,12 +49,7 @@ async fn glossary_reading_and_typed_associations_share_generation_and_identity()
             Some(json!({"definition_key":"language:chthonian", "include_section_rendering":true})),
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{annotated}");
-    assert_eq!(annotated["content"]["body"], detail["content"]["body"]);
-    assert_eq!(
-        annotated["content"]["section_rendering"]["selection_version"],
-        "reference-definition/v1"
-    );
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{annotated}");
     let inline = &detail["content"]["references"][0];
     assert_eq!(inline["destination"]["kind"], "resolved_record");
     assert_eq!(

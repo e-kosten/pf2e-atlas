@@ -64,7 +64,14 @@ export function normalizeBuilderEdit(
       if (
         changedField &&
         (field?.unit_fields.some((option) => option.field_id === oldRule.field) ||
-          sameActorMetricMeasure(oldRule.field, node.field))
+          sameActorMetricMeasure(
+            fields.find(
+              (candidate) =>
+                candidate.definition.id === oldRule.field &&
+                candidate.definition.scope === scope,
+            ),
+            field,
+          ))
       )
         return node;
       if (changedField || oldRule?.operator !== node.operator) {

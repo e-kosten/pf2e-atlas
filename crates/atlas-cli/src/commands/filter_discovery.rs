@@ -61,7 +61,6 @@ pub(crate) fn run_filters_fields(o: FiltersFieldsOptions) -> Result<ExitCode, St
             s.discover_filter_editor(atlas_app_model::DiscoverFilterEditorRequest {
                 include_search_toolbar: false,
                 filter: None,
-                selected_field_ids: vec![],
                 expected_artifact_generation: None,
             })
             .map(Some)
@@ -210,7 +209,7 @@ pub(crate) fn run_filters_values(o: FiltersValuesOptions) -> Result<ExitCode, St
         Ok(service) => service,
         Err(error) => return crate::commands::product::report_app_error(error, o.json),
     };
-    let filter = match resolve_filter(&o.filter_options, &s, o.artifact_generation.as_deref()) {
+    let resolved = match resolve_filter(&o.filter_options, &s, o.artifact_generation.as_deref()) {
         Ok(filter) => filter,
         Err(error) => return super::product::report_app_error(error, o.json),
     };
@@ -219,18 +218,18 @@ pub(crate) fn run_filters_values(o: FiltersValuesOptions) -> Result<ExitCode, St
             connection_scope: None,
             search_content: None,
             list_ref,
-            filter,
+            filter: resolved.predicate,
             text: None,
             search_profile: None,
-            expected_artifact_generation: o.artifact_generation,
+            expected_artifact_generation: resolved.generation,
         },
         None => atlas_app_model::FilterDiscoveryContext::Filtered {
             connection_scope: None,
             search_content: None,
-            filter,
+            filter: resolved.predicate,
             text: None,
             search_profile: None,
-            expected_artifact_generation: o.artifact_generation,
+            expected_artifact_generation: resolved.generation,
         },
     };
     let definition = match app_result(atlas_app_service::filter_field_definition(&o.field), o.json)?

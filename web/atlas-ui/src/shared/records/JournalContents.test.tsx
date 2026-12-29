@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { decodeReadingAddress } from "../../app/readingUrl";
 import { JournalContents, type JournalContentsEntry } from "./JournalContents";

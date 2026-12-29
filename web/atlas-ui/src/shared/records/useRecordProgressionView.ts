@@ -8,7 +8,7 @@ import {
 import { accessSection } from "./progressionSections";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import type { RecordNavigationView } from "../../generated/atlas";
 import type { WorkspaceProgressionMode } from "./ProgressionModeControl";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
@@ -38,7 +38,7 @@ export function useListBranches(
   cancel?: () => void,
 ) {
   const client = useQueryClient();
-  const router = useAtlasRouter();
+  const router = useRouter();
   // A spell collection shares a requirement with provider disclosures.
   // Its expandable member rows use their own independent list of paths.
   const historyKey = progressionVisitKey(
@@ -122,7 +122,7 @@ export function useRecordProgressionView({
   workspace: { visit: string; transition: WorkspaceProgressionMode };
 }) {
   const generation = detail.artifact_generation;
-  const router = useAtlasRouter();
+  const router = useRouter();
   const readingVisit = useRecordReadingVisit();
   const visit = scopeProgressionVisit(router, workspace.visit);
   const transition = workspace.transition;

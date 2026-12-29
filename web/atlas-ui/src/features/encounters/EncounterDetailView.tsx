@@ -1,7 +1,8 @@
+import { readEncounterReview, reviewGuards } from "./reviewSnapshot";
+import { useRouter } from "@tanstack/react-router";
 import { useContextualBack } from "../../app/contextualBack";
 import { EntityActionsMenu } from "../../shared/ui/actions/EntityActionsMenu";
 import { canFocusTabElement } from "../../app/DesktopTabContext";
-import { useAtlasRouter } from "../../app/router";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { WorkspaceContextBar } from "../../shared/layout/WorkspaceContextBar";
@@ -50,7 +51,7 @@ export function EncounterDetailView(props: EncounterDetailViewProps) {
   return <EncounterDetail key={props.route.slug} {...props} />;
 }
 function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProps) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const client = useQueryClient();
   const screens = Grid.useBreakpoint();
   const narrow = screens.md === false;
@@ -195,8 +196,23 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
       encounter.data?.artifact_generation,
       encounter.data?.revision.toString(),
     ],
-    queryFn: () =>
-      getEncounterConditionDefinitions(encounterKey!, selected!.participant_key),
+    queryFn: ({ signal, client }) => {
+      const { revision, artifact_generation: generation } = encounter.data!;
+      return readEncounterReview(
+        client,
+        encounterKey!,
+        revision,
+        generation ?? null,
+        () =>
+          getEncounterConditionDefinitions(
+            encounterKey!,
+            selected!.participant_key,
+            signal,
+            reviewGuards(revision, generation ?? null),
+          ),
+      );
+    },
+    retry: false,
     enabled: !!encounterKey && !!selected,
     placeholderData: (previous, previousQuery) =>
       previousQuery &&
@@ -276,6 +292,7 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
     }
   };
   const turnReview = useEncounterTurnReview({
+    enabled: !!encounterKey,
     encounterRef: encounterKey ?? route.slug,
     mutations,
     onAdvance: advanceTurn,
@@ -296,6 +313,7 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
         client.getQueryData<typeof encounter.data>(["encounter", encounterKey]),
       ),
     expectedRevision: encounter.data?.revision ?? 0,
+    generation: encounter.data?.artifact_generation ?? null,
   });
   const disabled = mutationDisabled || turnReview.preparing;
   const needsInitiative =
@@ -322,6 +340,7 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
       disabled={
         disabled ||
         !encounter.data?.participants.length ||
+        turnReview.placeholder ||
         !!turnReview.data?.next_turn_unavailable_reason
       }
       loading={turnReview.preparing ? { delay: 200 } : false}
@@ -593,7 +612,7 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
                 recovery={recovery}
                 disabled={disabled}
                 error={
-                  ["add-record", "add-manual"].includes(mutations.errorKind ?? "")
+                  mutations.errorKind === "add-record"
                     ? mutations.errorMessage
                     : undefined
                 }
@@ -933,7 +952,6 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
           }}
           encounterRef={encounterKey ?? route.slug}
           generation={encounter.data?.artifact_generation ?? null}
-          damageTypes={conditionDefinitions.data?.damage_types ?? []}
           onLifecycle={async (request) => {
             const receipt = await turnReview.execute({
               kind: "condition-lifecycle",

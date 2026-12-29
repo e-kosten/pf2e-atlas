@@ -65,6 +65,7 @@ pub enum PersistentRecoveryMode {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PersistentReviewView {
+    pub damage_types: Vec<crate::EncounterDamageTypeView>,
     pub encounter_revision: i64,
     pub damage_groups: Vec<PersistentDamageGroupView>,
     pub round_number: i64,

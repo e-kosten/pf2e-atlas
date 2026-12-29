@@ -7,7 +7,6 @@ use atlas_runtime::AtlasRuntime;
 #[cfg(test)]
 use atlas_runtime::AtlasRuntimeOptions;
 use atlas_runtime::WorkspaceRead;
-use atlas_search::PreparedQueryEmbedding;
 
 use crate::ReadExecutionContext;
 use crate::error::{AppServiceError, AppServiceResult};
@@ -88,7 +87,6 @@ impl RetrievalExecutor {
         })
     }
 
-    #[cfg(test)]
     pub(super) fn submit<T>(
         &self,
         execution: ReadExecutionContext,
@@ -97,19 +95,7 @@ impl RetrievalExecutor {
     where
         T: Send + 'static,
     {
-        self.submit_prepared(execution, None, task)
-    }
-
-    pub(super) fn submit_prepared<T>(
-        &self,
-        execution: ReadExecutionContext,
-        prepared: Option<PreparedQueryEmbedding>,
-        task: impl FnOnce(&mut WorkspaceRead) -> AppServiceResult<T> + Send + 'static,
-    ) -> AppServiceResult<T>
-    where
-        T: Send + 'static,
-    {
-        receive(self.enqueue_prepared(execution, prepared, task)?)
+        receive(self.enqueue(execution, task)?)
     }
 
     pub(super) fn submit_operation<T>(
@@ -131,22 +117,9 @@ impl RetrievalExecutor {
             .expect("operation read metrics") = workspace.retrieval().read_metrics();
     }
 
-    #[cfg(test)]
     fn enqueue<T>(
         &self,
         execution: ReadExecutionContext,
-        task: impl FnOnce(&mut WorkspaceRead) -> AppServiceResult<T> + Send + 'static,
-    ) -> AppServiceResult<Receiver<AppServiceResult<T>>>
-    where
-        T: Send + 'static,
-    {
-        self.enqueue_prepared(execution, None, task)
-    }
-
-    fn enqueue_prepared<T>(
-        &self,
-        execution: ReadExecutionContext,
-        prepared: Option<PreparedQueryEmbedding>,
         task: impl FnOnce(&mut WorkspaceRead) -> AppServiceResult<T> + Send + 'static,
     ) -> AppServiceResult<Receiver<AppServiceResult<T>>>
     where
@@ -156,7 +129,7 @@ impl RetrievalExecutor {
         let executor = self.clone();
         let running = execution.clone();
         self.enqueue_operation(execution, move |runtime| {
-            let mut workspace = runtime.read_workspace(prepared)?;
+            let mut workspace = runtime.read_workspace()?;
             running.check()?;
             let result = task(&mut workspace);
             #[cfg(test)]

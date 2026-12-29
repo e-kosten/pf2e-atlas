@@ -1,8 +1,9 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { createAtlasRouter } from "../../app/router";
 import { RouterTestContext } from "../../test/router";
 import { detailFixture } from "../../test/fixtures";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { ConfigProvider, Grid } from "antd";
 import { StrictMode } from "react";
 import type { RecordDetailView } from "../../generated/atlas";

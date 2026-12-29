@@ -1,5 +1,5 @@
+import { useRouter } from "@tanstack/react-router";
 import { useContextualBack } from "../../app/contextualBack";
-import { useAtlasRouter } from "../../app/router";
 import { isPrimaryActivation } from "../../app/navigation";
 import { Button, Grid, Splitter } from "antd";
 import { X } from "lucide-react";
@@ -83,7 +83,7 @@ export function BrowseReader({
   returnLabel?: string;
   manageReaderHistory?: boolean;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const tableLayout = resultsLayout === "table";
   const paneHeader = Boolean(renderResultsPaneHeader);
   const viewportNarrow = !Grid.useBreakpoint().lg;

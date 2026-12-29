@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { referenceRecordTarget } from "./recordReferenceDestination";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { referenceQueryMeta } from "../queries/referenceQueries";
@@ -194,7 +194,7 @@ function EvidenceLink({
   title: string;
   onNavigate?: (selection: RecordNavigationView, anchor: HTMLElement) => void;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const reference = useReferenceRecordNavigation();
   const route = recordDestination({
     recordKey: selection.record_key,
@@ -202,7 +202,7 @@ function EvidenceLink({
   });
   return (
     <Typography.Link
-      href={destinationHref(route)}
+      href={destinationHref(route, atlasRouter)}
       onClick={(event) => {
         if (!isPrimaryActivation(event)) return;
         event.preventDefault();

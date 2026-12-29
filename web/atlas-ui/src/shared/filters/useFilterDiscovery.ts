@@ -18,6 +18,7 @@ import {
 } from "./filterControls";
 import {
   discoverFilterCounts,
+  discoverFilterApplicability,
   discoverFilterEditor,
   discoverFilterValues,
 } from "../../api/atlasApi";
@@ -77,7 +78,6 @@ async function readEditor(
 ) {
   const response = await discoverFilterEditor(
     {
-      selected_field_ids: [],
       include_search_toolbar: includeSearchToolbar || undefined,
       filter: filter ?? undefined,
       expected_artifact_generation: generation ?? undefined,
@@ -136,12 +136,17 @@ export function useReplacementFields(
     retry: false,
     staleTime: Infinity,
     queryFn: async ({ signal }) => {
-      const excluded = excludedFields(await readEditor(lookup, generation, signal));
-      // Discovery permits every family when there are no matches. Retain an
-      // independent Kind restriction if it can still narrow the choices.
-      if (!excluded.size && fallback)
-        return excludedFields(await readEditor(fallback, generation, signal));
-      return excluded;
+      if (!lookup) return new Set<string>();
+      const response = await discoverFilterApplicability(
+        {
+          expression: lookup,
+          fallback_kind: fallback ?? undefined,
+          expected_artifact_generation: generation,
+        },
+        signal,
+      );
+      assertSearchIdentity(response, undefined, generation);
+      return new Set(response.excluded_field_ids);
     },
   });
   return {
@@ -530,45 +535,24 @@ export function useFilterVocabulary(
           : previous
         : undefined,
     queryFn: async ({ signal }) => {
-      let generation = expected;
-      if (applicable && canNarrow) {
-        const result = await discoverFilterValues(
-          {
-            kind: "contextual",
-            context: { ...applicable.context, expected_artifact_generation: expected },
-            field_id: fieldId,
-            clause_id: addressedClause,
-            text: text.trim() || null,
-            offset,
-            limit: VOCABULARY_PAGE_SIZE,
-            only_matching: true,
-          },
-          signal,
-        );
-        if (result.kind !== "contextual")
-          throw new Error("Unexpected vocabulary response");
-        assertSearchIdentity(result, applicable.context.search_profile, expected);
-        generation = result.artifact_generation;
-        if (result.outcome.status === "available")
-          return {
-            generation: result.artifact_generation,
-            contextual: true,
-            pageKey: searchPageKey(text, offset),
-            offset,
-            counts: new Map(
-              result.outcome.value.options.map((option) => [
-                String(option.value),
-                option.distinct_roots,
-              ]),
-            ),
-            values: { ...result.outcome.value, selected_values: selectedValues },
-          };
-      }
+      const intent =
+        applicable && canNarrow
+          ? {
+              kind: "picker" as const,
+              context: {
+                ...applicable.context,
+                expected_artifact_generation: expected,
+              },
+              clause_id: addressedClause,
+            }
+          : {
+              kind: "vocabulary" as const,
+              expected_artifact_generation: expected ?? undefined,
+              scope,
+            };
       const result = await discoverFilterValues(
         {
-          kind: "vocabulary",
-          expected_artifact_generation: generation ?? undefined,
-          scope,
+          ...intent,
           field_id: fieldId,
           text: text.trim() || null,
           offset,
@@ -577,9 +561,28 @@ export function useFilterVocabulary(
         },
         signal,
       );
-      if (result.kind !== "vocabulary")
-        throw new Error("Unexpected contextual response to vocabulary request");
-      assertSearchIdentity(result, undefined, generation);
+      assertSearchIdentity(
+        result,
+        canNarrow ? applicable?.context.search_profile : undefined,
+        expected,
+      );
+      if (result.kind === "contextual") {
+        if (!canNarrow || result.outcome.status !== "available")
+          throw new Error("Unexpected contextual response to picker request");
+        return {
+          generation: result.artifact_generation,
+          contextual: true,
+          pageKey: searchPageKey(text, offset),
+          offset,
+          counts: new Map(
+            result.outcome.value.options.map((option) => [
+              String(option.value),
+              option.distinct_roots,
+            ]),
+          ),
+          values: { ...result.outcome.value, selected_values: selectedValues },
+        };
+      }
       return {
         generation: result.artifact_generation,
         values: result.values,

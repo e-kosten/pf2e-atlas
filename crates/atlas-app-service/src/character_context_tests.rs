@@ -287,7 +287,7 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
         "acTotal": {"acTotal": 14}
     }});
     let key = import_source(&service, source.to_string());
-    let sheet = service.character_sheet(&key).unwrap().sheet.unwrap();
+    let sheet = service.character_sheet(&key).unwrap().sheet;
     let groups = &sheet
         .sections
         .iter()
@@ -733,8 +733,7 @@ fn saved_sheet_states_and_owner_isolation_work_without_reference_content() {
     let sheet = service
         .character_sheet(&manual.character_key)
         .unwrap()
-        .sheet
-        .unwrap();
+        .sheet;
     assert_eq!(sheet.name, "Imported PC");
     let json = serde_json::to_value(view).unwrap();
     assert_eq!(

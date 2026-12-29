@@ -4419,7 +4419,7 @@ test("keeps direct links aligned and navigates the List on a narrow screen", asy
   expect(
     reads.filter(
       (r) =>
-        r.include_prerequisite_branches ||
+        r.read.kind === "graph_root" ||
         r.read.kind === "prerequisites" ||
         r.record_key !== BATTLE_MEDICINE,
     ),
@@ -5624,7 +5624,7 @@ test("follows companion prerequisites in the current reader and restores the ori
       request.url().endsWith("/api/records/progression") &&
       request.method() === "POST"
     )
-      reads.push(request.postDataJSON().omit_companion_acquisition === true);
+      reads.push(!("omit_companion_acquisition" in request.postDataJSON()));
   });
   await page.goto(
     "/records/feats-srd:espST21gwaZQFxpw?record_view=explore&record_tab=progression",

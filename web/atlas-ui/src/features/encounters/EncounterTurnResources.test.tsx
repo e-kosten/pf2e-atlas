@@ -1,5 +1,6 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { ConfigProvider } from "antd";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { EncounterTurnResources } from "./EncounterTurnResources";
 import type { TurnResourcesView } from "../../generated/atlas";
 function value(): TurnResourcesView {

@@ -33,11 +33,10 @@ use atlas_app_model::{
     AppError, AppErrorCode, AppRecoverableAction, CompanionAcquisitionView,
     CompanionOptionContextView, CompanionOptionView, CompanionProviderView, CompanionRouteView,
     PROGRESSION_PAGE_SIZE as PAGE_SIZE, ProgressionAccessOccurrenceView,
-    ProgressionAvailableThroughView, ProgressionEntryView, ProgressionFeatGroupPool,
-    ProgressionFeatGroupSelection, ProgressionInlineLinkView, ProgressionOverviewView,
-    ProgressionPageView, ProgressionPathDirection, ProgressionPoolId, ProgressionPoolPageView,
-    ProgressionPoolView, ProgressionRead, ProgressionRecordView, ProgressionRequest,
-    ProgressionRequirementBody, ProgressionRequirementView, ProgressionResult,
+    ProgressionAvailableThroughView, ProgressionEntryView, ProgressionInlineLinkView,
+    ProgressionOverviewView, ProgressionPageView, ProgressionPathDirection, ProgressionPoolId,
+    ProgressionPoolPageView, ProgressionPoolView, ProgressionRead, ProgressionRecordView,
+    ProgressionRequest, ProgressionRequirementBody, ProgressionRequirementView, ProgressionResult,
     ProgressionRulesView, ProgressionView, ProgressionWitnessView, ProgressionWorkspaceHeaderView,
     RecordProgressionHintView, RecordRefResolutionView,
 };
@@ -64,19 +63,9 @@ pub enum ProgressionRecordInput {
 }
 
 const LIST_PAGE_SIZE: usize = 72;
-const CLASS_LEVEL_PAGE_SIZE: usize = 8 * PAGE_SIZE;
 
 fn progression_page_limit(read: &ProgressionRead, list_page: bool) -> AppServiceResult<usize> {
-    let limit = match read {
-        ProgressionRead::FeatGroups {
-            pool: ProgressionFeatGroupPool::Class {},
-            selection:
-                ProgressionFeatGroupSelection::Level { .. } | ProgressionFeatGroupSelection::Unlisted {},
-            ..
-        } => CLASS_LEVEL_PAGE_SIZE,
-        _ if list_page => LIST_PAGE_SIZE,
-        _ => PAGE_SIZE,
-    };
+    let limit = if list_page { LIST_PAGE_SIZE } else { PAGE_SIZE };
     let offset = read.offset();
     if !offset.is_multiple_of(limit) || offset > u32::MAX as usize - limit {
         return Err(AppServiceError::invalid_request(
@@ -87,7 +76,7 @@ fn progression_page_limit(read: &ProgressionRead, list_page: bool) -> AppService
 }
 
 #[derive(Default, Clone)]
-struct PageOptions {
+struct PageOptions<'a> {
     // Retain dependent flags for ordinary access reads. Finder candidates are flat.
     include_access_dependents: bool,
     include_build_choices: bool,
@@ -96,7 +85,7 @@ struct PageOptions {
     list_page: bool,
     include_prerequisite_branches: bool,
     omit_companion_acquisition: bool,
-    graph: graph::Options<'static>,
+    graph: graph::Options<'a>,
 }
 
 impl AtlasAppService {
@@ -108,24 +97,27 @@ impl AtlasAppService {
         let key = RecordKey::parse(&request.record_key).map_err(|error| {
             AppServiceError::new(AppErrorCode::InvalidRecordKey, error.to_string())
         })?;
+        let choices = request.visit_scope.is_some()
+            || !matches!(request.read, ProgressionRead::SearchMatches { .. });
+        let options = PageOptions {
+            include_access_dependents: !choices,
+            include_build_choices: choices,
+            include_option_counts: choices,
+            visit_scope: request.visit_scope,
+            list_page: request.list_page,
+            include_prerequisite_branches: matches!(request.read, ProgressionRead::GraphRoot {}),
+            omit_companion_acquisition: true,
+            graph: graph::Options {
+                browse_selections: true,
+                native_pools: true,
+                ..Default::default()
+            },
+        };
         self.read_progression_page(
             ProgressionRecordInput::Key(key),
             request.read,
             Some(request.artifact_generation),
-            PageOptions {
-                include_access_dependents: !request.include_build_choices,
-                include_build_choices: request.include_build_choices,
-                include_option_counts: request.include_option_counts,
-                visit_scope: request.visit_scope,
-                list_page: request.list_page,
-                include_prerequisite_branches: request.include_prerequisite_branches,
-                omit_companion_acquisition: request.omit_companion_acquisition,
-                graph: graph::Options {
-                    browse_selections: request.browse_selections,
-                    native_pools: true,
-                    ..Default::default()
-                },
-            },
+            options,
             execution,
         )
     }
@@ -154,7 +146,7 @@ impl AtlasAppService {
         subject: ProgressionRecordInput,
         read: ProgressionRead,
         expected_generation: Option<String>,
-        options: PageOptions,
+        options: PageOptions<'static>,
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionView> {
         let limit = progression_page_limit(&read, options.list_page)?;
@@ -189,12 +181,109 @@ impl AtlasAppService {
     }
 }
 
+/// A checked path binds the provider, domains, contributor filters and
+/// permitted inputs once. The graph and the List share this exact binding.
+struct ResolvedVisit<'a> {
+    projection: Option<choices::ChoiceProjection<'a>>,
+    resolution: Option<paths::Resolution>,
+}
+impl<'a> ResolvedVisit<'a> {
+    fn resolve(
+        retrieval: &'a AtlasRetrievalService,
+        record: &SourceRecordSummary,
+        read: &ProgressionRead,
+        options: &PageOptions<'_>,
+    ) -> AppServiceResult<Self> {
+        let key = &record.key;
+        if !options.include_build_choices
+            && (options.visit_scope.is_some()
+                || matches!(read, ProgressionRead::DirectOptions { .. }))
+        {
+            return Err(AppServiceError::invalid_request(
+                "The choice view is required.",
+            ));
+        }
+        // A reverse offer may grant ancestry access even when the
+        // requested record is a feat and has no ancestry of its own.
+        let incoming = matches!(
+            read,
+            ProgressionRead::Overview { .. }
+                | ProgressionRead::AvailableThrough { .. }
+                | ProgressionRead::Graph {
+                    direction: ProgressionPathDirection::Incoming,
+                    offset: 0,
+                    scope: None,
+                }
+        );
+        let ancestry = incoming
+            || options.visit_scope.is_some()
+            || record
+                .source_type
+                .as_value()
+                .is_some_and(|s| s == "ancestry");
+        // Search has already selected its witnesses. Validate scoped visits as
+        // usual, but skip building the decision domain for a plain evidence page.
+        let needs_choices = options.include_build_choices
+            && (options.visit_scope.is_some()
+                || !matches!(read, ProgressionRead::SearchMatches { .. }));
+        let mut projection = needs_choices
+            .then(|| choices::ChoiceProjection::focused(retrieval, Some(key), ancestry))
+            .transpose()?;
+        let resolution = projection
+            .as_mut()
+            .map(|reader| paths::record(reader, key, options.visit_scope.as_deref()))
+            .transpose()?;
+        Ok(Self {
+            projection,
+            resolution,
+        })
+    }
+    fn binding(&self) -> Option<&choices::RecordBinding> {
+        self.resolution
+            .as_ref()
+            .and_then(|resolution| resolution.binding.as_ref())
+    }
+    fn graph<'b>(&'b self, options: graph::Options<'b>) -> graph::Options<'b> {
+        let binding = self.binding();
+        graph::Options {
+            choices: self.projection.as_ref().map(|reader| &reader.catalog),
+            contributions: self
+                .resolution
+                .as_ref()
+                .map(|resolution| &resolution.contributions),
+            selection: self
+                .resolution
+                .as_ref()
+                .and_then(|resolution| resolution.allowed.as_ref()),
+            membership_only: binding.is_some_and(|binding| binding.membership_only),
+            ancestry_only: binding.is_some_and(choices::RecordBinding::ancestry_only),
+            input: binding.and_then(choices::RecordBinding::input),
+            browse_selections: options.browse_selections,
+            native_pools: options.native_pools,
+        }
+    }
+    fn choices<'b>(
+        &'b self,
+        key: &'b RecordKey,
+        counts: bool,
+    ) -> Option<choices::RecordChoices<'b>> {
+        self.projection
+            .as_ref()
+            .map(|reader| choices::RecordChoices {
+                reader,
+                key,
+                binding: self.binding(),
+                counts,
+            })
+    }
+}
+
 fn record_page(
     retrieval: &AtlasRetrievalService,
     subject: ProgressionRecordInput,
     read: ProgressionRead,
     expected_generation: Option<String>,
-    options: PageOptions,
+    options: PageOptions<'_>,
     limit: usize,
 ) -> AppServiceResult<ProgressionView> {
     let generation = retrieval.artifact_generation()?;
@@ -221,65 +310,17 @@ fn record_page(
                 "Progression record not found.",
             )
         })?;
-    // A reverse offer may grant ancestry access even when the
-    // requested record is a feat and has no ancestry of its own.
-    let incoming = matches!(
-        read,
-        ProgressionRead::Overview { .. }
-            | ProgressionRead::AvailableThrough { .. }
-            | ProgressionRead::Graph {
-                direction: ProgressionPathDirection::Incoming,
-                offset: 0,
-                scope: None,
-            }
-    );
-    let ancestry = incoming
-        || options.visit_scope.is_some()
-        || record
-            .source_type
-            .as_value()
-            .is_some_and(|s| s == "ancestry");
-    // Search has already selected its witnesses. Validate scoped visits as
-    // usual, but skip building the decision domain for a plain evidence page.
-    let needs_choices = options.include_build_choices
-        && (options.visit_scope.is_some()
-            || !matches!(read, ProgressionRead::SearchMatches { .. }));
-    let mut projection = needs_choices
-        .then(|| choices::ChoiceProjection::focused(retrieval, Some(&key), ancestry))
-        .transpose()?;
-    let visit_scope = options.visit_scope.clone();
-    let resolution = projection
-        .as_mut()
-        .map(|reader| paths::record(reader, &key, options.visit_scope.as_deref()))
-        .transpose()?;
+    let visit = ResolvedVisit::resolve(retrieval, &record, &read, &options)?;
     let mut access = access::Projection::new(
         retrieval,
         read.include_entry_requirements(),
-        options.clone(),
+        PageOptions {
+            graph: visit.graph(options.graph),
+            ..options.clone()
+        },
     );
-    access.graph.contributions = resolution.as_ref().map(|r| &r.contributions);
-    access.graph.selection = resolution.as_ref().and_then(|r| r.allowed.as_ref());
-    access.graph.choices = projection.as_ref().map(|l| &l.catalog);
-    let binding = resolution.as_ref().and_then(|r| r.binding.as_ref());
-    if let Some(binding) = binding {
-        binding.restrict(&mut access.graph);
-    }
-    if !options.include_build_choices
-        && (options.visit_scope.is_some() || matches!(read, ProgressionRead::DirectOptions { .. }))
-    {
-        return Err(AppServiceError::invalid_request(
-            "The choice view is required.",
-        ));
-    }
-    let choices = projection.as_ref().map(|reader| choices::RecordChoices {
-        reader,
-        key: &key,
-        binding,
-        counts: options.include_option_counts,
-    });
-    let ancestry_only = choices
-        .as_ref()
-        .is_some_and(choices::RecordChoices::ancestry_only);
+    let choices = visit.choices(&key, options.include_option_counts);
+    let ancestry_only = access.graph.ancestry_only;
     let mut result = match read {
         ProgressionRead::DirectOptions { offset } => ProgressionResult::DirectOptions {
             offset,
@@ -302,17 +343,13 @@ fn record_page(
                 include_workspace_header,
                 limit,
             )?;
+            if options.list_page {
+                view.family = Some(directory::family(retrieval, &record)?);
+            }
             if let Some(choices) = &choices {
                 choices.overview(&mut view)?;
             }
             ProgressionResult::Overview(Box::new(view))
-        }
-        ProgressionRead::Family {} => {
-            let mut view = directory::family(retrieval, &record, options.include_build_choices)?;
-            if let Some(choices) = &choices {
-                choices.family(&mut view);
-            }
-            ProgressionResult::Family(view)
         }
         ProgressionRead::Prerequisites {} => ProgressionResult::Prerequisites {
             prerequisites: if ancestry_only {
@@ -335,28 +372,13 @@ fn record_page(
                 },
             }
         }
-        ProgressionRead::RequiredBy {
-            offset,
-            exclude_archetype_offers,
-        } => {
-            let exclusions = if exclude_archetype_offers {
-                access::archetype_offers(retrieval, &key)?
-                    .into_iter()
-                    .map(|offer| offer.fact.target)
-                    .collect::<BTreeSet<_>>()
-                    .into_iter()
-                    .collect()
+        ProgressionRead::RequiredBy { offset } => ProgressionResult::RequiredBy {
+            page: if ancestry_only {
+                Default::default()
             } else {
-                Vec::new()
-            };
-            ProgressionResult::RequiredBy {
-                page: if ancestry_only {
-                    Default::default()
-                } else {
-                    dependents_excluding(retrieval, &key, offset, limit, &exclusions)?
-                },
-            }
-        }
+                dependents(retrieval, &key, offset, limit)?
+            },
+        },
         ProgressionRead::AvailableThrough {
             include_ancestry_evidence,
             ..
@@ -444,6 +466,9 @@ fn record_page(
             )?;
             if let Some(choices) = &choices {
                 choices.graph(direction, offset, scope, &mut page)?;
+                if direction == ProgressionPathDirection::Outgoing {
+                    graph::section_headings(retrieval, &record, &mut page);
+                }
             }
             ProgressionResult::Graph {
                 page,
@@ -454,33 +479,9 @@ fn record_page(
             }
         }
         ProgressionRead::Pool { .. } if ancestry_only => return Err(choices::invalid()),
-        ProgressionRead::FeatGroups { ref pool, .. }
-            if ancestry_only
-                && !matches!(pool, atlas_app_model::ProgressionFeatGroupPool::Ancestry {}) =>
-        {
-            return Err(choices::invalid());
-        }
         ProgressionRead::Pool { pool, offset, .. } => {
             ProgressionResult::Pool(pool_page(&mut access, &record, pool, offset, limit)?)
         }
-        ProgressionRead::FeatGroups {
-            pool,
-            selection,
-            offset,
-            ..
-        } => ProgressionResult::FeatGroups {
-            page: access::feat_groups(
-                &mut access,
-                &record,
-                pool.clone(),
-                selection,
-                offset,
-                limit,
-            )?,
-            pool,
-            selection,
-            offset,
-        },
     };
     if let Some(choices) = &choices {
         choices.annotate(&mut result, options.graph.browse_selections)?;
@@ -489,7 +490,7 @@ fn record_page(
         .include_prerequisite_branches
         .then(|| prerequisite_branches::project(retrieval, &key, &mut result))
         .transpose()?;
-    if let (Some(projection), Some(branches)) = (&projection, &mut prerequisite_branches) {
+    if let (Some(projection), Some(branches)) = (&visit.projection, &mut prerequisite_branches) {
         facts::branches(&projection.catalog, branches)?;
         if options.include_option_counts {
             choices::totals::branches(projection, branches)?;
@@ -502,7 +503,7 @@ fn record_page(
         None => Vec::new(),
     };
     Ok(ProgressionView {
-        visit_scope,
+        visit_scope: options.visit_scope,
         record: ProgressionRecordView {
             identity: Some(record_identity(&record)),
             navigation: navigation(&record.key, retrieval),
@@ -632,6 +633,7 @@ fn overview(
         .then(|| workspace_header(retrieval, record))
         .transpose()?;
     Ok(ProgressionOverviewView {
+        family: None,
         choices: Vec::new(),
         facts: Vec::new(),
         qualifications: Vec::new(),
@@ -800,17 +802,7 @@ fn dependents(
     offset: usize,
     limit: usize,
 ) -> AppServiceResult<ProgressionPageView> {
-    dependents_excluding(retrieval, key, offset, limit, &[])
-}
-
-fn dependents_excluding(
-    retrieval: &AtlasRetrievalService,
-    key: &RecordKey,
-    offset: usize,
-    limit: usize,
-    excluded: &[RecordKey],
-) -> AppServiceResult<ProgressionPageView> {
-    let page = retrieval.read_prerequisite_dependents_excluding(key, offset, limit, excluded)?;
+    let page = retrieval.read_prerequisite_dependents(key, offset, limit)?;
     project_page(
         retrieval,
         page.entries
@@ -833,7 +825,7 @@ fn pool_page(
     let page = match &pool {
         ProgressionPoolId::Ancestry { trait_key } => {
             let pool_access = verify_heritage_feat_pool(retrieval, record, trait_key)?;
-            access::heritage_feat_page(projection, record, &pool_access, None, offset, limit)?
+            access::heritage_feat_page(projection, record, &pool_access, offset, limit)?
         }
         ProgressionPoolId::Access { access_pool } => {
             access::from_pool(projection, record, *access_pool, offset, limit)?
@@ -899,9 +891,7 @@ fn companion_capabilities(
             add_companion_capabilities(&overview.prerequisites, &mut capabilities);
             page(&overview.required_by, &mut capabilities);
         }
-        ProgressionResult::Family(_)
-        | ProgressionResult::SearchMatches(_)
-        | ProgressionResult::DirectOptions { .. } => {}
+        ProgressionResult::SearchMatches(_) | ProgressionResult::DirectOptions { .. } => {}
         ProgressionResult::Prerequisites { prerequisites }
         | ProgressionResult::GraphRoot { prerequisites, .. } => {
             add_companion_capabilities(prerequisites, &mut capabilities);
@@ -911,8 +901,7 @@ fn companion_capabilities(
         ProgressionResult::AncestryRoutes { .. }
         | ProgressionResult::AvailableThrough(_)
         | ProgressionResult::AccessProviders { .. }
-        | ProgressionResult::Pool(_)
-        | ProgressionResult::FeatGroups { .. } => {}
+        | ProgressionResult::Pool(_) => {}
         ProgressionResult::Graph { page: graph, .. } => {
             for entry in graph.dependents.iter().chain(&graph.record_routes) {
                 add_companion_capabilities(&entry.requirements, &mut capabilities);
@@ -2214,18 +2203,17 @@ mod tests {
 
         let with_branches = |index: usize, read| {
             let view = service
-                .record_progression(
-                    ProgressionRequest {
-                        visit_scope: None,
-                        include_build_choices: false,
-                        include_option_counts: false,
-                        record_key: format!("feats:progression{index:05}"),
-                        artifact_generation: focused.artifact_generation.clone(),
+                .read_progression_page(
+                    ProgressionRecordInput::Key(
+                        RecordKey::parse(&format!("feats:progression{index:05}")).unwrap(),
+                    ),
+                    read,
+                    Some(focused.artifact_generation.clone()),
+                    PageOptions {
                         list_page: true,
                         include_prerequisite_branches: true,
                         omit_companion_acquisition: true,
-                        browse_selections: false,
-                        read,
+                        ..Default::default()
                     },
                     &ReadExecutionContext::uncancellable(),
                 )
@@ -2282,10 +2270,7 @@ mod tests {
         assert_eq!(page.record_routes, overview.required_by.entries);
 
         let second = read(
-            ProgressionRead::RequiredBy {
-                offset: PAGE_SIZE,
-                exclude_archetype_offers: false,
-            },
+            ProgressionRead::RequiredBy { offset: PAGE_SIZE },
             Some(focused.artifact_generation.clone()),
         );
         let ProgressionResult::RequiredBy { page } = second.result else {
@@ -2307,14 +2292,9 @@ mod tests {
             service.record_progression(
                 ProgressionRequest {
                     visit_scope: None,
-                    include_build_choices: false,
-                    include_option_counts: false,
                     record_key: key.to_string(),
                     artifact_generation: focused.artifact_generation.clone(),
                     list_page: true,
-                    include_prerequisite_branches: false,
-                    omit_companion_acquisition: false,
-                    browse_selections: false,
                     read,
                 },
                 &ReadExecutionContext::uncancellable(),
@@ -2335,12 +2315,8 @@ mod tests {
         assert_eq!(overview.required_by.next_offset, Some(72));
         let mut page_costs = Vec::new();
         for (offset, count, next) in [(72, 72, Some(144)), (144, 1, None)] {
-            let ProgressionResult::RequiredBy { page } = list(ProgressionRead::RequiredBy {
-                offset,
-                exclude_archetype_offers: false,
-            })
-            .unwrap()
-            .result
+            let ProgressionResult::RequiredBy { page } =
+                list(ProgressionRead::RequiredBy { offset }).unwrap().result
             else {
                 panic!("expected a dependent page");
             };
@@ -2357,40 +2333,21 @@ mod tests {
             page_costs[0], page_costs[1],
             "a full page and one remaining dependent use the same batched reads"
         );
-        assert!(
-            list(ProgressionRead::RequiredBy {
-                offset: 12,
-                exclude_archetype_offers: false
-            })
-            .is_err()
-        );
+        assert!(list(ProgressionRead::RequiredBy { offset: 12 }).is_err());
     }
 
     #[test]
-    fn class_feat_page_admission_uses_the_selected_budget_for_continuations() {
-        let grouped = |selection, offset| ProgressionRead::FeatGroups {
+    fn pool_pages_admit_only_aligned_continuations_within_the_selected_budget() {
+        let read = |offset| ProgressionRead::AccessProviders {
             include_entry_requirements: false,
-            pool: ProgressionFeatGroupPool::Class {},
-            selection,
             offset,
         };
-        for list_page in [false, true] {
-            for (selection, limit) in [
-                (
-                    ProgressionFeatGroupSelection::Any {},
-                    if list_page { 72 } else { 12 },
-                ),
-                (ProgressionFeatGroupSelection::Level { level: 4 }, 96),
-                (ProgressionFeatGroupSelection::Unlisted {}, 96),
-            ] {
-                assert_eq!(
-                    progression_page_limit(&grouped(selection, limit), list_page).unwrap(),
-                    limit
-                );
-                assert!(progression_page_limit(&grouped(selection, limit / 2), list_page).is_err());
-                assert!(
-                    progression_page_limit(&grouped(selection, usize::MAX), list_page).is_err()
-                );
+        for (list, limit) in [(true, 72), (false, 12)] {
+            for offset in [0, limit, limit * 2] {
+                assert_eq!(progression_page_limit(&read(offset), list).unwrap(), limit);
+            }
+            for invalid in [limit / 2, usize::MAX] {
+                assert!(progression_page_limit(&read(invalid), list).is_err());
             }
         }
     }

@@ -1200,7 +1200,7 @@ test("a published character uses the shared checks and finds each owned occurren
     const url = new URL(response.url());
     return (
       url.pathname === "/api/records/detail" &&
-      url.searchParams.get("include_character_sheet") === "true" &&
+      response.request().postDataJSON()?.include_character_sheet === true &&
       response.request().postDataJSON()?.record_key === recordKey
     );
   });
@@ -1793,38 +1793,37 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
         },
       },
       result:
-        request.read.kind === "family"
-          ? { kind: "family", details: { kind: "other" }, feat_pools: [] }
-          : request.read.kind === "graph"
-            ? {
-                ...request.read,
-                subject: { kind: "record", record_key: request.record_key },
-                page: { links: [], dependents: [] },
-              }
-            : {
-                kind: "overview",
-                workspace_header: { has_progression: true },
-                access_pools: [],
-                ancestry_feat_pools: [],
-                available_through: {
-                  access_providers: { entries: [] },
-                  ancestry_routes: { entries: [] },
-                },
-                prerequisites: [
-                  {
-                    body: {
-                      kind: "proficiency",
-                      minimum: "trained",
-                      rank_label: "Trained",
-                      subject: { kind: "skill", name: "Medicine" },
-                    },
-                    subject_key: "medicine-fixture",
-                    path: "/medicine",
-                    label: "Trained in Medicine",
-                  },
-                ],
-                required_by: { entries: [] },
+        request.read.kind === "graph"
+          ? {
+              ...request.read,
+              subject: { kind: "record", record_key: request.record_key },
+              page: { links: [], dependents: [] },
+            }
+          : {
+              kind: "overview",
+              family: { kind: "other" },
+              workspace_header: { has_progression: true },
+              access_pools: [],
+              ancestry_feat_pools: [],
+              available_through: {
+                access_providers: { entries: [] },
+                ancestry_routes: { entries: [] },
               },
+              prerequisites: [
+                {
+                  body: {
+                    kind: "proficiency",
+                    minimum: "trained",
+                    rank_label: "Trained",
+                    subject: { kind: "skill", name: "Medicine" },
+                  },
+                  subject_key: "medicine-fixture",
+                  path: "/medicine",
+                  label: "Trained in Medicine",
+                },
+              ],
+              required_by: { entries: [] },
+            },
     };
     await route.fulfill({ headers, json: result });
   });

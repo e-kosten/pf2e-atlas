@@ -402,13 +402,6 @@ pub(super) fn record(
 ) -> AppServiceResult<()> {
     let mut rows = Rows::default();
     match result {
-        ProgressionResult::Family(view) => {
-            if let ProgressionFamilyDetails::Ancestry { choices } = &mut view.details {
-                for node in choices {
-                    rows.node(node)
-                }
-            }
-        }
         ProgressionResult::Overview(view) => {
             rows.requirements(&mut view.prerequisites);
             rows.links(&mut view.available_through.choices);
@@ -434,12 +427,10 @@ pub(super) fn record(
         ProgressionResult::Pool(pool) => {
             rows.pool(&mut pool.page.entries, browse, &retrieval.catalog)
         }
-        ProgressionResult::FeatGroups { page, .. } => {
-            for group in &mut page.groups {
-                rows.pool(&mut group.entries, browse, &retrieval.catalog)
-            }
-        }
-        _ => {}
+        ProgressionResult::SearchMatches(_)
+        | ProgressionResult::DirectOptions { .. }
+        | ProgressionResult::AccessProviders { .. }
+        | ProgressionResult::AncestryRoutes { .. } => {}
     }
     rows.apply(retrieval)
 }

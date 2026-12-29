@@ -1,14 +1,10 @@
+import { createAtlasRouter } from "../../app/router";
+import { createMemoryHistory, RouterContextProvider } from "@tanstack/react-router";
+import { render } from "@testing-library/react";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
 import { App, ConfigProvider } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { SearchProfileContext } from "./SearchProfileContext";
 import { DEFAULT_SEARCH_PREFERENCES } from "./searchPreferences";
 import { DEFAULT_SEARCH_STATE, type SearchFormState } from "../filters/searchState";
@@ -65,7 +61,6 @@ const inventory = {
   artifact_generation: "generation-1",
   search_profile: "bge-base",
   role_recipe: "roles/v1",
-  supports_corresponding_parts: true,
   core: {
     family: "hazard",
     selectors: ["part-0"],
@@ -113,38 +108,43 @@ function setup(
   const apply = vi.fn();
   const remember = vi.fn(() => true);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createAtlasRouter(
+    createMemoryHistory({ initialEntries: ["/search"] }),
+  );
   render(
-    <QueryClientProvider client={client}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <App>
-          <SearchProfileContext
-            value={{
-              id: "bge-base",
-              defaultId: "bge-base",
-              pendingUrlProfile: null,
-              profiles: readinessFixture().search_profiles,
-              storedVectors: true,
-              usable: true,
-              loading: false,
-              error: null,
-              canResetLink: false,
-              resetLink: vi.fn(),
-              select: vi.fn(),
-              preferences,
-              applyPreferences: remember,
-            }}
-          >
-            <SearchSettings
-              search={search}
-              seed={search.similarSeed ? selectedSeed : null}
-              seedTitle={"Brown Mold"}
-              onApply={apply}
-              generation="generation-1"
-            />
-          </SearchProfileContext>
-        </App>
-      </ConfigProvider>
-    </QueryClientProvider>,
+    <RouterContextProvider router={router}>
+      <QueryClientProvider client={client}>
+        <ConfigProvider theme={{ token: { motion: false } }}>
+          <App>
+            <SearchProfileContext
+              value={{
+                id: "bge-base",
+                defaultId: "bge-base",
+                pendingUrlProfile: null,
+                profiles: readinessFixture().search_profiles,
+                storedVectors: true,
+                usable: true,
+                loading: false,
+                error: null,
+                canResetLink: false,
+                resetLink: vi.fn(),
+                select: vi.fn(),
+                preferences,
+                applyPreferences: remember,
+              }}
+            >
+              <SearchSettings
+                search={search}
+                seed={search.similarSeed ? selectedSeed : null}
+                seedTitle={"Brown Mold"}
+                onApply={apply}
+                generation="generation-1"
+              />
+            </SearchProfileContext>
+          </App>
+        </ConfigProvider>
+      </QueryClientProvider>
+    </RouterContextProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
   openAdvancedSettings();
@@ -326,12 +326,14 @@ it("discovers exact parts and carries their collection guard when applying", asy
   const description = await screen.findByRole("checkbox", { name: "Description" });
   fireEvent.click(description);
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(apply).toHaveBeenCalledWith(
-    expect.objectContaining({
-      similarity: { ...options, parts: ["part-1"] },
-      similarityGeneration: "generation-1",
-    }),
-    "bge-base",
+  await waitFor(() =>
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        similarity: { ...options, parts: ["part-1"] },
+        similarityGeneration: "generation-1",
+      }),
+      "bge-base",
+    ),
   );
 });
 
@@ -376,12 +378,14 @@ it("flattens single-section entries while retaining independent source links and
   expect(choice).not.toBeChecked();
   expect(within(link.parentElement!).getByText("Ability")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(apply).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      similarity: { ...options, parts: expect.arrayContaining(["part-0", "part-1"]) },
-      similarityGeneration: "generation-1",
-    }),
-    "bge-base",
+  await waitFor(() =>
+    expect(apply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        similarity: { ...options, parts: expect.arrayContaining(["part-0", "part-1"]) },
+        similarityGeneration: "generation-1",
+      }),
+      "bge-base",
+    ),
   );
   expect(apply.mock.calls[0][0].similarity.parts).toHaveLength(2);
 });
@@ -545,14 +549,19 @@ it("establishes the source opener before handing off a touch-like activation", (
     },
   );
   const onChange = vi.fn();
+  const router = createAtlasRouter(
+    createMemoryHistory({ initialEntries: ["/search"] }),
+  );
   render(
-    <SimilaritySectionChoices
-      seed={seed}
-      parts={inventory.parts}
-      selected={null}
-      onReference={onReference}
-      onChange={onChange}
-    />,
+    <RouterContextProvider router={router}>
+      <SimilaritySectionChoices
+        seed={seed}
+        parts={inventory.parts}
+        selected={null}
+        onReference={onReference}
+        onChange={onChange}
+      />
+    </RouterContextProvider>,
   );
   const checkbox = screen.getByRole("checkbox", { name: "Description" });
   const link = screen.getByRole("link", { name: "Description" });
@@ -597,11 +606,13 @@ it("opens a section's source separately from its checkbox and preserves the comp
   expect(source).toHaveTextContent("Description");
   expect(apply).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(apply).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      similarity: { ...options, decay: 0.75, parts: ["part-1"] },
-    }),
-    "bge-base",
+  await waitFor(() =>
+    expect(apply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        similarity: { ...options, decay: 0.75, parts: ["part-1"] },
+      }),
+      "bge-base",
+    ),
   );
 });
 
@@ -654,12 +665,14 @@ it("reloads the source and inventory generation together while preserving unrela
   expect(screen.getByRole("checkbox", { name: "Description" })).not.toBeChecked();
   fireEvent.click(screen.getByRole("checkbox", { name: "Description" }));
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(apply).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      similarityGeneration: "generation-2",
-      similarity: { ...options, decay: 0.75, parts: ["new-part-0"] },
-    }),
-    "bge-base",
+  await waitFor(() =>
+    expect(apply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        similarityGeneration: "generation-2",
+        similarity: { ...options, decay: 0.75, parts: ["new-part-0"] },
+      }),
+      "bge-base",
+    ),
   );
   expect(api.parts).toHaveBeenLastCalledWith(
     expect.objectContaining({ expected_artifact_generation: null }),
@@ -725,6 +738,9 @@ it("updates only the local source selection immediately and restores the applied
   expect(api.parts).toHaveBeenCalledTimes(inventoryRequests);
   expect(apply).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull(),
+  );
   fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
   openAdvancedSettings();
   chooseSections();
@@ -868,13 +884,15 @@ it("includes identity once in All and lets the backend resolve the preset on App
   expect(screen.getByRole("checkbox", { name: "Reset" })).toBeChecked();
   expect(screen.getByRole("checkbox", { name: "Select all" })).toBeChecked();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(apply).toHaveBeenCalledExactlyOnceWith(
-    expect.objectContaining({
-      sourceSections: "all",
-      similarity: { ...options, parts: null },
-      similarityGeneration: undefined,
-    }),
-    "bge-base",
+  await waitFor(() =>
+    expect(apply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        sourceSections: "all",
+        similarity: { ...options, parts: null },
+        similarityGeneration: undefined,
+      }),
+      "bge-base",
+    ),
   );
 });
 
@@ -1134,12 +1152,14 @@ it("requests and edits only the opened page's sections without writing a root Co
     expect.objectContaining({ seed: psychicSeed }),
     expect.any(AbortSignal),
   );
-  expect(apply).toHaveBeenCalledWith(
-    expect.objectContaining({
-      similarLocation: { embedded_path: psychicSeed.embedded_path },
-      similarity: expect.objectContaining({ parts: ["part-1"] }),
-    }),
-    "bge-base",
+  await waitFor(() =>
+    expect(apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        similarLocation: { embedded_path: psychicSeed.embedded_path },
+        similarity: expect.objectContaining({ parts: ["part-1"] }),
+      }),
+      "bge-base",
+    ),
   );
   expect(remember).toHaveBeenCalledWith(
     expect.objectContaining({

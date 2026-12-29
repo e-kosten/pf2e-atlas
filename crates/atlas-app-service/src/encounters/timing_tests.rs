@@ -20,15 +20,7 @@ fn fixture() -> (FixtureWorker, String, String, String) {
         .encounter_key;
     for (name, initiative) in [("A", 20), ("B", 10)] {
         f.worker
-            .add_encounter_manual_participant(
-                &key,
-                AddEncounterManualParticipantRequest {
-                    display_name: name.into(),
-                    max_hp: Some(20),
-                    current_hp: Some(20),
-                    initiative: Some(initiative),
-                },
-            )
+            .seed_linked_pc(&key, name, Some(20), Some(20), Some(initiative))
             .unwrap();
     }
     let snapshot = f
@@ -767,15 +759,7 @@ fn present_inactive_anchor_waits_until_its_actual_boundary() {
 fn turn_order_skips_unrolled_participants_and_explains_missing_scores() {
     let (f, key, a, b) = fixture();
     f.worker
-        .add_encounter_manual_participant(
-            &key,
-            AddEncounterManualParticipantRequest {
-                display_name: "C".into(),
-                max_hp: Some(10),
-                current_hp: Some(10),
-                initiative: None,
-            },
-        )
+        .seed_linked_pc(&key, "C", Some(10), Some(10), None)
         .unwrap();
     let mut state = snapshot(&f, &key);
     state.encounter.current_turn_participant_key = Some(a.clone());

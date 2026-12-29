@@ -26,7 +26,6 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
             crate::handlers::encounters,
             crate::handlers::create_encounter
         ))
-        .routes(routes!(crate::handlers::encounter_condition_definitions))
         .routes(routes!(
             crate::handlers::delete_encounter,
             crate::handlers::encounter,
@@ -45,23 +44,20 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
         ))
         .routes(routes!(crate::handlers::apply_condition_lifecycle))
         .routes(routes!(crate::handlers::condition_lifecycle_actions))
-        .routes(routes!(crate::handlers::pending_condition_recoveries))
         .routes(routes!(crate::handlers::encounter_settings))
         .routes(routes!(crate::handlers::encounter_revision))
-        .routes(routes!(crate::handlers::encounter_addition_context))
+        .routes(routes!(crate::handlers::compare_encounter_addition))
         .routes(routes!(crate::handlers::creature_addition_context))
         .routes(routes!(crate::handlers::set_encounter_difficulty))
         .routes(routes!(crate::handlers::preview_encounter_difficulty))
         .routes(routes!(crate::handlers::preview_draft_encounter_addition))
         .routes(routes!(crate::handlers::create_encounter_with_addition))
         .routes(routes!(crate::handlers::pending_encounter_hp_lifecycle))
-        .routes(routes!(crate::handlers::preview_encounter_hp_lifecycle))
         .routes(routes!(crate::handlers::resolve_encounter_hp_lifecycle))
         .routes(routes!(
             crate::handlers::initiative_options,
             crate::handlers::roll_initiative
         ))
-        .routes(routes!(crate::handlers::add_encounter_manual_participant))
         .routes(routes!(crate::handlers::add_encounter_initiative_entry))
         .routes(routes!(crate::parties::add_encounter_party))
         .routes(routes!(crate::handlers::add_encounter_record_participant))
@@ -105,7 +101,6 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
         .routes(routes!(crate::handlers::encounter_turn_review))
         .routes(routes!(crate::handlers::discover_filter_counts))
         .routes(routes!(crate::handlers::discover_filter_editor))
-        .routes(routes!(crate::handlers::validate_filter))
         .routes(routes!(crate::handlers::discover_filter_values))
         .routes(routes!(
             crate::handlers::saved_lists,
@@ -113,7 +108,6 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
         ))
         .routes(routes!(
             crate::handlers::delete_saved_list,
-            crate::handlers::saved_list,
             crate::handlers::update_saved_list
         ))
         .routes(routes!(crate::handlers::saved_list_header))
@@ -156,7 +150,6 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
         .routes(routes!(crate::handlers::readiness))
         .routes(routes!(crate::handlers::record_detail_at))
         .routes(routes!(crate::handlers::embedded_reading))
-        .routes(routes!(crate::handlers::record_detail))
         .routes(routes!(crate::handlers::related_records))
         .routes(routes!(crate::handlers::record_progression))
         .routes(routes!(crate::handlers::find_progression_subjects))
@@ -173,7 +166,6 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
         .routes(routes!(crate::handlers::relationship_occurrences))
         .routes(routes!(crate::handlers::similarity_source))
         .routes(routes!(crate::handlers::similarity_parts))
-        .routes(routes!(crate::handlers::trait_definition))
         .routes(routes!(crate::handlers::trait_records))
 }
 
@@ -185,6 +177,7 @@ pub(crate) const CLOSED_TAGGED_SCHEMAS: &[&str] = &[
     "DiscoverFilterValuesRequest",
     "EmbeddedReadingSelection",
     "EncounterAbilityStateAction",
+    "EncounterCharacterSource",
     "EncounterHpAction",
     "EncounterManualTrackerAction",
     "AdjustmentTarget",

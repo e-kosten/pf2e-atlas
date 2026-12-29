@@ -127,7 +127,7 @@ it("coordinates missing first pages once and releases slow sections without blan
   vi.useFakeTimers();
   try {
     const client = new QueryClient();
-    const family = ["family"];
+    const overview = ["overview"];
     function Read({ pending }: { pending: boolean }) {
       useFirstListPage(pending);
       return null;
@@ -135,7 +135,11 @@ it("coordinates missing first pages once and releases slow sections without blan
     function view(visit: string, pending: boolean) {
       return (
         <QueryClientProvider client={client}>
-          <ProgressionListLayout key={visit} queryKey={["list"]} initialQuery={family}>
+          <ProgressionListLayout
+            key={visit}
+            queryKey={["list"]}
+            initialQuery={overview}
+          >
             <Read pending={pending} />
             <Read pending={pending} />
           </ProgressionListLayout>
@@ -155,7 +159,7 @@ it("coordinates missing first pages once and releases slow sections without blan
     expect(busy()).toBe("true");
     act(() => vi.advanceTimersByTime(1));
     expect(busy()).toBeNull();
-    client.setQueryData(family, { loaded: true });
+    client.setQueryData(overview, { loaded: true });
     rerender(view("prepared", true));
     expect(busy()).toBeNull();
   } finally {

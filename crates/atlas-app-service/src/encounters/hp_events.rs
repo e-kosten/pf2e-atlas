@@ -98,229 +98,126 @@ impl AtlasAppService {
     pub fn pending_encounter_hp_lifecycle(
         &self,
         encounter_ref: &str,
+        guard: super::EncounterReviewGuard,
     ) -> AppServiceResult<Vec<PendingHpLifecycleView>> {
-        let (encounter, pending) = self.with_state(|session| {
-            let encounter = session
-                .local_state()?
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            let pending = session
-                .local_state()?
-                .encounters()
-                .pending_condition_consequences(&encounter.encounter.encounter_key)?;
-            Ok((encounter, pending))
-        })?;
-        let sources = prepare_hp_sources(self, &encounter.participants, &pending)?;
-        Ok(pending
-            .into_iter()
-            .filter(|saved| {
-                pending_hp_participant(&saved.consequence).is_none_or(|key| {
+        self.with_encounter_review(
+            encounter_ref,
+            guard,
+            |session, encounter| {
+                let pending = session
+                    .local_state()?
+                    .encounters()
+                    .pending_condition_consequences(&encounter.encounter.encounter_key)?;
+                let subjects = pending
+                    .iter()
+                    .filter_map(|saved| match &saved.consequence {
+                        PendingConsequence::HpLifecycle {
+                            participant_key, ..
+                        } => Some(participant_key.clone()),
+                        _ => None,
+                    })
+                    .collect::<std::collections::BTreeSet<_>>();
+                let linked = encounter
+                    .participants
+                    .iter()
+                    .any(|p| p.record_key.is_some() && subjects.contains(&p.participant_key));
+                Ok(((pending, subjects), linked))
+            },
+            |encounter, (pending, subjects), reference| {
+                let reference = match reference {
+                    Ok(session) => session,
+                    Err(error) if error.reference_unavailable() => None,
+                    Err(error) => return Err(error.into()),
+                };
+                let sources = super::hydration::read_condition_subjects(
+                    reference,
                     encounter
                         .participants
                         .iter()
-                        .find(|p| p.participant_key == key)
-                        .is_some_and(|p| {
-                            rules::hp_events::pending_is_current(
-                                p,
-                                sources
-                                    .get(key)
-                                    .unwrap_or(rules::source_conditions::SourceConditions::empty()),
-                                &saved.consequence,
-                            )
-                            .unwrap_or(true)
+                        .filter(|p| subjects.contains(&p.participant_key)),
+                )?;
+                Ok(pending
+                    .into_iter()
+                    .filter(|saved| {
+                        pending_hp_participant(&saved.consequence).is_none_or(|key| {
+                            encounter
+                                .participants
+                                .iter()
+                                .find(|p| p.participant_key == key)
+                                .is_some_and(|p| {
+                                    rules::hp_events::pending_is_current(
+                                        p,
+                                        sources.get(key).unwrap_or(
+                                            rules::source_conditions::SourceConditions::empty(),
+                                        ),
+                                        &saved.consequence,
+                                    )
+                                    .unwrap_or(true)
+                                })
                         })
-                })
-            })
-            .filter_map(|saved| match saved.consequence {
-                PendingConsequence::HpLifecycle {
-                    participant_key,
-                    before_hp,
-                    after_hp,
-                    context,
-                    was_dying,
-                    ..
-                } => {
-                    let choices = encounter
-                        .participants
-                        .iter()
-                        .find(|p| p.participant_key == participant_key)
-                        .map(|p| {
-                            rules::hp_events::knockout_options(
-                                p,
-                                sources
-                                    .get(&participant_key)
-                                    .unwrap_or(rules::source_conditions::SourceConditions::empty()),
-                                Some(&context),
-                            )
-                        })
-                        .unwrap_or_default();
-                    Some(PendingHpLifecycleView {
-                        unavailable_reason: choices.unavailable_reason,
-                        knockout_options: choices.options,
-                        required_facts: rules::hp_events::required_lifecycle_facts(
-                            was_dying, &context,
-                        ),
-                        consequence_key: saved.consequence_key,
-                        initiative_only: false,
-                        participant_key,
-                        before_hp,
-                        after_hp,
-                        context: hp_context_view(context),
                     })
-                }
-                PendingConsequence::InitiativePlacement {
-                    participant_key,
-                    before_hp,
-                    after_hp,
-                    context,
-                } => Some(PendingHpLifecycleView {
-                    unavailable_reason: None,
-                    knockout_options: vec![],
-                    initiative_only: true,
-                    required_facts: vec![HpLifecycleRequiredFactView::ResponsibleParticipant],
-                    consequence_key: saved.consequence_key,
-                    participant_key,
-                    before_hp,
-                    after_hp,
-                    context: hp_context_view(context),
-                }),
-                _ => None,
-            })
-            .collect())
+                    .filter_map(|saved| match saved.consequence {
+                        PendingConsequence::HpLifecycle {
+                            participant_key,
+                            before_hp,
+                            after_hp,
+                            context,
+                            was_dying,
+                            ..
+                        } => {
+                            let choices = encounter
+                                .participants
+                                .iter()
+                                .find(|p| p.participant_key == participant_key)
+                                .map(|p| {
+                                    rules::hp_events::knockout_options(
+                                        p,
+                                        sources.get(&participant_key).unwrap_or(
+                                            rules::source_conditions::SourceConditions::empty(),
+                                        ),
+                                        Some(&context),
+                                    )
+                                })
+                                .unwrap_or_default();
+                            Some(PendingHpLifecycleView {
+                                unavailable_reason: choices.unavailable_reason,
+                                knockout_options: choices.options,
+                                required_facts: rules::hp_events::required_lifecycle_facts(
+                                    was_dying, &context,
+                                ),
+                                consequence_key: saved.consequence_key,
+                                initiative_only: false,
+                                participant_key,
+                                before_hp,
+                                after_hp,
+                                context: hp_context_view(context),
+                            })
+                        }
+                        PendingConsequence::InitiativePlacement {
+                            participant_key,
+                            before_hp,
+                            after_hp,
+                            context,
+                        } => Some(PendingHpLifecycleView {
+                            unavailable_reason: None,
+                            knockout_options: vec![],
+                            initiative_only: true,
+                            required_facts: vec![
+                                HpLifecycleRequiredFactView::ResponsibleParticipant,
+                            ],
+                            consequence_key: saved.consequence_key,
+                            participant_key,
+                            before_hp,
+                            after_hp,
+                            context: hp_context_view(context),
+                        }),
+                        _ => None,
+                    })
+                    .collect())
+            },
+        )
     }
 
-    pub fn preview_encounter_hp_lifecycle(
-        &self,
-        encounter_ref: &str,
-        request: ResolveEncounterHpLifecycleRequest,
-    ) -> AppServiceResult<PendingHpLifecycleView> {
-        let pending = self.with_state(|session| {
-            let encounter = session
-                .local_state()?
-                .encounters()
-                .get(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            session
-                .local_state()?
-                .encounters()
-                .pending_condition_consequences(&encounter.encounter_key)?
-                .into_iter()
-                .find(|p| p.consequence_key == request.consequence_key)
-                .ok_or_else(|| {
-                    AppServiceError::invalid_request("pending lifecycle decision no longer exists")
-                })
-        })?;
-        let participants = self.with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?
-                .participants)
-        })?;
-        let sources = prepare_hp_sources(self, &participants, std::slice::from_ref(&pending))?;
-        let context = hp_context_input(request.context.clone());
-        let correction = request.resolution == HpLifecycleResolutionView::KeepCurrentState;
-        if !correction
-            && pending_hp_participant(&pending.consequence).is_some_and(|key| {
-                !participants
-                    .iter()
-                    .find(|p| p.participant_key == key)
-                    .is_some_and(|p| {
-                        rules::hp_events::pending_is_current(
-                            p,
-                            sources
-                                .get(key)
-                                .unwrap_or(rules::source_conditions::SourceConditions::empty()),
-                            &pending.consequence,
-                        )
-                        .unwrap_or(true)
-                    })
-            })
-        {
-            return Err(AppServiceError::invalid_request(
-                "This knockout is no longer current. Refresh the encounter.",
-            ));
-        }
-        match pending.consequence {
-            PendingConsequence::HpLifecycle {
-                participant_key,
-                before_hp,
-                after_hp,
-                was_dying,
-                context: saved_context,
-                ..
-            } => {
-                let context = if correction {
-                    context
-                } else {
-                    rules::hp_events::merge_pending_context(&saved_context, &context)?
-                };
-                let choices = participants
-                    .iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .map(|p| {
-                        rules::hp_events::knockout_options(
-                            p,
-                            sources
-                                .get(&participant_key)
-                                .unwrap_or(rules::source_conditions::SourceConditions::empty()),
-                            Some(&context),
-                        )
-                    })
-                    .unwrap_or_default();
-                Ok(PendingHpLifecycleView {
-                    unavailable_reason: choices.unavailable_reason,
-                    knockout_options: choices.options,
-                    consequence_key: pending.consequence_key,
-                    participant_key,
-                    before_hp,
-                    after_hp,
-                    initiative_only: false,
-                    required_facts: if correction {
-                        vec![]
-                    } else {
-                        rules::hp_events::required_lifecycle_facts(was_dying, &context)
-                    },
-                    context: hp_context_view(context),
-                })
-            }
-            PendingConsequence::InitiativePlacement {
-                participant_key,
-                before_hp,
-                after_hp,
-                context: saved_context,
-            } => {
-                let context = if correction {
-                    context
-                } else {
-                    rules::hp_events::merge_pending_context(&saved_context, &context)?
-                };
-                Ok(PendingHpLifecycleView {
-                    unavailable_reason: None,
-                    knockout_options: vec![],
-                    consequence_key: pending.consequence_key,
-                    participant_key,
-                    before_hp,
-                    after_hp,
-                    initiative_only: true,
-                    required_facts: if !correction
-                        && context.responsible_participant_key.is_none()
-                        && context.keep_current_initiative != Some(true)
-                    {
-                        vec![HpLifecycleRequiredFactView::ResponsibleParticipant]
-                    } else {
-                        vec![]
-                    },
-                    context: hp_context_view(context),
-                })
-            }
-            _ => Err(AppServiceError::invalid_request(
-                "selected consequence is not an HP lifecycle decision",
-            )),
-        }
-    }
     pub fn resolve_encounter_hp_lifecycle(
         &self,
         encounter_ref: &str,
@@ -439,29 +336,6 @@ impl AtlasAppService {
         .commit(self, changes)
     }
 }
-fn prepare_hp_sources(
-    service: &AtlasAppService,
-    participants: &[atlas_local_state::EncounterParticipant],
-    pending: &[atlas_local_state::SavedPendingConsequence],
-) -> AppServiceResult<std::collections::BTreeMap<String, rules::source_conditions::SourceConditions>>
-{
-    let subjects = pending
-        .iter()
-        .filter_map(|saved| match &saved.consequence {
-            PendingConsequence::HpLifecycle {
-                participant_key, ..
-            } => Some(participant_key.as_str()),
-            _ => None,
-        })
-        .collect::<std::collections::BTreeSet<_>>();
-    super::hydration::read_condition_subjects(
-        service,
-        participants
-            .iter()
-            .filter(|participant| subjects.contains(participant.participant_key.as_str())),
-    )
-}
-
 fn pending_hp_participant(pending: &PendingConsequence) -> Option<&str> {
     match pending {
         PendingConsequence::HpLifecycle {

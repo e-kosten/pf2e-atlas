@@ -15,6 +15,7 @@ export function recordDetailQueryOptions(
   fields?: string[],
   includeSectionRendering = false,
   includeCharacterSheet = false,
+  includeSimilarityFamily = false,
 ) {
   const fullRecord =
     !fields?.length &&
@@ -22,8 +23,6 @@ export function recordDetailQueryOptions(
     !selection?.field &&
     !selection?.passage &&
     selection?.spell_rank === undefined;
-  const readCharacterSheet =
-    includeCharacterSheet && recordKey?.startsWith("paizo-pregens:") && fullRecord;
   const request =
     recordKey !== null
       ? {
@@ -40,25 +39,24 @@ export function recordDetailQueryOptions(
             generation,
             includeSectionRendering,
           ),
+          ...(fullRecord && includeCharacterSheet
+            ? { include_character_sheet: true }
+            : {}),
+          ...(fullRecord && includeSimilarityFamily
+            ? { include_similarity_family: true }
+            : {}),
           ...(fullRecord ? { include_build_choices: true } : {}),
         }
       : undefined;
   return queryOptions<RecordDetailView>({
-    queryKey: [
-      "record-detail",
-      recordKey,
-      request ?? null,
-      ...(generation == null ? [] : [generation]),
-      ...(readCharacterSheet ? ["character-sheet"] : []),
-    ],
+    queryKey: ["record-detail", recordKey, request ?? null],
     meta: boundReferenceMeta(generation),
     ...(selection?.embedded_path[0]?.collection === "/pages"
       ? { staleTime: 10_000 }
       : {}),
     queryFn: async ({ signal }) => {
-      const detail = await (readCharacterSheet
-        ? getRecordDetail(recordKey!, request, signal, true)
-        : getRecordDetail(recordKey!, request, signal));
+      if (!request) throw new Error("No record selected");
+      const detail = await getRecordDetail(request, signal);
       signal.throwIfAborted();
       if (generation != null && detail.artifact_generation !== generation)
         throw new AtlasApiError(409, "The reference collection changed.", {
@@ -83,7 +81,7 @@ export function recordDetailRequest(
     ...address,
     ...(includeSectionRendering ? { include_section_rendering: true } : {}),
     fields: fields ?? (field ? [field] : []),
-    ...(generation ? { expected_artifact_generation: generation } : {}),
+    ...(generation != null ? { expected_artifact_generation: generation } : {}),
   };
 }
 

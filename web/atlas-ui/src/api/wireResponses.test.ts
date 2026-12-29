@@ -150,8 +150,7 @@ it.each([false, true])(
   async (selected) => {
     respond(wire.record_detail);
     const detail = await getRecordDetail(
-      actorKey,
-      selected ? detailRequest : undefined,
+      selected ? detailRequest : { record_key: actorKey },
     );
     expect(detail.record.record_key).toBe(actorKey);
     expectRuntimePresentation(detail.presentation);

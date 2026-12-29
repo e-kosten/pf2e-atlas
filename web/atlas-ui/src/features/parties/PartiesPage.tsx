@@ -1,12 +1,11 @@
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
-import { useAtlasRouter } from "../../app/router";
 import { isPrimaryActivation } from "../../app/navigation";
 import { rememberReturnOrigin, returnToOrigin } from "../../app/contextualBack";
 import { ArrowLeft, Plus } from "lucide-react";
 import { DirectoryHeader } from "../../shared/ui/pages/EntityIndexPage";
 import { Button, Form, Input } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
+import { useRouter, useNavigate } from "@tanstack/react-router";
 import { useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import scrollIntoView from "scroll-into-view-if-needed";
 import { createParty } from "../../api/atlasApi";
@@ -138,7 +137,7 @@ function PartyDirectory({
   selected?: string;
   restorationId: string;
 }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const current = useRef<HTMLLIElement>(null);
   useLayoutEffect(() => {
     const row = current.current;
@@ -209,7 +208,7 @@ export function PartiesWorkspace({
   selected?: string;
   children: ReactNode;
 }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const query = useParties();
   const tab = useDesktopTab();
   const active = tab?.active ?? true;

@@ -30,14 +30,6 @@ fn audit_progression_view_parity() {
             record_key: id.to_owned(),
             artifact_generation: generation.clone(),
             visit_scope: scope.map(str::to_owned),
-            include_build_choices: true,
-            include_option_counts: true,
-            omit_companion_acquisition: true,
-            browse_selections: true,
-            include_prerequisite_branches: matches!(
-                read,
-                ProgressionRead::Overview { .. } | ProgressionRead::GraphRoot {}
-            ),
             list_page: matches!(read, ProgressionRead::Overview { .. }),
             read,
         };
@@ -326,8 +318,6 @@ fn audit_progression_view_parity() {
             app.progression_subject(
                 ProgressionSubjectRequest {
                     visit_scope: visit_scope.clone(),
-                    include_build_choices: true,
-                    include_option_counts: true,
                     artifact_generation: generation.clone(),
                     key: choice.id().into(),
                     read,
@@ -530,6 +520,7 @@ fn compare_views(
     scope: Option<&str>,
     expected: Option<&ProgressionAccessEntryView>,
 ) -> ProgressionDecisionsView {
+    let binding = scope.map(|raw| RecordBinding::resolve(projection, id, raw).unwrap());
     let mut access = progression::access::Projection::new(
         projection,
         true,
@@ -539,19 +530,17 @@ fn compare_views(
             include_option_counts: true,
             omit_companion_acquisition: true,
             visit_scope: scope.map(str::to_owned),
+            graph: graph::Options {
+                choices: Some(&projection.catalog),
+                browse_selections: true,
+                membership_only: binding.as_ref().is_some_and(|b| b.membership_only),
+                ancestry_only: binding.as_ref().is_some_and(RecordBinding::ancestry_only),
+                input: binding.as_ref().and_then(RecordBinding::input),
+                ..Default::default()
+            },
             ..Default::default()
         },
     );
-    access.graph = graph::Options {
-        choices: Some(&projection.catalog),
-        browse_selections: true,
-        ..Default::default()
-    };
-    if let Some(raw) = scope {
-        RecordBinding::resolve(projection, id, raw)
-            .unwrap()
-            .restrict(&mut access.graph);
-    }
     let ancestry_only = access.graph.ancestry_only;
     let records = record_summaries(projection, [id]).unwrap();
     let view = progression::overview(&mut access, &records[id], false, true, true, LIST_PAGE_SIZE)
@@ -868,8 +857,6 @@ fn check_providers(
                     _ => unreachable!(),
                 },
                 artifact_generation: generation.clone(),
-                include_build_choices: true,
-                include_option_counts: false,
                 visit_scope: link.visit_scope.clone(),
                 read: ProgressionSubjectRead::ChoiceOptions { offset },
             };
@@ -949,8 +936,6 @@ fn check_providers(
                 assert!(occurrences.insert(id), "duplicate pick {id} at {provider}");
                 let request = ProgressionSubjectRequest {
                     visit_scope: link.visit_scope.clone(),
-                    include_build_choices: true,
-                    include_option_counts: true,
                     artifact_generation: generation.clone(),
                     key: id.clone(),
                     read: ProgressionSubjectRead::ChoiceOverview {},
@@ -1001,8 +986,6 @@ fn check_providers(
             loop {
                 let request = ProgressionSubjectRequest {
                     visit_scope: link.visit_scope.clone(),
-                    include_build_choices: true,
-                    include_option_counts: true,
                     artifact_generation: generation.clone(),
                     key: choice.id().into(),
                     read,

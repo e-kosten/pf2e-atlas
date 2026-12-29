@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { AtlasTooltip } from "../shared/ui/AtlasTooltip";
 import { Button } from "antd";
 import { ArrowLeft, ArrowRight } from "lucide-react";
@@ -5,7 +6,6 @@ import { useSyncExternalStore } from "react";
 import { useDesktopTab } from "./DesktopTabContext";
 import { useDesktopAttachment, type HistoryDirection } from "./desktopBridge";
 import { macHistory } from "./desktopMacHistory";
-import { useAtlasRouter } from "./router";
 
 export function DesktopHistoryControls() {
   const platform = useDesktopAttachment()?.historyNavigation;
@@ -17,7 +17,7 @@ export function DesktopHistoryControls() {
 }
 
 function WindowsHistoryControls({ active }: { active: boolean }) {
-  const { history } = useAtlasRouter();
+  const { history } = useRouter();
   const back = useSyncExternalStore(history.subscribe, () => history.canGoBack());
   const forward = useSyncExternalStore(
     history.subscribe,

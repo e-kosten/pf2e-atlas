@@ -7,7 +7,7 @@ import {
 } from "react";
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { contextualGraphVisit } from "../../app/contextualBack";
-import { atlasRouter, type AtlasRouter } from "../../app/router";
+import type { AtlasRouter } from "../../app/router";
 import { readingView, type RecordExploreTab } from "../../app/urlState";
 
 export const OpenRecordProgression = createContext<
@@ -61,7 +61,7 @@ export function readerLocation({
 
 /** The reader and Atlas browser history use the same short-lived visit identity. */
 export function useRecordReadingVisit() {
-  const router = useRouter({ warn: false }) ?? atlasRouter;
+  const router = useRouter();
   return useRouterState({
     router,
     select: (state) => recordReadingVisit(router, readerLocation(state)),
@@ -89,8 +89,7 @@ export function useRecordExploreLocation() {
 }
 
 function useRouteExploreLocation(): RecordExploreLocation {
-  const contextRouter = useRouter({ warn: false });
-  const router = contextRouter ?? atlasRouter;
+  const router = useRouter();
   const search = useRouterState({
     router,
     select: (state) => readerLocation(state).search,

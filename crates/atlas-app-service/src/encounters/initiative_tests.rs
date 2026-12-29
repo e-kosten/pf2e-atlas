@@ -208,20 +208,28 @@ fn explicit_manual_modifier_does_not_require_reference_hydration() {
         .encounter
         .encounter_key;
     f.worker
-        .add_encounter_manual_participant(
-            &key,
-            AddEncounterManualParticipantRequest {
-                display_name: "PC".into(),
-                max_hp: None,
-                current_hp: None,
-                initiative: None,
-            },
-        )
+        .seed_linked_pc(&key, "PC", None, None, None)
         .unwrap();
     let crate::service::RetrievalBackend::Pooled(executor) = &f.worker.retrieval else {
         panic!("fixture executor")
     };
-    executor.fail_after_submissions(0);
+    atlas_search::test_support::invalidate_reference(
+        f.worker.workspace_path(),
+        atlas_runtime::WORKSPACE_SCHEMA_VERSION,
+    )
+    .unwrap();
+    // Admit one saved roster read. Cancelled callers and manual rolls use no slot.
+    executor.fail_after_submissions(1);
+    let abandoned = crate::ReadExecutionContext::tracked();
+    abandoned.abandon();
+    assert_eq!(
+        f.worker
+            .encounter_initiative_options_with_execution(&key, &abandoned)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::OperationCancelled
+    );
     let mut input = request(f.worker.encounter_initiative_options(&key).unwrap());
     assert!(input.artifact_generation.is_none());
     input.participants[0].modifier_override = Some(7);
@@ -269,6 +277,8 @@ fn implicit_bleed_is_projected_and_rolled_as_persistent() {
             condition_id: None,
             artifact_generation: detail.artifact_generation.unwrap(),
             selection: RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,

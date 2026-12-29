@@ -19,7 +19,9 @@ pub(crate) fn run(options: GraphOccurrencesOptions) -> Result<ExitCode, String> 
         &options.filter_options,
         &service,
         Some(&options.artifact_generation),
-    ) {
+    )
+    .map(|resolved| resolved.predicate)
+    {
         Ok(Some(filter)) => filter,
         Ok(None) => {
             return report_app_error(
@@ -42,8 +44,6 @@ pub(crate) fn run(options: GraphOccurrencesOptions) -> Result<ExitCode, String> 
         let result = match app_result(
             service.record_progression(
                 ProgressionRequest {
-                    include_build_choices: false,
-                    include_option_counts: false,
                     visit_scope: None,
                     record_key: record.clone(),
                     artifact_generation: options.artifact_generation,
@@ -52,9 +52,6 @@ pub(crate) fn run(options: GraphOccurrencesOptions) -> Result<ExitCode, String> 
                         number: options.page,
                     },
                     list_page: false,
-                    omit_companion_acquisition: false,
-                    browse_selections: false,
-                    include_prerequisite_branches: false,
                 },
                 &atlas_app_service::ReadExecutionContext::uncancellable(),
             ),

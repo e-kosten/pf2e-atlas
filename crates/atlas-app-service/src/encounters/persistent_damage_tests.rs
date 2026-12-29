@@ -18,15 +18,7 @@ fn fixture() -> (FixtureWorker, String, String) {
         .encounter
         .encounter_key;
     f.worker
-        .add_encounter_manual_participant(
-            &key,
-            AddEncounterManualParticipantRequest {
-                display_name: "PC".into(),
-                max_hp: Some(20),
-                current_hp: Some(5),
-                initiative: Some(10),
-            },
-        )
+        .seed_linked_pc(&key, "PC", Some(20), Some(5), Some(10))
         .unwrap();
     let participant = snapshot(&f, &key).participants[0].participant_key.clone();
     f.worker
@@ -171,7 +163,7 @@ fn a_fresh_request_id_cannot_apply_the_same_boundary_twice() {
     assert_eq!(snapshot(&f, &key), after);
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, None)
+        .persistent_damage_review(&key, &participant, None, Default::default())
         .unwrap();
     assert!(review.damage_applied);
     assert_eq!(review.damage_result, Some(result));
@@ -231,7 +223,7 @@ fn end_turn_recovery_requires_damage_but_explicit_recovery_is_not_turn_limited()
     );
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, None)
+        .persistent_damage_review(&key, &participant, None, Default::default())
         .unwrap();
     assert!(review.recovery_results.is_empty());
 }
@@ -672,7 +664,7 @@ fn source_petrified_protects_prepared_damage_and_the_final_packet_once() {
     );
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, None)
+        .persistent_damage_review(&key, &participant, None, Default::default())
         .unwrap();
     assert!(review.episodes.iter().any(|episode| episode.episode_id == "statue-bleed" && matches!(&episode.damage_resolution, PersistentDamageResolutionView::Known { protection } if protection.immune)));
     let mut request = source_statue_damage(&f, &key, &participant);
@@ -905,7 +897,7 @@ fn outgoing_damage_keeps_frozen_episodes_and_uses_current_source_protections() {
         .unwrap();
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, Some(&boundary))
+        .persistent_damage_review(&key, &participant, Some(&boundary), Default::default())
         .unwrap();
     assert_eq!(review.damage_groups.len(), 3);
     assert!(
@@ -938,7 +930,7 @@ fn uncertain_source_petrified_requires_table_results_without_reapplying_protecti
     let before = snapshot(&f, &key);
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, None)
+        .persistent_damage_review(&key, &participant, None, Default::default())
         .unwrap();
     assert_eq!(review.episodes.len(), 3);
     assert!(review.episodes.iter().all(|episode| matches!(
@@ -1124,7 +1116,7 @@ fn late_damage_uses_frozen_due_formulas_and_not_new_episode_values() {
     request.boundary_key = Some(boundary.clone());
     let due = f
         .worker
-        .persistent_damage_review(&key, &participant, Some(&boundary))
+        .persistent_damage_review(&key, &participant, Some(&boundary), Default::default())
         .unwrap();
     assert_eq!(due.round_number, 1);
     assert_eq!(snapshot(&f, &key).encounter.round_number, 2);
@@ -1164,7 +1156,7 @@ fn late_damage_uses_frozen_due_formulas_and_not_new_episode_values() {
     );
     assert!(
         f.worker
-            .persistent_damage_review(&key, &participant, Some(&boundary))
+            .persistent_damage_review(&key, &participant, Some(&boundary), Default::default())
             .unwrap()
             .damage_applied
     );
@@ -1367,7 +1359,7 @@ fn table_clear_needs_no_dc_source_choice_or_damage_and_cannot_repeat_damage() {
     assert_eq!(snapshot(&f, &key).participants[0].current_hp, before);
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, None)
+        .persistent_damage_review(&key, &participant, None, Default::default())
         .unwrap();
     assert_eq!(review.damage_groups.len(), 1);
     assert_eq!(review.damage_groups[0].damage_type, "acid");
@@ -1425,7 +1417,7 @@ fn outgoing_clear_preserves_later_fire_sources_and_excludes_ended_fire_from_dama
     );
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, Some(&boundary))
+        .persistent_damage_review(&key, &participant, Some(&boundary), Default::default())
         .unwrap();
     assert_eq!(review.damage_groups.len(), 1);
     assert_eq!(review.damage_groups[0].damage_type, "acid");
@@ -1832,7 +1824,7 @@ fn prepared_recovery_keeps_damage_due_and_commits_all_changes_once() {
     );
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, None)
+        .persistent_damage_review(&key, &participant, None, Default::default())
         .unwrap();
     assert_eq!(review.damage_groups.len(), 2);
     assert!(review.damage_result.is_none());
@@ -1871,7 +1863,7 @@ fn prepared_recovery_keeps_damage_due_and_commits_all_changes_once() {
     );
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, None)
+        .persistent_damage_review(&key, &participant, None, Default::default())
         .unwrap();
     assert_eq!(review.recovery_results.len(), 2);
     assert_eq!(
@@ -1943,7 +1935,7 @@ fn prepared_rolls_keep_shared_hardness_and_reject_changed_subjects() {
     assert_eq!(snapshot(&f, &key), before);
     let review = f
         .worker
-        .persistent_damage_review(&key, &actor.participant_key, None)
+        .persistent_damage_review(&key, &actor.participant_key, None, Default::default())
         .unwrap();
     assert!(review.damage_result.is_none());
     assert!(!review.damage_applied);
@@ -2101,7 +2093,7 @@ fn table_clear_retains_a_failed_prepared_check_without_repeating_damage() {
         }));
         let review = f
             .worker
-            .persistent_damage_review(&key, &participant, None)
+            .persistent_damage_review(&key, &participant, None, Default::default())
             .unwrap();
         let retained = review
             .recovery_results
@@ -2119,7 +2111,7 @@ fn table_clear_retains_a_failed_prepared_check_without_repeating_damage() {
         assert_eq!(snapshot(&f, &key), after);
         assert_eq!(
             f.worker
-                .persistent_damage_review(&key, &participant, None)
+                .persistent_damage_review(&key, &participant, None, Default::default())
                 .unwrap(),
             review
         );
@@ -2186,7 +2178,7 @@ fn independent_drafts_allow_only_one_damage_application_per_boundary() {
     );
     let review = f
         .worker
-        .persistent_damage_review(&key, &participant, None)
+        .persistent_damage_review(&key, &participant, None, Default::default())
         .unwrap();
     assert_eq!(review.damage_result, Some(result));
     assert_eq!(review.recovery_results.len(), 1);
@@ -2497,7 +2489,8 @@ fn encounter_portability_resumes_outgoing_review_without_repeating_committed_dam
                 .persistent_damage_review(
                     &copy.encounter_key,
                     copy_participant,
-                    Some(&after.boundary_key)
+                    Some(&after.boundary_key),
+                    Default::default()
                 )
                 .unwrap()
                 .damage_applied
@@ -2580,5 +2573,39 @@ fn damage_retry_finds_the_concurrent_receipt_after_the_turn_changes() {
     );
     request.groups[0].damage = PersistentDamageInput::TableResult { amount: 2 };
     assert!(f.worker.apply_persistent_damage(&key, request).is_err());
+    assert_eq!(snapshot(&f, &key), after);
+}
+
+#[test]
+fn persistent_recovery_retry_returns_the_draw_saved_before_a_later_turn() {
+    let (f, key, participant) = fixture();
+    let boundary = outgoing_boundary(&f, &key, &participant);
+    let request = RecoverPersistentDamageRequest {
+        resolution: PersistentRecoveryResolution::Roll,
+        boundary_key: Some(boundary),
+        mode: PersistentRecoveryMode::Explicit,
+        request_id: "concurrent-recovery".into(),
+        expected_encounter_revision: snapshot(&f, &key).encounter.revision,
+        participant_key: participant,
+        episode_id: "episode-fire".into(),
+        dc_override: Some(15),
+    };
+    let recover = || f.worker.recover_persistent_damage(&key, request.clone());
+    let (retry, (committed, after)) = super::event_execution::during_miss(recover, || {
+        let committed = recover().unwrap();
+        f.worker
+            .advance_encounter_turn(
+                &key,
+                AdvanceEncounterTurnRequest {
+                    request_id: "move-on".into(),
+                    expected_revision: snapshot(&f, &key).encounter.revision,
+                },
+            )
+            .unwrap();
+        (committed, snapshot(&f, &key))
+    });
+    assert!(committed.roll.is_some());
+    assert_eq!(retry.unwrap(), committed);
+    assert_eq!(recover().unwrap(), committed);
     assert_eq!(snapshot(&f, &key), after);
 }

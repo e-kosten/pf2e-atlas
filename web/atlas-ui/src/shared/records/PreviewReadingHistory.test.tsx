@@ -1,10 +1,10 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   waitFor,
   within,
@@ -99,7 +99,7 @@ it.each([
     const getAbilities = vi.mocked(getEmbeddedReading);
     getDetail.mockReset();
     getAbilities.mockReset();
-    getDetail.mockImplementation((key) =>
+    getDetail.mockImplementation(({ record_key: key }) =>
       Promise.resolve(
         key === "actors:ghoul" ? parent : detailFixture(key, "Linked rule"),
       ),
@@ -324,7 +324,9 @@ it("restores a header trait trigger and body scroll through mixed history withou
   const records = new Map(
     [actor, darkvision, darkness].map((detail) => [detail.record.record_key, detail]),
   );
-  vi.mocked(getRecordDetail).mockImplementation(async (key) => records.get(key)!);
+  vi.mocked(getRecordDetail).mockImplementation(async ({ record_key: key }) =>
+    records.get(key)!,
+  );
   vi.mocked(getDefinitionDetail).mockResolvedValue(trait);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Flow() {
@@ -459,7 +461,7 @@ function graphReferenceFlow(href = graphHref) {
 test("a pending graph reference has one history entry before and after its loading drawer appears", async () => {
   const pending = new Map<string, (detail: ReturnType<typeof detailFixture>) => void>();
   vi.mocked(getRecordDetail).mockImplementation(
-    (key) => new Promise((resolve) => pending.set(key, resolve)),
+    ({ record_key: key }) => new Promise((resolve) => pending.set(key, resolve)),
   );
   const flow = graphReferenceFlow();
   const graphVisit = flow.visit();
@@ -512,7 +514,7 @@ test("a pending graph reference has one history entry before and after its loadi
 });
 
 test("a nested graph preview opens its full page from the exact graph entry", async () => {
-  vi.mocked(getRecordDetail).mockImplementation(async (key) =>
+  vi.mocked(getRecordDetail).mockImplementation(async ({ record_key: key }) =>
     key === "rules:first"
       ? detailFixture(key, "First record", "rules:second")
       : detailFixture(key, "Linked rule"),
@@ -547,7 +549,7 @@ test("a nested graph preview opens its full page from the exact graph entry", as
 });
 
 test("a stale contextual entry keeps the graph drawer open if handoff cannot verify it", async () => {
-  vi.mocked(getRecordDetail).mockImplementation(async (key) =>
+  vi.mocked(getRecordDetail).mockImplementation(async ({ record_key: key }) =>
     detailFixture(key, "First record"),
   );
   const flow = graphReferenceFlow();
@@ -565,7 +567,7 @@ test("a stale contextual entry keeps the graph drawer open if handoff cannot ver
 });
 
 test("a competing navigation cancels a graph full-page handoff", async () => {
-  vi.mocked(getRecordDetail).mockImplementation(async (key) =>
+  vi.mocked(getRecordDetail).mockImplementation(async ({ record_key: key }) =>
     detailFixture(key, "First record"),
   );
   const flow = graphReferenceFlow();

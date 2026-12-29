@@ -69,7 +69,6 @@ impl AtlasAppService {
                 })
                 .collect();
             Ok(SimilarityPartsView {
-                supports_corresponding_parts: true,
                 source,
                 artifact_generation: generation,
                 search_profile: profile,

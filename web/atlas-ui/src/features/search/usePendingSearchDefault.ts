@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { searchPage } from "../../app/routeSearch";
 import { currentSearchLocation } from "../../app/searchLocation";
 import { resolveSubmissionProfile } from "../../shared/search/submissionProfile";
@@ -26,7 +26,7 @@ export function usePendingSearchDefault({
   retrieval: ReturnType<typeof useReferenceGeneration>;
   requestGeneration: string | null;
 }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const pending = useRef<PendingDefault | null>(null);
   const [waiting, setWaiting] = useState(false);
   function cancel() {

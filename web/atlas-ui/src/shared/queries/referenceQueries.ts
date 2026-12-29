@@ -1,3 +1,8 @@
+import {
+  refreshSavedProjections,
+  isSavedProjection,
+  invalidateSavedReads,
+} from "./savedQueries";
 import { useQuery, type Query, type QueryClient } from "@tanstack/react-query";
 import { AtlasApiError } from "../../api/atlasApi";
 
@@ -7,13 +12,41 @@ export function isReferenceQuery(query: Query): boolean {
   return query.meta?.reference === true;
 }
 
-export async function retireReferenceQueries(client: QueryClient) {
-  const retiring = new Set(
-    client.getQueryCache().findAll({ predicate: isReferenceQuery }),
+// A full publication and an explicit reader retirement both supersede
+// projections of saved identities, including pending reads without a generation.
+// Preserve the identity and editor owner while replacing their projections.
+export function refreshPublishedReference(client: QueryClient, semanticOnly: boolean) {
+  if (!semanticOnly) refreshSavedProjections(client);
+  return invalidateSavedReads(
+    client,
+    (query) =>
+      query.queryKey[0] === "readiness" ||
+      (!semanticOnly && isReferenceQuery(query) && !isSavedProjection(query)),
   );
-  const filters = { predicate: (query: Query) => retiring.has(query) };
-  await client.cancelQueries(filters);
-  client.removeQueries(filters);
+}
+
+export async function retireReferenceQueries(client: QueryClient, generation?: string) {
+  const retiring = new Map(
+    client
+      .getQueryCache()
+      .findAll({
+        predicate: (query) =>
+          isReferenceQuery(query) &&
+          !isSavedProjection(query) &&
+          (generation === undefined || query.meta?.referenceGeneration === generation),
+      })
+      .map((query) => [query, query.state.dataUpdateCount]),
+  );
+  const filters = {
+    predicate: (query: Query) => retiring.get(query) === query.state.dataUpdateCount,
+  };
+  const cancellation = client.cancelQueries(filters);
+  refreshSavedProjections(client);
+  await cancellation;
+  client.removeQueries({
+    predicate: (query) =>
+      filters.predicate(query) && query.state.fetchStatus === "idle",
+  });
 }
 
 export function isArtifactGenerationChanged(error: unknown): boolean {
@@ -85,15 +118,4 @@ export function rejectReferenceGeneration(
         entry !== query && entry.meta?.referenceGeneration === generation,
     });
   });
-}
-
-export async function retireReferenceGeneration(
-  client: QueryClient,
-  generation: string,
-) {
-  const filters = {
-    predicate: (entry: Query) => entry.meta?.referenceGeneration === generation,
-  };
-  await client.cancelQueries(filters);
-  client.removeQueries(filters);
 }

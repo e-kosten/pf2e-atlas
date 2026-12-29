@@ -157,16 +157,6 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
-        self.read_prerequisite_dependents_excluding(key, offset, limit, &[])
-    }
-
-    pub fn read_prerequisite_dependents_excluding(
-        &self,
-        key: &RecordKey,
-        offset: usize,
-        limit: usize,
-        excluded: &[RecordKey],
-    ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(
@@ -175,20 +165,13 @@ impl SqliteIndexReader {
             JOIN progression_edges e ON e.source_record_id=target.record_id OR e.referenced_record_id=target.record_id
             JOIN records r ON r.record_id=e.target_record_id
             WHERE target.key=?1 AND e.kind='prerequisite'
-              AND r.key NOT IN (SELECT value FROM json_each(?4))
             GROUP BY r.record_id
             ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key
             LIMIT ?2 OFFSET ?3",
         )?;
-        let rows = statement.query_map(
-            params![
-                key.to_string(),
-                requested,
-                offset,
-                serde_json::to_string(excluded)?
-            ],
-            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-        )?;
+        let rows = statement.query_map(params![key.to_string(), requested, offset,], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })?;
         let entries = rows
             .map(|row| {
                 let (key, paths) = row?;

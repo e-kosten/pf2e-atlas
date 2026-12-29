@@ -8,7 +8,7 @@ import {
 } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { atlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
 import { getRecordDetail, getDefinitionDetail } from "../../api/atlasApi";
 import { detailFixture } from "../../test/fixtures";
 import { RouterTestContext } from "../../test/router";

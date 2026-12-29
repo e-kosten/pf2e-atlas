@@ -107,7 +107,9 @@ pub use traits::{
     TraitMembershipResult,
 };
 
-pub use atlas_index::query::has_award_filter;
+pub use atlas_index::query::{
+    ActorFilterMetric, actor_filter_metrics, field_definitions, has_award_filter,
+};
 pub use atlas_index::{RelationshipOccurrencePage, RelationshipOccurrencePageRequest};
 
 #[cfg(test)]

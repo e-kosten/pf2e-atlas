@@ -26,7 +26,7 @@ import { SearchProfileContext } from "../../shared/search/SearchProfileContext";
 import { detailFixture, summaryFixture } from "../../test/fixtures";
 import { RouterTestContext } from "../../test/router";
 import { CharacterPage } from "./CharacterPage";
-import { characterQueryKey } from "./characterQueries";
+import { characterKeys } from "../../shared/queries/savedQueries";
 import type { CharacterAbilityView } from "../../app/routeSearch";
 import { PcCharacterDrawer } from "./PcCharacterDrawer";
 import { PathbuilderImport } from "./PathbuilderImport";
@@ -416,7 +416,7 @@ it.each([
     );
     await act(async () => {
       await client.invalidateQueries({
-        queryKey: characterQueryKey(character.character_key),
+        queryKey: characterKeys.detail(character.character_key),
       });
     });
     expect(screen.getByRole("tab", { name: "Magic" })).toHaveAttribute(
@@ -588,7 +588,7 @@ it("reads saved import details only after the matching character sheet is displa
   await within(details).findByText("Import revision 4");
 
   const revised = { ...character, character_revision: 5 };
-  await act(async () => client.setQueryData(characterQueryKey("pc"), revised));
+  await act(async () => client.setQueryData(characterKeys.detail("pc"), revised));
   await waitFor(() => expect(api.getCharacterSheet).toHaveBeenCalledTimes(2));
   expect(within(details).getByText("Import revision 4")).toBeVisible();
   expect(api.getCharacterImportDetails).toHaveBeenCalledTimes(1);
@@ -881,15 +881,18 @@ it("keeps the current rule and footer mounted until the next result is prepared"
   });
   let finish!: (detail: RecordDetailView) => void;
   let pending = true;
-  api.getRecordDetail.mockImplementation((key: string) => {
-    if (key !== other.record_key)
-      return Promise.resolve(detailFixture(recordKey, recordTitle));
-    if (!pending) return Promise.resolve(detailFixture(other.record_key, other.title));
-    pending = false;
-    return new Promise<RecordDetailView>((resolve) => {
-      finish = resolve;
-    });
-  });
+  api.getRecordDetail.mockImplementation(
+    ({ record_key: key }: { record_key: string }) => {
+      if (key !== other.record_key)
+        return Promise.resolve(detailFixture(recordKey, recordTitle));
+      if (!pending)
+        return Promise.resolve(detailFixture(other.record_key, other.title));
+      pending = false;
+      return new Promise<RecordDetailView>((resolve) => {
+        finish = resolve;
+      });
+    },
+  );
   render(<Harness />);
   await openAbilities();
   fireEvent.click(

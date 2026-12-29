@@ -1,9 +1,9 @@
 use super::{
-    filters::{build_filter, resolve_filter},
+    filters::{build_filter, resolve_default_text, resolve_filter},
     product::{app_result, report_app_error},
 };
 use crate::client::ClientOptions;
-use atlas_app_model::{RetrievalModeView, SearchCriteria, SearchPageRequest, SearchResultsRequest};
+use atlas_app_model::{SearchCriteria, SearchPageRequest, SearchResultsRequest};
 use atlas_cli_support::write_json_data;
 use std::process::ExitCode;
 pub(crate) mod args;
@@ -24,7 +24,7 @@ pub(crate) fn run_search(o: SearchOptions) -> Result<ExitCode, String> {
         Err(message) => return super::product::command_error(o.json, "invalid_input", message, 2),
     };
     if o.print_filter {
-        let (_, value) = match build_filter(&o.filter_options) {
+        let value = match build_filter(&o.filter_options) {
             Ok(value) => value,
             Err(error) => return report_app_error(error, o.json),
         };
@@ -38,14 +38,13 @@ pub(crate) fn run_search(o: SearchOptions) -> Result<ExitCode, String> {
         }
         return Ok(ExitCode::SUCCESS);
     }
-    let mode: RetrievalModeView = o.retrieval.unwrap_or(args::CliRetrievalMode::Hybrid).into();
-    let use_embeddings = o.query.is_some() && mode != RetrievalModeView::Lexical;
+    let may_need_inference = o.query.is_some() && o.retrieval != Some(args::CliRetrievalMode::Fts);
     let client = ClientOptions {
         search_profile: o.search_profile.clone(),
         path_mode: crate::cli::runtime_path_mode(o.path_mode),
         index: o.index.clone(),
         embedding_cache: o.embedding_cache_path.clone(),
-        retrieval_mode: if use_embeddings {
+        retrieval_mode: if may_need_inference {
             atlas_app_service::AppServiceRetrievalMode::OnDemandEmbeddings
         } else {
             atlas_app_service::AppServiceRetrievalMode::OnDemandNoQueryInference
@@ -62,52 +61,21 @@ pub(crate) fn run_search(o: SearchOptions) -> Result<ExitCode, String> {
         Ok(service) => service,
         Err(error) => return report_app_error(error.into_app_error(), o.json),
     };
-    let mode = if o.query.is_some()
-        && o.retrieval.is_none()
-        && o.search_profile.is_none()
-        && service.keyword_only_workspace()
-    {
-        RetrievalModeView::Lexical
-    } else {
-        mode
-    };
-    let filter = match resolve_filter(
-        &o.filter_options,
-        &service,
-        o.artifact_generation.as_deref(),
-    ) {
-        Ok(filter) => filter,
+    let request = match prepare_search(&o, &service, sort) {
+        Ok(request) => request,
         Err(error) => return report_app_error(error, o.json),
     };
-    let criteria = match o.query.clone() {
-        Some(query) => SearchCriteria::TextSearch {
-            lexical: None,
-            search_content: o.search_content.map(Into::into),
-            query,
-            filter,
-            mode,
-        },
-        None => SearchCriteria::ListRecords { filter },
-    };
-    let request = SearchResultsRequest {
-        include_journal_pages: None,
-        result_detail: o.detail.into(),
-        include_summary_definitions: o.json && o.detail == args::SearchDetail::Full,
-        connection_scope: None,
-        sort,
-        ranking: Some(o.ranking),
-        search_profile: o.search_profile.clone(),
-        criteria,
-        page: SearchPageRequest {
-            number: o.page,
-            size: o.limit,
-        },
-        expected_artifact_generation: o.artifact_generation.clone(),
-    };
     #[cfg(feature = "web")]
-    let hosted = use_embeddings
-        .then(|| super::web::managed::search(&runtime, &request))
-        .flatten();
+    let hosted = matches!(
+        &request.criteria,
+        SearchCriteria::TextSearch {
+            mode: atlas_app_model::RetrievalModeView::Hybrid
+                | atlas_app_model::RetrievalModeView::Semantic,
+            ..
+        }
+    )
+    .then(|| super::web::managed::search(&runtime, &request))
+    .flatten();
     let direct = || {
         tracing::info!(target: "atlas_cli", "using direct Atlas search");
         service.search_page(
@@ -126,3 +94,50 @@ pub(crate) fn run_search(o: SearchOptions) -> Result<ExitCode, String> {
     presentation::write(&o, &result)?;
     Ok(ExitCode::SUCCESS)
 }
+
+fn prepare_search(
+    o: &SearchOptions,
+    service: &atlas_app_service::AtlasAppService,
+    sort: Option<atlas_domain::ResultSort>,
+) -> Result<SearchResultsRequest, atlas_app_model::AppError> {
+    let expected = o.artifact_generation.as_deref();
+    let (resolved, mode) =
+        if o.query.is_some() && o.retrieval.is_none() && o.search_profile.is_none() {
+            resolve_default_text(&o.filter_options, service, expected)?
+        } else {
+            let filter = resolve_filter(&o.filter_options, service, expected)?;
+            (
+                filter,
+                o.retrieval.unwrap_or(args::CliRetrievalMode::Hybrid).into(),
+            )
+        };
+    let filter = resolved.predicate;
+    let criteria = match o.query.clone() {
+        Some(query) => SearchCriteria::TextSearch {
+            lexical: None,
+            search_content: o.search_content.map(Into::into),
+            query,
+            filter,
+            mode,
+        },
+        None => SearchCriteria::ListRecords { filter },
+    };
+    Ok(SearchResultsRequest {
+        include_journal_pages: None,
+        result_detail: o.detail.into(),
+        include_summary_definitions: o.json && o.detail == args::SearchDetail::Full,
+        connection_scope: None,
+        sort,
+        ranking: Some(o.ranking),
+        search_profile: o.search_profile.clone(),
+        criteria,
+        page: SearchPageRequest {
+            number: o.page,
+            size: o.limit,
+        },
+        expected_artifact_generation: resolved.generation,
+    })
+}
+
+#[cfg(test)]
+mod tests;

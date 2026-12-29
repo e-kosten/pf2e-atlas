@@ -1,10 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
 import { isCollection } from "./progressionContextQueries";
-import {
-  subjectId,
-  type GraphPath,
-  type GraphDirection,
-} from "./progressionGraphModel";
+import { subjectId, type GraphPath } from "./progressionGraphModel";
 import {
   useOpeningInspection,
   type useProgressionGraph,
@@ -14,55 +9,22 @@ import {
   inspectorGroups,
   completedInspectorSection,
 } from "./progressionGraphInspection";
-import { needsSectionFamily, optionRulesFor } from "./progressionSections";
-import { progressionQuery } from "./recordExploreQueries";
+import { optionRulesFor } from "./progressionSections";
 
 export function useProgressionGraphInspector(
   graph: ReturnType<typeof useProgressionGraph>,
-  generation: string,
 ) {
   const { selected, activeTarget, connector } = graph;
-  const selectedRecord =
-    activeTarget?.kind === "record" ? activeTarget.record_key : undefined;
   const selectionKey = activeTarget ? subjectId(activeTarget) : selected;
-  const needsFamily =
-    !!selectedRecord &&
-    graph.inspection
-      .get("down")
-      ?.rows.some(
-        ({ choice }) => choice.kind === "access" && needsSectionFamily(choice.route),
-      );
-  const family = useQuery({
-    ...progressionQuery(
-      selectedRecord ?? "",
-      generation,
-      { kind: "family" },
-      false,
-      activeTarget?.visit_scope,
-    ),
-    enabled: !!needsFamily,
-  });
   const upstream = useOpeningInspection(selectionKey, graph.inspection.get("up"));
   const collection = isCollection(activeTarget, graph.context);
   const showPreparedAnswers =
     !!graph.context?.controls?.length || collection || activeTarget?.kind === "choice";
-  const scanned = graph.inspection.get("down");
   const downstream = useOpeningInspection(
     selectionKey,
-    scanned && needsFamily
-      ? {
-          ...scanned,
-          pending: scanned.pending || family.isPending,
-          error: scanned.error ?? family.error ?? undefined,
-        }
-      : scanned,
+    graph.inspection.get("down"),
     showPreparedAnswers,
   );
-
-  function retryInspection(direction: GraphDirection) {
-    graph.retryInspection(direction);
-    if (direction === "down" && needsFamily && family.error) void family.refetch();
-  }
   // Keep the two direction groups separate. Only current, complete reads
   // can qualify a section, while the drawing can already have visible rows.
   function inspectorFor(frame: GraphFrame) {
@@ -142,7 +104,6 @@ export function useProgressionGraphInspector(
         layout.edges,
         downstream?.rows ?? [],
         {
-          family: family.data?.result,
           outcomePages: downstream?.outcomePages,
           options: downstream?.choiceOverview?.options,
           optionInstructions: graph.ambiguous ? undefined : optionRules,
@@ -171,8 +132,7 @@ export function useProgressionGraphInspector(
     upstream,
     downstream,
     collection,
-    awaitingFamily: needsFamily && family.isPending,
-    retryInspection,
+    retryInspection: graph.retryInspection,
     inspectorFor,
   };
 }

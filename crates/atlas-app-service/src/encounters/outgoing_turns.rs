@@ -66,20 +66,18 @@ pub(super) struct TurnBoundaryReviews {
 }
 pub(super) fn latest_reviews(
     store: &EncountersRead<'_>,
-    encounter: &str,
+    current: &atlas_local_state::EncounterWithParticipants,
 ) -> AppServiceResult<TurnBoundaryReviews> {
+    let encounter = &current.encounter.encounter_key;
     let Some(saved) = store.latest_outgoing_turn(encounter)? else {
         return Ok(TurnBoundaryReviews::default());
     };
-    let current = store
-        .get_with_participants(encounter)?
-        .ok_or_else(|| super::projection::encounter_not_found(encounter))?;
     let reminders = super::timing::turn_boundary_reminders(&saved.snapshot);
     let outgoing = phase_review(
         store,
         encounter,
         &saved,
-        &current,
+        current,
         ConditionTurnEvent::End,
         saved.snapshot.encounter.round_number,
         reminders.end,
@@ -88,7 +86,7 @@ pub(super) fn latest_reviews(
         store,
         encounter,
         &saved,
-        &current,
+        current,
         ConditionTurnEvent::Start,
         reminders.next.round_number,
         reminders.start,

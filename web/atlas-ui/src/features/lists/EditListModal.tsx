@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { SavedTagField } from "../saved-tags/SavedTagField";
 import { MarkdownEditor } from "../../shared/documents/MarkdownEditor";
@@ -215,7 +216,8 @@ function ListEditor({
   }
 
   const pending = update.isPending || deleteListMutation.isPending;
-  const nameConflict = listNameConflictHelp(update.error);
+  const atlasRouter = useRouter();
+  const nameConflict = listNameConflictHelp(update.error, atlasRouter);
   const disabled = useSavedWritesPaused() || pending || !!readError;
   const close = (slug = saved?.slug) => {
     setEdits({});

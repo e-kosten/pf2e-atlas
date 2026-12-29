@@ -1,3 +1,5 @@
+import { readEncounterReview } from "./reviewSnapshot";
+import { useRouter } from "@tanstack/react-router";
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import type {
   AddConditionDraft,
@@ -94,6 +96,7 @@ export function EncounterConditionControls({
   participants: EncounterParticipantView[];
   requestedEdit?: import("./conditionEditRequest").ConditionEditRequest;
 }) {
+  const atlasRouter = useRouter();
   const [actionsContainer, setActionsContainer] = useState<HTMLDivElement | null>(null);
   const editorFormId = useId();
   const preview = useConditionEventPreview(participants, (request) =>
@@ -146,7 +149,13 @@ export function EncounterConditionControls({
   }, [requestedEdit, current.participant_key, current.conditions, encounterRevision]);
   const consequences = useQuery({
     queryKey: ["condition-consequences", encounterRef, encounterRevision.toString()],
-    queryFn: () => getEncounterConditionConsequences(encounterRef),
+    queryFn: ({ client, signal }) =>
+      readEncounterReview(client, encounterRef, encounterRevision, undefined, () =>
+        getEncounterConditionConsequences(encounterRef, signal, {
+          expected_revision: encounterRevision,
+        }),
+      ),
+    retry: false,
     enabled: !!onResolveDrained,
   });
   const selected =
@@ -191,34 +200,33 @@ export function EncounterConditionControls({
     preview.setDraft(request);
     return false;
   };
+  const drainedActions = (conditionId?: number) =>
+    onResolveDrained &&
+    consequences.data
+      ?.filter(
+        (row) =>
+          row.participant_key === current.participant_key &&
+          row.display_condition_id === conditionId,
+      )
+      .map((row) => (
+        <EncounterConditionConsequences
+          key={row.consequence_key}
+          row={row}
+          encounterRef={encounterRef}
+          encounterRevision={encounterRevision}
+          level={current.level_override}
+          disabled={disabled || consequences.isFetching || !!consequences.error}
+          pending={pending}
+          onResolve={onResolveDrained}
+        />
+      ));
+  const separateLosses = drainedActions();
   const renderConditionActions = (
     condition: EncounterParticipantConditionView,
     missingPersistentSetup = false,
     recoveryAction?: ReactNode,
   ) => {
-    const hpAction =
-      onResolveDrained &&
-      consequences.data
-        ?.filter(
-          (row) =>
-            row.participant_key === current.participant_key &&
-            row.condition_ref === condition.condition_key &&
-            current.conditions.find((c) => c.condition_key === row.condition_ref)
-              ?.condition_id === condition.condition_id,
-        )
-        .slice(0, 1)
-        .map((row) => (
-          <EncounterConditionConsequences
-            key={row.consequence_key}
-            row={row}
-            encounterRef={encounterRef}
-            encounterRevision={encounterRevision}
-            level={current.level_override}
-            disabled={disabled}
-            pending={pending}
-            onResolve={onResolveDrained}
-          />
-        ));
+    const hpAction = drainedActions(condition.condition_id);
     const contextualAction = hpAction?.length
       ? hpAction
       : (recoveryAction ?? recoveryControls.conditionActions(condition.condition_id));
@@ -404,6 +412,7 @@ export function EncounterConditionControls({
             aria-label={presentation?.label}
             href={destinationHref(
               recordDestination({ recordKey: condition.condition_key }),
+              atlasRouter,
             )}
             onClick={(event) => {
               if (!isPrimaryActivation(event)) return;
@@ -534,6 +543,11 @@ export function EncounterConditionControls({
           action={<Button onClick={() => void consequences.refetch()}>Retry</Button>}
         />
       )}
+      {!!separateLosses?.length && (
+        <div role="group" aria-label="Pending Drained HP loss">
+          Drained{separateLosses}
+        </div>
+      )}
       <div className="encounter-conditions__header">
         <h3 className="encounter-inspector-heading">Conditions</h3>
         <AtlasTooltip title="Add Condition">
@@ -595,6 +609,7 @@ export function EncounterConditionControls({
                 }}
                 href={destinationHref(
                   recordDestination({ recordKey: condition.condition_ref }),
+                  atlasRouter,
                 )}
                 onClick={(event) => {
                   if (!isPrimaryActivation(event)) return;
@@ -637,6 +652,7 @@ export function EncounterConditionControls({
                       recordKey: condition.source.record_key,
                       selection: condition.source,
                     }),
+                    atlasRouter,
                   )}
                   onClick={(event) => {
                     if (!isPrimaryActivation(event)) return;

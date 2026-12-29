@@ -1,4 +1,4 @@
-import { atlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
 import { recordDestination, searchDestination } from "../../app/destinations";
 import { RouterTestContext } from "../../test/router";
 import { App, ConfigProvider } from "antd";
@@ -461,10 +461,12 @@ describe("useSearchWorkspace", () => {
     apiMocks.searchPage.mockImplementation(async (request: SearchResultsRequest) =>
       searchResultsPage(["spell:fireball"], { pageNumber: request.page.number }),
     );
-    apiMocks.getRecordDetail.mockImplementation(async (key: string) => ({
-      ...detailFixture(key),
-      artifact_generation: "generation-a",
-    }));
+    apiMocks.getRecordDetail.mockImplementation(
+      async ({ record_key: key }: { record_key: string }) => ({
+        ...detailFixture(key),
+        artifact_generation: "generation-a",
+      }),
+    );
     const first = renderHook(() => useSearchWorkspace({ searchProfile: "bge-base" }), {
       wrapper: queryClientWrapper(),
     });
@@ -768,10 +770,13 @@ describe("useSearchWorkspace", () => {
       "/search/records/spell:heal?q=heal&limit=5&page=5&rank=4&record_view=explore#description",
     );
     apiMocks.getRecordDetail.mockImplementation(
-      async (key: string, request?: RecordDetailRequest) => ({
-        ...detailFixture(key),
-        selected: { ...rootNavigation(key), spell_rank: request?.spell_rank },
-      }),
+      async (request: RecordDetailRequest) => {
+        const key = request.record_key;
+        return {
+          ...detailFixture(key),
+          selected: { ...rootNavigation(key), spell_rank: request?.spell_rank },
+        };
+      },
     );
     apiMocks.searchPage.mockImplementation(async (request: SearchResultsRequest) => ({
       ...searchResultsPage(request.page.number === 3 ? ["spell:heal"] : [], {
@@ -1468,17 +1473,17 @@ describe("useSearchWorkspace", () => {
         ...detailFixture(recordKey),
         selected: { ...match, spell_rank: rank ?? 3 },
       };
-      apiMocks.getRecordDetail.mockImplementation(
-        (key: string, request?: RecordDetailRequest) =>
-          request?.fields?.length
-            ? pending
-              ? section.promise
-              : Promise.resolve(selected)
-            : Promise.resolve({
-                ...detailFixture(key),
-                selected: { ...rootNavigation(key), spell_rank: 3 },
-              }),
-      );
+      apiMocks.getRecordDetail.mockImplementation((request: RecordDetailRequest) => {
+        const key = request.record_key;
+        return request?.fields?.length
+          ? pending
+            ? section.promise
+            : Promise.resolve(selected)
+          : Promise.resolve({
+              ...detailFixture(key),
+              selected: { ...rootNavigation(key), spell_rank: 3 },
+            });
+      });
       apiMocks.searchPage.mockImplementation(async (request: SearchResultsRequest) => ({
         ...searchResultsPage([], {
           profile: request.search_profile ?? undefined,
@@ -1503,8 +1508,11 @@ describe("useSearchWorkspace", () => {
       act(() => result.current.reading.inspect(exactRequest));
       await waitFor(() =>
         expect(apiMocks.getRecordDetail).toHaveBeenLastCalledWith(
-          recordKey,
-          expect.objectContaining({ fields: [match.field], passage: match.passage }),
+          expect.objectContaining({
+            record_key: recordKey,
+            fields: [match.field],
+            passage: match.passage,
+          }),
           expect.any(AbortSignal),
         ),
       );
@@ -1733,10 +1741,10 @@ describe("useSearchWorkspace", () => {
       )
       .mockResolvedValue(similarityPartsFixture());
     apiMocks.getRecordDetail
-      .mockImplementationOnce((key: string) =>
+      .mockImplementationOnce(({ record_key: key }: { record_key: string }) =>
         Promise.resolve({ ...detailFixture(key), artifact_generation: "generation-a" }),
       )
-      .mockImplementation((key: string) =>
+      .mockImplementation(({ record_key: key }: { record_key: string }) =>
         Promise.resolve({ ...detailFixture(key), artifact_generation: "generation-b" }),
       );
     let workspace!: ReturnType<typeof useSearchWorkspace>;
@@ -1837,7 +1845,8 @@ describe("useSearchWorkspace", () => {
     "omits a resolved default rank and restores explicitly selected rank %s on reload",
     async (rank) => {
       history.replaceState(null, "", "/search/records/spells:fireball");
-      apiMocks.getRecordDetail.mockImplementation((key, selection) => {
+      apiMocks.getRecordDetail.mockImplementation((selection) => {
+        const key = selection.record_key;
         const detail = detailFixture(key);
         detail.selected = {
           ...detail.selected,
@@ -1875,8 +1884,7 @@ describe("useSearchWorkspace", () => {
         expect(reloaded.result.current.reading.detail?.selected.spell_rank).toBe(rank),
       );
       expect(apiMocks.getRecordDetail).toHaveBeenLastCalledWith(
-        "spells:fireball",
-        expect.objectContaining({ spell_rank: rank }),
+        expect.objectContaining({ record_key: "spells:fireball", spell_rank: rank }),
         expect.any(AbortSignal),
       );
     },
@@ -1961,7 +1969,8 @@ describe("useSearchWorkspace", () => {
     unsubscribe();
     expect(visitedFocus.length).toBeGreaterThan(0);
     for (const focus of visitedFocus) expect(focus).toEqual(landing);
-    for (const [key, selection] of apiMocks.getRecordDetail.mock.calls) {
+    for (const [selection] of apiMocks.getRecordDetail.mock.calls) {
+      const key = selection.record_key;
       expect(key).toBe(recordKey);
       expect(selection).toEqual({
         record_key: recordKey,
@@ -1970,6 +1979,7 @@ describe("useSearchWorkspace", () => {
         passage: null,
         source_fingerprint: null,
         include_build_choices: true,
+        include_character_sheet: true,
       });
     }
     const otherLanding = {
@@ -2022,12 +2032,11 @@ describe("useSearchWorkspace", () => {
       },
       source_fingerprint: "source-a",
     };
-    apiMocks.getRecordDetail.mockImplementation(
-      (key: string, request?: RecordDetailRequest) => {
-        const detail = detailFixture(key);
-        return Promise.resolve(request ? { ...detail, selected: match } : detail);
-      },
-    );
+    apiMocks.getRecordDetail.mockImplementation((request: RecordDetailRequest) => {
+      const key = request.record_key;
+      const detail = detailFixture(key);
+      return Promise.resolve(request ? { ...detail, selected: match } : detail);
+    });
     const { result } = renderHook(
       () => useSearchWorkspace({ searchProfile: "bge-base" }),
       { wrapper: queryClientWrapper() },
@@ -2044,7 +2053,6 @@ describe("useSearchWorkspace", () => {
     expect(result.current.reading.request).toBe(request);
     expect(result.current.reading.request?.match).toBe(match);
     expect(apiMocks.getRecordDetail).toHaveBeenLastCalledWith(
-      recordKey,
       {
         record_key: recordKey,
         embedded_path: [],
@@ -2150,20 +2158,18 @@ describe("useSearchWorkspace", () => {
     );
     const oldPage = deferred<SearchResultsPage>();
     const newPage = deferred<SearchResultsPage>();
-    apiMocks.getRecordDetail.mockImplementation(
-      (_key: string, selection?: RecordDetailRequest) => {
-        const detail = {
-          ...detailFixture("spell:heal", "Heal"),
-          artifact_generation: "generation-a",
-        };
-        if (!selection) return Promise.resolve(detail);
-        const { fields, ...address } = selection;
-        return Promise.resolve({
-          ...detail,
-          selected: { ...address, field: fields?.[0] ?? null },
-        });
-      },
-    );
+    apiMocks.getRecordDetail.mockImplementation((selection: RecordDetailRequest) => {
+      const detail = {
+        ...detailFixture("spell:heal", "Heal"),
+        artifact_generation: "generation-a",
+      };
+      if (!selection) return Promise.resolve(detail);
+      const { fields, ...address } = selection;
+      return Promise.resolve({
+        ...detail,
+        selected: { ...address, field: fields?.[0] ?? null },
+      });
+    });
     apiMocks.searchPage
       .mockResolvedValueOnce(searchResultsPage(["items:base"]))
       .mockReturnValueOnce(oldPage.promise)
@@ -2269,8 +2275,9 @@ describe("useSearchWorkspace", () => {
 
   it("retains pending explicit URL intent through criterion and record-selection writes without starting retrieval", async () => {
     history.replaceState(null, "", "/search?q=heal&search_profile=embeddinggemma");
-    apiMocks.getRecordDetail.mockImplementation((key: string) =>
-      Promise.resolve(detailFixture(key)),
+    apiMocks.getRecordDetail.mockImplementation(
+      ({ record_key: key }: { record_key: string }) =>
+        Promise.resolve(detailFixture(key)),
     );
     const { result } = renderHook(
       () =>
@@ -2537,7 +2544,7 @@ describe("useSearchWorkspace", () => {
     expect(client.getQueryData(["saved-list", "draft"])).toEqual({
       name: "Preserved list",
     });
-    expect(apiMocks.getRecordDetail.mock.calls[0][2].aborted).toBe(true);
+    expect(apiMocks.getRecordDetail.mock.calls[0][1].aborted).toBe(true);
     expect(apiMocks.discoverFilterEditor.mock.calls[1][1].aborted).toBe(true);
     await act(async () => {
       oldDetail.resolve(detailFixture("spell:heal", "Old A detail"));
@@ -2987,7 +2994,6 @@ describe("useSearchWorkspace", () => {
     expect(apiMocks.discoverFilterEditor).toHaveBeenCalledTimes(2);
     expect(apiMocks.discoverFilterEditor).toHaveBeenLastCalledWith(
       {
-        selected_field_ids: [],
         include_search_toolbar: true,
         filter: result.current.search.filter,
       },
@@ -3077,8 +3083,8 @@ describe("useSearchWorkspace", () => {
       await waitFor(() => expect(result.current.resultsPaused).toBe(true));
       expect(apiMocks.searchPage).toHaveBeenCalledTimes(1);
       expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-        key,
         expect.objectContaining({
+          record_key: key,
           expected_artifact_generation: "generation-a",
           fields: field ? [field] : [],
         }),
@@ -3452,7 +3458,6 @@ function filterEditor(): FilterEditorView {
     fieldFixture("level", "number"),
     fieldFixture("spell.basic_save"),
   ]);
-  editor.groups[0].fields[4].placement = "addable";
   return editor;
 }
 

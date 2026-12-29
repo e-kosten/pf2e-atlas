@@ -78,7 +78,9 @@ fn command_reads_see_new_revision_and_preserve_saved_state() {
         })
         .unwrap();
     let before = service.record_detail("items:testAction100000").unwrap();
-    publish_input(artifact.path(), &source("Replacement")).unwrap();
+    let mut replacement = source("Replacement");
+    replacement.context.search_profiles.clear();
+    publish_input(artifact.path(), &replacement).unwrap();
     let after = service.record_detail("items:testAction100000").unwrap();
     assert_eq!(after.record.title, "Replacement");
     assert_ne!(before.artifact_generation, after.artifact_generation);
@@ -197,12 +199,6 @@ fn sole_gemma_manifest_resolves_omitted_requests_and_readiness_without_model_ass
 fn no_query_command_supports_lexical_search_and_explicitly_prohibits_query_inference() {
     let artifact = query_artifact();
     let service = command(&artifact);
-    assert!(
-        service
-            .prepare_query(None, " ", atlas_search::RetrievalMode::Vector)
-            .unwrap()
-            .is_none()
-    );
     let lexical = service
         .search_page(
             text_request(atlas_app_model::RetrievalModeView::Lexical),
@@ -324,20 +320,48 @@ fn lexical_and_blank_queries_skip_the_provider_in_command_and_pool() {
             count.fetch_add(1, Ordering::Relaxed);
             vec![]
         });
-        assert!(
+        let execution = ReadExecutionContext::uncancellable();
+        service
+            .search_page(
+                text_request(atlas_app_model::RetrievalModeView::Lexical),
+                &execution,
+            )
+            .unwrap();
+        let mut blank = text_request(atlas_app_model::RetrievalModeView::Semantic);
+        if let atlas_app_model::SearchCriteria::TextSearch { query, .. } = &mut blank.criteria {
+            *query = " ".into();
+        }
+        assert_eq!(
             service
-                .prepare_query(None, "Test action", atlas_search::RetrievalMode::Fts)
-                .unwrap()
-                .is_none()
-        );
-        assert!(
-            service
-                .prepare_query(None, " ", atlas_search::RetrievalMode::Vector)
-                .unwrap()
-                .is_none()
+                .search_page(blank, &execution)
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
         );
         assert_eq!(calls.load(Ordering::Relaxed), 0);
     }
+}
+
+#[test]
+fn semantic_page_uses_one_preflight_and_one_consuming_snapshot() {
+    let artifact = query_artifact();
+    let service = query_service(&artifact, AppServiceRetrievalMode::FullPool, || {
+        let mut vector = vec![0.0; 768];
+        vector[0] = 1.0;
+        vector
+    });
+    let RetrievalBackend::Pooled(pool) = &service.retrieval else {
+        panic!("requires pool")
+    };
+    pool.fail_after_submissions(2);
+    service
+        .search_page(
+            text_request(atlas_app_model::RetrievalModeView::Semantic),
+            &ReadExecutionContext::uncancellable(),
+        )
+        .unwrap();
+    assert_eq!(pool.remaining_submission_budget(), Some(0));
 }
 
 #[test]
@@ -346,7 +370,7 @@ fn publishing_while_inference_is_paused_invalidates_the_requested_generation() {
         sync::{Mutex, mpsc},
         time::Duration,
     };
-    let source = |name| {
+    let source = |name, semantic| {
         input(
             vec![record(
                 "items",
@@ -355,10 +379,10 @@ fn publishing_while_inference_is_paused_invalidates_the_requested_generation() {
                     "_id":"testAction100000", "type":"action", "name":name
                 }),
             )],
-            true,
+            semantic,
         )
     };
-    let artifact = prepare_input_fixture(source("Original")).unwrap();
+    let artifact = prepare_input_fixture(source("Original", true)).unwrap();
     let (entered, started) = mpsc::channel();
     let (release, resume) = mpsc::channel();
     let resume = Mutex::new(resume);
@@ -379,7 +403,8 @@ fn publishing_while_inference_is_paused_invalidates_the_requested_generation() {
         .recv_timeout(timeout)
         .expect("query must reach the provider");
     // Publication drains admitted readers. It must finish before inference returns.
-    publish_input(artifact.path(), &source("Replacement")).unwrap();
+    let replacement = source("Replacement", false);
+    publish_input(artifact.path(), &replacement).unwrap();
     release.send(()).unwrap();
     let error = handle.join().unwrap().unwrap_err().into_app_error();
     assert_eq!(error.code, AppErrorCode::ArtifactGenerationChanged);

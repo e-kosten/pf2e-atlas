@@ -328,17 +328,7 @@ function PartyRoster({ party }: { party: PartyView }) {
                                   },
                                 });
                                 await cacheParty(client, saved);
-                                void Promise.all([
-                                  client.invalidateQueries({
-                                    queryKey: ["characters"],
-                                  }),
-                                  client.invalidateQueries({
-                                    queryKey: ["character", member.character_key],
-                                  }),
-                                  client.invalidateQueries({
-                                    queryKey: ["pc-reference"],
-                                  }),
-                                ]);
+                                void refreshCharacters(client, member.character_key);
                                 restoreOverlayFocus(() => actions.current, undefined);
                               }}
                             />

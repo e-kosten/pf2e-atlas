@@ -28,8 +28,10 @@ pub struct SavedListIndexView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
+#[serde(deny_unknown_fields)]
 pub struct CreateSavedListRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub first_item: Option<AddSavedListItemRequest>,
     #[serde(
         default,
         skip_serializing_if = "Option::is_none",
@@ -42,6 +44,32 @@ pub struct CreateSavedListRequest {
     pub description: Option<String>,
     #[serde(default)]
     pub tags: Vec<String>,
+}
+
+/// Creation commits before an optional attachment is attempted.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CreatedListView {
+    pub list_key: String,
+    pub slug: String,
+    pub name: String,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedListCreationView {
+    pub list: CreatedListView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub attachment: Option<ListAttachmentView>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum ListAttachmentView {
+    Added,
+    AlreadyPresent,
+    Failed { error: crate::AppError },
 }
 
 fn explicit_slug<'de, D: serde::Deserializer<'de>>(de: D) -> Result<Option<String>, D::Error> {
@@ -236,7 +264,6 @@ pub struct DeleteSavedListView {
 #[serde(rename_all = "snake_case")]
 pub struct SavedListItemView {
     pub record_key: String,
-    pub position: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub note: Option<String>,
@@ -388,7 +415,6 @@ mod tests {
         };
         let item = SavedListItemView {
             record_key: "items:known-record".into(),
-            position: 7,
             note: None,
             status: SavedListItemStatusView::Unresolved,
             snapshot: SavedListItemSnapshotView {
@@ -406,9 +432,8 @@ mod tests {
         .unwrap();
         let wire: Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(wire["list"]["item_count"], json!(2));
-        assert_eq!(wire["items"][0]["position"], json!(7));
+        assert!(wire["items"][0].get("position").is_none());
         assert!(wire["list"]["item_count"].is_number());
-        assert!(wire["items"][0]["position"].is_number());
         let decoded: SavedListDetailView = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded.list, summary);
         assert_eq!(decoded.items, [item]);

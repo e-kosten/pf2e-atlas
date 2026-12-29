@@ -15,7 +15,6 @@ import {
 } from "./progressionSections";
 import type {
   ProgressionAccessPageView,
-  ProgressionFamilyView,
   ProgressionContributionView,
   ProgressionGraphPageView,
 } from "../../generated/atlas";
@@ -698,12 +697,10 @@ export function inspectorGroups(
   painted: readonly GraphRelation[],
   inspected: readonly InspectedChoice[],
   {
-    family,
     options,
     optionInstructions: instructions,
     outcomePages = [],
   }: {
-    family?: ProgressionFamilyView;
     options?: ProgressionAccessPageView;
     optionInstructions?: string[];
     outcomePages?: readonly ProgressionGraphPageView[];
@@ -841,7 +838,7 @@ export function inspectorGroups(
         };
       if (!incoming && choice.memberLevel !== undefined)
         return section("direct_options");
-      return accessSection(choice.route, incoming, family, choice.fromLink);
+      return accessSection(choice.route, incoming, choice.fromLink);
     }),
     { ...section(incoming ? "referenced_record" : "referenced_by"), rows: references },
   ];
@@ -1083,7 +1080,7 @@ function optionKey(choice: Offer, direction: GraphDirection) {
     direction === "up" ? choice.source : choice.target,
     choice.alternate || choice.supplier ? choice.id : undefined,
     route.kind,
-    accessSection(route, direction === "up", undefined, choice.fromLink).key,
+    accessSection(route, direction === "up", choice.fromLink).key,
     mechanism?.kind,
     mechanism?.kind === "ancestry_feat" ? mechanism.trait_key : undefined,
     featLevel(route) ?? routeLevel(route),

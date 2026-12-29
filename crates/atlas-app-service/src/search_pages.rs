@@ -114,7 +114,9 @@ impl AtlasAppService {
             let expected = request.expected_artifact_generation.clone();
             let filter = filter.clone();
             let connection = request.connection_scope.clone();
-            self.with_retrieval(execution, move |r| {
+            let text = query.clone();
+            let profile = request.search_profile.clone();
+            let identity = self.with_retrieval(execution, move |r| {
                 crate::connection_scope::check_generation(
                     expected.as_deref(),
                     &r.artifact_generation()?,
@@ -125,14 +127,22 @@ impl AtlasAppService {
                 if let Some(connection) = connection {
                     crate::connection_scope::validate_connection_scope(r, &connection)?;
                 }
-                Ok(())
+                let mode = retrieval_mode(mode);
+                mode.validate_input_before_inference(&text)?;
+                if text.trim().is_empty() {
+                    return Ok(None);
+                }
+                Ok(Some(r.query_profile(profile.as_ref())?))
             })?;
-            self.prepare_query(request.search_profile.as_ref(), query, retrieval_mode(mode))?
+            execution.check()?;
+            identity
+                .map(|identity| self.runtime.prepare_query(identity, query))
+                .transpose()?
         } else {
             None
         };
         execution.check()?;
-        self.with_prepared_workspace(execution, prepared, move |workspace| {
+        self.with_workspace(execution, move |workspace| {
             let artifact_generation = workspace.retrieval().artifact_generation()?;
             let lexical = matches!(
                 request.criteria,
@@ -141,30 +151,26 @@ impl AtlasAppService {
                     ..
                 }
             );
-            let check_generation = || {
-                crate::connection_scope::check_generation(
-                    request.expected_artifact_generation.as_deref(),
-                    &artifact_generation,
-                )
-            };
-            if lexical {
-                check_generation()?;
-                if let SearchCriteria::TextSearch {
+            crate::connection_scope::check_generation(
+                request.expected_artifact_generation.as_deref(),
+                &artifact_generation,
+            )?;
+            if let Some(prepared) = prepared {
+                workspace.retrieval_mut().bind_query(prepared)?;
+            }
+            if lexical
+                && let SearchCriteria::TextSearch {
                     filter: Some(filter),
                     ..
                 } = &request.criteria
-                {
-                    workspace.retrieval_mut().prepare_page_filter(filter)?;
-                }
+            {
+                workspace.retrieval_mut().prepare_page_filter(filter)?;
             }
             let connected = request
                 .connection_scope
                 .as_ref()
                 .map(|scope| crate::connection_scope::resolve_connection_scope(workspace, scope))
                 .transpose()?;
-            if !lexical {
-                check_generation()?;
-            }
             let retrieval = workspace.retrieval_mut();
             let search_profile =
                 retrieval.resolve_search_profile(request.search_profile.as_ref(), false)?;
@@ -278,16 +284,10 @@ impl AtlasAppService {
                     lexical,
                     search_content: _,
                 } => {
-                    let exposure = if request.include_journal_pages != Some(true) {
-                        atlas_search::JournalPageSearch::Disabled
-                    } else if filter
-                        .as_ref()
-                        .is_some_and(crate::search_toolbar::journal_only_kind_scope)
-                    {
-                        atlas_search::JournalPageSearch::JournalOnly
-                    } else {
-                        atlas_search::JournalPageSearch::General
-                    };
+                    let exposure = crate::search_toolbar::journal_page_search(
+                        request.include_journal_pages == Some(true),
+                        filter.as_ref(),
+                    );
                     let result = retrieval.search_text_with_journal_pages(
                         TextSearchRequest {
                             lexical: lexical.unwrap_or_default(),

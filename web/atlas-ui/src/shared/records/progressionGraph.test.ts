@@ -2263,6 +2263,7 @@ describe("qualified graph visits", () => {
                   neighbor: node(spell),
                   route: offer(spell, psi.label, spell),
                   contribution: {
+                    decision_field: "/fields/psi",
                     decision_id: "psi",
                     group_id: "dream",
                     input: mind,
@@ -2378,6 +2379,7 @@ describe("qualified graph visits", () => {
             neighbor: node("spell"),
             route: offer("spell", "feat", "spell"),
             contribution: {
+              decision_field: "/fields/psi",
               decision_id: "psi",
               group_id: "dream",
               input: node("mind"),

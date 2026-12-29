@@ -166,6 +166,7 @@ pub(super) fn context(
         .ok_or_else(|| invalid_artifact("unsupported contribution role"))?;
     let contributor = record_node(retrieval, lookup(&input.producer)?);
     Ok(Some(ProgressionContributionView {
+        decision_field: r.field.clone(),
         role,
         decision_id,
         group_id,

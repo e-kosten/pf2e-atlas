@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import type { JournalPassageFocus } from "./journalPassage";
 import { attachInlineAction, detachInlineAction } from "../ui/actions/InlineAction";
 import {
@@ -101,6 +102,7 @@ export function PreparedContent({
   relationships?: RecordRelationshipView[];
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   const references = useMemo(
     () =>
       relationships.filter(
@@ -133,6 +135,7 @@ export function PreparedContent({
                     source_fingerprint: content.source_fingerprint,
                   },
                 }),
+                atlasRouter,
               ),
             }
           : undefined
@@ -171,6 +174,7 @@ export function PreparedContentBody({
   references: (PreparedReferenceView | RecordRelationshipView)[];
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   const encounterContentCurrent = useContext(EncounterContentCurrent);
   const sourceSelection = useSourceSectionSelection(sourceLocation, sourceFingerprint);
   const supportedVersion =
@@ -345,6 +349,7 @@ export function PreparedContentBody({
       link.className = "prepared-rule-tag-link";
       link.href = destinationHref(
         referenceDestination(help.destination, help.definition_key),
+        atlasRouter,
       );
       link.append(...item.childNodes);
       item.append(link);
@@ -362,7 +367,7 @@ export function PreparedContentBody({
         link.replaceWith(...link.childNodes);
       }
     };
-  }, [html, ruleTagHelp]);
+  }, [html, ruleTagHelp, atlasRouter]);
   // Native links must exist before parent reading hosts restore a bookmark.
   useLayoutEffect(() => {
     if (body.kind !== "html") return;
@@ -576,6 +581,7 @@ export function PreparedContentBody({
               recordKey: readingTarget.record_key,
               selection: readingTarget,
             }),
+            atlasRouter,
           ),
         );
         marker.removeAttribute("role");
@@ -631,7 +637,7 @@ export function PreparedContentBody({
     }
     setInteractionPortals(portals);
     return () => listeners.forEach((remove) => remove());
-  }, [body, references, openReference, html, encounterContentCurrent]);
+  }, [body, references, openReference, html, encounterContentCurrent, atlasRouter]);
   useLayoutEffect(() => {
     const parked = parkedRollFocus.current;
     if (!parked) return;

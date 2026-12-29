@@ -256,7 +256,6 @@ pub(crate) fn run(args: EncountersArgs) -> Result<ExitCode, String> {
                         character_key: character,
                         expected_character_revision
                     },
-                    party: None,
                 }
             ));
             if json {
@@ -343,18 +342,12 @@ pub(crate) fn run(args: EncountersArgs) -> Result<ExitCode, String> {
                 _ => EncounterReadDetail::Compact,
             };
             let view = view!(service.encounter_projected(&encounter, party.into(), scope));
-            if let Some(key) = &participant
-                && !view.participants.iter().any(|p| &p.participant_key == key)
-            {
-                return report_app_error(
-                    atlas_app_model::AppError::new(
-                        atlas_app_model::AppErrorCode::EncounterParticipantNotFound,
-                        format!("Participant {key} is not on this encounter's roster."),
-                    ),
-                    json,
-                );
-            }
-            output::show(view, party, detail, participant.as_deref(), json)?;
+            output::show(
+                view,
+                party,
+                participant.is_some() || detail == Detail::Full,
+                json,
+            )?;
         }
         EncounterCommand::Preview {
             encounter,
@@ -364,14 +357,17 @@ pub(crate) fn run(args: EncountersArgs) -> Result<ExitCode, String> {
         } => {
             let comparison = view!(service.compare_encounter_addition(
                 &encounter,
-                expected_revision,
-                party.into(),
-                EncounterDifficultyAddition {
-                    record_ref: opponent.record.clone(),
-                    quantity: opponent.quantity,
-                    participant_variant: opponent.adjustment.map(Into::into),
-                    creature_scenario: None,
-                }
+                atlas_app_model::CompareEncounterAdditionRequest {
+                    expected_revision,
+                    expected_artifact_generation: None,
+                    addition: EncounterDifficultyAddition {
+                        record_ref: opponent.record.clone(),
+                        quantity: opponent.quantity,
+                        participant_variant: opponent.adjustment.map(Into::into),
+                        creature_scenario: None,
+                    }
+                },
+                party.into()
             ));
             let commands = review::workspace_args(args.path_mode, args.index.as_deref(), json)
                 .map(|workspace| review::Commands::new(&comparison, &opponent, party, &workspace));

@@ -1,13 +1,11 @@
 import type { ProgressionRoute } from "./progressionRoute";
 import type {
-  ProgressionFamilyView,
   ProgressionLinkView,
   ProgressionPathContextView,
   ProgressionOutcomeSectionKind,
   ProgressionGrantView,
   ProgressionOutcomeSection,
   ProgressionGraphPageView,
-  ProgressionFeatGroupPool,
 } from "../../generated/atlas";
 import { routeLevel } from "./progressionAccessPresentation";
 
@@ -163,27 +161,16 @@ export function section(
 ): Section {
   return { kind, key: kind, title };
 }
-function featDestination(pool: ProgressionFeatGroupPool) {
-  const kind = `${pool.kind}_feats` as const;
+export function heritageFeatSection(trait: string, title: string): Section {
   return {
-    kind,
-    key: pool.kind === "heritage" ? JSON.stringify([kind, pool.trait_key]) : kind,
+    ...section("heritage_feats", title),
+    key: JSON.stringify(["heritage_feats", trait]),
   };
-}
-export function featSection(pool: ProgressionFeatGroupPool, label: string): Section {
-  return { ...featDestination(pool), title: `${label} feats` };
-}
-export function needsSectionFamily(route: ProgressionRoute) {
-  return (
-    "mechanism" in route &&
-    (route.mechanism.kind === "ancestry_feat" || route.mechanism.kind === "fixed_grant")
-  );
 }
 
 export function accessSection(
   route: ProgressionRoute,
   incoming: boolean,
-  family?: ProgressionFamilyView,
   fromLink = false,
 ): Section {
   switch (route.kind) {
@@ -229,11 +216,9 @@ export function accessSection(
   const mechanism = route.mechanism;
   switch (mechanism.kind) {
     case "ancestry_feat": {
-      const match = family?.feat_pools.find(
-        ({ pool }) =>
-          pool.kind === "heritage" && pool.trait_key === mechanism.trait_key,
-      );
-      return match ? featSection(match.pool, match.label) : section("ancestry_feats");
+      return route.section_heading
+        ? heritageFeatSection(mechanism.trait_key, route.section_heading)
+        : section("ancestry_feats");
     }
     case "class_feat":
       return section("class_feats");
@@ -259,14 +244,7 @@ export function accessSection(
     case "multiclass_feat":
       return section("multiclass_feats");
     case "fixed_grant":
-      return section(
-        "fixed_grants",
-        route.award?.spell_class
-          ? route.award.spell_class + " class spells"
-          : family?.details.kind === "archetype"
-            ? "Granted by the dedication"
-            : undefined,
-      );
+      return section("fixed_grants", route.section_heading);
     case "declared_grant":
       switch (route.award?.receipt.spell?.kind) {
         case "cleric_list":

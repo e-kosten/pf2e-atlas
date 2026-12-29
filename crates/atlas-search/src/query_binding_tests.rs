@@ -70,14 +70,15 @@ fn consumer_checks_full_profile_even_for_compatible_vectors_and_requires_exact_t
     previous.input_recipe.push_str("-previous");
     assert!(previous.vector_compatible_with(&profile));
     let prepared = PreparedQueryEmbedding::prepare(&output, previous, "Ember").unwrap();
-    let rejected = AtlasRetrievalService::from_index(open(), id.clone(), Some(prepared));
+    let rejected = AtlasRetrievalService::from_index(open(), id.clone()).bind_query(prepared);
     assert_eq!(
         rejected.err().unwrap().kind(),
         SearchErrorKind::VectorReadinessRequired
     );
 
     let prepared = PreparedQueryEmbedding::prepare(&output, profile, "Ember").unwrap();
-    let accepted = AtlasRetrievalService::from_index(open(), id.clone(), Some(prepared)).unwrap();
+    let mut accepted = AtlasRetrievalService::from_index(open(), id.clone());
+    accepted.bind_query(prepared).unwrap();
     assert_eq!(accepted.embed_query(&id, "Ember").unwrap(), vector);
     for (profile, text) in [
         (id, "ember"),

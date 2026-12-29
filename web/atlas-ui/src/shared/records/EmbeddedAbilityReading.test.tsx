@@ -1,5 +1,7 @@
+import { renderWithAtlas as render } from "../../test/render";
+import { atlasRouter } from "../../test/router";
 import { immediateActivityAddress } from "./embeddedNavigation";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider, Grid } from "antd";
 import {
@@ -237,6 +239,7 @@ it("reads a finite default batch inline, preserves native permalinks and never s
         recordKey: "actors:large",
         selection: abilities[0].navigation,
       }),
+      atlasRouter,
     ),
   );
   fireEvent.click(link, { ctrlKey: true });

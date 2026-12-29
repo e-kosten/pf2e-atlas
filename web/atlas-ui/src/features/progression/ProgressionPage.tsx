@@ -1,4 +1,4 @@
-import { useLocation } from "@tanstack/react-router";
+import { useRouter, useLocation } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   useCallback,
@@ -21,11 +21,9 @@ import {
   progressionLocation,
   type ProgressionResults,
 } from "../../app/progressionLocation";
-import { useAtlasRouter } from "../../app/router";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
 import {
   retireReferenceQueries,
-  retireReferenceGeneration,
   useRejectedReferenceGeneration,
 } from "../../shared/queries/referenceQueries";
 import {
@@ -62,7 +60,7 @@ function sameResults(left: ProgressionResults, right: ProgressionResults) {
 export function ProgressionPage() {
   usePageTitle("Progression");
   const client = useQueryClient();
-  const router = useAtlasRouter();
+  const router = useRouter();
   const tab = useDesktopTab();
   const tabId = tab?.id ?? "browser";
   const route = useLocation();
@@ -195,7 +193,7 @@ export function ProgressionPage() {
           fresh.data.artifact_generation === generation
         )
           throw new Error("Updated reference data is not available yet.");
-        await retireReferenceGeneration(client, generation);
+        await retireReferenceQueries(client, generation);
       } else {
         await retireReferenceQueries(client);
         if (fresh.data?.artifact_generation === generation && subject)
@@ -233,7 +231,10 @@ export function ProgressionPage() {
               !currentReference() ||
               currentLocation.state.atlasProgressionResultsVisit !== resultsVisit ||
               currentLocation.href !==
-                destinationHref(progressionResultsDestination(activatedResults)) ||
+                destinationHref(
+                  progressionResultsDestination(activatedResults),
+                  router,
+                ) ||
               !canFocusTabElement(finderRegion.current)
             )
               return;

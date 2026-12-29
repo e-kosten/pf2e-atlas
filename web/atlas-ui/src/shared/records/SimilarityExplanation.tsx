@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { MatchPreview } from "./MatchPreview";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { Table, Typography } from "antd";
@@ -141,11 +142,13 @@ function PassageLink({
   label: string;
   onNavigate?: (navigation: RecordNavigationView, anchor: HTMLElement) => void;
 }) {
+  const atlasRouter = useRouter();
   const reference = useReferenceRecordNavigation();
   return (
     <Typography.Link
       href={destinationHref(
         recordDestination({ recordKey: navigation.record_key, selection: navigation }),
+        atlasRouter,
       )}
       onClick={(event) => {
         if ((!onNavigate && !reference) || !isPrimaryActivation(event)) return;

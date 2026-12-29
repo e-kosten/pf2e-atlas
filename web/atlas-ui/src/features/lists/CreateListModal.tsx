@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { SavedTagField } from "../saved-tags/SavedTagField";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
@@ -49,7 +50,8 @@ export function CreateListModal({
   });
 
   const uncertain = create.isError && isUnconfirmedMutation(create.error);
-  const nameConflict = listNameConflictHelp(create.error);
+  const atlasRouter = useRouter();
+  const nameConflict = listNameConflictHelp(create.error, atlasRouter);
   const blocked = paused || (uncertain && !directoryChecked);
   function close() {
     if (inFlight.current) return;

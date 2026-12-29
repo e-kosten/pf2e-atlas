@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import {
   destinationHref,
   isPrimaryActivation,
@@ -23,8 +23,8 @@ export function useRecordResultLink({
   previewOnEnter?: boolean;
   onPreview: (anchor: HTMLElement) => void;
 }) {
-  const router = useAtlasRouter();
-  const recordHref = href ?? destinationHref(recordDestination({ recordKey }));
+  const router = useRouter();
+  const recordHref = href ?? destinationHref(recordDestination({ recordKey }), router);
   return {
     "data-record-key": recordKey,
     "aria-current": selected ? ("true" as const) : undefined,

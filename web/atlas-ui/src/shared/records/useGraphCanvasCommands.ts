@@ -157,7 +157,7 @@ export function useGraphCanvasCommands({
           const { contribution, source, route } = focusedChoice;
           pendingTarget.current = {
             subject: source,
-            section: accessSection(route, false, undefined, focusedChoice.fromLink).key,
+            section: accessSection(route, false, focusedChoice.fromLink).key,
             focus: {
               decision: contribution.decision_id,
               group: contribution.group_id,

@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { referenceRecordTarget } from "./recordReferenceDestination";
 import { recordSelection } from "./recordDetailQuery";
 import { useSourceSectionRendering } from "./SourceSectionSelectionContext";
@@ -198,6 +199,7 @@ function TableResultContent({
   authoredName?: string;
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   const targets = entry.relationships.flatMap((link) => {
     const target = referenceRecordTarget(link.destination);
     return link.kind === "TableResult" && target ? [target] : [];
@@ -210,6 +212,7 @@ function TableResultContent({
     return {
       href: destinationHref(
         recordDestination({ recordKey: target.record_key, selection: target }),
+        atlasRouter,
       ),
       onClick: (event: MouseEvent<HTMLElement>) => {
         if (!isPrimaryActivation(event)) return;

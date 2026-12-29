@@ -129,7 +129,6 @@ fn source_effective_levels_hazard_xp_and_saved_overrides_are_projected_together(
             PreviewEncounterDifficultyRequest {
                 expected_revision: request.expected_revision,
                 reference: request.reference,
-                addition: None,
             },
         )
         .unwrap();
@@ -159,16 +158,19 @@ fn source_effective_levels_hazard_xp_and_saved_overrides_are_projected_together(
         .worker
         .compare_encounter_addition(
             &encounter.slug,
-            Some(saved.revision),
+            atlas_app_model::CompareEncounterAdditionRequest {
+                expected_revision: Some(saved.revision),
+                expected_artifact_generation: None,
+                addition: EncounterDifficultyAddition {
+                    record_ref: "Simple trap".into(),
+                    quantity: 2,
+                    creature_scenario: None,
+                    participant_variant: None,
+                },
+            },
             EncounterDifficultyReferenceInput {
                 party_level: None,
                 party_size: Some(5),
-            },
-            EncounterDifficultyAddition {
-                record_ref: "Simple trap".into(),
-                quantity: 2,
-                creature_scenario: None,
-                participant_variant: None,
             },
         )
         .unwrap();
@@ -285,15 +287,7 @@ fn party_snapshots_supply_mixed_references_and_unknown_levels_stay_unknown() {
         (4, Some(3), Some(6))
     );
     f.worker
-        .add_encounter_manual_participant(
-            &key,
-            AddEncounterManualParticipantRequest {
-                display_name: "Unknown level".into(),
-                max_hp: None,
-                current_hp: None,
-                initiative: None,
-            },
-        )
+        .seed_linked_pc(&key, "Unknown level", None, None, None)
         .unwrap();
     let unknown = f.worker.encounter(&key).unwrap();
     assert_eq!(
@@ -308,7 +302,6 @@ fn party_snapshots_supply_mixed_references_and_unknown_levels_stay_unknown() {
         .preview_encounter_difficulty(
             &key,
             PreviewEncounterDifficultyRequest {
-                addition: None,
                 expected_revision: unknown.revision,
                 reference: EncounterDifficultyReferenceInput {
                     party_level: Some(5),
@@ -355,6 +348,8 @@ fn curated_rules_open_the_exact_journal_pages() {
         let selected = f
             .worker
             .record_detail_at(atlas_app_model::RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
@@ -442,20 +437,22 @@ fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing()
     ] {
         let preview = f
             .worker
-            .preview_encounter_difficulty(
+            .compare_encounter_addition(
                 &encounter.encounter_key,
-                PreviewEncounterDifficultyRequest {
-                    expected_revision: before.revision,
-                    reference,
-                    addition: Some(EncounterDifficultyAddition {
+                atlas_app_model::CompareEncounterAdditionRequest {
+                    expected_revision: Some(before.revision),
+                    expected_artifact_generation: None,
+                    addition: EncounterDifficultyAddition {
                         creature_scenario: None,
                         record_ref: key.into(),
                         quantity: 2,
                         participant_variant: variant,
-                    }),
+                    },
                 },
+                reference,
             )
-            .unwrap();
+            .unwrap()
+            .projected;
         assert_eq!(preview.total_xp, expected);
         assert_eq!(preview.opposition[0].participant_key, None);
         assert_eq!(
@@ -463,35 +460,36 @@ fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing()
             before
         );
     }
-    let mut request = PreviewEncounterDifficultyRequest {
-        expected_revision: before.revision,
-        reference,
-        addition: Some(EncounterDifficultyAddition {
+    let mut request = atlas_app_model::CompareEncounterAdditionRequest {
+        expected_revision: Some(before.revision),
+        expected_artifact_generation: None,
+        addition: EncounterDifficultyAddition {
             creature_scenario: None,
             record_ref: "actors:elite00000000000".into(),
             quantity: 2,
             participant_variant: None,
-        }),
+        },
     };
     let preview = f
         .worker
-        .preview_encounter_difficulty(&encounter.encounter_key, request.clone())
-        .unwrap();
+        .compare_encounter_addition(&encounter.encounter_key, request.clone(), reference)
+        .unwrap()
+        .projected;
     assert_eq!(preview.xp_per_pc, Some(96));
     assert!(!preview.award_note.as_deref().unwrap().contains("Trivial"));
-    request.addition.as_mut().unwrap().quantity = 0;
+    request.addition.quantity = 0;
     assert!(
         f.worker
-            .preview_encounter_difficulty(&encounter.encounter_key, request.clone())
+            .compare_encounter_addition(&encounter.encounter_key, request.clone(), reference)
             .is_err()
     );
-    request.addition.as_mut().unwrap().quantity = 51;
+    request.addition.quantity = 51;
     assert!(
         f.worker
-            .preview_encounter_difficulty(&encounter.encounter_key, request.clone())
+            .compare_encounter_addition(&encounter.encounter_key, request.clone(), reference)
             .is_err()
     );
-    request.addition.as_mut().unwrap().quantity = 2;
+    request.addition.quantity = 2;
     f.worker
         .set_encounter_difficulty(
             &encounter.encounter_key,
@@ -526,7 +524,7 @@ fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing()
     assert_eq!(after.participants.len(), 2);
     assert_eq!(
         f.worker
-            .preview_encounter_difficulty(&encounter.encounter_key, request)
+            .compare_encounter_addition(&encounter.encounter_key, request, reference)
             .unwrap_err()
             .into_app_error()
             .code,
@@ -540,15 +538,17 @@ fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing()
     };
     let low_preview = f
         .worker
-        .preview_encounter_difficulty(
+        .compare_encounter_addition(
             &encounter.encounter_key,
-            PreviewEncounterDifficultyRequest {
-                expected_revision: after.revision,
-                reference,
-                addition: Some(low_addition.clone()),
+            atlas_app_model::CompareEncounterAdditionRequest {
+                expected_revision: Some(after.revision),
+                expected_artifact_generation: None,
+                addition: low_addition.clone(),
             },
+            reference,
         )
-        .unwrap();
+        .unwrap()
+        .projected;
     assert_eq!(low_preview.total_xp, Some(150));
     assert_eq!(low_preview.opposition.last().unwrap().xp, Some(30));
     f.worker
@@ -750,20 +750,22 @@ fn scenario_elite_preview_and_add_preserve_the_published_stat_block() {
     };
     let preview = |scenario: CreatureScenarioContext| {
         f.worker
-            .preview_encounter_difficulty(
+            .compare_encounter_addition(
                 &encounter.slug,
-                PreviewEncounterDifficultyRequest {
-                    expected_revision: snapshot.revision,
-                    reference,
-                    addition: Some(EncounterDifficultyAddition {
+                atlas_app_model::CompareEncounterAdditionRequest {
+                    expected_revision: Some(snapshot.revision),
+                    expected_artifact_generation: None,
+                    addition: EncounterDifficultyAddition {
                         record_ref: base.into(),
                         quantity: 1,
                         participant_variant: Some(EncounterParticipantVariantView::Elite),
                         creature_scenario: Some(scenario),
-                    }),
+                    },
                 },
+                reference,
             )
             .unwrap()
+            .projected
     };
     let out_of_scope = preview(CreatureScenarioContext {
         use_id: Some("party-5-6".into()),

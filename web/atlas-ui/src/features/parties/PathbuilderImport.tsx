@@ -1,5 +1,5 @@
+import { useRouter } from "@tanstack/react-router";
 import { retainsContextualDraft } from "../../app/desktopTabHistory";
-import { useAtlasRouter } from "../../app/router";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Input, Space, Typography } from "antd";
@@ -49,7 +49,7 @@ export function PathbuilderImport({
   onClose: () => void;
   onSaved?: (key?: string) => void;
 }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const textareaId = useId();
   const [text, setText] = useState("");
   const [reviewing, setReviewing] = useState(false);
@@ -133,9 +133,9 @@ export function PathbuilderImport({
   const save = useMutation({
     retry: false,
     mutationFn: savePathbuilderPc,
-    onError: () => void refreshCharacters(client),
+    onError: () => void refreshCharacters(client, character?.character_key),
     onSuccess: async (saved) => {
-      await refreshCharacters(client);
+      await refreshCharacters(client, saved.character_key);
       if (!saved.available) return;
       closeImport();
       onSaved?.(saved.character_key);

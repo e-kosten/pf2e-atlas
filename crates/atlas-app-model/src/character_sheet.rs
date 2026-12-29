@@ -6,9 +6,7 @@ use serde::{Deserialize, Serialize};
 pub struct CharacterSheetResponse {
     pub character_key: String,
     pub character_revision: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub sheet: Option<CharacterSheetView>,
+    pub sheet: CharacterSheetView,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

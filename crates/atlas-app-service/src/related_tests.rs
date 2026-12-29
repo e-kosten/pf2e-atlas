@@ -164,6 +164,8 @@ fn recipient_grants_are_uncapped_but_do_not_appear_on_actors_or_partial_readings
             .is_none()
     );
     let mut request = RecordDetailRequest {
+        include_character_sheet: false,
+        include_similarity_family: false,
         include_build_choices: false,
         include_section_rendering: false,
         expected_artifact_generation: None,

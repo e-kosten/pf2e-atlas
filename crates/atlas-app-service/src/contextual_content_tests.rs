@@ -31,6 +31,8 @@ fn roll(view: &RecordDetailView) -> ContentRollOffer {
 }
 fn selection(key: &str) -> RecordDetailRequest {
     RecordDetailRequest {
+        include_character_sheet: false,
+        include_similarity_family: false,
         include_build_choices: false,
         include_section_rendering: false,
         expected_artifact_generation: None,
@@ -239,6 +241,8 @@ fn check_details_follow_item_ownership_overrides_and_foreign_inclusions() {
     let hazard = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: true,
             ..selection("actors:traitHazard00001")

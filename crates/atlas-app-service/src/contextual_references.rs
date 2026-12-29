@@ -209,6 +209,8 @@ mod tests {
             let view = fixture
                 .worker
                 .record_detail_at(atlas_app_model::RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,

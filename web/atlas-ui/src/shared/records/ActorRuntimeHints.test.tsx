@@ -1,5 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
-import { ActorActivities, ActorSkills } from "./ActorReference";
+import { renderWithAtlas as render } from "../../test/render";
+import { ActorActivities } from "./ActorActivities";
+import { screen, within } from "@testing-library/react";
+import { ActorSkills } from "./ActorReference";
 import { actorFixture, activityFixture, knownFact } from "../../test/fixtures";
 import type { ActorRuntimeView, RuntimeCountView } from "../../generated/atlas";
 

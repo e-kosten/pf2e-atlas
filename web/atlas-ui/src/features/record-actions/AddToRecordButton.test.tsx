@@ -1,3 +1,4 @@
+import { renderWithAtlas as render } from "../../test/render";
 import {
   DesktopTabContext,
   type DesktopTabRuntime,
@@ -9,22 +10,16 @@ import {
   selectMarkdown,
 } from "../../test/markdownEditor";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import type { RecordSummaryView } from "../../generated/atlas";
 import { AddToRecordButton } from "./AddToRecordButton";
 
 const api = vi.hoisted(() => ({
   getSavedLists: vi.fn(),
+  getSavedListItemNote: vi.fn(),
   getEncounters: vi.fn(),
-  getEncounterAdditionContext: vi.fn(),
+  compareEncounterAddition: vi.fn(),
   getCreatureAdditionContext: vi.fn(),
   createSavedList: vi.fn(),
   createEncounterWithAddition: vi.fn(),
@@ -87,7 +82,7 @@ beforeEach(() => {
   for (const mock of Object.values(api)) mock.mockReset();
   api.getSavedLists.mockResolvedValue({ lists: [] });
   api.getEncounters.mockResolvedValue({ encounters: [] });
-  api.getEncounterAdditionContext.mockResolvedValue(null);
+  api.compareEncounterAddition.mockRejectedValue(new Error("Preview unavailable"));
   api.previewDraftEncounterAddition.mockResolvedValue({
     artifact_generation: "generation",
     projected: {
@@ -155,8 +150,7 @@ it("offers archived encounter labels for list creation but never as destinations
   api.getEncounters.mockResolvedValue({
     encounters: [{ ...encounter, archived: true, tags: ["Expedition"] }],
   });
-  api.createSavedList.mockResolvedValue({ list });
-  api.addSavedListItem.mockResolvedValue({ ...list, outcome: "added" });
+  api.createSavedList.mockResolvedValue({ list, attachment: { outcome: "added" } });
   setup();
   expect(screen.queryByRole("combobox", { name: "Tags" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
@@ -176,6 +170,7 @@ it("offers archived encounter labels for list creation but never as destinations
   await waitFor(() =>
     expect(api.createSavedList).toHaveBeenCalledExactlyOnceWith({
       name: list.name,
+      first_item: { record_ref: creature.record_key },
       tags: ["Expedition"],
     }),
   );
@@ -216,8 +211,12 @@ it("removes an archived encounter from an open destination picker", async () => 
   fireEvent.change(picker, { target: { value: "Ambush" } });
   fireEvent.click(await screen.findByText("Ambush"));
   await waitFor(() =>
-    expect(api.getEncounterAdditionContext).toHaveBeenCalledWith(
+    expect(api.compareEncounterAddition).toHaveBeenCalledWith(
       encounter.encounter_key,
+      expect.objectContaining({
+        addition: expect.objectContaining({ record_ref: creature.record_key }),
+      }),
+      expect.any(AbortSignal),
     ),
   );
   await act(async () => {
@@ -235,7 +234,7 @@ it("removes an archived encounter from an open destination picker", async () => 
 });
 
 it("creates and adds to a list in one submission, preserving the browsing location and returning focus", async () => {
-  api.createSavedList.mockResolvedValue({ list });
+  api.createSavedList.mockResolvedValue({ list, attachment: { outcome: "added" } });
   api.addSavedListItem.mockResolvedValue({
     list_key: list.list_key,
     slug: list.slug,
@@ -252,10 +251,9 @@ it("creates and adds to a list in one submission, preserving the browsing locati
   expect(api.createSavedList).toHaveBeenCalledWith({
     name: "森林",
     tags: [],
+    first_item: { record_ref: creature.record_key },
   });
-  expect(api.addSavedListItem).toHaveBeenCalledWith(list.list_key, {
-    record_ref: creature.record_key,
-  });
+  expect(api.addSavedListItem).not.toHaveBeenCalled();
   expect(window.location.href).toBe(location);
   expect(trigger).toHaveFocus();
   const feedback = await screen.findByRole("alert");
@@ -326,6 +324,15 @@ it("refreshes existing choices after an uncertain create so the same list can be
     committed = true;
     throw new Error("Lost response");
   });
+  const { AtlasApiError } = await import("../../api/apiError");
+  api.getSavedListItemNote
+    .mockRejectedValueOnce(new Error("Disconnected"))
+    .mockRejectedValueOnce(
+      new AtlasApiError(404, "Missing", {
+        code: "saved_list_item_not_found",
+        message: "Missing",
+      }),
+    );
   api.addSavedListItem.mockResolvedValue({ ...later, outcome: "added" });
   setup();
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
@@ -335,6 +342,17 @@ it("refreshes existing choices after an uncertain create so the same list can be
   fireEvent.click(screen.getByRole("button", { name: "Create & add" }));
   expect(await screen.findByText("List creation could not be confirmed")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Check list directory" }));
+  await screen.findByText(/Couldn’t check whether/);
+  expect(
+    screen.getByRole("button", { name: "Create another list & add" }),
+  ).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Check list directory" }));
+  await screen.findByText(/Record not in this list/);
+  expect(api.getSavedListItemNote).toHaveBeenCalledWith(
+    later.list_key,
+    creature.record_key,
+  );
+  expect(api.addSavedListItem).not.toHaveBeenCalled();
   expect(await screen.findByRole("link", { name: "Cavern (cavern)" })).toHaveAttribute(
     "href",
     "/lists/cavern",
@@ -353,28 +371,38 @@ it("refreshes existing choices after an uncertain create so the same list can be
   expect(api.createSavedList).toHaveBeenCalledOnce();
 });
 it("reuses the new list after its record attachment fails", async () => {
-  api.createSavedList.mockResolvedValue({ list });
-  api.addSavedListItem
-    .mockRejectedValueOnce(new Error("Disconnected"))
-    .mockResolvedValueOnce({ ...list, outcome: "added" });
+  api.createSavedList.mockResolvedValue({
+    list,
+    attachment: {
+      outcome: "failed",
+      error: { code: "setup_required", message: "Disconnected" },
+    },
+  });
+  api.addSavedListItem.mockResolvedValueOnce({ ...list, outcome: "added" });
   setup();
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
   fireEvent.change(screen.getByRole("textbox", { name: "New list name" }), {
     target: { value: list.name },
   });
   fireEvent.click(screen.getByRole("button", { name: "Create & add" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Ambush was created");
+  expect(await screen.findByText(/Ambush was created/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(api.createSavedList).toHaveBeenCalledOnce();
-  expect(api.addSavedListItem.mock.calls[0]).toEqual(
-    api.addSavedListItem.mock.calls[1],
+  expect(api.addSavedListItem).toHaveBeenCalledExactlyOnceWith(
+    list.list_key,
+    api.createSavedList.mock.calls[0][0].first_item,
   );
 });
 
 it("starts the next new list without the saved tags after an attachment failure", async () => {
-  api.createSavedList.mockResolvedValue({ list });
-  api.addSavedListItem.mockRejectedValueOnce(new Error("Disconnected"));
+  api.createSavedList.mockResolvedValue({
+    list,
+    attachment: {
+      outcome: "failed",
+      error: { code: "setup_required", message: "Disconnected" },
+    },
+  });
   setup();
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
   fireEvent.change(screen.getByRole("textbox", { name: "New list name" }), {
@@ -384,7 +412,7 @@ it("starts the next new list without the saved tags after an attachment failure"
     target: { value: "Prep," },
   });
   fireEvent.click(screen.getByRole("button", { name: "Create & add" }));
-  expect(await screen.findByRole("alert")).toHaveTextContent("Ambush was created");
+  expect(await screen.findByText(/Ambush was created/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
   expect(screen.getByRole("textbox", { name: "New list name" })).toHaveValue("");
   expect(screen.getByRole("combobox", { name: "Tags" })).toBeEnabled();
@@ -455,9 +483,9 @@ it("guards a pending create-and-add against repeat submissions and dismissal", a
   );
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   expect(screen.getByRole("dialog")).toBeVisible();
-  await act(async () => finish({ list }));
+  await act(async () => finish({ list, attachment: { outcome: "added" } }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(api.addSavedListItem).toHaveBeenCalledOnce();
+  expect(api.addSavedListItem).not.toHaveBeenCalled();
 });
 it.each(["spell", "equipment", "action"])(
   "offers only lists for a %s, including the action tooltip",

@@ -1,8 +1,8 @@
+import { useRouter } from "@tanstack/react-router";
 import { DisplayChip } from "../../shared/ui/DisplayChip";
 import { returnToOrigin } from "../../app/contextualBack";
 import { MarkdownDocument } from "../../shared/documents/MarkdownDocument";
 import { AtlasDrawer } from "../../shared/ui/overlays/AtlasDrawer";
-import { useAtlasRouter } from "../../app/router";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { ArchiveBadge } from "../directory/DirectoryActions";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
@@ -41,7 +41,7 @@ export function ListBrowseHeader({
   archivePending?: boolean;
   refreshOutcome?: "saved" | "uncertain" | "changed";
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const actionsTrigger = useRef<HTMLButtonElement>(null);
   const paused = useSavedWritesPaused() || archivePending;
   const errorNotice = error ? (

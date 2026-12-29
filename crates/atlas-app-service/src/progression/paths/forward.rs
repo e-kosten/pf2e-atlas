@@ -428,11 +428,6 @@ pub(in crate::progression) fn attach(
         Ok(())
     };
     match result {
-        ProgressionResult::FeatGroups { page, .. } => {
-            for group in &mut page.groups {
-                routes.options(reader, &mut group.entries, counts)?;
-            }
-        }
         ProgressionResult::RequiredBy { page } => entries(&mut page.entries)?,
         ProgressionResult::Overview(view) => {
             entries(&mut view.required_by.entries)?;
@@ -449,7 +444,17 @@ pub(in crate::progression) fn attach(
             ..
         } => graph(page)?,
         ProgressionResult::Pool(pool) => routes.options(reader, &mut pool.page.entries, counts)?,
-        _ => {}
+        ProgressionResult::SearchMatches(_)
+        | ProgressionResult::DirectOptions { .. }
+        | ProgressionResult::AccessProviders { .. }
+        | ProgressionResult::AncestryRoutes { .. }
+        | ProgressionResult::GraphRoot { .. }
+        | ProgressionResult::Prerequisites { .. }
+        | ProgressionResult::AvailableThrough(_)
+        | ProgressionResult::Graph {
+            direction: ProgressionPathDirection::Incoming,
+            ..
+        } => {}
     }
     Ok(())
 }

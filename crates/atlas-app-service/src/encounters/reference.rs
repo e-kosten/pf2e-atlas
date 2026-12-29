@@ -84,7 +84,12 @@ pub(crate) fn read_encounter_reference(
     let adjustment_applicable = super::hydration::adjustment_applicable(&source.source);
     let source_key = source.source.key().to_string();
     let mut records = std::collections::BTreeMap::from([(source_key.clone(), source)]);
-    super::hydration::load_participant_sources(r, &encounter.participants, &mut records)?;
+    super::hydration::load_participant_sources(
+        r,
+        &encounter.participants,
+        &mut records,
+        &crate::ReadExecutionContext::uncancellable(),
+    )?;
     let relationship_sources = super::hydration::roster_source_conditions_from_sources(
         r,
         &encounter.participants,

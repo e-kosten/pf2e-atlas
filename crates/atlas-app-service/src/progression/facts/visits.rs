@@ -353,7 +353,7 @@ pub(in crate::progression) fn subject(
         return Ok(Some(ordinary));
     };
     let binding = Binding::parse(request.visit_scope.as_deref())?;
-    let training = training::resolve(retrieval, &target, &binding, request.include_option_counts)?;
+    let training = training::resolve(retrieval, &target, &binding, true)?;
     if target == Target::Individual || binding.member.is_some() && target.member().is_some() {
         return Err(invalid());
     }
@@ -381,13 +381,7 @@ pub(in crate::progression) fn subject(
     let mut shared = Vec::new();
     for &choice in BuildChoice::ALL {
         if target.permits(choice)
-            && let Some(link) = reverse_path(
-                retrieval,
-                &target,
-                &binding,
-                choice,
-                request.include_option_counts,
-            )?
+            && let Some(link) = reverse_path(retrieval, &target, &binding, choice, true)?
         {
             shared.push(link);
         }

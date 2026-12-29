@@ -1,17 +1,15 @@
+import { renderWithAtlas as render } from "../../test/render";
+import { ActorActivities } from "./ActorActivities";
+import { atlasRouter } from "../../test/router";
 import { referenceRecordTarget } from "./recordReferenceDestination";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { RecordPresentation } from "./RecordPresentation";
 import { prepareReadingHtml } from "./PreparedHtml";
 import { RecordDetailPane } from "./RecordDetailPane";
 import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
 import { recordDestination } from "../../app/destinations";
 import { destinationHref } from "../../app/navigation";
-import {
-  ActorActivities,
-  ActorDefenses,
-  ActorSkills,
-  DamageComponents,
-} from "./ActorReference";
+import { ActorDefenses, ActorSkills, DamageComponents } from "./ActorReference";
 import { SpellChanges, SpellReference } from "./SpellReference";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
 import { decodeFilterUrl } from "../filters/filterUrl";
@@ -1582,6 +1580,7 @@ it("shows the verified archetype link once above Source and follows its exact em
     "href",
     destinationHref(
       recordDestination({ recordKey: navigation.record_key, selection: navigation }),
+      atlasRouter,
     ),
   );
   expect(screen.getByText("Dedication rules.")).toBeVisible();

@@ -810,17 +810,9 @@ fn apply_check_traits(
 pub(crate) fn reference_body(
     content: atlas_record::source_content::PreparedReferenceDefinition,
     retrieval: &atlas_search::AtlasRetrievalService,
-    selection_version: &str,
-    include_section_rendering: bool,
 ) -> AppServiceResult<ReferenceContentView> {
     Ok(ReferenceContentView {
-        section_rendering: include_section_rendering.then(|| PreparedSectionRenderingView {
-            html: atlas_record::source_record::single_section_annotated_prepared_html(
-                &content.html,
-            ),
-            selection_version: selection_version.into(),
-            canonical_html_sha256: None,
-        }),
+        section_rendering: None,
         body: PreparedFieldBodyView::Html {
             inclusions: vec![],
             controls: content_controls(&content.interactions, None, retrieval)?,

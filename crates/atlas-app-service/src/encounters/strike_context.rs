@@ -219,6 +219,8 @@ mod tests {
                 condition_id: None,
                 artifact_generation: current.artifact_generation.clone().unwrap(),
                 selection: RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,

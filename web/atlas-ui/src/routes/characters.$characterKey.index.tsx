@@ -1,8 +1,7 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { useRouter, createFileRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { traverseContextualBack } from "../app/desktopMacHistory";
 import { characterDestination } from "../app/destinations";
-import { useAtlasRouter } from "../app/router";
 import {
   characterAbilityView,
   type CharacterAbilityView,
@@ -19,7 +18,7 @@ export const Route = createFileRoute("/characters/$characterKey/")({
 function Page() {
   const { characterKey } = Route.useParams();
   const view = Route.useSearch({ select: characterAbilityView });
-  const router = useAtlasRouter();
+  const router = useRouter();
   const [session] = useState(() => crypto.randomUUID());
   const base = characterDestination(characterKey);
   const baseHref = router.buildLocation(base).href;

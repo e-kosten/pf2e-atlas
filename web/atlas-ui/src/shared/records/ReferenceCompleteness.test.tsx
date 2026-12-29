@@ -1,8 +1,10 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { ConfigProvider } from "antd";
 import { TableRollControl } from "./TableRollControl";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { SpellReference } from "./SpellReference";
-import { RecordPresentation, ContentFields } from "./RecordPresentation";
+import { ContentFields } from "./ContentFields";
+import { RecordPresentation } from "./RecordPresentation";
 import { ActorActivity } from "./ActorReference";
 import {
   summaryFixture,

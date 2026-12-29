@@ -1,5 +1,5 @@
 import { Alert } from "antd";
-import type { TraitDetailView } from "../../generated/atlas";
+import type { DefinitionDetailView } from "../../generated/atlas";
 import { PreparedContentBody, type RecordReferenceHandler } from "./PreparedContent";
 
 /** The same source-backed definition appears on trait pages and in references. */
@@ -7,7 +7,7 @@ export function TraitDefinition({
   detail,
   onReference,
 }: {
-  detail: TraitDetailView;
+  detail: DefinitionDetailView;
   onReference: RecordReferenceHandler;
 }) {
   return detail.content ? (

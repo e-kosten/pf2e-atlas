@@ -26,8 +26,6 @@ const participant: EncounterParticipantView = {
   base_death_threshold: 4,
   revision: 7,
   participant_key: "pc",
-  position: 1,
-  initiative_order: 1,
   display_name: "Mira",
   hp_origin: "explicit",
   variant_origin: "explicit",
@@ -44,7 +42,6 @@ const participant: EncounterParticipantView = {
   cast_unavailable_reason: null,
   hidden: false,
   note: "Lantern",
-  note_hint: "Lantern",
   conditions: [],
 };
 

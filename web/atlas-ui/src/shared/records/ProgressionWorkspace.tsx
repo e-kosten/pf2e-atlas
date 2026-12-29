@@ -24,7 +24,7 @@ import {
 } from "./progressionWorkspaceDestination";
 import "./progressionSubject.css";
 import { ProgressionListControls, revealListSection } from "./ProgressionListLayout";
-import { useRouterState } from "@tanstack/react-router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import { readerLocation } from "./recordExploreLocation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GraphPathChooser } from "./GraphPathChooser";
@@ -59,7 +59,6 @@ import {
   type ProgressionResultsOrigin,
 } from "../../app/progressionLocation";
 import { onReferenceOpening } from "../../app/referenceOpening";
-import { useAtlasRouter } from "../../app/router";
 import type { RecordNavigationView } from "../../generated/atlas";
 import {
   rejectedReferenceGeneration,
@@ -196,7 +195,7 @@ export function ProgressionWorkspace({
   children,
 }: WorkspaceProps) {
   const client = useQueryClient();
-  const router = useAtlasRouter();
+  const router = useRouter();
   const tab = useDesktopTab();
   const tabId = tab?.id ?? "browser";
   const route = useRouterState({
@@ -548,7 +547,7 @@ export function ProgressionWorkspace({
         request.mode,
         request.destination ? undefined : active.focus,
       );
-      const expectedHref = destinationHref(destination);
+      const expectedHref = destinationHref(destination, router);
       // Focus restoration can consume the view transition before navigation resolves.
       rememberingMode.current = request.intent;
       await router.navigate({
@@ -1006,6 +1005,7 @@ export function ProgressionWorkspace({
                           transfer
                             ? destinationHref(
                                 progressionDestination(target, currentMode),
+                                router,
                               )
                             : undefined
                         }
@@ -1353,6 +1353,7 @@ function ProgressionSubjectHeader({
   preparing?: boolean;
   rules?: { title: string; navigation: RecordNavigationView };
 }) {
+  const atlasRouter = useRouter();
   const onReference = useReferenceRecordNavigation();
   const { message } = App.useApp();
   const Heading = embedded ? "h2" : "h1";
@@ -1373,7 +1374,10 @@ function ProgressionSubjectHeader({
     onReference(destination.record_key, event.currentTarget, destination);
   }
   async function copyLink(target = subject) {
-    const href = destinationHref(progressionDestination(target, mode, focus));
+    const href = destinationHref(
+      progressionDestination(target, mode, focus),
+      atlasRouter,
+    );
     try {
       await navigator.clipboard.writeText(new URL(href, window.location.origin).href);
       void message.success("Link copied");
@@ -1497,7 +1501,10 @@ function ProgressionSubjectHeader({
           {embedded && !ambiguous && (
             <PaneIconLink
               outlined
-              href={destinationHref(progressionDestination(subject, mode, focus))}
+              href={destinationHref(
+                progressionDestination(subject, mode, focus),
+                atlasRouter,
+              )}
               data-progression-transfer=""
               label={
                 embedded.newTab
@@ -1524,6 +1531,7 @@ function ProgressionSubjectHeader({
                   recordKey: rules.navigation.record_key,
                   selection: rules.navigation,
                 }),
+                atlasRouter,
               )}
               onClick={(event) => read(event, rules.navigation)}
               label={rules.title}
@@ -1533,7 +1541,7 @@ function ProgressionSubjectHeader({
           {record && !embedded?.outer && (
             <PaneIconLink
               outlined
-              href={destinationHref(record)}
+              href={destinationHref(record, atlasRouter)}
               onClick={(event) => read(event, navigation)}
               label="Read record"
               icon={<FileText size={16} aria-hidden="true" />}

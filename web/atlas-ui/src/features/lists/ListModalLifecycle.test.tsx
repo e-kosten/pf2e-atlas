@@ -1,14 +1,8 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { markdownSource, replaceMarkdown } from "../../test/markdownEditor";
 import { AtlasApiError } from "../../api/apiError";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
 import type { ReactNode } from "react";
 import { AddToRecordButton } from "../record-actions/AddToRecordButton";
@@ -189,10 +183,17 @@ it("keeps the record note and links the conflicting list from the name field", a
 });
 
 it("keeps the entry note when creation succeeds but adding fails, then resets after close", async () => {
-  api.createSavedList.mockResolvedValue({ list: lists.lists[0] });
-  api.addSavedListItem
-    .mockRejectedValueOnce(new Error("Disconnected"))
-    .mockResolvedValueOnce({ list_key: "list_review", slug: "review" });
+  api.createSavedList.mockResolvedValue({
+    list: lists.lists[0],
+    attachment: {
+      outcome: "failed",
+      error: { code: "record_not_found", message: "Unavailable" },
+    },
+  });
+  api.addSavedListItem.mockResolvedValueOnce({
+    list_key: "list_review",
+    slug: "review",
+  });
   setup(<AddToRecordButton recordKey="spells:light" />);
   fireEvent.click(screen.getByRole("button", { name: "Add to list" }));
   fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
@@ -212,22 +213,11 @@ it("keeps the entry note when creation succeeds but adding fails, then resets af
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(api.createSavedList).toHaveBeenCalledOnce();
-  expect(api.addSavedListItem.mock.calls).toEqual([
-    [
-      "list_review",
-      {
-        record_ref: "spells:light",
-        note: "Watch duty\nKeep a light ready.",
-      },
-    ],
-    [
-      "list_review",
-      {
-        record_ref: "spells:light",
-        note: "Watch duty\nKeep a light ready.",
-      },
-    ],
-  ]);
+  const item = { record_ref: "spells:light", note: "Watch duty\nKeep a light ready." };
+  expect(api.createSavedList).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "Review", first_item: item }),
+  );
+  expect(api.addSavedListItem.mock.calls).toEqual([["list_review", item]]);
   fireEvent.click(screen.getByRole("button", { name: "Add to list" }));
   expect(screen.getByRole("button", { name: "Add a note" })).toBeVisible();
 });

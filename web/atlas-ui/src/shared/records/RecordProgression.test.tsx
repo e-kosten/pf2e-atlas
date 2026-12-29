@@ -1,3 +1,4 @@
+import { renderWithAtlas as render } from "../../test/render";
 import {
   loadProgression,
   progressionAccessQuery,
@@ -6,14 +7,7 @@ import {
 import { useContext } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createAtlasRouter } from "../../app/router";
 import type {
   ProgressionAccessOccurrenceView,
@@ -27,7 +21,7 @@ import type {
 import { RouterTestContext } from "../../test/router";
 import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
-import { ContentFields } from "./RecordPresentation";
+import { ContentFields } from "./ContentFields";
 import ProgressionGraph from "./ProgressionGraph";
 import { EmbeddedProgression } from "./EmbeddedProgression";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
@@ -67,14 +61,6 @@ vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   getProgressionSubject: pathRead,
   getProgression: (request: ProgressionRequest, signal: AbortSignal) => {
-    if (request.read.kind === "family")
-      return Promise.resolve(
-        response(request, {
-          kind: "family",
-          details: { kind: "other" },
-          feat_pools: [],
-        }),
-      );
     if (request.read.kind === "graph" && request.list_page)
       return Promise.resolve(
         response(request, {
@@ -139,6 +125,7 @@ function overview(
 ) {
   return response(request, {
     kind: "overview",
+    ...(request.list_page ? { family: { kind: "other" as const } } : {}),
     workspace_header: { has_progression: true },
     prerequisites: [],
     required_by: { entries: [] },
@@ -494,7 +481,6 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
     expect(getProgression).toHaveBeenCalledWith(
       expect.objectContaining({
         read: { kind: "graph_root" },
-        include_prerequisite_branches: true,
       }),
       expect.anything(),
     );
@@ -1308,10 +1294,7 @@ it("keeps option counts without expanding or loading downstream dependents", asy
     screen.getByRole("link", { name: "No later choices" }).closest("li"),
   ).not.toHaveTextContent("Leads to");
   expect(getProgression).toHaveBeenCalledTimes(1);
-  expect(getProgression.mock.lastCall?.[0]).toMatchObject({
-    include_build_choices: true,
-    include_option_counts: true,
-  });
+  expect(getProgression.mock.lastCall?.[0]).toMatchObject({});
   expect(screen.queryByRole("button", { name: "Expand Full catalog" })).toBeNull();
   expect(screen.getAllByRole("link", { name: "No later choices" })).toHaveLength(1);
 });
@@ -1584,10 +1567,7 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
   );
   expect(graph.length).toBeGreaterThan(0);
   for (const request of graph) {
-    expect(request).toMatchObject({
-      include_build_choices: true,
-      include_option_counts: true,
-    });
+    expect(request).toMatchObject({});
     if (request.record_key === training.record_key)
       expect(request.visit_scope).toBe(route);
   }

@@ -322,7 +322,8 @@ impl AtlasAppService {
     pub fn character_sheet(&self, key: &str) -> AppServiceResult<CharacterSheetResponse> {
         let key = key.to_owned();
         self.with_saved_detail(
-            |runtime, state| runtime.reference_read(state, None),
+            &crate::ReadExecutionContext::uncancellable(),
+            atlas_runtime::AtlasRuntime::reference_read,
             move |state| {
                 let characters = state.local_state()?.characters();
                 let character = characters.get(&key)?;
@@ -354,7 +355,7 @@ impl AtlasAppService {
                 Ok(CharacterSheetResponse {
                     character_key: character.character_key,
                     character_revision: character.revision,
-                    sheet: Some(sheet),
+                    sheet,
                 })
             },
         )

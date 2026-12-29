@@ -538,9 +538,6 @@ pub(super) fn subject(
 ) -> AppServiceResult<ProgressionSubjectResult> {
     use ProgressionSubjectRead::*;
     let choice = BuildChoice::from_id(&request.key).ok_or_else(invalid)?;
-    if !request.include_build_choices {
-        return Err(invalid());
-    }
     let scope = request
         .visit_scope
         .as_deref()
@@ -568,19 +565,18 @@ pub(super) fn subject(
         .as_ref()
         .map(|_| scope.active(catalog))
         .transpose()?;
-    let counts = request.include_option_counts;
     let options = |r: &BuildRoute, offset| {
         candidate_page(
             retrieval,
             &scope.candidates(catalog, r),
             CandidateSource::Shared(r, &scope, &retrieval.answers),
             offset,
-            counts,
+            true,
         )
     };
     match request.read {
         ChoiceOverview {} => {
-            let sources = source_page(retrieval, &scope, &routes, 0, counts)?;
+            let sources = source_page(retrieval, &scope, &routes, 0, true)?;
             let mut qualifications = vec![];
             if let Some(deity) = &scope.prior {
                 let names = record_summaries(retrieval, [deity])?;
@@ -614,7 +610,6 @@ pub(super) fn subject(
                 visit_scope: request.visit_scope.clone(),
                 facts: vec![],
                 option_count: active
-                    .filter(|_| counts)
                     .map(|r| scope.candidates(catalog, r).len())
                     .filter(|n| *n > 0),
             };
@@ -622,7 +617,7 @@ pub(super) fn subject(
             let options = active.map(|route| options(route, 0)).transpose()?;
             let active = active
                 .map(|route| {
-                    source_page(retrieval, &scope, &[route], 0, counts)
+                    source_page(retrieval, &scope, &[route], 0, true)
                         .map(|mut p| Box::new(p.entries.remove(0)))
                 })
                 .transpose()?;
@@ -636,7 +631,7 @@ pub(super) fn subject(
         ChoiceSources { offset } if valid_offset(offset) => {
             Ok(ProgressionSubjectResult::ChoiceSources {
                 offset,
-                page: source_page(retrieval, &scope, &routes, offset, counts)?,
+                page: source_page(retrieval, &scope, &routes, offset, true)?,
             })
         }
         ChoiceMembers { ref members } => {
@@ -647,7 +642,7 @@ pub(super) fn subject(
                 &selected,
                 CandidateSource::Shared(route, &scope, &retrieval.answers),
                 0,
-                counts,
+                true,
             )?;
             Ok(ProgressionSubjectResult::ChoiceMembers {
                 members: members.clone(),
@@ -1026,7 +1021,7 @@ pub(super) fn restricted(catalog: &BuildCatalog, key: &RecordKey, mode: Option<T
 pub(super) struct RecordBinding {
     pub scope: ChoiceScope,
     route: BuildRoute,
-    membership_only: bool,
+    pub(super) membership_only: bool,
 }
 
 impl RecordBinding {
@@ -1055,11 +1050,6 @@ impl RecordBinding {
     }
     pub(super) fn input(&self) -> Option<super::paths::contributions::Input> {
         super::paths::contributions::Input::selected(&self.route)
-    }
-    pub(super) fn restrict(&self, graph: &mut graph::Options<'_>) {
-        graph.membership_only = self.membership_only;
-        graph.ancestry_only = self.ancestry_only();
-        graph.input = self.input();
     }
 }
 

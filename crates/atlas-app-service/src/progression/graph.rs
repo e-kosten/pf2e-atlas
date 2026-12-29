@@ -1169,6 +1169,47 @@ pub(super) fn invalid_artifact(error: impl ToString) -> atlas_search::SearchErro
     atlas_search::SearchError::artifact_contract_violation(error.to_string())
 }
 
+/// A graph route carries its own provider heading, even on a continuation.
+/// Use the admitted provider record and its checked occurrences.
+pub(super) fn section_headings(
+    retrieval: &AtlasRetrievalService,
+    record: &SourceRecordSummary,
+    page: &mut ProgressionGraphPageView,
+) {
+    use atlas_app_model::ProgressionAccessMechanismView as Mechanism;
+    let heritage = record
+        .source_type
+        .as_value()
+        .is_some_and(|kind| kind == "heritage");
+    let dedication = super::directory::is_archetype(record);
+    let links = page
+        .links
+        .iter_mut()
+        .filter_map(|link| match &mut link.route {
+            ProgressionPathAccessView::Access(route) => Some(route.as_mut()),
+            ProgressionPathAccessView::Relation(_) => None,
+        });
+    for route in links.chain(
+        page.record_routes
+            .iter_mut()
+            .flat_map(|row| &mut row.routes),
+    ) {
+        route.section_heading = match &route.mechanism {
+            Mechanism::AncestryFeat { trait_key, .. } if heritage => Some(format!(
+                "{} feats",
+                retrieval.trait_label(trait_key).unwrap_or(trait_key)
+            )),
+            Mechanism::FixedGrant {} => route
+                .award
+                .as_ref()
+                .and_then(|award| award.spell_class.as_deref())
+                .map(|label| format!("{label} class spells"))
+                .or_else(|| dedication.then(|| "Granted by the dedication".to_owned())),
+            _ => None,
+        };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -84,8 +84,7 @@ pub fn open_input_fixture(
         crate::AtlasRetrievalService::from_index(
             reader,
             atlas_domain::SearchProfileId::new("bge-base"),
-            None,
-        )?,
+        ),
         artifact,
     ))
 }

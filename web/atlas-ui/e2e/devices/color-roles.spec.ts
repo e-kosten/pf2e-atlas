@@ -1,3 +1,4 @@
+import { addEncounterPc } from "../encounterPc";
 import { expect, test } from "./fixtures";
 import { activate, creatureFilter, sentinel, showSearchFilters } from "./reading";
 import {
@@ -243,7 +244,7 @@ test("HP keeps an edge at both extremes and solid bonus points beside the curren
       ["Half", 24],
       ["Empty", 0],
     ] as const) {
-      const added = await page.request.post(path + "/participants/manual", {
+      const added = await addEncounterPc(page, path, {
         data: { display_name: name, max_hp: 48, current_hp: hp },
       });
       expect(added.ok()).toBeTruthy();

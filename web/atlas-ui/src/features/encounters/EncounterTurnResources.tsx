@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
@@ -27,6 +28,7 @@ export function EncounterTurnResources({
   onChange?: TurnResourceHandler;
   onReference?: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   const headingId = useId();
   const [busy, setBusy] = useState(false);
   const { token } = theme.useToken();
@@ -236,6 +238,7 @@ export function EncounterTurnResources({
               recordDestination({
                 recordKey: result.condition_ref,
               }),
+              atlasRouter,
             )}
             onClick={(event) => {
               if (!onReference || !isPrimaryActivation(event)) return;

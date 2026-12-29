@@ -32,11 +32,12 @@ pub use encounter_recovery::{
 };
 mod encounter_difficulty;
 pub use encounter_difficulty::{
-    CreateEncounterWithAdditionRequest, CreatedEncounterAdditionView, DraftEncounterPreviewView,
-    EncounterDifficultyAddition, EncounterDifficultyBudgetView, EncounterDifficultyComparison,
-    EncounterDifficultyOpponentView, EncounterDifficultyReferenceInput,
-    EncounterDifficultyReferenceView, EncounterDifficultyRuleView, EncounterDifficultyView,
-    PreviewEncounterDifficultyRequest, SetEncounterDifficultyRequest,
+    CompareEncounterAdditionRequest, CreateEncounterWithAdditionRequest,
+    CreatedEncounterAdditionView, DraftEncounterPreviewView, EncounterDifficultyAddition,
+    EncounterDifficultyBudgetView, EncounterDifficultyComparison, EncounterDifficultyOpponentView,
+    EncounterDifficultyReferenceInput, EncounterDifficultyReferenceView,
+    EncounterDifficultyRuleView, EncounterDifficultyView, PreviewEncounterDifficultyRequest,
+    SetEncounterDifficultyRequest,
 };
 mod encounter_ability_state;
 pub use encounter_ability_state::{
@@ -82,7 +83,7 @@ pub use condition_recovery::{
     ApplyConditionLifecycleRequest, CheckDegreeView, ConditionLifecycleActionView,
     ConditionLifecycleActionsView, ConditionLifecycleOptionView, ConditionLifecycleResultView,
     ConditionRecoveryOfferView, FrightenedRecoveryView, LifecycleCheckFactsView,
-    LifecycleCheckInputView, LifecycleCheckResultView, PendingConditionRecoveryView,
+    LifecycleCheckInputView, LifecycleCheckResultView,
 };
 mod condition_events;
 pub use condition_events::{
@@ -107,9 +108,7 @@ pub use progression::{
     ProgressionChoiceSourceView, ProgressionChoiceSourcesView, ProgressionConnectionScope,
     ProgressionContributionView, ProgressionDecisionsView, ProgressionDirectoryEntryView,
     ProgressionDirectoryGroupView, ProgressionEntryEvidenceKind, ProgressionEntryEvidenceView,
-    ProgressionEntryView, ProgressionFamilyDetails, ProgressionFamilyView,
-    ProgressionFeatGroupPageView, ProgressionFeatGroupPool, ProgressionFeatGroupSelection,
-    ProgressionFeatGroupView, ProgressionFeatPoolView, ProgressionFinderInput,
+    ProgressionEntryView, ProgressionFamilyDetails, ProgressionFinderInput,
     ProgressionFinderRequest, ProgressionFinderView, ProgressionGrantCellView,
     ProgressionGrantRowView, ProgressionGrantTableView, ProgressionGrantTriggerTiming,
     ProgressionGrantView, ProgressionGraphLinkView, ProgressionGraphPageView,
@@ -120,18 +119,18 @@ pub use progression::{
     ProgressionOutcomeSectionKind, ProgressionOutcomeView, ProgressionOverviewView,
     ProgressionPageView, ProgressionPathAccessKind, ProgressionPathAccessView,
     ProgressionPathContextView, ProgressionPathDirection, ProgressionPoolId,
-    ProgressionPoolLevelKind, ProgressionPoolPageView, ProgressionPoolView,
-    ProgressionPrerequisiteBranchView, ProgressionRead, ProgressionRecordIdentityView,
-    ProgressionRecordQualification, ProgressionRecordView, ProgressionRelatedSubjectView,
-    ProgressionRequest, ProgressionRequirementBody, ProgressionRequirementCoverage,
-    ProgressionRequirementDisposition, ProgressionRequirementView, ProgressionResidualView,
-    ProgressionResult, ProgressionRouteEvidenceKind, ProgressionRouteEvidenceView,
-    ProgressionRouteLevelView, ProgressionRoutePrerequisitePolicy,
-    ProgressionRouteQualificationView, ProgressionRulesView, ProgressionScheduledPickView,
-    ProgressionSelectorView, ProgressionSourceCategory, ProgressionSourceNoteView,
-    ProgressionStepView, ProgressionSubject, ProgressionSubjectRead, ProgressionSubjectRequest,
-    ProgressionSubjectResponse, ProgressionSubjectResult, ProgressionSubjectView, ProgressionView,
-    ProgressionWitnessView, ProgressionWorkspaceHeaderView, RecordProgressionHintView,
+    ProgressionPoolPageView, ProgressionPoolView, ProgressionPrerequisiteBranchView,
+    ProgressionRead, ProgressionRecordIdentityView, ProgressionRecordQualification,
+    ProgressionRecordView, ProgressionRelatedSubjectView, ProgressionRequest,
+    ProgressionRequirementBody, ProgressionRequirementCoverage, ProgressionRequirementDisposition,
+    ProgressionRequirementView, ProgressionResidualView, ProgressionResult,
+    ProgressionRouteEvidenceKind, ProgressionRouteEvidenceView, ProgressionRouteLevelView,
+    ProgressionRoutePrerequisitePolicy, ProgressionRouteQualificationView, ProgressionRulesView,
+    ProgressionScheduledPickView, ProgressionSelectorView, ProgressionSourceCategory,
+    ProgressionSourceNoteView, ProgressionStepView, ProgressionSubject, ProgressionSubjectRead,
+    ProgressionSubjectRequest, ProgressionSubjectResponse, ProgressionSubjectResult,
+    ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
+    ProgressionWorkspaceHeaderView, RecordProgressionHintView,
 };
 mod definitions;
 mod traits;
@@ -140,9 +139,7 @@ pub use definitions::{
     ReferenceContentView, ReferenceDestinationView, ReferenceFilterActionView, ReferenceHelpView,
     ReferenceValueView,
 };
-pub use traits::{
-    TraitDetailRequest, TraitDetailView, TraitRecordView, TraitRecordsPage, TraitRecordsRequest,
-};
+pub use traits::{TraitRecordView, TraitRecordsPage, TraitRecordsRequest};
 mod table_roll;
 pub use table_roll::{RollTableRequest, TableRollMatchView, TableRollView};
 mod strike_roll;
@@ -221,18 +218,17 @@ pub use embedded_reading::{
     EmbeddedReadingSelection, EncounterEmbeddedReadingRequest,
 };
 pub use encounter::{
-    ActionBudgetView, AddEncounterInitiativeEntryRequest, AddEncounterManualParticipantRequest,
-    AddEncounterParticipantConditionRequest, AddEncounterRecordParticipantRequest,
-    AdvanceEncounterTurnRequest, AdvanceEncounterTurnView, ApplyEncounterHpActionRequest,
-    ApplyEncounterSpellActionRequest, ConditionActionView, ConditionDurationUnit,
-    ConditionDurationView, ConditionExtraActionView, ConditionScopeView, ConditionTimingView,
-    ConditionTurnEvent, CreateEncounterRequest, CreatureAdditionContextView,
-    CreatureScenarioContext, DeleteEncounterView, EncounterAdditionContextView,
-    EncounterConditionApplicabilityView, EncounterConditionAutomationLevelView,
-    EncounterConditionCatalogView, EncounterConditionCategoryView,
-    EncounterConditionDefinitionView, EncounterConditionEligibilityView, EncounterCreateView,
-    EncounterDetailView, EncounterHpAction, EncounterHpValueInput, EncounterIndexView,
-    EncounterMutationView, EncounterNextTurnUnavailableReason, EncounterParticipantConditionView,
+    ActionBudgetView, AddEncounterInitiativeEntryRequest, AddEncounterParticipantConditionRequest,
+    AddEncounterRecordParticipantRequest, AdvanceEncounterTurnRequest, AdvanceEncounterTurnView,
+    ApplyEncounterHpActionRequest, ApplyEncounterSpellActionRequest, ConditionActionView,
+    ConditionDurationUnit, ConditionDurationView, ConditionExtraActionView, ConditionScopeView,
+    ConditionTimingView, ConditionTurnEvent, CreateEncounterRequest, CreatureAdditionContextView,
+    CreatureScenarioContext, DeleteEncounterView, EncounterConditionApplicabilityView,
+    EncounterConditionAutomationLevelView, EncounterConditionCatalogView,
+    EncounterConditionCategoryView, EncounterConditionDefinitionView,
+    EncounterConditionEligibilityView, EncounterCreateView, EncounterDetailView, EncounterHpAction,
+    EncounterHpValueInput, EncounterIndexView, EncounterMutationView,
+    EncounterNextTurnUnavailableReason, EncounterParticipantConditionView,
     EncounterParticipantKindView, EncounterParticipantSideView, EncounterParticipantStatusView,
     EncounterParticipantVariantView, EncounterParticipantView, EncounterRecordAdditionResult,
     EncounterReferenceRequest, EncounterRevisionView, EncounterSettingsMetadataView,
@@ -252,12 +248,13 @@ pub use equipment_family::{
 pub use error::{AppError, AppErrorCode, AppRecoverableAction};
 pub use filter::{
     DiscoverFilterCountsRequest, DiscoverFilterEditorRequest, DiscoverFilterValuesRequest,
-    FilterChoiceView, FilterCollectionControlView, FilterControlView, FilterCountsView,
-    FilterDiscoveryContext, FilterEditorFieldView, FilterEditorGroupView, FilterEditorView,
-    FilterFieldPlacement, FilterOperandView, FilterOperatorView, FilterUnitFieldView,
-    FilterValidationResult, FilterValueListView, FilterValueOptionView, FilterValueOptionsView,
-    FilterVocabularyScope, FilterVocabularyView, ProgressionFromRecordView,
-    SearchFilterToolbarView, SearchQuickFieldView, SenseQualifierView,
+    FilterActorMetric, FilterApplicabilityRequest, FilterApplicabilityView, FilterChoiceView,
+    FilterCollectionControlView, FilterContextualLabel, FilterControlView, FilterCountsView,
+    FilterDiscoveryContext, FilterEditorFieldView, FilterEditorGroupView, FilterEditorIntent,
+    FilterEditorResponse, FilterEditorView, FilterMetricKind, FilterMetricMeasure,
+    FilterOperandView, FilterOperatorView, FilterUnitFieldView, FilterValueListView,
+    FilterValueOptionView, FilterValueOptionsView, FilterVocabularyScope, FilterVocabularyView,
+    ProgressionFromRecordView, SearchFilterToolbarView, SearchQuickFieldView, SenseQualifierView,
 };
 pub use graph::{
     GraphContextView, GraphContextViewRequest, GraphSectionView, RecordListView,
@@ -268,13 +265,14 @@ pub use graph::{
 pub use list::{
     AddSavedListItemRequest, BatchAddSavedListItemsRequest, BatchSavedListItemInput,
     BatchSavedListItemMutationView, BatchSavedListItemOutcomeView, BatchSavedListItemResultView,
-    CreateSavedListRequest, DeleteSavedListView, FilterSavedListRequest, ImportSavedListRequest,
-    ImportSavedListView, ImportedListResolutionView, RemoveSavedListItemRequest,
-    ReorderSavedListItemRequest, SavedListDetailView, SavedListExportDocumentView,
-    SavedListExportItemView, SavedListExportListView, SavedListIndexView,
-    SavedListItemMutationOutcomeView, SavedListItemMutationView, SavedListItemNoteView,
-    SavedListItemSnapshotView, SavedListItemStatusView, SavedListItemView, SavedListMutationView,
-    SavedListSummaryView, UpdateSavedListItemNoteRequest, UpdateSavedListRequest,
+    CreateSavedListRequest, CreatedListView, DeleteSavedListView, FilterSavedListRequest,
+    ImportSavedListRequest, ImportSavedListView, ImportedListResolutionView, ListAttachmentView,
+    RemoveSavedListItemRequest, ReorderSavedListItemRequest, SavedListCreationView,
+    SavedListDetailView, SavedListExportDocumentView, SavedListExportItemView,
+    SavedListExportListView, SavedListIndexView, SavedListItemMutationOutcomeView,
+    SavedListItemMutationView, SavedListItemNoteView, SavedListItemSnapshotView,
+    SavedListItemStatusView, SavedListItemView, SavedListMutationView, SavedListSummaryView,
+    UpdateSavedListItemNoteRequest, UpdateSavedListRequest,
 };
 pub use prepared_content::{
     CheckDetailsView, ContentControlKindView, ContentControlView, ContentRollComponentResultView,

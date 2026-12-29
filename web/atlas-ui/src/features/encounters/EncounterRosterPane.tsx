@@ -19,7 +19,6 @@ import { SortableRow, useSortableList } from "../../shared/ui/sortable/SortableL
 import { Ellipsis, Eye, EyeOff, GripVertical, Play, Trash2 } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type {
-  AddEncounterRecordParticipantRequest,
   EncounterParticipantView,
   UpdateEncounterParticipantEdit,
 } from "../../generated/atlas";
@@ -36,9 +35,8 @@ import type { EncounterDifficultyProps } from "./EncounterDifficulty";
 import {
   EncounterAddDifficulty,
   encounterRecordAddition,
-  recordAdditionRequest,
-  encounterPreviewBasis,
-  type PreparedCreatureAddition,
+  useEncounterAddition,
+  type ReviewedRecordCommand,
   type EncounterRecordAddForm as AddRecordForm,
 } from "./EncounterAddDifficulty";
 
@@ -80,7 +78,7 @@ export function EncounterRosterPane({
   loading: boolean;
   onAddRecord: (
     encounterKey: string,
-    request: AddEncounterRecordParticipantRequest,
+    request: ReviewedRecordCommand,
   ) => Promise<boolean>;
   onAddParty: (
     request: import("../../generated/atlas").AddEncounterPartyRequest,
@@ -143,8 +141,6 @@ export function EncounterRosterPane({
   }, []);
   const [candidate, setCandidate] = useState<PickerSelection | null>(null);
   const selectedRecordKey = candidate?.record.record_key ?? null;
-  const [preparedCreature, setPreparedCreature] =
-    useState<PreparedCreatureAddition | null>(null);
   const scenario = candidate?.detail.record.creature_display?.uses.length
     ? { artifact_generation: candidate.detail.artifact_generation }
     : undefined;
@@ -155,9 +151,6 @@ export function EncounterRosterPane({
   const [recordForm] = Form.useForm<AddRecordForm>();
   Form.useWatch("quantity", recordForm);
   Form.useWatch("adjustment", recordForm);
-  const previewBasis = difficulty
-    ? encounterPreviewBasis(difficulty.encounterKey, difficulty.revision)
-    : undefined;
   const currentAddition = () =>
     selectedRecordKey
       ? encounterRecordAddition(
@@ -165,19 +158,22 @@ export function EncounterRosterPane({
           selectedIsCreature,
           recordForm,
           scenario,
-          preparedCreature,
-          previewBasis,
         )
       : null;
-  const waitingForCreaturePreview = Boolean(
-    scenario && !currentAddition()?.creature_scenario?.expected,
-  );
   const [unconfirmed, setUnconfirmed] = useState<{
     encounterKey: string;
-    request: AddEncounterRecordParticipantRequest;
+    request: ReviewedRecordCommand;
     receipt: string;
     title: string;
   } | null>(null);
+  const comparison = useEncounterAddition({
+    encounterKey: difficulty?.encounterKey,
+    revision: difficulty?.revision,
+    artifactGeneration: difficulty?.artifactGeneration,
+    addition: recordOpen ? currentAddition() : null,
+    recordName: candidate?.record.title ?? "",
+    disabled: disabled || !!unconfirmed || !recordOpen,
+  });
   const adding = useRef(false);
   useEffect(() => {
     if (disabled) return;
@@ -192,15 +188,17 @@ export function EncounterRosterPane({
   const addRecord = async () => {
     if (disabled || adding.current) return;
     const addition = currentAddition();
+    const command = unconfirmed ? null : comparison.commandFor(addition);
     const attempt =
       unconfirmed ??
       (addition &&
       candidate &&
       encounterSummary &&
-      (!scenario || addition.creature_scenario?.expected)
+      command &&
+      difficulty?.encounterKey === encounterSummary.encounter_key
         ? {
             encounterKey: encounterSummary.encounter_key,
-            request: recordAdditionRequest(addition),
+            request: command,
             title: candidate.record.title,
             receipt: `Added ${addition.quantity} × ${candidate.record.title}.`,
           }
@@ -224,7 +222,9 @@ export function EncounterRosterPane({
         setCommittedAdd(receipt);
       }
     } catch (error) {
-      setUnconfirmed(isUnconfirmedMutation(error) ? attempt : null);
+      const uncertain = isUnconfirmedMutation(error);
+      setUnconfirmed(uncertain ? attempt : null);
+      if (!uncertain) void comparison.preview.refetch();
     } finally {
       adding.current = false;
     }
@@ -479,10 +479,7 @@ export function EncounterRosterPane({
         disabled={disabled}
         okButtonProps={{
           disabled:
-            disabled ||
-            Boolean(unconfirmed) ||
-            waitingForCreaturePreview ||
-            !selectedRecordKey,
+            disabled || Boolean(unconfirmed) || !comparison.ready || !selectedRecordKey,
           loading: disabled,
         }}
         onCancel={() => setRecordOpen(false)}
@@ -512,16 +509,7 @@ export function EncounterRosterPane({
         compactOptions
         summary={
           difficulty && recordOpen ? (
-            <EncounterAddDifficulty
-              {...difficulty}
-              form={recordForm}
-              selectedRecordKey={selectedRecordKey}
-              creature={selectedIsCreature}
-              scenario={scenario}
-              onPreparedCreature={setPreparedCreature}
-              recordName={candidate?.record.title ?? ""}
-              disabled={disabled}
-            />
+            <EncounterAddDifficulty review={comparison} value={difficulty.value} />
           ) : undefined
         }
         status={

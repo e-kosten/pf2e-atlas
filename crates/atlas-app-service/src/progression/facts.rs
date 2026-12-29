@@ -675,11 +675,6 @@ pub(super) fn record(
         ProgressionResult::Pool(pool) => access(catalog, &mut pool.page.entries)?,
         ProgressionResult::AccessProviders { page }
         | ProgressionResult::AncestryRoutes { page } => access(catalog, &mut page.entries)?,
-        ProgressionResult::FeatGroups { page, .. } => {
-            for group in &mut page.groups {
-                access(catalog, &mut group.entries)?
-            }
-        }
         ProgressionResult::Graph {
             page: p, direction, ..
         } => {
@@ -690,7 +685,7 @@ pub(super) fn record(
             }
             page(catalog, p, None)?;
         }
-        _ => {}
+        ProgressionResult::SearchMatches(_) | ProgressionResult::DirectOptions { .. } => {}
     }
     Ok(())
 }

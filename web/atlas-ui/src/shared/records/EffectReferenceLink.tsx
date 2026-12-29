@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
@@ -18,6 +19,7 @@ export function EffectReferenceLink({
   target: RecordNavigationView;
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   return (
     <AtlasTooltip title={label.title} suspendWhileExpanded>
       <Button
@@ -31,6 +33,7 @@ export function EffectReferenceLink({
             recordKey: target.record_key,
             selection: target,
           }),
+          atlasRouter,
         )}
         onClick={(event) => {
           if (!isPrimaryActivation(event)) return;

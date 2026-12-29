@@ -1,7 +1,6 @@
 import { searchableSelectProps } from "../ui/pickers/searchableSelectProps";
 import { Select } from "antd";
-import type { FilterEditorFieldView } from "../../generated/atlas";
-import { actorMetric, type ActorMetricKind } from "./actorMetricFields";
+import type { FilterEditorFieldView, FilterMetricKind } from "../../generated/atlas";
 
 /** Entity/statistic selection changes only the rule's concrete catalog field. */
 export function ActorMetricPicker({
@@ -11,18 +10,20 @@ export function ActorMetricPicker({
   disabled,
   onChange,
 }: {
-  kind: ActorMetricKind;
+  kind: FilterMetricKind;
   fields: FilterEditorFieldView[];
   value: string;
   disabled?: boolean;
   onChange: (field: string) => void;
 }) {
-  const current = actorMetric(value);
+  const current = fields.find((field) => field.definition.id === value)?.actor_metric;
   const candidates = fields.flatMap((field) => {
-    const metric = actorMetric(field.definition.id);
+    const metric = field.actor_metric;
     return metric?.kind === kind ? [{ field, metric }] : [];
   });
-  const entities = [...new Set(candidates.map(({ metric }) => metric.entity))];
+  const entities = new Map(
+    candidates.map(({ metric }) => [metric.entity, metric.entity_label]),
+  );
   const measure =
     current?.measure ??
     (candidates.some(({ metric }) => metric.measure === "modifier")
@@ -38,12 +39,7 @@ export function ActorMetricPicker({
         showSearch={{ optionFilterProp: "label" }}
         disabled={disabled}
         value={current?.entity}
-        options={entities.map((entity) => ({
-          value: entity,
-          label: candidates
-            .find(({ metric }) => metric.entity === entity)!
-            .field.label.replace(/ (Modifier|Rank)$/, ""),
-        }))}
+        options={[...entities].map(([value, label]) => ({ value, label }))}
         onChange={(entity) => {
           const candidate =
             candidates.find(

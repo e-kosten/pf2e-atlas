@@ -1,3 +1,6 @@
+import { characterKeys, invalidateSavedReads } from "../../shared/queries/savedQueries";
+import { useReferenceQueryRetirement } from "../../shared/queries/useReferenceQueryRetirement";
+import { refreshOpenEncounter } from "../encounters/encounterQueries";
 import { Button, ConfigProvider, Select, Space, Typography } from "antd";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useId, useRef, useState } from "react";
@@ -25,7 +28,6 @@ type EncounterLocation = {
   revision: number;
 };
 
-const allPcReferences = ["pc-reference"] as const;
 const getPopupContainer = (trigger?: HTMLElement) =>
   trigger?.closest<HTMLElement>(".pc-character-drawer-root") ?? document.body;
 export function PcCharacterDrawer({
@@ -51,7 +53,7 @@ export function PcCharacterDrawer({
   const [editingAssociation, setEditingAssociation] = useState(false);
   const [memberKey, setMemberKey] = useState<string>();
   const queryKey = [
-    ...allPcReferences,
+    ...characterKeys.pc,
     "encounter",
     location.encounterKey,
     location.participantKey,
@@ -69,9 +71,10 @@ export function PcCharacterDrawer({
     retry: false,
     meta: referenceQueryMeta,
   });
+  useReferenceQueryRetirement(queryKey);
   const doc = reference.data;
   const characters = useCharacters(editingAssociation);
-  const save = useSavedAbilityLink(doc, queryKey);
+  const save = useSavedAbilityLink(doc);
   const attach = useMutation({
     retry: false,
     mutationFn: ({
@@ -88,15 +91,19 @@ export function PcCharacterDrawer({
     onSuccess: async (_receipt, { encounter }) => {
       ruleLinks.current?.retire();
       await Promise.all([
-        client.invalidateQueries({ queryKey: allPcReferences }),
-        client.invalidateQueries({ queryKey: ["encounter", encounter.encounterKey] }),
+        invalidateSavedReads(
+          client,
+          ({ queryKey }) =>
+            queryKey[0] === "pc-reference" &&
+            queryKey[2] === encounter.encounterKey &&
+            queryKey[3] === encounter.participantKey,
+        ),
+        refreshOpenEncounter(client, encounter.encounterKey),
       ]);
       setEditingAssociation(false);
     },
     onError: (_error, { encounter }) => {
-      void client.invalidateQueries({
-        queryKey: ["encounter", encounter.encounterKey],
-      });
+      void refreshOpenEncounter(client, encounter.encounterKey);
     },
   });
 

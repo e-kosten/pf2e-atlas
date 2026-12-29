@@ -1,15 +1,13 @@
+import {
+  readEncounterRevision,
+  refreshEncounterForAddition,
+} from "../encounters/encounterQueries";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Flex, Input, List, Select } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useRef, useState, type ComponentRef } from "react";
-import {
-  addEncounterCharacter,
-  getCharacters,
-  getEncounterRevision,
-  getParty,
-  updateParty,
-} from "../../api/atlasApi";
+import { addEncounterCharacter, getParty, updateParty } from "../../api/atlasApi";
 import type {
   AddEncounterCharacterRequest,
   CharacterSummaryView,
@@ -21,7 +19,11 @@ import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { LoadingStatus } from "../../shared/ui/LoadingStatus";
 import { AtlasModal } from "../../shared/ui/overlays/AtlasModal";
 import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
-import { useCharacters } from "./characterQueries";
+import {
+  useCharacters,
+  reviewCharacterDirectory,
+  refreshCharacters,
+} from "./characterQueries";
 import { cacheParty, useParties } from "./useParties";
 
 type CharacterAddition = { character: CharacterSummaryView } & (
@@ -78,26 +80,18 @@ export function CharacterPicker({
     retry: false,
     mutationFn: async (reason: "write-confirmed" | "review") => {
       if (reason === "write-confirmed" && encounter) {
-        const queryKey = ["encounter", encounter.encounterKey, "revision"];
-        await client.cancelQueries({ queryKey, exact: true });
-        const current = await client.fetchQuery({
-          queryKey,
-          queryFn: () => getEncounterRevision(encounter.encounterKey),
-          retry: false,
-          staleTime: 0,
-        });
+        const current = await refreshEncounterForAddition(
+          client,
+          encounter.encounterKey,
+        );
         return { revision: current.revision };
       }
-      const [index, currentParty, current] = await Promise.all([
-        getCharacters(),
+      const [, currentParty, current] = await Promise.all([
+        reviewCharacterDirectory(client),
         party ? getParty(party.party_key) : undefined,
-        encounter ? getEncounterRevision(encounter.encounterKey) : undefined,
+        encounter ? readEncounterRevision(client, encounter.encounterKey) : undefined,
       ]);
-      client.setQueryData(["characters"], index);
       if (currentParty) await cacheParty(client, currentParty);
-      if (current && encounter) {
-        client.setQueryData(["encounter", encounter.encounterKey, "revision"], current);
-      }
       return { party: currentParty, revision: current?.revision };
     },
     onSuccess: (latest, reason) => {
@@ -130,13 +124,7 @@ export function CharacterPicker({
       if ("party_key" in saved) {
         setReviewedParty(saved);
         await cacheParty(client, saved);
-        void Promise.all([
-          client.invalidateQueries({ queryKey: ["characters"] }),
-          client.invalidateQueries({
-            queryKey: ["character", character.character_key],
-          }),
-          client.invalidateQueries({ queryKey: ["pc-reference"] }),
-        ]);
+        void refreshCharacters(client, character.character_key);
         setStatus(`${character.name} added to ${saved.name}.`);
         focusResult(character.character_key, true);
         return;
@@ -149,13 +137,10 @@ export function CharacterPicker({
         }));
         setStatus(`${character.name} added to the encounter.`);
       } else {
-        setStatus("The participant from this request was removed.");
+        setStatus(
+          "The original participant was removed or is no longer linked to this character.",
+        );
       }
-      void client.invalidateQueries({ queryKey: ["encounters"] });
-      void client.invalidateQueries({
-        queryKey: ["encounter", saved.encounter_key],
-        exact: true,
-      });
       review.mutate("write-confirmed");
     },
   });

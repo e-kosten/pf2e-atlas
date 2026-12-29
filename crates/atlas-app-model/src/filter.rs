@@ -1,6 +1,6 @@
 //! The editor sends the shared typed predicate; CEL is an independent CLI surface.
 use atlas_domain::{
-    QueryError, QueryFacetOutcome, QueryFieldDefinition, QueryLimits, QueryLiteral, QueryPredicate,
+    QueryFacetOutcome, QueryFieldDefinition, QueryLimits, QueryLiteral, QueryPredicate,
     QueryValueOptions, QueryVocabularyBasis,
 };
 use serde::{Deserialize, Serialize};
@@ -39,15 +39,57 @@ pub struct DiscoverFilterEditorRequest {
     pub expected_artifact_generation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub filter: Option<QueryPredicate>,
-    #[serde(default)]
-    pub selected_field_ids: Vec<String>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_search_toolbar: bool,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FilterApplicabilityRequest {
+    pub expected_artifact_generation: String,
+    pub expression: QueryPredicate,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fallback_kind: Option<QueryPredicate>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FilterEditorIntent {
+    Applicability(Box<FilterApplicabilityRequest>),
+    Editor(DiscoverFilterEditorRequest),
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FilterApplicabilityView {
+    pub artifact_generation: String,
+    pub excluded_field_ids: Vec<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum FilterEditorResponse {
+    Applicability(FilterApplicabilityView),
+    Editor(Box<FilterEditorView>),
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum DiscoverFilterValuesRequest {
+    Picker {
+        context: Box<FilterDiscoveryContext>,
+        field_id: String,
+        clause_id: Option<String>,
+        text: Option<String>,
+        #[serde(default)]
+        offset: usize,
+        limit: usize,
+        #[serde(default)]
+        selected_values: Vec<QueryLiteral>,
+    },
     Contextual {
         #[serde(default)]
         only_matching: bool,
@@ -155,7 +197,14 @@ pub struct FilterEditorGroupView {
 pub struct FilterEditorFieldView {
     pub definition: QueryFieldDefinition,
     pub control: FilterControlView,
-    pub placement: FilterFieldPlacement,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub existing_only: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub contextual_label: Option<FilterContextualLabel>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub actor_metric: Option<FilterActorMetric>,
     pub label: String,
     #[cfg_attr(feature = "openapi", schema(required))]
     pub help: Option<String>,
@@ -235,16 +284,30 @@ pub enum FilterControlView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum FilterFieldPlacement {
-    InitiallyVisible,
-    Addable,
+pub enum FilterMetricKind {
+    Ability,
+    Skill,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct FilterValidationResult {
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub predicate: Option<QueryPredicate>,
-    pub errors: Vec<QueryError>,
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FilterMetricMeasure {
+    Modifier,
+    Rank,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilterActorMetric {
+    pub kind: FilterMetricKind,
+    pub entity: String,
+    pub entity_label: String,
+    pub measure: FilterMetricMeasure,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FilterContextualLabel {
+    pub menu: String,
+    pub row: String,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -256,6 +319,9 @@ pub enum FilterValueListView {
         artifact_generation: String,
     },
     Vocabulary {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        search_profile: Option<atlas_domain::SearchProfileId>,
         artifact_generation: String,
         scope: FilterVocabularyScope,
         values: FilterVocabularyView,
@@ -309,10 +375,9 @@ mod tests {
     #[test]
     fn editor_catalog_request_has_no_query_context() {
         let request: DiscoverFilterEditorRequest = serde_json::from_value(json!({})).unwrap();
-        assert!(request.selected_field_ids.is_empty());
-        assert_eq!(
-            serde_json::to_value(request).unwrap(),
-            json!({"selected_field_ids":[]})
+        assert_eq!(serde_json::to_value(request).unwrap(), json!({}));
+        assert!(
+            serde_json::from_value::<FilterEditorIntent>(json!({"selected_field_ids":[]})).is_err()
         );
         assert!(
             serde_json::from_value::<DiscoverFilterEditorRequest>(json!({

@@ -1,5 +1,5 @@
 import type { RecordBodyView } from "../../generated/atlas";
-import { ReferenceFact } from "./ReferenceProfiles";
+import { ReferenceFact } from "./presentationFacts";
 import { Iwr } from "./ActorReference";
 import { hasReadingFact } from "./presentationFacts";
 

@@ -1,9 +1,11 @@
+import * as api from "../../api/atlasApi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider, Form, InputNumber, Select } from "antd";
 import {
   act,
   fireEvent,
   render,
+  renderHook,
   screen,
   waitFor,
   within,
@@ -11,13 +13,12 @@ import {
 import { useState } from "react";
 import type {
   EncounterDifficultyView,
-  PreviewEncounterDifficultyRequest,
+  CompareEncounterAdditionRequest,
 } from "../../generated/atlas";
 import {
   EncounterAddDifficulty,
-  encounterPreviewBasis,
+  useEncounterAddition,
   encounterRecordAddition,
-  type PreparedCreatureAddition,
   type EncounterRecordAddForm,
 } from "./EncounterAddDifficulty";
 const current: EncounterDifficultyView = {
@@ -44,13 +45,34 @@ const current: EncounterDifficultyView = {
 };
 function setup(
   onPreview: (
-    request: PreviewEncounterDifficultyRequest,
+    request: CompareEncounterAdditionRequest,
   ) => Promise<EncounterDifficultyView>,
 ) {
+  vi.spyOn(api, "compareEncounterAddition").mockImplementation(
+    async (encounter_key, request) => ({
+      encounter_key,
+      record_key: request.addition.record_ref,
+      revision: request.expected_revision!,
+      artifact_generation: "catalog",
+      current,
+      projected: await onPreview(request),
+    }),
+  );
   function Harness() {
     const [form] = Form.useForm<EncounterRecordAddForm>();
     const [selection, setSelection] = useState<string | null>(null);
     const [revision, setRevision] = useState(1);
+    Form.useWatch("quantity", form);
+    Form.useWatch("adjustment", form);
+    const review = useEncounterAddition({
+      encounterKey: "encounter",
+      revision,
+      recordName: selection === "actors:trap" ? "Trap" : "Ogre",
+      addition: selection
+        ? encounterRecordAddition(selection, selection === "actors:ogre", form)
+        : null,
+      disabled: false,
+    });
     return (
       <Form form={form}>
         <button type="button" onClick={() => setSelection("actors:ogre")}>
@@ -71,17 +93,8 @@ function setup(
             options={[{ value: "elite", label: "Elite" }]}
           />
         </Form.Item>
-        <EncounterAddDifficulty
-          encounterKey="encounter"
-          revision={revision}
-          value={current}
-          onPreview={onPreview}
-          form={form}
-          selectedRecordKey={selection}
-          recordName={selection === "actors:trap" ? "Trap" : "Ogre"}
-          creature={selection === "actors:ogre"}
-          disabled={false}
-        />
+        <EncounterAddDifficulty review={review} value={current} />
+        <button disabled={!review.ready}>Add</button>
       </Form>
     );
   }
@@ -116,7 +129,6 @@ it("shows current difficulty, then previews quantity and adjustment without an e
   await waitFor(() =>
     expect(onPreview).toHaveBeenLastCalledWith({
       expected_revision: 1,
-      reference: current.reference,
       addition: {
         record_ref: "actors:ogre",
         quantity: 2,
@@ -216,7 +228,7 @@ it("starts a new selection immediately and ignores its late superseded response"
   let finishOgre!: (value: EncounterDifficultyView) => void;
   let finishTrap!: (value: EncounterDifficultyView) => void;
   const onPreview = vi.fn(
-    (request: PreviewEncounterDifficultyRequest) =>
+    (request: CompareEncounterAdditionRequest) =>
       new Promise<EncounterDifficultyView>((resolve) => {
         if (request.addition?.record_ref === "actors:ogre") finishOgre = resolve;
         else finishTrap = resolve;
@@ -276,47 +288,60 @@ it("shows a completed unavailable result instead of masking it with a retained t
   );
 });
 
-it("only attaches a prepared choice for the same encounter revision and scenario use", () => {
-  const artifact_generation = "catalog";
-  const scenario = { artifact_generation, use_id: "party-3-4" };
-  const basis = encounterPreviewBasis("encounter-1", 3);
+it("checks the scenario, form and owner again before creating the guarded command", async () => {
+  const scenario = { artifact_generation: "catalog", use_id: "party-3-4" };
   const choice = {
     record_key: "actors:published-ogre",
     initial_adjustment: "normal" as const,
   };
-  const prepared: PreparedCreatureAddition = {
-    basis,
-    choice,
-    request: {
-      record_ref: "actors:ogre",
-      quantity: 1,
-      participant_variant: null,
-      creature_scenario: scenario,
-    },
+  const addition = {
+    record_ref: "actors:ogre",
+    quantity: 1,
+    participant_variant: null,
+    creature_scenario: scenario,
   };
-  function Harness() {
-    const [form] = Form.useForm<EncounterRecordAddForm>();
-    const prepare = (current: string, useId: string) =>
-      encounterRecordAddition(
-        "actors:ogre",
-        true,
-        form,
-        { artifact_generation, use_id: useId },
-        prepared,
-        current,
-      ).creature_scenario?.expected?.record_key ?? "waiting";
-    return (
-      <Form form={form}>
-        <output aria-label="current">{prepare(basis, "party-3-4")}</output>
-        <output aria-label="other encounter">
-          {prepare(encounterPreviewBasis("encounter-2", 3), "party-3-4")}
-        </output>
-        <output aria-label="other use">{prepare(basis, "party-5-6")}</output>
-      </Form>
-    );
-  }
-  render(<Harness />);
-  expect(screen.getByLabelText("current")).toHaveTextContent(choice.record_key);
-  expect(screen.getByLabelText("other encounter")).toHaveTextContent("waiting");
-  expect(screen.getByLabelText("other use")).toHaveTextContent("waiting");
+  const compare = vi.spyOn(api, "compareEncounterAddition").mockResolvedValue({
+    encounter_key: "encounter-1",
+    record_key: addition.record_ref,
+    revision: 3,
+    artifact_generation: "catalog",
+    current,
+    projected: { ...current, prepared_creature_choice: choice },
+  });
+  const client = new QueryClient();
+  const { result, rerender } = renderHook(
+    (encounterKey) =>
+      useEncounterAddition({
+        encounterKey,
+        revision: 3,
+        artifactGeneration: "catalog",
+        recordName: "Ogre",
+        addition,
+        disabled: false,
+      }),
+    {
+      initialProps: "encounter-1",
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  expect(result.current.commandFor(addition)).toBeNull();
+  await waitFor(() => expect(result.current.ready).toBe(true));
+  expect(result.current.commandFor(addition)).toMatchObject({
+    expected_revision: 3,
+    expected_artifact_generation: "catalog",
+    creature_scenario: { expected: choice },
+  });
+  expect(result.current.commandFor({ ...addition, quantity: 2 })).toBeNull();
+  expect(
+    result.current.commandFor({
+      ...addition,
+      creature_scenario: { ...scenario, use_id: "party-5-6" },
+    }),
+  ).toBeNull();
+  rerender("encounter-2");
+  await waitFor(() => expect(result.current.preview.isError).toBe(true));
+  expect(result.current.commandFor(addition)).toBeNull();
+  expect(compare).toHaveBeenCalledTimes(2);
 });

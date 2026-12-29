@@ -24,7 +24,7 @@ export function useDeleteCharacter(onDeleted?: () => Promise<void>) {
           });
           await onDeleted?.();
         } finally {
-          await refreshCharacters(client);
+          await refreshCharacters(client, character.character_key);
         }
       },
     });

@@ -222,83 +222,6 @@ impl Audit {
         }
     }
 
-    fn check_families(&mut self, reader: &AtlasRetrievalService, record: &SourceRecordSummary) {
-        use ProgressionFeatGroupSelection as Selection;
-        for descriptor in directory::family(reader, record, false).unwrap().feat_pools {
-            let pool = descriptor.pool;
-            let read = |selection, list_page| {
-                let mut offset = 0;
-                let mut rows = Vec::new();
-                loop {
-                    let request = ProgressionRead::FeatGroups {
-                        include_entry_requirements: false,
-                        pool: pool.clone(),
-                        selection,
-                        offset,
-                    };
-                    let limit = progression_page_limit(&request, list_page).unwrap();
-                    let page = check_access(
-                        reader,
-                        &record.key,
-                        |projection| {
-                            access::feat_groups(
-                                projection,
-                                record,
-                                pool.clone(),
-                                selection,
-                                offset,
-                                limit,
-                            )
-                            .unwrap()
-                        },
-                        |page| {
-                            page.groups
-                                .iter_mut()
-                                .flat_map(|group| &mut group.entries)
-                                .collect()
-                        },
-                    );
-                    for group in page.groups {
-                        match selection {
-                            Selection::Any {} => {}
-                            Selection::Level { level } => assert_eq!(group.level, Some(level)),
-                            Selection::Unlisted {} => assert_eq!(group.level, None),
-                        }
-                        rows.extend(group.entries.into_iter().map(|entry| (group.level, entry)));
-                    }
-                    let Some(next) = page.next_offset else { break };
-                    assert_eq!(next, offset + limit);
-                    assert_eq!(next, rows.len());
-                    offset = next;
-                }
-                assert!(!rows.is_empty());
-                rows
-            };
-            let [Selection::Any {}, exact @ ..] = descriptor.selections.as_slice() else {
-                panic!("missing Any selection for {} {pool:?}", record.key);
-            };
-            let all = read(Selection::Any {}, true);
-            assert_eq!(
-                all,
-                read(Selection::Any {}, false),
-                "group paging for {} {pool:?}",
-                record.key
-            );
-            for list_page in [false, true] {
-                let partitions = exact
-                    .iter()
-                    .flat_map(|&selection| read(selection, list_page))
-                    .collect::<Vec<_>>();
-                assert_eq!(all, partitions, "partitions for {} {pool:?}", record.key);
-                let surface = if list_page { "Grouped" } else { "Family" };
-                let rows = if list_page { &all } else { &partitions };
-                for route in rows.iter().flat_map(|(_, row)| &row.routes) {
-                    self.observe(route, surface);
-                }
-            }
-        }
-    }
-
     fn check_access_pages(
         &mut self,
         reader: &AtlasRetrievalService,
@@ -626,7 +549,6 @@ fn audit_route_qualification() {
                                 }
                             }
                             audit.check_lists(&reader, record);
-                            audit.check_families(&reader, record);
                         }
                     }
                     (reader.artifact_generation().unwrap(), audit)
@@ -663,6 +585,15 @@ fn audit_route_qualification() {
             audit.surfaces.entry(key).or_default().extend(surfaces);
         }
     }
+    let collection_reader = audit_reader(path.clone());
+    assert_eq!(generation, collection_reader.artifact_generation().unwrap());
+    let checked = collections::tests::check_level_partitions(&collection_reader, |route| {
+        audit.observe(route, "Collection")
+    });
+    assert!(checked > 0);
+    audit
+        .counts
+        .insert("collection/exact_members".into(), checked);
     let mut branch_sources = BTreeSet::new();
     for (key, qualification) in &audit.routes {
         let witness: Value = serde_json::from_str(key).unwrap();
@@ -769,11 +700,6 @@ fn audit_route_qualification() {
                 .entry(format!("surface/{surface}"))
                 .or_default() += 1;
         }
-        if surfaces.contains("Grouped") != surfaces.contains("Family") {
-            audit
-                .issues
-                .insert(format!("Grouped and exact level pages disagree for {key}"));
-        }
         for scope in ["DeclaredGrants", "Records", "NativeAncestry"] {
             if surfaces.contains(&format!("Incoming/{scope}"))
                 != surfaces.contains(&format!("Outgoing/{scope}"))
@@ -866,9 +792,7 @@ pub(super) fn audit_reader(path: PathBuf) -> AtlasRetrievalService {
     AtlasRetrievalService::from_index(
         runtime.open_index().unwrap(),
         atlas_domain::SearchProfileId::new("bge-base"),
-        None,
     )
-    .unwrap()
 }
 
 /// The qualified route census intentionally keeps its historical seeds and

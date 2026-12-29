@@ -18,21 +18,10 @@ import { cssRgb } from "./renderedContrast";
 async function simulateLaterMedicinePage(page: Page) {
   const continuations = new Map<string, ProgressionGraphPageView>();
   await page.route("**/api/progression/subject", async (route) => {
-    const {
-      key,
-      read,
-      artifact_generation,
-      visit_scope,
-      include_build_choices,
-      include_option_counts,
-    } = route.request().postDataJSON();
-    const visit = JSON.stringify([
-      key,
-      artifact_generation,
-      visit_scope,
-      include_build_choices,
-      include_option_counts,
-    ]);
+    const { key, read, artifact_generation, visit_scope } = route
+      .request()
+      .postDataJSON();
+    const visit = JSON.stringify([key, artifact_generation, visit_scope]);
     if (!key.includes('"name":"Medicine"') || !key.includes('"minimum":"trained"'))
       return route.fallback();
     if (read.kind === "overview") {
@@ -1413,7 +1402,10 @@ test("holds a cold ancestry List until its heritage sections are ready", async (
   const requested = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
-    if (route.request().postDataJSON().read.kind === "family") {
+    if (
+      route.request().postDataJSON().read.kind === "overview" &&
+      route.request().postDataJSON().list_page
+    ) {
       requested.resolve();
       await release.promise;
     }
@@ -1422,7 +1414,7 @@ test("holds a cold ancestry List until its heritage sections are ready", async (
   try {
     await page.goto("/characters/progression?record=ancestries%3ABYj5ZvlXZdpaEgA6");
     await requested.promise;
-    await expect(page.getByRole("heading", { name: "Dwarf", level: 1 })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Dwarf", level: 1 })).toHaveCount(0);
     await expect(
       page.getByRole("heading", { name: "Outgoing connections" }),
     ).toHaveCount(0);

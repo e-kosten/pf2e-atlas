@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { Typography } from "antd";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
@@ -12,6 +13,7 @@ export function RecordGrants({
   grants: RecordGrantsView;
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   return (
     <section className="record-grants" aria-label="Grants">
       <h3>Grants</h3>
@@ -39,6 +41,7 @@ export function RecordGrants({
                     recordKey: entry.navigation.record_key,
                     selection: entry.navigation,
                   }),
+                  atlasRouter,
                 )}
                 onClick={(event) => {
                   if (!isPrimaryActivation(event)) return;

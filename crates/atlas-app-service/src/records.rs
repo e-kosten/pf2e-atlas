@@ -35,6 +35,13 @@ pub(crate) fn resolve_record_ref_in(
     )
 }
 
+/// Strict locator results and search defaults observed in one admitted workspace read.
+pub struct ResolvedRecordRefs {
+    pub artifact_generation: String,
+    pub keyword_only: bool,
+    pub resolutions: Vec<atlas_app_model::RecordRefResolutionView>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordReadSection {
     Rules,
@@ -142,7 +149,7 @@ impl AtlasAppService {
         query: String,
         filter: Option<QueryPredicate>,
     ) -> AppServiceResult<Vec<atlas_app_model::RecordResolutionCandidateView>> {
-        self.resolve_record_with_generation(query, filter)
+        self.resolve_record_with_generation(query, filter, None)
             .map(|(_, rows)| rows)
     }
 
@@ -150,8 +157,11 @@ impl AtlasAppService {
         &self,
         query: String,
         filter: Option<QueryPredicate>,
+        expected_generation: Option<String>,
     ) -> AppServiceResult<(String, Vec<atlas_app_model::RecordResolutionCandidateView>)> {
         self.with_retrieval(&crate::ReadExecutionContext::uncancellable(), move |r| {
+            let generation = r.artifact_generation()?;
+            crate::connection_scope::check_generation(expected_generation.as_deref(), &generation)?;
             let matches = r
                 .resolve_record(ResolveRecordRequest {
                     query: &query,
@@ -160,9 +170,34 @@ impl AtlasAppService {
                 .into_iter()
                 .map(|v| crate::projection::resolution_view(v, r))
                 .collect();
-            Ok((r.artifact_generation()?, matches))
+            Ok((generation, matches))
         })
     }
+    /// Resolve CLI link filters and an optional Similar seed in input order.
+    /// An empty batch reads only the workspace's default text retrieval capability.
+    pub fn resolve_record_refs_at(
+        &self,
+        references: Vec<String>,
+        expected_generation: Option<String>,
+    ) -> AppServiceResult<ResolvedRecordRefs> {
+        self.with_retrieval(&crate::ReadExecutionContext::uncancellable(), move |r| {
+            let artifact_generation = r.artifact_generation()?;
+            crate::connection_scope::check_generation(
+                expected_generation.as_deref(),
+                &artifact_generation,
+            )?;
+            let resolutions = references
+                .iter()
+                .map(|reference| resolve_record_ref_in(r, reference, None))
+                .collect::<AppServiceResult<_>>()?;
+            Ok(ResolvedRecordRefs {
+                artifact_generation,
+                keyword_only: !r.has_recognized_search_profiles(),
+                resolutions,
+            })
+        })
+    }
+
     pub fn resolve_record_ref(
         &self,
         record_ref: String,
@@ -181,6 +216,8 @@ impl AtlasAppService {
     }
     pub fn record_detail(&self, key: &str) -> AppServiceResult<RecordDetailView> {
         self.record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -196,25 +233,26 @@ impl AtlasAppService {
         &self,
         request: RecordDetailRequest,
     ) -> AppServiceResult<RecordDetailView> {
-        self.record_detail_at_with_sheet(request, false)
+        self.record_detail_at_with_execution(request, &crate::ReadExecutionContext::uncancellable())
     }
 
-    pub fn record_detail_at_with_sheet(
+    pub fn record_detail_at_with_execution(
         &self,
         request: RecordDetailRequest,
-        include_character_sheet: bool,
+        execution: &crate::ReadExecutionContext,
     ) -> AppServiceResult<RecordDetailView> {
-        self.with_retrieval(&crate::ReadExecutionContext::uncancellable(), move |r| {
+        self.with_retrieval(execution, move |r| {
             crate::definitions::check_generation(
                 request.expected_artifact_generation.as_deref(),
                 &r.artifact_generation()?,
             )?;
             let include_section_rendering = request.include_section_rendering;
-            let include_character_sheet = include_character_sheet
-                && request.owners.is_empty()
+            let full_root = request.owners.is_empty()
                 && request.fields.is_empty()
                 && request.passage.is_none()
                 && request.spell_rank.is_none();
+            let include_character_sheet = full_root && request.include_character_sheet;
+            let include_similarity_family = full_root && request.include_similarity_family;
             let choices = request.include_build_choices
                 && request.owners.is_empty()
                 && request.fields.is_empty()
@@ -257,6 +295,10 @@ impl AtlasAppService {
                     archetype_rules: None,
                     has_prerequisite_dependents: false,
                 });
+            }
+            if include_similarity_family {
+                // Related falls back to its own checked inventory and error UI.
+                view.similarity_family = r.core_family(detail.source.key()).ok();
             }
             if include_character_sheet {
                 view.character_sheet = crate::character_sheet::published_pregen(&detail, r, &view)?;
@@ -927,6 +969,7 @@ impl<'a> LoadedRecordDetail<'a> {
             None
         };
         let mut view = RecordDetailView {
+            similarity_family: None,
             character_sheet: None,
             progression,
             selected_fields: if request.fields.len() > 1 {

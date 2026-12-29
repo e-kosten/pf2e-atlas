@@ -30,20 +30,8 @@ import { encodeReadingAddress } from "./readingUrl";
 import { selectedNavigation, parseSearchParams } from "./urlState";
 import { AtlasApp } from "./AtlasApp";
 import { DesktopTabs } from "./DesktopTabs";
-import { atlasRouter } from "./router";
-const routerSlot = vi.hoisted(() => ({
-  current: null as import("./router").AtlasRouter | null,
-}));
-vi.mock("./router", async (original) => ({
-  ...(await original<typeof import("./router")>()),
-  get atlasRouter() {
-    return routerSlot.current;
-  },
-}));
-// Transform the real route graph once during module loading. Per-test hook
-// deadlines measure fixture setup, not cold imports of the application routes.
-const { createAtlasRouter } =
-  await vi.importActual<typeof import("./router")>("./router");
+import { createAtlasRouter, type AtlasRouter } from "./router";
+let atlasRouter: AtlasRouter;
 import { SEARCH_PROFILE_PREFERENCE_KEY } from "../shared/search/SearchProfileContext";
 import { encodeFilterUrl } from "../shared/filters/filterUrl";
 import { COLOR_SCHEME_STORAGE_KEY } from "../shared/theme/atlasTheme";
@@ -59,7 +47,7 @@ const apiMocks = vi.hoisted(() => ({
   getRelatedRecords: vi.fn(),
   getEncounters: vi.fn(),
   getEncounter: vi.fn(),
-  getEncounterAdditionContext: vi.fn(),
+  compareEncounterAddition: vi.fn(),
   getCreatureAdditionContext: vi.fn(),
   previewEncounterDifficulty: vi.fn(),
   getSavedLists: vi.fn(),
@@ -80,7 +68,7 @@ vi.mock("../api/atlasApi", async (original) => ({
   getRelatedRecords: apiMocks.getRelatedRecords,
   getEncounters: apiMocks.getEncounters,
   getEncounter: apiMocks.getEncounter,
-  getEncounterAdditionContext: apiMocks.getEncounterAdditionContext,
+  compareEncounterAddition: apiMocks.compareEncounterAddition,
   getCreatureAdditionContext: apiMocks.getCreatureAdditionContext,
   previewEncounterDifficulty: apiMocks.previewEncounterDifficulty,
   getSavedLists: apiMocks.getSavedLists,
@@ -288,8 +276,9 @@ describe("AtlasApp routing", () => {
           ? { kind: "attributes", rules: [{ field: "name", direction: "asc" }] }
           : { kind: "relevance" }),
     }));
-    apiMocks.getRecordDetail.mockImplementation((recordKey: string) =>
-      Promise.resolve(recordDetailFixture(recordKey)),
+    apiMocks.getRecordDetail.mockImplementation(
+      ({ record_key: recordKey }: { record_key: string }) =>
+        Promise.resolve(recordDetailFixture(recordKey)),
     );
     apiMocks.getRelatedRecords.mockImplementation((request) =>
       Promise.resolve({
@@ -301,7 +290,7 @@ describe("AtlasApp routing", () => {
       }),
     );
     apiMocks.getSavedLists.mockResolvedValue(savedListIndexFixture());
-    routerSlot.current = createAtlasRouter();
+    atlasRouter = createAtlasRouter();
     apiMocks.addSavedListItem.mockImplementation(
       (listRef: string, { record_ref }: { record_ref: string }) =>
         Promise.resolve({
@@ -317,7 +306,7 @@ describe("AtlasApp routing", () => {
   it("keeps invalid-link recovery in the chosen theme and moves keyboard recovery focus to main content", async () => {
     localStorage.setItem(COLOR_SCHEME_STORAGE_KEY, "dark");
     history.replaceState(null, "", "/search/records/spell:heal?q=heal&at=99.bad");
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     const message = await screen.findByText("This link couldn’t be restored");
     expect(message.closest("[data-theme]")).toHaveAttribute("data-theme", "dark");
     expect(document.documentElement).toHaveAttribute("data-theme", "dark");
@@ -350,7 +339,7 @@ describe("AtlasApp routing", () => {
     });
     history.replaceState(null, "", "/search/records/spell:heal?" + params);
     const length = history.length;
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     const notice = await screen.findByText(
       "This link couldn’t be restored. Search has been reset.",
     );
@@ -377,7 +366,7 @@ describe("AtlasApp routing", () => {
     "recovers a saved-list filter failure before reading validation: %s",
     async (query) => {
       history.replaceState(null, "", "/lists/research/records/spell:heal?" + query);
-      render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
       await screen.findByText("This link couldn’t be restored. Search has been reset.");
       await waitFor(() => expect(location.pathname).toBe("/search"));
       expect(screen.getByRole("combobox", { name: "Search records" })).toHaveValue("");
@@ -400,7 +389,7 @@ describe("AtlasApp routing", () => {
         page: { ...searchResultsPage().page, number: request.page.number },
         sort: { kind: "relevance" },
       }));
-      render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
       const input = await screen.findByRole("combobox", { name: "Search records" });
       await screen.findByRole("heading", { name: "heal" });
       await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalled());
@@ -424,7 +413,7 @@ describe("AtlasApp routing", () => {
   );
 
   it("restores record pages from browser history without running search queries", async () => {
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
 
     await waitFor(() => expect(apiMocks.getReadiness).toHaveBeenCalledTimes(1));
     expect(apiMocks.searchPage).not.toHaveBeenCalled();
@@ -442,9 +431,9 @@ describe("AtlasApp routing", () => {
     expect(apiMocks.discoverFilterValues).not.toHaveBeenCalled();
     expect(document.title).toBe("heal · Atlas");
     expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
-      "spell:heal",
       {
         record_key: "spell:heal",
+        include_character_sheet: true,
         embedded_path: [],
         fields: [],
         passage: null,
@@ -484,7 +473,7 @@ describe("AtlasApp routing", () => {
       ...searchResultsPage(),
       page: { ...searchResultsPage().page, number: 2, total: 50 },
     });
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
     const input = screen.getByRole("combobox", { name: "Search records" });
     fireEvent.change(input, { target: { value: "unfinished local draft" } });
@@ -510,7 +499,7 @@ describe("AtlasApp routing", () => {
 
   it("refreshes readiness after desktop setup without dropping the open search draft", async () => {
     history.replaceState(null, "", "/search");
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     const input = await screen.findByRole("combobox", { name: "Search records" });
     fireEvent.change(input, { target: { value: "Unsubmitted idea" } });
     await waitFor(() => expect(apiMocks.getReadiness).toHaveBeenCalledTimes(1));
@@ -596,7 +585,7 @@ describe("AtlasApp routing", () => {
         }),
       );
       history.replaceState(null, "", "/search/records/spell:heal?q=heal");
-      render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
       expect(await screen.findByText("Keyword search", { exact: true })).toBeVisible();
       expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
       const input = screen.getByRole("combobox", { name: "Search records" });
@@ -675,7 +664,7 @@ describe("AtlasApp routing", () => {
     async (action) => {
       const ready = { ...readinessFixture(), search_profiles: [] };
       apiMocks.getReadiness.mockResolvedValue(ready);
-      render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
       await screen.findByText("Keyword search");
       const readiness = pendingReadiness();
       apiMocks.getReadiness.mockReturnValue(readiness.promise);
@@ -734,7 +723,7 @@ describe("AtlasApp routing", () => {
         },
       };
     });
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     const next = await screen.findByRole("button", { name: "Next page" });
     await waitFor(() => expect(next).toBeEnabled());
 
@@ -771,7 +760,7 @@ describe("AtlasApp routing", () => {
   it("commits the visible draft using the current profile when readiness refresh fails", async () => {
     const ready = { ...readinessFixture(), search_profiles: [] };
     apiMocks.getReadiness.mockResolvedValue(ready);
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     await screen.findByText("Keyword search");
     const readiness = pendingReadiness();
     apiMocks.getReadiness.mockReturnValueOnce(readiness.promise);
@@ -796,7 +785,7 @@ describe("AtlasApp routing", () => {
 
   it("consumes a canonical record address while retaining the committed text search", async () => {
     history.replaceState(null, "", "/search?q=fire");
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     const input = await screen.findByRole("combobox", { name: "Search records" });
     await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalled());
     apiMocks.searchPage.mockClear();
@@ -830,7 +819,7 @@ describe("AtlasApp routing", () => {
             : { kind: "relevance" }),
       }),
     );
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     await act(() => vi.dynamicImportSettled());
     await waitFor(() => expect(apiMocks.getReadiness).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole("combobox", { name: "Search model" })).toBeNull();
@@ -889,17 +878,16 @@ describe("AtlasApp routing", () => {
           finish = resolve;
         }),
       );
-      apiMocks.getRecordDetail.mockImplementation(
-        (key: string, request?: RecordDetailRequest) => {
-          const detail = recordDetailFixture(key);
-          if (!request) return Promise.resolve(detail);
-          const { fields, ...address } = request;
-          return Promise.resolve({
-            ...detail,
-            selected: { ...address, field: fields?.[0] ?? null },
-          });
-        },
-      );
+      apiMocks.getRecordDetail.mockImplementation((request: RecordDetailRequest) => {
+        const key = request.record_key;
+        const detail = recordDetailFixture(key);
+        if (!request) return Promise.resolve(detail);
+        const { fields, ...address } = request;
+        return Promise.resolve({
+          ...detail,
+          selected: { ...address, field: fields?.[0] ?? null },
+        });
+      });
       apiMocks.searchPage.mockImplementation((request: SearchResultsRequest) =>
         Promise.resolve({
           ...searchResultsPage(),
@@ -911,7 +899,9 @@ describe("AtlasApp routing", () => {
               : { kind: "relevance" }),
         }),
       );
-      const first = render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      const first = render(<AtlasApp router={atlasRouter} />, {
+        wrapper: queryClientWrapper(),
+      });
       expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
       expect(new URLSearchParams(window.location.search).get("search_profile")).toBe(
         "embeddinggemma",
@@ -941,9 +931,9 @@ describe("AtlasApp routing", () => {
       ).toEqual(landing);
       expect(apiMocks.searchPage).not.toHaveBeenCalled();
       first.unmount();
-      routerSlot.current = createAtlasRouter();
+      atlasRouter = createAtlasRouter();
       history.replaceState(null, "", copied);
-      render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
       expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
       expect(apiMocks.searchPage).not.toHaveBeenCalled();
       const readiness = readinessFixture();
@@ -1012,7 +1002,7 @@ describe("AtlasApp routing", () => {
       readiness.search_profiles[1].usable = false;
       readiness.search_profiles[1].assets_ready = false;
       apiMocks.getReadiness.mockResolvedValue(readiness);
-      render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
       expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
       expect(await screen.findByRole("alert")).toHaveTextContent(
         profile === "unknown" ? "not stored" : "unavailable for text search",
@@ -1050,7 +1040,9 @@ describe("AtlasApp routing", () => {
               : { kind: "relevance" }),
         }),
       );
-      const reader = render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      const reader = render(<AtlasApp router={atlasRouter} />, {
+        wrapper: queryClientWrapper(),
+      });
       expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
       fireEvent.click(screen.getByRole("button", { name: "Explore related records" }));
       fireEvent.click(await screen.findByRole("tab", { name: "Similar" }));
@@ -1068,9 +1060,9 @@ describe("AtlasApp routing", () => {
         expect(fireEvent.click(link, nativeClick)).toBe(true);
       expect(window.location.pathname).toBe("/search/records/spell:heal");
       reader.unmount();
-      routerSlot.current = createAtlasRouter();
+      atlasRouter = createAtlasRouter();
       history.replaceState(null, "", copied.pathname + copied.search);
-      render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
       await act(() => vi.dynamicImportSettled());
       expect(apiMocks.searchPage).not.toHaveBeenCalled();
       const readiness = readinessFixture();
@@ -1119,7 +1111,7 @@ describe("AtlasApp routing", () => {
             : { kind: "relevance" }),
       }),
     );
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
     const input = screen.getByRole("combobox", { name: "Search records" });
     expect(input.closest(".filter-controls__search-row")).toContainElement(
@@ -1173,7 +1165,7 @@ describe("AtlasApp routing", () => {
     };
     apiMocks.getReadiness.mockResolvedValue(readiness);
     history.replaceState(null, "", "/search?q=heal");
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalledTimes(1));
     expect(apiMocks.searchPage.mock.calls[0][0].search_profile).toBe("bge-base");
     expect(screen.queryByRole("combobox", { name: "Search model" })).toBeNull();
@@ -1202,7 +1194,7 @@ describe("AtlasApp routing", () => {
         encodeURIComponent(filter) +
         "&search_profile=embeddinggemma",
     );
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "search link is unavailable",
     );
@@ -1241,7 +1233,7 @@ describe("AtlasApp routing", () => {
     apiMocks.getReadiness.mockResolvedValue(readiness);
     localStorage.setItem(SEARCH_PROFILE_PREFERENCE_KEY, "embeddinggemma");
     history.replaceState(null, "", "/search?q=heal");
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalledTimes(1));
     expect(apiMocks.searchPage.mock.calls[0][0].search_profile).toBe("bge-base");
     expect(screen.queryByRole("alert")).toBeNull();
@@ -1268,7 +1260,7 @@ describe("AtlasApp routing", () => {
       ...searchResultsPage(["spell:heal"]),
       mode: { kind: "text_search", query: "heal", mode: "lexical" },
     });
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     const recovery = await screen.findByRole("button", { name: "Use keyword search" });
     expect(apiMocks.searchPage).not.toHaveBeenCalled();
     fireEvent.click(recovery);
@@ -1299,7 +1291,7 @@ describe("AtlasApp routing", () => {
         mode: criteria,
       }),
     );
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     await waitFor(() =>
       expect(new URLSearchParams(window.location.search).get("search_profile")).toBe(
         "bge-base",
@@ -1348,7 +1340,7 @@ describe("AtlasApp routing", () => {
     ];
     apiMocks.getReadiness.mockResolvedValue(readiness);
     history.replaceState(null, "", "/search?q=heal&search_profile=bge-base");
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     const error = await screen.findByRole("alert");
     expect(error).toHaveTextContent("Text search is unavailable");
     expect(error).not.toHaveTextContent(/model|choose|BGE Base|EmbeddingGemma/i);
@@ -1375,7 +1367,7 @@ describe("AtlasApp routing", () => {
             : { kind: "relevance" }),
       }),
     );
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
     await waitFor(() => expect(apiMocks.searchPage).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
     fireEvent.click(screen.getByRole("button", { name: /Advanced settings/ }));
@@ -1390,7 +1382,7 @@ describe("AtlasApp routing", () => {
   it("opens the search side-detail record as a full-page record route", async () => {
     history.replaceState(null, "", "/search?q=heal&mode=text");
     apiMocks.searchPage.mockResolvedValue(searchResultsPage(["spell:heal"]));
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
 
     const resultRow = await screen.findByRole("link", { name: /^heal/ });
     fireEvent.click(resultRow);
@@ -1410,7 +1402,7 @@ describe("AtlasApp routing", () => {
   it("adds the search side-detail record to a saved list", async () => {
     history.replaceState(null, "", "/search?q=heal&mode=text");
     apiMocks.searchPage.mockResolvedValue(searchResultsPage(["spell:heal"]));
-    render(<AtlasApp />, { wrapper: queryClientWrapper() });
+    render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
 
     const resultRow = await screen.findByRole("link", { name: /^heal/ });
     fireEvent.click(resultRow);
@@ -1437,18 +1429,20 @@ describe("AtlasApp routing", () => {
       history.replaceState(null, "", "/search/records/spell:heal?q=heal");
       apiMocks.searchPage.mockResolvedValue(searchResultsPage(["spell:heal"]));
       const linkedKey = `${kind}:linked`;
-      apiMocks.getRecordDetail.mockImplementation(async (key: string) => {
-        const detail = detailFixture(
-          key,
-          key === linkedKey ? `Linked ${kind}` : "heal",
-          key === linkedKey ? undefined : linkedKey,
-        );
-        if (key === linkedKey) {
-          detail.record.kind = kind;
-          if (kind === "creature") detail.encounter_adjustment = "normal";
-        }
-        return detail;
-      });
+      apiMocks.getRecordDetail.mockImplementation(
+        async ({ record_key: key }: { record_key: string }) => {
+          const detail = detailFixture(
+            key,
+            key === linkedKey ? `Linked ${kind}` : "heal",
+            key === linkedKey ? undefined : linkedKey,
+          );
+          if (key === linkedKey) {
+            detail.record.kind = kind;
+            if (kind === "creature") detail.encounter_adjustment = "normal";
+          }
+          return detail;
+        },
+      );
       apiMocks.getEncounters.mockResolvedValue({
         encounters: [
           {
@@ -1469,25 +1463,22 @@ describe("AtlasApp routing", () => {
       };
       apiMocks.getCreatureAdditionContext.mockResolvedValue({
         record_key: linkedKey,
-        artifact_generation: "generation",
+        artifact_generation: "generation-a",
         has_scenario_uses: false,
         adjustment: "normal",
       });
-      apiMocks.getEncounterAdditionContext.mockResolvedValue({
+      apiMocks.compareEncounterAddition.mockResolvedValue({
         revision: 1,
+        record_key: linkedKey,
+        encounter_key: "enc_ambush",
         artifact_generation: "generation-a",
-        difficulty,
-      });
-      apiMocks.previewEncounterDifficulty.mockResolvedValue({
-        addition_generation: "generation-a",
-        ...difficulty,
-        rating: "Severe",
-        total_xp: 120,
+        current: difficulty,
+        projected: { ...difficulty, rating: "Severe", total_xp: 120 },
       });
       apiMocks.addEncounterRecordParticipant.mockResolvedValue({
         encounter_key: "enc_ambush",
       });
-      render(<AtlasApp />, { wrapper: queryClientWrapper() });
+      render(<AtlasApp router={atlasRouter} />, { wrapper: queryClientWrapper() });
       const selected = await screen.findByRole("link", { name: /^heal/, hidden: true });
       const nested = await screen.findByRole("link", { name: "Nested Rule" });
       const reader = document.querySelector<HTMLElement>(".reference-reader__scroll")!;
@@ -1526,7 +1517,7 @@ describe("AtlasApp routing", () => {
           target: { value: "2" },
         });
         await waitFor(() =>
-          expect(apiMocks.previewEncounterDifficulty).toHaveBeenLastCalledWith(
+          expect(apiMocks.compareEncounterAddition).toHaveBeenLastCalledWith(
             "enc_ambush",
             expect.objectContaining({
               addition: {
@@ -1535,6 +1526,7 @@ describe("AtlasApp routing", () => {
                 participant_variant: kind === "creature" ? "weak" : null,
               },
             }),
+            expect.any(AbortSignal),
           ),
         );
       }

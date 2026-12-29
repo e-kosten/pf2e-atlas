@@ -1,5 +1,5 @@
+import { useRouter } from "@tanstack/react-router";
 import { rememberReturnOrigin } from "../../app/contextualBack";
-import { useAtlasRouter } from "../../app/router";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { AddToRecordButton } from "../record-actions/AddToRecordButton";
 import { FilterControls } from "../../shared/filters/FilterPanel";
@@ -72,7 +72,7 @@ type ListDetailViewProps = {
   onCloseDirectEditor?: (slug: string) => void;
 };
 export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewProps) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const queryClient = useQueryClient();
   const narrow = !Grid.useBreakpoint().lg;
   const [addOpen, setAddOpen] = useState(false);
@@ -541,6 +541,7 @@ export function ListDetailView({ route, onCloseDirectEditor }: ListDetailViewPro
                   selectedRecordKey: recordKey,
                   query: listQuery,
                 }),
+                atlasRouter,
               )
             }
             onRemove={(key) => removeItem.mutateAsync(key)}

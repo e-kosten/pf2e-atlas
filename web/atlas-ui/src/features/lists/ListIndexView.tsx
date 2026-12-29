@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
@@ -11,7 +12,7 @@ import {
 } from "./savedListQueries";
 import { rememberReturnOrigin } from "../../app/contextualBack";
 import { MarkdownExcerpt } from "../../shared/documents/MarkdownDocument";
-import { useAtlasRouter, type AtlasRouter } from "../../app/router";
+import type { AtlasRouter } from "../../app/router";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import {
   navigateDestination,
@@ -35,7 +36,7 @@ type ListIndexViewProps = {
   route: Record<string, never>;
 };
 export function ListIndexView(_props: ListIndexViewProps) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   usePageTitle("Lists");
   const client = useQueryClient();
   const lists = useSavedLists({ includeArchived: true });
@@ -157,6 +158,7 @@ function listIndexColumns(
     <RowTitleLink
       href={destinationHref(
         listDestination({ slug: list.slug, selectedRecordKey: null }),
+        atlasRouter,
       )}
       onClick={(event) => {
         if (!isPrimaryActivation(event)) {

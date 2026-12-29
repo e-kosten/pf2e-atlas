@@ -1,57 +1,51 @@
-import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import {
-  AtlasConnectionError,
-  getAvailabilityFailure,
-  isAvailabilityFailure,
-  isWorkspaceFailure,
-  clearAvailabilityFailure,
-  reportAvailabilityFailure,
-} from "../api/availability";
+  MutationCache,
+  QueryCache,
+  QueryClient,
+  type Query,
+} from "@tanstack/react-query";
+import { availabilityFor, type RetryEligibility } from "../api/availability";
 import { AtlasApiError } from "../api/atlasApi";
 import { AtlasCompatibilityError } from "../api/compatibility";
 import { rejectReferenceGeneration } from "../shared/queries/referenceQueries";
 
 export function createAtlasQueryClient() {
+  const recovering = new WeakMap<Pick<Query, "queryHash">, RetryEligibility>();
   const client = new QueryClient({
     queryCache: new QueryCache({
       onError: (error, query) => {
-        reportAvailabilityFailure(error);
+        availabilityFor(client).report(error);
         rejectReferenceGeneration(client, error, query);
       },
       onSuccess: (data, query) => {
-        const failure = getAvailabilityFailure();
-        const readiness =
-          query.queryKey[0] === "readiness" &&
-          typeof data === "object" &&
-          data &&
-          "status" in data
-            ? data
-            : null;
-        const ready = readiness?.status === "ready";
-        const workspaceReady =
-          ready ||
-          !!(readiness && "reference_error" in readiness && readiness.reference_error);
-        if (
-          !failure ||
-          (!(failure instanceof AtlasConnectionError) &&
-            !ready &&
-            !(workspaceReady && isWorkspaceFailure(failure)))
-        )
-          return;
-        clearAvailabilityFailure();
-        // A successful read proves reconnection. Refresh active failed reads;
-        // inactive reads become stale for their next mount. Never replay writes.
-        void client.invalidateQueries({
-          predicate: (entry) =>
-            entry.state.error instanceof AtlasConnectionError ||
-            (ready && isAvailabilityFailure(entry.state.error)) ||
-            (workspaceReady && isWorkspaceFailure(entry.state.error)),
-        });
+        // Retried readiness can release other causes, but cannot retry a
+        // sibling that already failed in this recovery.
+        const readiness = query.queryKey[0] === "readiness";
+        const prior = recovering.get(query);
+        if (prior && !readiness) return;
+        const eligible = availabilityFor(client).recover(
+          readiness ? data : undefined,
+          prior,
+        );
+        if (!eligible) return;
+        for (const entry of client.getQueryCache().getAll()) {
+          if (entry.state.fetchStatus !== "idle" || !eligible(entry.state.error))
+            continue;
+          entry.invalidate();
+          if (!entry.isActive()) continue;
+          recovering.set(entry, eligible);
+          void client
+            .refetchQueries(
+              { queryKey: entry.queryKey, exact: true, type: "active" },
+              { cancelRefetch: false },
+            )
+            .finally(() => recovering.delete(entry));
+        }
       },
     }),
     mutationCache: new MutationCache({
       onError: (error) => {
-        reportAvailabilityFailure(error);
+        availabilityFor(client).report(error);
         if (
           error instanceof AtlasApiError &&
           error.appError?.code === "setup_in_progress"
@@ -81,7 +75,7 @@ export function createAtlasQueryClient() {
     "pc-reference",
     "encounters",
     "encounter",
-    "encounter-route",
+    "encounter-settings",
   ]) {
     client.setQueryDefaults([key], { refetchOnWindowFocus: "always" });
   }

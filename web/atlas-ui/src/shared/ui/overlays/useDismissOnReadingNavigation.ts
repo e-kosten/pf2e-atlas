@@ -1,9 +1,9 @@
-import { useAtlasRouter } from "../../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useEffectEvent } from "react";
 
 /** An explicit reading departure closes overlays, including for the same href. */
 export function useDismissOnReadingNavigation(open: boolean, dismiss: () => void) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const onNavigate = useEffectEvent(dismiss);
   useEffect(() => {
     if (!open) return;

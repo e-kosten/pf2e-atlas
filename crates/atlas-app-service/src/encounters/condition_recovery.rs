@@ -6,7 +6,7 @@ use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::*;
 use atlas_local_state::{
     CheckDegree, ConditionEventOutcome, EncounterBoundaryClaim, EncounterBoundaryKind,
-    EncounterEventReceipt, EncounterParticipant, PendingConsequence, SavedPendingConsequence,
+    EncounterEventReceipt, EncounterParticipant, SavedPendingConsequence,
 };
 
 struct PreparedCheck {
@@ -170,182 +170,166 @@ impl AtlasAppService {
                 }
                 Ok(changes)
             },
-        )?;
-        Ok(receipt_view(receipt))
-    }
-    pub fn pending_condition_recoveries(
-        &self,
-        encounter_ref: &str,
-    ) -> AppServiceResult<Vec<PendingConditionRecoveryView>> {
-        self.with_state(|session| {
-            let store = session.local_state()?;
-            let encounter = store
-                .encounters()
-                .get(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            Ok(store
-                .encounters()
-                .pending_condition_consequences(&encounter.encounter_key)?
-                .into_iter()
-                .filter_map(|saved| match saved.consequence {
-                    PendingConsequence::ConfusedDamageRecovery {
-                        participant_key,
-                        condition_ids,
-                        qualifying_damage,
-                    } => Some(PendingConditionRecoveryView::ConfusedDamage {
-                        consequence_key: saved.consequence_key,
-                        participant_key,
-                        condition_ids,
-                        qualifying_damage,
-                    }),
-                    _ => None,
-                })
-                .collect())
-        })
+        )
     }
     pub fn condition_lifecycle_actions(
         &self,
         encounter_ref: &str,
         participant_key: &str,
         boundary_key: Option<&str>,
+        guard: super::EncounterReviewGuard,
     ) -> AppServiceResult<ConditionLifecycleActionsView> {
-        let (snapshot, pending, claims, boundary) = self.with_state(|session| {
-            let store = session.local_state()?;
-            let snapshot = store
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            let pending = store
-                .encounters()
-                .pending_condition_consequences(&snapshot.encounter.encounter_key)?;
-            let boundary = super::outgoing_turns::boundary(
-                &store.encounters(),
-                &snapshot.encounter.encounter_key,
-                boundary_key,
-                participant_key,
-            )?;
-            let claims = store.encounters().boundary_claims(
-                &snapshot.encounter.encounter_key,
-                participant_key,
-                boundary
-                    .as_ref()
-                    .map_or(snapshot.encounter.round_number, |saved| {
-                        saved.snapshot.encounter.round_number
-                    }),
-            )?;
-            Ok((snapshot, pending, claims, boundary))
-        })?;
-        let participant = snapshot
-            .participants
-            .iter()
-            .find(|p| p.participant_key == participant_key)
-            .ok_or_else(|| {
-                AppServiceError::new(
-                    atlas_app_model::AppErrorCode::EncounterParticipantNotFound,
-                    format!("Encounter participant `{participant_key}` was not found"),
-                )
-            })?;
-        let mut participant = participant.clone();
-        if let Some(saved) = &boundary {
-            retain_outgoing_frightened(&mut participant, saved);
-        }
-        let participant = &participant;
-        let effective_claims: Vec<_> = claims
-            .iter()
-            .filter(|claim| {
-                !(claim.scope_key == "stunned-actions"
-                    && participant
-                        .turn_resources
+        let key = participant_key.to_owned();
+        let boundary = boundary_key.map(str::to_owned);
+        self.with_encounter_review(
+            encounter_ref,
+            guard,
+            move |session, snapshot| {
+                let participant_key = key.as_str();
+                let participant = super::review::subject(snapshot, participant_key)?;
+                let boundary_key = boundary.as_deref();
+                let store = session.local_state()?;
+                let pending = store
+                    .encounters()
+                    .pending_condition_consequences(&snapshot.encounter.encounter_key)?;
+                let boundary = super::outgoing_turns::boundary(
+                    &store.encounters(),
+                    &snapshot.encounter.encounter_key,
+                    boundary_key,
+                    participant_key,
+                )?;
+                let claims = store.encounters().boundary_claims(
+                    &snapshot.encounter.encounter_key,
+                    participant_key,
+                    boundary
                         .as_ref()
-                        .is_some_and(|r| r.pending_reason.is_none() && r.actions_open))
-            })
-            .cloned()
-            .collect();
-        let options = |source: &workflow::ConditionSubjectContext| {
-            let mut options = rules::lifecycle::available_actions(
-                participant,
-                source.fortitude,
-                &pending,
-                &effective_claims,
-                &source.source_conditions,
-            );
-            for option in &mut options {
-                if matches!(
-                    option.action,
-                    ConditionRecoveryOfferView::StunnedActionsLost { .. }
-                ) && participant.turn_resources.as_ref().is_some_and(|r| {
-                    r.pending_reason.is_some()
-                        || !r.actions_open
-                        || snapshot.encounter.current_turn_participant_key.as_deref()
-                            != Some(&participant.participant_key)
-                }) {
-                    option.available = false;
-                    option.unavailable_reason = Some(
+                        .map_or(snapshot.encounter.round_number, |saved| {
+                            saved.snapshot.encounter.round_number
+                        }),
+                )?;
+                let linked = participant.record_key.is_some()
+                    && (boundary.is_none()
+                        || participant.track_dying && participant.current_hp == Some(0));
+                Ok(((participant.clone(), pending, claims, boundary), linked))
+            },
+            |snapshot, (mut participant, pending, claims, boundary), reference| {
+                if let Some(saved) = &boundary {
+                    retain_outgoing_frightened(&mut participant, saved);
+                }
+                let participant = &participant;
+                let effective_claims: Vec<_> = claims
+                    .iter()
+                    .filter(|claim| {
+                        !(claim.scope_key == "stunned-actions"
+                            && participant
+                                .turn_resources
+                                .as_ref()
+                                .is_some_and(|r| r.pending_reason.is_none() && r.actions_open))
+                    })
+                    .cloned()
+                    .collect();
+                let options = |source: &workflow::ConditionSubjectContext| {
+                    let mut options = rules::lifecycle::available_actions(
+                        participant,
+                        source.fortitude,
+                        &pending,
+                        &effective_claims,
+                        &source.source_conditions,
+                    );
+                    for option in &mut options {
+                        if matches!(
+                            option.action,
+                            ConditionRecoveryOfferView::StunnedActionsLost { .. }
+                        ) && participant.turn_resources.as_ref().is_some_and(|r| {
+                            r.pending_reason.is_some()
+                                || !r.actions_open
+                                || snapshot.encounter.current_turn_participant_key.as_deref()
+                                    != Some(&participant.participant_key)
+                        }) {
+                            option.available = false;
+                            option.unavailable_reason = Some(
                         "Resolve Stunned during this creature's action regain or active turn."
                             .into(),
                     );
-                }
-            }
-            options
-        };
-        let mut action_sources = rules::source_conditions::SourceConditions::default();
-        let mut actions = options(&workflow::ConditionSubjectContext::from_saved(participant));
-        let needs_source = participant.track_dying
-            && participant.current_hp == Some(0)
-            && participant.record_key.is_some()
-            || actions
-                .iter()
-                .any(|option| offer_needs_source(&option.action));
-        if needs_source
-            && (boundary.is_none() || participant.track_dying && participant.current_hp == Some(0))
-        {
-            match workflow::condition_subject_context(self, participant) {
-                Ok(source) => {
-                    actions = options(&source);
-                    action_sources = source.source_conditions;
-                }
-                Err(error) => {
-                    let error = error.into_app_error();
-                    if !matches!(
-                        error.code,
-                        AppErrorCode::SetupRequired
-                            | AppErrorCode::ArtifactIncompatible
-                            | AppErrorCode::ArtifactGenerationChanged
-                            | AppErrorCode::IndexUnavailable
-                            | AppErrorCode::ArtifactNotReady
-                    ) {
-                        return Err(error.into());
+                        }
                     }
-                    action_sources = rules::source_conditions::SourceConditions::unavailable();
-                    let mut subject = workflow::ConditionSubjectContext::from_saved(participant);
-                    subject.source_conditions = action_sources.clone();
-                    actions = options(&subject);
+                    options
+                };
+                let mut action_sources = rules::source_conditions::SourceConditions::default();
+                let mut actions =
+                    options(&workflow::ConditionSubjectContext::from_saved(participant));
+                let needs_source = participant.track_dying
+                    && participant.current_hp == Some(0)
+                    && participant.record_key.is_some()
+                    || actions
+                        .iter()
+                        .any(|option| offer_needs_source(&option.action));
+                if needs_source
+                    && (boundary.is_none()
+                        || participant.track_dying && participant.current_hp == Some(0))
+                {
+                    let source = match reference {
+                        Ok(Some(session)) => {
+                            workflow::condition_subject_in(session, participant.clone())
+                        }
+                        Ok(None) => Ok(workflow::ConditionSubjectContext::from_saved(participant)),
+                        Err(error) => Err(error.into()),
+                    };
+                    match source {
+                        Ok(source) => {
+                            actions = options(&source);
+                            action_sources = source.source_conditions;
+                        }
+                        Err(error) => {
+                            let error = error.into_app_error();
+                            if !matches!(
+                                error.code,
+                                AppErrorCode::SetupRequired
+                                    | AppErrorCode::ArtifactIncompatible
+                                    | AppErrorCode::ArtifactGenerationChanged
+                                    | AppErrorCode::IndexUnavailable
+                                    | AppErrorCode::ArtifactNotReady
+                            ) {
+                                return Err(error.into());
+                            }
+                            action_sources =
+                                rules::source_conditions::SourceConditions::unavailable();
+                            let mut subject =
+                                workflow::ConditionSubjectContext::from_saved(participant);
+                            subject.source_conditions = action_sources.clone();
+                            actions = options(&subject);
+                        }
+                    }
                 }
-            }
-        }
-        let mut view = ConditionLifecycleActionsView {
-            encounter_key: snapshot.encounter.encounter_key,
-            encounter_revision: snapshot.encounter.revision,
-            participant_key: participant_key.into(),
-            actions,
-        };
-        if boundary.is_some() {
-            view.actions.retain(|action| {
-                matches!(action.action, ConditionRecoveryOfferView::FrightenedEndTurn)
-            });
-        }
-        for option in &mut view.actions {
-            if let ConditionRecoveryOfferView::Retch { issues, .. } = &mut option.action {
-                *issues = super::retch::evaluate(participant, &action_sources)
-                    .issues
-                    .into_iter()
-                    .map(|issue| {
-                        super::action_projection::issue_view(issue, participant, &action_sources)
-                    })
-                    .collect();
-            }
-        }
-        Ok(view)
+                let mut view = ConditionLifecycleActionsView {
+                    encounter_key: snapshot.encounter.encounter_key,
+                    encounter_revision: snapshot.encounter.revision,
+                    participant_key: participant.participant_key.clone(),
+                    actions,
+                };
+                if boundary.is_some() {
+                    view.actions.retain(|action| {
+                        matches!(action.action, ConditionRecoveryOfferView::FrightenedEndTurn)
+                    });
+                }
+                for option in &mut view.actions {
+                    if let ConditionRecoveryOfferView::Retch { issues, .. } = &mut option.action {
+                        *issues = super::retch::evaluate(participant, &action_sources)
+                            .issues
+                            .into_iter()
+                            .map(|issue| {
+                                super::action_projection::issue_view(
+                                    issue,
+                                    participant,
+                                    &action_sources,
+                                )
+                            })
+                            .collect();
+                    }
+                }
+                Ok(view)
+            },
+        )
     }
 }
 fn action_needs_source(action: &ConditionLifecycleActionView) -> bool {

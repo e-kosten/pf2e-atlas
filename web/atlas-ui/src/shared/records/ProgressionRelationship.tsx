@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { BookOpen } from "lucide-react";
 import type { MouseEventHandler, ReactNode, Ref } from "react";
 import { recordDestination } from "../../app/destinations";
@@ -135,6 +136,7 @@ export function ProgressionReadLink({
   ref?: Ref<HTMLAnchorElement | HTMLButtonElement>;
   onClick: MouseEventHandler<HTMLElement>;
 }) {
+  const atlasRouter = useRouter();
   return (
     <InlineIconLink
       ref={ref}
@@ -143,6 +145,7 @@ export function ProgressionReadLink({
           recordKey: navigation.record_key,
           selection: navigation,
         }),
+        atlasRouter,
       )}
       label={label}
       icon={<BookOpen aria-hidden="true" />}

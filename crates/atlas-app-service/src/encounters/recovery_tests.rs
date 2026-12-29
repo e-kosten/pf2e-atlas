@@ -260,15 +260,7 @@ fn resting_other_participants_releases_ended_turn_claims_before_resuming() {
         .participant_key
         .clone();
     worker
-        .add_encounter_manual_participant(
-            key,
-            AddEncounterManualParticipantRequest {
-                display_name: "Resting PC".into(),
-                max_hp: Some(20),
-                current_hp: Some(10),
-                initiative: Some(5),
-            },
-        )
+        .seed_linked_pc(key, "Resting PC", Some(20), Some(10), Some(5))
         .unwrap();
     let resting = worker
         .encounter(key)

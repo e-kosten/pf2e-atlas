@@ -1,5 +1,4 @@
-import { useRouterState } from "@tanstack/react-router";
-import { useAtlasRouter } from "../../app/router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import {
   directorySearch,
   type DirectoryKind,
@@ -16,7 +15,7 @@ export function useDirectory<T extends Row>(
   kind: DirectoryKind,
   rows: T[] | undefined,
 ) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const search = useRouterState({ router, select: (state) => state.location.search });
   const state = directorySearch(kind, search);
   const position = useDirectoryPosition(kind, state, !!rows);

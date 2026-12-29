@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { fireEvent, screen } from "@testing-library/react";
 import { remasterInformationFixture } from "../../test/remasterFixtures";
 import { RemasterInformation, SourceRemasterInformation } from "./RemasterInformation";
 import { rootNavigation } from "./useReferenceReading";

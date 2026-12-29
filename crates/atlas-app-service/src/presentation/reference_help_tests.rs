@@ -307,6 +307,8 @@ fn selected_activity_detail(
     fixture
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             record_key: navigation.record_key,
@@ -451,7 +453,6 @@ fn bodyless_entries_keep_typed_filters_and_record_backed_help_retains_associatio
             .worker
             .definition_detail(
                 DefinitionDetailRequest {
-                    include_section_rendering: false,
                     definition_key: key.into(),
                     expected_artifact_generation: None,
                 },
@@ -500,10 +501,9 @@ fn retained_empty_traits_have_membership_without_reading_pages() {
         let fixture = fixture(complete);
         let specialized = fixture
             .worker
-            .trait_definition(
-                TraitDetailRequest {
-                    include_section_rendering: false,
-                    trait_key: "trait:empty-fixture".into(),
+            .definition_detail(
+                atlas_app_model::DefinitionDetailRequest {
+                    definition_key: "trait:empty-fixture".into(),
                     expected_artifact_generation: None,
                 },
                 &execution,
@@ -542,7 +542,6 @@ fn empty_approved_definition_has_no_reading_body() {
         .worker
         .definition_detail(
             DefinitionDetailRequest {
-                include_section_rendering: false,
                 definition_key: "domain:air".into(),
                 expected_artifact_generation: None,
             },
@@ -710,7 +709,6 @@ fn size_aliases_share_label_only_editor_metadata_and_value_transport() {
                 include_search_toolbar: false,
                 expected_artifact_generation: None,
                 filter: None,
-                selected_field_ids: vec![],
             })
             .unwrap();
         for field in ["body.size", "physical.size", "ancestry.default_size"] {

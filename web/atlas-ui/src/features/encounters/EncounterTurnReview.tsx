@@ -36,7 +36,6 @@ export function EncounterTurnReview({
   afterClose,
   encounterRef,
   generation,
-  damageTypes,
   onApplyPersistent,
   onRecoverPersistent,
   onLifecycle,
@@ -62,7 +61,6 @@ export function EncounterTurnReview({
   afterClose?: () => void;
   encounterRef: string;
   generation: string | null;
-  damageTypes: Array<{ value: string; label: string }>;
   onApplyPersistent: (
     request: Omit<
       import("../../generated/atlas").ApplyPersistentDamageRequest,
@@ -204,7 +202,6 @@ export function EncounterTurnReview({
             participants={participants}
             encounterRef={encounterRef}
             generation={generation}
-            damageTypes={damageTypes}
             disabled={disabled || loading || !!error}
             pending={pending}
             onApply={onApplyPersistent}
@@ -305,6 +302,7 @@ export function EncounterTurnReview({
                   {participant ? (
                     <div className="encounter-turn-reminder__actions">
                       <EncounterConditionRecovery
+                        generation={generation}
                         key={outgoing!.boundary_key}
                         encounterRef={encounterRef}
                         boundaryKey={outgoing!.boundary_key}

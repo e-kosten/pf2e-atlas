@@ -1,6 +1,6 @@
-import { isJournalPassage, type JournalPassageFocus } from "./journalPassage";
-import { useAtlasRouter } from "../../app/router";
-import { Fragment, useContext, useLayoutEffect } from "react";
+import { useRouter } from "@tanstack/react-router";
+import { isJournalPassage } from "./journalPassage";
+import { Fragment, useLayoutEffect } from "react";
 import { RecordIdentityBadges } from "./RecordIdentityBadges";
 import {
   ownerReturnHref,
@@ -19,7 +19,7 @@ import { ReferenceProfiles } from "./ReferenceProfiles";
 import { RecordGrants } from "./RecordGrants";
 import { JournalContents } from "./JournalContents";
 import { DocumentIdentityHeader } from "./DocumentIdentityHeader";
-import { TraitBadge } from "./TraitBadge";
+import { ContentFields, contentFieldVisible } from "./ContentFields";
 import { RollTableReading } from "./RollTableReading";
 import { SpellRankControl } from "./SpellRankControl";
 import { SpellRankValue } from "./SpellRankValue";
@@ -47,8 +47,6 @@ import { SpellEffectPreview } from "./SpellEffectPreview";
 import { ActorActivity } from "./ActorReference";
 import { FactLine, factText, isEmptyFactValue } from "./presentationFacts";
 import { PreparedContent, type RecordReferenceHandler } from "./PreparedContent";
-import { PrerequisiteContent } from "./PrerequisiteContent";
-import { OpenRecordProgression } from "./recordExploreLocation";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { SpellReference } from "./SpellReference";
 import { PhysicalReference } from "./PhysicalReference";
@@ -58,150 +56,7 @@ import type { ActorEncounterContent } from "./ActorEncounterLayout";
 import { HazardReference } from "./HazardReference";
 import type { EmbeddedReadingContext } from "./EmbeddedAbilityReading";
 import { activityAddress } from "./embeddedNavigation";
-import { ChevronLeft, GitFork } from "lucide-react";
-const contentRoleLabels: Record<string, string> = {
-  name: "Name",
-  description: "Description",
-  notes: "Notes",
-  routine: "Routine",
-  disable: "Disable",
-  reset: "Reset",
-  stealth: "Detection details",
-  biography: "Biography",
-  caption: "Caption",
-  tableresult: "Table result",
-};
-export function ContentFields({
-  fields,
-  relationships = [],
-  onReference,
-  inlineAbility = false,
-  hideDescriptionHeading = false,
-  introduction,
-  progressionLinks,
-  showProgression,
-  documentNavigation = false,
-  sectionLanding,
-  passageFocus,
-  journalLink,
-}: {
-  journalLink?: JournalHeaderLinkView;
-  documentNavigation?: boolean;
-  sectionLanding?: string;
-  passageFocus?: JournalPassageFocus;
-  fields: PreparedContentFieldView[];
-  relationships?: RecordRelationshipView[];
-  onReference: RecordReferenceHandler;
-  inlineAbility?: boolean;
-  hideDescriptionHeading?: boolean;
-  introduction?: PreparedContentFieldView;
-  progressionLinks?: ProgressionInlineLinkView[];
-  showProgression?: boolean;
-}) {
-  const open = useContext(OpenRecordProgression);
-  const openProgression =
-    showProgression && fields.some(isVisiblePrerequisite) ? open : undefined;
-  const visibleFields = fields.filter(contentFieldVisible);
-  const prerequisites = visibleFields.filter((field) => field.role === "prerequisite");
-  return (
-    <>
-      {prerequisites.length > 0 && (
-        <div className="record-fact record-reference__prerequisites">
-          {openProgression ? (
-            <div className="record-reference__prerequisite-heading">
-              <strong>Prerequisites</strong>
-              <Button
-                type="text"
-                className="record-reference__progression-action"
-                icon={<GitFork size={15} aria-hidden="true" />}
-                onClick={openProgression}
-              >
-                Progression
-              </Button>
-            </div>
-          ) : (
-            <strong>Prerequisites</strong>
-          )}
-          <ul>
-            {prerequisites.map((field) => (
-              <li key={JSON.stringify(field.locator)}>
-                <PrerequisiteContent
-                  content={field}
-                  documentNavigation={documentNavigation}
-                  sectionLanding={sectionLanding}
-                  relationships={relationships}
-                  onReference={onReference}
-                  links={progressionLinks}
-                />
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {visibleFields
-        .filter((field) => field.role !== "prerequisite")
-        .map((field) => (
-          <section
-            className="record-reference__content"
-            key={JSON.stringify(field.locator)}
-          >
-            {field === introduction ||
-            (hideDescriptionHeading &&
-              field.role === "description") ? null : inlineAbility ? (
-              field.role !== "description" && (
-                <h5>
-                  {contentRoleLabels[field.role] ?? field.role}
-                  {field.routine_header && ` · ${field.routine_header.actions}`}
-                </h5>
-              )
-            ) : (
-              <h3>
-                {contentRoleLabels[field.role] ?? field.role}
-                {field.routine_header && ` · ${field.routine_header.actions}`}
-              </h3>
-            )}
-            {field.routine_header && field.routine_header.traits.length > 0 && (
-              <div className="badge-row record-reference__traits">
-                {field.routine_header.traits.map((trait) => (
-                  <TraitBadge key={trait.value} trait={trait} />
-                ))}
-              </div>
-            )}
-            <PreparedContent
-              content={field}
-              documentNavigation={documentNavigation}
-              sectionLanding={sectionLanding}
-              passageFocus={field.role === "description" ? passageFocus : undefined}
-              omitTerminalReference={
-                journalLink &&
-                JSON.stringify(journalLink.source) === JSON.stringify(field.locator)
-                  ? journalLink.ordinal
-                  : undefined
-              }
-              relationships={relationships}
-              onReference={onReference}
-            />
-          </section>
-        ))}
-    </>
-  );
-}
-export function isVisiblePrerequisite(field: PreparedContentFieldView) {
-  return (
-    field.role === "prerequisite" &&
-    field.body.kind !== "unavailable" &&
-    contentFieldVisible(field)
-  );
-}
-
-export function contentFieldVisible(field: PreparedContentFieldView) {
-  if (field.body.kind === "unavailable" && field.body.state === "not_applicable")
-    return false;
-  if (field.body.kind === "plain") return field.body.text.trim().length > 0;
-  if (field.body.kind === "html")
-    return field.body.html.trim().length > 0 || field.body.controls.length > 0;
-  return true;
-}
+import { ChevronLeft } from "lucide-react";
 export function recordClassification(presentation: RecordPresentationView) {
   if (
     presentation.body.kind === "hazard" &&
@@ -385,7 +240,7 @@ export function RecordIdentity({
     anchor: HTMLElement,
   ) => void;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const referenceNavigation = useReferenceRecordNavigation();
   const openIdentityReference = onIdentityReference ?? referenceNavigation;
   const source = identity?.publication?.trim();
@@ -765,6 +620,7 @@ export function RecordPresentation({
     anchor: HTMLElement,
   ) => void;
 }) {
+  const atlasRouter = useRouter();
   const { componentDisabled } = ConfigProvider.useConfig();
   const body = presentation.body;
   const inlinePage = body.kind === "journal" ? body.value.inline_page : null;
@@ -1075,6 +931,7 @@ export function RecordPresentation({
                       recordKey: link.navigation.record_key,
                       selection: link.navigation,
                     }),
+                    atlasRouter,
                   )}
                   onClick={(event) => {
                     if (!isPrimaryActivation(event)) return;

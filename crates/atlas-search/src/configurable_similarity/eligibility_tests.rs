@@ -22,9 +22,7 @@ fn open(path: &Path, profile: &SearchProfileId) -> AtlasRetrievalService {
     AtlasRetrievalService::from_index(
         atlas_index::test_support::open_reader(path).unwrap(),
         profile.clone(),
-        None,
     )
-    .unwrap()
 }
 fn witness(value: &SearchWitness) -> Value {
     json!({"value":value,"lexical_bits":value.lexical_rank.map(f64::to_bits),

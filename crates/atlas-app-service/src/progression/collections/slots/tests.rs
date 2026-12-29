@@ -210,8 +210,6 @@ fn audit_feat_slot_membership() {
         ] {
             let request = ProgressionSubjectRequest {
                 visit_scope: None,
-                include_build_choices: true,
-                include_option_counts: true,
                 artifact_generation: String::new(),
                 key: key.clone(),
                 read: ProgressionSubjectRead::PathContext {

@@ -52,6 +52,8 @@ impl Locator {
 
     pub(super) fn request(&self) -> RecordDetailRequest {
         RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: Some(self.artifact_generation.clone()),

@@ -14,6 +14,7 @@ fn edit<T>(expected: T, value: T) -> FieldEdit<T> {
 fn list_fixture(worker: &AtlasAppService) -> String {
     worker
         .create_saved_list(CreateSavedListRequest {
+            first_item: None,
             slug: Some("planning".into()),
             name: "Planning".into(),
             description: Some("Existing description".into()),
@@ -369,6 +370,7 @@ fn concurrent_equivalent_names_create_one_list_and_identify_the_winner() {
         let create = |name: &str| {
             barrier.wait();
             service.create_saved_list(CreateSavedListRequest {
+                first_item: None,
                 name: name.into(),
                 slug: None,
                 description: None,
@@ -385,5 +387,9 @@ fn concurrent_equivalent_names_create_one_list_and_identify_the_winner() {
     let error = conflict.unwrap_err().into_app_error();
     assert_eq!(error.code, AppErrorCode::SavedListNameConflict);
     assert_eq!(error.details.unwrap()["list_key"], list.list_key);
-    assert_eq!(service.saved_lists(true).unwrap().lists, [list]);
+    let saved = service.saved_lists(true).unwrap().lists;
+    assert_eq!(saved.len(), 1);
+    assert_eq!(saved[0].list_key, list.list_key);
+    assert_eq!(saved[0].name, list.name);
+    assert_eq!(saved[0].slug, list.slug);
 }

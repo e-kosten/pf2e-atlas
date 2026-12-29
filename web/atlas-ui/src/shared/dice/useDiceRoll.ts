@@ -1,8 +1,6 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { userErrorMessage } from "../feedback/errorMessages";
-import {
-  AtlasConnectionError,
-  reportAvailabilityFailure,
-} from "../../api/availability";
+import { AtlasConnectionError, availabilityFor } from "../../api/availability";
 import { useEffect, useRef, useState } from "react";
 import { waitForRollReveal } from "./rollLifecycle";
 
@@ -10,6 +8,7 @@ import { waitForRollReveal } from "./rollLifecycle";
 export function useDiceRoll<T>({
   retainResultOnError = false,
 }: { retainResultOnError?: boolean } = {}) {
+  const client = useQueryClient();
   const [result, setResult] = useState<T>();
   const [busy, setBusy] = useState(false);
   const [animating, setAnimating] = useState(false);
@@ -34,7 +33,7 @@ export function useDiceRoll<T>({
       setAnimating(true);
       await waitForRollReveal();
     } catch (cause) {
-      reportAvailabilityFailure(cause);
+      availabilityFor(client).report(cause);
       if (mounted.current) {
         if (!retainResultOnError) setResult(undefined);
         setError(

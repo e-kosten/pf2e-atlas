@@ -1,5 +1,4 @@
-import { render } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderWithAtlas as render } from "../../test/render";
 import type { ReactNode } from "react";
 import type { EncounterParticipantView } from "../../generated/atlas";
 
@@ -22,15 +21,12 @@ export function encounterParticipant(
     variant_origin: "explicit",
     participant_variant: "normal",
     status: "active",
-    position: 1,
     side: "pc",
-    initiative_order: 1,
     temporary_hp: 0,
     defeated: false,
     hazard_disabled: false,
     cast_unavailable_reason: null,
     hidden: false,
-    note_hint: null,
     track_dying: true,
     mortality: "alive",
     base_death_threshold: 4,
@@ -41,10 +37,5 @@ export function encounterParticipant(
 }
 
 export function renderEncounter(ui: ReactNode) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(ui, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>{children}</QueryClientProvider>
-    ),
-  });
+  return render(ui);
 }

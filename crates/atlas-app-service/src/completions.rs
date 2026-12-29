@@ -82,6 +82,6 @@ pub fn complete_record_keys(
     prefix: &str,
 ) -> AppServiceResult<Vec<String>> {
     let runtime = AtlasRuntime::resolve(crate::service::runtime_options(options))?;
-    let session = runtime.read_workspace(None)?;
+    let session = runtime.read_workspace()?;
     Ok(session.retrieval().complete_record_keys(prefix)?)
 }

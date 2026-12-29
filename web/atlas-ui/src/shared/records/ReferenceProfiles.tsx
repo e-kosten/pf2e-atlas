@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useContextualReader } from "./recordExploreLocation";
 import { Fragment } from "react";
 import { ReferenceValue, ReferenceValues } from "./ReferenceHelp";
@@ -6,7 +7,6 @@ import {
   isPrimaryActivation,
   navigateDestination,
 } from "../../app/navigation";
-import { useAtlasRouter } from "../../app/router";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { recordDestination, searchDestination } from "../../app/destinations";
 import {
@@ -28,63 +28,18 @@ import type {
   RecordNavigationView,
   QueryPredicate,
   FactView,
-  NumberFactView,
   ReferenceGrantView,
   AttributeChoiceView,
 } from "../../generated/atlas";
 import type { RecordReferenceHandler } from "./PreparedContent";
-import { FactRow, NumberFact, scalarFactText } from "./presentationFacts";
+import {
+  FactRow,
+  ReferenceFact,
+  renderReferenceFact,
+  scalarFactText,
+} from "./presentationFacts";
 import { renderIwr } from "./ActorReference";
 import "../../styles/ui/reference-profiles.css";
-export function renderReferenceFact<T>({
-  label,
-  fact,
-  format = scalarFactText,
-  unit = "",
-  optional = false,
-  emptyLabel,
-  renderValue,
-}: {
-  label: string;
-  fact: FactView<T> | NumberFactView;
-  format?: (value: T) => string;
-  unit?: string;
-  optional?: boolean;
-  emptyLabel?: string;
-  renderValue?: (value: T) => ReactNode;
-}) {
-  if (
-    fact.state === "not_applicable" ||
-    (optional && ["missing", "null"].includes(fact.state))
-  )
-    return null;
-  const value = fact.value;
-  if (
-    fact.state === "value" &&
-    (value === "" || (Array.isArray(value) && value.length === 0))
-  )
-    return emptyLabel ? <FactRow label={label}>{emptyLabel}</FactRow> : null;
-  return (
-    <FactRow label={label}>
-      {fact.state === "value" && value !== null ? (
-        "adjustment" in fact ? (
-          <NumberFact
-            fact={fact}
-            label={label}
-            format={(number) => format(number as T)}
-            unit={unit}
-          />
-        ) : (
-          <>{renderValue ? renderValue(value as T) : `${format(value as T)}${unit}`}</>
-        )
-      ) : (
-        <span className="muted">Unavailable</span>
-      )}
-    </FactRow>
-  );
-}
-export const ReferenceFact = renderReferenceFact;
-
 const alternatives = (values: unknown[]) => values.map(scalarFactText).join(" or ");
 const choices = (slots: AttributeChoiceView[]) =>
   slots.map((slot, index) => (
@@ -142,6 +97,7 @@ function Grants({
   spells?: boolean;
   showLevels?: boolean;
 }) {
+  const atlasRouter = useRouter();
   if (fact.state !== "value")
     return (
       <ReferenceFact
@@ -177,6 +133,7 @@ function Grants({
                     recordKey: grant.navigation.record_key,
                     selection: grant.navigation,
                   }),
+                  atlasRouter,
                 )}
                 onClick={(event) => {
                   if (!isPrimaryActivation(event)) return;
@@ -218,6 +175,7 @@ export function ClassRecordLink({
   landing?: RecordNavigationView | null;
   onReference?: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   return (
     <Typography.Link
       href={destinationHref(
@@ -226,6 +184,7 @@ export function ClassRecordLink({
           selection: navigation,
           landing: landing ?? undefined,
         }),
+        atlasRouter,
       )}
       onClick={(event) => {
         if (!onReference || !isPrimaryActivation(event)) return;
@@ -345,7 +304,7 @@ export function ClassBrowseLink({
 }) {
   const contextual = useContextualReader();
   const profile = useSearchProfile();
-  const router = useAtlasRouter();
+  const router = useRouter();
   const route = searchDestination({
     query: searchStateQueryString(
       { ...DEFAULT_SEARCH_STATE, filter: predicate, sort: classBrowseSort },
@@ -354,7 +313,7 @@ export function ClassBrowseLink({
   });
   return (
     <Typography.Link
-      href={destinationHref(route)}
+      href={destinationHref(route, router)}
       target={contextual ? "_blank" : undefined}
       rel={contextual ? "noopener" : undefined}
       onClick={(event) => {

@@ -3,6 +3,7 @@ use super::*;
 #[test]
 fn only_printed_native_offers_can_use_class_training() {
     let mut route = Occurrence {
+        section_heading: None,
         kind: ProgressionAccessRole::Offer,
         provider: "classes:RwjIZzIxzPpUglnK".into(),
         target: "feats-srd:N7dTFxpjXGn4ddq8".into(),

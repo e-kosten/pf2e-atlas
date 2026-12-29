@@ -652,6 +652,8 @@ fn hazard_free_actions_and_reactions_share_exact_bounded_activation_reading() {
     let selected = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,

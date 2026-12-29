@@ -45,34 +45,47 @@ impl AtlasRetrievalService {
             .get(identifier)
             .map(String::as_str)
     }
-    /// A bounded read operation. Query inference must already be complete.
-    pub fn from_index(
-        index: SqliteIndexReader,
-        default_profile: SearchProfileId,
-        query_embedding: Option<PreparedQueryEmbedding>,
-    ) -> Result<Self, SearchError> {
-        if let Some(prepared) = &query_embedding
-            && !index
-                .context()
-                .search_profile(prepared.profile_id())
-                .is_ok_and(|profile| profile == &prepared.profile)
+    pub fn from_index(index: SqliteIndexReader, default_profile: SearchProfileId) -> Self {
+        Self {
+            index,
+            bestiary_glossary: std::cell::OnceCell::new(),
+            default_profile,
+            prepared_filter: None,
+            query_embedding: None,
+            neighbor_reuse: None,
+        }
+    }
+
+    /// Return only owned model metadata so inference holds no read session.
+    pub fn query_profile(
+        &self,
+        requested: Option<&SearchProfileId>,
+    ) -> Result<atlas_index::SourceSearchProfileIdentity, SearchError> {
+        self.index
+            .require_vectors()
+            .map_err(|e| SearchError::vector_readiness_required(e.to_string()))?;
+        self.index
+            .context()
+            .search_profile(requested.unwrap_or(&self.default_profile))
+            .cloned()
+            .map_err(|e| SearchError::vector_readiness_required(e.to_string()))
+    }
+
+    /// Call only after the consuming snapshot's generation has been admitted.
+    pub fn bind_query(&mut self, query: PreparedQueryEmbedding) -> Result<(), SearchError> {
+        if !self
+            .index
+            .context()
+            .search_profile(query.profile_id())
+            .is_ok_and(|profile| profile == &query.profile)
         {
             return Err(SearchError::vector_readiness_required(
                 "query model changed during preparation; retry",
             ));
         }
-        let default_profile = query_embedding
-            .as_ref()
-            .map(|query| query.profile_id().clone())
-            .unwrap_or(default_profile);
-        Ok(Self {
-            index,
-            bestiary_glossary: std::cell::OnceCell::new(),
-            default_profile,
-            prepared_filter: None,
-            query_embedding,
-            neighbor_reuse: None,
-        })
+        self.default_profile = query.profile_id().clone();
+        self.query_embedding = Some(query);
+        Ok(())
     }
     /// Attach runtime-owned retention without retaining this admitted reader.
     pub fn with_native_neighbor_reuse(

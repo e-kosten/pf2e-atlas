@@ -31,46 +31,21 @@ pub(crate) fn run_lists_create(o: ListCreateOptions) -> Result<ExitCode, String>
         Err(error) => return super::product::report_app_error(error, o.json),
     };
     let request = CreateSavedListRequest {
+        first_item: None,
         slug: o.slug,
         name: o.name,
         description: o.description,
         tags: o.tags,
     };
-    if o.records.is_empty() {
-        let result = s.create_saved_list(request);
-        let view = match app_result(result, o.json)? {
-            std::ops::ControlFlow::Continue(value) => value,
-            std::ops::ControlFlow::Break(exit) => return Ok(exit),
-        };
-        if o.json {
-            return emit_batch(
-                Ok(BatchSavedListItemMutationView {
-                    list_key: view.list.list_key,
-                    slug: view.list.slug,
-                    requested_count: 0,
-                    added_count: 0,
-                    already_present_count: 0,
-                    failed_count: 0,
-                    items: Vec::new(),
-                }),
-                true,
-                true,
-            );
-        } else {
-            println!("Created {} ({})", view.list.name, view.list.slug);
-        }
-        Ok(ExitCode::SUCCESS)
-    } else {
-        let items = o
-            .records
-            .into_iter()
-            .map(|record_ref| BatchSavedListItemInput {
-                record_ref,
-                note: None,
-            })
-            .collect();
-        emit_batch(s.create_saved_list_with_items(request, items), true, o.json)
-    }
+    let items = o
+        .records
+        .into_iter()
+        .map(|record_ref| BatchSavedListItemInput {
+            record_ref,
+            note: None,
+        })
+        .collect();
+    emit_batch(s.create_saved_list_with_items(request, items), true, o.json)
 }
 
 fn emit_batch(
@@ -196,7 +171,7 @@ pub(crate) fn run_lists_show(o: ListShowOptions) -> Result<ExitCode, String> {
     let view = match app_result(
         if o.keys_only || o.no_records {
             s.saved_list_snapshot(&o.slug, sort)
-        } else if sort.is_some() {
+        } else {
             s.filter_saved_list(
                 &o.slug,
                 FilterSavedListRequest {
@@ -205,8 +180,6 @@ pub(crate) fn run_lists_show(o: ListShowOptions) -> Result<ExitCode, String> {
                     filter: None,
                 },
             )
-        } else {
-            s.saved_list(&o.slug)
         },
         o.json,
     )? {
@@ -253,7 +226,7 @@ fn print_list(v: &SavedListDetailView) {
         eprintln!("Reference records could not be checked. {}", error.message);
     }
     super::result_order::print_random_seed(&v.sort);
-    for i in &v.items {
+    for (index, i) in v.items.iter().enumerate() {
         let name = i
             .record
             .as_ref()
@@ -261,7 +234,7 @@ fn print_list(v: &SavedListDetailView) {
             .unwrap_or(&i.snapshot.title);
         println!(
             "{}\t{}\t{}\t{:?}{}",
-            i.position,
+            index + 1,
             i.record_key,
             name,
             i.status,

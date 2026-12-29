@@ -1,7 +1,8 @@
 import { ReferencePreviews } from "../app/ReferencePreviews";
 import { useLayoutEffect, useState, type ReactNode } from "react";
 import { RouterContextProvider } from "@tanstack/react-router";
-import { atlasRouter, type AtlasRouter } from "../app/router";
+import { createAtlasRouter, type AtlasRouter } from "../app/router";
+export const atlasRouter = createAtlasRouter();
 
 /** Isolated feature tests use the application router without rendering its pages. */
 export function RouterTestContext({

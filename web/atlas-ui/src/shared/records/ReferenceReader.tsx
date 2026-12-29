@@ -1,5 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
-import { useRouterState } from "@tanstack/react-router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { ReferenceHelpProvider, type ReferenceHelpHandler } from "./ReferenceHelp";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -92,7 +91,7 @@ export function ReferenceReader({
   selectionActions,
   selectionActionsInIdentity = false,
 }: ReferenceReaderProps) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const { message } = App.useApp();
   const entityRoute = useRouterState({
     router: atlasRouter,
@@ -523,7 +522,7 @@ export function ReferenceReader({
           target={contextual ? "_blank" : undefined}
           rel={contextual ? "noopener" : undefined}
           icon={<ExternalLink size={16} aria-hidden="true" />}
-          href={destinationHref(fullRoute)}
+          href={destinationHref(fullRoute, atlasRouter)}
           onClick={(event) => {
             if (!isPrimaryActivation(event)) return;
             event.preventDefault();

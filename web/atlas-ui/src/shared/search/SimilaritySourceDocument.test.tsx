@@ -12,7 +12,7 @@ import type {
 import { detailFixture, spellFixture } from "../../test/fixtures";
 import { SimilaritySeedLink } from "./SimilaritySeedLink";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
-import { atlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
 import { RouterTestContext } from "../../test/router";
 import { SimilaritySourceDocument } from "./SimilaritySourceDocument";
 import { rootNavigation } from "../records/useReferenceReading";
@@ -81,7 +81,7 @@ it("starts with the full seed, opens the supplied source address, and restores w
     "Reset section source",
   );
   section.selected = part.navigation!;
-  api.detail.mockImplementation((_key, request) =>
+  api.detail.mockImplementation((request: RecordDetailRequest) =>
     Promise.resolve(request?.fields?.length ? section : root),
   );
   const view = render(
@@ -111,8 +111,11 @@ it("starts with the full seed, opens the supplied source address, and restores w
   );
   await screen.findByText("Reset section source");
   expect(api.detail).toHaveBeenLastCalledWith(
-    recordKey,
-    expect.objectContaining({ fields: [part.field], source_fingerprint: "snapshot-1" }),
+    expect.objectContaining({
+      record_key: recordKey,
+      fields: [part.field],
+      source_fingerprint: "snapshot-1",
+    }),
     expect.any(AbortSignal),
   );
   expect(screen.getByRole("heading", { name: "Brown Mold" })).toHaveFocus();
@@ -123,7 +126,7 @@ it("starts with the full seed, opens the supplied source address, and restores w
 
 it("isolates stale source responses when the seed changes", async () => {
   let finish!: (detail: RecordDetailView) => void;
-  api.detail.mockImplementation((key: string) =>
+  api.detail.mockImplementation(({ record_key: key }: RecordDetailRequest) =>
     key === recordKey
       ? new Promise<RecordDetailView>((resolve) => (finish = resolve))
       : Promise.resolve(content(detailFixture(key, "Heal"), "Healing source")),
@@ -213,7 +216,7 @@ it("keeps typing focus when a slow section read finishes after the user moves to
     "Delayed section source",
   );
   section.selected = part.navigation!;
-  api.detail.mockImplementation((_key, request) =>
+  api.detail.mockImplementation((request: RecordDetailRequest) =>
     request?.fields?.length
       ? new Promise<RecordDetailView>((resolve) => (finish = resolve))
       : Promise.resolve(root),
@@ -256,7 +259,6 @@ it("emphasizes a source only with the matching seed and generation inventory", a
     search_profile: "bge-base",
     seed,
     role_recipe: "roles/v1",
-    supports_corresponding_parts: true,
     core: {
       family: "hazard",
       selectors: [part.selector],
@@ -328,7 +330,8 @@ it.each([
         target: landing ?? target,
       },
     };
-    api.detail.mockImplementation((key: string, request?: RecordDetailRequest) => {
+    api.detail.mockImplementation((request: RecordDetailRequest) => {
+      const key = request.record_key;
       const detail = detailFixture(key, "Fireball");
       const rank = request?.spell_rank ?? 3;
       detail.selected = {
@@ -382,8 +385,8 @@ it.each([
       fireEvent.click(screen.getByRole("link", { name: "Embedded spell" }));
       await waitFor(() =>
         expect(api.detail).toHaveBeenLastCalledWith(
-          spellKey,
           expect.objectContaining({
+            record_key: spellKey,
             embedded_path: (landing ?? target).embedded_path,
           }),
           expect.any(AbortSignal),
@@ -414,8 +417,11 @@ it.each([
     fireEvent.click(await screen.findByRole("menuitem", { name: "Rank 5" }));
     await waitFor(() =>
       expect(api.detail).toHaveBeenLastCalledWith(
-        spellKey,
-        expect.objectContaining({ spell_rank: 5, embedded_path: target.embedded_path }),
+        expect.objectContaining({
+          record_key: spellKey,
+          spell_rank: 5,
+          embedded_path: target.embedded_path,
+        }),
         expect.any(AbortSignal),
       ),
     );
@@ -450,7 +456,8 @@ it("opens and returns to the addressed page when reading one of its sections", a
   const source = { kind: "record" as const, record_key: key, embedded_path: path };
   const sectionNav = { ...nav, field: "/text/content" };
   const section = { ...part, owners: path, navigation: sectionNav };
-  api.detail.mockImplementation((_key: string, request: RecordDetailRequest) => {
+  api.detail.mockImplementation((request: RecordDetailRequest) => {
+    const key = request.record_key;
     const projected = content(
       detailFixture(key, "Classes"),
       request.fields?.length ? "Selected page section" : "Complete page",
@@ -481,6 +488,6 @@ it("opens and returns to the addressed page when reading one of its sections", a
   expect(await screen.findByText("Selected page section")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Whole document" }));
   expect(await screen.findByText("Complete page")).toBeVisible();
-  for (const [, request] of api.detail.mock.calls)
+  for (const [request] of api.detail.mock.calls)
     expect(request.embedded_path).toEqual(path);
 });

@@ -31,7 +31,7 @@ export function EncounterAddMenu({
   const [adding, setAdding] = useState(false);
   const parties = useQuery({
     queryKey: ["parties", "rosters"],
-    queryFn: getPartyRosters,
+    queryFn: ({ signal }) => getPartyRosters(signal),
     enabled: open,
     retry: false,
   });

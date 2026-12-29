@@ -164,7 +164,6 @@ it("rejects a stale or differently addressed source inventory", () => {
     search_profile: "bge-base",
     parts: [],
     role_recipe: "r",
-    supports_corresponding_parts: true,
     core: {
       family: "hazard" as const,
       selectors: [],

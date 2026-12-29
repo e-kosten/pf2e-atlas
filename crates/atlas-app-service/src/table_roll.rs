@@ -191,6 +191,8 @@ mod service_tests {
         let mut request = RollTableRequest {
             artifact_generation: detail.artifact_generation,
             selection: RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
@@ -229,6 +231,8 @@ mod service_tests {
             let ordinary = fixture
                 .worker
                 .record_detail_at(RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
@@ -304,6 +308,8 @@ mod service_tests {
         RollTableRequest {
             artifact_generation: detail.artifact_generation,
             selection: RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
@@ -352,6 +358,8 @@ mod service_tests {
                 let ordinary = fixture
                     .worker
                     .record_detail_at(RecordDetailRequest {
+                        include_character_sheet: false,
+                        include_similarity_family: false,
                         include_build_choices: false,
                         include_section_rendering: false,
                         expected_artifact_generation: None,
@@ -462,6 +470,8 @@ mod service_tests {
             let expected = fixture
                 .worker
                 .record_detail_at(RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,

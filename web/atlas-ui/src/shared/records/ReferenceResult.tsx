@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import { Button, Popover, Typography } from "antd";
@@ -49,6 +50,7 @@ export function ReferenceResult({
     onNavigate: (navigation: RecordNavigationView, anchor: HTMLElement) => void;
   };
 }) {
+  const atlasRouter = useRouter();
   const matchesOpen = matchNavigation?.open ?? false;
   const setMatchesOpen = matchNavigation?.onOpenChange;
   const trigger = useRef<HTMLButtonElement>(null);
@@ -103,6 +105,7 @@ export function ReferenceResult({
                   recordKey: destination.record_key,
                   selection: destination,
                 }),
+                atlasRouter,
               )
             : undefined
         }
@@ -118,6 +121,7 @@ export function ReferenceResult({
                   recordKey: record.record_key,
                   selection: page,
                 }),
+                atlasRouter,
               )}
               onClick={(event) => {
                 if (!isPrimaryActivation(event)) return;
@@ -171,6 +175,7 @@ export function ReferenceResult({
                           recordKey: match.navigation.record_key,
                           selection: match.navigation,
                         }),
+                        atlasRouter,
                       )}
                       onClick={(event) => {
                         if (!isPrimaryActivation(event)) return;

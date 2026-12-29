@@ -17,17 +17,13 @@ fn manual(max: Option<i64>, current: Option<i64>) -> (FixtureWorker, String, Str
         .unwrap()
         .encounter
         .encounter_key;
-    f.worker
-        .add_encounter_manual_participant(
-            &key,
-            AddEncounterManualParticipantRequest {
-                display_name: "PC".into(),
-                max_hp: max,
-                current_hp: current,
-                initiative: Some(12),
-            },
-        )
-        .unwrap();
+    if let (None, Some(initial)) = (max, current) {
+        f.worker.seed_historical_pc(&key, max, initial);
+    } else {
+        f.worker
+            .seed_linked_pc(&key, "PC", max, current, Some(12))
+            .unwrap();
+    }
     let participant = f
         .worker
         .with_state(|session| {

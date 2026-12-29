@@ -1,11 +1,9 @@
-import { atlasRouter, type AtlasRouter } from "./router";
+import type { AtlasRouter } from "./router";
 import { failedFilterTransport } from "./routeSearch";
 import { selectedNavigation, readingView } from "./urlState";
 import type { SearchPageInput } from "./destinations";
 
-export function currentSearchLocation(
-  router: AtlasRouter = atlasRouter,
-): SearchPageInput | null {
+export function currentSearchLocation(router: AtlasRouter): SearchPageInput | null {
   const location = router.latestLocation;
   const matches = router.matchRoutes(location.pathname, location.search);
   const match = matches.find((match) => match.staticData.section === "search");

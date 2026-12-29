@@ -1,3 +1,4 @@
+import { addEncounterPc } from "../encounterPc";
 import { expect, test } from "@playwright/test";
 
 test("Escape closes the Sort mode menu before closing Sort and restoring focus", async ({
@@ -103,7 +104,7 @@ test("failed encounter removal keeps keyboard focus on the retry button", async 
   const { encounter } = await created.json();
   const detailPath = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${detailPath}/participants/manual`, {
+    const added = await addEncounterPc(page, detailPath, {
       data: { display_name: "Retry Hero", max_hp: 30, current_hp: 30 },
     });
     expect(added.ok()).toBeTruthy();
@@ -145,7 +146,7 @@ test("compact roster removal uses the row menu and returns focus after retry", a
       "Long named champion of the northern pass",
       "Next participant",
     ]) {
-      const added = await page.request.post(`${detailPath}/participants/manual`, {
+      const added = await addEncounterPc(page, detailPath, {
         data: { display_name, max_hp: 30, current_hp: 30 },
       });
       expect(added.ok()).toBe(true);

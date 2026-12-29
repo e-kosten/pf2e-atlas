@@ -1,6 +1,7 @@
 import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useLayoutEffect, useMemo, useRef } from "react";
-import { useAtlasRouter, type AtlasRouter } from "../../app/router";
+import type { AtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import {
   type DirectoryKind,
   type DirectoryInput,
@@ -34,7 +35,7 @@ export function useDirectoryPosition(
   state: Required<DirectoryInput>,
   ready: boolean,
 ) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const client = useQueryClient();
   const active = useDesktopTab()?.active ?? true;
   const positions = useMemo(() => positionCache(client, router), [client, router]);

@@ -1,11 +1,10 @@
 use atlas_app_model::{
-    AddEncounterInitiativeEntryRequest, AddEncounterManualParticipantRequest,
-    AddEncounterParticipantConditionRequest, AdvanceEncounterTurnRequest, AdvanceEncounterTurnView,
-    AppErrorCode, CreateEncounterRequest, DeleteEncounterView, EncounterCreateView,
-    EncounterDetailView, EncounterIndexView, EncounterMutationView, EncounterTurnReviewView,
-    ReorderEncounterParticipantRequest, SetEncounterTurnRequest,
-    UpdateEncounterParticipantConditionRequest, UpdateEncounterParticipantEdit,
-    UpdateEncounterRequest,
+    AddEncounterInitiativeEntryRequest, AddEncounterParticipantConditionRequest,
+    AdvanceEncounterTurnRequest, AdvanceEncounterTurnView, AppErrorCode, CreateEncounterRequest,
+    DeleteEncounterView, EncounterCreateView, EncounterDetailView, EncounterIndexView,
+    EncounterMutationView, EncounterTurnReviewView, ReorderEncounterParticipantRequest,
+    SetEncounterTurnRequest, UpdateEncounterParticipantConditionRequest,
+    UpdateEncounterParticipantEdit, UpdateEncounterRequest,
 };
 use atlas_local_state::{
     AddEncounterParticipant, Encounter, EncounterParticipantCondition, EncounterTurnReceipt,
@@ -56,54 +55,46 @@ struct EncounterMetadataEdit {
 }
 
 impl AtlasAppService {
-    pub fn encounter_condition_definitions(
-        &self,
-    ) -> AppServiceResult<atlas_app_model::EncounterConditionCatalogView> {
-        Ok(condition_catalog())
-    }
-
     pub fn participant_encounter_condition_definitions(
         &self,
         encounter_ref: &str,
         participant_key: &str,
+        guard: super::EncounterReviewGuard,
     ) -> AppServiceResult<atlas_app_model::EncounterConditionCatalogView> {
-        let snapshot = self.with_state(|session| {
-            session
-                .local_state()?
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| encounter_not_found(encounter_ref))
-        })?;
-        let participant = snapshot
-            .participants
-            .iter()
-            .find(|p| p.participant_key == participant_key)
-            .ok_or_else(|| {
-                AppServiceError::new(
-                    AppErrorCode::EncounterParticipantNotFound,
-                    "encounter participant was not found",
-                )
-            })?;
-        let context = condition_subject_context(self, participant)?;
-        let mut catalog = condition_catalog();
-        catalog.conditions.retain_mut(|definition| {
-            let Some(modeled) = modeled_condition_by_ref(&definition.condition_ref) else {
-                return false;
-            };
-            match super::rules::condition_applicability(
-                modeled,
-                &context.participant,
-                &context.facts,
-                &context.source_conditions,
-            ) {
-                None => false,
-                Some(eligibility) => {
-                    definition.eligibility = eligibility;
-                    true
-                }
-            }
-        });
-        Ok(catalog)
+        let key = participant_key.to_owned();
+        self.with_encounter_review(
+            encounter_ref,
+            guard,
+            move |_, snapshot| {
+                let participant = super::review::subject(snapshot, &key)?;
+                Ok((participant.clone(), participant.record_key.is_some()))
+            },
+            |_, participant, session| {
+                let context = match session? {
+                    Some(session) => condition_subject_in(session, participant)?,
+                    None => ConditionSubjectContext::from_saved(&participant),
+                };
+                let mut catalog = condition_catalog();
+                catalog.conditions.retain_mut(|definition| {
+                    let Some(modeled) = modeled_condition_by_ref(&definition.condition_ref) else {
+                        return false;
+                    };
+                    match super::rules::condition_applicability(
+                        modeled,
+                        &context.participant,
+                        &context.facts,
+                        &context.source_conditions,
+                    ) {
+                        None => false,
+                        Some(eligibility) => {
+                            definition.eligibility = eligibility;
+                            true
+                        }
+                    }
+                });
+                Ok(catalog)
+            },
+        )
     }
 
     pub fn encounters(&self) -> AppServiceResult<EncounterIndexView> {
@@ -174,8 +165,25 @@ impl AtlasAppService {
         overrides: atlas_app_model::EncounterDifficultyReferenceInput,
         scope: super::EncounterReadDetail,
     ) -> AppServiceResult<EncounterDetailView> {
+        self.encounter_projected_with_execution(
+            encounter_ref,
+            overrides,
+            scope,
+            &crate::ReadExecutionContext::uncancellable(),
+        )
+    }
+
+    pub fn encounter_projected_with_execution(
+        &self,
+        encounter_ref: &str,
+        overrides: atlas_app_model::EncounterDifficultyReferenceInput,
+        scope: super::EncounterReadDetail,
+        execution: &crate::ReadExecutionContext,
+    ) -> AppServiceResult<EncounterDetailView> {
         let encounter_ref = encounter_ref.to_owned();
+        let projection = execution.clone();
         self.with_saved_detail(
+            execution,
             atlas_runtime::AtlasRuntime::record_detail_read,
             move |state| {
                 let (detail, linked) = encounter_roster(state, &encounter_ref)?;
@@ -186,6 +194,7 @@ impl AtlasAppService {
                 Ok(((detail, tags), linked))
             },
             move |(mut detail, tags), reference| {
+                scope.validate(&detail)?;
                 detail.encounter.difficulty_reference = super::difficulty::with_overrides(
                     detail.encounter.difficulty_reference,
                     overrides,
@@ -198,6 +207,7 @@ impl AtlasAppService {
                             tags,
                             detail.participants,
                             &scope,
+                            &projection,
                         );
                     }
                     Ok(None) => None,
@@ -210,11 +220,10 @@ impl AtlasAppService {
                     detail.encounter,
                     tags,
                     detail.participants,
-                    None,
-                    Default::default(),
                     Default::default(),
                     &scope,
-                );
+                    &projection,
+                )?;
                 if reference_error.is_some() {
                     clear_unavailable_budget(&mut view.difficulty);
                     for participant in &mut view.participants {
@@ -393,38 +402,6 @@ impl AtlasAppService {
             Ok(EncounterMutationView {
                 encounter_key: current.encounter_key,
             })
-        })
-    }
-
-    pub fn add_encounter_manual_participant(
-        &self,
-        encounter_ref: &str,
-        request: AddEncounterManualParticipantRequest,
-    ) -> AppServiceResult<EncounterMutationView> {
-        self.with_write(move |session| {
-            let receipt = encounter_receipt(&session.local_state()?.encounters(), encounter_ref)?;
-            session.local_state()?.encounters().add_participant(
-                &receipt.encounter_key,
-                AddEncounterParticipant {
-                    level_override: None,
-                    spell_resources: Vec::new(),
-                    participant_variant: atlas_local_state::ParticipantVariant::Normal,
-                    variant_origin: atlas_local_state::ParticipantVariantOrigin::Explicit,
-                    hp_origin: atlas_local_state::ParticipantHpOrigin::Explicit,
-                    record_key: None,
-                    participant_kind: ParticipantKind::Pc,
-                    display_name: request.display_name,
-                    record_title_snapshot: None,
-                    record_kind_snapshot: None,
-                    side: ParticipantSide::Pc,
-                    initiative: request.initiative,
-                    max_hp: request.max_hp,
-                    current_hp: request.current_hp.or(request.max_hp),
-                    temporary_hp: 0,
-                    note: None,
-                },
-            )?;
-            Ok(receipt)
         })
     }
 
@@ -857,7 +834,7 @@ impl AtlasAppService {
             let mut view = turn_review(&snapshot);
             let boundaries = super::outgoing_turns::latest_reviews(
                 &session.local_state()?.encounters(),
-                &snapshot.encounter.encounter_key,
+                &snapshot,
             )?;
             view.outgoing = boundaries.outgoing;
             view.incoming = boundaries.incoming;
@@ -1246,75 +1223,72 @@ pub(super) fn condition_subject_context(
     let participant = participant.clone();
     service.with_workspace(
         &crate::ReadExecutionContext::uncancellable(),
-        move |session| {
-            let retrieval = session.retrieval_mut();
-            let key = participant
-                .record_key
-                .as_deref()
-                .and_then(|key| atlas_domain::RecordKey::parse(key).ok());
-            let detail = key
-                .as_ref()
-                .map(|key| {
-                    retrieval.get_record(atlas_search::GetRecordRequest {
-                        record_key: key,
-                        selected_content: &[],
-                    })
-                })
-                .transpose()?
-                .flatten();
-            let facts = detail
-                .as_ref()
-                .map(|detail| {
-                    super::rules::source_applicability(
-                        &detail.source,
-                        participant.participant_kind == atlas_local_state::ParticipantKind::Hazard,
-                    )
-                })
-                .unwrap_or_default();
-            let baseline = detail
-                .as_ref()
-                .map(|detail| super::hydration::source_baseline(&detail.source, retrieval, None))
-                .transpose()?
-                .flatten();
-            let block = detail
-                .as_ref()
-                .zip(baseline.as_ref())
-                .map(|(detail, baseline)| {
-                    let adjustment_applicable =
-                        super::hydration::adjustment_applicable(&detail.source);
-                    super::rules::project_participant(
-                        &participant,
-                        baseline,
-                        adjustment_applicable,
-                        &[],
-                    )
-                });
-            let level = participant.level_override.or_else(|| {
-                block
-                    .as_ref()
-                    .and_then(|block| block.adjusted_level.as_ref().or(block.level.as_ref()))
-                    .and_then(|number| number.as_i64())
-            });
-            use super::stat_block::{StatisticSave, StatisticTarget};
-            let fortitude = block
-                .as_ref()
-                .and_then(|block| {
-                    block.effective_stat(&StatisticTarget::Save(StatisticSave::Fortitude))
-                })
-                .and_then(|number| number.as_i64());
-            let reference_revision = Some(session.reference_revision()?);
-            Ok(ConditionSubjectContext {
-                source_conditions: baseline
-                    .map(|baseline| baseline.source_conditions)
-                    .unwrap_or_else(super::hydration::subject_source_unavailable),
-                participant,
-                facts,
-                level,
-                fortitude,
-                reference_revision,
-            })
-        },
+        move |session| condition_subject_in(session, participant),
     )
+}
+
+pub(super) fn condition_subject_in(
+    session: &mut atlas_runtime::WorkspaceRead,
+    participant: atlas_local_state::EncounterParticipant,
+) -> AppServiceResult<ConditionSubjectContext> {
+    let retrieval = session.retrieval_mut();
+    let key = participant
+        .record_key
+        .as_deref()
+        .and_then(|key| atlas_domain::RecordKey::parse(key).ok());
+    let detail = key
+        .as_ref()
+        .map(|key| {
+            retrieval.get_record(atlas_search::GetRecordRequest {
+                record_key: key,
+                selected_content: &[],
+            })
+        })
+        .transpose()?
+        .flatten();
+    let facts = detail
+        .as_ref()
+        .map(|detail| {
+            super::rules::source_applicability(
+                &detail.source,
+                participant.participant_kind == atlas_local_state::ParticipantKind::Hazard,
+            )
+        })
+        .unwrap_or_default();
+    let baseline = detail
+        .as_ref()
+        .map(|detail| super::hydration::source_baseline(&detail.source, retrieval, None))
+        .transpose()?
+        .flatten();
+    let block = detail
+        .as_ref()
+        .zip(baseline.as_ref())
+        .map(|(detail, baseline)| {
+            let adjustment_applicable = super::hydration::adjustment_applicable(&detail.source);
+            super::rules::project_participant(&participant, baseline, adjustment_applicable, &[])
+        });
+    let level = participant.level_override.or_else(|| {
+        block
+            .as_ref()
+            .and_then(|block| block.adjusted_level.as_ref().or(block.level.as_ref()))
+            .and_then(|number| number.as_i64())
+    });
+    use super::stat_block::{StatisticSave, StatisticTarget};
+    let fortitude = block
+        .as_ref()
+        .and_then(|block| block.effective_stat(&StatisticTarget::Save(StatisticSave::Fortitude)))
+        .and_then(|number| number.as_i64());
+    let reference_revision = Some(session.reference_revision()?);
+    Ok(ConditionSubjectContext {
+        source_conditions: baseline
+            .map(|baseline| baseline.source_conditions)
+            .unwrap_or_else(super::hydration::subject_source_unavailable),
+        participant,
+        facts,
+        level,
+        fortitude,
+        reference_revision,
+    })
 }
 
 pub(super) fn validate_condition_subject(
@@ -1422,14 +1396,12 @@ mod immunity_override_tests {
             .unwrap()
             .encounter;
         worker
-            .add_encounter_manual_participant(
+            .seed_linked_pc(
                 &encounter.encounter_key,
-                AddEncounterManualParticipantRequest {
-                    display_name: "Immune participant".into(),
-                    max_hp: Some(10),
-                    current_hp: Some(10),
-                    initiative: None,
-                },
+                "Immune participant",
+                Some(10),
+                Some(10),
+                None,
             )
             .unwrap();
         let snapshot = worker
@@ -1471,7 +1443,7 @@ mod immunity_override_tests {
     }
 }
 
-fn encounter_roster(
+pub(super) fn encounter_roster(
     state: &atlas_runtime::StateRead,
     encounter_ref: &str,
 ) -> AppServiceResult<(atlas_local_state::EncounterWithParticipants, bool)> {
@@ -1504,46 +1476,6 @@ impl AtlasAppService {
                 revision: encounter.revision,
             })
         })
-    }
-
-    pub fn encounter_addition_context(
-        &self,
-        encounter_ref: &str,
-    ) -> AppServiceResult<atlas_app_model::EncounterAdditionContextView> {
-        let encounter_ref = encounter_ref.to_owned();
-        self.with_saved_detail(
-            atlas_runtime::AtlasRuntime::record_detail_read,
-            move |state| encounter_roster(state, &encounter_ref),
-            |detail, reference| {
-                let mut records = Default::default();
-                let unavailable = reference
-                    .as_ref()
-                    .is_err_and(|error| error.reference_unavailable());
-                let generation = match reference {
-                    Ok(Some(session)) => super::hydration::load_participant_sources(
-                        session.retrieval_mut(),
-                        &detail.participants,
-                        &mut records,
-                    )?,
-                    Ok(None) => None,
-                    Err(_) if unavailable => None,
-                    Err(error) => return Err(error.into()),
-                };
-                let mut difficulty = super::difficulty::project(
-                    detail.encounter.difficulty_reference,
-                    &detail.participants,
-                    |key| records.get(key),
-                );
-                if unavailable {
-                    clear_unavailable_budget(&mut difficulty);
-                }
-                Ok(atlas_app_model::EncounterAdditionContextView {
-                    revision: detail.encounter.revision,
-                    artifact_generation: generation,
-                    difficulty,
-                })
-            },
-        )
     }
 
     pub fn creature_addition_context(

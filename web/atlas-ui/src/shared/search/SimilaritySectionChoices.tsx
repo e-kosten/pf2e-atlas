@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { Checkbox, Typography } from "antd";
 import type { SimilarityComponentView, SimilaritySeed } from "../../generated/atlas";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
@@ -17,6 +18,7 @@ export function SimilaritySectionChoices({
   selected: string[] | null;
   onChange: (parts: string[] | null) => void;
 }) {
+  const atlasRouter = useRouter();
   const groups = new Map<string, { label: string; parts: SimilarityComponentView[] }>();
   for (const part of parts) {
     const key = part.kind === "identity" ? "identity" : JSON.stringify(part.owners);
@@ -73,6 +75,7 @@ export function SimilaritySectionChoices({
                           recordKey: seed.record_key,
                           selection: part.navigation ?? seedNavigation(seed),
                         }),
+                        atlasRouter,
                       )}
                       onClick={(event) => {
                         if (!isPrimaryActivation(event)) return;
