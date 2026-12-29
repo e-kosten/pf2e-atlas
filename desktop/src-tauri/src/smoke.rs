@@ -1140,6 +1140,18 @@ fn run_links(app: &AppHandle) -> Result<(), String> {
     )
 }
 
+// The one-record fixture has no verified Foundry revision. Even in the
+// managed cache, applying it requires the same confirmation as an unknown pin.
+fn apply_fixture_reference(settings: &WebviewWindow, deadline: Instant) -> Result<(), String> {
+    let apply = "Apply bundled reference data";
+    wait_for(deadline, "reference action", || {
+        click_settings_button(settings, apply)
+    })?;
+    wait_for(deadline, "reference confirmation", || {
+        text_visible(settings, "Keep current data") && click_settings_button(settings, apply)
+    })
+}
+
 fn run_reference(app: &AppHandle) -> Result<(), String> {
     let deadline = Instant::now() + Duration::from_secs(10);
     let home = process::home()?.canonicalize().map_err(display)?;
@@ -1148,6 +1160,7 @@ fn run_reference(app: &AppHandle) -> Result<(), String> {
     if probe.status != atlas_desktop_protocol::WorkspaceStatus::Browsable
         || !probe.workspace.starts_with(&home)
         || initial.offer.is_none()
+        || initial.revision.is_some()
     {
         return Err("the reference smoke test requires a disposable managed workspace".into());
     }
@@ -1174,9 +1187,7 @@ fn run_reference(app: &AppHandle) -> Result<(), String> {
         text_visible(&terminal, "The terminal command is installed.")
     })?;
     let settings = open_settings(app, &window, Destination::Data, deadline)?;
-    wait_for(deadline, "reference action", || {
-        click_settings_button(&settings, "Check and repair reference data")
-    })?;
+    apply_fixture_reference(&settings, deadline)?;
     wait_for(deadline, "shared reference setup job", || {
         SETUP_RUNS.load(Ordering::Relaxed) == 1 && text_visible(&settings, "Cancel setup")
     })?;
@@ -1213,9 +1224,7 @@ fn run_reference(app: &AppHandle) -> Result<(), String> {
         .map_err(display)?
         .path();
     std::fs::remove_file(pinned_source.join(".hold-reference")).map_err(display)?;
-    wait_for(deadline, "retry reference setup", || {
-        click_settings_button(&settings, "Check and repair reference data")
-    })?;
+    apply_fixture_reference(&settings, deadline)?;
     wait_for(deadline, "verified no-op", || {
         text_visible(&settings, "Reference data is already up to date.")
     })?;
@@ -1228,9 +1237,7 @@ fn run_reference(app: &AppHandle) -> Result<(), String> {
         serde_json::from_slice(&std::fs::read(&record).map_err(display)?).map_err(display)?;
     source["name"] = "Updated Handoff Test Action".into();
     std::fs::write(record, source.to_string()).map_err(display)?;
-    wait_for(deadline, "explicit reference refresh", || {
-        click_settings_button(&settings, "Check and repair reference data")
-    })?;
+    apply_fixture_reference(&settings, deadline)?;
     wait_for(deadline, "reference publication confirmed", || {
         text_visible(&settings, "Reference data updated.")
     })?;
