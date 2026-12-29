@@ -13,16 +13,15 @@ upstream checkout. A pin update is a coordinated model/data support change.
 
 Runtime owns a commit-keyed reference cache: `.cache/pf2e/<commit>` in repo mode,
 or `pf2e-atlas/pf2e/<commit>` under the platform cache directory in global mode.
-Setup fetches only the immutable commit, checks out detached HEAD in a temporary
-sibling directory, validates revision and cleanliness, then publishes the cache.
-Warm caches are validated without fetching. Wrong revisions or local changes are
-errors, not permission to reset, pull, delete or repair a directory. Check and
-offline modes do not acquire missing data.
+Setup downloads the archive for the pinned commit into a temporary sibling
+directory under a per-pin lock. It verifies a digest over sorted relative file
+paths and their content hashes before publishing the cache. Warm caches undergo
+the same inventory verification locally. Setup preserves a mismatched directory
+for inspection. Check and offline modes leave missing data unacquired.
 
-Explicit source directories and previously persisted source selections remain
-user-managed. Setup never clones into, pulls, or checks out those directories.
-Selecting the known managed cache path explicitly opts back into managed acquisition.
-Existing saved selections are not silently retargeted when default paths change.
+An explicit source directory stays user-managed unless it selects the known
+managed path. Setup follows the bundled pin for a previously managed source.
+Explicit custom selections remain in effect until changed.
 
 Ingest validates a PF2e system manifest's version before product preparation,
 including direct builds, and checks the manifest against the captured source
@@ -32,15 +31,20 @@ publication. Developer loading/admission diagnostics remain available for
 unsupported inputs. A custom module's own version is not a PF2e version; modules
 continue through ordinary checked admission without claiming verified upstream
 version compatibility. Supplied sources can be edited, exported, or custom;
-matching a version label is not a proof of byte identity. The exact immutable
-commit and clean checkout guarantee applies to the managed source cache.
+matching a version label is not a proof of byte identity. An official pin in a published reference requires both a verified inventory
+and selection of its canonical system manifest. Ingest checks the selected
+manifest, pack bindings, membership, catalogs, migrations and separate license
+notices against the verified inputs. A clean Git checkout can identify the origin
+of an external subset while the subset remains ineligible for full-corpus checks
+and managed seed export. Seed producers compare the admitted publication's
+selection, preparation, locale and model against the verified managed inputs.
 
 ## Consequences
 
 Default data can no longer drift with upstream's default branch. Existing
 `vendor/pf2e` directories are preserved and are not default managed caches.
-For a workspace that retains an old source selection, explicitly select the new
-managed path through `--source`; do not recreate the workspace or delete saved data.
+To return from a custom source to managed data, select the current managed
+path through `--source`.
 Changing the requested source does not replace the published reference until a
 successful build commits. Ordinary retrieval continues to work without a checkout.
 

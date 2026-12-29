@@ -14,7 +14,11 @@ and one versioned, atomically replaced selection/journal in application-data
 storage beside the workspaces. The lightweight desktop protocol owns its closed
 messages; the host reads and saves them through the bundled CLI with revision
 comparison and a short configuration lock. There is no mirrored desktop-only
-selection.
+selection. Ordinary probes resolve only the active path. Switching and cleanup
+also check the inactive location. Protected recovery of the original requires
+the observed selection to match under the lock, including file absence or the
+exact malformed contents reviewed. Unsupported or unreadable files and pending
+transitions cannot be overwritten through this path.
 
 Desktop and current-version global CLI commands follow the same committed
 selection. Explicit paths and repository mode take precedence. The host pins

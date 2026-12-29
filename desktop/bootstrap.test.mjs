@@ -297,7 +297,7 @@ test("product links targeting another tab open in front and modified clicks stay
 
 for (const [name, pending, label, expected] of [
   ["missing selected data", null, "Open my original workspace",
-    { kind: "open_original", revision: null }],
+    { kind: "open_original", revision: null, review: "review-token" }],
   ["interrupted channel switch", { revision: "11", role: "original", previous_installed: true },
     "Resume my previous workspace", { kind: "resume_previous", revision: "11" }],
   ["missing previous build", { revision: "12", role: "separate", previous_installed: false },
@@ -311,6 +311,7 @@ for (const [name, pending, label, expected] of [
         probe: { status: "recovery_required" },
         selection_error: "The selected data cannot be opened.",
         workspace_recovery: pending,
+        original_review: pending ? null : "review-token",
       });
       await setImmediate();
       const doc = f.window.document;
@@ -332,6 +333,24 @@ for (const [name, pending, label, expected] of [
     }
   });
 }
+
+test("an unreadable selection offers another inspection without authorizing recovery", async () => {
+  const f = await fixture({ trace: false });
+  try {
+    f.take("inspect").resolve({
+      generation: 4,
+      probe: { status: "recovery_required" },
+      selection_error: "The selection could not be read.",
+    });
+    await setImmediate();
+    const button = f.window.document.getElementById("primary");
+    assert.equal(button.textContent, "Try again");
+    button.click();
+    f.take("inspect");
+  } finally {
+    f.close();
+  }
+});
 
 test("terminal access is requested from the menu and does not hide workspace setup", async () => {
   const f = await fixture({ trace: false });

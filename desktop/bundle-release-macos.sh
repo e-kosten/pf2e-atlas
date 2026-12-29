@@ -85,7 +85,7 @@ codesign --remove-signature "$work/bundled-cli"
 node "$desktop/compare-release-cli.mjs" "$work/archived-cli" "$work/bundled-cli"
 node "$root/dev-tools/release/dist/src/cli/smoke-packaged-cli.js" "$bundled" "${tag#v}" full
 mkdir "$work/home"
-HOME="$work/home" "$bundled" desktop-probe | jq -e '.data.version == 1 and .data.status == "needs_setup"'
+printf '%s\n' '{"protocol":2,"intent":{"operation":"readiness"}}' | HOME="$work/home" "$bundled" desktop-probe | jq -e '.data.version == 2 and .data.status == "needs_setup"'
 hdiutil detach "$mount" >/dev/null
 
 cp "$image" "$output"

@@ -247,7 +247,7 @@ impl<'a> ReferenceBuild<'a> {
                         .unwrap_or("unknown")
                 }
                 .into(),
-                source_revision: self.inputs.source_revision().map(str::to_owned),
+                source_revision: self.inputs.source_origin().map(str::to_owned),
                 source_repository: None,
                 source_file: Some(authored.source_file.into()),
                 source_sha256: None,

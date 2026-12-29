@@ -33,6 +33,55 @@ fn completed_seed_build(report: SetupReport) -> Result<crate::SetupBuildReport, 
 }
 
 impl AtlasMaintenance<'_> {
+    /// Authenticate the source before acquiring the export reader. Validate
+    /// the request and publication together in the same admitted snapshot.
+    pub fn open_seed_export(
+        &self,
+        profile: &SearchProfileId,
+    ) -> Result<atlas_index::SqliteIndexReader, String> {
+        let paths = self.runtime.paths();
+        let source = &paths.managed_source_root;
+        let tree=crate::source_acquisition::validate(source)
+            .map_err(|error|format!("Cannot verify the managed source for seed export. Run atlas setup on the producer workspace and retry. {error}"))?;
+        let inputs = crate::setup_freshness::capture_build_inputs(
+            atlas_ingest::BuildArtifactOptions {
+                source_root: source.clone(),
+                output_path: paths.index_path.clone(),
+                manifest_path: None,
+                locale: "en".into(),
+                search_profiles: vec![],
+                reuse_passage_layouts: false,
+                embedding_batch_size: 32,
+            },
+            atlas_ingest::SourceEvidence::Verified(tree),
+        )
+        .map_err(|error| error.to_string())?;
+        let index = self
+            .runtime
+            .open_index()
+            .map_err(|error| error.to_string())?;
+        let requested = atlas_index::read_requested_reference_config(index.workspace_session())
+            .map_err(|error| error.to_string())?
+            .ok_or("the producer workspace has no requested configuration")?;
+        if requested.source_root != *source || requested.manifest_path.is_some() {
+            return Err(
+                "export requires a dedicated workspace prepared from the managed source".into(),
+            );
+        }
+        let context = index.context();
+        if requested.indexing_locale != "en"
+            || !requested.search_profiles.contains(profile)
+            || !crate::setup_freshness::matches_requested_profiles(
+                context,
+                &requested.search_profiles,
+            )
+            || !crate::setup_freshness::matches_complete_pin(&inputs, context)
+        {
+            return Err("The published reference does not match the verified managed English source and requested models. Run atlas setup on the dedicated producer workspace and retry.".into());
+        }
+        Ok(index)
+    }
+
     pub fn verify_local_embedding_seeds(
         &self,
         files: &[crate::LocalEmbeddingSeed],

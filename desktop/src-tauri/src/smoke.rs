@@ -394,15 +394,7 @@ fn run_channels(app: &AppHandle) -> Result<(), String> {
         if config.active.as_arg() != expected {
             return Err("Stable did not retain the expected workspace selection.".into());
         }
-        let cli = Command::new(process::bundled_cli()?)
-            .env("HOME", process::home()?)
-            .arg("desktop-probe")
-            .output()
-            .map_err(display)?;
-        let default: serde_json::Value = serde_json::from_slice(&cli.stdout).map_err(display)?;
-        if !cli.status.success()
-            || default["data"]["workspace"] != serde_json::json!(process::probe(app)?.workspace)
-        {
+        if process::active_selection()?.path != process::probe(app)?.workspace {
             return Err(
                 "The standalone command default differs from the running Stable workspace.".into(),
             );

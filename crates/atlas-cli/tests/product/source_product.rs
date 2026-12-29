@@ -3950,3 +3950,92 @@ fn journal_reader_preserves_page_ownership_and_expands_each_page_once() {
     ]);
     assert_eq!(read["results"][0]["value"]["rules"][0], *inline);
 }
+
+#[test]
+fn cleanup_rejects_install_flags_and_protects_both_managed_copies_with_custom_index() {
+    let home = tempfile::tempdir().unwrap();
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_atlas"));
+        for var in [
+            "HOME",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "XDG_DATA_HOME",
+            "XDG_CACHE_HOME",
+        ] {
+            command.env(var, home.path());
+        }
+        command
+            .args(["setup", "--json", "--index"])
+            .arg(home.path().join("custom/index.sqlite"));
+        command
+    };
+    let data = if cfg!(target_os = "macos") {
+        home.path().join("Library/Application Support")
+    } else {
+        home.path().to_owned()
+    }
+    .join("pf2e-atlas");
+    let cache = home.path().join("cache");
+    fs::create_dir_all(&cache).unwrap();
+    let sentinel = cache.join("preserved");
+    fs::write(&sentinel, "cached").unwrap();
+    for flags in [
+        &["--locale", "en", "clean", "--embeddings"][..],
+        &["--embedding-batch-size=32", "clean", "--embeddings"],
+        &[
+            "--embedding-batch-size",
+            "64",
+            "clean",
+            "--check",
+            "--embeddings",
+        ],
+        &["clean", "--embeddings", "--locale", "en"],
+        &["clean", "--embeddings", "--embedding-batch-size=32"],
+        &["--check", "clean", "--embeddings"],
+        &["--force", "clean", "--embeddings"],
+        &["--desktop-progress", "clean", "--embeddings"],
+    ] {
+        let output = command()
+            .arg("--embedding-cache-path")
+            .arg(&cache)
+            .args(flags)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{flags:?} {output:?}");
+        assert!(sentinel.is_file());
+        assert!(!home.path().join("custom").exists());
+    }
+    for name in [
+        "workspace.sqlite",
+        "separate-workspace.sqlite",
+        "workspace.sqlite-wal",
+        "separate-workspace.sqlite.setup.lock",
+    ] {
+        fs::create_dir_all(&data).unwrap();
+        let protected = data.join(name);
+        fs::write(&protected, "saved").unwrap();
+        for check in [true, false] {
+            let mut cleanup = command();
+            cleanup
+                .args(["clean", "--all", "--yes", "--source"])
+                .arg(&data)
+                .arg("--embedding-cache-path")
+                .arg(&cache);
+            if check {
+                cleanup.arg("--check");
+            }
+            let output = cleanup.output().unwrap();
+            assert!(!output.status.success(), "{output:?}");
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(result["data"]["targets"][0]["status"], "failed");
+            assert_eq!(
+                result["data"]["targets"][1]["status"],
+                if check { "planned" } else { "removed" }
+            );
+            assert_eq!(fs::read_to_string(&protected).unwrap(), "saved");
+        }
+        fs::remove_file(protected).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+    }
+}

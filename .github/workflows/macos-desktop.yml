@@ -43,7 +43,7 @@ jobs:
           test "$(grep -c 'Mach-O 64-bit executable arm64' binaries)" = 2
           cmp target/debug/atlas "$cli"
           home="$(mktemp -d)"
-          HOME="$home" "$cli" desktop-probe | jq -e '.data.version == 1 and .data.status == "needs_setup"'
+          printf '%s\n' '{"protocol":2,"intent":{"operation":"readiness"}}' | HOME="$home" "$cli" desktop-probe | jq -e '.data.version == 2 and .data.status == "needs_setup"'
       # Integration tests can rebuild target/debug/atlas with dev-dependency features.
       - name: Test the native host and CLI desktop commands
         run: |

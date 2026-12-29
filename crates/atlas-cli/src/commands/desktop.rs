@@ -2,15 +2,14 @@
 use std::process::Command;
 use std::{
     io::{self, BufRead, Read, Write},
-    path::PathBuf,
     process::ExitCode,
 };
 
 use atlas_app_model::{AppErrorCode, AppReadinessStatus};
-use atlas_app_service::{AppServiceRetrievalMode, AtlasAppService, AtlasAppServiceOptions};
+use atlas_app_service::{AppServiceRetrievalMode, AtlasAppService};
+use atlas_desktop_protocol::request::{Probe, Request, TransitionAction};
 use atlas_desktop_protocol::workspace_selection::{
-    Config, Role as TransitionWorkspace, TransitionFailure, TransitionFailureKind,
-    TransitionResponse,
+    Role as TransitionWorkspace, TransitionFailure, TransitionFailureKind, TransitionResponse,
 };
 #[cfg(target_os = "macos")]
 use atlas_desktop_protocol::{BUNDLE_ID, EntityLink};
@@ -19,6 +18,7 @@ use atlas_runtime::{
     AtlasPathOverrides, AtlasRuntime, AtlasRuntimeOptions, RuntimeErrorKind, Workspace,
     workspace_file_id,
 };
+#[cfg(target_os = "macos")]
 use clap::Args;
 
 #[cfg(target_os = "macos")]
@@ -49,87 +49,28 @@ pub(crate) fn open(args: OpenArgs) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-#[derive(Debug, Args)]
-pub(crate) struct ProbeArgs {
-    #[arg(long)]
-    index: Option<PathBuf>,
-    #[arg(long)]
-    embedding_cache_path: Option<PathBuf>,
-    #[arg(long)]
-    wait_for_service: bool,
-    #[arg(long, hide = true, conflicts_with = "wait_for_service")]
-    reference_status: bool,
-    #[arg(long, hide = true, conflicts_with_all = ["wait_for_service", "reference_status"])]
-    update_compatibility: bool,
-    #[arg(long, hide = true, value_parser = parse_managed_role)]
-    transition_workspace: Option<TransitionWorkspace>,
-    #[arg(long, hide = true, requires = "transition_workspace")]
-    reserve_transition: bool,
-    #[arg(long, hide = true, conflicts_with_all = ["transition_workspace", "update_compatibility", "reference_status", "wait_for_service", "index"])]
-    workspace_selection: Option<SelectionAction>,
-}
-
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
-enum SelectionAction {
-    Get,
-    Save,
-    RecoverOriginal,
-}
-
-fn parse_managed_role(value: &str) -> Result<TransitionWorkspace, &'static str> {
-    match value {
-        "original" => Ok(TransitionWorkspace::Original),
-        "separate" => Ok(TransitionWorkspace::Separate),
-        _ => Err("Expected original or separate workspace."),
-    }
-}
-
-fn selection(action: SelectionAction) -> Result<ExitCode, String> {
-    let config = match action {
-        SelectionAction::Get => {
-            use atlas_desktop_protocol::workspace_selection::{
-                ManagedWorkspaceInfo, SelectionSnapshot,
-            };
-            let config = atlas_runtime::load_workspace_selection()?;
-            let workspaces = [TransitionWorkspace::Original, TransitionWorkspace::Separate]
-                .into_iter()
-                .map(|role| {
-                    let path = atlas_runtime::managed_workspace_path(role)
-                        .map_err(|error| error.to_string())?;
-                    let path = Workspace::at(&path)
-                        .map_err(|error| error.to_string())?
-                        .path()
-                        .to_path_buf();
-                    let exists = match std::fs::symlink_metadata(&path) {
-                        Ok(_) => true,
-                        Err(error) if error.kind() == io::ErrorKind::NotFound => false,
-                        Err(error) => return Err(error.to_string()),
-                    };
-                    Ok(ManagedWorkspaceInfo { role, path, exists })
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            atlas_cli_support::write_json_data(SelectionSnapshot { config, workspaces })?;
-            return Ok(ExitCode::SUCCESS);
-        }
-        SelectionAction::RecoverOriginal => atlas_runtime::recover_original_workspace_selection()?,
-        SelectionAction::Save => {
-            let mut line = String::new();
-            io::stdin()
-                .lock()
-                .take(65_537)
-                .read_line(&mut line)
-                .map_err(|error| error.to_string())?;
-            if line.len() > 65_536 || !line.ends_with('\n') {
-                return Err("Invalid workspace selection.".into());
-            }
-            let mut config: Config =
-                serde_json::from_str(&line).map_err(|error| error.to_string())?;
-            atlas_runtime::save_workspace_selection(&mut config)?;
-            config
-        }
-    };
-    atlas_cli_support::write_json_data(config)?;
+fn response(data: impl serde::Serialize) -> Result<ExitCode, String> {
+    atlas_cli_support::write_json_data(data)?;
     Ok(ExitCode::SUCCESS)
+}
+
+fn inventory() -> Result<ExitCode, String> {
+    use atlas_desktop_protocol::workspace_selection::{ManagedWorkspaceInfo, SelectionSnapshot};
+    let config = atlas_runtime::load_workspace_selection()?;
+    let workspaces = [TransitionWorkspace::Original, TransitionWorkspace::Separate]
+        .into_iter()
+        .map(|role| {
+            let path =
+                atlas_runtime::managed_workspace_path(role).map_err(|err| err.to_string())?;
+            let path = Workspace::at(&path)
+                .map_err(|err| err.to_string())?
+                .path()
+                .to_owned();
+            let exists = path.try_exists().map_err(|err| err.to_string())?;
+            Ok(ManagedWorkspaceInfo { role, path, exists })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
+    response(SelectionSnapshot { config, workspaces })
 }
 
 fn transition_storage_error(error: atlas_runtime::StorageError) -> TransitionFailure {
@@ -148,66 +89,33 @@ fn transition_storage_error(error: atlas_runtime::StorageError) -> TransitionFai
 }
 
 fn check_transition(
-    args: &ProbeArgs,
     role: TransitionWorkspace,
+    ledger: atlas_runtime::MigrationLedger,
+    action: TransitionAction,
+    mut input: impl Read,
 ) -> Result<ExitCode, TransitionFailure> {
     let selected = atlas_runtime::managed_workspace_path(role).map_err(|err| err.to_string())?;
     let other =
         atlas_runtime::managed_workspace_path(role.other()).map_err(|err| err.to_string())?;
     let path = &selected;
-    let mut input = io::stdin().lock();
-    let mut line = String::new();
-    (&mut input)
-        .take(65_537)
-        .read_line(&mut line)
-        .map_err(|err| err.to_string())?;
-    if line.len() > 65_536 || !line.ends_with('\n') {
-        return Err("Invalid update migration history.".into());
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct SeedSource {
-        workspace: PathBuf,
-        key: String,
-        schema: u32,
-        file_id: (u64, u64),
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Initialization {
-        workspace: PathBuf,
-        key: String,
-    }
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    struct Request {
-        ledger: atlas_runtime::MigrationLedger,
-        seed: Option<SeedSource>,
-        initialize: Option<Initialization>,
-    }
-    let Request {
-        ledger,
-        seed,
-        initialize,
-    } = serde_json::from_str(&line).map_err(|err| err.to_string())?;
-    if let Some(initialization) = initialize {
-        if seed.is_some() || args.reserve_transition {
-            return Err("Invalid workspace initialization request.".into());
-        }
+    let reserve = matches!(action, TransitionAction::Reserve {});
+    if let TransitionAction::Claim { workspace, key } = &action {
         let destination = Workspace::at(path).map_err(|err| err.to_string())?;
-        if destination.path() != initialization.workspace {
+        if destination.path() != workspace {
             return Err("The selected workspace moved before initialization.".into());
         }
-        atlas_runtime::claim_desktop_workspace(destination.path(), &initialization.key)
+        atlas_runtime::claim_desktop_workspace(destination.path(), key)
             .map_err(transition_storage_error)?;
     }
-    if let Some(seed) = seed {
-        if args.reserve_transition {
-            return Err("Cannot create a copy while reserving a workspace.".into());
-        }
+    if let TransitionAction::Seed {
+        workspace,
+        file_id,
+        key,
+        schema,
+    } = action
+    {
         let verify_source = || {
-            if other.canonicalize()? != seed.workspace || workspace_file_id(&other)? != seed.file_id
-            {
+            if other.canonicalize()? != workspace || workspace_file_id(&other)? != file_id {
                 return Err(atlas_runtime::StorageError::Migration(
                     "The source workspace changed. Review the switch again.".into(),
                 ));
@@ -215,7 +123,7 @@ fn check_transition(
             Ok(())
         };
         verify_source().map_err(|err| err.to_string())?;
-        atlas_runtime::seed_desktop_copy(&other, path, &seed.key, seed.schema, verify_source)
+        atlas_runtime::seed_desktop_copy(&other, path, &key, schema, verify_source)
             .map_err(transition_storage_error)?;
     }
     let workspace = Workspace::at(path).map_err(|err| err.to_string())?;
@@ -224,7 +132,7 @@ fn check_transition(
     let mut initialization = None;
     let state = match std::fs::symlink_metadata(path) {
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
-            if args.reserve_transition {
+            if reserve {
                 initialization = Some(
                     workspace
                         .begin_initialization()
@@ -236,7 +144,7 @@ fn check_transition(
         }
         Err(err) => return Err(err.to_string().into()),
         Ok(_) => {
-            if args.reserve_transition {
+            if reserve {
                 setup = Some(workspace.setup_guard().map_err(transition_storage_error)?);
                 update = Some(workspace.update_owner().map_err(transition_storage_error)?);
             }
@@ -265,7 +173,7 @@ fn check_transition(
     // This private duplex protocol has one response line while reservation
     // helpers keep stdin open. The ordinary pretty CLI envelope is multiline.
     println!("{}", serde_json::json!({ "status": "ok", "data": state }));
-    if args.reserve_transition {
+    if reserve {
         io::stdout().flush().map_err(|err| err.to_string())?;
         io::copy(&mut input, &mut io::sink()).map_err(|err| err.to_string())?;
     }
@@ -273,43 +181,78 @@ fn check_transition(
     Ok(ExitCode::SUCCESS)
 }
 
-pub(crate) fn probe(args: ProbeArgs) -> Result<ExitCode, String> {
-    if let Some(action) = args.workspace_selection {
-        return selection(action);
+pub(crate) fn probe() -> Result<ExitCode, String> {
+    let mut input = io::stdin().lock();
+    let mut line = String::new();
+    (&mut input)
+        .take(65_537)
+        .read_line(&mut line)
+        .map_err(|err| err.to_string())?;
+    if line.len() > 65_536 || !line.ends_with('\n') {
+        return Err("Invalid desktop request.".into());
     }
-    if let Some(role) = args.transition_workspace {
-        return Ok(match check_transition(&args, role) {
-            Ok(code) => code,
-            Err(error) => {
-                println!(
-                    "{}",
-                    serde_json::to_string(&TransitionResponse::Error { error })
-                        .map_err(|err| err.to_string())?
-                );
-                ExitCode::from(2)
-            }
-        });
-    }
-    if args.update_compatibility {
-        let (commit, version) = atlas_maintenance::desktop_reference_baseline();
-        atlas_cli_support::write_json_data(serde_json::json!({
-            "workspaceSchema": atlas_runtime::WORKSPACE_SCHEMA_VERSION,
-            "migrationLedger": atlas_runtime::desktop_migration_ledger(),
-            "foundryCommit": commit,
-            "foundryVersion": version,
-        }))?;
-        return Ok(ExitCode::SUCCESS);
-    }
-    let runtime = AtlasRuntime::resolve(AtlasRuntimeOptions {
-        overrides: AtlasPathOverrides {
-            index_path: args.index.clone(),
-            embedding_cache_root: args.embedding_cache_path.clone(),
+    let request: Request<Probe<atlas_runtime::MigrationLedger>> =
+        serde_json::from_str(&line).map_err(|err| err.to_string())?;
+    let (index, wait_for_service, reference_status) = match request.checked()? {
+        Probe::Readiness { index } => (index, false, false),
+        Probe::WaitForUpgrade { index } => (Some(index), true, false),
+        Probe::Reference { index } => (Some(index), false, true),
+        Probe::Active {} => {
+            return response(
+                atlas_runtime::active_workspace_selection().map_err(|err| err.to_string())?,
+            );
+        }
+        Probe::Selection {} => return response(atlas_runtime::load_workspace_selection()?),
+        Probe::Inventory {} => return inventory(),
+        Probe::Observe {} => return response(atlas_runtime::observe_workspace_selection()?),
+        Probe::RecoverOriginal { reviewed } => {
+            return response(atlas_runtime::recover_original_workspace_selection(
+                &reviewed,
+            )?);
+        }
+        Probe::Save { mut config } => {
+            atlas_runtime::save_workspace_selection(&mut config)?;
+            return response(config);
+        }
+        Probe::Transition {
+            role,
+            ledger,
+            action,
+        } => {
+            return Ok(match check_transition(role, ledger, action, input) {
+                Ok(code) => code,
+                Err(error) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string(&TransitionResponse::Error { error })
+                            .map_err(|err| err.to_string())?
+                    );
+                    ExitCode::from(2)
+                }
+            });
+        }
+        Probe::Descriptor {} => {
+            let (commit, version) = atlas_maintenance::desktop_reference_baseline();
+            atlas_cli_support::write_json_data(serde_json::json!({
+                "workspaceSchema": atlas_runtime::WORKSPACE_SCHEMA_VERSION,
+                "migrationLedger": atlas_runtime::desktop_migration_ledger(),
+                "foundryCommit": commit,
+                "foundryVersion": version,
+            }))?;
+            return Ok(ExitCode::SUCCESS);
+        }
+    };
+    let runtime = std::sync::Arc::new(
+        AtlasRuntime::resolve(AtlasRuntimeOptions {
+            overrides: AtlasPathOverrides {
+                index_path: index,
+                ..Default::default()
+            },
             ..Default::default()
-        },
-        ..Default::default()
-    })
-    .map_err(|error| error.to_string())?;
-    if args.reference_status {
+        })
+        .map_err(|error| error.to_string())?,
+    );
+    if reference_status {
         let status =
             atlas_maintenance::AtlasMaintenance::new(&runtime).desktop_reference_status()?;
         let readiness = runtime.search_profile_readiness(&status.published_profiles);
@@ -327,6 +270,7 @@ pub(crate) fn probe(args: ProbeArgs) -> Result<ExitCode, String> {
             })
             .collect();
         atlas_cli_support::write_json_data(ReferenceStatus {
+            workspace_key: status.workspace_key,
             version: VERSION,
             workspace: status.workspace,
             generation: status.generation,
@@ -355,12 +299,10 @@ pub(crate) fn probe(args: ProbeArgs) -> Result<ExitCode, String> {
         };
         (status, error.to_string())
     } else {
-        let service = AtlasAppService::start(AtlasAppServiceOptions {
-            index_path: args.index,
-            embedding_cache_root: args.embedding_cache_path,
-            retrieval_mode: AppServiceRetrievalMode::OnDemandNoQueryInference,
-            ..Default::default()
-        })
+        let service = AtlasAppService::from_runtime(
+            runtime.clone(),
+            AppServiceRetrievalMode::OnDemandNoQueryInference,
+        )
         .map_err(|error| error.into_app_error().message)?;
         let readiness = service.readiness();
         let status = if let Some(error) = &readiness.workspace_error {
@@ -385,7 +327,7 @@ pub(crate) fn probe(args: ProbeArgs) -> Result<ExitCode, String> {
         };
         (status, readiness.message)
     };
-    if args.wait_for_service && status == WorkspaceStatus::UpgradeRequired {
+    if wait_for_service && status == WorkspaceStatus::UpgradeRequired {
         let workspace = Workspace::existing(&workspace).map_err(|error| error.to_string())?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(6);
         loop {

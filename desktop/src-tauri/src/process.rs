@@ -6,11 +6,12 @@ use std::{
     time::Duration,
 };
 
+use atlas_desktop_protocol::request::{Completion, Probe, Request, Setup, TransitionAction};
 use atlas_desktop_protocol::workspace_selection::{
-    TransitionFailure, TransitionFailureKind, TransitionResponse,
+    ActiveSelection, Observation, TransitionFailure, TransitionFailureKind, TransitionResponse,
 };
 use atlas_desktop_protocol::{
-    LauncherReady, ReferenceRefreshResult, ReferenceStatus, SetupPublication, SetupStage, VERSION,
+    LauncherReady, ReferenceRefreshResult, ReferenceStatus, SetupPublication, VERSION,
     WorkspaceProbe,
 };
 use serde::de::DeserializeOwned;
@@ -102,11 +103,7 @@ fn routed(app: &AppHandle, subcommand: &str) -> Result<Command, String> {
 }
 
 pub(crate) fn migration_ledger() -> Result<Value, String> {
-    let output = command()?
-        .args(["desktop-probe", "--update-compatibility"])
-        .output()
-        .map_err(display)?;
-    let facts: Value = decode(&output.stdout)?;
+    let facts: Value = request(Probe::Descriptor {})?;
     facts
         .get("migrationLedger")
         .cloned()
@@ -114,49 +111,70 @@ pub(crate) fn migration_ledger() -> Result<Value, String> {
 }
 
 pub(crate) fn load_workspace_selection() -> Result<crate::workspace_switch::Config, String> {
-    Ok(workspace_selection_snapshot()?.config)
+    request(Probe::Selection {})
+}
+
+pub(crate) fn active_selection() -> Result<ActiveSelection, String> {
+    request(Probe::Active {})
 }
 
 pub(crate) fn workspace_selection_snapshot()
 -> Result<atlas_desktop_protocol::workspace_selection::SelectionSnapshot, String> {
-    selection("get", None)
+    request(Probe::Inventory {})
 }
 
 pub(crate) fn save_workspace_selection(
     config: &mut crate::workspace_switch::Config,
 ) -> Result<(), String> {
-    *config = selection("save", Some(config))?;
+    *config = request(Probe::Save {
+        config: Box::new(config.clone()),
+    })?;
     Ok(())
 }
 
-pub(crate) fn recover_original_workspace_selection()
--> Result<crate::workspace_switch::Config, String> {
-    selection("recover-original", None)
+pub(crate) fn observe_selection() -> Result<Observation, String> {
+    request(Probe::Observe {})
 }
 
-fn selection<T: DeserializeOwned>(
-    action: &str,
-    config: Option<&crate::workspace_switch::Config>,
-) -> Result<T, String> {
+pub(crate) fn recover_original_workspace_selection(
+    reviewed: Observation,
+) -> Result<crate::workspace_switch::Config, String> {
+    request(Probe::RecoverOriginal { reviewed })
+}
+
+fn send(intent: Probe<Value>) -> Result<Child, String> {
+    let mut payload = serde_json::to_vec(&Request::new(intent)).map_err(display)?;
+    payload.push(b'\n');
+    if payload.len() > 65_536 {
+        return Err("Atlas desktop request exceeds the supported size.".into());
+    }
     let mut child = command()?
-        .args(["desktop-probe", "--workspace-selection", action])
+        .arg("desktop-probe")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(display)?;
-    if let Some(config) = config {
-        let mut pipe = child
-            .stdin
-            .take()
-            .ok_or("Atlas selection pipe is missing.")?;
-        serde_json::to_writer(&mut pipe, config).map_err(display)?;
-        pipe.write_all(b"\n").map_err(display)?;
-    } else {
+    if let Err(error) = child
+        .stdin
+        .as_mut()
+        .ok_or("Atlas selection pipe is missing.")?
+        .write_all(&payload)
+    {
         child.stdin.take();
+        let _ = child.wait();
+        return Err(display(error));
     }
-    let output = child.wait_with_output().map_err(display)?;
-    decode(&output.stdout)
+    Ok(child)
+}
+
+fn request<T: DeserializeOwned>(intent: Probe<Value>) -> Result<T, String> {
+    let output = send(intent)?.wait_with_output().map_err(display)?;
+    let value = decode(&output.stdout)?;
+    if !output.status.success() {
+        return Err("The bundled Atlas command could not finish the request.".into());
+    }
+    Ok(value)
 }
 
 pub(crate) struct TransitionReservation {
@@ -176,16 +194,23 @@ pub(crate) fn inspect_transition(
     ledger: &Value,
     seed: Option<&Admission>,
 ) -> Result<Admission, TransitionFailure> {
-    Ok(transition(role, ledger, seed, None, false)?
-        .admission
-        .clone())
+    let action = match seed {
+        Some(source) => TransitionAction::Seed {
+            workspace: source.workspace.clone(),
+            key: source.key.clone().ok_or("Missing source identity.")?,
+            schema: source.schema.ok_or("Missing source schema.")?,
+            file_id: source.file_id.ok_or("Missing source file identity.")?,
+        },
+        None => TransitionAction::Inspect {},
+    };
+    Ok(transition(role, ledger, action)?.admission.clone())
 }
 
 pub(crate) fn reserve_transition(
     role: Role,
     ledger: &Value,
 ) -> Result<TransitionReservation, String> {
-    transition(role, ledger, None, None, true)
+    transition(role, ledger, TransitionAction::Reserve {})
         .map_err(|error| transition_error(error, "Atlas", "the selected data"))
 }
 
@@ -197,9 +222,10 @@ pub(crate) fn claim_transition(
     Ok(transition(
         admission.role,
         ledger,
-        None,
-        Some((&admission.workspace, key)),
-        false,
+        TransitionAction::Claim {
+            workspace: admission.workspace.clone(),
+            key: key.to_owned(),
+        },
     )
     .map_err(|error| transition_error(error, "Atlas", "the selected data"))?
     .admission
@@ -209,39 +235,14 @@ pub(crate) fn claim_transition(
 fn transition(
     role: Role,
     ledger: &Value,
-    seed: Option<&Admission>,
-    initialize: Option<(&PathBuf, &str)>,
-    reserve: bool,
+    action: TransitionAction,
 ) -> Result<TransitionReservation, TransitionFailure> {
-    let mut command = command()?;
-    command.args(["desktop-probe", "--transition-workspace", role.as_arg()]);
-    if reserve {
-        command.arg("--reserve-transition");
-    }
-    let mut payload = serde_json::to_vec(&serde_json::json!({
-        "ledger": ledger,
-        "initialize": initialize.map(|(workspace, key)| serde_json::json!({"workspace": workspace, "key": key})),
-        "seed": seed.map(|source| serde_json::json!({
-            "workspace": source.workspace, "key": source.key, "schema": source.schema, "file_id": source.file_id,
-        }))
-    })).map_err(display)?;
-    payload.push(b'\n');
-    if payload.len() > 65_536 {
-        return Err("Atlas migration ledger exceeds the supported size.".into());
-    }
-    let mut child = command
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(display)?;
+    let mut child = send(Probe::Transition {
+        role,
+        ledger: ledger.clone(),
+        action,
+    })?;
     let result = (|| {
-        child
-            .stdin
-            .as_mut()
-            .ok_or("Could not open the workspace check pipe.")?
-            .write_all(&payload)
-            .map_err(display)?;
         let stdout = child
             .stdout
             .take()
@@ -280,27 +281,31 @@ pub(crate) fn transition_error(error: TransitionFailure, release: &str, data: &s
 }
 
 pub fn probe(app: &AppHandle) -> Result<WorkspaceProbe, String> {
-    probe_with(app, &[])
-}
-
-pub(crate) fn probe_default() -> Result<WorkspaceProbe, String> {
-    read_probe(command()?.arg("desktop-probe"))
+    read_probe(Probe::Readiness {
+        index: app.state::<Desktop>().workspace_route.index()?,
+    })
 }
 
 pub fn reference_status(app: &AppHandle) -> Result<ReferenceStatus, String> {
-    let output = routed(app, "desktop-probe")?
-        .arg("--reference-status")
-        .output()
-        .map_err(display)?;
-    let status: ReferenceStatus = decode(&output.stdout)?;
-    if !output.status.success() || status.version != VERSION {
+    let index = app
+        .state::<Desktop>()
+        .workspace_route
+        .index()?
+        .ok_or("Atlas has no selected workspace.")?;
+    let status: ReferenceStatus = request(Probe::Reference { index })?;
+    if status.version != VERSION {
         return Err("Atlas could not verify the workspace reference status.".into());
     }
     Ok(status)
 }
 
 pub fn wait_for_upgrade(app: &AppHandle) -> Result<(), serde_json::Value> {
-    let probe = probe_with(app, &["--wait-for-service"])?;
+    let index = app
+        .state::<Desktop>()
+        .workspace_route
+        .index()?
+        .ok_or("Atlas has no selected workspace.")?;
+    let probe = read_probe(Probe::WaitForUpgrade { index })?;
     if probe.status == atlas_desktop_protocol::WorkspaceStatus::Busy {
         return Err(
             serde_json::json!({"code": "workspace_upgrade_busy", "message": probe.message}),
@@ -309,14 +314,9 @@ pub fn wait_for_upgrade(app: &AppHandle) -> Result<(), serde_json::Value> {
     Ok(())
 }
 
-fn probe_with(app: &AppHandle, args: &[&str]) -> Result<WorkspaceProbe, String> {
-    read_probe(routed(app, "desktop-probe")?.args(args))
-}
-
-fn read_probe(command: &mut Command) -> Result<WorkspaceProbe, String> {
-    let output = command.output().map_err(display)?;
-    let probe: WorkspaceProbe = decode(&output.stdout)?;
-    if !output.status.success() || probe.version != VERSION {
+fn read_probe(intent: Probe<Value>) -> Result<WorkspaceProbe, String> {
+    let probe: WorkspaceProbe = request(intent)?;
+    if probe.version != VERSION {
         return Err("The app and bundled Atlas command use different readiness protocols.".into());
     }
     Ok(probe)
@@ -385,12 +385,62 @@ impl Launcher {
     }
 }
 
-pub enum SetupMode<'a> {
-    Ordinary,
-    UpgradeWorkspace,
-    Staged(SetupStage),
-    Reference(&'a str),
-    Models(&'a str, &'a atlas_desktop_protocol::ModelSelection, bool),
+#[derive(Debug)]
+pub struct SetupError {
+    pub code: &'static str,
+    pub message: String,
+}
+
+impl From<String> for SetupError {
+    fn from(message: String) -> Self {
+        Self {
+            code: "failed",
+            message,
+        }
+    }
+}
+
+impl From<&str> for SetupError {
+    fn from(message: &str) -> Self {
+        message.to_owned().into()
+    }
+}
+
+impl From<SetupError> for Value {
+    fn from(error: SetupError) -> Self {
+        match error.code {
+            "failed" => error.message.into(),
+            code => serde_json::json!({"code":code,"message":error.message}),
+        }
+    }
+}
+
+fn completion(output: &[u8], success: bool) -> Result<(), SetupError> {
+    let result = decode::<Request<Completion>>(output)
+        .ok()
+        .and_then(|response| response.checked().ok())
+        .unwrap_or(Completion::Unknown {});
+    Err(match result {
+        Completion::Ready {} if success => return Ok(()),
+        Completion::Busy { message } => SetupError {
+            code: "workspace_busy",
+            message,
+        },
+        Completion::Cancelled {} => SetupError {
+            code: "cancelled",
+            message: "Setup was interrupted. Run setup again to continue.".into(),
+        },
+        Completion::SeedUnavailable { message } => SetupError {
+            code: "embedding_seed_unavailable",
+            message,
+        },
+        Completion::Failed { message } => message.into(),
+        Completion::Unknown {} | Completion::Ready {} => SetupError {
+            code: "unknown",
+            message: "Atlas could not confirm the result. Check the current reference status."
+                .into(),
+        },
+    })
 }
 
 pub enum SetupEvent {
@@ -400,47 +450,21 @@ pub enum SetupEvent {
 
 pub fn setup(
     app: &AppHandle,
-    mode: SetupMode<'_>,
-    build_embeddings_locally: bool,
+    mode: Setup,
     progress: impl Fn(Value) + Send + 'static,
     event_received: impl Fn(SetupEvent) + Send + 'static,
     hold: impl FnOnce(ChildStdin),
-) -> Result<(), Value> {
+) -> Result<(), SetupError> {
     let mut command = routed(app, "setup")?;
-    command.args(["--json", "--desktop-progress", "--desktop-cancel-on-eof"]);
-    match mode {
-        SetupMode::Staged(stage) => command.args([
-            "--desktop-stage",
-            match stage {
-                SetupStage::FirstRun => "first-run",
-                SetupStage::Resume => "resume",
-            },
-        ]),
-        SetupMode::Reference(offer) => command.args(["--desktop-reference-offer", offer]),
-        SetupMode::Models(offer, selection, default_only) => {
-            if default_only {
-                command.arg("--desktop-set-default");
-            }
-            command
-                .args([
-                    "--desktop-reference-offer",
-                    offer,
-                    "--desktop-model-selection",
-                ])
-                .arg(serde_json::to_string(selection).map_err(display)?)
-        }
-        SetupMode::UpgradeWorkspace => command.arg("--desktop-upgrade-workspace"),
-        SetupMode::Ordinary => &mut command,
-    };
-    if build_embeddings_locally {
-        command.arg("--build-embeddings-locally");
-    }
+    command
+        .args(["--json", "--desktop-request"])
+        .arg(serde_json::to_string(&Request::new(&mode)).map_err(display)?);
     #[cfg(all(debug_assertions, target_os = "macos"))]
-    if matches!(mode, SetupMode::Reference(_)) && crate::smoke::reference_mode() {
+    if matches!(mode, Setup::Refresh { .. }) && crate::smoke::reference_mode() {
         crate::smoke::record_setup();
     }
     #[cfg(all(debug_assertions, target_os = "macos"))]
-    if matches!(mode, SetupMode::Ordinary | SetupMode::Staged(_))
+    if matches!(mode, Setup::Prepare { .. } | Setup::Stage { .. })
         && let Some(source) = crate::smoke::source()?
     {
         crate::smoke::record_setup();
@@ -465,7 +489,7 @@ pub fn setup(
     let progress_reader = std::thread::spawn(move || {
         for line in BufReader::new(stderr).lines().map_while(Result::ok) {
             if let Ok(event) = serde_json::from_str::<Value>(&line)
-                && event["version"] == VERSION
+                && event["version"] == atlas_desktop_protocol::PROGRESS_VERSION
             {
                 progress(event);
             } else if let Ok(event) = serde_json::from_str::<SetupPublication>(&line)
@@ -482,36 +506,7 @@ pub fn setup(
     });
     let output = child.wait_with_output().map_err(display)?;
     let _ = progress_reader.join();
-    if output.status.code() == Some(130) {
-        return Err("Setup was interrupted. Run setup again to continue.".into());
-    }
-    let report: Value = decode(&output.stdout)?;
-    if output.status.success() && report["ready"] == true {
-        return Ok(());
-    }
-    let reasons = report["not_ready_reasons"].as_array();
-    let reason = reasons.and_then(|reasons| {
-        reasons
-            .iter()
-            .rev()
-            .find(|reason| reason["status"] == "failed")
-            .or_else(|| {
-                reasons
-                    .iter()
-                    .rev()
-                    .find(|reason| reason["status"] == "blocked")
-            })
-            .or_else(|| reasons.first())
-    });
-    let message = reason
-        .and_then(|reason| reason["message"].as_str())
-        .unwrap_or("Setup could not finish. Check the workspace and try again.");
-    if reason.is_some_and(|reason| reason["code"] == "embedding_seed_unavailable") {
-        return Err(
-            serde_json::json!({ "code": "embedding_seed_unavailable", "message": message }),
-        );
-    }
-    Err(message.into())
+    completion(&output.stdout, output.status.success())
 }
 
 fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
@@ -528,4 +523,61 @@ fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
 
 fn display(error: impl std::fmt::Display) -> String {
     error.to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn setup_uses_the_typed_result_even_when_failure_copy_looks_like_cancellation() {
+        let output = |intent| {
+            serde_json::to_vec(&serde_json::json!({"status":"ok","data":Request::new(intent)}))
+                .unwrap()
+        };
+        let failure = completion(
+            &output(Completion::Failed {
+                message: "Setup was interrupted.?!".into(),
+            }),
+            false,
+        )
+        .unwrap_err();
+        assert_eq!(failure.code, "failed");
+        assert_eq!(
+            completion(&output(Completion::Cancelled {}), false)
+                .unwrap_err()
+                .code,
+            "cancelled"
+        );
+        assert_eq!(
+            completion(
+                &output(Completion::Busy {
+                    message: "Busy.".into()
+                }),
+                false
+            )
+            .unwrap_err()
+            .code,
+            "workspace_busy"
+        );
+        assert_eq!(
+            completion(
+                &output(Completion::SeedUnavailable {
+                    message: "No seed!".into()
+                }),
+                false
+            )
+            .unwrap_err()
+            .code,
+            "embedding_seed_unavailable"
+        );
+        assert_eq!(completion(b"", true).unwrap_err().code, "unknown");
+        assert_eq!(
+            completion(&output(Completion::Ready {}), false)
+                .unwrap_err()
+                .code,
+            "unknown"
+        );
+        assert!(completion(&output(Completion::Ready {}), true).is_ok());
+    }
 }

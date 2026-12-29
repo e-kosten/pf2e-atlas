@@ -1242,3 +1242,73 @@ fn setup_uses_bundled_supplement_without_creating_or_reading_a_disk_cache() {
         assert_eq!(fs::read(&cache).unwrap(), b"unrelated old cache contents");
     }
 }
+
+#[test]
+fn failed_managed_acquisition_preserves_valid_intent_and_an_older_readable_publication() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = paths(dir.path());
+    source(&paths);
+    assert!(crate::setup::ensure_setup(&paths, options(false)).ready);
+    let original = paths.source_root.clone();
+    let before = open_reader(&paths.index_path)
+        .unwrap()
+        .artifact_instance()
+        .generation();
+    // Prevent acquisition before network access while retaining a valid requested path.
+    let blocked = dir.path().join("blocked-cache");
+    fs::write(&blocked, "unavailable directory").unwrap();
+    paths.managed_source_root =
+        blocked.join(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT);
+    paths.source_root.clone_from(&paths.managed_source_root);
+    let failed = crate::setup::ensure_setup(
+        &paths,
+        SetupOptions {
+            offline: false,
+            ..options(false)
+        },
+    );
+    assert!(!failed.ready);
+    assert!(
+        failed
+            .actions
+            .iter()
+            .any(|action| action.kind == SetupActionKind::FetchSource
+                && action.status == SetupActionStatus::Failed)
+    );
+    let reader = open_reader(&paths.index_path).unwrap();
+    assert_eq!(reader.artifact_instance().generation(), before);
+    let request = atlas_index::read_requested_reference_config(reader.workspace_session())
+        .unwrap()
+        .unwrap();
+    assert_eq!(request.source_root, paths.managed_source_root);
+    assert!(crate::source_acquisition::validate(&request.source_root).is_err());
+    drop(reader);
+    paths.source_root = original;
+    let missing = crate::setup::ensure_setup(
+        &paths,
+        SetupOptions {
+            locale: Some("fr".into()),
+            ..options(false)
+        },
+    );
+    assert!(!missing.ready);
+    let reader = open_reader(&paths.index_path).unwrap();
+    assert_eq!(reader.artifact_instance().generation(), before);
+    assert_eq!(
+        atlas_index::read_requested_reference_config(reader.workspace_session())
+            .unwrap()
+            .unwrap()
+            .indexing_locale,
+        "fr"
+    );
+    drop(reader);
+    fs::write(paths.source_root.join("static/lang/fr.json"), "{}").unwrap();
+    assert!(crate::setup::ensure_setup(&paths, options(false)).ready);
+    assert_eq!(
+        open_reader(&paths.index_path)
+            .unwrap()
+            .context()
+            .indexing_locale,
+        "fr"
+    );
+}

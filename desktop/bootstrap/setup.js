@@ -294,7 +294,7 @@ function show(inspection, auto) {
   };
   const pending = inspection.workspace_recovery;
   const revision = pending?.revision ?? null;
-  const original = () => recoverWorkspace({ kind: "open_original", revision });
+  const original = () => recoverWorkspace({ kind: "open_original", revision, review: inspection.original_review });
   const selected = () => recoverWorkspace({ kind: "open_selected", revision });
   const selectedLabel = pending?.role === "separate"
     ? "Open my separate workspace"
@@ -310,8 +310,10 @@ function show(inspection, auto) {
     } else if (pending) {
       action(ui.primary, selectedLabel, selected);
       if (pending.role === "separate") action(ui.secondary, "Open my original workspace", original);
-    } else {
+    } else if (inspection.original_review) {
       action(ui.primary, "Open my original workspace", original);
+    } else {
+      action(ui.primary, "Try again", () => refresh(false));
     }
     return;
   }

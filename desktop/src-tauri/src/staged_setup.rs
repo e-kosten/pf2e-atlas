@@ -8,6 +8,7 @@ use std::sync::{
     mpsc,
 };
 
+use atlas_desktop_protocol::request::Setup;
 use atlas_desktop_protocol::{
     LauncherReady, ModelSelection, ReferenceRefreshOutcome, ReferenceRefreshResult,
     ReferenceStatus, SetupPublication, SetupStage,
@@ -202,8 +203,8 @@ fn matches_selection(status: &ReferenceStatus, selection: &ModelSelection) -> bo
 
 fn same_workspace(before: &ReferenceStatus, after: &ReferenceStatus) -> bool {
     before.workspace == after.workspace
-        && before.generation.rsplit_once(':').map(|(key, _)| key)
-            == after.generation.rsplit_once(':').map(|(key, _)| key)
+        && !before.workspace_key.is_empty()
+        && before.workspace_key == after.workspace_key
 }
 
 fn store_reference(
@@ -338,8 +339,13 @@ fn begin(
     stage: SetupStage,
     authorized: impl FnOnce() -> bool,
 ) -> Result<AdmittedSetup, String> {
+    let desktop = app.state::<Desktop>();
+    let _operation = desktop
+        .operation
+        .try_lock()
+        .map_err(|_| "Atlas is already working.")?;
     begin_setup(
-        &app.state::<Desktop>(),
+        &desktop,
         start,
         stage,
         || Ok(crate::workspace_switch::load(app)?.pending.is_some()),
@@ -354,10 +360,6 @@ fn begin_setup(
     preflight: impl FnOnce() -> Result<bool, String>,
     authorized: impl FnOnce() -> bool,
 ) -> Result<AdmittedSetup, String> {
-    let _operation = desktop
-        .operation
-        .try_lock()
-        .map_err(|_| "Atlas is already working.")?;
     let stale = || "Atlas setup state changed. Try again.".to_owned();
     if desktop.setup_jobs.active() || desktop.quitting.load(Ordering::Acquire) {
         return Err(stale());
@@ -469,10 +471,16 @@ pub fn from_bootstrap(
     job: BootstrapJob,
     stage: SetupStage,
     local: bool,
+    operation: std::sync::MutexGuard<'_, ()>,
 ) -> Result<String, Value> {
-    let setup = begin(&app, Start::Bootstrap(job.attempt()), stage, || {
-        lock(&app.state::<Desktop>().bootstrap_jobs).owns_prepare(&job)
-    })?;
+    let setup = begin_setup(
+        &app.state::<Desktop>(),
+        Start::Bootstrap(job.attempt()),
+        stage,
+        || Ok(crate::workspace_switch::load(&app)?.pending.is_some()),
+        || lock(&app.state::<Desktop>().bootstrap_jobs).owns_prepare(&job),
+    )?;
+    drop(operation);
     run(app, Some(job), setup, local)?;
     Ok("Your workspace is ready.".into())
 }
@@ -529,18 +537,29 @@ fn run(
     let progress_app = app.clone();
     let progress_window = bootstrap.clone();
     let mode = match &job {
-        Job::Staged(stage) => process::SetupMode::Staged(*stage),
+        Job::Staged(stage) => Setup::Stage {
+            stage: *stage,
+            local,
+        },
         Job::Reference(job) => match &job.models {
-            Some((selection, default_only)) => {
-                process::SetupMode::Models(&job.offer, selection, *default_only)
-            }
-            None => process::SetupMode::Reference(&job.offer),
+            Some((selection, true)) => Setup::SetDefault {
+                offer: job.offer.clone(),
+                selection: selection.clone(),
+            },
+            Some((selection, false)) => Setup::Models {
+                offer: job.offer.clone(),
+                selection: selection.clone(),
+                local,
+            },
+            None => Setup::Refresh {
+                offer: job.offer.clone(),
+                local,
+            },
         },
     };
     let result = process::setup(
         &app,
         mode,
-        local,
         move |event| {
             let desktop = progress_app.state::<Desktop>();
             if !desktop.setup_jobs.running(token) {
@@ -581,7 +600,7 @@ fn run(
             completion.try_recv().ok(),
             cancelled,
         );
-        return result;
+        return result.map_err(Value::from);
     }
     let opening_result = opening_task
         .map(|thread| {
@@ -610,17 +629,12 @@ fn run(
         state.can_resume = can_resume;
         state.local_build = result
             .as_ref()
-            .is_err_and(|error| error["code"] == "embedding_seed_unavailable");
+            .is_err_and(|error| error.code == "embedding_seed_unavailable");
         state.message = result
             .as_ref()
             .err()
             .filter(|_| !semantic_ready)
-            .and_then(|error| {
-                error["message"]
-                    .as_str()
-                    .or_else(|| error.as_str())
-                    .map(str::to_owned)
-            });
+            .map(|error| error.message.clone());
     }
     broadcast(&app);
     load_reference(&app, true);
@@ -637,13 +651,13 @@ fn run(
             "Atlas could not verify the published workspace. Try opening Atlas again.",
         ));
     }
-    result
+    result.map_err(Value::from)
 }
 
 fn finish_reference(
     app: &AppHandle,
     job: ReferenceJob,
-    result: &Result<(), Value>,
+    result: &Result<(), process::SetupError>,
     receipt: Option<ReferenceRefreshResult>,
     cancelled: bool,
 ) {
@@ -663,23 +677,25 @@ fn finish_reference(
             || result
                 .as_ref()
                 .err()
-                .and_then(Value::as_str)
-                .is_some_and(|message| message.starts_with("Setup was interrupted."));
+                .is_some_and(|error| error.code == "cancelled");
         let outcome = receipt.map(|receipt| receipt.outcome).filter(|outcome| {
             if let ReferenceRefreshOutcome::Ready {
+                workspace_key,
                 generation,
                 updated,
                 ..
             } = outcome
             {
-                generation.rsplit_once(':').map(|(key, _)| key)
-                    == before.generation.rsplit_once(':').map(|(key, _)| key)
+                workspace_key == &before.workspace_key
                     && *updated == (generation != &before.generation)
+                    && current_status.as_ref().is_none_or(|current| {
+                        same_workspace(&before, current) && current.generation == *generation
+                    })
             } else {
                 !cancelled
             }
         });
-        let failure_message = result.as_ref().err().and_then(|value| value.as_str());
+        let failure_message = result.as_ref().err().map(|error| error.message.as_str());
         let message = match &outcome {
             _ if models_committed => "Atlas is using the selected search models.",
             None if models.is_some() && !cancelled => failure_message.unwrap_or(
@@ -756,6 +772,13 @@ fn open_committed(
     let _operation = lock(&desktop.operation);
     let probe = process::probe(app)?;
     if receipt.workspace != probe.workspace || desktop.quitting.load(Ordering::Acquire) {
+        return Ok(false);
+    }
+    let status = process::reference_status(app)?;
+    if receipt.workspace != status.workspace
+        || receipt.workspace_key != status.workspace_key
+        || receipt.generation != status.generation
+    {
         return Ok(false);
     }
     desktop.start_launcher(app)?;
@@ -976,6 +999,34 @@ fn terminal_action(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn status_compares_workspace_keys_independently_of_opaque_generations() {
+        let before = ReferenceStatus {
+            version: atlas_desktop_protocol::VERSION,
+            workspace: "workspace.sqlite".into(),
+            workspace_key: "key".into(),
+            generation: "old?/::[]".into(),
+            revision: None,
+            target: String::new(),
+            target_version: String::new(),
+            managed: false,
+            offer: None,
+            model_offer: None,
+            can_change_models: false,
+            preferred: None,
+            models: vec![],
+        };
+        let mut after = before.clone();
+        after.generation = "arbitrary text.".into();
+        assert!(same_workspace(&before, &after));
+        after.generation.clone_from(&before.generation);
+        after.workspace_key = "different".into();
+        assert!(!same_workspace(&before, &after));
+        after.workspace_key.clone_from(&before.workspace_key);
+        after.workspace = "other.sqlite".into();
+        assert!(!same_workspace(&before, &after));
+    }
 
     #[test]
     fn a_failed_workspace_preflight_leaves_the_same_job_available_to_retry() {

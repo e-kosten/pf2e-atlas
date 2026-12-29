@@ -1,6 +1,7 @@
 //! Shared selection for managed desktop and global CLI workspaces.
 use crate::{RuntimeError, paths::platform_data_root};
-use atlas_desktop_protocol::workspace_selection::{Config, Role};
+use atlas_desktop_protocol::workspace_selection::{ActiveSelection, Config, Observation, Role};
+use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
@@ -8,10 +9,23 @@ use std::{
 };
 
 pub fn managed_workspace_path(role: Role) -> Result<PathBuf, RuntimeError> {
-    Ok(platform_data_root()?.join("pf2e-atlas").join(match role {
+    Ok(role_path(&platform_data_root()?.join("pf2e-atlas"), role))
+}
+
+fn role_path(root: &Path, role: Role) -> PathBuf {
+    root.join(match role {
         Role::Original => "workspace.sqlite",
         Role::Separate => "separate-workspace.sqlite",
-    }))
+    })
+}
+
+/// Locations reserved for Atlas data even when a command overrides its index.
+/// Neither copy needs to exist and a broken selection cannot hide either one.
+pub fn managed_workspace_paths() -> Result<[PathBuf; 2], RuntimeError> {
+    Ok([
+        managed_workspace_path(Role::Original)?,
+        managed_workspace_path(Role::Separate)?,
+    ])
 }
 
 fn selection_path() -> Result<PathBuf, String> {
@@ -22,36 +36,72 @@ fn selection_path() -> Result<PathBuf, String> {
 }
 
 pub(crate) fn selected_workspace(root: &Path) -> Result<PathBuf, RuntimeError> {
-    let selection = root.join("workspace-selection.json");
-    let existing = read_existing(&selection).map_err(RuntimeError::workspace_selection)?;
-    let committed = existing.is_some();
-    let config = existing.unwrap_or_default();
-    let selected = root.join(match config.active {
-        Role::Original => "workspace.sqlite",
-        Role::Separate => "separate-workspace.sqlite",
-    });
-    // An absent configuration is the ordinary first-run path. A committed
-    // selection must never silently recreate a deleted campaign.
-    if committed && !selected.is_file() {
-        return Err(RuntimeError::workspace_selection(
-            "The selected workspace is missing. Open Atlas recovery or pass an explicit --index path.",
-        ));
-    }
-    Ok(selected)
+    Ok(active_at(root)?.path)
 }
 
-pub fn recover_original_workspace_selection() -> Result<Config, String> {
-    let path = selection_path()?;
-    let _guard = lock_file(&path)?;
-    let mut config = read(&path).unwrap_or_default();
+pub fn active_workspace_selection() -> Result<ActiveSelection, RuntimeError> {
+    let mut active = active_at(&platform_data_root()?.join("pf2e-atlas"))?;
+    if active.path.is_file() {
+        active.path = active
+            .path
+            .canonicalize()
+            .map_err(|err| RuntimeError::workspace_selection(display(err)))?;
+    }
+    Ok(active)
+}
+
+fn active_at(root: &Path) -> Result<ActiveSelection, RuntimeError> {
+    let existing = read_existing(&root.join("workspace-selection.json"))
+        .map_err(RuntimeError::workspace_selection)?;
+    let committed = existing.is_some();
+    let config = existing.unwrap_or_default();
+    let path = role_path(root, config.active);
+    // Missing is allowed only before the first selection is committed.
+    let path = match fs::symlink_metadata(&path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound && !committed => path,
+        Ok(_) if path.is_file() => path,
+        _ => {
+            return Err(RuntimeError::workspace_selection(
+                "The selected workspace is missing. Open Atlas recovery or pass an explicit --index path.",
+            ));
+        }
+    };
+    Ok(ActiveSelection {
+        config,
+        committed,
+        path,
+    })
+}
+
+pub fn observe_workspace_selection() -> Result<Observation, String> {
+    observe(&selection_path()?)
+}
+
+pub fn recover_original_workspace_selection(reviewed: &Observation) -> Result<Config, String> {
+    recover_at(&selection_path()?, reviewed)
+}
+
+fn recover_at(path: &Path, reviewed: &Observation) -> Result<Config, String> {
+    let _guard = lock_file(path)?;
+    let current = observe(path)?;
+    if current != *reviewed {
+        return Err("The workspace selection changed. Review the recovery choices again.".into());
+    }
+    let mut config = match current {
+        Observation::Valid { config } if config.pending.is_some() || config.returning.is_some() => {
+            return Err(
+                "Review the pending Atlas channel change before choosing a workspace.".into(),
+            );
+        }
+        Observation::Valid { config } => *config,
+        Observation::Missing | Observation::Malformed { .. } => Config::default(),
+    };
     config.active = Role::Original;
-    config.pending = None;
-    config.returning = None;
     config.revision = config
         .revision
         .checked_add(1)
         .ok_or("Atlas config revision exhausted.")?;
-    persist(&path, &config)?;
+    persist(path, &config)?;
     Ok(config)
 }
 
@@ -64,12 +114,22 @@ fn read(path: &Path) -> Result<Config, String> {
 }
 
 fn read_existing(path: &Path) -> Result<Option<Config>, String> {
+    match observe(path)? {
+        Observation::Missing => Ok(None),
+        Observation::Valid { config } => Ok(Some(*config)),
+        Observation::Malformed { .. } => {
+            Err("The workspace selection file contains invalid JSON.".into())
+        }
+    }
+}
+
+fn observe(path: &Path) -> Result<Observation, String> {
     let mut bytes = Vec::new();
     match File::open(path) {
         Ok(file) => file.take(65_537).read_to_end(&mut bytes).map_err(display)?,
         Err(err) if err.kind() == io::ErrorKind::NotFound => {
             return match fs::symlink_metadata(path) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+                Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Observation::Missing),
                 _ => Err("The workspace selection file cannot be read.".into()),
             };
         }
@@ -78,11 +138,21 @@ fn read_existing(path: &Path) -> Result<Option<Config>, String> {
     if bytes.len() > 65_536 {
         return Err("The workspace selection is too large.".into());
     }
-    let config: Config = serde_json::from_slice(&bytes).map_err(display)?;
+    let config: Config = match serde_json::from_slice(&bytes) {
+        Ok(config) => config,
+        Err(error) if error.is_syntax() || error.is_eof() => {
+            return Ok(Observation::Malformed {
+                sha256: format!("{:x}", Sha256::digest(&bytes)),
+            });
+        }
+        Err(error) => return Err(display(error)),
+    };
     if config.format != 2 {
         return Err("This Atlas build cannot read the workspace selection.".into());
     }
-    Ok(Some(config))
+    Ok(Observation::Valid {
+        config: Box::new(config),
+    })
 }
 
 pub fn load_workspace_selection() -> Result<Config, String> {
@@ -188,5 +258,106 @@ mod tests {
                 .unwrap();
             assert!(selected_workspace(directory.path()).is_err());
         }
+    }
+
+    #[test]
+    fn original_recovery_cannot_replace_a_pending_channel_transition() {
+        use atlas_desktop_protocol::workspace_selection::{Admission, Build, Transition};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace-selection.json");
+        let build = Build {
+            version: "1".into(),
+            tag: "stable".into(),
+            commit: "abc".into(),
+        };
+        let config = Config {
+            pending: Some(Transition {
+                before: build.clone(),
+                target: build,
+                admission: Admission {
+                    role: Role::Original,
+                    workspace: dir.path().join("workspace.sqlite"),
+                    key: None,
+                    schema: None,
+                    file_id: None,
+                },
+                returning_to_stable: false,
+                initialization_key: None,
+                previous_resumed: false,
+            }),
+            ..Config::default()
+        };
+        persist(&path, &config).unwrap();
+        assert!(recover_at(&path, &observe(&path).unwrap()).is_err());
+        assert_eq!(read(&path).unwrap(), config);
+    }
+
+    #[test]
+    fn original_recovery_compares_the_reviewed_file_inside_the_selection_lock() {
+        use std::sync::Barrier;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace-selection.json");
+        let missing = observe(&path).unwrap();
+        assert_eq!(missing, Observation::Missing);
+        let changed = Config {
+            active: Role::Separate,
+            ..Config::default()
+        };
+        persist(&path, &changed).unwrap();
+        assert!(recover_at(&path, &missing).is_err());
+        let barrier = Barrier::new(2);
+        std::thread::scope(|scope| {
+            let worker = scope.spawn(|| {
+                let reviewed = observe(&path).unwrap();
+                barrier.wait();
+                barrier.wait();
+                recover_at(&path, &reviewed)
+            });
+            barrier.wait();
+            let returning = Config {
+                returning: Some(ReturnChoice {
+                    workspace: Role::Separate,
+                    updates: Waiting::Continue,
+                }),
+                ..changed.clone()
+            };
+            persist(&path, &returning).unwrap();
+            barrier.wait();
+            assert!(worker.join().unwrap().is_err());
+            assert!(recover_at(&path, &observe(&path).unwrap()).is_err());
+            assert_eq!(read(&path).unwrap(), returning);
+        });
+        persist(&path, &changed).unwrap();
+        let repaired = recover_at(&path, &observe(&path).unwrap()).unwrap();
+        assert_eq!(repaired.active, Role::Original);
+        assert_eq!(repaired.revision, 1);
+    }
+
+    #[test]
+    fn only_the_exact_bounded_malformed_selection_can_be_repaired() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("workspace-selection.json");
+        fs::write(&path, b"broken").unwrap();
+        let reviewed = observe(&path).unwrap();
+        assert!(matches!(reviewed, Observation::Malformed { .. }));
+        fs::write(&path, b"edited").unwrap();
+        assert!(recover_at(&path, &reviewed).is_err());
+        let repaired = recover_at(&path, &observe(&path).unwrap()).unwrap();
+        assert_eq!(repaired, read(&path).unwrap());
+        assert_eq!(repaired.revision, 1);
+        for bytes in [
+            vec![0; 65537],
+            br#"{"format":99}"#.to_vec(),
+            br#"{"format":2,"future":true}"#.to_vec(),
+        ] {
+            fs::write(&path, &bytes).unwrap();
+            assert!(observe(&path).is_err());
+            assert!(recover_at(&path, &reviewed).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+        fs::remove_file(&path).unwrap();
+        fs::create_dir(&path).unwrap();
+        assert!(observe(&path).is_err());
+        assert!(recover_at(&path, &reviewed).is_err());
     }
 }

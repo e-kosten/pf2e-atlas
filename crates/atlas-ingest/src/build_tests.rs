@@ -461,7 +461,7 @@ fn bounded_cached_native_windows_deduplicate_without_loading_weights() {
         let error = crate::build::rebuild_artifact(
             atlas_index::test_support::reference_repair(&owner).unwrap(),
             options.clone(),
-            crate::SourceRevision::DetectGit,
+            crate::SourceEvidence::DetectGit,
         )
         .unwrap_err();
         assert!(
@@ -817,13 +817,13 @@ fn pinned_revision_without_the_pf2e_package_can_build_reference_data() {
     let fixture = Fixture::new();
     let options = fixture.options();
     let workspace = atlas_index::test_support::initialize_workspace(&options.output_path).unwrap();
-    let report = build_artifact_with_revision(
-        &workspace,
-        atlas_index::test_support::TEST_WORKSPACE_SCHEMA_VERSION,
-        options,
-        SourceRevision::Verified(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT),
-    )
-    .unwrap();
+    let report = CapturedBuildInputs::seed_fixture(options)
+        .unwrap()
+        .build(
+            &workspace,
+            atlas_index::test_support::TEST_WORKSPACE_SCHEMA_VERSION,
+        )
+        .unwrap();
     assert_eq!(report.record_count, 2);
 }
 
@@ -1131,8 +1131,7 @@ fn published_seed_refresh_infers_only_the_missing_row_and_verifies_both_profiles
         options.output_path = options.source_root.join(format!("{name}.sqlite"));
         let workspace =
             atlas_index::test_support::initialize_workspace(&options.output_path).unwrap();
-        let revision = atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT;
-        CapturedBuildInputs::capture_with_revision(options, SourceRevision::Verified(revision))
+        CapturedBuildInputs::seed_fixture(options)
             .unwrap()
             .build_with_seed_policy(
                 &workspace,
@@ -1431,7 +1430,7 @@ fn actual_model_build_reuses_exact_inputs_with_fresh_source_attribution() {
     let rebuilt = crate::build::rebuild_artifact(
         atlas_index::test_support::reference_repair(&owner).unwrap(),
         options,
-        crate::SourceRevision::DetectGit,
+        crate::SourceEvidence::DetectGit,
     )
     .unwrap();
     assert_eq!(rebuilt.reused_inputs, 0);
@@ -3047,5 +3046,154 @@ fn bounded_product_preparation_keeps_excluded_collisions_and_stable_owned_destin
             }
             assert_eq!(roots, expected_roots, "{cause}, reverse={reverse}");
         }
+    }
+}
+
+mod verified_source {
+    use super::*;
+    use crate::source_evidence::VerifiedSourceTree;
+
+    fn fixture() -> Fixture {
+        let fixture = Fixture::new();
+        let root = &fixture.0;
+        let mut manifest: serde_json::Value =
+            serde_json::from_slice(&fs::read(root.join("module.json")).unwrap()).unwrap();
+        manifest["id"] = "pf2e".into();
+        manifest["version"] = atlas_foundry_model::generated::REFERENCE_SOURCE_VERSION.into();
+        fs::write(root.join("system.pf2e.json"), manifest.to_string()).unwrap();
+        for directory in ["src/module/migration/migrations", "static/licenses"] {
+            fs::create_dir_all(root.join(directory)).unwrap();
+        }
+        fs::write(
+            root.join("src/module/migration/migrations/test.ts"),
+            "// migration",
+        )
+        .unwrap();
+        fs::write(root.join("static/licenses/ORCLicense.md"), "TX 9-307-067").unwrap();
+        fs::write(
+            root.join("static/licenses/OpenGameLicense.md"),
+            "OPEN GAME LICENSE",
+        )
+        .unwrap();
+        fixture
+    }
+
+    fn evidence(fixture: &Fixture) -> SourceEvidence {
+        SourceEvidence::Verified(VerifiedSourceTree::fixture(&fixture.0))
+    }
+
+    #[test]
+    fn rejects_mutations_between_inventory_and_capture() {
+        for target in [
+            "system.pf2e.json",
+            "packs/items/useful.json",
+            "packs/items/extra.json",
+            "static/lang/en.json",
+            "src/module/migration/migrations/test.ts",
+            "static/licenses/ORCLicense.md",
+            "static/licenses/OpenGameLicense.md",
+        ] {
+            let fixture = fixture();
+            let verified = evidence(&fixture);
+            fs::write(fixture.0.join(target), "{}").unwrap();
+            assert!(
+                CapturedBuildInputs::capture_with_evidence(fixture.options(), verified).is_err(),
+                "{target}"
+            );
+        }
+        for target in [
+            "packs/items/useful.json",
+            "static/lang/en.json",
+            "src/module/migration/migrations/test.ts",
+            "static/licenses/OpenGameLicense.md",
+        ] {
+            let fixture = fixture();
+            let verified = evidence(&fixture);
+            fs::remove_file(fixture.0.join(target)).unwrap();
+            assert!(
+                CapturedBuildInputs::capture_with_evidence(fixture.options(), verified).is_err(),
+                "{target}"
+            );
+        }
+        let fixture = fixture();
+        let verified = evidence(&fixture);
+        fs::create_dir_all(fixture.0.join("packs/pf2e")).unwrap();
+        fs::rename(
+            fixture.0.join("packs/items"),
+            fixture.0.join("packs/pf2e/items"),
+        )
+        .unwrap();
+        assert!(CapturedBuildInputs::capture_with_evidence(fixture.options(), verified).is_err());
+    }
+
+    #[test]
+    fn changed_selection_or_notice_before_use_refuses_publication() {
+        for target in [
+            "system.pf2e.json",
+            "packs/items/extra.json",
+            "static/licenses/ORCLicense.md",
+            "static/licenses/OpenGameLicense.md",
+        ] {
+            let fixture = fixture();
+            let inputs =
+                CapturedBuildInputs::capture_with_evidence(fixture.options(), evidence(&fixture))
+                    .unwrap();
+            fs::write(fixture.0.join(target), "changed").unwrap();
+            let workspace =
+                atlas_index::test_support::initialize_workspace(&fixture.options().output_path)
+                    .unwrap();
+            let error = inputs
+                .build(
+                    &workspace,
+                    atlas_index::test_support::TEST_WORKSPACE_SCHEMA_VERSION,
+                )
+                .unwrap_err();
+            assert!(
+                error.to_string().contains("verified source changed"),
+                "{target}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn explicit_default_requires_companions_but_an_external_selection_keeps_only_origin() {
+        let fixture = fixture();
+        let mut options = fixture.options();
+        let default = fixture.0.join("system.pf2e.json");
+        options.manifest_path = Some(default.clone());
+        let full = CapturedBuildInputs::capture_with_evidence(options.clone(), evidence(&fixture))
+            .unwrap();
+        assert!(full.is_complete_pin());
+        let external = tempfile::tempdir().unwrap();
+        let manifest = external.path().join("subset.json");
+        fs::copy(default, &manifest).unwrap();
+        options.manifest_path = Some(manifest);
+        let selected =
+            CapturedBuildInputs::capture_with_evidence(options.clone(), evidence(&fixture))
+                .unwrap();
+        assert_eq!(selected.source_origin(), full.source_origin());
+        assert!(!selected.is_complete_pin());
+        let workspace =
+            atlas_index::test_support::initialize_workspace(&options.output_path).unwrap();
+        let schema = atlas_index::test_support::TEST_WORKSPACE_SCHEMA_VERSION;
+        selected.build(&workspace, schema).unwrap();
+        let published = atlas_index::test_support::open_reader(&options.output_path).unwrap();
+        assert!(published.context().source_revision.is_none());
+        drop(published);
+        let write = workspace.write(schema).unwrap();
+        atlas_index::clear_requested_reference_config(&write).unwrap();
+        write.commit().unwrap();
+        let error = full.build(&workspace, schema).unwrap_err();
+        assert!(
+            error.to_string().contains("companion catalog record"),
+            "{error}"
+        );
+        assert!(
+            atlas_index::test_support::open_reader(&options.output_path)
+                .unwrap()
+                .context()
+                .source_revision
+                .is_none()
+        );
     }
 }

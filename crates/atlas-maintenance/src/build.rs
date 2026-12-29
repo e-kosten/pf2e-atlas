@@ -1,7 +1,7 @@
 use crate::{AtlasMaintenance, SetupOptions};
 use atlas_domain::SearchProfileId;
 use atlas_embedding_contract::EmbeddingRuntimeConfig;
-use atlas_ingest::{BuildArtifactOptions, build_artifact_with_revision};
+use atlas_ingest::{BuildArtifactOptions, build_artifact_with_evidence};
 use atlas_runtime::ReferenceTarget;
 use std::path::{Path, PathBuf};
 
@@ -41,26 +41,22 @@ impl AtlasMaintenance<'_> {
         let configuration = self.configure_reference_build(
             &SetupOptions {
                 target: options.target,
+                embedding_batch_size: options.embedding_batch_size,
                 locale: options.locale,
                 search_profiles: options.search_profiles,
                 ..Default::default()
             },
             options.manifest.as_deref(),
         )?;
-        if options.embedding_batch_size == 0 && !configuration.search_profiles.is_empty() {
-            return Err(crate::ReferenceBuildError::InvalidInput(
-                "Embedding batch size must be greater than zero.".into(),
-            ));
-        }
         let paths = self.runtime.paths();
         let workspace =
             atlas_runtime::initialize_workspace(&paths.index_path).map_err(|e| e.to_string())?;
-        let revision = self.verified_source_revision(&configuration);
-        build_artifact_with_revision(
+        let evidence = self.source_evidence(&configuration)?;
+        build_artifact_with_evidence(
             &workspace,
             atlas_runtime::WORKSPACE_SCHEMA_VERSION,
             self.build_options(configuration, true, options.embedding_batch_size)?,
-            revision,
+            evidence,
         )
         .map_err(|e| e.to_string().into())
     }
@@ -80,9 +76,6 @@ impl AtlasMaintenance<'_> {
             options,
             manifest,
         )?;
-        if configuration.source_root == self.runtime.paths().managed_source_root {
-            crate::source_acquisition::validate(&configuration.source_root)?;
-        }
         atlas_ingest::validate_source_compatibility(
             &configuration.source_root,
             configuration.manifest_path.as_deref(),
@@ -122,15 +115,16 @@ impl AtlasMaintenance<'_> {
         })
     }
 
-    /// Attribution for a source previously verified by managed-source admission.
-    fn verified_source_revision(
+    fn source_evidence(
         &self,
         configuration: &atlas_index::RequestedReferenceConfig,
-    ) -> atlas_ingest::SourceRevision<'static> {
-        crate::source_acquisition::revision(
-            configuration.source_root == self.runtime.paths().managed_source_root,
-            configuration.manifest_path.is_some(),
-        )
+    ) -> Result<atlas_ingest::SourceEvidence, String> {
+        if configuration.source_root == self.runtime.paths().managed_source_root {
+            crate::source_acquisition::validate(&configuration.source_root)
+                .map(atlas_ingest::SourceEvidence::Verified)
+        } else {
+            Ok(atlas_ingest::SourceEvidence::DetectGit)
+        }
     }
 
     /// Rebuild generated reference data in an existing configured workspace.
@@ -156,15 +150,13 @@ impl AtlasMaintenance<'_> {
         if let Some(manifest) = manifest {
             config.manifest_path = Some(std::path::absolute(manifest).map_err(|e| e.to_string())?);
         }
+        crate::source_configuration::validate_effective(&config, 32).map_err(|e| e.to_string())?;
         let source_root = config.source_root.clone();
         let manifest_path = config.manifest_path.clone();
-        if config.source_root == paths.managed_source_root {
-            crate::source_acquisition::validate(&config.source_root).map_err(|error| {
-                rebuild_source_error(error, &source_root, manifest_path.as_deref())
-            })?;
-        }
-        let revision = self.verified_source_revision(&config);
-        atlas_ingest::rebuild_artifact(repair, self.build_options(config, false, 32)?, revision)
+        let evidence = self
+            .source_evidence(&config)
+            .map_err(|error| rebuild_source_error(error, &source_root, manifest_path.as_deref()))?;
+        atlas_ingest::rebuild_artifact(repair, self.build_options(config, false, 32)?, evidence)
             .map_err(|error| {
                 use atlas_ingest::IngestError;
                 match error {

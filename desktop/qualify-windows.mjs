@@ -155,7 +155,10 @@ async function until(label, action, timeout = 60_000) {
   throw new Error(`Timed out waiting for ${label}${error ? `: ${error}` : ""}`);
 }
 function cli(args, env) {
-  return readEnvelope(run(join(installDirectory, "atlas.exe"), args, { env, cwd: env.HOME }));
+  const input = args[0] === "desktop-probe"
+    ? JSON.stringify({ protocol: 2, intent: { operation: "readiness" } }) + "\n"
+    : undefined;
+  return readEnvelope(run(join(installDirectory, "atlas.exe"), args, { env, cwd: env.HOME, input }));
 }
 function readEnvelope(text) {
   const value = JSON.parse(text);

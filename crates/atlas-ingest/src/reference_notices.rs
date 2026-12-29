@@ -14,12 +14,14 @@ pub(crate) fn hash(bytes: &[u8]) -> String {
 pub(crate) struct CapturedReferenceNotices {
     pub(crate) notices: BTreeMap<String, ReferenceNotice>,
     pub(crate) identity: String,
+    verified: Vec<(std::path::PathBuf, [u8; 32])>,
 }
 impl CapturedReferenceNotices {
     pub(crate) fn capture(
         root: &Path,
         package: &str,
         revision: Option<&str>,
+        mut evidence: Option<&mut crate::source_evidence::VerifiedSourceTree>,
     ) -> Result<Self, IngestError> {
         #[derive(Deserialize)]
         struct Notice {
@@ -32,6 +34,7 @@ impl CapturedReferenceNotices {
             schema: u32,
             notices: Vec<Notice>,
         }
+        let mut verified = Vec::new();
         let mut notices = BTreeMap::new();
         let mut identity = Sha256::new();
         identity.update(SOURCE_POLICY);
@@ -71,7 +74,16 @@ impl CapturedReferenceNotices {
                 let path = root.join("static/licenses").join(name);
                 // Missing/unreadable optional notice disables its new standalone prose,
                 // not ordinary record admission. The exact absent state is still input.
-                if let Ok(text) = fs::read_to_string(&path) {
+                let text = fs::read_to_string(&path);
+                if let Some(tree) = &mut evidence {
+                    let text = text
+                        .as_ref()
+                        .map_err(|_| crate::source_evidence::changed(&path))?;
+                    let digest: [u8; 32] = Sha256::digest(text.as_bytes()).into();
+                    tree.consume(root, &path, &digest)?;
+                    verified.push((path, digest));
+                }
+                if let Ok(text) = text {
                     let sha256 = hash(text.as_bytes());
                     identity.update(sha256.as_bytes());
                     if text.to_uppercase().contains(&required.to_uppercase()) {
@@ -83,8 +95,18 @@ impl CapturedReferenceNotices {
             }
         }
         Ok(Self {
+            verified,
             notices,
             identity: format!("{:x}", identity.finalize()),
         })
+    }
+    pub(crate) fn check_selection(&self) -> Result<(), IngestError> {
+        for (path, expected) in &self.verified {
+            let bytes = fs::read(path).map_err(|_| crate::source_evidence::changed(path))?;
+            if Sha256::digest(bytes).as_slice() != expected {
+                return Err(crate::source_evidence::changed(path));
+            }
+        }
+        Ok(())
     }
 }

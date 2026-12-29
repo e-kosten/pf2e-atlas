@@ -10,30 +10,8 @@ use atlas_cli_support::CliPathMode;
     after_help = "Examples:\n  atlas setup\n  atlas setup --no-embeddings\n  atlas setup --check --offline --path-mode global\n  atlas setup clean --embeddings\n  atlas setup clean --all --yes"
 )]
 pub(crate) struct SetupArgs {
-    #[arg(long, hide = true, requires = "json")]
-    pub(crate) desktop_progress: bool,
-    #[arg(long, hide = true, requires = "desktop_progress")]
-    pub(crate) desktop_cancel_on_eof: bool,
-    #[arg(long, hide = true, value_enum, requires = "desktop_cancel_on_eof")]
-    pub(crate) desktop_stage: Option<DesktopStage>,
-    #[arg(
-        long,
-        hide = true,
-        requires = "desktop_cancel_on_eof",
-        conflicts_with = "desktop_stage"
-    )]
-    pub(crate) desktop_reference_offer: Option<String>,
-    #[arg(long, hide = true, requires = "desktop_reference_offer")]
-    pub(crate) desktop_model_selection: Option<String>,
-    #[arg(long, hide = true, requires = "desktop_model_selection")]
-    pub(crate) desktop_set_default: bool,
-    #[arg(
-        long,
-        hide = true,
-        requires = "desktop_cancel_on_eof",
-        conflicts_with_all = ["desktop_stage", "desktop_reference_offer"]
-    )]
-    pub(crate) desktop_upgrade_workspace: bool,
+    #[arg(long, hide = true, requires = "json", value_parser = parse_desktop_request)]
+    pub(crate) desktop_request: Option<atlas_desktop_protocol::request::Setup>,
     #[command(flatten)]
     pub(crate) paths: SetupPathOptions,
     #[command(flatten)]
@@ -42,10 +20,10 @@ pub(crate) struct SetupArgs {
     pub(crate) command: Option<SetupCommand>,
 }
 
-#[derive(Debug, Clone, Copy, clap::ValueEnum)]
-pub(crate) enum DesktopStage {
-    FirstRun,
-    Resume,
+fn parse_desktop_request(text: &str) -> Result<atlas_desktop_protocol::request::Setup, String> {
+    use atlas_desktop_protocol::request::{Request, Setup};
+    let request = serde_json::from_str::<Request<Setup>>(text).map_err(|err| err.to_string())?;
+    request.checked().map_err(str::to_owned)
 }
 
 #[derive(Debug, Subcommand)]
@@ -135,13 +113,22 @@ pub(crate) struct SetupRunOptions {
     pub(crate) search_profiles: Vec<SearchProfileId>,
     #[arg(
         long,
-        default_value_t = 32,
-        help = "Embedding generation batch size for full setup"
+        help = "Embedding generation batch size for full setup (default 32)"
     )]
-    pub(crate) embedding_batch_size: usize,
+    pub(crate) embedding_batch_size: Option<usize>,
 }
 
 impl SetupRunOptions {
+    pub(crate) fn has_install_options(&self) -> bool {
+        self.locale.is_some()
+            || self.embedding_batch_size.is_some()
+            || self.no_embeddings
+            || self.force_rebuild
+            || self.checks_embedding_coverage()
+            || self.build_embeddings_locally
+            || !self.search_profiles.is_empty()
+    }
+
     pub(crate) fn checks_embedding_coverage(&self) -> bool {
         self.audit_embedding_coverage || self.certify_embedding_coverage
     }

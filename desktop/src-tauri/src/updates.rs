@@ -17,9 +17,12 @@ use tauri::{AppHandle, Manager, WebviewWindow, async_runtime::Mutex as AsyncMute
 use tauri_plugin_updater::{Update, UpdaterExt};
 use url::Url;
 
-use crate::workspace_switch::{self, Admission, Build, Config, Role, Transition, Waiting};
+use crate::workspace_switch::{self, Admission, Build, Config, Role, Waiting};
 
 use crate::{Desktop, current_product, display, lock, opening, process, staged_setup};
+
+mod decision;
+use decision::{discovery_blocked, newer, newer_tag, validate_review};
 
 const RELEASES: &str = "https://github.com/e-kosten/pf2e-atlas/releases";
 const MANIFEST: &str = "atlas-desktop-update.json";
@@ -130,24 +133,6 @@ fn tag_version(tag: &str) -> Option<Version> {
     (channel.tag(&version) == tag).then_some(version)
 }
 
-fn newer(installed: &Version, candidate: &Version) -> bool {
-    match (
-        Channel::from_version(installed),
-        Channel::from_version(candidate),
-    ) {
-        (Some(Channel::Stable), Some(Channel::Stable)) => candidate > installed,
-        (
-            Some(Channel::Nightly {
-                timestamp: before, ..
-            }),
-            Some(Channel::Nightly {
-                timestamp: after, ..
-            }),
-        ) => after > before,
-        _ => false,
-    }
-}
-
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Compatibility {
@@ -171,25 +156,6 @@ struct Switch {
     seed_source: Option<Admission>,
     config: workspace_switch::Config,
     returning_to_stable: bool,
-}
-
-impl Switch {
-    fn validate_destination(&self) -> Result<(), String> {
-        let initializing_pending = self.config.pending.as_ref().is_some_and(|pending| {
-            pending.initialization_key.is_some()
-                && pending.target == self.descriptor.build()
-                && pending.admission == self.admission
-                && pending.returning_to_stable == self.returning_to_stable
-        });
-        if self.admission.key.is_some() || self.seed_source.is_some() || initializing_pending {
-            Ok(())
-        } else {
-            Err(
-                "The selected data is missing. Choose an available copy before switching releases."
-                    .into(),
-            )
-        }
-    }
 }
 
 #[derive(Clone, Deserialize)]
@@ -836,7 +802,7 @@ impl Discovery {
         let Some(tag) = tag else {
             return Ok(None);
         };
-        let prove = config.active != Role::Original || config.returning.is_some();
+        let prove = decision::needs_descriptor(config);
         let offer = check_tag(
             app,
             &self.installed,
@@ -879,26 +845,6 @@ impl Discovery {
             .await
             .ok()
             .map(|offer| offer.update.version)
-    }
-}
-
-fn newer_tag(installed: &Version, tag: Option<String>) -> Result<Option<String>, String> {
-    let tag = tag.ok_or("Atlas couldn’t retrieve update information for this release channel.")?;
-    let candidate = tag_version(&tag).ok_or("Atlas couldn’t verify the release channel.")?;
-    Ok(newer(installed, &candidate).then_some(tag))
-}
-
-fn discovery_blocked(config: &Config) -> Option<&'static str> {
-    if config.pending.is_some() {
-        Some("Finish the pending installation before checking for updates.")
-    } else if config
-        .returning
-        .as_ref()
-        .is_some_and(|choice| choice.updates == Waiting::Hold)
-    {
-        Some("Nightly updates are paused while waiting for Stable.")
-    } else {
-        None
     }
 }
 
@@ -1282,16 +1228,6 @@ pub(crate) async fn desktop_update_action(
     }
 }
 
-fn retries_pending(offer: &Offer, pending: &Transition) -> bool {
-    pending.previous_resumed
-        && installed_build().as_ref() == Some(&pending.before)
-        && offer.switch.as_ref().is_some_and(|switch| {
-            switch.descriptor.build() == pending.target
-                && switch.admission == pending.admission
-                && switch.seed_source.is_none()
-        })
-}
-
 fn begin_install(
     app: &AppHandle,
     offer: Offer,
@@ -1312,21 +1248,12 @@ fn begin_install(
             return Err("Wait for Atlas setup to finish and try again.".into());
         }
         let config = workspace_switch::load_current(app)?;
-        if offer
-            .switch
-            .as_ref()
-            .is_some_and(|switch| switch.config != config)
-            || config
-                .pending
-                .as_ref()
-                .is_some_and(|pending| !retries_pending(&offer, pending))
-            || (offer.switch.is_none()
-                && (config.active != Role::Original || config.returning.is_some()))
-        {
-            return Err(
-                "The workspace or update preference changed. Review the update again.".into(),
-            );
-        }
+        validate_review(
+            installed_build().as_ref(),
+            &config,
+            &offer.update.version,
+            offer.switch.as_ref(),
+        )?;
         if config.pending.is_some() {
             state.channel_offer = Some(offer.clone());
         } else {
@@ -1423,7 +1350,12 @@ async fn authorize(
     })
     .await
     .map_err(display)??;
-    transition.validate_destination()?;
+    validate_review(
+        installed_build().as_ref(),
+        &transition.config,
+        &offer.update.version,
+        Some(&transition),
+    )?;
     offer.switch = Some(transition);
     Ok(offer)
 }
@@ -1579,7 +1511,13 @@ pub(crate) async fn desktop_channel_action(
         )
         .await?;
         if workspace_switch::load_current(&app)? != config
-            || !retries_pending(&offer, pending)
+            || validate_review(
+                Some(&installed),
+                &config,
+                &offer.update.version,
+                offer.switch.as_ref(),
+            )
+            .is_err()
             || current_product(&app)?.1 != instance
         {
             return Err("The previously confirmed release or workspace changed. Atlas kept both workspaces.".into());
@@ -1781,13 +1719,12 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
     }
     let mut config = workspace_switch::load_current(app)?;
     let retry = config.pending.is_some();
-    if config
-        .pending
-        .as_ref()
-        .is_some_and(|pending| !retries_pending(offer, pending))
-    {
-        return Err("A different Atlas install is already pending.".into());
-    }
+    validate_review(
+        installed_build().as_ref(),
+        &config,
+        &offer.update.version,
+        offer.switch.as_ref(),
+    )?;
     let selection_handoff = desktop.updates.selection.suspend();
     selection_handoff.wait_for_probe()?;
     #[cfg(windows)]
@@ -1800,11 +1737,6 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
         crate::windows_tabs::WindowHandoff::for_update(app)?
     };
     let reservation = if let Some(transition) = &offer.switch {
-        if transition.config != config {
-            return Err(
-                "The workspace or update preference changed. Review the update again.".into(),
-            );
-        }
         let role = transition.admission.role;
         let ledger = &transition.descriptor.migration_ledger;
         let expected = if let Some(seed) = &transition.seed_source {
@@ -1833,11 +1765,6 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
         }
         Some(reservation)
     } else {
-        if config.active != Role::Original || config.returning.is_some() {
-            return Err(
-                "The workspace or update preference changed. Review the update again.".into(),
-            );
-        }
         None
     };
     #[cfg(windows)]
@@ -2316,6 +2243,33 @@ mod tests {
     }
 
     #[test]
+    fn review_is_bound_to_preferences_candidate_and_compatible_destination() {
+        let reviewed = reviewed_switch(Some(45), None);
+        let target = &reviewed.descriptor.version;
+        let mut config = reviewed.config.clone();
+        validate_review(None, &config, target, Some(&reviewed)).unwrap();
+        assert!(validate_review(None, &config, "0.3.0", Some(&reviewed)).is_err());
+        assert!(
+            validate_review(
+                None,
+                &config,
+                target,
+                Some(&reviewed_switch(Some(46), None))
+            )
+            .is_err()
+        );
+        config.revision += 1;
+        assert!(validate_review(None, &config, target, Some(&reviewed)).is_err());
+        config.active = Role::Separate;
+        assert!(validate_review(None, &config, target, None).is_err());
+        config.returning = Some(workspace_switch::ReturnChoice {
+            workspace: Role::Original,
+            updates: Waiting::Hold,
+        });
+        assert!(discovery_blocked(&config).is_some());
+    }
+
+    #[test]
     fn update_impact_only_reports_an_ordinary_restart_after_a_successful_check() {
         let target = reviewed_switch(Some(45), None).descriptor.compatibility;
         assert_eq!(setup_impact(&target, None, || None), UpdateImpact::Unknown);
@@ -2329,6 +2283,7 @@ mod tests {
         );
         let reference = |managed, revision| {
             Some(atlas_desktop_protocol::ReferenceStatus {
+                workspace_key: "fixture".into(),
                 version: atlas_desktop_protocol::VERSION,
                 workspace: "/Atlas/workspace.sqlite".into(),
                 generation: String::new(),

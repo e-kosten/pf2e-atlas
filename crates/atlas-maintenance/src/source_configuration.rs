@@ -35,8 +35,8 @@ pub(crate) fn resolve_configuration(
 pub(crate) fn resolve_setup_configuration(
     paths: &ResolvedAtlasPaths,
     options: &SetupOptions,
-) -> Result<RequestedReferenceConfig, String> {
-    resolve(paths, options, None, true).map_err(|e| e.to_string())
+) -> Result<RequestedReferenceConfig, ReferenceBuildError> {
+    resolve(paths, options, None, true)
 }
 
 fn resolve(
@@ -55,10 +55,8 @@ fn resolve(
             )));
         }
     }
-    if options.locale.as_ref().is_some_and(|locale| {
-        locale.is_empty() || locale.trim() != locale || locale.chars().any(char::is_control)
-    }) {
-        return Err(ReferenceBuildError::InvalidInput("indexing locale must be nonempty and contain no surrounding whitespace or control characters".into()));
+    if let Some(locale) = &options.locale {
+        validate_locale(locale)?;
     }
     let workspace = if options.check {
         if paths.index_path.exists() {
@@ -97,6 +95,24 @@ fn resolve(
     } else {
         None
     };
+    let config = effective_config(paths, options, manifest_override, setup, existing)?;
+    validate_effective(&config, options.embedding_batch_size)?;
+    if owner.is_some() {
+        let workspace = workspace
+            .as_ref()
+            .ok_or_else(|| String::from("workspace initialization did not complete"))?;
+        persist_intent(workspace, &config)?;
+    }
+    Ok(config)
+}
+
+fn effective_config(
+    paths: &ResolvedAtlasPaths,
+    options: &SetupOptions,
+    manifest_override: Option<&std::path::Path>,
+    setup: bool,
+    existing: Option<RequestedReferenceConfig>,
+) -> Result<RequestedReferenceConfig, ReferenceBuildError> {
     let fresh = existing.is_none();
     let mut config = existing.unwrap_or_else(|| RequestedReferenceConfig {
         source_root: paths.source_root.clone(),
@@ -137,21 +153,42 @@ fn resolve(
             atlas_embedding_contract::DEFAULT_SEARCH_PROFILE,
         ));
     }
-    for profile in &config.search_profiles {
-        atlas_embedding_contract::search_profile(profile).map_err(|e| e.to_string())?;
-    }
     config.search_profiles.sort();
-    if !options.check {
-        let write = workspace
-            .as_ref()
-            .ok_or_else(|| String::from("workspace initialization did not complete"))?
-            .write(WORKSPACE_SCHEMA_VERSION)
-            .map_err(|e| e.to_string())?;
-        atlas_index::write_requested_reference_config(&write, &config)
-            .map_err(|e| e.to_string())?;
-        write.commit().map_err(|e| e.to_string())?;
-    }
     Ok(config)
+}
+
+fn validate_locale(locale: &str) -> Result<(), ReferenceBuildError> {
+    atlas_ingest::validate_locale(locale)
+        .map_err(|error| ReferenceBuildError::InvalidInput(error.to_string()))
+}
+
+pub(crate) fn validate_effective(
+    config: &RequestedReferenceConfig,
+    batch_size: usize,
+) -> Result<(), ReferenceBuildError> {
+    validate_locale(&config.indexing_locale)?;
+    for profile in &config.search_profiles {
+        atlas_embedding_contract::search_profile(profile)
+            .map_err(|e| ReferenceBuildError::InvalidInput(e.to_string()))?;
+    }
+    if batch_size == 0 && !config.search_profiles.is_empty() {
+        return Err(ReferenceBuildError::InvalidInput(
+            "Embedding batch size must be greater than zero.".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn persist_intent(
+    workspace: &atlas_storage::Workspace,
+    config: &RequestedReferenceConfig,
+) -> Result<(), ReferenceBuildError> {
+    let write = workspace
+        .write(WORKSPACE_SCHEMA_VERSION)
+        .map_err(|e| e.to_string())?;
+    atlas_index::write_requested_reference_config(&write, config).map_err(|e| e.to_string())?;
+    write.commit().map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -302,6 +339,63 @@ mod tests {
         assert_eq!(
             std::fs::read(&paths.index_path).unwrap(),
             b"invalid database"
+        );
+    }
+
+    #[test]
+    fn invalid_intent_does_not_replace_last_request_and_old_locales_are_repairable() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let initial = SetupOptions::default();
+        let mut saved = resolve_configuration(&paths, &initial).unwrap();
+        for options in [
+            SetupOptions {
+                locale: Some("en_US".into()),
+                ..initial.clone()
+            },
+            SetupOptions {
+                locale: Some("fr".into()),
+                embedding_batch_size: 0,
+                target: atlas_runtime::ReferenceTarget::Records,
+                ..initial.clone()
+            },
+        ] {
+            assert!(matches!(
+                super::resolve_configuration(&paths, &options, None),
+                Err(ReferenceBuildError::InvalidInput(_))
+            ));
+            assert_eq!(resolve_configuration(&paths, &initial).unwrap(), saved);
+        }
+        let workspace = atlas_storage::Workspace::existing(&paths.index_path).unwrap();
+        saved.indexing_locale = "en_US".into();
+        persist_intent(&workspace, &saved).unwrap();
+        assert!(resolve_configuration(&paths, &initial).is_err());
+        let repaired = resolve_configuration(
+            &paths,
+            &SetupOptions {
+                locale: Some("en-US".into()),
+                ..initial.clone()
+            },
+        )
+        .unwrap();
+        assert_eq!(repaired.indexing_locale, "en-US");
+        assert_eq!(resolve_configuration(&paths, &initial).unwrap(), repaired);
+    }
+
+    #[test]
+    fn records_only_without_inherited_profiles_needs_no_batch() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = paths(dir.path());
+        let options = SetupOptions {
+            embedding_batch_size: 0,
+            target: atlas_runtime::ReferenceTarget::Records,
+            ..Default::default()
+        };
+        assert!(
+            resolve_configuration(&paths, &options)
+                .unwrap()
+                .search_profiles
+                .is_empty()
         );
     }
 }

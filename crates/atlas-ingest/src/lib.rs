@@ -20,18 +20,19 @@ mod source;
 mod source_aliases;
 mod source_compatibility;
 mod source_enrichment;
+pub mod source_evidence;
+pub use source_evidence::SourceEvidence;
 mod source_fingerprint;
 mod source_loading;
 pub use audit::{
     SourcePathAuditOptions, SourcePathAuditPathReport, SourcePathAuditReport,
     SourcePathAuditSample, SourcePathAuditValueType, audit_source_paths,
 };
-pub use build::{
-    CapturedBuildInputs, SourceRevision, build_artifact_with_revision, rebuild_artifact,
-};
+pub use build::{CapturedBuildInputs, build_artifact_with_evidence, rebuild_artifact};
 pub use build_model::{BuildArtifactOptions, BuildArtifactReport, ProfileBuildReport};
 pub use error::{EmbeddingCoverageGap, EmbeddingCoverageGapKind, IngestError};
 pub use report::{SourceAnalysisReport, analyze_foundry_source};
+pub use source::localization::validate_locale;
 pub use source_compatibility::validate_source_compatibility;
 pub use source_enrichment::{
     EnrichedDocumentOutcome, EnrichedFoundryDocument, EnrichedFoundryPack, EnrichedFoundrySource,

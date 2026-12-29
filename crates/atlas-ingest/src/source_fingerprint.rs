@@ -4,6 +4,7 @@ use crate::{
     source::discovery::{
         default_manifest_path, parse_manifest_bytes, relative_source_path, resolve_pack_path,
     },
+    source_evidence::{VerifiedSourceTree, changed},
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
@@ -38,7 +39,8 @@ pub(crate) struct SourceCapture {
     manifest: crate::source::ParsedManifest,
     manifest_bytes: Vec<u8>,
     english_catalog_paths: Vec<PathBuf>,
-    files: BTreeMap<PathBuf, Vec<u8>>,
+    files: BTreeMap<PathBuf, [u8; 32]>,
+    verified: bool,
     packs: BTreeMap<String, (PathBuf, bool)>,
 }
 pub(crate) struct VerifiedSourceBytes {
@@ -50,9 +52,21 @@ impl SourceCapture {
         source_root: &Path,
         manifest_path: Option<&Path>,
     ) -> Result<Self, IngestError> {
+        Self::capture_with_evidence(source_root, manifest_path, None)
+    }
+    pub(crate) fn capture_with_evidence(
+        source_root: &Path,
+        manifest_path: Option<&Path>,
+        mut evidence: Option<&mut VerifiedSourceTree>,
+    ) -> Result<Self, IngestError> {
+        let explicit = manifest_path.is_some();
         let manifest_path = manifest_path
             .map(Path::to_owned)
             .unwrap_or_else(|| default_manifest_path(source_root));
+        if evidence.is_some() && !explicit && manifest_path != source_root.join("system.pf2e.json")
+        {
+            return Err(changed(&manifest_path));
+        }
         let manifest_bytes =
             fs::read(&manifest_path).map_err(|e| IngestError::SourceUnavailable(e.to_string()))?;
         let parsed = parse_manifest_bytes(&manifest_bytes)?;
@@ -60,6 +74,9 @@ impl SourceCapture {
         let mut packs = BTreeMap::new();
         for pack in &parsed.manifest.packs {
             let path = resolve_pack_path(source_root, pack);
+            if let Some(tree) = &evidence {
+                tree.check_pack(source_root, &pack.path, &path)?;
+            }
             let present = path.is_dir();
             packs.insert(pack.path.clone(), (path.clone(), present));
             if present {
@@ -77,11 +94,30 @@ impl SourceCapture {
             if path.is_dir() {
                 collect_files(&path, &mut files)?;
             }
+            if let Some(tree) = &evidence {
+                tree.check_directory(source_root, &path, &files)?;
+            }
+        }
+        if let Some(tree) = &evidence {
+            for (path, _) in packs.values() {
+                tree.check_directory(source_root, path, &files)?;
+            }
         }
         let mut english_catalog_paths = Vec::new();
         for language in &parsed.manifest.languages {
             let path =
                 crate::source::localization::resolve_catalog_path(source_root, &language.path)?;
+            if let Some(tree) = &evidence {
+                let direct = source_root.join(&language.path);
+                let expected = if tree.contains_file(source_root, &direct)? {
+                    direct
+                } else {
+                    source_root.join("static").join(&language.path)
+                };
+                if expected != path || tree.contains_file(source_root, &path)? != path.is_file() {
+                    return Err(changed(&path));
+                }
+            }
             if language.lang == "en" {
                 english_catalog_paths.push(path.clone());
             }
@@ -108,28 +144,33 @@ impl SourceCapture {
             frame(&mut hasher, if *present { b"present" } else { b"missing" });
         }
         let mut hashes = BTreeMap::new();
-        for path in &files {
-            let bytes = if path == &manifest_path {
+        for path in files {
+            let bytes = if path == manifest_path {
                 Ok(manifest_bytes.clone())
             } else {
-                fs::read(path)
+                fs::read(&path)
             }
             .map_err(|error| {
                 IngestError::SourceUnavailable(format!("{}: {error}", path.display()))
             })?;
             frame(
                 &mut hasher,
-                relative_source_path(source_root, path).as_bytes(),
+                relative_source_path(source_root, &path).as_bytes(),
             );
-            let digest = Sha256::digest(&bytes).to_vec();
-            hashes.insert(path.clone(), digest.clone());
+            let digest: [u8; 32] = Sha256::digest(&bytes).into();
+            if let Some(tree) = &mut evidence
+                && (path != manifest_path || path.starts_with(source_root))
+            {
+                tree.consume(source_root, &path, &digest)?;
+            }
+            hashes.insert(path, digest);
             frame(&mut hasher, &digest);
             frame(&mut hasher, &(bytes.len() as u64).to_le_bytes());
         }
         let fingerprint = SourceFingerprint {
             kind: SOURCE_FINGERPRINT_VERSION.into(),
             value: format!("{:x}", hasher.finalize()),
-            file_count: files.len(),
+            file_count: hashes.len(),
         };
         Ok(Self {
             fingerprint,
@@ -138,8 +179,44 @@ impl SourceCapture {
             manifest_bytes,
             english_catalog_paths,
             files: hashes,
+            verified: evidence.is_some(),
             packs,
         })
+    }
+    pub(crate) fn check_selection(&self, root: &Path) -> Result<(), IngestError> {
+        if !self.verified {
+            return Ok(());
+        }
+        let mut files = BTreeSet::from([self.manifest_path.clone()]);
+        if fs::read(&self.manifest_path).ok().as_ref() != Some(&self.manifest_bytes) {
+            return Err(changed(&self.manifest_path));
+        }
+        for pack in &self.manifest.manifest.packs {
+            let resolved = resolve_pack_path(root, pack);
+            let (path, present) = &self.packs[&pack.path];
+            if *path != resolved || *present != path.is_dir() {
+                return Err(changed(path));
+            }
+            if *present {
+                collect_files(path, &mut files)?;
+            }
+        }
+        for directory in ["static/lang", "src/module/migration/migrations"] {
+            let path = root.join(directory);
+            if path.is_dir() {
+                collect_files(&path, &mut files)?;
+            }
+        }
+        for language in &self.manifest.manifest.languages {
+            let path = crate::source::localization::resolve_catalog_path(root, &language.path)?;
+            if path.is_file() {
+                files.insert(path);
+            }
+        }
+        if !files.iter().eq(self.files.keys()) {
+            return Err(changed(root));
+        }
+        Ok(())
     }
     pub(crate) fn manifest(&self) -> &crate::source::ParsedManifest {
         &self.manifest

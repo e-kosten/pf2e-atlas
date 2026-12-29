@@ -7,11 +7,11 @@ use atlas_ingest::{BuildArtifactOptions, CapturedBuildInputs, IngestError};
 
 pub(crate) fn capture_build_inputs(
     options: BuildArtifactOptions,
-    verified_revision: atlas_ingest::SourceRevision<'_>,
+    evidence: atlas_ingest::SourceEvidence,
 ) -> Result<CapturedBuildInputs, IngestError> {
     tracing::info!(target:"atlas_progress",phase="check_source_freshness","Capturing source inputs");
     let started = std::time::Instant::now();
-    let captured = CapturedBuildInputs::capture_with_revision(options, verified_revision);
+    let captured = CapturedBuildInputs::capture_with_evidence(options, evidence);
     let message = if captured.is_ok() {
         "Captured source inputs"
     } else {
@@ -30,7 +30,17 @@ pub(crate) fn source_is_fresh(
     inputs: &CapturedBuildInputs,
     context: &SourceArtifactBuildContext,
 ) -> bool {
-    mismatch(inputs, context, &context.indexing_locale).is_none()
+    mismatch(inputs, context, inputs.indexing_locale()).is_none()
+}
+
+pub(crate) fn matches_complete_pin(
+    inputs: &CapturedBuildInputs,
+    context: &SourceArtifactBuildContext,
+) -> bool {
+    inputs.is_complete_pin()
+        && context.source_revision.as_deref()
+            == Some(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT)
+        && source_is_fresh(inputs, context)
 }
 
 fn mismatch(
@@ -161,7 +171,7 @@ impl ReferencePlan {
                 && pinned
                 && locale_matches
                 && drift.is_none()
-                && captured.is_some(),
+                && captured.is_some_and(CapturedBuildInputs::is_complete_pin),
         }
     }
 
