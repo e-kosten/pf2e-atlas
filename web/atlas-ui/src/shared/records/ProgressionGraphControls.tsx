@@ -1,6 +1,15 @@
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { Button, type TooltipProps } from "antd";
-import { ArrowDown, ArrowRight, Check, Maximize2, RotateCw, Undo2 } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowRight,
+  Check,
+  Maximize2,
+  PanelRightClose,
+  PanelRightOpen,
+  RotateCw,
+  Undo2,
+} from "lucide-react";
 import { type ReactNode, type RefObject } from "react";
 import { edgeStyle } from "./progressionGraphLayout";
 import {
@@ -70,6 +79,8 @@ export function LegendItem({ kind }: { kind: ConnectionTreatment }) {
 export function GraphToolbar({
   layoutFeedback,
   inspectorButton,
+  hidden,
+  setHidden,
   showInspector,
   undo,
   relayoutButton,
@@ -80,6 +91,8 @@ export function GraphToolbar({
   openFullscreen,
 }: {
   layoutFeedback: ReactNode;
+  hidden: boolean;
+  setHidden: (hidden: boolean) => void;
   inspectorButton: RefObject<HTMLButtonElement | null>;
   showInspector: () => void;
   undo?: () => void;
@@ -117,6 +130,12 @@ export function GraphToolbar({
         >
           Jump to details
         </Button>
+        <PaneIconButton
+          label={hidden ? "Show inspector" : "Hide inspector"}
+          icon={hidden ? <PanelRightOpen size={16} /> : <PanelRightClose size={16} />}
+          aria-expanded={!hidden}
+          onClick={() => setHidden(!hidden)}
+        />
         <PaneIconButton
           label="Undo graph change"
           icon={<Undo2 size={16} />}

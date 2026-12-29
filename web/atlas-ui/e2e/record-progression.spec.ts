@@ -4689,7 +4689,25 @@ test("keeps cards and their expansion arrows clickable after fitting an expanded
   ).toBeVisible();
 });
 
-test("leaves room for arrowheads on War Mage's crowded downstream row", async ({
+const warMageLeaves = [
+  "Intimidating Spell, Level 6",
+  "Siege Ritualist, Level 4",
+  "Shielding Formation, Level 8",
+  "Spellshield, Level 8",
+];
+
+async function inspectDependentGroup(graph: Locator, labels: string[]) {
+  const name = "Required by · " + labels.length + " drawn";
+  const summary = graph.getByRole("button", { name, exact: true });
+  await summary.press("Enter");
+  const group = graph.getByRole("dialog", { name, exact: true });
+  await expect(group.getByRole("listitem")).toHaveCount(labels.length);
+  for (const label of labels)
+    await expect(group.getByRole("button", { name: label, exact: true })).toBeVisible();
+  return { group, summary, name };
+}
+
+test("leaves room for arrowheads on War Mage's grouped downstream row", async ({
   page,
 }) => {
   await page.goto(
@@ -4715,15 +4733,10 @@ test("leaves room for arrowheads on War Mage's crowded downstream row", async ({
     "Spellshield",
   );
 
-  const targets = [
-    "Intimidating Spell, Level 6",
-    "Siege Ritualist, Level 4",
-    "Shielding Formation, Level 8",
-    "Spellshield, Level 8",
-  ];
-  await expect(
-    graph.getByRole("button", { name: targets[3], exact: true }),
-  ).toBeVisible();
+  const { group, summary, name } = await inspectDependentGroup(graph, warMageLeaves);
+  await group.press("Escape");
+  await expect(summary).toBeFocused();
+  const targets = [name];
   const approaches = await graph.evaluate((root, labels) => {
     const targetIds = new Map(
       [...root.querySelectorAll<HTMLElement>("[data-graph-node]")]
@@ -4804,16 +4817,25 @@ test("keeps the join feeders away from the arrowheads in the expanded Medic and 
     graph.getByRole("region", { name: "Required by" }),
     "Arcana of Iron",
   );
+  const arcana = "Arcana of Iron, Level 6";
+  const { group } = await inspectDependentGroup(graph, [...warMageLeaves, arcana]);
+  await group.getByRole("button", { name: arcana, exact: true }).press("Enter");
+  await showGraphRoute(
+    graph.getByRole("region", { name: "Prerequisites" }),
+    "Bespell Strikes",
+  );
+  const remaining = await inspectDependentGroup(graph, warMageLeaves);
+  await remaining.group.press("Escape");
+  await expect(remaining.summary).toBeFocused();
   await expect(
-    graph.getByRole("button", { name: "Arcana of Iron, Level 6", exact: true }),
+    graph
+      .locator(".progression-graph__viewport")
+      .getByRole("button", { name: arcana, exact: true }),
   ).toBeVisible();
-
-  const labels = [
-    "Intimidating Spell, Level 6",
-    "Shielding Formation, Level 8",
-    "Spellshield, Level 8",
-    "Siege Ritualist, Level 4",
-  ];
+  await expect(
+    graph.locator(".progression-graph__viewport").getByText("ALL", { exact: true }),
+  ).toHaveCount(2);
+  const labels = [remaining.name, arcana, "Mage's Field Dressing, Level 4"];
   const markers = await graph.evaluate((root, names) => {
     const targetIds = new Map(
       [...root.querySelectorAll<HTMLElement>("[data-graph-node]")]
@@ -4957,7 +4979,12 @@ test("fits the War Mage branch at the current zoom and keeps Medic connectors cl
   for (const feat of ["Godless Healing", "Medic Dedication", "Mage's Field Dressing"]) {
     await showGraphRoute(dialog.getByRole("region", { name: "Required by" }), feat);
   }
-  await dialog
+  const { group } = await inspectDependentGroup(dialog, [
+    "Godless Healing, Level 2",
+    "Medic Dedication, Level 2",
+    "Mage's Field Dressing, Level 4",
+  ]);
+  await group
     .getByRole("button", { name: "Mage's Field Dressing, Level 4", exact: true })
     .press("Enter");
   await showGraphRoute(

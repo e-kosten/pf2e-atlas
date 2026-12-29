@@ -52,6 +52,7 @@ export type Arrival = {
 export type GraphItem = {
   // Graph identity is a projection. Reads and navigation always use an exact visit.
   displayKey?: string;
+  hiddenInputs?: number;
   step?: ProgressionStepView;
   arrivals?: readonly Arrival[];
   initial?: Arrival;
@@ -98,6 +99,13 @@ export type GraphPath = {
   evidence?: Arrival & { kind: "offer" | "member" | "consequence" };
 };
 type GraphRoute = ProgressionRoute & { path?: GraphPath };
+
+export function isScheduledMember(route: GraphRoute) {
+  const proof = route.path?.evidence;
+  return (
+    route.kind === "build_link" && proof?.kind === "member" && !!proof.step.scheduled
+  );
+}
 
 export type GraphRelation = {
   distinction?: string;
@@ -192,6 +200,10 @@ export const graphDirections = ["up", "down"] as const;
 
 export type GraphModel = {
   anchor: string;
+  support?: string;
+  hidden?: ReadonlyMap<string, HiddenInput>;
+  excluded?: ReadonlyMap<string, { source: string; target: string; path: GraphPath }>;
+  supports?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Independently drawn origins may share members or be disconnected. */
   comparisonRoots?: ReadonlySet<string>;
   nodes: Map<string, GraphItem>;
@@ -521,6 +533,15 @@ export function graphContents(graph: GraphModel): GraphContents {
     items.set(owner, graph.nodes.get(owner)!);
     for (const entry of entries) addRequirement(entry, owner, false);
 
+    function visibleRequirement(entry: GraphRequirement): boolean {
+      if (!graph.hidden?.size) return true;
+      const children = requirementChildren(entry);
+      if (children.length) return children.some(visibleRequirement);
+      return inputs(entry).some(
+        (binding) =>
+          !graph.hidden!.has(occurrenceWitness(owner, { ...entry, ...binding })),
+      );
+    }
     function addRequirement(
       entry: GraphRequirement,
       target: string,
@@ -535,6 +556,7 @@ export function graphContents(graph: GraphModel): GraphContents {
           );
         return;
       }
+      if (!visibleRequirement(entry)) return;
       const id = requirementItemId(owner, entry);
       if (!items.has(id)) {
         items.set(
@@ -708,6 +730,10 @@ export function graphContents(graph: GraphModel): GraphContents {
     if (!id) continue;
     const item = items.get(id)!;
     if (sourceInPath.has(id)) items.set(id, { ...item, omitSourceOnCard: true });
+  }
+  for (const { owner } of graph.hidden?.values() ?? []) {
+    const item = items.get(owner);
+    if (item) items.set(owner, { ...item, hiddenInputs: (item.hiddenInputs ?? 0) + 1 });
   }
   projectVisits({ items, relations });
   return { items, relations, drawnWitnesses: graph.drawnWitnesses };
@@ -1626,10 +1652,29 @@ export function addGraphChoices(
   const drawnWitnesses = new Set(graph.drawnWitnesses);
   let changed = false;
   const comparisonRoots = new Set(graph.comparisonRoots);
+  const hidden = new Map(graph.hidden);
+  const excluded = new Map(graph.excluded);
+  const supports = new Map(graph.supports);
   for (const choice of Array.from(choices).flatMap((c) => c.variants ?? [c])) {
     const id = graphItemId(choice.item)!;
     addNode(id, choice.item);
+    if (excluded.delete(choice.id)) changed = true;
     if (choice.kind !== "access") {
+      if (choice.kind === "dependent" && startingId) {
+        const sources = new Set([...(supports.get(id) ?? []), startingId]);
+        for (const leaf of walkProgressionRequirements([choice.clause])) {
+          const peer = requirementItemId(id, leaf);
+          if (graph.nodes.has(peer) && !graph.hidden?.has(occurrenceWitness(id, leaf)))
+            sources.add(peer);
+        }
+        supports.set(id, sources);
+      }
+      for (const entry of walkProgressionRequirements([choice.clause])) {
+        const key = occurrenceWitness(id, entry);
+        if (hidden.get(key)?.source === startingId || choice.kind === "prerequisite") {
+          if (hidden.delete(key)) changed = true;
+        }
+      }
       const { group, clauses } = independentClauses(requirements.get(id) ?? []);
       const existing = clauses.find(({ path }) => path === choice.clause.path);
       const added = existing
@@ -1713,6 +1758,10 @@ export function addGraphChoices(
         requirements,
         access,
         drawnWitnesses,
+        support: graph.support ?? graph.anchor,
+        supports,
+        hidden,
+        excluded,
         comparisonRoots: comparisonRoots.size ? comparisonRoots : undefined,
       }
     : undefined;
@@ -1783,6 +1832,191 @@ function removalRoutes(graph: GraphModel, scope: readonly GraphChoice[]) {
     }
   }
   return routes;
+}
+
+function describeRule(entry: GraphRequirement): string {
+  const children = requirementChildren(entry);
+  if (!children.length) return entry.label + (entry.link_suffix ?? "");
+  return (
+    (entry.body.kind === "any_of" ? "Any of" : "All of") +
+    " (" +
+    children.map(describeRule).join(", ") +
+    ")"
+  );
+}
+
+export type HiddenInput = {
+  owner: string;
+  source: string;
+  label: string;
+  rule: string;
+};
+export type GraphCut = { node?: string; choices?: readonly GraphChoice[] };
+
+export function restoreGraphInput(graph: GraphModel, id: string) {
+  if (!graph.hidden?.has(id)) return;
+  const hidden = new Map(graph.hidden);
+  hidden.delete(id);
+  return { ...graph, hidden };
+}
+
+function routeKey(edge: GraphAccess, route: GraphRoute) {
+  return route.path?.id ?? JSON.stringify([edge.source, edge.target, route.id]);
+}
+
+/** A cut starts with occurrences, before visual grouping or proof shortening.
+ * Only independent routes can retain a result. A hidden input still belongs
+ * to the authored expression and can be restored without changing its text. */
+export function cutGraph(graph: GraphModel, { node, choices = [] }: GraphCut) {
+  const root = graph.support ?? graph.anchor;
+  const before = graphContents(graph);
+  if (node && (node === root || before.items.get(node)?.kind !== "record")) return;
+  const hidden = new Map(graph.hidden);
+  const excluded = new Map(graph.excluded);
+  const uses = choices.flatMap((c) => c.variants ?? [c]);
+  const routes = new Set(uses.filter((c) => c.kind === "access").map((c) => c.id));
+  const access = new Map<string, GraphAccess>();
+  let changed = false;
+  for (const [key, edge] of graph.access) {
+    const { source, target, draw } = edge;
+    const drop =
+      node &&
+      (node === source ||
+        node === target ||
+        (draw && graphNodeId(draw.contribution.input) === node));
+    const retained = edge.routes.filter((r) => {
+      const id = draw?.id ?? routeKey(edge, r);
+      if (
+        !drop &&
+        !routes.has(id) &&
+        !(node && r.path?.via && graphItemId(r.path.via) === node)
+      )
+        return true;
+      if (r.path) excluded.set(id, { source, target, path: r.path });
+      changed = true;
+      return false;
+    });
+    if (retained.length)
+      access.set(
+        key,
+        retained.length === edge.routes.length ? edge : { ...edge, routes: retained },
+      );
+  }
+  retractPaths(graph, access);
+  const roots = new Set(graph.comparisonRoots);
+  for (const id of roots) {
+    const supplied = (edges: GraphModel["access"]) =>
+      [...edges.values()].some(
+        (e) =>
+          e.target === id && e.routes.some((r) => r.path?.evidence?.kind === "offer"),
+      );
+    if (id === node || (id !== root && supplied(graph.access) && !supplied(access)))
+      roots.delete(id);
+  }
+  const links = new Map<string, Set<string>>();
+  function link(a: string, b: string) {
+    if (a === node || b === node) return;
+    const next = links.get(a) ?? new Set<string>();
+    next.add(b);
+    links.set(a, next);
+  }
+  for (const edge of access.values()) {
+    const { source, target, draw } = edge;
+    link(source, target);
+    link(target, source);
+    if (draw) {
+      const input = graphNodeId(draw.contribution.input);
+      link(source, input);
+      link(input, source);
+    }
+    for (const route of edge.routes) {
+      const middle = route.path?.via && graphItemId(route.path.via);
+      if (middle) {
+        link(source, middle);
+        link(middle, source);
+      }
+    }
+  }
+  for (const [owner, entries] of graph.requirements) {
+    if (owner === node) {
+      changed = true;
+      continue;
+    }
+    for (const clause of independentClauses(entries).clauses) {
+      const scoped = uses.filter(
+        (c) =>
+          c.kind !== "access" &&
+          graphItemId(c.item) === owner &&
+          c.clause.path === clause.path,
+      );
+      for (const leaf of walkProgressionRequirements([clause])) {
+        if (requirementChildren(leaf).length) continue;
+        for (const binding of inputs(leaf)) {
+          const entry = { ...leaf, ...binding };
+          const source = requirementItemId(owner, entry);
+          const witness = occurrenceWitness(owner, entry);
+          const reference = referencedRecord(entry);
+          const cut = scoped.some(
+            (c) =>
+              c.kind !== "access" &&
+              (c.kind === "prerequisite" ||
+                c.id === witness ||
+                c.id === occurrenceWitness(owner, clause)) &&
+              (!c.reference || c.reference === reference),
+          );
+          if (node === source || (node && node === reference) || cut) {
+            if (!hidden.has(witness)) {
+              hidden.set(witness, {
+                owner,
+                source,
+                label: before.items.get(source)?.label ?? leaf.label,
+                rule: describeRule(clause),
+              });
+              changed = true;
+            }
+          }
+          if (hidden.has(witness)) continue;
+          link(owner, source);
+          // A dependent drawn from an input can retain its result. Merely
+          // reconstructing a sibling in the expression creates no new origin.
+          if (!graph.supports?.has(owner) || graph.supports.get(owner)?.has(source))
+            link(source, owner);
+          if (reference) {
+            link(owner, reference);
+            link(reference, owner);
+          }
+        }
+      }
+    }
+  }
+  if (!changed) return;
+  const keep = new Set([root, ...roots]);
+  for (const id of keep) for (const peer of links.get(id) ?? []) keep.add(peer);
+  for (const [key, e] of access)
+    if (!keep.has(e.source) || !keep.has(e.target)) access.delete(key);
+  const requirements = new Map([...graph.requirements].filter(([id]) => keep.has(id)));
+  for (const [id, entry] of hidden)
+    if (!requirements.has(entry.owner)) hidden.delete(id);
+  for (const [id, { source }] of excluded) if (!keep.has(source)) excluded.delete(id);
+  const nodes = new Map([...graph.nodes].filter(([id]) => keep.has(id)));
+  if (!nodes.has(root)) nodes.set(root, before.items.get(root)!);
+  const next: GraphModel = {
+    ...graph,
+    anchor: root,
+    support: root,
+    nodes,
+    requirements,
+    access,
+    hidden,
+    excluded,
+    comparisonRoots: roots.size > 1 ? roots : undefined,
+    supports: new Map([...(graph.supports ?? [])].filter(([owner]) => keep.has(owner))),
+  };
+  const remaining = choiceConnectors(graphContents(next));
+  next.drawnWitnesses = new Set(
+    [...(graph.drawnWitnesses ?? [])].filter((id) => remaining.has(id)),
+  );
+  return next;
 }
 
 export function collapseGraphBranch(
@@ -2044,6 +2278,18 @@ function pruneGraph(
     keepNode(source);
     keepNode(target);
   }
+  next.support = next.nodes.has(graph.support ?? graph.anchor)
+    ? (graph.support ?? graph.anchor)
+    : anchor;
+  next.hidden = new Map(
+    [...(graph.hidden ?? [])].filter(([, entry]) => requirements.has(entry.owner)),
+  );
+  next.excluded = new Map(
+    [...(graph.excluded ?? [])].filter(([, { source }]) => next.nodes.has(source)),
+  );
+  next.supports = new Map(
+    [...(graph.supports ?? [])].filter(([id]) => requirements.has(id)),
+  );
   const remaining = choiceConnectors(graphContents(next));
   next.drawnWitnesses = new Set(
     [...(graph.drawnWitnesses ?? [])].filter((id) => remaining.has(id)),
@@ -2057,7 +2303,7 @@ export function directRecord(clause: ProgressionRequirementView) {
     return requirementSubject(clause);
 }
 
-export function isJoin(item: GraphItem) {
+export function isJoin(item: { kind: string }) {
   return item.kind === "all_of" || item.kind === "any_of";
 }
 

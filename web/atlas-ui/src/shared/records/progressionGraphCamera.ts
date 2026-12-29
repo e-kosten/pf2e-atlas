@@ -5,6 +5,7 @@ import type {
   ProgressionEdge,
   ProgressionNode,
 } from "./progressionGraphLayout";
+import { displayedCard } from "./progressionGraphDisplay";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 
 export type GraphViewport = { x: number; y: number; zoom: number };
@@ -185,7 +186,7 @@ export function frameGraphExpansion(
   viewport: CardSize,
   view: GraphViewport,
 ) {
-  const origin = after.nodes.find(({ id }) => id === anchor);
+  const origin = displayedCard(after, anchor);
   if (!origin) return;
   const previousNodes = new Set(before.nodes.map(({ id }) => id));
   const previousEdges = new Set(before.edges.map(({ id }) => id));

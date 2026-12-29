@@ -17,6 +17,8 @@ import { followVisit } from "./progressionGraphVisit";
 import type { InspectorPosition } from "./progressionInspectorBookmark";
 
 export type GraphFrame = {
+  origin?: string;
+  homes?: import("./progressionGraphDisplay").GroupHomes;
   version: symbol;
   layoutRevision?: symbol;
   orientation: GraphOrientation;
@@ -27,6 +29,15 @@ export type GraphFrame = {
   logicalLayout: GraphLayout;
 };
 export type GraphBookmark = {
+  quick?: {
+    id: string;
+    filter: string;
+    pages: number;
+    count: number;
+    top: number;
+    expanded: readonly string[];
+  };
+  memberList?: { id: string; member?: string; top?: number } | null;
   fullscreen?: boolean;
   fullscreenTop?: number;
   returnConnector?: string;
@@ -152,11 +163,9 @@ export function applyGraphOperation(
   const relationship = saved.relationship;
   const connectorLost =
     relationship?.kind === "connector" &&
-    !next.layout.edges.some(
-      (edge) =>
-        edge.id === relationship.id &&
-        edge.access === before.canvas.relations.get(edge.id)?.access,
-    );
+    (!next.canvas.relations.has(relationship.id) ||
+      next.canvas.relations.get(relationship.id)?.access !==
+        before.canvas.relations.get(relationship.id)?.access);
   const updated =
     nextSelected === selected && !connectorLost
       ? saved

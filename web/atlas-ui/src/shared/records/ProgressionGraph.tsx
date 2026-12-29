@@ -85,9 +85,9 @@ import {
 import { ProgressionConnectionDetails } from "./ProgressionConnectionDetails";
 import type { GraphViewport } from "./progressionGraphCamera";
 import type { GraphOrientation } from "./progressionGraphOrientation";
+import { displayedCard, displayedTreatment } from "./progressionGraphDisplay";
 import {
   connectionStyles,
-  connectionTreatment,
   type ConnectionTreatment,
 } from "./progressionGraphPresentation";
 import { ProgressionError } from "./ProgressionError";
@@ -112,6 +112,7 @@ import {
   highlightGroup,
 } from "./ProgressionGraphInspector";
 import { useGraphCanvasCommands } from "./useGraphCanvasCommands";
+import { GraphEdits, CardMenu } from "./ProgressionGraphEdits";
 import "./progressionGraph.css";
 import {
   layoutOptions,
@@ -285,8 +286,17 @@ function GraphWorkspace({
   const readerSelection = activation?.readerSelection;
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
-  const graph = useProgressionGraph(root, visit, surface, !!onPrepared, initialPage);
+  const activeBody = useRef<HTMLDivElement>(null);
+  const graph = useProgressionGraph(
+    root,
+    visit,
+    surface,
+    !!onPrepared,
+    initialPage,
+    activeBody,
+  );
   const { frame, selected, connector, relationship, layoutRequest } = graph;
+  const [hidden, setHidden] = useState(false);
   const [highlightKey, setHighlightKey] = useState<string>();
   const generation =
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
@@ -387,7 +397,6 @@ function GraphWorkspace({
   const readerReturn = useRef<{ scroller: Element; top: number } | undefined>(
     undefined,
   );
-  const activeBody = useRef<HTMLDivElement>(null);
   const fullscreenScrollListener = useRef<AbortController>(null);
   const openingFullscreenBookmark = useRef(
     placement.fullscreen ? graph.bookmark : undefined,
@@ -411,6 +420,8 @@ function GraphWorkspace({
     expansionOverflow,
     setExpansionOverflow,
     operate,
+    confirmation,
+    cancelRemoval,
     retryIncomingConnections,
   } = useGraphCanvasCommands({
     graph,
@@ -418,9 +429,12 @@ function GraphWorkspace({
     inspectorHeading,
     fullscreenActive,
     fullscreen: placement.fullscreen,
-    select,
     pendingTarget,
   });
+  const cancelButton = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (confirmation) cancelButton.current?.focus({ preventScroll: true });
+  }, [confirmation]);
   useLayoutEffect(() => {
     if (!ready) return;
     const panel = activeBody.current;
@@ -570,6 +584,7 @@ function GraphWorkspace({
   }
 
   function showInspector(direction?: GraphDirection, origin?: HTMLElement) {
+    setHidden(false);
     const heading =
       direction || !relationship ? inspectorHeading.current : connectionHeading.current;
     if (!heading) return;
@@ -860,8 +875,9 @@ function GraphWorkspace({
     canvasActions.current?.focusCard(id);
     const viewport = activeBody.current?.querySelector(".progression-graph__viewport");
     viewport?.scrollIntoView({ block: "nearest" });
+    const drawId = frame && displayedCard(frame.layout, id)?.id;
     const card = viewport?.querySelector<HTMLButtonElement>(
-      `[data-graph-node="${CSS.escape(id)}"]`,
+      `[data-graph-node="${CSS.escape(drawId ?? id)}"]`,
     );
     if (card) restoreGraphCardFocus(card);
   }
@@ -1063,11 +1079,12 @@ function GraphWorkspace({
   );
   const editable = !!graph.context?.controls?.length || !!graph.context?.levels?.length;
   const highlight =
-    highlightKey && !relationship
+    confirmation?.effects ??
+    (highlightKey && !relationship
       ? highlightGroup(groups, selected, highlightKey)
       : !relationship
         ? supportingPaths(frame.canvas, selected)
-        : undefined;
+        : undefined);
   const { explanation } = graph;
 
   function openRowDetails(
@@ -1081,21 +1098,6 @@ function GraphWorkspace({
     else if (row.connector) graph.selectConnector(row.connector);
   }
 
-  function inspectBranch(id: string, direction: GraphDirection, trigger: HTMLElement) {
-    select(id);
-    showInspector(direction, trigger);
-    if (
-      id === selected &&
-      !relationship &&
-      focusInspectorSection(
-        inspectorHeading.current,
-        direction,
-        Boolean(inspectorOrigin.current),
-      )
-    )
-      inspectDirection.current = undefined;
-  }
-
   const rowHandlers = {
     generation,
     ambiguous: graph.ambiguous,
@@ -1105,6 +1107,7 @@ function GraphWorkspace({
     visibleNotes: new Set([...qualifications, ...(optionRules ?? [])]),
     onOperate: (row: InspectedChoice, action: GraphAction, trigger: HTMLElement) =>
       operate(selected, action, trigger, row.choice, {
+        exact: true,
         key: row.choice.id,
         choices: row.occurrences ?? [row.choice],
       }),
@@ -1169,6 +1172,8 @@ function GraphWorkspace({
         <GraphToolbar
           layoutFeedback={layoutFeedback}
           inspectorButton={inspectorButton}
+          hidden={hidden}
+          setHidden={setHidden}
           showInspector={showInspector}
           undo={graph.undo}
           relayoutButton={relayoutButton}
@@ -1181,20 +1186,20 @@ function GraphWorkspace({
       }
       ref={canvasActions}
       selected={selected}
-      connector={connector}
+      connector={graph.paintedConnector}
+      selectedRelation={connector?.id}
+      memberList={graph.bookmark?.memberList}
+      onListChange={(memberList, ifOpen) =>
+        graph.rememberBookmark({ memberList }, ifOpen)
+      }
+      onMembersVisible={graph.setVisibleMembers}
       highlight={highlight}
       getCamera={graph.getCamera}
       initialCenter={placement.center}
       keepCenterOnResize={!placement.fullscreen}
-      branches={graph.branches}
       onVisible={(ids) => {
         if (fullscreenActive.current === placement.fullscreen) graph.setVisible(ids);
       }}
-      onExpand={(id, direction, trigger, inspect) =>
-        inspect
-          ? inspectBranch(id, direction, trigger)
-          : operate(id, direction, trigger)
-      }
       onSelect={(id) => select(id, true)}
       onSelectConnector={selectConnector}
       onCameraInput={registerCameraIntent}
@@ -1294,6 +1299,27 @@ function GraphWorkspace({
         <Qualifications notes={[...qualifications]} />
         {!graph.ambiguous && <ListLinks links={downstream?.related} />}
         <div className="progression-graph__identity-actions">
+          <CardMenu id={selected} />
+          {[...(frame.graph.hidden ?? [])]
+            .filter(([, input]) => input.owner === selected)
+            .map(([key, input]) => (
+              <div key={key} className="progression-graph__meta">
+                {input.rule} · Hidden input
+                <Button
+                  type="link"
+                  size="small"
+                  onClick={(e) =>
+                    operate(selected, "restore", e.currentTarget, undefined, {
+                      key,
+                      choices: [],
+                      version: frame.version,
+                    })
+                  }
+                >
+                  Restore {input.label}
+                </Button>
+              </div>
+            ))}
           {!explanation && <SpellListBrowse action={item.spellSearch} />}
           {item.decision && (
             <Button
@@ -1594,7 +1620,7 @@ function GraphWorkspace({
       </div>
     </aside>
   );
-  const treatments = new Set(layout.edges.map(connectionTreatment));
+  const treatments = new Set(layout.edges.map(displayedTreatment));
   const hasLegend = treatments.size > 0;
   const legend = (
     <div
@@ -1611,49 +1637,95 @@ function GraphWorkspace({
     </div>
   );
 
-  return (
-    <section
-      className={
-        workspace
-          ? "progression-graph progression-graph--workspace"
-          : "progression-graph"
-      }
-      aria-label="Progression graph"
+  const confirmPanel = confirmation ? (
+    <div
+      className="progression-graph__confirm"
+      role="alertdialog"
+      aria-label="Remove from graph"
+      onKeyDownCapture={(event) => {
+        if (event.key === "Escape") {
+          event.stopPropagation();
+          cancelRemoval();
+        }
+      }}
     >
-      <div
-        className="progression-graph__body"
-        ref={placement.fullscreen ? undefined : activeBody}
-        style={{ minHeight: placement.inlineHeight }}
-      >
-        <div className="progression-graph__canvas">
-          {!placement.fullscreen && canvas}
-        </div>
-        {!placement.fullscreen && details}
+      <div>
+        {confirmation.effects.text.map((line) => (
+          <div key={line}>{line}</div>
+        ))}
       </div>
-      <AtlasModal
-        title="Progression graph"
-        open={placement.fullscreen}
-        layout="document"
-        width="100%"
-        className="progression-graph-modal"
-        destroyOnHidden
-        footer={null}
-        onCancel={() => transfer(false)}
-        afterOpenChange={rememberFullscreenScroll}
-        afterClose={() => fullscreenButton.current?.focus({ preventScroll: true })}
+      <Button size="small" onClick={cancelRemoval} ref={cancelButton}>
+        Cancel
+      </Button>
+      <Button danger size="small" onClick={confirmation.run}>
+        Remove
+      </Button>
+    </div>
+  ) : graph.lastFailure ? (
+    <GraphActionError error={graph.lastFailure.error} />
+  ) : null;
+  return (
+    <GraphEdits.Provider
+      value={{
+        graph,
+        operate,
+        inspect: (id) => {
+          setHidden(false);
+          select(id);
+          focusInspector.current = true;
+        },
+      }}
+    >
+      <section
+        className={
+          workspace
+            ? "progression-graph progression-graph--workspace"
+            : "progression-graph"
+        }
+        aria-label="Progression graph"
       >
-        {placement.fullscreen && (
-          <div className="progression-graph progression-graph--fullscreen">
-            {legend}
-            <div className="progression-graph__body" ref={activeBody}>
-              <div className="progression-graph__canvas">{canvas}</div>
-              {details}
-            </div>
+        {!placement.fullscreen && confirmPanel}
+        <div
+          data-inspector-hidden={hidden || undefined}
+          className="progression-graph__body"
+          ref={placement.fullscreen ? undefined : activeBody}
+          style={{ minHeight: placement.inlineHeight }}
+        >
+          <div className="progression-graph__canvas">
+            {!placement.fullscreen && canvas}
           </div>
-        )}
-      </AtlasModal>
-      {!placement.fullscreen && hasLegend && legend}
-    </section>
+          {!placement.fullscreen && !hidden && details}
+        </div>
+        <AtlasModal
+          title="Progression graph"
+          open={placement.fullscreen}
+          layout="document"
+          width="100%"
+          className="progression-graph-modal"
+          destroyOnHidden
+          footer={null}
+          onCancel={() => transfer(false)}
+          afterOpenChange={rememberFullscreenScroll}
+          afterClose={() => fullscreenButton.current?.focus({ preventScroll: true })}
+        >
+          {placement.fullscreen && (
+            <div className="progression-graph progression-graph--fullscreen">
+              {legend}
+              {confirmPanel}
+              <div
+                className="progression-graph__body"
+                data-inspector-hidden={hidden || undefined}
+                ref={activeBody}
+              >
+                <div className="progression-graph__canvas">{canvas}</div>
+                {!hidden && details}
+              </div>
+            </div>
+          )}
+        </AtlasModal>
+        {!placement.fullscreen && hasLegend && legend}
+      </section>
+    </GraphEdits.Provider>
   );
 }
 

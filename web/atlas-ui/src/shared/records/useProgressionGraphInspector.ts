@@ -28,7 +28,7 @@ export function useProgressionGraphInspector(
   // Keep the two direction groups separate. Only current, complete reads
   // can qualify a section, while the drawing can already have visible rows.
   function inspectorFor(frame: GraphFrame) {
-    const { contents, layout } = frame;
+    const { contents } = frame;
     const item =
       graph.preview ??
       contents.items.get(selected) ??
@@ -90,7 +90,7 @@ export function useProgressionGraphInspector(
         selected,
         "up",
         contents,
-        layout.edges,
+        [...frame.canvas.relations.values()],
         upstream?.rows ?? [],
       ).map((section) =>
         upstream && !upstream.pending && !upstream.error
@@ -101,7 +101,7 @@ export function useProgressionGraphInspector(
         selected,
         "down",
         contents,
-        layout.edges,
+        [...frame.canvas.relations.values()],
         downstream?.rows ?? [],
         {
           outcomePages: downstream?.outcomePages,

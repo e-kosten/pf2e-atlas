@@ -550,6 +550,8 @@ describe("contributed choices", () => {
         name: "Remove from graph for Psi Development with The Tangible Dream",
       });
       fireEvent.click(remove);
+      expect(await screen.findByText(/Removes Imaginary Weapon/)).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
       expect(
         await screen.findByRole("button", { name: "Draw Imaginary Weapon in graph" }),
       ).toBeEnabled();

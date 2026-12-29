@@ -140,7 +140,24 @@ export function supportingPaths(graph: GraphContents, selected: string) {
         ]);
     }
   }
-  return proved && edges.size ? { nodes, edges } : undefined;
+  // Walk forward from the selection only. A sibling in an ANY expression
+  // must not become selected just because its result is downstream.
+  const outgoing = new Map<string, GraphRelation[]>();
+  for (const edge of graph.relations.values()) {
+    if (edge.reference) continue;
+    const uses = outgoing.get(edge.source) ?? [];
+    uses.push(edge);
+    outgoing.set(edge.source, uses);
+  }
+  const forward = new Set([selected]);
+  for (const id of forward)
+    for (const edge of outgoing.get(id) ?? []) {
+      if (id === selected && edge.access?.length && !proved) continue;
+      edges.add(edge.id);
+      nodes.add(edge.target);
+      forward.add(edge.target);
+    }
+  return edges.size ? { nodes, edges } : undefined;
 }
 
 export function retainCommonNotes(

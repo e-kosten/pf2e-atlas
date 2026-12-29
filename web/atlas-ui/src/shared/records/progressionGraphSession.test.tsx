@@ -14,10 +14,12 @@ import type {
 } from "../../generated/atlas";
 import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
+import type { GraphContents, GraphChoice } from "./progressionGraphModel";
+import * as arrangement from "./progressionGraphArrangement";
 import { measureProgressionCards } from "./progressionGraphCards";
-import type { GraphContents } from "./progressionGraphModel";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import {
+  GraphClearanceError,
   type BranchInspection,
   useOpeningInspection,
   transferGraph,
@@ -269,6 +271,7 @@ it.each([
   { action: "change selection", edges: 2, undoEdges: 1 },
   { action: "collapse", edges: 0, undoEdges: 1 },
   { action: "scoped cut", edges: 2, undoEdges: 3 },
+  { action: "stale confirmed cut", edges: 3, undoEdges: 2 },
   { action: "replace frame", edges: 1, undoEdges: undefined },
 ] as const)(
   "reconciles an in-flight expansion when the next action is $action",
@@ -346,14 +349,21 @@ it.each([
           graph.result.current.operate(root, "collapse-up", secondCommit);
         else {
           graph.result.current.operate(root, "down", secondCommit, second.choice);
-          if (action === "scoped cut")
+          if (action === "scoped cut" || action === "stale confirmed cut")
             graph.result.current.operate(
               root,
               "collapse-down",
               () => {},
               undefined,
               undefined,
-              { key: "first", choices: [first.choice] },
+              {
+                key: "first",
+                choices: [first.choice],
+                version:
+                  action === "stale confirmed cut"
+                    ? graph.result.current.frame!.version
+                    : undefined,
+              },
             );
         }
       });
@@ -652,6 +662,84 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
     graph.close();
   }
 });
+
+it.each(["recover", "exhaust", "fault"])(
+  "keeps a failed addition atomic and allows the next draw (%s)",
+  async (scenario) => {
+    getProgression.mockImplementation(emptyBranch);
+    const graph = runGraph(graphRoot());
+    const place = vi.spyOn(arrangement, "arrangeDrawing");
+    try {
+      await waitFor(() => expect(graph.result.current.frame).toBeDefined());
+      const before = graph.result.current.frame!;
+      const source = graph.result.current.selected;
+      const choice: GraphChoice = {
+        kind: "access",
+        id: "offer-A",
+        source,
+        target: "record:" + target.record_key,
+        label: "Choice",
+        item: { kind: "record", label: "Choice", navigation: target },
+        route: {
+          kind: "offer",
+          id: "offer-A",
+          label: "Class feat",
+          provider: subject.record_key,
+          target: target.record_key,
+          mechanism: { kind: "class_feat" },
+          printed_level: 1,
+          route_level: { kind: "printed" },
+        },
+      };
+      const publish = vi.fn();
+      const draw = () =>
+        act(() => graph.result.current.operate(source, "down", publish, choice));
+      const failure = () => {
+        const status = graph.result.current.choiceOperation(choice);
+        return status?.status === "failed" ? status.error : undefined;
+      };
+      const fault = new Error("unexpected layout fault");
+      if (scenario === "fault") place.mockRejectedValueOnce(fault);
+      else place.mockResolvedValueOnce(undefined);
+      draw();
+      await waitFor(() => expect(failure()).toBeDefined());
+      expect(graph.result.current.frame).toBe(before);
+      expect(graph.result.current.undo).toBeUndefined();
+      expect(publish).not.toHaveBeenCalled();
+      if (scenario === "fault") {
+        expect(failure()).toBe(fault);
+        draw();
+      } else {
+        expect(failure()).toBeInstanceOf(GraphClearanceError);
+        const retry = (failure() as GraphClearanceError).retry!;
+        if (scenario === "exhaust") place.mockResolvedValueOnce(undefined);
+        act(() => retry());
+        await waitFor(() => expect(place.mock.lastCall?.[2].wider).toBe(true));
+        if (scenario === "exhaust") {
+          await waitFor(() => expect(failure()).toBeInstanceOf(GraphClearanceError));
+          expect((failure() as GraphClearanceError).retry).toBeUndefined();
+          expect(graph.result.current.frame).toBe(before);
+          expect(graph.result.current.undo).toBeUndefined();
+          draw();
+        }
+      }
+      await waitFor(() =>
+        expect(graph.result.current.frame?.canvas.relations.size).toBe(1),
+      );
+      expect(graph.result.current.frame?.layout.edges[0].access?.[0].id).toBe(
+        "offer-A",
+      );
+      expect(publish).toHaveBeenCalledTimes(1);
+      expect(failure()).toBeUndefined();
+      act(() => graph.result.current.undo!());
+      await waitFor(() => expect(graph.result.current.frame).toStrictEqual(before));
+      expect(graph.result.current.undo).toBeUndefined();
+    } finally {
+      place.mockRestore();
+      graph.close();
+    }
+  },
+);
 
 it("retains the source frame without borrowing another answer's inspector or generation", async () => {
   getProgression.mockImplementation(async (request: ProgressionRequest) =>

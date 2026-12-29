@@ -29,6 +29,7 @@ import {
   distinctPrintedLevel,
   qualificationDetails,
 } from "./progressionAccessPresentation";
+import { isScheduledMember } from "./progressionGraphModel";
 import { accessLabel } from "./progressionGraphPresentation";
 import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { ContributionSubject, DecisionHeading } from "./ProgressionContributions";
@@ -353,16 +354,19 @@ export function ProgressionConnectionDetails({
                 })}
               </ul>
             )}
-            {!!requirements?.length && (prerequisite || routes.length === 0) && (
-              <section className="progression-graph__connection-requirements">
-                <h5>Prerequisites for {to.label}</h5>
-                <AccessRequirements
-                  requirements={requirements}
-                  bookmarkPaths
-                  onReference={onReference}
-                />
-              </section>
-            )}
+            {!!requirements?.length &&
+              (prerequisite ||
+                routes.length === 0 ||
+                routes.some(isScheduledMember)) && (
+                <section className="progression-graph__connection-requirements">
+                  <h5>Prerequisites for {to.label}</h5>
+                  <AccessRequirements
+                    requirements={requirements}
+                    bookmarkPaths
+                    onReference={onReference}
+                  />
+                </section>
+              )}
           </div>
         )}
         {pending && <LoadingStatus label="Loading connection details…" />}

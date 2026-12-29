@@ -85,7 +85,7 @@ export function attachGraphGestures({
   element.addEventListener("pointercancel", endPress, options);
   element.addEventListener("lostpointercapture", endPress, options);
   element.addEventListener("touchmove", gateTouchMove, { ...options, capture: true });
-  element.addEventListener("mousedown", preventTouchMouseDown, options);
+  element.addEventListener("mousedown", preventCanvasMouseDown, options);
   element.addEventListener("click", suppressHandledClick, {
     ...options,
     capture: true,
@@ -151,7 +151,6 @@ export function attachGraphGestures({
       return;
     }
     if (event.button || event.ctrlKey || card) return;
-    event.preventDefault();
     element.setPointerCapture(event.pointerId);
     mousePress = press;
   }
@@ -201,10 +200,13 @@ export function attachGraphGestures({
       event.stopImmediatePropagation();
   }
 
-  function preventTouchMouseDown(event: MouseEvent) {
+  function preventCanvasMouseDown(event: MouseEvent) {
+    // Cancelling pointerdown suppresses the mousedown Ant uses to dismiss
+    // popovers. Prevent native selection and focus changes here instead.
     if (
-      handledRelease?.pointerType === "touch" &&
-      event.timeStamp - handledRelease.time <= 750
+      mousePress ||
+      (handledRelease?.pointerType === "touch" &&
+        event.timeStamp - handledRelease.time <= 750)
     )
       event.preventDefault();
   }

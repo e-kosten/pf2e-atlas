@@ -48,6 +48,15 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getProgression: vi.fn(),
 }));
 
+// jsdom has no SVG layout. Give the real arranger positive card measurements.
+vi.mock("./progressionGraphCards", async (original) => ({
+  ...(await original<typeof import("./progressionGraphCards")>()),
+  measureProgressionCards: async ({
+    items,
+  }: import("./progressionGraphDisplay").DisplayGraph) =>
+    new Map([...items.keys()].map((id) => [id, { width: 160, height: 50 }])),
+}));
+
 vi.mock("./ProgressionGraphCanvas", () => ({
   ignorePointerFocusForTooltip: () => {},
   ProgressionGraphCanvas: () => <div data-testid="painted-graph" />,

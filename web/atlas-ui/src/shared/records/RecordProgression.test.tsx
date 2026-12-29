@@ -35,6 +35,15 @@ import {
 import type { ComponentProps } from "react";
 import type { ProgressionGraphCanvas } from "./ProgressionGraphCanvas";
 
+// jsdom has no SVG layout. Give the real arranger positive card measurements.
+vi.mock("./progressionGraphCards", async (original) => ({
+  ...(await original<typeof import("./progressionGraphCards")>()),
+  measureProgressionCards: async ({
+    items,
+  }: import("./progressionGraphDisplay").DisplayGraph) =>
+    new Map([...items.keys()].map((id) => [id, { width: 160, height: 50 }])),
+}));
+
 // The reader interaction tests do not need X6's browser-only SVG canvas.
 vi.mock("./ProgressionGraphCanvas", () => ({
   ignorePointerFocusForTooltip: () => {},

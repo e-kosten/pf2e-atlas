@@ -8,6 +8,7 @@ import {
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import {
   graphContents,
+  cutGraph,
   addGraphChoices,
   startGraphForItem,
   branchChoices,
@@ -76,6 +77,39 @@ function fixture() {
 }
 
 describe("support through shared steps", () => {
+  it.each(["A", "B"])(
+    "removes only %s from a checked member and keeps the remaining supplier",
+    (removed) => {
+      const { graph, connect } = fixture();
+      for (const id of ["A", "B"]) connect(id, "pool", "offer", [id]);
+      connect("pool", "member", "member", ["A", "B"]);
+      connect("member", "benefit", "consequence", ["A", "B"]);
+      const route = graph.access
+        .get("pool-member")!
+        .routes.find((r) => r.path?.evidence?.step.offer === removed)!;
+      const id = route.path!.id;
+      const result = cutGraph(graph, {
+        choices: [
+          {
+            id,
+            label: "Member",
+            kind: "access",
+            source: "pool",
+            target: "member",
+            route,
+            item: graph.nodes.get("member")!,
+          },
+        ],
+      })!;
+      expect(result.excluded?.has(id)).toBe(true);
+      for (const key of ["pool-member", "member-benefit"]) {
+        expect(
+          result.access.get(key)?.routes.map((r) => r.path?.evidence?.step.offer),
+        ).toEqual([removed === "A" ? "B" : "A"]);
+        expect(graph.access.get(key)?.routes).toHaveLength(2);
+      }
+    },
+  );
   it("matches independent source paths through two joins and every removal subset", () => {
     const records = ["A", "B", "C"];
     for (let mask = 1; mask < 8; mask++) {

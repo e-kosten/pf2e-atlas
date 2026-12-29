@@ -1,3 +1,4 @@
+import { AdditionalInputs } from "./ProgressionGraphEdits";
 import { isCollection } from "./progressionContextQueries";
 import { SourceRecord } from "./ChoiceProgression";
 import { opensOptions } from "./ProgressionListLinks";
@@ -880,28 +881,21 @@ function InspectionRows({
                   }}
                 />
               )}
-              {access &&
-                connection &&
-                (access.supplier ||
-                  (direction === "down" &&
-                    (access.alternate ||
-                      access.action?.role === "pool" ||
-                      access.action?.role === "decision" ||
-                      path?.label))) && (
-                  <InlineIconButton
-                    label={"Remove " + actionLabel + " from graph"}
-                    title="Remove this connection"
-                    icon={<Minus aria-hidden="true" />}
-                    onClick={(event) => {
-                      if ("choice" in row)
-                        onOperate(
-                          row,
-                          direction === "up" ? "collapse-up" : "collapse-down",
-                          event.currentTarget,
-                        );
-                    }}
-                  />
-                )}
+              {choice && connection && (
+                <InlineIconButton
+                  label={"Remove " + actionLabel + " from graph"}
+                  title="Remove this connection"
+                  icon={<Minus aria-hidden="true" />}
+                  onClick={(event) => {
+                    if ("choice" in row)
+                      onOperate(
+                        row,
+                        direction === "up" ? "collapse-up" : "collapse-down",
+                        event.currentTarget,
+                      );
+                  }}
+                />
+              )}
               {((connection && !node) || hasDetails) && (
                 <InlineIconButton
                   className="progression-graph__choice-info"
@@ -912,6 +906,9 @@ function InspectionRows({
                 />
               )}
             </div>
+            {"choice" in row && !connection && !via && (
+              <AdditionalInputs row={row} direction={direction} />
+            )}
             {via && choice && (
               <div className="progression-graph__indirect">
                 <span>Via {via}</span>
@@ -1030,7 +1027,14 @@ export function GraphActionError({
   if (error instanceof GraphClearanceError)
     return (
       <div className="progression-graph__meta" role="status">
-        Previous graph kept. This update couldn’t be drawn clearly.
+        Previous graph kept. This update couldn’t be drawn clearly.{" "}
+        {error.retry ? (
+          <Button type="link" size="small" onClick={error.retry}>
+            {error.expanding ? "Rearrange and add" : "Rearrange and remove"}
+          </Button>
+        ) : (
+          "Try another layout or remove a branch."
+        )}
       </div>
     );
   return (
@@ -1116,6 +1120,8 @@ export function DirectionSection({
               <Button
                 type="text"
                 size="small"
+                title={status === "failed" ? "Retry" : "Draw all " + directionLabel}
+                icon={<Plus size={16} />}
                 data-expand={direction}
                 aria-label={
                   status === "failed"
@@ -1124,20 +1130,14 @@ export function DirectionSection({
                 }
                 loading={status === "pending" ? { delay: loadingFeedbackDelay } : false}
                 onClick={(event) => operate(direction, event.currentTarget)}
-              >
-                {status === "failed"
-                  ? "Retry"
-                  : controlLabel === "members"
-                    ? "Draw members"
-                    : expandAll
-                      ? "Draw all"
-                      : "Draw on graph"}
-              </Button>
+              />
             )}
             {(collapsible || operation) && (
               <Button
                 type="text"
                 size="small"
+                title={"Remove " + directionLabel + " from graph"}
+                icon={<Minus size={16} />}
                 data-collapse={direction}
                 aria-label={`Remove ${directionLabel} from graph`}
                 loading={
@@ -1146,9 +1146,7 @@ export function DirectionSection({
                     : false
                 }
                 onClick={(event) => operate(fold, event.currentTarget)}
-              >
-                Remove from graph
-              </Button>
+              />
             )}
           </div>
         </div>

@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import { removalEffects } from "./progressionGraphProposal";
+import { displayedCard } from "./progressionGraphDisplay";
 import { restoreGraphCardFocus } from "./ProgressionGraphCanvas";
 import type { ListTarget } from "./ProgressionListLayout";
 import type { GraphChoice, GraphDirection } from "./progressionGraphModel";
@@ -21,7 +23,6 @@ export function useGraphCanvasCommands({
   inspectorHeading,
   fullscreenActive,
   fullscreen,
-  select,
   pendingTarget,
 }: {
   graph: GraphSession;
@@ -29,7 +30,6 @@ export function useGraphCanvasCommands({
   inspectorHeading: RefObject<HTMLHeadingElement | null>;
   fullscreenActive: RefObject<boolean>;
   fullscreen: boolean;
-  select: (id: string) => void;
   pendingTarget: RefObject<
     (ListTarget & { subject?: string; keepCardFocus?: boolean }) | undefined
   >;
@@ -63,7 +63,14 @@ export function useGraphCanvasCommands({
         ...(activeBody.current?.querySelectorAll<HTMLButtonElement>(
           "[data-graph-node]",
         ) ?? []),
-      ].find((node) => node.dataset.graphNode === focus.card);
+      ].find(
+        (node) =>
+          !node.closest("[data-member]") &&
+          node.dataset.graphNode ===
+            (frame && focus.card
+              ? displayedCard(frame.layout, focus.card)?.id
+              : focus.card),
+      );
     const action = focus.direction
       ? inspectorHeading.current
           ?.closest("aside")
@@ -126,6 +133,12 @@ export function useGraphCanvasCommands({
       queueExpansion(graph.rootId, intent, before, after);
     });
   }
+  const [confirmation, setConfirmation] = useState<{
+    version: symbol;
+    effects: ReturnType<typeof removalEffects>;
+    run: () => void;
+    trigger: HTMLElement;
+  }>();
   function operate(
     id: string,
     action: GraphAction,
@@ -133,7 +146,41 @@ export function useGraphCanvasCommands({
     choice?: GraphChoice,
     scope?: GraphScope,
   ) {
-    if (trigger.hasAttribute("data-direction")) select(id);
+    if (
+      frame &&
+      (action === "remove" || action === "collapse-up" || action === "collapse-down")
+    ) {
+      const proposal = graph.propose(id, action, scope);
+      if (!proposal) return;
+      const effects = removalEffects(frame, proposal, id, action === "remove");
+      if (effects.wider) {
+        setConfirmation({
+          effects,
+          version: frame.version,
+          trigger,
+          run: () => {
+            setConfirmation(undefined);
+            apply(
+              id,
+              action,
+              trigger,
+              choice,
+              scope ? { ...scope, version: frame.version } : undefined,
+            );
+          },
+        });
+        return;
+      }
+    }
+    apply(id, action, trigger, choice, scope);
+  }
+  function apply(
+    id: string,
+    action: GraphAction,
+    trigger: HTMLElement,
+    choice?: GraphChoice,
+    scope?: GraphScope,
+  ) {
     const expanding = action === "up" || action === "down";
     if (!expanding) registerCameraIntent();
     const intent = cameraIntent.current;
@@ -149,6 +196,7 @@ export function useGraphCanvasCommands({
           choice ?? (scope?.choices.length === 1 ? scope.choices[0] : undefined);
         if (
           intent === cameraIntent.current &&
+          !scope?.owner &&
           action === "up" &&
           focusedChoice?.kind === "access" &&
           focusedChoice.contribution &&
@@ -178,7 +226,12 @@ export function useGraphCanvasCommands({
         const card = focused
           .closest(".progression-graph__node")
           ?.querySelector<HTMLButtonElement>("[data-graph-node]");
-        if (focused === trigger && trigger.hasAttribute("data-direction") && card) {
+        if (
+          focused === trigger &&
+          trigger.hasAttribute("data-direction") &&
+          card &&
+          !card.closest("[data-member]")
+        ) {
           restoreGraphCardFocus(card);
           return;
         }
@@ -197,6 +250,11 @@ export function useGraphCanvasCommands({
   }
 
   return {
+    confirmation: confirmation?.version === frame?.version ? confirmation : undefined,
+    cancelRemoval: () => {
+      setConfirmation(undefined);
+      confirmation?.trigger.focus({ preventScroll: true });
+    },
     registerCameraIntent,
     consumeExpansion,
     expansionOverflow,

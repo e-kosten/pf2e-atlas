@@ -370,6 +370,7 @@ export function scanBranch(
   context?: ProgressionPathContextView,
   arrival?: Arrival,
   traversal?: "drawn_consequences",
+  pages = Infinity,
 ) {
   let prerequisites: readonly ProgressionRequirementView[] | undefined;
   const choices = new Map<string, GraphChoice>();
@@ -384,7 +385,14 @@ export function scanBranch(
   let options: ProgressionAccessPageView | undefined;
   let related: ProgressionLinkView[] | undefined;
   let qualifications: string[] | undefined;
+  let continuations = 0;
+  let more = false;
   function cached(read: BranchRead, offset: number) {
+    if (offset > 0 && ++continuations > pages) {
+      more = true;
+      pending = true;
+      return;
+    }
     const query = client.getQueryState<CachedBranch, Error>(read.queryKey);
     if (isArtifactGenerationChanged(query?.error)) {
       pending = true;
@@ -603,6 +611,7 @@ export function scanBranch(
     related,
     qualifications,
     optionInstructions: options?.instructions,
+    more,
     pending,
     error,
     reads,
@@ -623,6 +632,7 @@ export function scanVisits(
   context?: ProgressionPathContextView,
   ambiguous = false,
   activeOffer?: string,
+  pages = Infinity,
 ) {
   const arrivals = item.arrivals ?? [];
   const current =
@@ -638,6 +648,8 @@ export function scanVisits(
     owner,
     context,
     current,
+    undefined,
+    pages,
   );
   const compareMembers =
     ambiguous &&
@@ -666,7 +678,10 @@ export function scanVisits(
       arrival.target,
       undefined,
       arrival,
+      undefined,
+      pages,
     );
+    scan.more ||= peer.more;
     scan.reads.push(...peer.reads);
     scan.retries.push(...peer.retries);
     scan.pending ||= peer.pending;

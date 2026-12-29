@@ -186,6 +186,11 @@ test("removing a shared supplier retires only its contributed benefit", async ({
   await expect(highlighted.filter({ has: card(page, "Psychic") })).toHaveCount(0);
   await card(page, choice).click();
   await action(page, "Remove Psychic Dedication from graph").click();
+  const confirmation = page.getByRole("alertdialog");
+  await expect(confirmation).toContainText("Psi Development");
+  await expect(confirmation).toContainText("Second psi cantrip");
+  await expect(confirmation).toContainText(/Keeps .*Imaginary Weapon/);
+  await confirmation.getByRole("button", { name: "Remove", exact: true }).click();
   await expect(card(page, "Psychic Dedication")).toHaveCount(0);
   await expect(card(page, "Psi Development")).toHaveCount(0);
   await expect(card(page, "Second psi cantrip")).toHaveCount(0);

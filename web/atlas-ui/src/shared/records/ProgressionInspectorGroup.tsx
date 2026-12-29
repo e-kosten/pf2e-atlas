@@ -1,5 +1,5 @@
 import { Button } from "antd";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, Plus, Minus, RotateCw } from "lucide-react";
 import { useId, type MouseEventHandler, type ReactNode } from "react";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import type { Operation } from "./progressionGraphSession";
@@ -24,6 +24,17 @@ function GraphCommand({
   return (
     <Button
       size="small"
+      type="text"
+      title={retry ? "Retry" : label + " for " + scope}
+      icon={
+        retry ? (
+          <RotateCw size={15} />
+        ) : action === "draw" ? (
+          <Plus size={16} />
+        ) : (
+          <Minus size={16} />
+        )
+      }
       data-inspector-action={action}
       aria-label={
         retry ? `Retry ${label.toLowerCase()} for ${scope}` : `${label} for ${scope}`
@@ -34,9 +45,7 @@ function GraphCommand({
           : false
       }
       onClick={command.run}
-    >
-      {retry ? "Retry" : label}
-    </Button>
+    />
   );
 }
 

@@ -65,6 +65,14 @@ function fixture(edges: ProgressionEdge[]): GraphLayout {
 }
 
 describe("Progression connector clearance", () => {
+  it("rejects invalid geometry even when a disconnected card has no connectors", () => {
+    const layout = fixture([]);
+    layout.nodes[0].position.x = Number.NaN;
+    expect(progressionConnectorsAreClear(layout)).toBe(false);
+    layout.nodes[0].position.x = 110;
+    expect(progressionConnectorsAreClear(layout)).toBe(false);
+  });
+
   it("accepts disjoint paths that go around unrelated cards", () => {
     expect(progressionConnectorsAreClear(fixture([aDetour, bDetour]))).toBe(true);
   });

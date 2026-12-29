@@ -34,6 +34,8 @@ import {
   choiceConnectors,
   canvasProgression,
   collapseGraphBranch,
+  cutGraph,
+  restoreGraphInput,
   expandGraphBranch,
   graphContents,
   graphAnchor,
@@ -183,6 +185,62 @@ function hide(graph: GraphModel, record: string) {
 function withDependents(view: GraphFixture) {
   return expand(start(view, "Root"), "root", "down", view);
 }
+
+describe("Graph edit support", () => {
+  it.each(["all_of", "any_of"] as const)(
+    "preserves authored %s and restores just a hidden input",
+    (kind) => {
+      const expression = group(
+        kind,
+        "/joint",
+        requirement("a", "/0"),
+        requirement("b", "/1"),
+      );
+      const graph = startGraph(navigation("root"), [expression], "Root");
+      expect(cutGraph(graph, { node: "record:root" })).toBeUndefined();
+      const cut = cutGraph(graph, { node: "record:a" })!;
+      expect(graphContents(cut).items.has("record:a")).toBe(false);
+      expect(graphContents(cut).items.has("record:b")).toBe(true);
+      expect(cut.requirements.get("record:root")).toEqual([expression]);
+      const hidden = witnessId("record:root", "/0");
+      expect(cut.hidden?.get(hidden)?.label).toBe("a");
+      expect(cut.hidden?.get(hidden)?.rule).toContain("(a, b)");
+      expect(cardContext(graphContents(cut).items.get("record:root")!)).toContain(
+        "1 hidden input",
+      );
+      const empty = cutGraph(cut, { node: "record:b" })!;
+      expect([...graphContents(empty).items.keys()]).toEqual(["record:root"]);
+      expect(graphContents(empty).relations.size).toBe(0);
+      const later = expand(cut, "root", "down", overview([dependent("more")]));
+      expect(graphContents(later).items.has("record:a")).toBe(false);
+      const restored = restoreGraphInput(later, hidden)!;
+      expect(graphContents(restored).items.has("record:a")).toBe(true);
+      expect(graphContents(restored).items.has("record:more")).toBe(true);
+      expect(graphContents(graph).items.has("record:a")).toBe(true);
+    },
+  );
+  it("preserves a retained subject after Hide and removes only an exclusive branch", () => {
+    const child = (record: string, parent: string) => ({
+      ...dependent(record),
+      requirements: [requirement(parent, "/root")],
+    });
+    const pair = withDependents(overview([dependent("b")]));
+    const three = expand(pair, "b", "down", overview([child("c", "b")]));
+    const four = expand(three, "c", "down", overview([child("d", "c")]));
+    const cut = cutGraph(four, { node: "record:c" })!;
+    expect([...graphContents(cut).items.keys()].sort()).toEqual([
+      "record:b",
+      "record:root",
+    ]);
+    const focused = hide(four, "c");
+    expect(focused.support).toBe("record:c");
+    const after = cutGraph(focused, { node: "record:d" })!;
+    expect([...graphContents(after).items.keys()].sort()).toEqual([
+      "record:b",
+      "record:c",
+    ]);
+  });
+});
 
 describe("Progression graph relationships", () => {
   it("distinguishes an ancestry decision from subsequent access to a feat", () => {

@@ -333,3 +333,248 @@ test("General only respects the level and source of General Training", async ({
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(catalogOptions(page)).toContainText("Through General Training");
 });
+
+test("Fighter quick-add groups missing connections in inspector order and searches closed sections", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const name = "Add connections for Fighter";
+  const add = page.getByRole("button", { name });
+  const menu = page.getByRole("dialog", { name });
+  const filter = menu.getByRole("textbox", { name: "Filter connections" });
+  const slots = menu.getByRole("button", { name: /^Class feat slots/ });
+  const pick = "Class feat · Level 2";
+  await add.click();
+  await expect(menu.getByRole("button", { expanded: false })).toHaveText([
+    "Class features16",
+    "Proficiencies14",
+    "Choices1",
+    "Class feat slots11",
+    "General feat slots5",
+    "Skill feat slots10",
+    "Class archetypes1",
+  ]);
+  await slots.press("Enter");
+  await expect(menu.getByRole("button", { name: /^Class feat · Level/ })).toHaveCount(
+    11,
+  );
+  await expect(menu.getByRole("button", { name: /^General feat · Level/ })).toHaveCount(
+    0,
+  );
+  await filter.fill("Reactive Strike");
+  await expect(menu.getByRole("button", { name: /^Reactive Strike/ })).toBeVisible();
+  await filter.fill("Skill feat slots");
+  await expect(menu.getByRole("button", { name: /^Skill feat · Level/ })).toHaveCount(
+    10,
+  );
+  await filter.clear();
+  await expect(slots).toHaveAttribute("aria-expanded", "true");
+  await menu.getByRole("button", { name: pick, exact: true }).click();
+  await expect(card(page, pick)).toBeVisible();
+  await expect(card(page, "Fighter")).toHaveAttribute("aria-pressed", "true");
+  await add.click();
+  await expect(slots).toHaveAttribute("aria-expanded", "true");
+  await expect(menu.getByRole("button", { name: /^Class feat · Level/ })).toHaveCount(
+    10,
+  );
+  await expect(menu.getByRole("button", { name: pick, exact: true })).toHaveCount(0);
+});
+
+test("clicking empty canvas dismisses graph popovers without changing selection", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const clickOutside = () =>
+    page.locator(".progression-graph__viewport").click({ position: { x: 12, y: 12 } });
+  const add = button("Add connections for Fighter");
+  await add.click();
+  await expect(add).toHaveAttribute("aria-expanded", "true");
+  await clickOutside();
+  await expect(add).toHaveAttribute("aria-expanded", "false");
+
+  const pick = "Class feat · Level 2";
+  await draw(page, pick);
+  await card(page, pick).click();
+  await button("Draw members for Options, Level 2").click();
+  const group = button("Level 2 choices · 14 grouped");
+  await group.click();
+  const nested = button("Add connections for Dueling Parry");
+  await nested.click();
+  await expect(nested).toHaveAttribute("aria-expanded", "true");
+  await expect(group).toHaveAttribute("aria-expanded", "true");
+  await clickOutside();
+  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(card(page, pick)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("scheduled choices retain a member's prerequisites and extract it on drawing an input", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const pick = "Class feat · Level 8";
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await draw(page, pick);
+  await card(page, pick).click();
+  await button("Draw members for Options, Level 8").click();
+  await button("Level 8 choices · 14 grouped").click();
+  await button("Connection to Dueling Riposte").click();
+  await expect(
+    page.getByRole("complementary", { name: "Selected graph connection" }),
+  ).toContainText("Dueling Parry");
+  await button("Back to graph entry").click();
+  await expect(card(page, "Dueling Parry")).toHaveCount(0);
+  await button("Level 8 choices · 14 grouped").click();
+  await button("Add connections for Dueling Riposte").click();
+  const panel = page.getByRole("dialog", {
+    name: "Add connections for Dueling Riposte",
+  });
+  await expect(
+    panel.getByRole("heading", { name: "Requires", exact: true }),
+  ).toBeVisible();
+  await panel.getByRole("button", { name: /^Dueling Parry/ }).click();
+  await expect(button("Level 8 choices · 13 grouped")).toBeVisible();
+  await expect(card(page, "Dueling Parry")).toHaveCount(1);
+  await expect(button("Dueling Parry is required by Dueling Riposte")).toHaveCount(1);
+});
+
+test("Fighter group quick-add preserves inspection, connected returns and removal undo", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const pick = "Class feat · Level 2";
+  await draw(page, pick);
+  await card(page, pick).click();
+  await button("Draw members for Options, Level 2").click();
+  const groupAdd = button("Add connections for Level 2 choices");
+  await groupAdd.press("Enter");
+  const filter = page.getByRole("textbox", { name: "Filter connections" });
+  await expect(filter).toBeFocused();
+  await filter.fill("Dueling Riposte");
+  await button("Check more members (6 of 14)").click();
+  const dialog = page.getByRole("dialog", {
+    name: "Add connections for Level 2 choices",
+  });
+  const addition = dialog.getByRole("button", { name: /^Dueling Riposte/ });
+  await expect(addition).toContainText("Level 8 · Leads to 3 options");
+  await expect(addition).toContainText("Shows separately · Dueling Parry");
+  await filter.press("Escape");
+  await expect(groupAdd).toBeFocused();
+  await groupAdd.press("Space");
+  await expect(filter).toHaveValue("Dueling Riposte");
+  await addition.click();
+  await expect(button("Level 2 choices · 13 grouped")).toBeVisible();
+  await expect(card(page, pick)).toHaveAttribute("aria-pressed", "true");
+  const parry = card(page, "Dueling Parry");
+  await parry.click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Return to group" }).click();
+  await expect(button("Level 2 choices · 14 grouped")).toBeVisible();
+  await expect(page.locator("[data-member]").filter({ has: parry })).toHaveCount(1);
+  const line = button("Dueling Parry is required by Dueling Riposte");
+  await expect(line).toHaveCount(1);
+  await button("Hide inspector").click();
+  await expect(inspector(page)).toHaveCount(0);
+  await button("Add connections for Dueling Riposte").click();
+  const next = page
+    .getByRole("dialog")
+    .getByRole("button", { name: /^Reflecting Riposte/ });
+  await expect(next).toContainText("Mirror Shield");
+  await expect(next).not.toContainText("Leads to");
+  await expect(next).toContainText("Twin Riposte");
+  await next.click();
+  const reflecting = card(page, "Reflecting Riposte");
+  await expect(reflecting).toHaveCount(1);
+  const riposte = card(page, "Dueling Riposte");
+  await riposte.press("Delete");
+  const confirmation = page.getByRole("alertdialog");
+  await expect(confirmation).toContainText("Reflecting Riposte");
+  await expect(button("Cancel")).toBeFocused();
+  await button("Cancel").press("Escape");
+  await expect(confirmation).toHaveCount(0);
+  await expect(riposte).toBeFocused();
+  await riposte.press("Backspace");
+  await confirmation.getByRole("button", { name: "Remove", exact: true }).click();
+  await expect(riposte).toHaveCount(0);
+  await expect(reflecting).toHaveCount(0);
+  await expect(line).toHaveCount(0);
+  await button("Undo graph change").click();
+  await expect(line).toHaveCount(1);
+  await expect(reflecting).toHaveCount(1);
+  await expect(page.locator("[data-member]").filter({ has: parry })).toHaveCount(1);
+});
+
+test("Fighter groups drawn options, extracts a branch and restores its exact selection", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const pick = "Class feat · Level 2";
+  await draw(page, pick);
+  await card(page, pick).click();
+  await inspector(page)
+    .getByRole("button", { name: "Draw members for Options, Level 2", exact: true })
+    .click();
+  const group = (count: number) =>
+    page.getByRole("button", {
+      name: "Level 2 choices · " + count + " grouped",
+      exact: true,
+    });
+  const members = page.getByRole("dialog", { name: /Level 2 choices/ });
+  const parry = page.getByRole("button", {
+    name: "Dueling Parry, Level 2",
+    exact: true,
+  });
+  const riposte = card(page, "Dueling Riposte");
+  await expect(group(14)).toBeVisible();
+  await expect(parry).toHaveCount(0);
+  await group(14).press("Enter");
+  await expect(members.getByRole("listitem")).toHaveCount(14);
+  await members
+    .getByRole("button", { name: "Add connections for Dueling Parry" })
+    .click();
+  const quick = page.getByRole("dialog", { name: "Add connections for Dueling Parry" });
+  await expect(quick.getByRole("button", { name: /^Dueling Riposte/ })).toContainText(
+    "Level 8 · Leads to 3 options",
+  );
+  await quick.getByRole("textbox").press("Escape");
+  await expect(quick).toBeHidden();
+  await expect(
+    members.getByRole("button", { name: "Add connections for Dueling Parry" }),
+  ).toBeFocused();
+  await parry.click();
+  await expect(members).toBeHidden();
+  await draw(page, "Dueling Riposte");
+  await expect(group(13)).toBeVisible();
+  await expect(parry).toHaveCount(1);
+  await expect(riposte).toHaveCount(1);
+  const connector = page.getByRole("button", {
+    name: "Dueling Parry is required by Dueling Riposte",
+    exact: true,
+  });
+  await expect(connector).toHaveCount(1);
+  await inspector(page)
+    .getByRole("button", { name: "Remove from graph for Required by", exact: true })
+    .click();
+  await page
+    .getByRole("alertdialog")
+    .getByRole("button", { name: "Remove", exact: true })
+    .click();
+  await expect(group(14)).toContainText("Dueling Parry");
+  await expect(parry).toHaveCount(0);
+  await expect(connector).toHaveCount(0);
+  await expect(riposte).toHaveCount(0);
+  await group(14).press("Space");
+  await expect(parry).toBeFocused();
+  await parry.press("Escape");
+  await expect(group(14)).toBeFocused();
+  await page.getByRole("button", { name: "Undo graph change", exact: true }).click();
+  await expect(group(13)).toBeVisible();
+  await expect(connector).toHaveCount(1);
+  await riposte.click();
+  await draw(page, "Reflecting Riposte");
+  await expect(card(page, "Reflecting Riposte")).toHaveCount(1);
+  for (const input of ["Dueling Riposte", "Twin Riposte", "Mirror Shield"])
+    await expect(card(page, input)).toHaveCount(1);
+  await expect(group(13)).toBeVisible();
+});

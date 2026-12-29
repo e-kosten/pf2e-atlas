@@ -1,10 +1,10 @@
+import type {
+  DisplayGraph,
+  DisplayItem,
+  DisplayRelation,
+} from "./progressionGraphDisplay";
 import type { ProgressionRoute } from "./progressionRoute";
-import {
-  isJoin,
-  type GraphItem,
-  type GraphContents,
-  type GraphRelation,
-} from "./progressionGraphModel";
+import { isJoin, type GraphRelation } from "./progressionGraphModel";
 import {
   describeAccess,
   cardContext,
@@ -16,12 +16,12 @@ import {
 export type GraphPoint = { x: number; y: number };
 export type ProgressionNode = {
   id: string;
-  data: GraphItem;
+  data: DisplayItem;
   position: GraphPoint;
   size: CardSize;
   ariaLabel: string;
 };
-export type ProgressionEdge = GraphRelation & {
+export type ProgressionEdge = DisplayRelation & {
   ariaLabel: string;
   arrow: boolean;
   sourceHandle?: Side;
@@ -30,7 +30,11 @@ export type ProgressionEdge = GraphRelation & {
 };
 export type GraphLayout = { nodes: ProgressionNode[]; edges: ProgressionEdge[] };
 
-export type CardSize = { width: number; height: number };
+export type CardSize = {
+  width: number;
+  height: number;
+  rows?: ReadonlyMap<string, number>;
+};
 export type Box = GraphPoint & CardSize;
 export type Side = "up" | "down" | "left" | "right";
 export const edgeStyle = {
@@ -64,10 +68,7 @@ function accessFans<T extends GraphRelation>(relations: T[]) {
   return fans;
 }
 
-function roomForAccessPorts(
-  graph: GraphContents,
-  sizes: ReadonlyMap<string, CardSize>,
-) {
+function roomForAccessPorts(graph: DisplayGraph, sizes: ReadonlyMap<string, CardSize>) {
   const adjusted = new Map(sizes);
   for (const [target, edges] of accessFans([...graph.relations.values()])) {
     const size = sizes.get(target)!;
@@ -91,12 +92,15 @@ export function connectorTarget(route: GraphPoint[], arrow: boolean): GraphPoint
   };
 }
 
+export class NoPlacement extends Error {}
+
 export async function layoutProgression(
-  graph: GraphContents,
+  graph: DisplayGraph,
   sizes: ReadonlyMap<string, CardSize>,
   previous?: GraphLayout,
   anchor?: string,
   change: LayoutChange = "down",
+  spacing?: number,
 ): Promise<GraphLayout> {
   sizes = roomForAccessPorts(graph, sizes);
   const previousBoxes = new Map(
@@ -120,7 +124,7 @@ export async function layoutProgression(
     renderLayout(graph, positions, previousBoxes, previousEdges);
 
   if (!previous || !anchor || !pinned || change === "hide" || change === "reflow") {
-    const initial = await elkPositions(graph, sizes);
+    const initial = await elkPositions(graph, sizes, undefined, spacing);
     if (pinned && anchor && initial.has(anchor))
       alignPositions(initial, anchor, pinned);
     return render(initial);
@@ -254,15 +258,15 @@ export async function layoutProgression(
   }
 
   // If ELK cannot fit a legal candidate, leave the prior frame usable on retry.
-  throw new Error("Unable to arrange this progression branch.");
+  throw new NoPlacement("Unable to arrange this progression branch.");
 }
 
 const cardClearance = 10;
 
 function typicalCard(
-  graph: GraphContents,
+  graph: DisplayGraph,
   sizes: ReadonlyMap<string, CardSize>,
-  axis: keyof CardSize,
+  axis: "width" | "height",
 ) {
   const values = [...graph.items]
     .filter(([, item]) => item.kind === "record")
@@ -344,7 +348,7 @@ function fitNewCards(
   }
 }
 
-function graphNeighbors(graph: GraphContents) {
+function graphNeighbors(graph: DisplayGraph) {
   const neighbors = new Map(
     [...graph.items.keys()].map((id) => [id, new Set<string>()]),
   );
@@ -356,7 +360,7 @@ function graphNeighbors(graph: GraphContents) {
 }
 
 function localCards(
-  graph: GraphContents,
+  graph: DisplayGraph,
   neighbors: ReadonlyMap<string, Set<string>>,
   seeds: Set<string>,
 ) {
@@ -372,7 +376,7 @@ function localCards(
 }
 
 async function placement(
-  graph: GraphContents,
+  graph: DisplayGraph,
   sizes: ReadonlyMap<string, CardSize>,
   ids: Set<string>,
   anchor: string,
@@ -385,7 +389,7 @@ async function placement(
 }
 
 async function placeAmongFixed(
-  graph: GraphContents,
+  graph: DisplayGraph,
   sizes: ReadonlyMap<string, CardSize>,
   fixed: Map<string, Box>,
   ids: Set<string>,
@@ -406,7 +410,7 @@ function verticalGap(a: Box, b: Box) {
 }
 
 function collapseGaps(
-  graph: GraphContents,
+  graph: DisplayGraph,
   boxes: Map<string, Box>,
   removed: Box[],
   width: number,
@@ -590,15 +594,83 @@ function improvesPlacement(
   );
 }
 
+export function describeRelation(
+  graph: DisplayGraph,
+  relation: DisplayRelation,
+): ProgressionEdge {
+  const endpoint = (id: string, row?: string) => {
+    const item = graph.items.get(id)!;
+    return row && item.kind === "group"
+      ? item.members.find((m) => m.relation.target === row)!.item
+      : item;
+  };
+  const source = endpoint(relation.source, relation.fromRow);
+  const target = endpoint(relation.target, relation.toRow);
+  if (relation.group)
+    return {
+      ...relation,
+      arrow: true,
+      ariaLabel:
+        source.label +
+        " · " +
+        relation.group.label +
+        " · " +
+        relation.group.members.length +
+        " grouped",
+    };
+  const requirement = relation.alternative
+    ? `${source.label} is an alternative for ${target.label}`
+    : `${source.label} is required by ${target.label}`;
+  const treatment = connectionTreatment(relation);
+  const describe = (route: ProgressionRoute) =>
+    describeAccess(source.label, route, target.label);
+  const routes = relation.contributions
+    ? relation.contributions.map(({ route, contribution }) => {
+        if (relation.leg === "input")
+          return `${source.label} · ${contribution.input_label} · Contributes to ${target.label}`;
+        if (relation.leg === "decision")
+          return `${source.label} · ${target.label} with ${contribution.input.label}`;
+        return `${describe(route)} with ${contribution.input.label}`;
+      })
+    : (relation.access
+        ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
+        .map(describe) ?? []);
+  const labels = [
+    ...new Set(
+      relation.access?.flatMap(({ path }) => (path?.label ? [path.label] : [])),
+    ),
+  ];
+  const roles = connectionRoles(relation);
+  const types =
+    treatment === "multiple"
+      ? [roles.map((role) => connectionStyles[role].label).join(", ")]
+      : [];
+  return {
+    ...relation,
+    data: {},
+    ariaLabel: relation.reference
+      ? `${target.label} references ${source.label}`
+      : [
+          ...types,
+          ...(relation.distinction ? [relation.distinction] : []),
+          ...labels,
+          ...(relation.accessOnly ? [] : [requirement]),
+          ...new Set(routes),
+        ].join(". "),
+    arrow: !relation.reference && !isJoin(target),
+  };
+}
+
 function renderLayout(
-  graph: GraphContents,
+  graph: DisplayGraph,
   boxes: Map<string, Box>,
   previousNodes: Map<string, Box>,
   previousEdges?: ProgressionEdge[],
 ): GraphLayout {
   const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
     const { x, y, width, height } = boxes.get(id)!;
-    const context = cardContext(data);
+    const context =
+      data.kind === "group" ? data.members.length + " grouped" : cardContext(data);
     return {
       id,
       data,
@@ -607,51 +679,9 @@ function renderLayout(
       ariaLabel: context ? `${data.label}, ${context}` : data.label,
     };
   });
-  const edges = [...graph.relations.values()].map((relation): ProgressionEdge => {
-    const source = graph.items.get(relation.source)!;
-    const target = graph.items.get(relation.target)!;
-    const requirement = relation.alternative
-      ? `${source.label} is an alternative for ${target.label}`
-      : `${source.label} is required by ${target.label}`;
-    const treatment = connectionTreatment(relation);
-    const describe = (route: ProgressionRoute) =>
-      describeAccess(source.label, route, target.label);
-    const routes = relation.contributions
-      ? relation.contributions.map(({ route, contribution }) => {
-          if (relation.leg === "input")
-            return `${source.label} · ${contribution.input_label} · Contributes to ${target.label}`;
-          if (relation.leg === "decision")
-            return `${source.label} · ${target.label} with ${contribution.input.label}`;
-          return `${describe(route)} with ${contribution.input.label}`;
-        })
-      : (relation.access
-          ?.filter((route) => treatment !== "prerequisite" || route.kind !== "offer")
-          .map(describe) ?? []);
-    const labels = [
-      ...new Set(
-        relation.access?.flatMap(({ path }) => (path?.label ? [path.label] : [])),
-      ),
-    ];
-    const roles = connectionRoles(relation);
-    const types =
-      treatment === "multiple"
-        ? [roles.map((role) => connectionStyles[role].label).join(", ")]
-        : [];
-    return {
-      ...relation,
-      data: {},
-      ariaLabel: relation.reference
-        ? `${target.label} references ${source.label}`
-        : [
-            ...types,
-            ...(relation.distinction ? [relation.distinction] : []),
-            ...labels,
-            ...(relation.accessOnly ? [] : [requirement]),
-            ...new Set(routes),
-          ].join(". "),
-      arrow: !relation.reference && !isJoin(target),
-    };
-  });
+  const edges = [...graph.relations.values()].map((relation) =>
+    describeRelation(graph, relation),
+  );
   const oldEdges = new Map(
     previousEdges
       ?.filter(({ source, target }) =>
@@ -674,6 +704,76 @@ function renderLayout(
   return { nodes, edges: routeEdges(edges, boxes, oldEdges, joins) };
 }
 
+/** Retry the failed edges first. Reassign the other ports too, since
+ * the addition can invalidate a pair of previously valid connectors. */
+export function reroute(layout: GraphLayout, conflict: string[]) {
+  const boxes = new Map(layout.nodes.map((n) => [n.id, { ...n.position, ...n.size }]));
+  const joins = new Set(layout.nodes.filter((n) => isJoin(n.data)).map((n) => n.id));
+  const ordered = [...layout.edges].sort(
+    (a, b) => Number(conflict.includes(b.id)) - Number(conflict.includes(a.id)),
+  );
+  const routed = routeEdges(ordered, boxes, new Map(), joins, true);
+  const byId = new Map(routed.map((e) => [e.id, e]));
+  return { nodes: layout.nodes, edges: layout.edges.map((e) => byId.get(e.id)!) };
+}
+
+/** Wrap a broad row of new terminal siblings only when the spare depth
+ * improves fit. Never disturb an established path to fill the viewport. */
+export function packLeaves(
+  graph: DisplayGraph,
+  layout: GraphLayout,
+  viewport: CardSize,
+  anchor: string,
+  previous?: GraphLayout,
+) {
+  const existing = new Set(previous?.nodes.map((n) => n.id));
+  const parents = new Set(layout.edges.map((e) => e.source));
+  const leaves = layout.nodes.filter(
+    (n) =>
+      !existing.has(n.id) &&
+      !parents.has(n.id) &&
+      n.id !== anchor &&
+      n.data.kind === "record",
+  );
+  if (leaves.length < 5) return;
+  const source = layout.edges.find((e) => e.target === leaves[0].id)?.source;
+  const ids = new Set(leaves.map((n) => n.id));
+  const incoming = layout.edges.filter((e) => ids.has(e.target));
+  if (
+    !source ||
+    incoming.length !== leaves.length ||
+    incoming.some((e) => e.source !== source || e.alternative || e.reference)
+  )
+    return;
+  const boxes = new Map(layout.nodes.map((n) => [n.id, { ...n.position, ...n.size }]));
+  const fit = () => {
+    const all = [...boxes.values()];
+    const w =
+      Math.max(...all.map((b) => b.x + b.width)) - Math.min(...all.map((b) => b.x));
+    const h =
+      Math.max(...all.map((b) => b.y + b.height)) - Math.min(...all.map((b) => b.y));
+    return Math.min(1, (viewport.width - 52) / w, (viewport.height - 52) / h);
+  };
+  const before = fit();
+  if (before >= 0.9) return;
+  const origin = boxes.get(source)!;
+  const rowY = Math.min(...leaves.map((n) => n.position.y));
+  if (rowY < origin.y + origin.height) return;
+  const columns = Math.ceil(leaves.length / 2);
+  const height = Math.max(...leaves.map((n) => n.size.height));
+  const pitch = Math.max(...leaves.map((n) => n.size.width)) + 24;
+  const left = origin.x + origin.width / 2 - (columns * pitch) / 2 + 12;
+  leaves
+    .sort((a, b) => a.position.x - b.position.x)
+    .forEach((n, i) => {
+      const b = boxes.get(n.id)!;
+      b.x = left + (i % columns) * pitch;
+      b.y = rowY + Math.floor(i / columns) * (height + 44);
+    });
+  if (fit() < before * 1.1 || collidingCards(boxes).size) return;
+  return renderLayout(graph, boxes, new Map());
+}
+
 function alignPositions(positions: Map<string, Box>, anchor: string, pinned: Box) {
   const from = positions.get(anchor)!;
   const x = pinned.x + (pinned.width - from.width) / 2 - from.x;
@@ -683,9 +783,10 @@ function alignPositions(positions: Map<string, Box>, anchor: string, pinned: Box
 }
 
 async function elkPositions(
-  graph: GraphContents,
+  graph: DisplayGraph,
   sizes: ReadonlyMap<string, CardSize>,
   ids: ReadonlySet<string> = new Set(graph.items.keys()),
+  spacing?: number,
 ) {
   const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
   const elk = new ELK();
@@ -697,8 +798,11 @@ async function elkPositions(
       // Atlas routes the connectors after placement. Reserving a separate
       // orthogonal channel per edge pushes dense branches out of view.
       "elk.layered.spacing.edgeEdgeBetweenLayers": "1",
+      ...(spacing
+        ? { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES" }
+        : {}),
       "elk.spacing.nodeNode": "28",
-      "elk.layered.spacing.nodeNodeBetweenLayers": "36",
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(spacing ?? 36),
     },
     children: [...ids].sort().map((id) => ({
       id,
@@ -808,6 +912,7 @@ function routeEdges(
   boxes: Map<string, Box>,
   previous: Map<string, ProgressionEdge>,
   groups: Set<string>,
+  repair = false,
 ) {
   const accessOffsets = new Map<string, number>();
   for (const inputs of accessFans(edges.filter(({ arrow }) => arrow)).values()) {
@@ -825,7 +930,7 @@ function routeEdges(
   const routes = new Map<string, ProgressionEdge>();
   const painted: PaintedRoute[] = [];
   const paintedRoute = (edge: ProgressionEdge, route: GraphPoint[]): PaintedRoute => ({
-    source: edge.source,
+    source: edge.fromRow ?? edge.source,
     alternative: edge.alternative,
     access: edge.access,
     segments: segments(route),
@@ -846,7 +951,7 @@ function routeEdges(
       previous.get(edge.id)?.targetHandle ??
       edgeSides(boxes.get(edge.source)!, target).primary[1];
     const sides = approaches.get(edge.target) ?? new Map<Side, Box>();
-    if (!sides.has(side)) sides.set(side, arrowheadBox(target, side));
+    if (!sides.has(side)) sides.set(side, arrowheadBox(port(target, side)[0], side));
     approaches.set(edge.target, sides);
   }
   const obstaclesFor = ({ source, target }: ProgressionEdge) =>
@@ -857,7 +962,10 @@ function routeEdges(
     );
   for (const edge of edges) {
     const old = previous.get(edge.id);
-    const route = old?.data?.route;
+    const route =
+      edge.fromPort || edge.toPort || old?.fromPort || old?.toPort
+        ? undefined
+        : old?.data?.route;
     const approach =
       route && route.length >= 2
         ? Math.hypot(
@@ -902,6 +1010,7 @@ function routeEdges(
       pending ? [...painted, pending] : painted,
       offset,
       accessOffsets.has(edge.id),
+      repair,
     );
   const finish = (edge: ProgressionEdge, route?: RoutedEdge) => {
     if (route) {
@@ -958,10 +1067,10 @@ function routeEdges(
   return edges.map(({ id }) => routes.get(id)!);
 }
 
-export function arrowheadBox(target: Box, side: Side, offset = 0): Box {
+export function arrowheadBox(point: GraphPoint, side: Side): Box {
   const depth = edgeStyle.arrowGap + edgeStyle.strokeWidth + edgeStyle.arrowLength;
   const radius = edgeStyle.arrowHalfWidth;
-  const [point, back] = port(target, side, offset, depth);
+  const [, back] = port({ ...point, width: 0, height: 0 }, side, 0, depth);
   // Include the arrowhead and the gap to its card. Normal obstacle padding
   // also leaves room between the marker and a passing line.
   return point.x === back.x
@@ -1001,18 +1110,41 @@ function chooseRoute(
   painted: PaintedRoute[],
   offset: number,
   accessPort: boolean,
+  repair: boolean,
 ) {
   const { down, vertical, horizontal, primary } = edgeSides(source, target);
-  const pairs: [Side, Side][] = [
+  let pairs: [Side, Side][] = [
     primary,
     [vertical[0], horizontal[1]],
     [horizontal[0], vertical[1]],
     primary === vertical ? horizontal : vertical,
   ];
+  const sides = (endpoint: DisplayRelation["fromPort"]): Side[] =>
+    endpoint?.axis === "x"
+      ? ["down", "up"]
+      : endpoint
+        ? ["right", "left"]
+        : ["up", "down", "right", "left"];
+  if (edge.fromPort || edge.toPort)
+    pairs = sides(edge.fromPort).flatMap((start) =>
+      sides(edge.toPort).map((end) => [start, end] as [Side, Side]),
+    );
+  const rowOffset = (
+    box: Box,
+    endpoint: DisplayRelation["fromPort"],
+    fallback: number,
+  ) =>
+    endpoint
+      ? endpoint.axis === "x"
+        ? endpoint.center - box.width / 2
+        : 2 * endpoint.center - box.height
+      : fallback;
+  const fromOffset = rowOffset(source, edge.fromPort, 0);
+  offset = rowOffset(target, edge.toPort, offset);
   let best: RoutedEdge | undefined;
   let fallback: RoutedEdge | undefined;
   for (const [sourceHandle, targetHandle] of pairs) {
-    const [start, from] = port(source, sourceHandle);
+    const [start, from] = port(source, sourceHandle, fromOffset);
     const [end, to] = port(
       target,
       targetHandle,
@@ -1021,6 +1153,7 @@ function chooseRoute(
     );
     // Text measurement can put otherwise aligned card centers half a pixel apart.
     if (
+      !edge.fromPort &&
       edge.arrow &&
       sourceHandle === vertical[0] &&
       targetHandle === vertical[1] &&
@@ -1029,6 +1162,7 @@ function chooseRoute(
       start.x = end.x;
       from.x = end.x;
     } else if (
+      !edge.fromPort &&
       edge.arrow &&
       sourceHandle === horizontal[0] &&
       targetHandle === horizontal[1] &&
@@ -1058,6 +1192,19 @@ function chooseRoute(
       landing.y,
       ...obstacles.flatMap((box) => [box.y - 16, box.y + box.height + 16]),
     ]);
+    // Search extra channels only on repair. The usual handful of midpoint
+    // tracks is insufficient for a dense fan, even if every card fits.
+    if (
+      repair &&
+      primary === vertical &&
+      sourceHandle === vertical[0] &&
+      targetHandle === vertical[1]
+    ) {
+      const sign = down ? 1 : -1;
+      const span = (landing.y - from.y) * sign;
+      const steps = Math.min(24, Math.floor(span / 3));
+      for (let i = 1; i < steps; ++i) ys.add(from.y + (sign * i * span) / steps);
+    }
     const paths = [
       ...[...ys].map((y) => [
         { x: from.x, y },
@@ -1097,7 +1244,11 @@ function chooseRoute(
         blocked * 100_000 +
         shortfall * 24 +
         arrowheads.filter((box) => hitsBox(points, box)).length * 500 +
-        routeInterference(edge, routeSegments, painted) +
+        routeInterference(
+          edge.fromRow ? { ...edge, source: edge.fromRow } : edge,
+          routeSegments,
+          painted,
+        ) +
         points
           .slice(1)
           .reduce(
@@ -1166,7 +1317,6 @@ function routeInterference(
           // A long access connection can otherwise score well by painting
           // over an unrelated requirement. Preserve the independent tracks.
           if (
-            (edge.access || other.access) &&
             edge.source !== other.source &&
             separation < edgeStyle.strokeWidth &&
             overlap > edgeStyle.strokeWidth
