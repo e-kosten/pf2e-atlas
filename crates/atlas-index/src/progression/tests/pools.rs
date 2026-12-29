@@ -1,6 +1,6 @@
 //! Exercise a small synthetic publication without the pinned source.
 use super::*;
-use crate::{BuildCatalog, PoolKey, PoolQuery};
+use crate::{PoolKey, PoolQuery};
 use atlas_record::progression::access::selectable::Pool;
 
 fn key(id: &str) -> RecordKey {
@@ -59,7 +59,17 @@ fn collections_are_independent_of_offers_and_selector_limits() {
         params![terms.to_string(),origin.to_string()]
     ).unwrap();
     let reader = crate::test_support::open_reader(&path).unwrap();
-    let catalog = BuildCatalog::default();
+    // Different anchors within one snapshot share only the admitted selector data.
+    let catalog = reader.build_catalog(None, None, true).unwrap();
+    reader
+        .build_catalog(Some(&BTreeSet::new()), Some(&origin), false)
+        .unwrap();
+    let metrics = reader.read_metrics();
+    assert_eq!(metrics.selector_catalog_scans, 1);
+    assert!(metrics.selector_catalog_rows > 0);
+    let reopened = crate::test_support::open_reader(&path).unwrap();
+    reopened.build_catalog(None, None, false).unwrap();
+    assert_eq!(reopened.read_metrics().selector_catalog_scans, 1);
     let overlap = key("skillfeatgeneral");
     let offered = reader
         .progression_pools(&catalog, PoolQuery::Provider(&overlap))

@@ -134,7 +134,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
         (torag.clone(), FaithKind::Deity),
         (pantheon.clone(), FaithKind::Pantheon),
     ] {
-        projection.catalog.members.insert(
+        std::sync::Arc::make_mut(&mut projection.catalog.members).insert(
             member,
             Member {
                 families: vec![BuildChoice::Deity],

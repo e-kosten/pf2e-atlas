@@ -5,14 +5,15 @@ use crate::{
 };
 use atlas_domain::{
     CORE_SECTIONS_RECIPE, CoreSectionSelection, QueryPredicate, RecordKey, ResultSort,
-    SIMILARITY_COMPONENT_RECIPE, SIMILARITY_RECIPE, SIMILARITY_ROLE_RECIPE, SearchContentScope,
-    SearchProfileId, SimilarityCandidateParts, SimilarityComparisonKey, SimilarityComponent,
-    SimilarityOptions, SimilarityPartSelector, SimilarityParts, SimilaritySeed,
-    SimilaritySourceSections,
+    SIMILARITY_ROLE_RECIPE, SearchContentScope, SearchProfileId, SimilarityCandidateParts,
+    SimilarityComparisonKey, SimilarityComponent, SimilarityOptions, SimilarityPartSelector,
+    SimilarityParts, SimilaritySeed, SimilaritySourceSections,
 };
 use atlas_index::{SourceSimilarityUnit, SourceUnitLocation};
 use atlas_record::source_record::SourceBackedRecord;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+mod content;
 
 const MAX_SEED_UNITS: usize = 128;
 const MAX_CANDIDATE_UNITS: usize = 65_536;
@@ -384,15 +385,11 @@ impl crate::AtlasRetrievalService {
                 request.source_sections,
             )?)
         };
-        let Some(CheckedSimilaritySource {
-            record: seed,
-            embedded_source,
-        }) = self.similarity_source(request.seed)?
-        else {
+        let Some(source) = self.similarity_source(request.seed)? else {
             return Ok(None);
         };
         let profile = self.resolve_search_profile(request.search_profile, true)?;
-        if embedded_source.is_some()
+        if source.embedded_source.is_some()
             && (matches!(request.options, SimilarityOptions::Baseline {})
                 || source_sections == Some(SimilaritySourceSections::Core))
         {
@@ -417,7 +414,11 @@ impl crate::AtlasRetrievalService {
             };
             return Err(error);
         }
-        if matches!(request.options, SimilarityOptions::Baseline {}) {
+        let Some(source_sections) = source_sections else {
+            let CheckedSimilaritySource {
+                record: seed,
+                embedded_source,
+            } = source;
             let (roots, window) = self.rank_similar_seed(
                 &seed,
                 &profile,
@@ -458,395 +459,9 @@ impl crate::AtlasRetrievalService {
                 },
                 candidate_keys: None,
             }));
-        }
-        let inventory = self.index.similarity_parts(request.seed, Some(&profile))?;
-        let Some(source_sections) = source_sections else {
-            return Err(SearchError::artifact_contract_violation(
-                "content comparison source mode was not resolved",
-            ));
         };
-        let selected = selected_components(&inventory, request.options, source_sections)?;
-        if inventory
-            .parts
-            .iter()
-            .any(|component| selected.contains(component.selector()) && !component.has_vectors())
-        {
-            return Err(SearchError::vector_readiness_required(
-                "a selected comparison component has no stored vectors; refresh the sections inventory or update the reference workspace",
-            ));
-        }
-        // Every selected component above has at least one vector. Reject oversized
-        // inventories before binding their complete selector list in SQLite.
-        if selected.len() > MAX_SEED_UNITS {
-            return Err(SearchError::similarity_source_limit(MAX_SEED_UNITS));
-        }
-        let source_identity = inventory
-            .parts
-            .iter()
-            .any(|component| component.is_identity() && selected.contains(component.selector()));
-        let candidate_identity =
-            source_identity || request.content_scope == SearchContentScope::Core;
-        let mut seed_units = self
-            .index
-            .selected_similarity_units(
-                &profile,
-                std::slice::from_ref(&seed.key),
-                Some(&selected.iter().cloned().collect::<Vec<_>>()),
-                SearchContentScope::All,
-                source_identity,
-                MAX_SEED_UNITS,
-            )
-            .map_err(SearchError::similarity_source_read)?;
-        seed_units.retain(|unit| selected.contains(unit.component.selector()));
-        if selected.iter().any(|selector| {
-            !seed_units
-                .iter()
-                .any(|unit| unit.component.selector() == selector)
-        }) {
-            return Err(SearchError::vector_readiness_required(
-                "a selected comparison part has no stored vectors; refresh the parts inventory or update the reference workspace",
-            ));
-        }
-        if seed_units.is_empty() {
-            return Err(SearchError::new(
-                SearchErrorKind::SimilarityNoContent,
-                "This document has no indexed text to compare.",
-            ));
-        }
-        let seed_parts = crate::similarity_scoring::parts(&seed_units)?;
-        let evidence_indices = request.result_detail.includes_evidence().then(|| {
-            let seed_part_indices = seed_parts
-                .iter()
-                .enumerate()
-                .map(|(index, part)| (part.metadata.selector(), index))
-                .collect::<BTreeMap<_, _>>();
-            let seed_unit_indices = seed_units
-                .iter()
-                .enumerate()
-                .map(|(index, unit)| {
-                    (
-                        unit.location.as_ref().map(|location| location.unit_id),
-                        index,
-                    )
-                })
-                .collect::<HashMap<_, _>>();
-            EvidenceIndices {
-                seed_parts: seed_part_indices,
-                seed_units: seed_unit_indices,
-            }
-        });
-        let mode = request.options.candidate_parts();
-        let predicate = self.predicate(request.filter)?;
-        let mut diagnostics = SimilarityDiagnostics {
-            seed_units: seed_units.len(),
-            ..Default::default()
-        };
-        let mut queries = seed_units
-            .iter()
-            .map(|unit| {
-                (
-                    unit.vector.clone(),
-                    if mode == SimilarityCandidateParts::Corresponding {
-                        Some(unit.component.comparison_key())
-                    } else {
-                        None
-                    },
-                )
-            })
-            .collect::<Vec<_>>();
-        if mode == SimilarityCandidateParts::Any {
-            let average = crate::similarity_scoring::parts_centroid(&seed_parts);
-            if matches!(request.options, SimilarityOptions::ContentAverage { .. })
-                && average.is_none()
-            {
-                return Err(SearchError::invalid_search_options(
-                    "selected content has no defined average vector; use Passage matches or change the parts",
-                ));
-            }
-            if let Some(average) = average {
-                queries.push((average, None));
-            }
-        } else {
-            let mut roles = BTreeMap::<SimilarityComparisonKey, Vec<Vec<f32>>>::new();
-            for part in &seed_parts {
-                let vector = crate::similarity_scoring::part_centroid(part);
-                if matches!(request.options, SimilarityOptions::ContentAverage { .. })
-                    && vector.is_none()
-                {
-                    return Err(SearchError::invalid_search_options(
-                        "a selected part has no defined average vector; use Passage matches or change the parts",
-                    ));
-                }
-                if let Some(vector) = vector {
-                    roles
-                        .entry(part.metadata.comparison_key())
-                        .or_default()
-                        .push(vector);
-                }
-            }
-            for (role, vectors) in roles {
-                let average = crate::similarity_scoring::centroid(
-                    vectors.iter().map(|vector| (vector.as_slice(), 1.0)),
-                );
-                if matches!(request.options, SimilarityOptions::ContentAverage { .. })
-                    && average.is_none()
-                {
-                    return Err(SearchError::invalid_search_options(
-                        "a selected content role has no defined average vector; use Passage matches or change the parts",
-                    ));
-                }
-                if let Some(average) = average {
-                    queries.push((average, Some(role)));
-                }
-            }
-        }
-        diagnostics.timings.seed_preparation_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
-        let generation_started = std::time::Instant::now();
-        // Every query comes from a bounded seed unit or one nonempty role/group
-        // of those units. Thus queries <= 2*128 and their complete 256-hit union
-        // contains at most 65,536 roots, before the actual-work budgets below.
-        debug_assert!(queries.len() <= seed_units.len() * 2);
-        let mut keys = BTreeSet::new();
-        let mut candidate_operation = REUSE.then(|| self.index.configured_similarity_candidates());
-        for (vector, role) in queries {
-            request.check()?;
-            let input = atlas_index::SourceSimilarityCandidateRequest {
-                profile: &profile,
-                vector: &vector,
-                query: &predicate,
-                keys: request.scope.keys(),
-                exclude: Some(&seed.key),
-                comparison_key: role,
-                content_scope: request.content_scope,
-                include_identity: candidate_identity,
-                limit: CANDIDATE_WINDOW,
-            };
-            let hits = match candidate_operation.as_mut() {
-                Some(operation) => {
-                    operation.candidates::<SearchError>(input, || request.check())?
-                }
-                None => self.index.similarity_candidates(input)?,
-            };
-            for hit in hits {
-                keys.insert(hit.location.record);
-            }
-            diagnostics.knn_queries += 1;
-        }
-        #[cfg(feature = "read-metrics")]
-        {
-            diagnostics.eligibility = candidate_operation
-                .as_ref()
-                .map(|operation| operation.stats());
-        }
-        drop(candidate_operation);
-        diagnostics.timings.candidate_generation_ms =
-            Some(generation_started.elapsed().as_secs_f64() * 1000.0);
-        diagnostics.timings.vector_read_ms = Some(0.0);
-        diagnostics.timings.scoring_ms = Some(0.0);
-        let keys = keys.into_iter().collect::<Vec<_>>();
-        let mut roots = Vec::new();
-        let mut pending = BTreeMap::new();
-        // Centroid ranking needs no representative pair. Recover one for each
-        // displayed root once sorting and pagination have selected the page.
-        let defer_average_pairs = request.result_detail
-            == atlas_domain::SearchResultDetail::Compact
-            && matches!(request.options, SimilarityOptions::ContentAverage { .. });
-        let mut budget = CandidateWorkBudget::default();
-        for batch in keys.chunks(128) {
-            request.check()?;
-            let remaining = budget.remaining_vectors()?;
-            let reading_started = std::time::Instant::now();
-            let units = self.index.similarity_units(
-                &profile,
-                batch,
-                request.content_scope,
-                candidate_identity,
-                remaining,
-            )?;
-            *diagnostics.timings.vector_read_ms.get_or_insert(0.0) +=
-                reading_started.elapsed().as_secs_f64() * 1000.0;
-            let scoring_started = std::time::Instant::now();
-            budget.include(
-                units.len(),
-                seed_units.len(),
-                seed_parts.len(),
-                batch.len(),
-                matches!(request.options, SimilarityOptions::Passages { .. }),
-            )?;
-            diagnostics.candidate_vectors = budget.vectors;
-            for (key, units) in group_units(units) {
-                request.check()?;
-                let candidate_parts = crate::similarity_scoring::parts(&units)?;
-                let score = match request.options {
-                    SimilarityOptions::Passages { decay, .. } => {
-                        Some(crate::similarity_scoring::passages(
-                            &seed_parts,
-                            &candidate_parts,
-                            mode,
-                            *decay,
-                            request.result_detail,
-                            request.cancelled,
-                        )?)
-                    }
-                    SimilarityOptions::ContentAverage { .. } => {
-                        crate::similarity_scoring::content_average(
-                            &seed_parts,
-                            &candidate_parts,
-                            mode,
-                            if defer_average_pairs {
-                                atlas_domain::SearchResultDetail::Records
-                            } else {
-                                request.result_detail
-                            },
-                            request.cancelled,
-                        )?
-                    }
-                    SimilarityOptions::Baseline {} => None,
-                };
-                let Some(score) = score else {
-                    diagnostics.undefined_candidate_centroids += 1;
-                    continue;
-                };
-                diagnostics.pairwise_comparisons += score.comparisons;
-                diagnostics.undefined_candidate_centroids += score.undefined_centroids;
-                if score.score <= 0.0 || score.comparable_parts == 0 {
-                    continue;
-                }
-                roots.push(crate::text::RankedRoot {
-                    key: key.clone(),
-                    lexical_rank: None,
-                    similarity: Some(score.score),
-                    score: score.score,
-                    tier: 3,
-                    // Page selection needs ranks/summaries only. Recover seed and
-                    // candidate witnesses together once the page is known.
-                    witnesses: vec![],
-                });
-                if let Some(indices) = &evidence_indices
-                    && !defer_average_pairs
-                {
-                    pending.insert(key, indices.pending(score, seed_parts.len())?);
-                }
-            }
-            *diagnostics.timings.scoring_ms.get_or_insert(0.0) +=
-                scoring_started.elapsed().as_secs_f64() * 1000.0;
-        }
-        roots.sort_by(|a, b| b.score.total_cmp(&a.score).then(a.key.cmp(&b.key)));
-
-        request.check()?;
-        let hydration_started = std::time::Instant::now();
-        let mut results = self.finish_results(
-            &profile,
-            roots,
-            request.page,
-            Some(CANDIDATE_WINDOW),
-            request.sort.clone(),
-            request.result_detail,
-        )?;
-        let mut evidence = Vec::new();
-        if let Some(indices) = &evidence_indices {
-            if defer_average_pairs && !results.records.is_empty() {
-                let keys = results
-                    .records
-                    .iter()
-                    .map(|row| row.record.key.clone())
-                    .collect::<Vec<_>>();
-                let units = self.index.similarity_units(
-                    &profile,
-                    &keys,
-                    request.content_scope,
-                    candidate_identity,
-                    MAX_CANDIDATE_UNITS,
-                )?;
-                for (key, units) in group_units(units) {
-                    request.check()?;
-                    let candidate_parts = crate::similarity_scoring::parts(&units)?;
-                    let score = crate::similarity_scoring::content_average(
-                        &seed_parts,
-                        &candidate_parts,
-                        mode,
-                        request.result_detail,
-                        request.cancelled,
-                    )?
-                    .ok_or_else(|| {
-                        SearchError::artifact_contract_violation(
-                            "ranked content average unavailable in the same snapshot",
-                        )
-                    })?;
-                    diagnostics.pairwise_comparisons += score.comparisons;
-                    pending.insert(key, indices.pending(score, seed_parts.len())?);
-                }
-            }
-            for record in &results.records {
-                request.check()?;
-                if let Some(pending) = pending.remove(&record.record.key) {
-                    evidence.push((
-                        record.record.key.clone(),
-                        prepare_similarity_evidence(pending, &seed_parts, &seed_units)?,
-                    ));
-                }
-            }
-            let mut witnesses = evidence
-                .iter_mut()
-                .flat_map(|(_, evidence)| {
-                    evidence.pairs.iter_mut().flat_map(|pair| {
-                        pair.seed
-                            .iter_mut()
-                            .chain(std::iter::once(&mut pair.candidate))
-                    })
-                })
-                .collect::<Vec<_>>();
-            self.hydrate_similarity_witnesses(&mut witnesses, &request)?;
-            // Compact consumers read the candidate from its representative pair.
-            if request.result_detail == atlas_domain::SearchResultDetail::Evidence {
-                for (key, evidence) in &evidence {
-                    if let Some(record) = results
-                        .records
-                        .iter_mut()
-                        .find(|record| &record.record.key == key)
-                    {
-                        record.matches = evidence
-                            .pairs
-                            .iter()
-                            .map(|pair| pair.candidate.clone())
-                            .collect();
-                    }
-                }
-            }
-        }
-        diagnostics.timings.evidence_hydration_ms =
-            Some(hydration_started.elapsed().as_secs_f64() * 1000.0);
-        diagnostics.timings.total_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
-        Ok(Some(ConfigurableSimilarResult {
-            embedded_source,
-            seed,
-            results,
-            evidence,
-            effective: request.options.clone(),
-            source_sections: Some(source_sections),
-            content_scope: request.content_scope,
-            candidate_identity,
-            core_recipe: (source_sections == SimilaritySourceSections::Core
-                || candidate_identity
-                || request.content_scope == SearchContentScope::Core)
-                .then(|| CORE_SECTIONS_RECIPE.into()),
-            resolved_selectors: selected.into_iter().collect(),
-            core: inventory
-                .core
-                .filter(|_| source_sections == SimilaritySourceSections::Core),
-            recipe: if source_sections == SimilaritySourceSections::Core
-                || candidate_identity
-                || request.content_scope == SearchContentScope::Core
-            {
-                SIMILARITY_COMPONENT_RECIPE
-            } else {
-                SIMILARITY_RECIPE
-            }
-            .into(),
-            role_recipe: inventory.role_recipe,
-            diagnostics,
-            candidate_keys: Some(keys),
-        }))
+        self.compare_content::<REUSE>(&request, source, &profile, source_sections, started)
+            .map(Some)
     }
 
     fn hydrate_similarity_witnesses(

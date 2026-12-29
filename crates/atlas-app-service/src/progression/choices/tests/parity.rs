@@ -398,22 +398,38 @@ fn project(
     scope: Option<&str>,
     mut view: ProgressionResult,
 ) -> ProgressionResult {
-    let options = super::super::super::PageOptions {
-        include_build_choices: true,
-        include_option_counts: true,
-        visit_scope: scope.map(str::to_owned),
-        list_page: matches!(
-            view,
-            ProgressionResult::Overview(_) | ProgressionResult::AvailableThrough(_)
-        ),
-        graph: graph::Options {
-            browse_selections: true,
-            ..Default::default()
-        },
-        ..Default::default()
-    };
     let binding = scope.map(|raw| RecordBinding::resolve(projection, id, raw).unwrap());
-    record(projection, id, binding.as_ref(), &options, &mut view)
+    let choices = RecordChoices {
+        reader: projection,
+        key: id,
+        binding: binding.as_ref(),
+        counts: true,
+    };
+    match &mut view {
+        ProgressionResult::Overview(overview) => choices.overview(overview).unwrap(),
+        ProgressionResult::GraphRoot {
+            workspace_header,
+            prerequisites,
+        } => {
+            if choices.ancestry_only() {
+                prerequisites.clear();
+            }
+            choices.graph_root(workspace_header).unwrap();
+        }
+        ProgressionResult::Graph {
+            page,
+            direction,
+            offset,
+            scope,
+            ..
+        } => choices.graph(*direction, *offset, *scope, page).unwrap(),
+        ProgressionResult::DirectOptions { offset, page } => {
+            *page = choices.direct_options(*offset).unwrap()
+        }
+        _ => unreachable!(),
+    }
+    choices
+        .annotate(&mut view, true)
         .unwrap_or_else(|e| panic!("projection {id} {scope:?}: {e:?}"));
     view
 }

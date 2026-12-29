@@ -318,15 +318,16 @@ export async function loadProgression<Read extends ProgressionRead>(
   visitScope?: string,
   initialProvider?: string,
 ) {
+  const includeChoices = read.kind !== "search_matches" || !!visitScope;
   const view = await getProgression(
     {
       record_key: recordKey,
       artifact_generation: generation,
       read,
       ...(listPage && read.kind !== "family" ? { list_page: true } : {}),
-      include_build_choices: true,
+      include_build_choices: includeChoices,
       ...(visitScope ? { visit_scope: visitScope } : {}),
-      include_option_counts: true,
+      include_option_counts: includeChoices,
       ...(read.kind === "graph_root" ? { include_prerequisite_branches: true } : {}),
     },
     signal,
@@ -1227,28 +1228,16 @@ export function optionPagesQuery(
   first: ProgressionAccessPageView,
   provider?: string,
 ) {
+  const request = decisionRequest(owner, scope, first, provider);
   return infiniteQueryOptions({
-    queryKey:
-      owner.kind === "record"
-        ? ["progression", generation, owner.record_key, "direct-options", scope]
-        : ["progression-choice", generation, owner.kind, owner.key, scope, "options"],
+    queryKey: ["progression-option-pages", generation, request],
     meta: boundReferenceMeta(generation),
     initialData: { pages: [first], pageParams: [0] },
     initialPageParam: 0,
     staleTime: Infinity,
     retry: false,
-    queryFn: async ({ signal, pageParam: offset }) => {
-      if (!offset) return first;
-      return readDecisionPage(
-        owner,
-        generation,
-        scope,
-        first,
-        provider,
-        offset,
-        signal,
-      );
-    },
+    queryFn: ({ client, pageParam: offset }) =>
+      offset ? client.fetchQuery(optionPageQuery(request, generation, offset)) : first,
     getNextPageParam: (page) => page.next_offset ?? undefined,
   });
 }
@@ -1304,72 +1293,96 @@ export async function prepareProgression(
   result.value();
 }
 
+// Only the effective request and the evidence required to validate its
+// response belong in the key. List and Graph own different page histories.
+function decisionRequest(
+  owner: ProgressionTarget,
+  scope: string | undefined,
+  first: ProgressionAccessPageView,
+  provider?: string,
+) {
+  if (owner.kind === "record") {
+    const initial = first.entries[0]?.routes[0];
+    return {
+      kind: "direct_options" as const,
+      list_page: true,
+      record_key: owner.record_key,
+      scope,
+      provider: provider ?? initial?.provider,
+      initialProvider: initial?.provider,
+      local:
+        initial?.mechanism.kind === "build_choice" &&
+        initial.mechanism.choice === undefined,
+    };
+  }
+  return {
+    kind: "choice_options" as const,
+    owner: { kind: owner.kind, key: owner.key },
+    scope,
+    provider: provider ?? first.step?.provider,
+    step: first.step,
+  };
+}
+
 export function decisionPageQuery(
   owner: ProgressionTarget,
   generation: string,
   first: ProgressionAccessPageView,
   offset: number,
 ) {
+  return optionPageQuery(
+    decisionRequest(owner, owner.visit_scope, first),
+    generation,
+    offset,
+  );
+}
+
+function optionPageQuery(
+  request: ReturnType<typeof decisionRequest>,
+  generation: string,
+  offset: number,
+) {
   return queryOptions({
-    queryKey: ["progression-decision-page", generation, owner, offset],
+    queryKey: ["progression-decision-page", generation, request, offset],
     meta: boundReferenceMeta(generation),
     staleTime: Infinity,
     retry: false,
-    queryFn: ({ signal }) =>
-      readDecisionPage(
-        owner,
+    queryFn: async ({ signal }) => {
+      const { kind, scope, provider } = request;
+      if (kind === "direct_options") {
+        if (!request.local || !provider || request.initialProvider !== provider)
+          throw invalidProgressionResponse();
+        const view = await loadProgression(
+          request.record_key,
+          generation,
+          { kind, offset },
+          signal,
+          request.list_page,
+          scope,
+          provider,
+        );
+        if (!validOptions(view.result.page, offset, provider))
+          throw invalidProgressionResponse();
+        return view.result.page;
+      }
+      const { owner, step } = request;
+      if (provider !== step?.provider) throw invalidProgressionResponse();
+      const { result } = await readSubject(
+        owner.key,
         generation,
-        owner.visit_scope,
-        first,
-        first.entries[0]?.routes[0]?.provider,
-        offset,
+        { kind, offset },
         signal,
-      ),
+        { scope },
+      );
+      if (
+        result.kind !== kind ||
+        result.offset !== offset ||
+        !validMemberPage(owner, result.page, offset, step)
+      )
+        throw invalidProgressionResponse();
+      return result.page;
+    },
   });
-}
-
-async function readDecisionPage(
-  owner: ProgressionTarget,
-  generation: string,
-  scope: string | undefined,
-  first: ProgressionAccessPageView,
-  provider: string | undefined,
-  offset: number,
-  signal: AbortSignal,
-) {
-  if (owner.kind === "record") {
-    const initial = first.entries[0]?.routes[0];
-    const view = await loadProgression(
-      owner.record_key,
-      generation,
-      { kind: "direct_options", offset },
-      signal,
-      true,
-      scope,
-      initial?.provider,
-    );
-    if (
-      initial?.mechanism.kind !== "build_choice" ||
-      initial.mechanism.choice !== undefined ||
-      !validOptions(view.result.page, offset, provider ?? initial.provider)
-    )
-      throw invalidProgressionResponse();
-    return view.result.page;
-  }
-  const { result } = await readSubject(
-    owner.key,
-    generation,
-    { kind: "choice_options", offset },
-    signal,
-    { scope },
-  );
-  if (
-    result.kind !== "choice_options" ||
-    result.offset !== offset ||
-    !validMemberPage(owner, result.page, offset, first.step)
-  )
-    throw invalidProgressionResponse();
-  return result.page;
 }
 
 /** Resolve only already drawn members of an equivalent offer. This read is

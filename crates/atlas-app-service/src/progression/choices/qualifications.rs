@@ -3,87 +3,59 @@
 //! ordinary visit to the target never inherits one of these conditions.
 use super::*;
 
-// The reviewed provider and exact target revision also identify which
-// earlier answer restricts a local spell. Keep that identity with the
-// displayed qualification so neither path has to interpret a label.
-pub(in crate::progression) const SPEAKER: &str = "feats-srd:Ekk2iEYMAXYT3EK2";
-pub(in crate::progression) const HAG: &str = "feats-srd:t6GBBIwX7hvvxYyV";
-pub(in crate::progression) const MYSTERY: &str = "feats-srd:2HeRmbcHcsRMccir";
+use atlas_record::progression::decisions::{HAG, SPEAKER, SpellCondition, spell_condition};
+
+const MYSTERY: &str = "feats-srd:2HeRmbcHcsRMccir";
+
 pub(in crate::progression) struct SpellOrigin {
     pub answer: &'static str,
     pub title: &'static str,
     qualification: &'static str,
 }
-pub(in crate::progression) fn spell_origin(provider: &str, target: &str) -> Option<SpellOrigin> {
-    let (answer, title, qualification) = match (provider, target) {
-        (
-            SPEAKER,
-            "spells-srd:E3zIZ4pjlOuWeGRz"
-            | "spells-srd:aSDfGcUOUVGU5m1g"
-            | "spells-srd:dKbv80rlAWVpz83C"
-            | "spells-srd:dR53f0p15EW7D0xC",
-        ) => (
+
+pub(in crate::progression) fn spell_origin(condition: SpellCondition) -> Option<SpellOrigin> {
+    use SpellCondition::*;
+    let (answer, title, qualification) = match condition {
+        Unrestricted => return None,
+        Faithspeaker => (
             "faithspeaker",
             "Faithspeaker",
             "Faithspeaker only. Cast as a divine spell.",
         ),
-        (SPEAKER, "spells-srd:1K6AYGisvo9gqdhs" | "spells-srd:zCcfPS4y5SrZzU2x") => (
+        Greenspeaker => (
             "greenspeaker",
             "Greenspeaker",
             "Greenspeaker only. Cast as a primal spell.",
         ),
-        (HAG, "spells-srd:Uqj344bezBq3ESdq") => ("cuckoo", "Cuckoo hag", "Cuckoo hag"),
-        (HAG, "spells-srd:gPvtmKMRpg9I9D7H") => ("iron", "Iron hag", "Iron hag"),
-        (HAG, "spells-srd:2qGqa33E4GPUCbMV" | "spells-srd:Seaah9amXg70RKw2") => {
-            ("sea", "Sea hag", "Sea hag")
-        }
-        (HAG, "spells-srd:JyxTmqjYYn63V5LY" | "spells-srd:KSAEhNfZyXMO7Z7V") => {
-            ("sweet", "Sweet hag", "Sweet hag")
-        }
-        (MYSTERY, "spells-srd:d2pi7laQkzlr3wrS" | "spells-srd:J5KrjQKCg2PrF1vz") => (
-            "classfeatures:qvRlih3u7vK3FYUR",
-            "Ancestors",
-            "Ancestors mystery",
-        ),
-        (MYSTERY, "spells-srd:NtzNCW32UlPdY2xS" | "spells-srd:OTd17oXwJH9qb1cS") => {
-            ("classfeatures:g3HTg0z3doXZZzAV", "Ashes", "Ashes mystery")
-        }
-        (MYSTERY, "spells-srd:RpGB961b8FjXbGHi" | "spells-srd:2jWVNdVlbJq84dfT") => {
-            ("classfeatures:gjOGOR30Czpnx3tM", "Battle", "Battle mystery")
-        }
-        (MYSTERY, "spells-srd:DnVTBGCsai6zqMwL" | "spells-srd:CBPcGH1FFDG9vf4Z") => {
-            ("classfeatures:1PHDn7WJFtR3NgTr", "Blight", "Blight mystery")
-        }
-        (MYSTERY, "spells-srd:D6T17BdazhNy3KPm" | "spells-srd:pSNLufPPsReKQtJR") => {
-            ("classfeatures:IaxmCkdsPlA52spu", "Bones", "Bones mystery")
-        }
-        (MYSTERY, "spells-srd:mlNYROcFrUF8nFgk" | "spells-srd:L37RTc7K79OUpZ7X") => {
-            ("classfeatures:RI2EMRBBPNSoTJXu", "Cosmos", "Cosmos mystery")
-        }
-        (MYSTERY, "spells-srd:AspA30tzKCHFWRf0" | "spells-srd:Wi2HcreCfujKiCvW") => {
-            ("classfeatures:GTSvbFb36InvuH0w", "Flames", "Flames mystery")
-        }
-        (MYSTERY, "spells-srd:2gQYrCPwBmwau26O" | "spells-srd:ziHDISWkFSwz3pmn") => {
-            ("classfeatures:o1gGG36wpn9mxeop", "Life", "Life mystery")
-        }
-        (MYSTERY, "spells-srd:k2QrUk7jWMAWozMh" | "spells-srd:LbPLNWlLCxKCo5gF") => {
-            ("classfeatures:tZBb3Kh4nJcNoUFI", "Lore", "Lore mystery")
-        }
-        (MYSTERY, "spells-srd:EzB9i7R6aBRAtJCh" | "spells-srd:LFSwMtQVP05EzlZe") => (
-            "classfeatures:W9cF7wZztLDb1WGY",
-            "Tempest",
-            "Tempest mystery",
-        ),
-        (MYSTERY, "spells-srd:UbHK19RYbxRXWgWX" | "spells-srd:LbqunTurwXB3u9Vp") => {
-            ("classfeatures:EslxR2sbDK9XJaAl", "Time", "Time mystery")
-        }
-        _ => return None,
+        Cuckoo => ("cuckoo", "Cuckoo hag", "Cuckoo hag"),
+        Iron => ("iron", "Iron hag", "Iron hag"),
+        Sea => ("sea", "Sea hag", "Sea hag"),
+        Sweet => ("sweet", "Sweet hag", "Sweet hag"),
     };
     Some(SpellOrigin {
         answer,
         title,
         qualification,
     })
+}
+
+// Diverse Mystery labels describe the origin of a spell. They do not
+// depend on an earlier answer in this visit.
+fn mystery(target: &str) -> &'static str {
+    match target {
+        "spells-srd:d2pi7laQkzlr3wrS" | "spells-srd:J5KrjQKCg2PrF1vz" => "Ancestors mystery",
+        "spells-srd:NtzNCW32UlPdY2xS" | "spells-srd:OTd17oXwJH9qb1cS" => "Ashes mystery",
+        "spells-srd:RpGB961b8FjXbGHi" | "spells-srd:2jWVNdVlbJq84dfT" => "Battle mystery",
+        "spells-srd:DnVTBGCsai6zqMwL" | "spells-srd:CBPcGH1FFDG9vf4Z" => "Blight mystery",
+        "spells-srd:D6T17BdazhNy3KPm" | "spells-srd:pSNLufPPsReKQtJR" => "Bones mystery",
+        "spells-srd:mlNYROcFrUF8nFgk" | "spells-srd:L37RTc7K79OUpZ7X" => "Cosmos mystery",
+        "spells-srd:AspA30tzKCHFWRf0" | "spells-srd:Wi2HcreCfujKiCvW" => "Flames mystery",
+        "spells-srd:2gQYrCPwBmwau26O" | "spells-srd:ziHDISWkFSwz3pmn" => "Life mystery",
+        "spells-srd:k2QrUk7jWMAWozMh" | "spells-srd:LbPLNWlLCxKCo5gF" => "Lore mystery",
+        "spells-srd:EzB9i7R6aBRAtJCh" | "spells-srd:LFSwMtQVP05EzlZe" => "Tempest mystery",
+        "spells-srd:UbHK19RYbxRXWgWX" | "spells-srd:LbqunTurwXB3u9Vp" => "Time mystery",
+        _ => "",
+    }
 }
 
 pub(in crate::progression) fn qualifications(
@@ -100,7 +72,8 @@ pub(in crate::progression) fn qualifications(
     {
         result.push(format!("With training in {skill}."));
     }
-    let target = target.to_string();
+    let key = target;
+    let target = key.to_string();
     let terms = match route.decision.mode {
         Terms::Armor => match target.as_str() {
             "classfeatures:OkxoJWrOXhM25mhi" => "Requires a power suit.",
@@ -108,9 +81,10 @@ pub(in crate::progression) fn qualifications(
             _ => "",
         },
         Terms::Literal => match (provider.to_string().as_str(), target.as_str()) {
-            (source @ (SPEAKER | HAG | MYSTERY), _) => {
-                spell_origin(source, &target).map_or("", |origin| origin.qualification)
-            }
+            (SPEAKER | HAG, _) => spell_condition(provider, &route.decision, key)
+                .and_then(spell_origin)
+                .map_or("", |origin| origin.qualification),
+            (MYSTERY, _) => mystery(&target),
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:TVKNbcgTee19PXZR") => "Abjuration",
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:uZK2BYzPnxUBnDjr") => "Conjuration",
             ("feats-srd:Dq4JSejEdCzGNeTc", "spells-srd:4gBIw4IDrSfFHik4") => "Enchantment",

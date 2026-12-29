@@ -758,7 +758,7 @@ fn open_committed(
     if receipt.workspace != probe.workspace || desktop.quitting.load(Ordering::Acquire) {
         return Ok(false);
     }
-    crate::start_launcher(app)?;
+    desktop.start_launcher(app)?;
     let launcher = lock(&desktop.launcher)
         .as_ref()
         .ok_or("The Atlas service stopped.")?

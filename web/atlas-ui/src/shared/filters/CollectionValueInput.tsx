@@ -265,36 +265,3 @@ export function CollectionValueInput({
     </div>
   );
 }
-
-export function isCompactCollection(
-  field: FilterEditorFieldView,
-  query: RuleGroupType,
-): boolean {
-  const control = field.collection_control;
-  if (!control || query.combinator !== "and" || query.not) return false;
-  if (query.rules.length === 1) {
-    const rule = query.rules[0];
-    if (
-      !("rules" in rule) &&
-      rule.field === BOOLEAN_CONDITION &&
-      rule.operator === "constant" &&
-      rule.value === true &&
-      !rule.meta?.atlasExcluded
-    )
-      return true;
-  }
-  const seen = new Set<string>();
-  return query.rules.every((rule) => {
-    if ("rules" in rule || rule.meta?.atlasExcluded || seen.has(rule.field))
-      return false;
-    seen.add(rule.field);
-    return (
-      (rule.field === control.category_field_id &&
-        (rule.operator === "eq" ||
-          (!control.qualifier_field_id && rule.operator === "in"))) ||
-      (rule.field === control.qualifier_field_id && rule.operator === "eq") ||
-      (rule.field === control.amount_field_id &&
-        ["eq", "neq", "gt", "gte", "lt", "lte", "in"].includes(rule.operator))
-    );
-  });
-}

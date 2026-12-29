@@ -667,21 +667,22 @@ fn setup_not_ready_reasons(
 }
 
 fn setup_not_ready_code(action: &atlas_maintenance::SetupAction) -> &'static str {
-    if action.kind == SetupActionKind::PrepareEmbeddingSeed {
-        return "embedding_seed_unavailable";
-    }
-    match action.reason.as_deref() {
-        Some("source signature changed since the artifact was built") => {
-            "artifact_stale_source_signature"
-        }
-        Some("source checkout is missing") | Some("source checkout is not ready") => {
-            "source_not_ready"
-        }
-        Some("embedding model cache is missing required files")
-        | Some("embedding model cache is not ready") => "embedding_model_not_ready",
-        Some("force rebuild requested") => "force_rebuild_requested",
-        Some("offline") => "offline_blocked",
-        _ => match action.status {
+    use atlas_maintenance::SetupCause;
+    match action.cause {
+        Some(SetupCause::SourceChanged) => "artifact_stale_source_signature",
+        Some(SetupCause::SourceUnavailable) => "source_not_ready",
+        Some(SetupCause::ModelUnavailable) => "embedding_model_not_ready",
+        Some(SetupCause::SeedUnavailable) => "embedding_seed_unavailable",
+        Some(SetupCause::Forced) => "force_rebuild_requested",
+        Some(SetupCause::Offline) => "offline_blocked",
+        None
+        | Some(
+            SetupCause::NoPublication
+            | SetupCause::PreparationChanged
+            | SetupCause::LocaleChanged
+            | SetupCause::ProfilesChanged
+            | SetupCause::IndexUnavailable,
+        ) => match action.status {
             SetupActionStatus::Planned => "action_planned",
             SetupActionStatus::Blocked => "action_blocked",
             SetupActionStatus::Failed => "action_failed",
@@ -797,5 +798,36 @@ fn clean_target_status_label(status: &SetupCleanTargetStatus) -> &'static str {
         SetupCleanTargetStatus::Removed => "removed",
         SetupCleanTargetStatus::Skipped => "skipped",
         SetupCleanTargetStatus::Failed => "failed",
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use atlas_maintenance::{SetupAction, SetupCause};
+
+    #[test]
+    fn setup_codes_ignore_action_prose() {
+        let mut action = SetupAction {
+            kind: SetupActionKind::BuildIndex,
+            status: SetupActionStatus::Planned,
+            reason: Some("source checkout is missing".into()),
+            cause: Some(SetupCause::SourceChanged),
+        };
+        assert_eq!(
+            setup_not_ready_code(&action),
+            "artifact_stale_source_signature"
+        );
+        action.reason = None;
+        assert_eq!(
+            setup_not_ready_code(&action),
+            "artifact_stale_source_signature"
+        );
+        action.cause = Some(SetupCause::PreparationChanged);
+        assert_eq!(setup_not_ready_code(&action), "action_planned");
+        action.kind = SetupActionKind::PrepareEmbeddingSeed;
+        action.cause = Some(SetupCause::SeedUnavailable);
+        action.status = SetupActionStatus::Failed;
+        assert_eq!(setup_not_ready_code(&action), "embedding_seed_unavailable");
     }
 }

@@ -74,6 +74,15 @@ and Add forms. It does not advance the artifact epoch or retire shared detail,
 graph, catalog, vocabulary, saved-list or encounter caches. Contextual discovery
 carries profile and known generation; option counts load only for active pickers.
 
+A pending default profile belongs to the submission that requested it.
+Back, another submission, an explicit profile choice (even the same
+value), or closing the picker ends its authority. Opening another
+consumer of the current reference generation preserves existing history.
+
+After a saved-list write, cancel affected in-flight reads before invalidating
+them, including inactive entries. Refresh the relevant directory and list
+views. A late first page for an old sort must never make the cache fresh.
+
 Browser titles use `page name · Atlas`, with no query, result count, section
 hierarchy or secondary-preview name. Primary route components use `usePageTitle`;
 list and encounter readers keep their host's saved name. Standalone records and
@@ -2205,6 +2214,13 @@ the list subject and its selected graph node. For a cantrip pool, keep
 the editable Search action with its restrictions and source.
 
 ### Standalone Progression
+
+List and Graph retain separate display and paging state. Reuse a validated
+option continuation only for the same generation, subject, visit scope,
+page kind and budget, offset, and provider or complete choice step. Keep
+the first page from its parent. A source cursor, a member lookup and a
+connection cursor each answer a different question. Check the active
+frame again after asynchronous layout before publishing a Graph change.
 
 Feats opens the General, Skill and native class collections. In both hosts,
 use the same scheduled choice and filter controls in List and Graph. Keep

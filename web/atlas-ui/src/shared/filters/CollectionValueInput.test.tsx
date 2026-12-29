@@ -3,7 +3,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import type { RuleGroupType } from "react-querybuilder";
-import { CollectionValueInput, isCompactCollection } from "./CollectionValueInput";
+import { isCompactCollection } from "./collectionRules";
+import { CollectionCondition } from "./CollectionCondition";
+import { CollectionValueInput } from "./CollectionValueInput";
 import { editorFixture, fieldFixture } from "../../test/fixtures";
 import { DEFAULT_SEARCH_STATE } from "./searchState";
 
@@ -289,4 +291,43 @@ it("edits one sense and its refinements in the same collection draft", async () 
   expect(builderPredicate(anyDraft, definitions)).toMatchObject(anySense);
   rule.value.rules = [];
   expect(builderPredicate(anyDraft, definitions)).toBeNull();
+});
+
+it("retains the nested editor for groups the compact collection cannot edit losslessly", () => {
+  const editor = editorFixture([
+    fieldFixture("movement.speeds", "collection"),
+    fieldFixture("movement.speeds[].type"),
+    fieldFixture("movement.speeds[].feet", "number"),
+  ]);
+  const fields = editor.groups[0].fields;
+  const field = fields[0];
+  field.collection_control = {
+    category_field_id: fields[1].definition.id,
+    amount_field_id: fields[2].definition.id,
+  };
+  const lower = { field: fields[2].definition.id, operator: "gte", value: "10" };
+  const edit = (rules: RuleGroupType["rules"]) => (
+    <CollectionCondition
+      field={field}
+      fields={fields}
+      editor={editor}
+      query={{ combinator: "and", rules }}
+      canAddFacet={false}
+      excluded={false}
+      onChange={vi.fn()}
+      workspace={{
+        search: DEFAULT_SEARCH_STATE,
+        setSearch: vi.fn(),
+        filterEditor: editor,
+      }}
+    >
+      Nested builder
+    </CollectionCondition>
+  );
+  const view = render(edit([lower, { ...lower, operator: "lte", value: "30" }]));
+  expect(screen.getByText("Nested builder")).toBeVisible();
+  view.rerender(edit([{ ...lower, meta: { atlasExcluded: true } }]));
+  expect(screen.getByText("Nested builder")).toBeVisible();
+  view.rerender(edit([{ ...lower, field: "movement.speeds[].other" }]));
+  expect(screen.getByText("Nested builder")).toBeVisible();
 });

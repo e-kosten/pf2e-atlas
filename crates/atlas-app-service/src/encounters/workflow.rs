@@ -933,11 +933,8 @@ impl AtlasAppService {
         request: &AdvanceEncounterTurnRequest,
         intent: &serde_json::Value,
     ) -> AppServiceResult<EncounterTurnReceipt> {
-        let snapshot =
-            super::event_execution::snapshot(self, encounter_key, request.expected_revision)?;
-        if snapshot.encounter.encounter_key != encounter_key {
-            return Err(encounter_not_found(encounter_key));
-        }
+        let snapshot = super::event_execution::Target::Key(encounter_key)
+            .snapshot(self, request.expected_revision)?;
         let next = super::turns::next_turn(&snapshot);
         let super::ability_state::PreparedTurnSources {
             conditions: source_conditions,

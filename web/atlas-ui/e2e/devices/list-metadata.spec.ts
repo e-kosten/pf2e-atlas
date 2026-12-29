@@ -821,3 +821,70 @@ test(
     }
   },
 );
+
+test(
+  "Add records supersedes an in-flight first read for a new list sort",
+  { tag: "@engine" },
+  async ({ page }, info) => {
+    const slug = `add-during-sort-${Date.now()}`;
+    const created = await page.request.post("/api/lists", {
+      data: { name: slug, slug, tags: [] },
+    });
+    expect(created.ok()).toBeTruthy();
+    const { list } = await created.json();
+    const release = Promise.withResolvers<void>();
+    try {
+      const added = await page.request.post(`/api/lists/${slug}/items`, {
+        data: { record_ref: offGuard },
+      });
+      expect(added.ok()).toBeTruthy();
+      await page.goto(`/lists/${slug}?sort=name_asc`);
+      const results = page.getByRole("region", { name: "Saved records" });
+      const original = results.locator(`[data-record-key="${offGuard}"]`);
+      await expect(original).toBeVisible();
+      await expect(results.getByText("1 record", { exact: true })).toBeVisible();
+      const held = Promise.withResolvers<void>();
+      const url = `**/api/lists/${list.list_key}/filter`;
+      await page.route(
+        url,
+        async (route) => {
+          const response = await route.fetch();
+          held.resolve();
+          await release.promise;
+          await route.fulfill({ response });
+        },
+        { times: 1 },
+      );
+      await activate(results.getByRole("button", { name: /^Sort:/ }), info);
+      const dialog = page.getByRole("dialog", { name: "Sort results" });
+      const direction = dialog.getByRole("combobox", { name: "Sort direction 1" });
+      await direction.press("ArrowDown");
+      await expect(direction).toHaveAttribute("aria-expanded", "true");
+      await direction.press("ArrowDown");
+      await direction.press("Enter");
+      await page.keyboard.press("Escape");
+      await held.promise;
+      await expect(original).toBeVisible();
+      await activate(
+        page.getByRole("button", { name: "Add records", exact: true }),
+        info,
+      );
+      const picker = page.getByRole("dialog", { name: "Add records", exact: true });
+      // The device fixture supports browsing without a query model. Pick the
+      // visible record while the old membership response is still held.
+      const candidate = picker.locator(`[data-record-key="${sentinel}"]`);
+      await expect(candidate).toBeVisible();
+      await activate(candidate, info);
+      await activate(picker.getByRole("button", { name: "Add", exact: true }), info);
+      await expect(picker.getByText("Added to list.", { exact: true })).toBeVisible();
+      release.resolve();
+      await activate(picker.getByRole("button", { name: "Cancel", exact: true }), info);
+      await expect(results.getByText("2 records", { exact: true })).toBeVisible();
+      await expect(results.locator(`[data-record-key="${sentinel}"]`)).toBeVisible();
+      await expect(original).toBeVisible();
+    } finally {
+      release.resolve();
+      await page.request.delete(`/api/lists/${list.list_key}`);
+    }
+  },
+);

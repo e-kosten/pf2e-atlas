@@ -16,32 +16,67 @@ pub(super) fn receipt_request(
     value
 }
 
-pub(super) fn recover(
+/// Resolve a slug just once. A concurrent retry can commit while this attempt
+/// prepares against a later snapshot, so preparation errors need a fresh lookup.
+pub(super) fn execute(
     service: &AtlasAppService,
     encounter_ref: &str,
     request_id: &str,
     intent: &serde_json::Value,
-) -> AppServiceResult<Option<EncounterEventReceipt>> {
-    service.with_state(|session| {
+    attempt: impl FnOnce(Target<'_>) -> AppServiceResult<EncounterEventReceipt>,
+) -> AppServiceResult<atlas_app_model::EncounterMutationView> {
+    let (key, receipt) = service.with_state(|session| {
         let store = session.local_state()?.encounters();
         let encounter = store
             .get(encounter_ref)?
             .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-        Ok(store.condition_event_receipt(&encounter.encounter_key, request_id, intent)?)
-    })
+        let receipt =
+            store.condition_event_receipt(&encounter.encounter_key, request_id, intent)?;
+        Ok((encounter.encounter_key, receipt))
+    })?;
+    let receipt = if let Some(receipt) = receipt {
+        receipt
+    } else {
+        match attempt(Target::Key(&key)) {
+            Ok(receipt) => receipt,
+            Err(error) => service
+                .with_state(|session| {
+                    Ok(session
+                        .local_state()?
+                        .encounters()
+                        .condition_event_receipt(&key, request_id, intent)?)
+                })?
+                .ok_or(error)?,
+        }
+    };
+    Ok(mutation(receipt))
 }
 
-pub(super) fn snapshot(
-    service: &AtlasAppService,
-    encounter_ref: &str,
-    expected: i64,
-) -> AppServiceResult<EncounterWithParticipants> {
-    service.with_state(|session| {
-        let snapshot = session
-            .local_state()?
-            .encounters()
-            .get_with_participants(encounter_ref)?
-            .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
+pub(super) enum Target<'a> {
+    /// Previews may still address a slug. A command has already resolved its key.
+    Reference(&'a str),
+    Key(&'a str),
+}
+
+impl Target<'_> {
+    pub(super) fn roster(
+        self,
+        store: &atlas_local_state::EncountersRead<'_>,
+    ) -> AppServiceResult<EncounterWithParticipants> {
+        let (Self::Reference(name) | Self::Key(name)) = self;
+        store
+            .get_with_participants(name)?
+            .filter(|row| matches!(self, Self::Reference(_)) || row.encounter.encounter_key == name)
+            .ok_or_else(|| super::projection::encounter_not_found(name))
+    }
+
+    pub(super) fn snapshot(
+        self,
+        service: &AtlasAppService,
+        expected: i64,
+    ) -> AppServiceResult<EncounterWithParticipants> {
+        let snapshot =
+            service.with_state(|session| self.roster(&session.local_state()?.encounters()))?;
         if snapshot.encounter.revision != expected {
             return Err(atlas_local_state::LocalStateError::StaleEncounterRevision {
                 encounter_key: snapshot.encounter.encounter_key,
@@ -51,7 +86,7 @@ pub(super) fn snapshot(
             .into());
         }
         Ok(snapshot)
-    })
+    }
 }
 
 pub(super) struct EncounterEvent<'a> {
@@ -106,22 +141,23 @@ impl EncounterEvent<'_> {
             return Ok(receipt);
         }
         if let Some((key, expected_revision)) = self.participant_revision {
-            let snapshot = store
-                .get_with_participants(self.encounter_key)?
-                .ok_or_else(|| super::projection::encounter_not_found(self.encounter_key))?;
-            let participant = snapshot
-                .participants
-                .iter()
-                .find(|participant| participant.participant_key == key)
+            let actual_revision = store
+                .event_participant_revision(self.encounter_key, key)
+                .map_err(|error| match error {
+                    atlas_local_state::LocalStateError::EncounterNotFound(_) => {
+                        super::projection::encounter_not_found(self.encounter_key)
+                    }
+                    other => other.into(),
+                })?
                 .ok_or_else(|| {
                     crate::AppServiceError::invalid_request("participant no longer exists")
                 })?;
-            if participant.revision != expected_revision {
+            if actual_revision != expected_revision {
                 return Err(
                     atlas_local_state::LocalStateError::StaleParticipantRevision {
                         participant_key: key.into(),
                         expected_revision,
-                        actual_revision: participant.revision,
+                        actual_revision,
                     }
                     .into(),
                 );
@@ -161,8 +197,84 @@ pub(super) fn mutation(receipt: EncounterEventReceipt) -> atlas_app_model::Encou
 #[cfg(test)]
 mod tests {
     use super::*;
-    use atlas_app_model::CreateEncounterRequest;
+    use atlas_app_model::{AppErrorCode, CreateEncounterRequest};
     use std::cell::Cell;
+
+    #[test]
+    fn receipt_recheck_stays_bound_to_the_deleted_key_when_a_slug_is_reused() {
+        let service = &crate::test_support::encounter_fixture_worker().worker;
+        let create = || {
+            service
+                .create_encounter(CreateEncounterRequest {
+                    tags: vec![],
+                    name: "Reused".into(),
+                    description: None,
+                    note: None,
+                })
+                .unwrap()
+                .encounter
+        };
+        let old = create();
+        let intent = serde_json::json!({ "action": "test" });
+        let result = execute(service, &old.slug, "edit", &intent, |target| {
+            service.delete_encounter(&old.encounter_key)?;
+            let replacement = create();
+            assert_eq!(old.slug, replacement.slug);
+            assert_ne!(old.encounter_key, replacement.encounter_key);
+            let revision = service.encounter(&replacement.encounter_key)?.revision;
+            EncounterEvent {
+                encounter_key: &replacement.encounter_key,
+                condition_sources: &[],
+                request_id: "edit",
+                intent: &intent,
+                expected_revision: revision,
+                reference_revision: None,
+                participant_revision: None,
+            }
+            .commit(service, PreparedConditionEvent::default())?;
+            let err = target.snapshot(service, revision).unwrap_err();
+            Err(err)
+        });
+        assert_eq!(
+            result.unwrap_err().into_app_error().code,
+            AppErrorCode::EncounterNotFound
+        );
+    }
+
+    #[test]
+    fn a_matching_commit_recovers_after_reference_preparation_fails() {
+        let service = &crate::test_support::encounter_fixture_worker().worker;
+        let key = service
+            .create_encounter(CreateEncounterRequest {
+                tags: vec![],
+                name: "Reference".into(),
+                description: None,
+                note: None,
+            })
+            .unwrap()
+            .encounter
+            .encounter_key;
+        let intent = serde_json::json!({ "action": "test" });
+        let replay = execute(service, &key, "ref", &intent, |_| {
+            EncounterEvent {
+                encounter_key: &key,
+                condition_sources: &[],
+                request_id: "ref",
+                intent: &intent,
+                expected_revision: service.encounter(&key)?.revision,
+                reference_revision: None,
+                participant_revision: None,
+            }
+            .commit(service, PreparedConditionEvent::default())?;
+            Err(crate::AppServiceError::artifact_generation_changed(
+                "before",
+                "after",
+                atlas_app_model::AppRecoverableAction::RefreshResults,
+            ))
+        })
+        .unwrap();
+        assert_eq!(replay.encounter_key, key);
+    }
 
     #[test]
     fn replay_recovers_before_reference_checks_and_guards_precede_evaluation() {

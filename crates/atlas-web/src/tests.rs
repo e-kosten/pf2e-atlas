@@ -2043,6 +2043,7 @@ async fn saved_list_reorder_route_uses_path_identity_and_strict_placement() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    fixture.seed_signed_positions(&research_key);
     let request =
         json!({"record_ref":ACTION,"target_record_ref":SECOND_ACTION,"placement":"after"});
     let path = format!("{path}/reorder");
@@ -2798,6 +2799,24 @@ async fn hp_actions_require_explicit_contract_and_use_path_identity_and_receipt(
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, json!({"encounter_key":ambush_key}));
+    assert_eq!(
+        fixture.service.encounter("ambush").unwrap().participants[0].current_hp,
+        Some(8)
+    );
+    // A retry may use the stable key instead of the slug. The body and path
+    // identity still have to match the committed event.
+    let canonical = format!("/api/encounters/{ambush_key}/participants/{kyra_key}/hp");
+    let (status, replay) = fixture
+        .json(Method::POST, &canonical, Some(request.clone()))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(replay, body);
+    request["action"] = json!({"kind":"damage","amount":"3"});
+    let (status, conflict) = fixture
+        .json(Method::POST, &canonical, Some(request.clone()))
+        .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{conflict}");
+    assert_eq!(conflict["code"], "invalid_request");
     assert_eq!(
         fixture.service.encounter("ambush").unwrap().participants[0].current_hp,
         Some(8)

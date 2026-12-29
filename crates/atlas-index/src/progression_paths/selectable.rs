@@ -92,11 +92,15 @@ impl SqliteIndexReader {
             sql.push_str(" AND r.key=?1");
         }
         sql.push_str(" ORDER BY r.key");
+        #[cfg(any(test, feature = "read-metrics"))]
+        self.record_selector_read(|m| m.selector_slot_queries += 1);
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&sql)?;
         let mut rows = statement.query(params_from_iter(provider.map(ToString::to_string)))?;
         let mut result = Vec::new();
         while let Some(row) = rows.next()? {
+            #[cfg(any(test, feature = "read-metrics"))]
+            self.record_selector_read(|m| m.selector_slot_rows += 1);
             let terms: SelectorTerms = serde_json::from_str(&row.get::<_, String>(0)?)?;
             if terms.source.record != indexed_key(row.get(1)?)? || terms.slots.is_empty() {
                 return Err(IndexError::Invalid("invalid progression selector".into()));

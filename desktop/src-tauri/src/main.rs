@@ -6,6 +6,7 @@ mod bootstrap_jobs;
 #[cfg(target_os = "macos")]
 mod find_macos;
 mod history;
+mod launcher;
 #[cfg(target_os = "macos")]
 mod mac_history;
 #[cfg(target_os = "macos")]
@@ -45,7 +46,6 @@ use bootstrap_jobs::{
     Action as BootstrapAction, BootstrapJob, BootstrapJobs, Update as BootstrapUpdate,
 };
 mod copy_link;
-use process::Launcher;
 use serde::Serialize;
 use tauri::{
     AppHandle, Emitter, Manager, WebviewUrl, WebviewWindow, WebviewWindowBuilder,
@@ -69,7 +69,7 @@ struct Desktop {
     updates: updates::Updates,
     staged_setup: staged_setup::StagedSetup,
     product_documents: product_document::ProductDocuments,
-    launcher: Mutex<Option<Launcher>>,
+    launcher: Mutex<launcher::Slot>,
     setup_jobs: setup_jobs::SetupJobs,
     links: Mutex<VecDeque<String>>,
     focus_order: Mutex<Vec<String>>,
@@ -441,53 +441,8 @@ fn launch_bootstrap(job: &BootstrapJob) -> Result<(), String> {
     launch_ready(app, job)
 }
 
-fn start_launcher(app: &AppHandle) -> Result<(), String> {
-    let desktop = app.state::<Desktop>();
-    if lock(&desktop.launcher).is_none() {
-        let probe = process::probe(app)?;
-        if !matches!(
-            probe.status,
-            WorkspaceStatus::Ready | WorkspaceStatus::Browsable
-        ) {
-            return Err(probe.message);
-        }
-        let pending = workspace_switch::reserve_pending_launch(app, &probe.workspace)?;
-        let handle = app.clone();
-        let launcher = process::start(app, move |pid| on_launcher_exit(&handle, pid))?;
-        if launcher.ready.workspace != probe.workspace
-            || verified_url(&launcher.ready.endpoint).is_err()
-        {
-            return Err("The local service is using a different workspace or address.".into());
-        }
-        let mut current = lock(&desktop.launcher);
-        if desktop.quitting.load(Ordering::Acquire) || launcher.has_stopped() {
-            return Err("The Atlas launcher closed while opening the workspace.".into());
-        }
-        let just_switched = pending.is_some();
-        if let Some(pending) = pending
-            && let Err(error) = pending.finish(app)
-        {
-            drop(current);
-            let _ = launcher.release();
-            return Err(error);
-        }
-        *current = Some(launcher);
-        drop(current);
-        if just_switched {
-            updates::refresh(app);
-        } else {
-            updates::refresh_selection(app, updates::SelectionRefresh::Changed);
-        }
-        if probe.stage == Some(atlas_desktop_protocol::SetupStage::Resume) {
-            desktop.staged_setup.offer_resume();
-        }
-    }
-    desktop.recovery.store(false, Ordering::Release);
-    Ok(())
-}
-
 fn launch_ready(app: &AppHandle, job: &BootstrapJob) -> Result<(), String> {
-    start_launcher(app)?;
+    app.state::<Desktop>().start_launcher(app)?;
     if job.window.label() == opening::PRIMARY {
         return opening::open(app, job);
     }
@@ -510,28 +465,13 @@ fn verified_url(endpoint: &str) -> Result<Url, String> {
     Ok(url)
 }
 
-fn on_launcher_exit(app: &AppHandle, pid: u32) {
-    let desktop = app.state::<Desktop>();
-    let mut launcher = lock(&desktop.launcher);
-    if launcher.as_ref().is_none_or(|launcher| launcher.pid != pid) {
-        return;
+fn show_launcher_recovery(app: &AppHandle) {
+    #[cfg(target_os = "macos")]
+    if let Some(settings) = app.get_webview_window(settings::WINDOW) {
+        let _ = settings.destroy();
     }
-    launcher.take();
-    desktop.product_documents.clear();
-    desktop.staged_setup.reset_reference();
-    desktop.recovery.store(true, Ordering::Release);
-    drop(launcher);
-    updates::clear_selection(app);
-    if !desktop.quitting.load(Ordering::Acquire) {
-        let _ = run_on_main(app, |app| {
-            #[cfg(target_os = "macos")]
-            if let Some(settings) = app.get_webview_window(settings::WINDOW) {
-                let _ = settings.destroy();
-            }
-            copy_link::refresh(app);
-            let _ = show_bootstrap(app);
-        });
-    }
+    copy_link::refresh(app);
+    let _ = show_bootstrap(app);
 }
 
 fn prepare_bootstrap(
@@ -555,7 +495,7 @@ fn prepare_bootstrap(
     let upgrade = probe.status == WorkspaceStatus::UpgradeRequired;
     let running = lock(&desktop.launcher).is_some();
     if upgrade {
-        let launcher = lock(&desktop.launcher).take();
+        let launcher = desktop.take_for_upgrade();
         updates::clear_selection(app);
         if let Some(launcher) = launcher {
             launcher.release()?;
@@ -1508,7 +1448,7 @@ fn main() {
                 let desktop = app.state::<Desktop>();
                 desktop.quitting.store(true, Ordering::Release);
                 desktop.setup_jobs.shutdown();
-                lock(&desktop.launcher).take();
+                desktop.close_launcher();
             }
             #[cfg(target_os = "macos")]
             tauri::RunEvent::Reopen {

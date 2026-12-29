@@ -127,6 +127,31 @@ impl OperandFamily {
     }
 }
 
+fn scheduled_divine_font(
+    db: &rusqlite::Connection,
+    provider: &RecordKey,
+) -> Result<bool, IndexError> {
+    use atlas_record::progression::class_sources::{CLASSES, DIVINE_FONT};
+    if provider.pack().as_str() != "classes"
+        || !CLASSES
+            .iter()
+            .any(|c| c.slug == "cleric" && provider.id().as_str() == c.id)
+    {
+        return Ok(false);
+    }
+    let (feature, digest) = DIVINE_FONT;
+    Ok(db
+        .prepare_cached(
+            "SELECT EXISTS(SELECT 1 FROM progression_edges e
+         JOIN records c ON c.record_id=e.source_record_id
+         JOIN records f ON f.record_id=e.target_record_id
+         WHERE c.key=?1 AND f.key=?2 AND f.content_hash=?3
+           AND e.owner_record_id=c.record_id AND e.field_path='/system/items/7gkd0/uuid'
+           AND e.kind='award' AND e.role='grants' AND e.lane='scheduled')",
+        )?
+        .query_row(params![provider.to_string(), feature, digest], |r| r.get(0))?)
+}
+
 impl SqliteIndexReader {
     /// Read only candidate skill addresses, then decode each selected grant
     /// part once, including prompts shared with earlier parts of the award.
@@ -215,15 +240,7 @@ impl SqliteIndexReader {
     /// in the same reference as the cleric's choice.
     pub fn verified_divine_font(&self, provider: &RecordKey) -> Result<bool, IndexError> {
         self.count_statement();
-        Ok(self.native()?.prepare_cached(
-            "SELECT EXISTS(SELECT 1 FROM progression_edges e
-             JOIN records c ON c.record_id=e.source_record_id
-             JOIN records f ON f.record_id=e.target_record_id
-             WHERE c.key=?1 AND f.key='classfeatures:gblTFUOgolqFS9v4'
-               AND e.field_path='/system/items/7gkd0/uuid' AND e.kind='award'
-               AND e.role='grants' AND e.lane='scheduled'
-               AND f.content_hash='159a077cc1ba0ebcc97472f437fed629c14b9aebd3a2b6af0ddb3621636d1c2d')"
-        )?.query_row([provider.to_string()], |r| r.get(0))?)
+        scheduled_divine_font(self.native()?, provider)
     }
 
     pub fn fact_operands(&self, family: OperandFamily) -> Result<Vec<String>, IndexError> {
@@ -532,5 +549,43 @@ impl SqliteIndexReader {
             }
         }
         Ok(result)
+    }
+}
+
+#[test]
+fn divine_font_needs_the_clerics_scheduled_grant_and_reviewed_feature() {
+    use atlas_record::progression::class_sources::DIVINE_FONT;
+    let db = rusqlite::Connection::open_in_memory().unwrap();
+    let cleric = RecordKey::parse("classes:EizrWvUPMS67Pahd").unwrap();
+    let other = RecordKey::parse("classes:x8iwnpdLbfcoZkHA").unwrap();
+    db.execute_batch("CREATE TABLE records(record_id INTEGER PRIMARY KEY, key TEXT, content_hash TEXT);
+        CREATE TABLE progression_edges(owner_record_id,source_record_id,target_record_id,field_path,kind,role,lane);").unwrap();
+    db.execute(
+        "INSERT INTO records VALUES(1,?1,NULL),(2,?2,?3),(3,?4,NULL)",
+        params![
+            cleric.to_string(),
+            DIVINE_FONT.0,
+            DIVINE_FONT.1,
+            other.to_string()
+        ],
+    )
+    .unwrap();
+    assert!(!scheduled_divine_font(&db, &cleric).unwrap());
+    db.execute_batch("INSERT INTO progression_edges VALUES(1,1,2,'/system/items/7gkd0/uuid','award','grants','scheduled'),
+        (3,3,2,'/system/items/7gkd0/uuid','award','grants','scheduled');").unwrap();
+    assert!(scheduled_divine_font(&db, &cleric).unwrap());
+    assert!(!scheduled_divine_font(&db, &other).unwrap());
+    for sql in [
+        "UPDATE records SET content_hash='changed'",
+        "UPDATE progression_edges SET field_path='other'",
+        "UPDATE progression_edges SET role='offers'",
+        "UPDATE progression_edges SET lane='elective'",
+        "UPDATE progression_edges SET owner_record_id=3",
+    ] {
+        db.execute_batch("SAVEPOINT change").unwrap();
+        db.execute_batch(sql).unwrap();
+        assert!(!scheduled_divine_font(&db, &cleric).unwrap(), "{sql}");
+        db.execute_batch("ROLLBACK TO change; RELEASE change")
+            .unwrap();
     }
 }

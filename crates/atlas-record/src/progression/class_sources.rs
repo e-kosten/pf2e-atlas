@@ -10,7 +10,9 @@ pub use annotations::{
     Chapter, ClassChoice, ClassChoiceKind, ClassPreparation, JOURNAL_KEY, JOURNAL_SHA256,
     SpellLists, Tradition, TraditionSource, casting_class,
 };
-pub use casting::{CastingRule, ClassCasting, ClassCastingEvidence, DailyCasting, DailyTotal};
+pub use casting::{
+    CastingRule, ClassCasting, ClassCastingEvidence, DIVINE_FONT, DailyCasting, DailyTotal,
+};
 pub use reading::{ClassFeature, ClassFeatureRole, ClassField, ClassSchedule};
 
 pub struct ClassSource {

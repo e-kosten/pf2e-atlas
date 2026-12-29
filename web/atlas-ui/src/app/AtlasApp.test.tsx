@@ -1,3 +1,4 @@
+import { ReferencePreviews } from "./ReferencePreviews";
 import {
   detailFixture,
   summaryFixture,
@@ -96,9 +97,7 @@ describe("AtlasApp routing", () => {
       historyNavigation: "windows",
     });
     vi.stubGlobal("__TAURI_INTERNALS__", { invoke: ipc });
-    const view = renderDom(<DesktopTabs initialHref="/search" />, {
-      wrapper: queryClientWrapper(),
-    });
+    const view = renderDesktop("/search");
     try {
       const history = within(await screen.findByRole("group", { name: "Tab history" }));
       const back = history.getByRole("button", { name: "Back" });
@@ -147,9 +146,7 @@ describe("AtlasApp routing", () => {
   });
 
   it("keeps a background reference independent of the active Search tab", async () => {
-    const view = renderDom(<DesktopTabs initialHref="/search" />, {
-      wrapper: queryClientWrapper(),
-    });
+    const view = renderDesktop("/search");
     const input = await screen.findByRole(
       "combobox",
       { name: "Search records" },
@@ -212,9 +209,7 @@ describe("AtlasApp routing", () => {
       const ipc = vi.fn().mockResolvedValue(undefined);
       vi.stubGlobal("__ATLAS_DESKTOP_SETUP__", { token: "atlas-test-document" });
       vi.stubGlobal("__TAURI_INTERNALS__", { invoke: ipc });
-      const view = renderDom(<DesktopTabs initialHref="/search" />, {
-        wrapper: queryClientWrapper(),
-      });
+      const view = renderDesktop("/search");
       try {
         const input = await screen.findByRole(
           "combobox",
@@ -553,12 +548,7 @@ describe("AtlasApp routing", () => {
     vi.stubGlobal("__ATLAS_DESKTOP_SETUP__", attachment);
     vi.stubGlobal("__TAURI__", { core: { invoke } });
     vi.stubGlobal("__TAURI_INTERNALS__", { invoke });
-    const view = renderDom(
-      <DesktopTabs initialHref="/search/records/spell:heal?q=heal" />,
-      {
-        wrapper: queryClientWrapper(),
-      },
-    );
+    const view = renderDesktop("/search/records/spell:heal?q=heal");
     try {
       expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
       const input = screen.getByRole("combobox", { name: "Search records" });
@@ -611,7 +601,19 @@ describe("AtlasApp routing", () => {
       expect(await screen.findByRole("heading", { name: "heal" })).toBeVisible();
       const input = screen.getByRole("combobox", { name: "Search records" });
       fireEvent.change(input, { target: { value: "draft" } });
-      const searches = apiMocks.searchPage.mock.calls.length;
+      // The draft triggers a debounced name lookup on the same endpoint.
+      // Account for it before checking that readiness does not resubmit.
+      await waitFor(() =>
+        expect(apiMocks.searchPage).toHaveBeenLastCalledWith(
+          expect.objectContaining({
+            criteria: expect.objectContaining({
+              query: "draft",
+              lexical: { fields: "record_names", match: "last_token_prefix" },
+            }),
+          }),
+          expect.any(AbortSignal),
+        ),
+      );
 
       apiMocks.getReadiness.mockResolvedValue({
         ...ready,
@@ -638,7 +640,7 @@ describe("AtlasApp routing", () => {
       const notice = await screen.findByText("Semantic search is ready", {
         exact: true,
       });
-      expect(apiMocks.searchPage).toHaveBeenCalledTimes(searches);
+      expect(apiMocks.searchPage).toHaveBeenCalledTimes(2);
       expect(input).toHaveValue("draft");
       expect(screen.getByRole("heading", { name: "heal" })).toBeVisible();
 
@@ -1664,6 +1666,15 @@ function savedListIndexFixture() {
 
 function recordDetailFixture(recordKey: string): RecordDetailView {
   return { ...detailFixture(recordKey), artifact_generation: "generation-a" };
+}
+
+function renderDesktop(initialHref: string) {
+  return renderDom(
+    <ReferencePreviews>
+      <DesktopTabs initialHref={initialHref} />
+    </ReferencePreviews>,
+    { wrapper: queryClientWrapper() },
+  );
 }
 
 function render(

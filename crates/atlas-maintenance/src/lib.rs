@@ -29,7 +29,7 @@ pub use maintenance::AtlasMaintenance;
 pub use seed_build::SeedVerification;
 pub use setup_model::{
     DesktopSetupStage, SetupAction, SetupActionKind, SetupActionStatus, SetupBuildReport,
-    SetupCleanOptions, SetupCleanReport, SetupCleanTarget, SetupCleanTargetKind,
+    SetupCause, SetupCleanOptions, SetupCleanReport, SetupCleanTarget, SetupCleanTargetKind,
     SetupCleanTargetStatus, SetupEmbeddingReport, SetupExitClass, SetupOptions, SetupPathsReport,
     SetupPublication, SetupReadiness, SetupReadinessItem, SetupReadinessStatus, SetupReport,
 };

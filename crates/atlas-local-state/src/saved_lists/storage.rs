@@ -354,7 +354,8 @@ pub(crate) fn remove_item(
         params![list_id, record_key],
     )?;
     if removed > 0 {
-        compact_positions(connection, list_id)?;
+        let items = ordered_positions(connection, list_id)?;
+        write_positions(connection, list_id, &items, None)?;
         connection.execute(
             "UPDATE saved_lists SET revision = revision + 1, updated_at = ?1 WHERE id = ?2",
             params![now_rfc3339()?, list_id],
@@ -372,23 +373,17 @@ pub(crate) fn reorder_item(
     let Some(list_id) = list_id(connection, owner_id, list_ref)? else {
         return Err(LocalStateError::ListNotFound(list_ref.to_string()));
     };
-    let mut statement = connection.prepare(
-        "SELECT record_key FROM saved_list_items WHERE list_id = ?1 ORDER BY position, record_key",
-    )?;
-    let mut keys = statement
-        .query_map(params![list_id], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    drop(statement);
-    let Some(from) = keys.iter().position(|key| key == &reorder.record_key) else {
+    let mut items = ordered_positions(connection, list_id)?;
+    let Some(from) = items.iter().position(|(key, _)| key == &reorder.record_key) else {
         return Ok(false);
     };
     if reorder.record_key == reorder.target_record_key {
         return Ok(true);
     }
-    keys.remove(from);
-    let Some(target) = keys
+    let item = items.remove(from);
+    let Some(target) = items
         .iter()
-        .position(|key| key == &reorder.target_record_key)
+        .position(|(key, _)| key == &reorder.target_record_key)
     else {
         return Ok(false);
     };
@@ -396,20 +391,9 @@ pub(crate) fn reorder_item(
         ReorderPlacement::Before => target,
         ReorderPlacement::After => target + 1,
     };
-    keys.insert(index, reorder.record_key);
-    // Move through a disjoint range so the unique (list_id, position) index
-    // cannot collide while positions are rewritten.
-    connection.execute(
-        "UPDATE saved_list_items SET position = -position WHERE list_id = ?1",
-        params![list_id],
-    )?;
+    items.insert(index, item);
     let now = now_rfc3339()?;
-    for (index, key) in keys.iter().enumerate() {
-        connection.execute(
-            "UPDATE saved_list_items SET position = ?1, updated_at = ?2 WHERE list_id = ?3 AND record_key = ?4",
-            params![index as i64 + 1, now, list_id, key],
-        )?;
-    }
+    write_positions(connection, list_id, &items, Some(&now))?;
     connection.execute(
         "UPDATE saved_lists SET revision = revision + 1, updated_at = ?1 WHERE id = ?2",
         params![now, list_id],
@@ -586,21 +570,53 @@ fn next_position(connection: &Connection, list_id: i64) -> rusqlite::Result<i64>
         params![list_id],
         |row| row.get(0),
     )?;
-    Ok(max_position.map_or(1, |position| position + 1))
+    if let Some(next) = max_position.unwrap_or(0).checked_add(1) {
+        return Ok(next);
+    }
+    // An archive may have used the last signed position. Compact only on
+    // exhaustion, in the same savepoint as the pending insert.
+    let items = ordered_positions(connection, list_id)?;
+    write_positions(connection, list_id, &items, None)?;
+    Ok(items.len() as i64 + 1)
 }
 
-fn compact_positions(connection: &Connection, list_id: i64) -> rusqlite::Result<()> {
-    let mut statement = connection.prepare(
-        "SELECT record_key FROM saved_list_items WHERE list_id = ?1 ORDER BY position, record_key",
-    )?;
-    let keys = statement
-        .query_map(params![list_id], |row| row.get::<_, String>(0))?
-        .collect::<Result<Vec<_>, _>>()?;
-    for (index, key) in keys.iter().enumerate() {
-        connection.execute(
+fn ordered_positions(
+    connection: &Connection,
+    list_id: i64,
+) -> rusqlite::Result<Vec<(String, i64)>> {
+    connection.prepare_cached(
+        "SELECT record_key, position FROM saved_list_items WHERE list_id = ?1 ORDER BY position",
+    )?.query_map([list_id], |row| Ok((row.get(0)?, row.get(1)?)))?.collect()
+}
+
+fn write_positions(
+    connection: &Connection,
+    list_id: i64,
+    items: &[(String, i64)],
+    updated_at: Option<&str>,
+) -> rusqlite::Result<()> {
+    // Compaction in ascending positive order can only move rows into cleared
+    // positions. For a reorder or signed archive positions, stage each row in
+    // a distinct unused nonpositive slot, disjoint from the final 1..=n.
+    if updated_at.is_some() || items.first().is_some_and(|(_, pos)| *pos <= 0) {
+        let occupied: std::collections::BTreeSet<_> = items
+            .iter()
+            .filter_map(|&(_, pos)| (pos <= 0).then_some(pos))
+            .collect();
+        let free = (i64::MIN..=0).rev().filter(|pos| !occupied.contains(pos));
+        let mut stage = connection.prepare_cached(
             "UPDATE saved_list_items SET position = ?1 WHERE list_id = ?2 AND record_key = ?3",
-            params![i64::try_from(index + 1).unwrap_or(i64::MAX), list_id, key],
         )?;
+        for ((key, _), pos) in items.iter().zip(free) {
+            stage.execute(params![pos, list_id, key])?;
+        }
+    }
+    let mut update = connection.prepare_cached(
+        "UPDATE saved_list_items SET position = ?1, updated_at = COALESCE(?2, updated_at)
+         WHERE list_id = ?3 AND record_key = ?4",
+    )?;
+    for (pos, (key, _)) in (1i64..).zip(items) {
+        update.execute(params![pos, updated_at, list_id, key])?;
     }
     Ok(())
 }

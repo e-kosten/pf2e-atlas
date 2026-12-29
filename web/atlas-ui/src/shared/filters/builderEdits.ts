@@ -3,6 +3,7 @@ import type { FilterEditorFieldView } from "../../generated/atlas";
 import {
   BOOLEAN_CONDITION,
   LINK_CONDITION,
+  isBuilderGroup,
   PROGRESSION_FROM_CONDITION,
   RELATED_CONDITION,
 } from "./queryBuilder";
@@ -92,15 +93,4 @@ export function normalizeBuilderEdit(
       return node;
     }),
   };
-}
-
-export function isBuilderGroup(value: unknown): value is RuleGroupType {
-  return (
-    !!value &&
-    typeof value === "object" &&
-    "rules" in value &&
-    Array.isArray(value.rules) &&
-    "combinator" in value &&
-    (value.combinator === "and" || value.combinator === "or")
-  );
 }

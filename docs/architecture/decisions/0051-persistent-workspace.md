@@ -314,6 +314,18 @@ recovery. Verify the parent before inspecting a stored receipt, then preserve
 receipt recovery before the existing revision and reference checks. Import uses
 the destination scope.
 
+Resolve an encounter event’s slug once. If preparation or the write
+fails, check for a concurrent receipt under the same owned encounter key,
+request ID and intent. Recover that result only for a match. Retain the
+transactional receipt check and revision guards even if preparation
+already read the roster.
+
+A restored list can use any distinct signed 64-bit positions. Preserve
+their order on import. When rewriting order, stage rows in unoccupied
+nonpositive positions before assigning 1 through the item count in the
+same transaction. Positive positions can compact directly in ascending
+order. Compact on append only if the largest position has no successor.
+
 Saved-list display names are unique within the destination owner, including archived
 lists. Compare names case-insensitively after trimming surrounding whitespace.
 Check creates, renames and portable imports inside the saved write transaction.

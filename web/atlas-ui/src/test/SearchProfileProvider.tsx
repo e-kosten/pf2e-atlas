@@ -24,7 +24,9 @@ export function SearchProfileProvider({
       value={{
         id,
         pendingUrlProfile: null,
-        profiles: readinessFixture().search_profiles,
+        profiles: readinessFixture().search_profiles.map((model) =>
+          model.id === id ? { ...model, usable, assets_ready: usable } : model,
+        ),
         usable,
         resolveWorkspaceDefault,
         storedVectors: true,

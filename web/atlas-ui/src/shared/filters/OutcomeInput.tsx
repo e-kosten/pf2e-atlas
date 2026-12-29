@@ -1,3 +1,4 @@
+import { orderedMembers } from "./collectionRules";
 import { Button, Flex, Select, Typography } from "antd";
 import { useRef, useState } from "react";
 import type { RuleGroupType, RuleType } from "react-querybuilder";
@@ -5,62 +6,7 @@ import type { FilterEditorFieldView, FilterEditorView } from "../../generated/at
 import type { FilterPanelState } from "./filterControls";
 import { FilterValueInput } from "./FilterValueInput";
 import { existingClauseId } from "./useFilterDiscovery";
-import {
-  BOOLEAN_CONDITION,
-  PROFICIENCY_GRANTS,
-  PROGRESSION_EFFECTS,
-  numericLiteral,
-} from "./queryBuilder";
-
-const orderedMembers = new Map([
-  [
-    PROFICIENCY_GRANTS,
-    ["subject", "rank", "selection", "duration", "timing", "earliest_level", "level"],
-  ],
-  [
-    PROGRESSION_EFFECTS,
-    [
-      "target",
-      "operation",
-      "contributor",
-      "selection",
-      "duration",
-      "timing",
-      "earliest_level",
-      "level",
-    ],
-  ],
-]);
-
-// Complex imported predicates keep the full nested editor. Never flatten an
-// alternative or omit a second restriction on the same member.
-export function compactOutcome(scope: string, query: RuleGroupType): boolean {
-  const members = orderedMembers.get(scope);
-  if (!members || query.combinator !== "and" || query.not) return false;
-  const seen = new Set<string>();
-  return query.rules.every((rule) => {
-    if ("rules" in rule || rule.meta?.atlasExcluded || seen.has(rule.field))
-      return false;
-    seen.add(rule.field);
-    if (rule.field === BOOLEAN_CONDITION)
-      return (
-        query.rules.length === 1 && rule.operator === "constant" && rule.value === true
-      );
-    const path = members.find((member) => scope + "[]." + member === rule.field);
-    if (!path) return false;
-    if (path === "timing" || path === "earliest_level") {
-      if (seen.has("timing")) return false;
-      seen.add("timing");
-      return path === "timing"
-        ? rule.operator === "eq" && rule.value === "acquisition"
-        : ["eq", "lte", "gt"].includes(rule.operator);
-    }
-    return (
-      rule.operator === "eq" ||
-      ((path === "rank" || path === "level") && ["gte", "lte"].includes(rule.operator))
-    );
-  });
-}
+import { BOOLEAN_CONDITION, PROFICIENCY_GRANTS, numericLiteral } from "./queryBuilder";
 
 export function OutcomeInput({
   field,

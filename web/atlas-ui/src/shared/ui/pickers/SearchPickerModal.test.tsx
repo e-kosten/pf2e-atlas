@@ -1,3 +1,4 @@
+import { ReferencePreviews } from "../../../app/ReferencePreviews";
 import { atlasRouter } from "../../../app/router";
 import { recordDetailQueryOptions } from "../../records/recordDetailQuery";
 import { chooseAttributeSort } from "../../../test/sortControls";
@@ -35,7 +36,10 @@ import {
 } from "../../../test/fixtures";
 import type { SearchResultsPage } from "../../../generated/atlas";
 import { SearchPickerModal } from "./SearchPickerModal";
-import { retireReferenceQueries } from "../../queries/referenceQueries";
+import {
+  referenceQueryMeta,
+  retireReferenceQueries,
+} from "../../queries/referenceQueries";
 
 vi.mock("../../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../../api/atlasApi")>()),
@@ -182,7 +186,7 @@ function renderPicker({
       </QueryClientProvider>
     </ConfigProvider>
   );
-  const view = render(content());
+  const view = render(content(), { wrapper: ReferencePreviews });
   return {
     client,
     setConnectionScope: (next: SearchConnectionScope) => {
@@ -199,6 +203,7 @@ function renderPicker({
     },
     setProfile: (next: string) => {
       profile = next;
+      resolveWorkspaceDefault = undefined;
       view.rerender(content());
     },
   };
@@ -809,7 +814,17 @@ it("runs an inline handoff query with the resolved workspace model and picker ev
         finish = resolve;
       }),
   );
-  renderPicker({ initialQuery: "Lantern Ward", resolveWorkspaceDefault });
+  const { client } = renderPicker({
+    initialQuery: "Lantern Ward",
+    resolveWorkspaceDefault,
+  });
+  const graph = ["progression-visit", "generation-a", "graph"];
+  client.setQueryData(["readiness"], { artifact_generation: "generation-a" });
+  await client.fetchQuery({
+    queryKey: graph,
+    meta: referenceQueryMeta,
+    queryFn: () => ({ selected: "action" }),
+  });
   await waitFor(() => expect(resolveWorkspaceDefault).toHaveBeenCalledOnce());
   expect(search).not.toHaveBeenCalled();
   const response = result("Lantern Ward", "generation-a", "embeddinggemma");
@@ -818,6 +833,7 @@ it("runs an inline handoff query with the resolved workspace model and picker ev
   search.mockResolvedValue(response);
   await act(async () => finish({ id: "embeddinggemma", generation: "generation-a" }));
   expect(await screen.findByRole("link", { name: /Lantern Ward/ })).toBeVisible();
+  expect(client.getQueryData(graph)).toEqual({ selected: "action" });
   expect(screen.getByRole("searchbox", { name: "Search records" })).toHaveValue(
     "Lantern Ward",
   );
@@ -835,6 +851,35 @@ it("runs an inline handoff query with the resolved workspace model and picker ev
   ]);
 });
 
+it.each(["bge-base", "embeddinggemma"])(
+  "keeps a handoff usable with explicit profile %s while the old default is pending",
+  async (profile) => {
+    let finish!: (value: WorkspaceSearchDefault) => void;
+    const resolveWorkspaceDefault = vi.fn(
+      () =>
+        new Promise<WorkspaceSearchDefault>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const picker = renderPicker({ initialQuery: "Lantern", resolveWorkspaceDefault });
+    await waitFor(() => expect(resolveWorkspaceDefault).toHaveBeenCalledOnce());
+    const page = result("Lantern", "generation-a", profile);
+    page.mode = { kind: "text_search", mode: "hybrid", query: "Lantern" };
+    page.sort = { kind: "relevance" };
+    search.mockResolvedValue(page);
+    picker.setProfile(profile);
+    expect(await screen.findByRole("link", { name: /Lantern/ })).toBeVisible();
+    await act(async () =>
+      finish({ id: "outdated-profile", generation: "generation-old" }),
+    );
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.calls[0][0]).toMatchObject({
+      search_profile: profile,
+      criteria: { query: "Lantern" },
+    });
+  },
+);
+
 it("focuses the handoff search field when the model cannot run the query", async () => {
   renderPicker({ initialQuery: "Lantern Ward", usable: false });
   const input = await screen.findByRole("searchbox", { name: "Search records" });
@@ -842,6 +887,35 @@ it("focuses the handoff search field when the model cannot run the query", async
   expect(input).toHaveValue("Lantern Ward");
   expect(search).not.toHaveBeenCalled();
 });
+
+it.each([
+  ["removed", /This search model was removed/],
+  ["bge-base", /BGE Base.*unavailable for text search/],
+] as const)(
+  "can submit again after an unusable handoff model %s",
+  async (id, message) => {
+    const resolveWorkspaceDefault = vi
+      .fn()
+      .mockResolvedValueOnce({ id, generation: "generation-a" })
+      .mockResolvedValueOnce({ id: "embeddinggemma", generation: "generation-b" });
+    renderPicker({ initialQuery: "Lantern", usable: false, resolveWorkspaceDefault });
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(search).not.toHaveBeenCalled();
+
+    const response = result("Dragon", "generation-b", "embeddinggemma");
+    response.mode = { kind: "text_search", mode: "hybrid", query: "dragon" };
+    response.sort = { kind: "relevance" };
+    search.mockResolvedValue(response);
+    await submit("dragon");
+    expect(await screen.findByRole("link", { name: /Dragon/ })).toBeVisible();
+    expect(search).toHaveBeenCalledOnce();
+    expect(search.mock.calls[0][0]).toMatchObject({
+      criteria: { query: "dragon" },
+      search_profile: "embeddinggemma",
+      expected_artifact_generation: "generation-b",
+    });
+  },
+);
 
 it.each(["replace", "clear", "close"] as const)(
   "lets %s supersede a handoff waiting for the workspace model",

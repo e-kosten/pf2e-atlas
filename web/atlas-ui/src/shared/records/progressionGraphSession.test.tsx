@@ -13,6 +13,7 @@ import type {
 } from "../../generated/atlas";
 import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
+import { measureProgressionCards } from "./progressionGraphCards";
 import type { GraphContents } from "./progressionGraphModel";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import {
@@ -27,6 +28,7 @@ import {
   recordProgressionRoot,
   type ProgressionGraphRootRead,
 } from "./recordExploreQueries";
+import { progressionVisitKey } from "./progressionVisit";
 import { graphInspectionTarget } from "./progressionGraphVisit";
 import { rootNavigation } from "./useReferenceReading";
 
@@ -44,8 +46,10 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getProgressionSubject,
 }));
 vi.mock("./progressionGraphCards", () => ({
-  measureProgressionCards: async ({ items }: GraphContents) =>
-    new Map([...items.keys()].map((id) => [id, { width: 160, height: 50 }])),
+  measureProgressionCards: vi.fn(
+    async ({ items }: GraphContents) =>
+      new Map([...items.keys()].map((id) => [id, { width: 160, height: 50 }])),
+  ),
 }));
 
 const subject = rootNavigation("feats:SubjectRecord001");
@@ -259,6 +263,135 @@ it("leaves the previous inspector's focus behind when selecting a different card
     graph.close();
   }
 });
+
+it.each([
+  { action: "queue", edges: 3, undoEdges: 2 },
+  { action: "change selection", edges: 2, undoEdges: 1 },
+  { action: "collapse", edges: 0, undoEdges: 1 },
+  { action: "scoped cut", edges: 2, undoEdges: 3 },
+  { action: "replace frame", edges: 1, undoEdges: undefined },
+] as const)(
+  "reconciles an in-flight expansion when the next action is $action",
+  async ({ action, edges, undoEdges }) => {
+    const requirement = (navigation: typeof subject): ProgressionRequirementView => ({
+      body: {
+        kind: "record",
+        record_key: navigation.record_key,
+        qualification: "plain",
+      },
+      path: authoredPath,
+      label: navigation.record_key,
+      navigation,
+    });
+    const dependent = (navigation: typeof subject) => ({
+      title: navigation.record_key,
+      navigation,
+      requirements: [requirement(subject)],
+      witnesses: [
+        { path: authoredPath, alternative: false, retain_requirement: false },
+      ],
+    });
+    getProgression.mockImplementation(async (request: ProgressionRequest) =>
+      request.read.kind === "required_by" && request.record_key === subject.record_key
+        ? response(request, {
+            kind: "required_by",
+            page: {
+              entries: [
+                dependent(target),
+                dependent(rootNavigation("feats:OptionRecord0002")),
+              ],
+            },
+          })
+        : emptyBranch(request),
+    );
+    const graph = runGraph(graphRoot([requirement(prerequisite)]));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    try {
+      await waitFor(() =>
+        expect(graph.result.current.inspection.get("down")?.rows).toHaveLength(2),
+      );
+      const [first, second] = graph.result.current.inspection.get("down")!.rows;
+      const root = graph.result.current.selected;
+      const other = graph.result.current.frame!.layout.nodes.find(
+        (node) => node.id !== root,
+      )!.id;
+      const measure = vi.mocked(measureProgressionCards);
+      const sizes = measure.getMockImplementation()!;
+      const started = vi.fn();
+      measure.mockImplementationOnce(async (...args) => {
+        started();
+        await gate;
+        return sizes(...args);
+      });
+      const firstCommit = vi.fn();
+      act(() => graph.result.current.operate(root, "down", firstCommit, first.choice));
+      await waitFor(() => expect(started).toHaveBeenCalledOnce());
+      const secondCommit = vi.fn();
+      act(() => {
+        if (action === "replace frame") {
+          // A retained visit can be replaced while the old layout is pending.
+          graph.client.setQueryData<GraphVisitSnapshot>(
+            progressionVisitKey("visit", detail.artifact_generation, subject, "graph"),
+            (saved) =>
+              saved?.frame && {
+                ...saved,
+                frame: { ...saved.frame, version: Symbol() },
+              },
+          );
+        } else if (action === "change selection") graph.result.current.select(other);
+        else if (action === "collapse")
+          graph.result.current.operate(root, "collapse-up", secondCommit);
+        else {
+          graph.result.current.operate(root, "down", secondCommit, second.choice);
+          if (action === "scoped cut")
+            graph.result.current.operate(
+              root,
+              "collapse-down",
+              () => {},
+              undefined,
+              undefined,
+              { key: "first", choices: [first.choice] },
+            );
+        }
+      });
+      release();
+      if (action === "replace frame") {
+        await waitFor(() =>
+          expect(graph.result.current.choiceOperation(first.choice)).toBeUndefined(),
+        );
+        expect(firstCommit).not.toHaveBeenCalled();
+        expect(graph.result.current.undo).toBeUndefined();
+        return;
+      }
+      if (action !== "change selection")
+        await waitFor(() => expect(secondCommit).toHaveBeenCalledOnce());
+      if (action === "scoped cut") {
+        await waitFor(() => {
+          const rows = graph.result.current.inspection.get("down")!.rows;
+          expect(rows[0].connector).toBeUndefined();
+          expect(rows[1].connector).toBeDefined();
+        });
+      }
+      await waitFor(() =>
+        expect(graph.result.current.frame?.layout.edges).toHaveLength(edges),
+      );
+      expect(firstCommit).toHaveBeenCalledTimes(action === "collapse" ? 0 : 1);
+      if (action === "change selection")
+        expect(graph.result.current.selected).toBe(other);
+      act(() => graph.result.current.undo!());
+      await waitFor(() =>
+        expect(graph.result.current.frame?.layout.edges).toHaveLength(undoEdges),
+      );
+      expect(graph.result.current.undo).toBeUndefined();
+    } finally {
+      release();
+      graph.close();
+    }
+  },
+);
 
 it("pauses after an in-flight page on a hidden tab and resumes with the next offset", async () => {
   const offsets: number[] = [];

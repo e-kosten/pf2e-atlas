@@ -1,3 +1,4 @@
+import { resolveSubmissionProfile } from "../../search/submissionProfile";
 import { ReferenceHelpHost } from "../../records/ReferenceHelpHost";
 import { LoadingStatus } from "../LoadingStatus";
 import { useDismissOnReadingNavigation } from "../overlays/useDismissOnReadingNavigation";
@@ -26,6 +27,7 @@ import {
 import { searchPage } from "../../../api/atlasApi";
 import {
   SearchProfileContext,
+  textSearchAvailabilityError,
   useSearchProfile,
 } from "../../search/SearchProfileContext";
 import {
@@ -147,12 +149,15 @@ export function SearchPickerModal<FormValues>({
   const [submittedProfile, setSubmittedProfile] = useState<{ id: string | null }>();
   const submission = useRef(0);
   const seedRequested = useRef(false);
-  useEffect(
+  const followsDefault = Boolean(inheritedProfile.resolveWorkspaceDefault);
+  // A new explicit choice invalidates the old resolution, even if the ID is unchanged.
+  // An uncommitted handoff still needs to run with that new choice.
+  useLayoutEffect(
     () => () => {
       submission.current += 1;
       seedRequested.current = false;
     },
-    [open],
+    [open, inheritedProfile.id, followsDefault],
   );
   const selected = inheritedProfile.profiles.find(
     (model) => model.id === submittedProfile?.id,
@@ -165,10 +170,15 @@ export function SearchPickerModal<FormValues>({
         automaticKeyword: submittedProfile.id === null,
         storedVectors: selected?.stored_vectors ?? false,
         usable: selected?.usable ?? false,
-        error:
-          submittedProfile.id && !selected
+        error: !submittedProfile.id
+          ? null
+          : !selected?.stored_vectors
             ? "This search model was removed. Submit a search to use the workspace default."
-            : null,
+            : textSearchAvailabilityError(
+                selected,
+                inheritedProfile.profiles.filter((model) => model.stored_vectors)
+                  .length === 1,
+              ),
       }
     : inheritedProfile;
   const [seeding, setSeeding] = useState(Boolean(initialQuery?.trim()));
@@ -211,10 +221,9 @@ export function SearchPickerModal<FormValues>({
         };
   const requestToken = JSON.stringify(request ?? null);
   const profileReady = execution.ready;
-  const retrieval = useReferenceGeneration(
-    requestToken,
-    open && !seeding && profileReady,
-  );
+  // An open picker can resolve a new default even when its last model
+  // cannot execute a query. Only fetching results requires a ready profile.
+  const retrieval = useReferenceGeneration(requestToken, open);
   const resetGeneration = retrieval.reset;
   useLayoutEffect(() => {
     if (!open) resetGeneration();
@@ -243,7 +252,6 @@ export function SearchPickerModal<FormValues>({
     queryFn: !request
       ? skipToken
       : async ({ signal }) => {
-          const ticket = retrieval.capture(signal);
           const page = await searchPage(
             {
               ...request,
@@ -262,10 +270,6 @@ export function SearchPickerModal<FormValues>({
             request.criteria.mode === "lexical"
           )
             assertKeywordSearch(page);
-          retrieval.adopt(ticket, page.artifact_generation, {
-            queryKey: resultsKeyForGeneration(page.artifact_generation),
-            data: page,
-          });
           return page;
         },
   });
@@ -308,7 +312,7 @@ export function SearchPickerModal<FormValues>({
   useReferenceGenerationAdoption(
     retrieval,
     recordResults,
-    recordResults.data?.artifact_generation,
+    seeding || !profileReady ? undefined : recordResults.data?.artifact_generation,
     resultsKeyForGeneration(recordResults.data?.artifact_generation ?? null),
   );
   const reading = useReferenceReading(
@@ -435,9 +439,18 @@ export function SearchPickerModal<FormValues>({
       apply();
       return;
     }
-    const latest = resolve ? resolve() : Promise.resolve(undefined);
-    void latest.then((current) => {
-      if (version !== submission.current) return;
+    const ticket = retrieval.capture();
+    void resolveSubmissionProfile(
+      resolve,
+      retrieval,
+      () => version === submission.current && Boolean(retrieval.current(ticket)),
+    ).then((result) => {
+      if (result.kind === "stale") return;
+      if (result.kind === "rejected") {
+        apply();
+        return;
+      }
+      const current = result.kind === "resolved" ? result.profile : undefined;
       const commit = () => {
         if (version !== submission.current) return;
         if (current) setSubmittedProfile({ id: current.id });
@@ -456,7 +469,7 @@ export function SearchPickerModal<FormValues>({
   useEffect(() => {
     if (open && seeding && !inheritedProfile.loading && !seedRequested.current)
       submitSeed();
-  }, [open, seeding, inheritedProfile.loading]);
+  }, [open, seeding, inheritedProfile.loading, inheritedProfile.id, followsDefault]);
   const rerunSemantic =
     !disabled &&
     !connectionScope &&

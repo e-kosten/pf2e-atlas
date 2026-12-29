@@ -1,3 +1,4 @@
+import { ReferencePreviews } from "./ReferencePreviews";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, RouterProvider } from "@tanstack/react-router";
 import {
@@ -73,6 +74,7 @@ function open(path: string, windows: boolean) {
         />
       )}
     </QueryClientProvider>,
+    { wrapper: ReferencePreviews },
   );
 }
 afterEach(() => {

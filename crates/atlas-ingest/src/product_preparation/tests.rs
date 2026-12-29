@@ -1,5 +1,7 @@
 use super::*;
+use atlas_embedding::TextEmbeddingTokenizer;
 use rusqlite::Connection;
+use std::collections::BTreeMap;
 use std::fs;
 
 struct SourceFixture(tempfile::TempDir);
@@ -214,6 +216,37 @@ fn observed_preparation_counts_and_frame_sizes_are_separate_from_structural_wind
         large.work.largest_prepared_frame_bytes < small.work.largest_prepared_frame_bytes * 2,
         "a frame contains corpus-sized metadata"
     );
+}
+
+#[test]
+fn changed_source_after_one_batch_discards_partial_frames_and_preserves_publication() {
+    let fixture = SourceFixture::new();
+    fixture.build("incremental");
+    let options = fixture.options("incremental");
+    let before = components(&options.output_path);
+    let workspace = atlas_storage::Workspace::at(&options.output_path).unwrap();
+    let schema = atlas_index::test_support::TEST_WORKSPACE_SCHEMA_VERSION;
+    let reuse = ReferenceReuseReader::new(&workspace, schema).unwrap();
+    let scratch = tempfile::tempdir().unwrap();
+
+    // The final path sorts after a full batch of verified, addressable items.
+    for i in 0..PREPARATION_REUSE_BATCH {
+        fixture.document(&format!("item{i}"), &format!("{i:016}"), "Added", "Body");
+    }
+    fixture.document("z", "zzzzzzzzzzzzzzzz", "Last", "Original");
+    let inputs = CapturedBuildInputs::capture(options.clone()).unwrap();
+    fixture.document("z", "zzzzzzzzzzzzzzzz", "Last", "Changed after capture");
+    let failure = prepare(&inputs, &reuse, scratch.path());
+    assert!(
+        matches!(failure, Err(IngestError::SourceUnavailable(message)) if message.contains("z.json"))
+    );
+    assert_eq!(fs::read_dir(scratch.path()).unwrap().count(), 0);
+    assert_eq!(components(&options.output_path), before);
+
+    let retry = CapturedBuildInputs::capture(options).unwrap();
+    let prepared = prepare(&retry, &reuse, scratch.path()).unwrap();
+    assert_eq!(prepared.source_report.reused_admissions, before.len());
+    assert_eq!(prepared.spool.record_count(), PREPARATION_REUSE_BATCH + 3);
 }
 
 #[test]

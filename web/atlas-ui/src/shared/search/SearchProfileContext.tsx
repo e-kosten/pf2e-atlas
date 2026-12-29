@@ -78,6 +78,16 @@ function defaultChoice(readiness: AppReadinessView): ProfileChoice {
     (stored.length === 1 ? stored[0].id : readiness.default_search_profile);
   return { id, source: "default" };
 }
+export function textSearchAvailabilityError(
+  model: AppReadinessView["search_profiles"][number],
+  single: boolean,
+) {
+  if (model.usable) return null;
+  return single
+    ? "Text search is unavailable for this collection. Check setup to continue. Similar records remain available."
+    : `Search model “${model.label}” is unavailable for text search. Choose another model or check setup. Stored similar records remain available.`;
+}
+
 /** AtlasApp owns this tab's choice; storage is consulted only on initial launch. */
 export function useSearchProfileSelection(
   readiness: AppReadinessView | undefined,
@@ -135,11 +145,7 @@ export function useSearchProfileSelection(
           : single
             ? "This search link is unavailable for this collection. Reset the search link to continue."
             : `Search model “${selected?.label ?? id}” is not stored in this collection. Choose an available search model.`
-        : !selected!.usable
-          ? single
-            ? "Text search is unavailable for this collection. Check setup to continue. Similar records remain available."
-            : `Search model “${selected!.label}” is unavailable for text search. Choose another model or check setup. Stored similar records remain available.`
-          : null;
+        : textSearchAvailabilityError(selected!, single);
   function clearUrlProfile(next: ProfileChoice) {
     setChoice(next);
     void router.navigate({

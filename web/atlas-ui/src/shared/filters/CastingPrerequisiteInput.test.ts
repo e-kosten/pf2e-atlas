@@ -1,7 +1,11 @@
 import type { RuleGroupType, RuleType } from "react-querybuilder";
 import { fieldFixture } from "../../test/fixtures";
 import type { QueryPredicate } from "../../generated/atlas";
-import { compactCastingSelection } from "./CastingPrerequisiteInput";
+import {
+  compactCastingSelection,
+  castingModeQuery,
+  castingSpellQuery,
+} from "./prerequisiteRules";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
 import {
   builderPredicate,
@@ -96,4 +100,18 @@ it("restores exact spell and access together and preserves other valid collectio
   });
   expect(encodeFilterUrl(builderPredicate(restored, fields)!)).toBe(encoded);
   expect(compactCastingSelection({ ...members, combinator: "or" })).toBeUndefined();
+});
+
+it("keeps the spell clause identity when adding or clearing guards and drops access on a mode change", () => {
+  const draft = castingModeQuery(group([]), "spell");
+  const chosen = castingSpellQuery(draft, "spells:shield", "granted");
+  expect(compactCastingSelection(chosen)).toMatchObject({
+    spell: { id: draft.rules[0].id, value: "spells:shield" },
+    access: "granted",
+  });
+  const cleared = castingSpellQuery(chosen, "");
+  expect(cleared).toEqual(draft);
+  expect(compactCastingSelection(castingModeQuery(chosen, "slots"))).toEqual({
+    mode: "slots",
+  });
 });

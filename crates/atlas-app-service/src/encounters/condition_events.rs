@@ -1,6 +1,6 @@
 //! Condition event preparation and durable commit. No source I/O follows a write.
 use super::conditions::{ConditionRule, condition_rule_for_key};
-use super::event_execution::{EncounterEvent, mutation, receipt_request, recover, snapshot};
+use super::event_execution::{EncounterEvent, Target, execute, receipt_request};
 use super::rules::events::{ConditionConsequence, ConditionConsequences, plan_condition_change};
 use super::rules::hp_events::HpEventInput;
 use super::{timing, workflow};
@@ -15,7 +15,6 @@ struct Prepared {
     source_conditions: super::rules::source_conditions::SourceConditions,
     encounter_key: String,
     request_id: String,
-    intent: serde_json::Value,
     expected_revision: i64,
     reference_revision: Option<u64>,
     consequences: ConditionConsequences,
@@ -30,10 +29,23 @@ impl AtlasAppService {
         request: SetEncounterLifeSettingsRequest,
     ) -> AppServiceResult<EncounterMutationView> {
         let intent = serde_json::json!({"action":"life_settings","participant_key":participant_key,"request":request});
-        if let Some(receipt) = recover(self, encounter_ref, &request.request_id, &intent)? {
-            return Ok(mutation(receipt));
-        }
-        let snapshot = snapshot(self, encounter_ref, request.expected_encounter_revision)?;
+        execute(
+            self,
+            encounter_ref,
+            &request.request_id.clone(),
+            &intent,
+            |target| self.try_life_settings(target, participant_key, request, &intent),
+        )
+    }
+
+    fn try_life_settings(
+        &self,
+        target: Target<'_>,
+        participant_key: &str,
+        request: SetEncounterLifeSettingsRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<atlas_local_state::EncounterEventReceipt> {
+        let snapshot = target.snapshot(self, request.expected_encounter_revision)?;
         let participant = snapshot
             .participants
             .iter()
@@ -144,13 +156,12 @@ impl AtlasAppService {
             condition_sources: &[],
             encounter_key: &snapshot.encounter.encounter_key,
             request_id: &request.request_id,
-            intent: &intent,
+            intent,
             expected_revision: request.expected_encounter_revision,
             reference_revision,
             participant_revision: None,
         }
         .commit(self, changes)
-        .map(mutation)
     }
     pub(super) fn commit_condition_add(
         &self,
@@ -160,13 +171,18 @@ impl AtlasAppService {
     ) -> AppServiceResult<EncounterMutationView> {
         let expected_reference = request.expected_reference_revision.take();
         let intent = serde_json::json!({"action":"add_condition","request":receipt_request(&request, "participant_key", participant_key)});
-        if let Some(receipt) = recover(self, encounter_ref, &request.request_id, &intent)? {
-            return Ok(mutation(receipt));
-        }
-        let prepared = prepare_confirmed(self, expected_reference, || {
-            prepare_add(self, encounter_ref, participant_key, request, intent)
-        })?;
-        commit(self, prepared)
+        execute(
+            self,
+            encounter_ref,
+            &request.request_id.clone(),
+            &intent,
+            |target| {
+                let prepared = prepare_confirmed(self, expected_reference, || {
+                    prepare_add(self, target, participant_key, request)
+                })?;
+                commit(self, prepared, &intent)
+            },
+        )
     }
     pub fn preview_encounter_condition_add(
         &self,
@@ -174,14 +190,13 @@ impl AtlasAppService {
         participant_key: &str,
         request: AddEncounterParticipantConditionRequest,
     ) -> AppServiceResult<ConditionEventPreviewView> {
-        let intent = serde_json::json!({"action":"add_condition","request":receipt_request(&request, "participant_key", participant_key)});
-        Ok(preview(prepare_add(
+        prepare_add(
             self,
-            encounter_ref,
+            Target::Reference(encounter_ref),
             participant_key,
             request,
-            intent,
-        )?))
+        )
+        .map(preview)
     }
     pub(super) fn commit_condition_update(
         &self,
@@ -192,20 +207,18 @@ impl AtlasAppService {
     ) -> AppServiceResult<EncounterMutationView> {
         let expected_reference = request.expected_reference_revision.take();
         let intent = serde_json::json!({"action":"patch_condition","participant_key":participant_key,"request":receipt_request(&request, "condition_id", condition_id)});
-        if let Some(receipt) = recover(self, encounter_ref, &request.request_id, &intent)? {
-            return Ok(mutation(receipt));
-        }
-        let prepared = prepare_confirmed(self, expected_reference, || {
-            prepare_update(
-                self,
-                encounter_ref,
-                participant_key,
-                condition_id,
-                request,
-                intent,
-            )
-        })?;
-        commit(self, prepared)
+        execute(
+            self,
+            encounter_ref,
+            &request.request_id.clone(),
+            &intent,
+            |target| {
+                let prepared = prepare_confirmed(self, expected_reference, || {
+                    prepare_update(self, target, participant_key, condition_id, request)
+                })?;
+                commit(self, prepared, &intent)
+            },
+        )
     }
     pub fn preview_encounter_condition_update(
         &self,
@@ -214,15 +227,14 @@ impl AtlasAppService {
         condition_id: i64,
         request: UpdateEncounterParticipantConditionRequest,
     ) -> AppServiceResult<ConditionEventPreviewView> {
-        let intent = serde_json::json!({"action":"patch_condition","participant_key":participant_key,"request":receipt_request(&request, "condition_id", condition_id)});
-        Ok(preview(prepare_update(
+        prepare_update(
             self,
-            encounter_ref,
+            Target::Reference(encounter_ref),
             participant_key,
             condition_id,
             request,
-            intent,
-        )?))
+        )
+        .map(preview)
     }
     pub(super) fn commit_condition_remove(
         &self,
@@ -232,10 +244,26 @@ impl AtlasAppService {
         request: RemoveEncounterParticipantConditionRequest,
     ) -> AppServiceResult<EncounterMutationView> {
         let intent = serde_json::json!({"action":"remove_condition","participant_key":participant_key,"condition_id":condition_id,"request":request});
-        if let Some(receipt) = recover(self, encounter_ref, &request.request_id, &intent)? {
-            return Ok(mutation(receipt));
-        }
-        let snapshot = snapshot(self, encounter_ref, request.expected_encounter_revision)?;
+        execute(
+            self,
+            encounter_ref,
+            &request.request_id.clone(),
+            &intent,
+            |target| {
+                self.try_condition_remove(target, participant_key, condition_id, request, &intent)
+            },
+        )
+    }
+
+    fn try_condition_remove(
+        &self,
+        target: Target<'_>,
+        participant_key: &str,
+        condition_id: i64,
+        request: RemoveEncounterParticipantConditionRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<atlas_local_state::EncounterEventReceipt> {
+        let snapshot = target.snapshot(self, request.expected_encounter_revision)?;
         let selected = workflow::condition_in_snapshot(&snapshot, participant_key, condition_id)?;
         let participant = snapshot
             .participants
@@ -275,13 +303,13 @@ impl AtlasAppService {
                 source_conditions: subject.source_conditions,
                 encounter_key: snapshot.encounter.encounter_key,
                 request_id: request.request_id,
-                intent,
                 expected_revision: request.expected_encounter_revision,
                 reference_revision: subject.reference_revision,
                 consequences,
                 prone_prevented: None,
                 persistent_precedence: None,
             },
+            intent,
         )
     }
     pub fn pending_encounter_condition_consequences(
@@ -320,31 +348,36 @@ impl AtlasAppService {
         request: ResolveDrainedConsequenceRequest,
     ) -> AppServiceResult<EncounterMutationView> {
         let intent = serde_json::json!({"action":"resolve_drained","request":request});
-        if let Some(receipt) = recover(self, encounter_ref, &request.request_id, &intent)? {
-            return Ok(mutation(receipt));
-        }
-        let prepared = prepare_drained(self, encounter_ref, &request)?;
-        EncounterEvent {
-            condition_sources: &[(
-                &prepared.subject.participant.participant_key,
-                &prepared.subject.source_conditions,
-            )],
-            encounter_key: &prepared.encounter_key,
-            request_id: &request.request_id,
-            intent: &intent,
-            expected_revision: request.expected_encounter_revision,
-            reference_revision: prepared.subject.reference_revision,
-            participant_revision: None,
-        }
-        .commit(self, prepared.changes)
-        .map(mutation)
+        execute(
+            self,
+            encounter_ref,
+            &request.request_id,
+            &intent,
+            |target| {
+                let prepared = prepare_drained(self, target, &request)?;
+                EncounterEvent {
+                    condition_sources: &[(
+                        &prepared.subject.participant.participant_key,
+                        &prepared.subject.source_conditions,
+                    )],
+                    encounter_key: &prepared.encounter_key,
+                    request_id: &request.request_id,
+                    intent: &intent,
+                    expected_revision: request.expected_encounter_revision,
+                    reference_revision: prepared.subject.reference_revision,
+                    participant_revision: None,
+                }
+                .commit(self, prepared.changes)
+            },
+        )
     }
     pub fn preview_encounter_drained_consequence(
         &self,
         encounter_ref: &str,
         request: ResolveDrainedConsequenceRequest,
     ) -> AppServiceResult<ConditionHpChangeView> {
-        prepare_drained(self, encounter_ref, &request).map(|prepared| prepared.hp_change)
+        prepare_drained(self, Target::Reference(encounter_ref), &request)
+            .map(|prepared| prepared.hp_change)
     }
 }
 struct PreparedDrained {
@@ -356,7 +389,7 @@ struct PreparedDrained {
 
 fn prepare_drained(
     service: &AtlasAppService,
-    encounter_ref: &str,
+    target: Target<'_>,
     request: &ResolveDrainedConsequenceRequest,
 ) -> AppServiceResult<PreparedDrained> {
     if !(-9_007_199_254_740_991..=9_007_199_254_740_991).contains(&request.level) {
@@ -364,7 +397,7 @@ fn prepare_drained(
             "Level must be a safe integer",
         ));
     }
-    let snapshot = snapshot(service, encounter_ref, request.expected_encounter_revision)?;
+    let snapshot = target.snapshot(service, request.expected_encounter_revision)?;
     let pending = service
         .with_state(|session| {
             Ok(session
@@ -498,7 +531,8 @@ fn prepare_confirmed(
 fn commit(
     service: &AtlasAppService,
     prepared: Prepared,
-) -> AppServiceResult<EncounterMutationView> {
+    intent: &serde_json::Value,
+) -> AppServiceResult<atlas_local_state::EncounterEventReceipt> {
     EncounterEvent {
         condition_sources: &[(
             &prepared.consequences.participant_key,
@@ -506,13 +540,12 @@ fn commit(
         )],
         encounter_key: &prepared.encounter_key,
         request_id: &prepared.request_id,
-        intent: &prepared.intent,
+        intent,
         expected_revision: prepared.expected_revision,
         reference_revision: prepared.reference_revision,
         participant_revision: None,
     }
     .commit(service, prepared.consequences.changes)
-    .map(mutation)
 }
 
 fn preview(prepared: Prepared) -> ConditionEventPreviewView {
@@ -567,12 +600,11 @@ fn preview(prepared: Prepared) -> ConditionEventPreviewView {
 }
 fn prepare_add(
     service: &AtlasAppService,
-    encounter_ref: &str,
+    target: Target<'_>,
     participant_key: &str,
     request: AddEncounterParticipantConditionRequest,
-    intent: serde_json::Value,
 ) -> AppServiceResult<Prepared> {
-    let snapshot = snapshot(service, encounter_ref, request.expected_encounter_revision)?;
+    let snapshot = target.snapshot(service, request.expected_encounter_revision)?;
     let subject = if request.condition_ref.is_none() {
         custom_condition_subject(&snapshot, participant_key)?
     } else {
@@ -669,7 +701,6 @@ fn prepare_add(
         persistent_precedence,
         encounter_key: snapshot.encounter.encounter_key,
         request_id: request.request_id,
-        intent,
         expected_revision: request.expected_encounter_revision,
         reference_revision,
         consequences,
@@ -678,13 +709,12 @@ fn prepare_add(
 }
 fn prepare_update(
     service: &AtlasAppService,
-    encounter_ref: &str,
+    target: Target<'_>,
     participant_key: &str,
     condition_id: i64,
     request: UpdateEncounterParticipantConditionRequest,
-    intent: serde_json::Value,
 ) -> AppServiceResult<Prepared> {
-    let snapshot = snapshot(service, encounter_ref, request.expected_encounter_revision)?;
+    let snapshot = target.snapshot(service, request.expected_encounter_revision)?;
     let existing = workflow::condition_in_snapshot(&snapshot, participant_key, condition_id)?;
     let subject = if request.condition_ref.is_none() && existing.condition_key.is_none() {
         custom_condition_subject(&snapshot, participant_key)?
@@ -861,7 +891,6 @@ fn prepare_update(
         persistent_precedence,
         encounter_key: snapshot.encounter.encounter_key,
         request_id: request.request_id,
-        intent,
         expected_revision: request.expected_encounter_revision,
         reference_revision,
         consequences,

@@ -4,7 +4,8 @@ import { useState } from "react";
 import type { RuleGroupType } from "react-querybuilder";
 import { editorFixture, fieldFixture } from "../../test/fixtures";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
-import { compactOutcome, OutcomeInput } from "./OutcomeInput";
+import { compactOutcome } from "./collectionRules";
+import { OutcomeInput } from "./OutcomeInput";
 import {
   builderPredicate,
   predicateBuilder,

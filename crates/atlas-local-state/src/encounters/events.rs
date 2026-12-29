@@ -5,6 +5,26 @@ use crate::{LocalStateError, LocalStateResult};
 use rusqlite::{OptionalExtension, params};
 
 impl EncountersRead<'_> {
+    /// A guard for one event subject. The atomic application loads the full
+    /// roster separately, after receipt and reference guards have passed.
+    pub fn event_participant_revision(
+        &self,
+        encounter_key: &str,
+        participant_key: &str,
+    ) -> LocalStateResult<Option<i64>> {
+        self.connection
+            .query_row(
+                "SELECT p.revision FROM encounters e
+             LEFT JOIN encounter_participants p
+               ON p.encounter_id = e.id AND p.participant_key = ?3
+             WHERE e.owner_id = ?1 AND e.encounter_key = ?2",
+                params![self.owner_id, encounter_key, participant_key],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| LocalStateError::EncounterNotFound(encounter_key.into()))
+    }
+
     pub fn condition_event_receipt(
         &self,
         encounter_key: &str,

@@ -174,6 +174,27 @@ fn encounters_bind_creation_and_child_access_to_the_selected_owner() -> crate::L
             .get_with_participants(&foreign.encounter_key)?
             .is_none()
     );
+    assert_eq!(
+        local.event_participant_revision(
+            &local_encounter.encounter_key,
+            &local_participant.participant_key
+        )?,
+        Some(local_participant.revision)
+    );
+    assert_eq!(
+        local.event_participant_revision(
+            &local_encounter.encounter_key,
+            &foreign_participant.participant_key
+        )?,
+        None
+    );
+    assert!(matches!(
+        local.event_participant_revision(
+            &foreign.encounter_key,
+            &foreign_participant.participant_key
+        ),
+        Err(crate::LocalStateError::EncounterNotFound(_))
+    ));
     assert!(local.delete(&foreign.encounter_key)?.is_none());
     assert!(
         local

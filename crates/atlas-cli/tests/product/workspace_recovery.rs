@@ -174,6 +174,53 @@ fn legacy_blank_titles_survive_recovery_and_allow_unrelated_edits_and_repairs() 
 }
 
 #[test]
+fn restored_signed_positions_preserve_order_and_allow_compaction() {
+    let temp = tempfile::tempdir().unwrap();
+    let db = temp.path().join("workspace.sqlite");
+    initialize_workspace(&db).unwrap();
+    let input = temp.path().join("input.json");
+    let exported = temp.path().join("exported.json");
+    let mut archive = fixture();
+    let mut items = vec![];
+    for (key, position) in [("actions:a", 0), ("actions:b", 1), ("actions:c", 99)] {
+        archive["saved"]["references"]
+            .as_array_mut()
+            .unwrap()
+            .push(serde_json::json!({"key":key,"last_known_name":key}));
+        items.push(serde_json::json!({"record_key":key, "position":position, "note":key,
+            "record_title_snapshot":key,"added_at":"2026-01-01T00:00:00Z","updated_at":"2026-01-01T00:00:00Z"}));
+    }
+    archive["saved"]["owners"][0]["lists"][0]["items"] = Value::Array(items);
+    let mut invalid = archive.clone();
+    invalid["saved"]["owners"][0]["lists"][0]["items"][2]["position"] = 1.into();
+    write_archive(&input, &invalid);
+    failure(
+        workspace_command(&db, "restore", &input, &[]),
+        "duplicate list position",
+    );
+    write_archive(&input, &archive);
+    success(workspace_command(&db, "restore", &input, &[]));
+    success(
+        Command::new(env!("CARGO_BIN_EXE_atlas"))
+            .args(["lists", "remove", "fixture", "actions:c", "--index"])
+            .arg(&db)
+            .output()
+            .unwrap(),
+    );
+    success(workspace_command(&db, "export", &exported, &[]));
+    let result = read_archive(&exported);
+    let list = &result["saved"]["owners"][0]["lists"][0];
+    assert_eq!(list["revision"], 5);
+    let items = list["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    for (item, (key, pos)) in items.iter().zip([("actions:a", 1), ("actions:b", 2)]) {
+        assert_eq!(item["record_key"], key);
+        assert_eq!(item["position"], pos);
+        assert_eq!(item["note"], key);
+    }
+}
+
+#[test]
 fn archived_lists_survive_workspace_recovery_and_can_be_restored_from_the_cli() {
     let temp = tempfile::tempdir().unwrap();
     let workspace = temp.path().join("workspace.sqlite");

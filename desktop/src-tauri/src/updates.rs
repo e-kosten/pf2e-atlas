@@ -1842,21 +1842,12 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
     };
     #[cfg(windows)]
     windows.validate()?;
-    let launcher = {
-        let mut slot = lock(&desktop.launcher);
-        if slot
-            .as_ref()
-            .is_none_or(|launcher| launcher.ready.instance != current_instance)
-        {
-            return Err("The workspace connection changed. Try the update again.".into());
-        }
-        // Keep an unexpected service exit from separating the pending switch
-        // from the handoff that owns it.
+    let launcher = desktop.take_for_install(app, &current_instance, || {
         if !retry && config.pending.is_some() {
             workspace_switch::save(app, &mut config)?;
         }
-        slot.take().ok_or("The Atlas service stopped.")?
-    };
+        Ok(())
+    })?;
     if let Some(attempt) = &mut lock(&desktop.updates.state).attempt {
         attempt.phase = Phase::Installing;
     }
@@ -1898,16 +1889,25 @@ fn install(app: &AppHandle, offer: &Offer, bytes: &[u8], instance: &str) -> Resu
     Ok(())
 }
 
-fn recover(app: &AppHandle, old_base: Url, old_instance: &str) {
-    let recovery = crate::start_launcher(app).and_then(|()| current_product(app));
-    if recovery
+fn recovered_same_service(
+    recovery: &Result<(Url, String), String>,
+    old_base: &Url,
+    old_instance: &str,
+) -> bool {
+    recovery
         .as_ref()
-        .is_ok_and(|(base, instance)| base == &old_base && instance == old_instance)
-    {
+        .is_ok_and(|(base, instance)| base == old_base && instance == old_instance)
+}
+
+fn recover(app: &AppHandle, old_base: Url, old_instance: &str) {
+    let desktop = app.state::<Desktop>();
+    let recovery = desktop
+        .start_launcher(app)
+        .and_then(|()| current_product(app));
+    if recovered_same_service(&recovery, &old_base, old_instance) {
         // An independent lease kept the same service and its documents alive.
         return;
     }
-    let desktop = app.state::<Desktop>();
     desktop.product_documents.clear();
     desktop.staged_setup.reset_reference();
     let restore = move |app: &AppHandle| {
@@ -1994,6 +1994,17 @@ fn recover(app: &AppHandle, old_base: Url, old_instance: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn failed_install_keeps_open_documents_only_for_the_same_running_service() {
+        let base = Url::parse("http://127.0.0.1:47211/").unwrap();
+        let other = Url::parse("http://127.0.0.1:47212/").unwrap();
+        let same = |result| recovered_same_service(&result, &base, "current");
+        assert!(same(Ok((base.clone(), "current".to_owned()))));
+        assert!(!same(Ok((base.clone(), "replacement".to_owned()))));
+        assert!(!same(Ok((other, "current".to_owned()))));
+        assert!(!same(Err("stopped".to_owned())));
+    }
 
     #[test]
     fn a_missing_channel_pointer_is_not_a_current_build() {

@@ -7,39 +7,20 @@ import type {
   QueryRelationshipDirection,
 } from "../../generated/atlas";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
-import { isBuilderGroup } from "./builderEdits";
+import {
+  isEmbeddedEntryField,
+  presenceOnly,
+  relatedEntryDraft,
+  relatedEntryReplacement,
+  type RelatedEntryDraft as Draft,
+} from "./relatedEntryRules";
 import { filterValueLabel } from "./filterValueLabel";
 import {
-  BOOLEAN_CONDITION,
-  RELATED_CONDITION,
-  builderPredicate,
   emptyGroup,
   isClearedOperand,
+  isBuilderGroup,
   type PredicateRule,
 } from "./queryBuilder";
-
-export function isEmbeddedEntryField(
-  field: FilterEditorFieldView | undefined,
-): boolean {
-  return (
-    field?.definition.field_type === "collection" &&
-    field.definition.scope === null &&
-    field.definition.path.startsWith("embedded.")
-  );
-}
-
-function presenceOnly(group: RuleGroupType): boolean {
-  const [rule] = group.rules;
-  return (
-    !rule ||
-    (group.rules.length === 1 &&
-      !group.not &&
-      !("rules" in rule) &&
-      rule.field === BOOLEAN_CONDITION &&
-      !(rule as PredicateRule).meta?.atlasExcluded &&
-      rule.value === true)
-  );
-}
 
 function linkVerb(direction: QueryRelationshipDirection, excluded = false) {
   if (direction === "outgoing") return excluded ? "Not linked from" : "Linked from";
@@ -111,14 +92,6 @@ export function RelatedEntrySummary({
   );
 }
 
-type Draft = {
-  relation: "contains" | QueryRelationshipDirection;
-  collection: string | undefined;
-  query: RuleGroupType;
-  includeContents: boolean;
-  excluded: boolean;
-};
-
 function RelatedEntrySelect<Value extends string>({
   label,
   ...props
@@ -173,84 +146,26 @@ export function RelatedEntryEditor({
   const collections = fields.filter(isEmbeddedEntryField);
   const applied = collections.find((field) => field.definition.id === rule.field);
   const appliedQuery = applied ? rule.value : rule.value?.query;
-  const appliedGroup = isBuilderGroup(appliedQuery) ? appliedQuery : emptyGroup();
-  const appliedLink = !applied && isBuilderGroup(appliedQuery);
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<Draft>();
   const opener = useRef<HTMLButtonElement>(null);
-  const exclusions = rule.meta?.atlasExcluded ?? false;
-  const configured = !!applied || appliedLink;
+  const configured = !!applied || isBuilderGroup(appliedQuery);
   function begin() {
-    setDraft({
-      relation:
-        applied || !appliedLink
-          ? "contains"
-          : rule.operator === "outgoing"
-            ? "outgoing"
-            : "incoming",
-      collection: applied?.definition.id,
-      query: applied && presenceOnly(appliedGroup) ? emptyGroup() : appliedGroup,
-      includeContents: rule.value?.includeContents ?? true,
-      excluded: exclusions,
-    });
+    setDraft(relatedEntryDraft(rule, applied));
     setOpen(true);
   }
   const collection = collections.find(
     (field) => field.definition.id === draft?.collection,
   );
   const scope = draft?.relation === "contains" ? collection?.definition.path : null;
-  function complete(group: RuleGroupType, memberScope: string | null): boolean {
-    return (
-      group.rules.length > 0 &&
-      group.rules.every((rule) => {
-        if ("rules" in rule) return complete(rule, memberScope);
-        const field = fields.find(
-          (field) =>
-            field.definition.id === rule.field &&
-            field.definition.scope === memberScope,
-        );
-        if (rule.operator === "exists" && field?.definition.path === "senses")
-          return isBuilderGroup(rule.value) && complete(rule.value, "senses");
-        return field
-          ? !isClearedOperand(rule, field.definition)
-          : rule.field === BOOLEAN_CONDITION;
-      })
-    );
-  }
   const exceedsLinkLimit = draft && draft.relation !== "contains" && linkLimitReached;
-  let valid = false;
-  if (draft && scope !== undefined && !exceedsLinkLimit) {
-    if (draft.relation === "contains" && !draft.query.rules.length) valid = true;
-    else if (complete(draft.query, scope)) {
-      try {
-        valid = !!builderPredicate(
-          draft.query,
-          fields.map((field) => field.definition),
-          scope,
-        );
-      } catch {
-        // The shared condition controls present the field-specific validation.
-      }
-    }
-  }
+  const replacement =
+    draft && scope !== undefined && !exceedsLinkLimit
+      ? relatedEntryReplacement(rule, draft, fields, scope)
+      : undefined;
   function apply() {
-    if (!draft || !valid) return;
-    const base = { ...rule, meta: { ...rule.meta, atlasExcluded: draft.excluded } };
-    if (draft.relation === "contains" && collection) {
-      onApply({
-        ...base,
-        field: collection.definition.id,
-        operator: "exists",
-        value: draft.query,
-      });
-    } else if (draft.relation !== "contains") {
-      onApply({
-        ...base,
-        field: RELATED_CONDITION,
-        operator: draft.relation,
-        value: { query: draft.query, includeContents: draft.includeContents },
-      });
-    }
+    if (!replacement) return;
+    onApply(replacement);
     setOpen(false);
   }
 
@@ -271,7 +186,7 @@ export function RelatedEntryEditor({
         onCancel={() => setOpen(false)}
         onOk={apply}
         okText="Apply"
-        okButtonProps={{ disabled: !valid }}
+        okButtonProps={{ disabled: !replacement }}
         afterClose={() => opener.current?.focus({ preventScroll: true })}
         destroyOnHidden
       >

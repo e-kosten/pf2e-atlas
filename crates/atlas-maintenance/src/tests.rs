@@ -411,6 +411,17 @@ fn explicit_setup_freshness_tracks_actual_bytes_and_preserves_locale() {
     let report = crate::setup::ensure_setup(&paths, options(true));
     assert!(report.ready);
     assert!(report.build.is_none());
+    let changed_locale = crate::setup::ensure_setup(
+        &paths,
+        SetupOptions {
+            locale: Some("en".into()),
+            ..options(true)
+        },
+    );
+    assert!(changed_locale.actions.iter().any(
+        |a| a.kind == SetupActionKind::BuildIndex && a.cause == Some(SetupCause::LocaleChanged)
+    ));
+
     fs::write(
         paths.source_root.join("packs/items/one.json"),
         r#"{"_id":"aaaaaaaaaaaaaaaa","name":"Two","type":"effect"}"#,
@@ -419,9 +430,12 @@ fn explicit_setup_freshness_tracks_actual_bytes_and_preserves_locale() {
     let report = crate::setup::ensure_setup(&paths, options(true));
     assert!(!report.ready);
     assert!(
-        report.actions.iter().any(
-            |a| a.kind == SetupActionKind::BuildIndex && a.status == SetupActionStatus::Planned
-        )
+        report
+            .actions
+            .iter()
+            .any(|a| a.kind == SetupActionKind::BuildIndex
+                && a.status == SetupActionStatus::Planned
+                && a.cause == Some(SetupCause::SourceChanged))
     );
     let report = crate::setup::ensure_setup(&paths, options(false));
     assert!(report.ready);
@@ -538,6 +552,14 @@ fn stale_progression_recipe_blocks_reference_reads_until_setup_can_retry() {
     let before = write.reference_revision().unwrap();
     write.commit().unwrap();
 
+    let stale = crate::setup::ensure_setup(&paths, options(true));
+    assert!(
+        stale
+            .actions
+            .iter()
+            .any(|a| a.kind == SetupActionKind::BuildIndex
+                && a.cause == Some(SetupCause::PreparationChanged))
+    );
     let manifest = paths.source_root.join("module.json");
     fs::write(&manifest, "invalid JSON").unwrap();
     let failed = crate::setup::ensure_setup(&paths, options(false));
@@ -876,6 +898,45 @@ fn actual_gemma_only_implicit_default_retains_query_usability_after_disk_assets_
 }
 
 #[test]
+fn check_retains_both_missing_model_and_profile_repair_causes() {
+    let directory = tempfile::tempdir().unwrap();
+    let paths = paths(directory.path());
+    source(&paths);
+    assert!(crate::setup::ensure_setup(&paths, options(false)).ready);
+    for offline in [false, true] {
+        let report = crate::setup::ensure_setup(
+            &paths,
+            SetupOptions {
+                check: true,
+                offline,
+                search_profiles: vec![atlas_domain::SearchProfileId::new("bge-base")],
+                ..Default::default()
+            },
+        );
+        assert_eq!(report.exit_code_class(), SetupExitClass::NotReady);
+        assert_eq!(
+            report.actions.iter().map(|a| a.cause).collect::<Vec<_>>(),
+            [
+                Some(if offline {
+                    SetupCause::Offline
+                } else {
+                    SetupCause::ModelUnavailable
+                }),
+                Some(SetupCause::ProfilesChanged)
+            ]
+        );
+        assert!(
+            open_reader(&paths.index_path)
+                .unwrap()
+                .context()
+                .search_profiles
+                .is_empty()
+        );
+        assert!(!paths.embedding_cache_root.exists());
+    }
+}
+
+#[test]
 fn fresh_omitted_setup_selects_base_without_installing_during_check() {
     let directory = tempfile::tempdir().unwrap();
     let paths = paths(directory.path());
@@ -985,6 +1046,12 @@ fn missing_managed_source_in_check_or_offline_mode_is_never_created() {
                 .actions
                 .iter()
                 .any(|a| a.kind == SetupActionKind::FetchSource
+                    && a.cause
+                        == Some(if offline {
+                            SetupCause::Offline
+                        } else {
+                            SetupCause::SourceUnavailable
+                        })
                     && a.status
                         == if offline {
                             SetupActionStatus::Blocked

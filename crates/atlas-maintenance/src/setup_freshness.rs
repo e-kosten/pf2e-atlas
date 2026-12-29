@@ -1,3 +1,7 @@
+use crate::setup_model::{
+    SetupAction, SetupActionKind, SetupActionStatus, SetupCause, SetupOptions,
+};
+use atlas_index::ReferenceUpgrade;
 use atlas_index::SourceArtifactBuildContext;
 use atlas_ingest::{BuildArtifactOptions, CapturedBuildInputs, IngestError};
 
@@ -26,14 +30,47 @@ pub(crate) fn source_is_fresh(
     inputs: &CapturedBuildInputs,
     context: &SourceArtifactBuildContext,
 ) -> bool {
+    mismatch(inputs, context, &context.indexing_locale).is_none()
+}
+
+fn mismatch(
+    inputs: &CapturedBuildInputs,
+    context: &SourceArtifactBuildContext,
+    locale: &str,
+) -> Option<SetupCause> {
     let fingerprint = inputs.fingerprint();
-    fingerprint.value == context.source_fingerprint
-        && fingerprint.file_count == context.source_file_count
-        && has_current_reference_preparation(context)
-        && context
-            .reference_preparation
-            .as_ref()
-            .is_some_and(|preparation| preparation.input_hash == inputs.reference_inputs_identity())
+    if fingerprint.value != context.source_fingerprint
+        || fingerprint.file_count != context.source_file_count
+    {
+        return Some(SetupCause::SourceChanged);
+    }
+    // Locale is also part of the supplemental input hash. A deliberate
+    // locale change does not make the source checkout stale.
+    if context.indexing_locale != locale {
+        return Some(SetupCause::LocaleChanged);
+    }
+    if !has_current_reference_preparation(context) {
+        return Some(SetupCause::PreparationChanged);
+    }
+    context
+        .reference_preparation
+        .as_ref()
+        .is_some_and(|preparation| preparation.input_hash != inputs.reference_inputs_identity())
+        .then_some(SetupCause::SourceChanged)
+}
+
+pub(crate) fn matches_requested_profiles(
+    context: &atlas_index::SourceArtifactBuildContext,
+    requested: &[atlas_domain::SearchProfileId],
+) -> bool {
+    context.search_profiles.len() == requested.len()
+        && requested.iter().all(|id| {
+            atlas_embedding_contract::search_profile(id).is_ok_and(|spec| {
+                context.search_profile(id).is_ok_and(|stored| {
+                    stored == &atlas_index::SourceSearchProfileIdentity::from_spec(spec)
+                })
+            })
+        })
 }
 
 pub(crate) fn has_current_reference_preparation(context: &SourceArtifactBuildContext) -> bool {
@@ -45,6 +82,94 @@ pub(crate) fn has_current_reference_preparation(context: &SourceArtifactBuildCon
                 preparation.recipe == atlas_ingest::REFERENCE_PREPARATION_RECIPE
                     && preparation.coverage == atlas_index::ReferenceCoverage::Complete
             })
+}
+
+/// One assessment drives both read-only planning and publication. A missing
+/// checkout can prevent an explicit comparison without invalidating a usable index.
+pub(crate) struct ReferencePlan {
+    pub analysis: SetupAction,
+    pub can_change_models: bool,
+    pub refresh_projections: bool,
+    rebuild: Option<SetupCause>,
+}
+
+impl ReferencePlan {
+    pub fn assess(
+        options: &SetupOptions,
+        prior: Option<&(SourceArtifactBuildContext, ReferenceUpgrade)>,
+        captured: Option<&CapturedBuildInputs>,
+        locale: &str,
+        refreshing: bool,
+        blocked: Option<SetupCause>,
+    ) -> Self {
+        let drift = match (options.force_rebuild, captured, prior) {
+            (true, _, _) => Some(SetupCause::Forced),
+            (_, Some(inputs), Some((context, _))) => mismatch(inputs, context, locale),
+            (_, Some(_), None) => Some(SetupCause::NoPublication),
+            _ => None,
+        };
+        let analysis = match drift {
+            Some(cause) => SetupAction::with_reason(
+                SetupActionKind::AnalyzeSource,
+                SetupActionStatus::Done,
+                if cause == SetupCause::Forced {
+                    "source rebuild explicitly requested"
+                } else {
+                    "reference inputs or glossary preparation differ from the indexed publication"
+                },
+            )
+            .because(cause),
+            None if captured.is_none() => SetupAction::with_reason(
+                SetupActionKind::AnalyzeSource,
+                SetupActionStatus::Blocked,
+                "source checkout is unavailable for explicit freshness checking",
+            )
+            .because(SetupCause::SourceUnavailable),
+            None => SetupAction::new(SetupActionKind::AnalyzeSource, SetupActionStatus::Done),
+        };
+
+        let pinned = prior.is_some_and(|(context, _)| {
+            context.source_revision.as_deref()
+                == Some(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT)
+        });
+        let current = prior.is_some_and(|(_, upgrade)| *upgrade == ReferenceUpgrade::Current);
+        let locale_matches = prior.is_some_and(|(context, _)| context.indexing_locale == locale);
+        let rebuild = drift.or(blocked).or_else(|| {
+            let Some((context, upgrade)) = prior else {
+                return Some(SetupCause::NoPublication);
+            };
+            if !locale_matches {
+                return Some(SetupCause::LocaleChanged);
+            }
+            if !matches_requested_profiles(context, &options.search_profiles) {
+                return Some(SetupCause::ProfilesChanged);
+            }
+            if refreshing && !pinned {
+                return Some(SetupCause::SourceChanged);
+            }
+            matches!(
+                upgrade,
+                ReferenceUpgrade::SourcePreparation | ReferenceUpgrade::SourceReplacement
+            )
+            .then_some(SetupCause::PreparationChanged)
+        });
+        Self {
+            analysis,
+            rebuild,
+            refresh_projections: rebuild.is_none() && !current,
+            can_change_models: current
+                && pinned
+                && locale_matches
+                && drift.is_none()
+                && captured.is_some(),
+        }
+    }
+
+    /// Only inspect the usable index after a possible projection-only upgrade.
+    pub fn build_cause(&self, index_ready: bool) -> Option<SetupCause> {
+        self.rebuild
+            .or_else(|| (!index_ready).then_some(SetupCause::IndexUnavailable))
+    }
 }
 
 #[cfg(test)]

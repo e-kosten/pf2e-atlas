@@ -14,7 +14,13 @@ impl AtlasAppService {
             &request.action,
             EncounterHpAction::Damage { .. } | EncounterHpAction::Heal { .. }
         ) {
-            return self.record_hp_amount(encounter_ref, participant_key, request);
+            return self.record_hp_amount(
+                encounter_ref,
+                participant_key,
+                request,
+                #[cfg(test)]
+                || {},
+            );
         }
         // Resolve all correction fields after the participant revision check and
         // before the single guarded write.
