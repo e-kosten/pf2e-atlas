@@ -1019,3 +1019,12 @@ merge commit e34245c98f23cd4a494c0b6a7964ed08a49c722e on Ubuntu 24.04 x64.
 The macOS capture used PR head c52274659 on macOS 27.2.1 arm64. Both used
 Playwright 1.65.0. All 40 Linux capture frames matched the revised references
 with the suite's regular image comparator and zero permitted differing pixels.
+
+## Playwright 1.66.1
+
+The macOS 27.2.1 arm64 capture used f149901ea with only the Playwright
+dependency update. Phone WebKit scrolled 65 pixels farther after applying
+the precedence edit and one pixel farther after removing the strongest source.
+All overlapping pixels matched the previous sources and fallback references
+at those offsets. The edited source link and the Turn section retained their
+focus outlines. The other 38 checkpoints retained their references.
