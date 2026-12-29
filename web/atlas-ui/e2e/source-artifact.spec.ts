@@ -380,6 +380,8 @@ test("record reader creates an encounter, previews its creature and confirms the
     .getByRole("textbox", { name: "New encounter name" })
     .inputValue();
   await picker.press("Escape");
+  await expect(picker.getByText("Discard this draft?")).toBeVisible();
+  await picker.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(picker).toBeHidden();
   const index = await (await page.request.get("/api/encounters")).json();
   expect(index.encounters.some((entry: { name: string }) => entry.name === name)).toBe(
