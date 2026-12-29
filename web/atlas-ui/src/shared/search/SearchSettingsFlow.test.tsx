@@ -1,4 +1,8 @@
-import { createBrowserHistory, RouterContextProvider } from "@tanstack/react-router";
+import {
+  createBrowserHistory,
+  createMemoryHistory,
+  RouterContextProvider,
+} from "@tanstack/react-router";
 import { createAtlasRouter, type AtlasRouter } from "../../app/router";
 import { App, ConfigProvider } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -38,7 +42,9 @@ beforeEach(() => {
 function setup(
   state = search as SearchFormState,
   preferences = DEFAULT_SEARCH_PREFERENCES,
-  router?: AtlasRouter,
+  router: AtlasRouter = createAtlasRouter(
+    createMemoryHistory({ initialEntries: ["/search"] }),
+  ),
 ) {
   const apply = vi.fn();
   const remember = vi.fn(
@@ -79,13 +85,7 @@ function setup(
       </ConfigProvider>
     </QueryClientProvider>
   );
-  render(
-    router ? (
-      <RouterContextProvider router={router}>{settings}</RouterContextProvider>
-    ) : (
-      settings
-    ),
-  );
+  render(<RouterContextProvider router={router}>{settings}</RouterContextProvider>);
   fireEvent.click(screen.getByRole("button", { name: "Search settings" }));
   return { apply, remember };
 }

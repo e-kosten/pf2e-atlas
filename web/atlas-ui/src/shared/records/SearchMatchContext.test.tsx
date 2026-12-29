@@ -1,6 +1,6 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { renderWithAtlas as render } from "../../test/render";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import type { SearchResultRow } from "../../generated/atlas";
 import {
   summaryFixture,
@@ -9,7 +9,6 @@ import {
 } from "../../test/fixtures";
 import { SearchMatchContext } from "./SearchMatchContext";
 import { ReaderMatchNavigation } from "./ReaderMatchNavigation";
-import { RouterTestContext } from "../../test/router";
 import { progressionLocation } from "../../app/progressionLocation";
 
 const navigation = activityFixture("Breath Fire", "actors:firewyrm").navigation;
@@ -82,14 +81,7 @@ it("links each distinct contributed choice to its focused provider and respects 
     filter: { kind: "progression_with" as const, role: "offers" as const, contributor },
     generation: "current",
   };
-  const client = new QueryClient();
-  const view = render(
-    <RouterTestContext>
-      <QueryClientProvider client={client}>
-        <SearchMatchContext {...props} matchDisplay="sections" />
-      </QueryClientProvider>
-    </RouterTestContext>,
-  );
+  const view = render(<SearchMatchContext {...props} matchDisplay="sections" />);
   const links = screen.getAllByRole("link", { name: /View choice/ });
   expect(links).toHaveLength(2);
   expect(links[0]).toHaveAccessibleName(
@@ -102,11 +94,7 @@ it("links each distinct contributed choice to its focused provider and respects 
     subject: { kind: "record", record_key: provider },
     focus: { provider, contributor, target, decision: action.decision, role: "offers" },
   });
-  view.rerender(
-    <RouterTestContext>
-      <SearchMatchContext {...props} matchDisplay="hidden" />
-    </RouterTestContext>,
-  );
+  view.rerender(<SearchMatchContext {...props} matchDisplay="hidden" />);
   expect(screen.queryByRole("region", { name: "Matching progression" })).toBeNull();
 });
 

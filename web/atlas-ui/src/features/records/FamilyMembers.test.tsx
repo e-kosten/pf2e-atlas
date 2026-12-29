@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { fireEvent, screen } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { detailFixture } from "../../test/fixtures";
 import { FamilyMembers } from "./FamilyMembers";

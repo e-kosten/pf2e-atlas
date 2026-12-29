@@ -2711,6 +2711,15 @@ describe("encounter views", () => {
       target: { value: "2" },
     });
     await waitFor(() =>
+      expect(apiMocks.compareEncounterAddition).toHaveBeenLastCalledWith(
+        "encounter_ambush",
+        expect.objectContaining({
+          addition: expect.objectContaining({ quantity: 2 }),
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+    await waitFor(() =>
       expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
     );
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
@@ -2742,6 +2751,15 @@ describe("encounter views", () => {
     fireEvent.change(within(dialog).getByLabelText("Quantity"), {
       target: { value: "3" },
     });
+    await waitFor(() =>
+      expect(apiMocks.compareEncounterAddition).toHaveBeenLastCalledWith(
+        "encounter_ambush",
+        expect.objectContaining({
+          addition: expect.objectContaining({ quantity: 3 }),
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
     await waitFor(() =>
       expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
     );

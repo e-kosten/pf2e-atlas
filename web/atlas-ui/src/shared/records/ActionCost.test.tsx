@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { screen } from "@testing-library/react";
 import { ActionCost } from "./ActionCost";
 import { ActorActivity } from "./ActorReference";
 import { SpellChanges, SpellReference } from "./SpellReference";

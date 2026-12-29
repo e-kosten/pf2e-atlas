@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { fireEvent, screen } from "@testing-library/react";
 import { PreparedContentBody } from "./PreparedContent";
 
 it("renders prepared definition references with their checked destination and strips unsafe markup", () => {
