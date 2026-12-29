@@ -1,5 +1,5 @@
 use super::{OwnedChild, POLL, Preview, Result, files};
-use crate::commands::baseline::{checks, model::Assets};
+use crate::commands::baseline::checks;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -17,6 +17,8 @@ pub(super) struct Snapshot {
     original: PathBuf,
     pub binary_sha256: String,
     pub frontend_sha256: String,
+    pub api_contract: String,
+    pub instance: Option<String>,
     provenance: Value,
 }
 impl Snapshot {
@@ -57,16 +59,38 @@ impl Snapshot {
             return Err("Candidate executable changed while copying".into());
         }
         files::mode(&binary, 0o555)?;
-        checks::data(&check(
+        let proof = checks::data(&check(
             preview,
             &binary,
             &checks::paths(
-                &["index", "check", "--json"],
+                &["web", "--preview", "check"],
                 &preview.index,
-                &Assets::default(),
+                &preview.manifest.assets,
             ),
         )?)?;
+        ready(&proof["readiness"])?;
+        let api_contract = proof["candidate"]["api_contract"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .ok_or("Candidate did not supply an API contract")?
+            .to_owned();
+        if proof["candidate"]["binary_sha256"] != binary_sha256
+            || proof["workspace"] != json!(preview.index.canonicalize()?)
+            || provenance["receipt"]
+                .get("api_contract")
+                .is_some_and(|value| *value != api_contract)
+        {
+            return Err(
+                "Candidate proof does not match the selected executable, workspace or API contract"
+                    .into(),
+            );
+        }
+        if proof["candidate"]["frontend_sha256"] != frontend_sha256 {
+            return Err("Served UI does not match the selected candidate index".into());
+        }
         Ok(Self {
+            api_contract,
+            instance: None,
             _directory: directory,
             binary,
             original,
@@ -76,8 +100,26 @@ impl Snapshot {
         })
     }
     pub fn report(&self) -> Value {
-        json!({"original_binary":self.original,"running_binary":self.binary,"binary_sha256":self.binary_sha256,"frontend_sha256":self.frontend_sha256,"provenance":self.provenance})
+        json!({"api_contract":self.api_contract,"instance":self.instance,"original_binary":self.original,"running_binary":self.binary,"binary_sha256":self.binary_sha256,"frontend_sha256":self.frontend_sha256,"provenance":self.provenance})
     }
+    pub fn verify_worker(&self, preview: &Preview, response: &Value) -> Result<String> {
+        let data = &response["data"];
+        let instance = data["instance"]
+            .as_str()
+            .filter(|value| !value.is_empty())
+            .ok_or("The launcher supplied no worker identity")?;
+        if response["status"] != "ok"
+            || data["workspace"] != json!(preview.index.canonicalize()?)
+            || data["endpoint"] != format!("http://127.0.0.1:{}", preview.port)
+            || data["candidate"]["binary_sha256"] != self.binary_sha256
+            || data["candidate"]["frontend_sha256"] != self.frontend_sha256
+            || data["candidate"]["api_contract"] != self.api_contract
+        {
+            return Err("Running Atlas worker differs from the checked candidate".into());
+        }
+        Ok(instance.to_owned())
+    }
+
     pub fn adopt_provenance(&mut self, replacement: &Self) {
         self.original.clone_from(&replacement.original);
         self.provenance.clone_from(&replacement.provenance);
@@ -138,6 +180,18 @@ pub(super) fn health(port: u16, expected_index: &str) -> Result<Health> {
         Err(error) => return Ok(Health::Pending(error.to_string())),
     };
     let readiness: Value = serde_json::from_slice(&readiness)?;
+    ready(&readiness)?;
+    let html = match read(&base, 4 * 1024 * 1024) {
+        Ok(bytes) => bytes,
+        Err(error) => return Ok(Health::Pending(error.to_string())),
+    };
+    if format!("{:x}", Sha256::digest(&html)) != expected_index {
+        return Err("Served UI does not match the selected candidate index".into());
+    }
+    Ok(Health::Ready)
+}
+
+fn ready(readiness: &Value) -> Result<()> {
     if readiness["status"] != "ready"
         || !readiness["search_profiles"]
             .as_array()
@@ -147,12 +201,5 @@ pub(super) fn health(port: u16, expected_index: &str) -> Result<Health> {
     {
         return Err("Served preview has unavailable search profiles".into());
     }
-    let html = match read(&base, 4 * 1024 * 1024) {
-        Ok(bytes) => bytes,
-        Err(error) => return Ok(Health::Pending(error.to_string())),
-    };
-    if format!("{:x}", Sha256::digest(&html)) != expected_index {
-        return Err("Served UI does not match the selected candidate index".into());
-    }
-    Ok(Health::Ready)
+    Ok(())
 }

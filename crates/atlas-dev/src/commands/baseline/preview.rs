@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use snapshot::Snapshot;
 use std::{
     fs::{self, OpenOptions},
+    io::{BufRead, BufReader, Read},
     path::{Path, PathBuf},
     process::{Child, Command, ExitCode, ExitStatus, Stdio},
     sync::{
@@ -88,9 +89,9 @@ pub(super) fn run(checkout: &Path, store: &Path, options: &WebArgs) -> Result<Ex
         .build_provenance
         .as_ref()
         .map(|path| checkout.join(path));
-    let snapshot = Snapshot::prepare(&preview, &binary, &frontend, provenance.as_deref())?;
+    let mut snapshot = Snapshot::prepare(&preview, &binary, &frontend, provenance.as_deref())?;
     preview.report("starting", &snapshot, Value::Null)?;
-    let mut child = match preview.start(&snapshot) {
+    let mut child = match preview.start(&mut snapshot) {
         Ok(child) => child,
         Err(error) => {
             preview.report("failed", &snapshot, json!({"error":error.to_string()}))?;
@@ -121,48 +122,88 @@ impl Preview {
         Ok(report)
     }
 
-    fn start(&self, snapshot: &Snapshot) -> Result<OwnedChild> {
-        self.start_at(snapshot, self.port, &self.log)
-    }
-
-    fn probe(&self, snapshot: &Snapshot) -> Result<()> {
-        let listener = std::net::TcpListener::bind(("127.0.0.1", 0))?;
-        let port = listener.local_addr()?.port();
-        drop(listener);
-        let mut child = self.start_at(snapshot, port, &self.directory.join("probe.log"))?;
-        child.stop()
-    }
-
-    fn start_at(&self, snapshot: &Snapshot, port: u16, log_path: &Path) -> Result<OwnedChild> {
-        // Never adopt or signal a listener discovered through the requested URL.
+    fn start(&self, snapshot: &mut Snapshot) -> Result<OwnedChild> {
         drop(
-            std::net::TcpListener::bind(("127.0.0.1", port))
-                .map_err(|error| format!("Preview port {} is occupied: {error}", port))?,
+            std::net::TcpListener::bind(("127.0.0.1", self.port))
+                .map_err(|error| format!("Preview port {} is occupied: {error}", self.port))?,
         );
         let log = OpenOptions::new()
             .create(true)
             .append(true)
-            .open(log_path)?;
-        let child = Command::new(&snapshot.binary)
-            .args(web_arguments(&self.index, &self.manifest, port))
+            .open(&self.log)?;
+        let mut process = Command::new(&snapshot.binary)
+            .args(web_arguments(&self.index, &self.manifest, self.port))
+            .args(["--preview", "managed"])
             .current_dir(&self.checkout)
-            .stdin(Stdio::null())
-            .stdout(log.try_clone()?)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
             .stderr(log)
             .spawn()?;
-        let mut child = OwnedChild(Some(child));
-        self.wait_ready(&mut child, snapshot, port, log_path)?;
+        let stdout = process
+            .stdout
+            .take()
+            .ok_or("Preview launcher has no ready pipe")?;
+        let mut child = OwnedChild(Some(process));
+        let (sender, receiver) = std::sync::mpsc::channel();
+        thread::spawn(move || {
+            let mut line = String::new();
+            let response = BufReader::new(stdout)
+                .take(65537)
+                .read_line(&mut line)
+                .ok()
+                .filter(|size| *size <= 65536 && line.ends_with('\n'))
+                .and_then(|_| serde_json::from_str::<Value>(&line).ok());
+            let _ = sender.send(response);
+        });
+        let deadline = Instant::now() + START_TIMEOUT;
+        let response = loop {
+            if self.interrupted.load(Ordering::Relaxed) || Instant::now() >= deadline {
+                return Err("Interrupted or timed out waiting for the Atlas launcher".into());
+            }
+            match receiver.recv_timeout(POLL) {
+                Ok(Some(value)) => break value,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => continue,
+                _ => {
+                    return Err(
+                        format!("Preview launcher failed; see {}", self.log.display()).into(),
+                    );
+                }
+            }
+        };
+        let instance = snapshot.verify_worker(self, &response)?;
+        self.wait_ready(&mut child, snapshot, deadline)?;
+        snapshot.instance = Some(instance);
         Ok(child)
+    }
+
+    /// Never signal a worker discovered by PID or URL. The service guard
+    /// remains held until the last launcher leaves and HTTP requests drain.
+    fn wait_for_drain(&self) -> Result<()> {
+        let workspace = atlas_runtime::Workspace::existing(&self.index)?;
+        let deadline = Instant::now() + Duration::from_secs(8);
+        loop {
+            match workspace.service_guard() {
+                Ok(_) => return Ok(()),
+                Err(atlas_runtime::StorageError::Busy)
+                    if Instant::now() < deadline && !self.interrupted.load(Ordering::Relaxed) =>
+                {
+                    thread::sleep(POLL)
+                }
+                Err(atlas_runtime::StorageError::Busy) => return Err(
+                    "Another Atlas session still owns the workspace. Its worker was left running."
+                        .into(),
+                ),
+                Err(error) => return Err(error.into()),
+            }
+        }
     }
 
     fn wait_ready(
         &self,
         child: &mut OwnedChild,
         snapshot: &Snapshot,
-        port: u16,
-        log_path: &Path,
+        deadline: Instant,
     ) -> Result<()> {
-        let deadline = Instant::now() + START_TIMEOUT;
         let mut last_error = "Waiting for HTTP readiness".to_owned();
         while Instant::now() < deadline {
             if self.interrupted.load(Ordering::Relaxed) {
@@ -171,11 +212,11 @@ impl Preview {
             if let Some(status) = child.exited()? {
                 return Err(format!(
                     "Preview exited before readiness ({status}); see {}",
-                    log_path.display()
+                    self.log.display()
                 )
                 .into());
             }
-            match snapshot::health(port, &snapshot.frontend_sha256) {
+            match snapshot::health(self.port, &snapshot.frontend_sha256) {
                 Ok(snapshot::Health::Ready) => {
                     if child.exited()?.is_none() {
                         return Ok(());
@@ -188,7 +229,7 @@ impl Preview {
         }
         Err(format!(
             "Preview did not become ready: {last_error}; see {}",
-            log_path.display()
+            self.log.display()
         )
         .into())
     }
@@ -258,11 +299,12 @@ impl Preview {
         provenance: Option<&Path>,
     ) -> Result<Value> {
         // Readiness and compatibility are checked while the old server remains usable.
-        let replacement = Snapshot::prepare(self, binary, frontend, provenance)?;
-        if replacement.binary_sha256 == current.binary_sha256
+        let mut replacement = Snapshot::prepare(self, binary, frontend, provenance)?;
+        if child.0.is_some()
+            && replacement.binary_sha256 == current.binary_sha256
             && replacement.frontend_sha256 == current.frontend_sha256
         {
-            self.wait_ready(child, current, self.port, &self.log)?;
+            self.wait_ready(child, current, Instant::now() + START_TIMEOUT)?;
             current.adopt_provenance(&replacement);
             return self.report(
                 "ready",
@@ -270,16 +312,24 @@ impl Preview {
                 json!({"refreshed":false,"reason":"Same executable and UI already running"}),
             );
         }
-        self.probe(&replacement)?;
         self.report("refreshing", current, Value::Null)?;
         child.stop()?;
-        match self.start(&replacement) {
+        current.instance = None;
+        if let Err(error) = self.wait_for_drain() {
+            self.report(
+                "failed",
+                current,
+                json!({"drain_error":error.to_string(),"lease_released":true}),
+            )?;
+            return Err(error);
+        }
+        match self.start(&mut replacement) {
             Ok(replacement_child) => {
                 *child = replacement_child;
                 *current = replacement;
                 self.report("ready", current, json!({"refreshed":true}))
             }
-            Err(error) => match self.start(current) {
+            Err(error) => match self.wait_for_drain().and_then(|()| self.start(current)) {
                 Ok(previous_child) => {
                     *child = previous_child;
                     self.report("ready", current, json!({"refreshed":false,"replacement_error":error.to_string(),"previous_build_restored":true}))?;
@@ -313,15 +363,10 @@ impl OwnedChild {
             self.0 = None;
             return Ok(());
         }
-        #[cfg(unix)]
-        {
-            // The live, unreaped Child owns this ID; no receipt/PID lookup is used.
-            let _ = Command::new("kill")
-                .args(["-INT", &child.id().to_string()])
-                .stdout(Stdio::null())
-                .stderr(Stdio::null())
-                .status();
-            let deadline = Instant::now() + Duration::from_secs(5);
+        // Release our own lease through EOF. A hung check/launcher is the
+        // only child we may terminate, never the separately owned worker.
+        if child.stdin.take().is_some() {
+            let deadline = Instant::now() + Duration::from_secs(3);
             while Instant::now() < deadline {
                 if child.try_wait()?.is_some() {
                     self.0 = None;

@@ -6,6 +6,11 @@ use rust_embed::Embed;
 #[folder = "../../web/atlas-ui/dist"]
 pub(crate) struct WebAssets;
 
+/// Digest of the same embedded HTML that the service actually serves.
+pub fn embedded_index_digest() -> Option<[u8; 32]> {
+    Some(WebAssets::get("index.html")?.metadata.sha256_hash())
+}
+
 pub(crate) async fn root() -> Response {
     asset_response("index.html")
 }

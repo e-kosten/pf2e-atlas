@@ -3,6 +3,8 @@ mod characters;
 
 #[cfg(feature = "embedded-ui")]
 mod assets;
+#[cfg(feature = "embedded-ui")]
+pub use assets::embedded_index_digest;
 mod compatibility;
 mod error;
 mod handlers;

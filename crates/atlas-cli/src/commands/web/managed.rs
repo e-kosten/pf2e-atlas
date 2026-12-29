@@ -21,7 +21,7 @@ use tokio::{
     time::{Instant, sleep, timeout},
 };
 
-use super::{WebArgs, bind_local_listener, open_browser};
+use super::{WebArgs, args::Preview, bind_local_listener, open_browser};
 
 const STARTUP: Duration = Duration::from_secs(15);
 const DRAIN: Duration = Duration::from_secs(5);
@@ -39,8 +39,32 @@ struct Settings {
     embedding_cache_root: PathBuf,
 }
 
+#[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Candidate {
+    binary_sha256: String,
+    frontend_sha256: String,
+    api_contract: String,
+}
+
+impl Candidate {
+    fn running() -> Result<Self, String> {
+        let executable = std::env::current_exe().map_err(|err| err.to_string())?;
+        let mut file = fs::File::open(executable).map_err(|err| err.to_string())?;
+        let mut hash = Sha256::new();
+        io::copy(&mut file, &mut hash).map_err(|err| err.to_string())?;
+        let html = atlas_web::embedded_index_digest().ok_or("Atlas has no bundled frontend")?;
+        Ok(Self {
+            binary_sha256: format!("{:x}", hash.finalize()),
+            frontend_sha256: format!("{:x}", sha2::digest::Output::<Sha256>::from(html)),
+            api_contract: atlas_web::API_CONTRACT.into(),
+        })
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 pub(crate) struct Endpoint {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    candidate: Option<Candidate>,
     protocol: u32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     worker_pid: Option<u32>,
@@ -242,6 +266,18 @@ pub(super) async fn run(args: WebArgs) -> Result<(), String> {
         },
     })
     .map_err(|error| error.to_string())?;
+    let candidate = args.preview.map(|_| Candidate::running()).transpose()?;
+    if args.preview == Some(Preview::Check) {
+        let workspace = Workspace::existing(runtime.index_path()).map_err(|err| err.to_string())?;
+        let service = AtlasAppService::from_runtime(
+            Arc::new(runtime),
+            AppServiceRetrievalMode::OnDemandNoQueryInference,
+        )
+        .map_err(|err| err.into_app_error().message)?;
+        return atlas_cli_support::write_json_data(serde_json::json!({
+            "candidate":candidate, "workspace":workspace.path(), "readiness":service.readiness(),
+        }));
+    }
     let workspace = runtime
         .workspace_location()
         .map_err(|error| error.to_string())?;
@@ -252,7 +288,7 @@ pub(super) async fn run(args: WebArgs) -> Result<(), String> {
             Err(atlas_runtime::StorageError::Busy) => return Ok(()),
             Err(error) => return Err(error.to_string()),
         };
-        return serve(args.port, path, &workspace, runtime, launch_id).await;
+        return serve(args.port, path, &workspace, runtime, launch_id, candidate).await;
     }
 
     runtime
@@ -271,6 +307,14 @@ pub(super) async fn run(args: WebArgs) -> Result<(), String> {
             .await
             .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
         {
+            if candidate.is_some()
+                && (candidate != endpoint.candidate
+                    || args.preview == Some(Preview::Managed)
+                        && (endpoint.launch_id != launch_id
+                            || child.as_ref().map(std::process::Child::id) != endpoint.worker_pid))
+            {
+                return Err("Another Atlas worker owns this workspace. Close its launchers before starting the selected preview.".into());
+            }
             if endpoint.build != env!("CARGO_PKG_VERSION")
                 || endpoint.settings != requested
                 || args
@@ -290,7 +334,29 @@ pub(super) async fn run(args: WebArgs) -> Result<(), String> {
             }
             let url = endpoint.url();
             let browser_url = args.open.then(|| url.clone());
-            if args.desktop_launcher {
+            if args.preview.is_some() {
+                let endpoint =
+                    tokio::task::spawn_blocking(move || prove_http(&endpoint).map(|()| endpoint))
+                        .await
+                        .map_err(|err| err.to_string())?
+                        .ok_or("The active preview worker failed the compatibility check")?;
+                if args.preview == Some(Preview::Managed) {
+                    println!(
+                        "{}",
+                        serde_json::json!({"status":"ok","data":{
+                            "candidate":endpoint.candidate,"workspace":endpoint.workspace,
+                            "instance":endpoint.launch_id,"endpoint":url,
+                        }})
+                    );
+                } else {
+                    eprintln!(
+                        "Verified preview worker {} for {}",
+                        endpoint.launch_id,
+                        endpoint.workspace.display()
+                    );
+                    println!("Atlas web service listening at {url}");
+                }
+            } else if args.desktop_launcher {
                 let ready = tokio::task::spawn_blocking(move || {
                     prove_http(&endpoint)?;
                     Some(atlas_desktop_protocol::LauncherReady {
@@ -351,6 +417,9 @@ fn worker_command(
         .args(["web", "--managed-worker", launch_id, "--path-mode", mode])
         .arg("--index")
         .arg(workspace.path());
+    if args.preview.is_some() {
+        command.args(["--preview", "managed"]);
+    }
     if let Some(source) = &args.source {
         let mut value = OsString::from("--source=");
         value.push(source);
@@ -427,12 +496,14 @@ async fn serve(
     workspace: &Workspace,
     runtime: AtlasRuntime,
     launch_id: String,
+    candidate: Option<Candidate>,
 ) -> Result<(), String> {
     let listener = bind_local_listener(port).await?;
     let control = TcpListener::bind(SocketAddrV4::new(Ipv4Addr::LOCALHOST, 0))
         .await
         .map_err(|error| error.to_string())?;
     let endpoint = Endpoint {
+        candidate,
         worker_pid: Some(std::process::id()),
         protocol: PROTOCOL,
         build: env!("CARGO_PKG_VERSION").into(),
@@ -667,6 +738,7 @@ mod tests {
             open: true,
             managed_worker: None,
             desktop_launcher: false,
+            preview: None,
         };
         let command = worker_command(Path::new("atlas"), &args, &workspace, "launch");
         let worker = WorkerArgs::try_parse_from(command.get_args()).unwrap().web;

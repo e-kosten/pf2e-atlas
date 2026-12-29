@@ -16,9 +16,10 @@ pub(crate) fn run_web(args: WebArgs) -> Result<std::process::ExitCode, String> {
         .build()
         .map_err(|error| format!("failed to start async runtime: {error}"))?;
 
-    let desktop = args.desktop_launcher && args.managed_worker.is_none();
+    let piped = (args.desktop_launcher || args.preview == Some(args::Preview::Managed))
+        && args.managed_worker.is_none();
     let result = runtime.block_on(async {
-        if !desktop {
+        if !piped {
             return managed::run(args).await;
         }
         let (closed, eof) = tokio::sync::oneshot::channel();
