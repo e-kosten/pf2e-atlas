@@ -68,7 +68,7 @@ impl<'a> PassageLayoutReader<'a> {
         // Authenticate the stored policies, but metadata-only remaster publication
         // does not change selected text, section addresses or segmentation.
         // Actual source/selection incompatibility remains a cache miss.
-        let upgrade = crate::classify_reference_upgrade(c)?;
+        let upgrade = crate::component_upgrade::classify_authenticated_context(c, context)?;
         if upgrade == crate::ReferenceUpgrade::SourceReplacement
             || !crate::component_upgrade::source_preparation_is_current(context)
         {

@@ -1905,7 +1905,12 @@ pub(crate) fn descriptor(
         .iter()
         .find(|d| d.definition.scope.as_deref() == scope && d.definition.path == field))
 }
+#[cfg(test)]
+thread_local! {pub(crate) static DESCRIPTOR_EXPORTS:std::cell::Cell<usize> = const {std::cell::Cell::new(0)};}
+
 pub fn query_capabilities() -> Result<QueryCapability, atlas_domain::QueryError> {
+    #[cfg(test)]
+    DESCRIPTOR_EXPORTS.with(|count| count.set(count.get() + 1));
     Ok(QueryCapability {
         version: QUERY_CAPABILITY_VERSION,
         fields: descriptors()?

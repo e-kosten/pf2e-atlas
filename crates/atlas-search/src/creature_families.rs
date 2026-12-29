@@ -89,16 +89,35 @@ fn catalog() -> Option<&'static CreatureCatalog> {
         .as_ref()
 }
 
-fn member_for(key: &RecordKey) -> Option<(&'static str, &'static CreatureFamily, &'static Member)> {
-    catalog()?.iter().find_map(|(id, family)| {
-        let member = family.members.iter().find(|member| member.key == *key)?;
-        Some((id.as_str(), family, member))
-    })
+type Membership = (&'static str, &'static CreatureFamily, &'static Member);
+#[cfg(test)]
+thread_local! {static MEMBER_LOOKUPS:std::cell::Cell<usize> = const {std::cell::Cell::new(0)};}
+
+fn member_for(key: &RecordKey) -> Option<Membership> {
+    static MEMBERS: OnceLock<BTreeMap<&'static RecordKey, Membership>> = OnceLock::new();
+    #[cfg(test)]
+    MEMBER_LOOKUPS.with(|count| count.set(count.get() + 1));
+    let catalog = catalog()?;
+    MEMBERS
+        .get_or_init(|| {
+            catalog
+                .iter()
+                .flat_map(|(id, family)| {
+                    family
+                        .members
+                        .iter()
+                        .map(move |member| (&member.key, (id.as_str(), family, member)))
+                })
+                .collect()
+        })
+        .get(key)
+        .copied()
 }
 
-fn selected_member(
-    summary: &SourceRecordSummary,
-) -> Option<(&'static str, &'static CreatureFamily, &'static Member)> {
+fn selected_member(summary: &SourceRecordSummary) -> Option<Membership> {
+    if summary.record_kind.as_value() != Some(&RecordKind::Creature) {
+        return None;
+    }
     let (id, family, member) = member_for(&summary.key)?;
     matches(member, summary).then_some((id, family, member))
 }
@@ -150,10 +169,7 @@ pub fn creature_display(
     summary: &SourceRecordSummary,
     load_token_name: impl FnOnce() -> Option<String>,
 ) -> Option<CreatureDisplay> {
-    let (_, _, member) = member_for(&summary.key)?;
-    if !matches(member, summary) {
-        return None;
-    }
+    let (_, _, member) = selected_member(summary)?;
     let scenario_uses = member
         .uses
         .iter()
@@ -184,6 +200,49 @@ pub fn creature_display(
         scenario_uses_unavailable: !member.uses.is_empty()
             && summary.publication_title.as_value().is_none(),
     })
+}
+
+/// Project in page order. Only scenario uses missing an authored label need
+/// source snapshots. Duplicates share one lookup and absent tokens keep the
+/// same summary-name fallback as a single detail projection.
+pub fn creature_displays<'a>(
+    summaries: impl IntoIterator<Item = &'a SourceRecordSummary>,
+    mut load: impl FnMut(&[RecordKey]) -> Result<Vec<SourceBackedRecord>, atlas_index::IndexError>,
+) -> Vec<Option<CreatureDisplay>> {
+    let mut missing = BTreeMap::<&RecordKey, Vec<usize>>::new();
+    let mut displays = summaries
+        .into_iter()
+        .enumerate()
+        .map(|(position, summary)| {
+            creature_display(summary, || {
+                missing.entry(&summary.key).or_default().push(position);
+                None
+            })
+        })
+        .collect::<Vec<_>>();
+    let keys = missing.keys().copied().cloned().collect::<Vec<_>>();
+    for batch in keys.chunks(256) {
+        let records = load(batch).unwrap_or_else(|_| {
+            // A damaged optional snapshot must not hide valid labels elsewhere.
+            batch
+                .iter()
+                .filter_map(|key| load(std::slice::from_ref(key)).ok())
+                .flatten()
+                .collect()
+        });
+        for record in records {
+            if let Some(name) = creature_token_name(record.source())
+                && let Some(positions) = missing.get(record.key())
+            {
+                for &position in positions {
+                    if let Some(display) = &mut displays[position] {
+                        display.label = Some(name.clone());
+                    }
+                }
+            }
+        }
+    }
+    displays
 }
 
 pub fn creature_token_name(source: &FoundryDocumentSource) -> Option<String> {
@@ -272,6 +331,13 @@ impl AtlasRetrievalService {
             }
         }
         Ok(links)
+    }
+
+    pub fn creature_displays<'a>(
+        &self,
+        summaries: impl IntoIterator<Item = &'a SourceRecordSummary>,
+    ) -> Vec<Option<CreatureDisplay>> {
+        creature_displays(summaries, |keys| self.index.read_source_records(keys))
     }
 
     pub fn creature_display(
@@ -450,11 +516,11 @@ impl AtlasRetrievalService {
         adjustment: CreatureAdjustment,
         scenario_use: Option<&str>,
     ) -> Result<Option<RecordKey>, SearchError> {
-        let Some((_, family, member)) = member_for(&base.key) else {
+        let Some((_, family, member)) = selected_member(base) else {
             return Ok(None);
         };
         // The scenario choice is only presented when the source identifies the adventure.
-        if !matches(member, base) || base.publication_title.as_value().is_none() {
+        if base.publication_title.as_value().is_none() {
             return Ok(None);
         }
         let Some(scope) = select_use(member, scenario_use) else {
@@ -768,6 +834,91 @@ mod tests {
                 .unwrap();
             assert_eq!(links.base.unwrap().key, base_key);
         }
+    }
+
+    #[test]
+    fn page_projection_skips_non_creatures_and_batches_only_missing_labels() {
+        use crate::test_support::{open_source_fixture, record};
+        use atlas_domain::SourceQueryFact;
+        use serde_json::json;
+        let rows = [
+            (
+                "pfs-season-1-bestiary",
+                "86JAsGyUAfSviibC",
+                "Ahksiva (1-2)",
+                Some("Token"),
+            ),
+            (
+                "pfs-season-1-bestiary",
+                "pPpc1IevAeLYHZsh",
+                "Ahksiva (3-4)",
+                None,
+            ),
+            (
+                "myth-speaker-bestiary",
+                "ga1l2gjdrnb1ctRS",
+                "Akki (Level 2)",
+                Some("Ignored"),
+            ),
+        ];
+        let (retrieval,_fixture)=open_source_fixture(rows.iter().map(|(pack,id,name,token)| {
+            record(pack,"Actor",json!({"_id":id,"type":"npc","name":name,"prototypeToken":{"name":token},"system":{"details":{"level":{"value":3}}}}))
+        }).collect(),false).unwrap();
+        let keys = rows.map(|(pack, id, _, _)| RecordKey::parse(&format!("{pack}:{id}")).unwrap());
+        let records = retrieval
+            .get_records(GetRecordsRequest { record_keys: &keys })
+            .unwrap()
+            .records;
+        let mut spell = records[0].clone();
+        spell.record_kind = SourceQueryFact::known(RecordKind::Spell);
+        MEMBER_LOOKUPS.set(0);
+        retrieval.reset_read_metrics();
+        let displays = retrieval.creature_displays(std::iter::repeat_n(&spell, 50));
+        assert!(displays.iter().all(Option::is_none));
+        assert_eq!(MEMBER_LOOKUPS.get(), 0);
+        assert_eq!(retrieval.read_metrics().sql_statements, 0);
+        let mut renamed = records[0].clone();
+        renamed.name = SourceQueryFact::known("Renamed".into());
+        let mixed = [
+            &spell,
+            &records[0],
+            &records[1],
+            &records[2],
+            &renamed,
+            &records[0],
+        ];
+        let displays = retrieval.creature_displays(mixed);
+        assert_eq!(retrieval.read_metrics().sql_statements, 1);
+        assert_eq!(retrieval.read_metrics().source_body_decodes, 2);
+        assert_eq!(
+            displays
+                .iter()
+                .map(|display| display.as_ref().and_then(|value| value.label.as_deref()))
+                .collect::<Vec<_>>(),
+            [
+                None,
+                Some("Token"),
+                Some("Ahksiva (3-4)"),
+                Some("Akki"),
+                None,
+                Some("Token")
+            ]
+        );
+        let source = retrieval
+            .index
+            .read_source_record(&keys[0])
+            .unwrap()
+            .unwrap();
+        retrieval.reset_read_metrics();
+        assert_eq!(
+            retrieval
+                .creature_display(&records[0], Some(&source))
+                .unwrap()
+                .label
+                .as_deref(),
+            Some("Token")
+        );
+        assert_eq!(retrieval.read_metrics().sql_statements, 0);
     }
 
     #[test]

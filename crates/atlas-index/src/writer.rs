@@ -98,8 +98,10 @@ pub(crate) fn validate_context(c: &SourceArtifactBuildContext) -> Result<(), Ind
             "source/artifact contract identity".into(),
         ));
     }
+    // Admission still depends on the executable catalog initializing successfully.
+    crate::query::catalog::descriptors()?;
     if c.query_projection_version != SOURCE_PROJECTION_VERSION
-        || c.query_catalog_version != crate::query::query_capabilities()?.version
+        || c.query_catalog_version != crate::query::QUERY_CAPABILITY_VERSION
         || c.lookup_version != SOURCE_LOOKUP_VERSION
         || c.lexical_selection_version != LEXICAL_SELECTION_VERSION
         || c.fts_tokenizer != "unicode61 remove_diacritics 2"

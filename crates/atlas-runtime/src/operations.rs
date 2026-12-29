@@ -75,14 +75,12 @@ impl<'a> ExactRecordRead<'a> {
         Ok(records)
     }
 
-    pub fn creature_display(
+    pub fn creature_displays(
         &self,
-        summary: &atlas_domain::SourceRecordSummary,
-    ) -> Option<atlas_search::CreatureDisplay> {
-        atlas_search::creature_display(summary, || {
-            let source =
-                atlas_index::read_product_source_record(self.connection, &summary.key).ok()??;
-            atlas_search::creature_token_name(source.source())
+        summaries: &[atlas_domain::SourceRecordSummary],
+    ) -> Vec<Option<atlas_search::CreatureDisplay>> {
+        atlas_search::creature_displays(summaries, |keys| {
+            atlas_index::read_product_source_records(self.connection, keys)
         })
     }
 }

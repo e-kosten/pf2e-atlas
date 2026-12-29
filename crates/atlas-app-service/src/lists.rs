@@ -82,14 +82,14 @@ impl AtlasAppService {
                 }
                 Err(error) => return Err(error.into()),
             };
-            let records_by_key = records
-                .summaries(&keys)?
+            let summaries = records.summaries(&keys)?;
+            let displays = records.creature_displays(&summaries);
+            let records_by_key = summaries
                 .into_iter()
-                .map(|record| {
-                    let mut view = crate::projection::record_summary_view_with_display(
-                        &record,
-                        records.creature_display(&record),
-                    );
+                .zip(displays)
+                .map(|(record, display)| {
+                    let mut view =
+                        crate::projection::record_summary_view_with_display(&record, display);
                     for badge in &mut view.traits {
                         if let Some(label) = records.trait_label(&badge.value) {
                             badge.label = label.into();

@@ -1,4 +1,4 @@
-use crate::projection::{localized_summary_view, search_page_view, search_results_view};
+use crate::projection::{localized_summaries, search_page_view, search_results_view};
 use crate::retrieval::retrieval_mode;
 use crate::{AppServiceError, AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
@@ -254,16 +254,15 @@ impl AtlasAppService {
                     projection_execution.check()?;
                     (
                         SearchModeSummary::ListRecords,
-                        result
-                            .records
-                            .iter()
+                        localized_summaries(&result.records, retrieval)
+                            .into_iter()
                             .map(|record| SearchResultRow {
                                 journal_page: None,
                                 exact_journal_pages: None,
                                 similarity: None,
                                 relationship_evidence: vec![],
                                 progression_matches: None,
-                                record: localized_summary_view(record, retrieval),
+                                record,
                                 matches: vec![],
                                 matching_sections: None,
                             })

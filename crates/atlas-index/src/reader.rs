@@ -371,38 +371,17 @@ impl SqliteIndexReader {
         &self,
         keys: &[RecordKey],
     ) -> Result<Vec<SourceBackedRecord>, IndexError> {
-        if keys.len() > 256 {
-            return Err(IndexError::Limit(
-                "source snapshot batch exceeds 256 records".into(),
-            ));
+        if !keys.is_empty() && keys.len() <= 256 {
+            self.count_statement();
         }
-        if keys.is_empty() {
-            return Ok(vec![]);
+        let records = read_product_source_records(self.session.connection(), keys)?;
+        #[cfg(any(test, feature = "read-metrics"))]
+        {
+            let mut metrics = self.read_metrics.get();
+            metrics.source_body_decodes += records.len();
+            self.read_metrics.set(metrics);
         }
-        let placeholders = vec!["?"; keys.len()].join(",");
-        let sql = format!(
-            "SELECT r.pack_id,r.key,b.codec_version,b.encoding,b.snapshot FROM records r JOIN record_bodies b ON b.record_id=r.record_id WHERE r.key IN ({placeholders}) AND r.document_kind<>'Macro' ORDER BY r.key"
-        );
-        let parameters = keys.iter().map(ToString::to_string).collect::<Vec<_>>();
-        self.count_statement();
-        let mut statement = self.session.connection().prepare(&sql)?;
-        let rows = statement.query_map(rusqlite::params_from_iter(parameters), |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, i64>(2)?,
-                row.get::<_, String>(3)?,
-                row.get::<_, Vec<u8>>(4)?,
-            ))
-        })?;
-        rows.map(|row| {
-            let (pack, stored, version, encoding, bytes) = row?;
-            let key = stored
-                .parse()
-                .map_err(|error| IndexError::Invalid(format!("source row identity: {error}")))?;
-            self.decode_body(&key, pack, stored, version, encoding, bytes)
-        })
-        .collect()
+        Ok(records)
     }
     /// Exact checked snapshot inspection remains a developer operation, including Macro sources.
     pub fn read_source_record_for_inspection(
@@ -479,6 +458,44 @@ fn decode_body(
         ));
     }
     Ok(record)
+}
+
+/// Read up to 256 checked snapshots within a caller's admitted transaction.
+pub fn read_product_source_records(
+    connection: &NativeConnection,
+    keys: &[RecordKey],
+) -> Result<Vec<SourceBackedRecord>, IndexError> {
+    if keys.len() > 256 {
+        return Err(IndexError::Limit(
+            "source snapshot batch exceeds 256 records".into(),
+        ));
+    }
+    if keys.is_empty() {
+        return Ok(vec![]);
+    }
+    let placeholders = vec!["?"; keys.len()].join(",");
+    let sql = format!(
+        "SELECT r.pack_id,r.key,b.codec_version,b.encoding,b.snapshot FROM records r JOIN record_bodies b ON b.record_id=r.record_id WHERE r.key IN ({placeholders}) AND r.document_kind<>'Macro' ORDER BY r.key"
+    );
+    let parameters = keys.iter().map(ToString::to_string).collect::<Vec<_>>();
+    let mut statement = connection.prepare(&sql)?;
+    let rows = statement.query_map(rusqlite::params_from_iter(parameters), |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, i64>(2)?,
+            row.get::<_, String>(3)?,
+            row.get::<_, Vec<u8>>(4)?,
+        ))
+    })?;
+    rows.map(|row| {
+        let (pack, stored, version, encoding, bytes) = row?;
+        let key = stored
+            .parse()
+            .map_err(|error| IndexError::Invalid(format!("source row identity: {error}")))?;
+        decode_body(&key, pack, stored, version, encoding, bytes)
+    })
+    .collect()
 }
 
 /// Read one checked product body in the caller's already-admitted transaction.

@@ -129,11 +129,11 @@ impl AtlasAppService {
                 .get_records(GetRecordsRequest {
                     record_keys: &record_keys,
                 })?
-                .records
-                .iter()
-                .map(|row| crate::projection::localized_summary_view(row, r))
-                .collect();
-            Ok((generation, summaries))
+                .records;
+            Ok((
+                generation,
+                crate::projection::localized_summaries(&summaries, r),
+            ))
         })
     }
 

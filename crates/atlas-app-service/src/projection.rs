@@ -226,11 +226,7 @@ pub(crate) fn graph_section_view(
 ) -> atlas_app_model::GraphSectionView {
     atlas_app_model::GraphSectionView {
         filter: None,
-        records: section
-            .records
-            .iter()
-            .map(|s| localized_summary_view(s, retrieval))
-            .collect(),
+        records: localized_summaries(&section.records, retrieval),
         occurrences: section
             .occurrences
             .into_iter()
@@ -244,6 +240,7 @@ pub(crate) fn search_results_view(
     detail: atlas_domain::SearchResultDetail,
     retrieval: &atlas_search::AtlasRetrievalService,
 ) -> atlas_app_model::SearchResultsView {
+    let displays = retrieval.creature_displays(result.records.iter().map(|row| &row.record));
     atlas_app_model::SearchResultsView {
         sort: result.sort,
         search_profile: result.search_profile,
@@ -251,7 +248,8 @@ pub(crate) fn search_results_view(
         rows: result
             .records
             .into_iter()
-            .map(|r| {
+            .zip(displays)
+            .map(|(r, display)| {
                 let (matches, parent_headings): (Vec<_>, Vec<_>) = r
                     .matches
                     .into_iter()
@@ -312,7 +310,7 @@ pub(crate) fn search_results_view(
                     similarity: None,
                     relationship_evidence: vec![],
                     progression_matches: None,
-                    record: localized_summary_view(&r.record, retrieval),
+                    record: localized_summary_view_with_display(&r.record, retrieval, display),
                     matching_sections: if detail == atlas_domain::SearchResultDetail::Evidence {
                         crate::search_match_sections::matching_sections(&matches, &parent_headings)
                     } else {
@@ -503,7 +501,18 @@ pub(crate) fn localized_detail_summary_view(
     )
 }
 
-fn localized_summary_view_with_display(
+pub(crate) fn localized_summaries(
+    summaries: &[SourceRecordSummary],
+    retrieval: &atlas_search::AtlasRetrievalService,
+) -> Vec<RecordSummaryView> {
+    summaries
+        .iter()
+        .zip(retrieval.creature_displays(summaries))
+        .map(|(record, display)| localized_summary_view_with_display(record, retrieval, display))
+        .collect()
+}
+
+pub(crate) fn localized_summary_view_with_display(
     record: &SourceRecordSummary,
     retrieval: &atlas_search::AtlasRetrievalService,
     display: Option<atlas_search::CreatureDisplay>,

@@ -34,8 +34,10 @@ impl ReferenceReuseReader {
             Some(context)
                 if context.source_contract == atlas_foundry_model::SOURCE_CONTRACT_ID
                     && context.snapshot_version == atlas_foundry_model::SNAPSHOT_VERSION
-                    && (crate::classify_reference_upgrade(read.connection())?
-                        != crate::ReferenceUpgrade::SourceReplacement)
+                    && (crate::component_upgrade::classify_authenticated_context(
+                        read.connection(),
+                        &context,
+                    )? != crate::ReferenceUpgrade::SourceReplacement)
                     && crate::component_upgrade::source_preparation_is_current(&context) =>
             {
                 Some(context)
@@ -70,7 +72,7 @@ impl ReferenceReuseReader {
     pub fn expected(&self) -> &ArtifactInstance {
         &self.expected
     }
-    fn read(&self) -> Result<ReadSession, IndexError> {
+    fn read(&self) -> Result<(ReadSession, SourceArtifactBuildContext), IndexError> {
         let session = Workspace::at(&self.path)?.read(self.schema)?;
         if session.workspace_key()? != self.expected.workspace_key()
             || session.reference_revision()? != self.expected.reference_revision()
@@ -79,19 +81,16 @@ impl ReferenceReuseReader {
                 "reference revision changed during preparation".into(),
             ));
         }
-        let actual = crate::read_stored_reference_context(session.connection())?;
-        if actual
-            .as_ref()
-            .map(SourceArtifactBuildContext::sha256)
-            .transpose()?
-            != self.expected_context_hash
-            && self.context.is_some()
-        {
-            return Err(IndexError::Invalid(
-                "reference context changed during preparation".into(),
-            ));
+        // Every session verifies its own physical JSON digest. Compare the
+        // canonical identity separately so formatting changes stay harmless.
+        let mismatch =
+            || IndexError::Invalid("reference context changed during preparation".into());
+        let actual =
+            crate::read_stored_reference_context(session.connection())?.ok_or_else(mismatch)?;
+        if Some(actual.sha256()?) != self.expected_context_hash {
+            return Err(mismatch());
         }
-        Ok(session)
+        Ok((session, actual))
     }
     pub fn identities(
         &self,
@@ -100,7 +99,7 @@ impl ReferenceReuseReader {
         if self.context.is_none() {
             return Ok(output);
         }
-        let session = self.read()?;
+        let (session, _) = self.read()?;
         let mut statement = session.connection().prepare(
             "SELECT key,source_path,content_hash,document_kind FROM records ORDER BY record_id",
         )?;
@@ -146,7 +145,7 @@ impl ReferenceReuseReader {
             .map(|key| {
                 crate::persisted_inputs::read_attested_source_admission(
                     session.connection(),
-                    context,
+                    &context,
                     key,
                 )
             })
@@ -164,7 +163,7 @@ impl ReferenceReuseReader {
             .map(|key| {
                 crate::persisted_inputs::read_attested_persisted_input(
                     session.connection(),
-                    context,
+                    &context,
                     key,
                 )
             })
@@ -179,7 +178,7 @@ impl ReferenceReuseReader {
             return Ok(keys.iter().map(|_| Vec::new()).collect());
         };
         let Some(layouts) =
-            crate::passage_layouts::PassageLayoutReader::new(session.connection(), context)?
+            crate::passage_layouts::PassageLayoutReader::new(session.connection(), &context)?
         else {
             return Ok(keys.iter().map(|_| Vec::new()).collect());
         };
@@ -189,19 +188,16 @@ impl ReferenceReuseReader {
     fn batch_session(
         &self,
         count: usize,
-    ) -> Result<Option<(ReadSession, &SourceArtifactBuildContext)>, IndexError> {
+    ) -> Result<Option<(ReadSession, SourceArtifactBuildContext)>, IndexError> {
         if count > SOURCE_REUSE_BATCH_LIMIT {
             return Err(IndexError::Invalid(
                 "source reuse batch exceeds 128 records".into(),
             ));
         }
-        let Some(context) = &self.context else {
-            return Ok(None);
-        };
-        if count == 0 {
+        if count == 0 || self.context.is_none() {
             return Ok(None);
         }
-        Ok(Some((self.read()?, context)))
+        self.read().map(Some)
     }
 }
 
@@ -241,6 +237,54 @@ pub fn visit_persisted_inputs(
 mod tests {
     use super::*;
     use crate::test_support::*;
+
+    #[test]
+    fn each_reuse_session_decodes_once_and_warm_opens_export_no_descriptors() {
+        use crate::{component_upgrade::CONTEXT_DECODES, query::catalog::DESCRIPTOR_EXPORTS};
+        let input = crate::foundation_tests::fixture(true);
+        let (_directory, path) = crate::foundation_tests::build(&input);
+        let workspace = initialize_workspace(&path).unwrap();
+        drop(open_reader(&path).unwrap());
+        DESCRIPTOR_EXPORTS.set(0);
+        for _ in 0..3 {
+            drop(open_reader(&path).unwrap());
+        }
+        assert_eq!(DESCRIPTOR_EXPORTS.get(), 0);
+        assert!(
+            !crate::query::query_capabilities()
+                .unwrap()
+                .fields
+                .is_empty()
+        );
+        assert_eq!(DESCRIPTOR_EXPORTS.get(), 1);
+        CONTEXT_DECODES.set(0);
+        let reader = ReferenceReuseReader::new(&workspace, TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
+        assert_eq!(CONTEXT_DECODES.replace(0), 1);
+        let key = input.records[1].record.key();
+        for _ in 0..2 {
+            reader.read_layouts(&[key; 128]).unwrap();
+            assert_eq!(CONTEXT_DECODES.replace(0), 1);
+        }
+        // A different physical representation of the same context is valid
+        // only if its physical checksum was refreshed.
+        let pretty = serde_json::to_string_pretty(&input.context).unwrap();
+        let db = rusqlite::Connection::open(&path).unwrap();
+        db.execute("UPDATE artifact_context SET context_json=?", [&pretty])
+            .unwrap();
+        assert!(
+            reader
+                .read_layouts(&[key])
+                .unwrap_err()
+                .to_string()
+                .contains("checksum mismatch")
+        );
+        db.execute(
+            "UPDATE artifact_context SET context_hash=?",
+            [crate::codec::sha256(pretty.as_bytes())],
+        )
+        .unwrap();
+        reader.read_layouts(&[key]).unwrap();
+    }
 
     #[test]
     fn later_bounded_reads_recheck_actual_context_and_reference_revision() {

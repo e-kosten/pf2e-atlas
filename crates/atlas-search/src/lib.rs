@@ -16,7 +16,7 @@ mod discovery;
 pub use creature_families::{
     CreatureAdjustment, CreatureDisplay, CreatureFamilyMember, CreatureFamilyRecord,
     CreatureFamilyRecords, CreatureScenarioUse, NamedCreatureLinks, creature_display,
-    creature_token_name,
+    creature_displays, creature_token_name,
 };
 mod error;
 mod graph;
