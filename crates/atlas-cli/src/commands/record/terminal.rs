@@ -210,6 +210,21 @@ pub(super) fn wrap_facts(output: &str, width: usize) -> String {
 mod tests {
     use super::*;
     #[test]
+    fn plain_link_footnotes_exclude_terminal_controls() {
+        let text = render_html(
+            r#"<a href="https://example.org/atlas&#27;marker">Rules</a>"#,
+            TerminalLayout {
+                width: 80,
+                styled: false,
+            },
+        )
+        .unwrap();
+        assert!(text.contains("Rules"));
+        assert!(text.contains("https://example.org/atlas"));
+        assert!(!text.contains('\x1b'));
+    }
+
+    #[test]
     fn horizontal_rules_use_the_output_width_in_plain_and_styled_reading() {
         for width in [40, 80, 120] {
             for styled in [false, true] {
