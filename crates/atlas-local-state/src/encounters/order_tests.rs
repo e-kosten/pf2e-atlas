@@ -78,6 +78,44 @@ fn sparse_drag_compacts_only_affected_groups_and_preserves_turn() -> LocalStateR
 }
 
 #[test]
+fn quantity_reserves_positions_and_ties_before_initializing_any_copy() -> LocalStateResult<()> {
+    for (position, tie) in [
+        (i64::MAX - 2, 1),
+        (1, i64::MAX - 2),
+        (i64::MAX - 2, i64::MAX - 2),
+    ] {
+        let store = fixture("batch-append")?;
+        let mut db = store.connection()?;
+        let tx = db.transaction()?;
+        let write = EncountersWrite::from_connection(&tx, 1);
+        let first = write.add_participant("test", creature("A", None, 20))?;
+        tx.execute("UPDATE encounter_participants SET position=?1, initiative_order=?2 WHERE participant_key=?3",params![position,tie,first.participant_key])?;
+        let added = write.add_participants(
+            "test",
+            ["B", "C"]
+                .into_iter()
+                .map(|name| AddEncounterParticipant {
+                    hp_origin: crate::ParticipantHpOrigin::DerivedPristine,
+                    ..creature(name, None, 20)
+                })
+                .collect(),
+        )?;
+        let after = write.get_with_participants("test")?.unwrap();
+        assert_eq!(after.participants[1..], added);
+        for copy in &added {
+            assert_eq!(copy.revision, 0);
+            write.initialize_participant_hp(&copy.participant_key, Some(18))?;
+        }
+        assert!(
+            write.get_with_participants("test")?.unwrap().participants[1..]
+                .iter()
+                .all(|p| p.current_hp == Some(18))
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn append_compacts_exhausted_sequences_without_replacing_identities() -> LocalStateResult<()> {
     let store = fixture("exhausted-append")?;
     let mut db = store.connection()?;

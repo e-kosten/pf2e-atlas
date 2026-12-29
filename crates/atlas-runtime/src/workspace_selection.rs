@@ -93,7 +93,16 @@ fn recover_at(path: &Path, reviewed: &Observation) -> Result<Config, String> {
                 "Review the pending Atlas channel change before choosing a workspace.".into(),
             );
         }
-        Observation::Valid { config } => *config,
+        Observation::Valid { config } => {
+            if let Some(root) = path.parent()
+                && role_path(root, config.active).is_file()
+            {
+                return Err(
+                    "The selected workspace is available again. Retry opening Atlas.".into(),
+                );
+            }
+            *config
+        }
         Observation::Missing | Observation::Malformed { .. } => Config::default(),
     };
     config.active = Role::Original;
@@ -328,6 +337,12 @@ mod tests {
             assert_eq!(read(&path).unwrap(), returning);
         });
         persist(&path, &changed).unwrap();
+        let reviewed = observe(&path).unwrap();
+        let separate = role_path(dir.path(), Role::Separate);
+        File::create(&separate).unwrap();
+        assert!(recover_at(&path, &reviewed).is_err());
+        assert_eq!(read(&path).unwrap(), changed);
+        fs::remove_file(&separate).unwrap();
         let repaired = recover_at(&path, &observe(&path).unwrap()).unwrap();
         assert_eq!(repaired.active, Role::Original);
         assert_eq!(repaired.revision, 1);

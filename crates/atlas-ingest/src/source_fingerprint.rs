@@ -331,7 +331,14 @@ pub fn source_git_commit_if_clean(source_root: &Path) -> Result<String, IngestEr
         ));
     }
     let status = Command::new("git")
-        .args(["status", "--porcelain"])
+        // Source inventory and pack discovery see ignored files too. Explicit
+        // checkouts with local extras are usable, but cannot attest to HEAD.
+        .args([
+            "status",
+            "--porcelain",
+            "--ignored=matching",
+            "--untracked-files=normal",
+        ])
         .current_dir(source_root)
         .output()
         .map_err(|e| IngestError::SourceUnavailable(e.to_string()))?;

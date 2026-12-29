@@ -99,7 +99,19 @@ pub(crate) fn run_setup(mut args: SetupArgs) -> Result<ExitCode, String> {
                     crate::commands::desktop_workspace::verify_expected_workspace,
                 ) {
                     Ok(()) => Completion::Ready {},
-                    Err(message) => Completion::Failed { message },
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            atlas_runtime::RuntimeErrorKind::WorkspaceBusy
+                        ) =>
+                    {
+                        Completion::Busy {
+                            message: error.to_string(),
+                        }
+                    }
+                    Err(error) => Completion::Failed {
+                        message: error.to_string(),
+                    },
                 };
                 finish_desktop(outcome)
             }

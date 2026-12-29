@@ -318,7 +318,7 @@ async fn inspect(window: WebviewWindow, app: AppHandle) -> Result<Inspection, St
             std::thread::sleep(std::time::Duration::from_millis(1_200));
         }
         let desktop = app.state::<Desktop>();
-        let selection_error = desktop.workspace_route.index().err();
+        let (selection_error, original_review) = workspace_switch::inspect_selection(&app)?;
         let probe = match &selection_error {
             Some(message) => WorkspaceProbe {
                 version: atlas_desktop_protocol::VERSION,
@@ -340,7 +340,7 @@ async fn inspect(window: WebviewWindow, app: AppHandle) -> Result<Inspection, St
             selection_error,
             terminal_requested: desktop.bootstrap_terminal.swap(false, Ordering::AcqRel),
             workspace_recovery: workspace_switch::recovery_info(&app),
-            original_review: desktop.workspace_route.review_original(),
+            original_review,
             opening_error: if initial {
                 lock(&desktop.primary).error().map(str::to_owned)
             } else {

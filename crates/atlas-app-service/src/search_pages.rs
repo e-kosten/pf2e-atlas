@@ -121,11 +121,11 @@ impl AtlasAppService {
                     expected.as_deref(),
                     &r.artifact_generation()?,
                 )?;
-                if let Some(filter) = filter {
-                    r.validate_filter(&filter)?;
-                }
                 if let Some(connection) = connection {
                     crate::connection_scope::validate_connection_scope(r, &connection)?;
+                }
+                if let Some(filter) = filter {
+                    r.validate_filter(&filter)?;
                 }
                 let mode = retrieval_mode(mode);
                 mode.validate_input_before_inference(&text)?;
@@ -155,6 +155,11 @@ impl AtlasAppService {
                 request.expected_artifact_generation.as_deref(),
                 &artifact_generation,
             )?;
+            let connected = request
+                .connection_scope
+                .as_ref()
+                .map(|scope| crate::connection_scope::resolve_connection_scope(workspace, scope))
+                .transpose()?;
             if let Some(prepared) = prepared {
                 workspace.retrieval_mut().bind_query(prepared)?;
             }
@@ -166,11 +171,6 @@ impl AtlasAppService {
             {
                 workspace.retrieval_mut().prepare_page_filter(filter)?;
             }
-            let connected = request
-                .connection_scope
-                .as_ref()
-                .map(|scope| crate::connection_scope::resolve_connection_scope(workspace, scope))
-                .transpose()?;
             let retrieval = workspace.retrieval_mut();
             let search_profile =
                 retrieval.resolve_search_profile(request.search_profile.as_ref(), false)?;

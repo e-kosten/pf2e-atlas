@@ -520,3 +520,39 @@ fn current_reference_startup_and_reading_continue_during_publisher_preparation()
         before
     );
 }
+
+#[test]
+fn desktop_upgrade_preserves_new_guard_contention_after_probe() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = paths(home.path());
+    let runtime = AtlasRuntime::resolve(AtlasRuntimeOptions {
+        overrides: AtlasPathOverrides {
+            source_root: Some(paths.source_root),
+            embedding_cache_root: Some(paths.embedding_cache_root),
+            index_path: Some(paths.index_path.clone()),
+        },
+        ..Default::default()
+    })
+    .unwrap();
+    let workspace = initialize_workspace(&paths.index_path).unwrap();
+    for setup in [false, true] {
+        let probe = runtime.check_workspace_if_present();
+        assert!(probe.is_ok());
+        let check = || {
+            assert_eq!(
+                runtime
+                    .upgrade_desktop_workspace(|_| panic!("must not upgrade while busy"))
+                    .unwrap_err()
+                    .kind(),
+                &RuntimeErrorKind::WorkspaceBusy
+            )
+        };
+        if setup {
+            let _guard = workspace.setup_guard().unwrap();
+            check()
+        } else {
+            let _guard = workspace.service_guard().unwrap();
+            check()
+        }
+    }
+}

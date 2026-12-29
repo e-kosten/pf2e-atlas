@@ -3998,6 +3998,15 @@ fn cleanup_rejects_install_flags_and_protects_both_managed_copies_with_custom_in
     .join("pf2e-atlas");
     let cache = home.path().join("cache");
     fs::create_dir_all(&cache).unwrap();
+    let checked = command()
+        .args(["--check", "--offline", "--no-embeddings"])
+        .output()
+        .unwrap();
+    assert!(!checked.status.success());
+    assert!(
+        !home.path().join("custom").exists(),
+        "setup check must not create a directory or lock"
+    );
     let sentinel = cache.join("preserved");
     fs::write(&sentinel, "cached").unwrap();
     for flags in [
@@ -4057,5 +4066,34 @@ fn cleanup_rejects_install_flags_and_protects_both_managed_copies_with_custom_in
         }
         fs::remove_file(protected).unwrap();
         fs::create_dir_all(&cache).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        // Canonicalizing either complete path would skip the intermediate
+        // link in the cache and leave the configured workspace dangling.
+        let actual = home.path().join("other.sqlite");
+        fs::write(&actual, "saved").unwrap();
+        let alias = cache.join("alias.sqlite");
+        symlink("../other.sqlite", &alias).unwrap();
+        let configured = data.join("separate-workspace.sqlite");
+        symlink(&alias, &configured).unwrap();
+        for check in [true, false] {
+            let mut cleanup = command();
+            cleanup
+                .args(["clean", "--embeddings", "--yes", "--embedding-cache-path"])
+                .arg(&cache);
+            if check {
+                cleanup.arg("--check");
+            }
+            let output = cleanup.output().unwrap();
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(
+                result["data"]["targets"][0]["status"], "failed",
+                "{output:?}"
+            );
+            assert!(!output.status.success());
+            assert_eq!(fs::read_to_string(&configured).unwrap(), "saved");
+        }
     }
 }

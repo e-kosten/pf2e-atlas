@@ -370,44 +370,61 @@ fn publishing_while_inference_is_paused_invalidates_the_requested_generation() {
         sync::{Mutex, mpsc},
         time::Duration,
     };
-    let source = |name, semantic| {
-        input(
-            vec![record(
-                "items",
-                "Item",
-                json!({
-                    "_id":"testAction100000", "type":"action", "name":name
+    for parent_only in [false, true] {
+        let source = |name, semantic| {
+            input(
+                vec![record(
+                    "items",
+                    "Item",
+                    json!({
+                        "_id":"testAction100000", "type":"action", "name":name
+                    }),
+                )],
+                semantic,
+            )
+        };
+        let artifact = prepare_input_fixture(source("Original", true)).unwrap();
+        let (entered, started) = mpsc::channel();
+        let (release, resume) = mpsc::channel();
+        let resume = Mutex::new(resume);
+        let timeout = Duration::from_secs(15);
+        let service = query_service(&artifact, AppServiceRetrievalMode::FullPool, move || {
+            entered.send(()).unwrap();
+            resume.lock().unwrap().recv_timeout(timeout).unwrap();
+            let mut vector = vec![0.0; 768];
+            vector[0] = 1.0;
+            vector
+        });
+        let mut request = text_request(atlas_app_model::RetrievalModeView::Semantic);
+        request.expected_artifact_generation =
+            Some(service.readiness().artifact_generation.unwrap());
+        if parent_only {
+            request.connection_scope = Some(atlas_app_model::SearchConnectionScope {
+                parent: Box::new(atlas_app_model::StaticSearchContext {
+                    expected_artifact_generation: request.expected_artifact_generation.take(),
+                    filter: None,
+                    list_ref: None,
+                    connection_scope: None,
+                    incomplete: false,
+                    exclude_clause_id: None,
                 }),
-            )],
-            semantic,
-        )
-    };
-    let artifact = prepare_input_fixture(source("Original", true)).unwrap();
-    let (entered, started) = mpsc::channel();
-    let (release, resume) = mpsc::channel();
-    let resume = Mutex::new(resume);
-    let timeout = Duration::from_secs(15);
-    let service = query_service(&artifact, AppServiceRetrievalMode::FullPool, move || {
-        entered.send(()).unwrap();
-        resume.lock().unwrap().recv_timeout(timeout).unwrap();
-        let mut vector = vec![0.0; 768];
-        vector[0] = 1.0;
-        vector
-    });
-    let mut request = text_request(atlas_app_model::RetrievalModeView::Semantic);
-    request.expected_artifact_generation = Some(service.readiness().artifact_generation.unwrap());
-    let handle = std::thread::spawn(move || {
-        service.search_page(request, &ReadExecutionContext::uncancellable())
-    });
-    started
-        .recv_timeout(timeout)
-        .expect("query must reach the provider");
-    // Publication drains admitted readers. It must finish before inference returns.
-    let replacement = source("Replacement", false);
-    publish_input(artifact.path(), &replacement).unwrap();
-    release.send(()).unwrap();
-    let error = handle.join().unwrap().unwrap_err().into_app_error();
-    assert_eq!(error.code, AppErrorCode::ArtifactGenerationChanged);
+                direction: atlas_domain::QueryRelationshipDirection::Incoming,
+                include_contents: true,
+            });
+        }
+        let handle = std::thread::spawn(move || {
+            service.search_page(request, &ReadExecutionContext::uncancellable())
+        });
+        started
+            .recv_timeout(timeout)
+            .expect("query must reach the provider");
+        // Publication drains admitted readers. It must finish before inference returns.
+        let replacement = source("Replacement", false);
+        publish_input(artifact.path(), &replacement).unwrap();
+        release.send(()).unwrap();
+        let error = handle.join().unwrap().unwrap_err().into_app_error();
+        assert_eq!(error.code, AppErrorCode::ArtifactGenerationChanged);
+    }
 }
 
 #[test]

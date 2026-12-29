@@ -390,6 +390,47 @@ fn selected_contextual_facets_reject_stale_generation_before_query_inference() {
     );
 }
 
+#[test]
+fn stale_ancestor_precedes_missing_lists_and_invalid_picker_clauses() {
+    let (fixture, _) = fixture(false);
+    let scope = |parent| atlas_app_model::SearchConnectionScope {
+        parent,
+        direction: atlas_domain::QueryRelationshipDirection::Incoming,
+        include_contents: true,
+    };
+    let mut outer = static_parent(request(SearchCriteria::ListRecords { filter: None }, 1));
+    outer.expected_artifact_generation = Some("stale".into());
+    let mut inner = static_parent(request(SearchCriteria::ListRecords { filter: None }, 1));
+    inner.connection_scope = Some(Box::new(scope(outer.clone())));
+    inner.exclude_clause_id = Some("removed".into());
+    for parent in [outer, inner] {
+        let error = fixture
+            .worker
+            .discover_filter_counts(
+                atlas_app_model::DiscoverFilterCountsRequest {
+                    context: atlas_app_model::FilterDiscoveryContext::SavedList {
+                        list_ref: "deleted".into(),
+                        connection_scope: Some(scope(parent)),
+                        search_content: None,
+                        search_profile: None,
+                        expected_artifact_generation: None,
+                        filter: None,
+                        text: None,
+                    },
+                    field_id: "kind".into(),
+                    clause_id: None,
+                    values: vec![],
+                },
+                &crate::ReadExecutionContext::uncancellable(),
+            )
+            .unwrap_err();
+        assert_eq!(
+            error.into_app_error().code,
+            AppErrorCode::ArtifactGenerationChanged
+        );
+    }
+}
+
 fn levels_at_least_two() -> atlas_domain::QueryPredicate {
     serde_json::from_value(json!({"kind":"compare","field":"level","op":"gte","value":2})).unwrap()
 }

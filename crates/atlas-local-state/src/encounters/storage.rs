@@ -248,6 +248,69 @@ pub(crate) fn add_participant(
             encounter_ref.to_string(),
         ));
     };
+    let position = next_position(connection, encounter_id, 1)?;
+    let tie = next_initiative_order(connection, encounter_id, participant.initiative, 1)?;
+    insert_participant(
+        connection,
+        owner_id,
+        encounter_id,
+        participant,
+        position,
+        tie,
+    )
+}
+
+/// Reserve both orders for the whole quantity before inserting any row.
+/// Later compaction would bump new participants' revisions before their
+/// initial HP and inherent conditions have been applied.
+pub(super) fn add_participants(
+    connection: &Connection,
+    owner_id: i64,
+    encounter_ref: &str,
+    participants: Vec<AddEncounterParticipant>,
+) -> LocalStateResult<Vec<EncounterParticipant>> {
+    let id = encounter_id(connection, owner_id, encounter_ref)?
+        .ok_or_else(|| LocalStateError::EncounterNotFound(encounter_ref.to_owned()))?;
+    if participants.is_empty() {
+        return Ok(Vec::new());
+    }
+    let start = next_position(connection, id, participants.len())?;
+    // Reserve the whole batch before reading any returned revision. Either
+    // kind of compaction can advance revisions of rows already inserted.
+    let mut counts = std::collections::BTreeMap::new();
+    for participant in &participants {
+        *counts.entry(participant.initiative).or_insert(0_usize) += 1;
+    }
+    let mut ties = std::collections::BTreeMap::new();
+    for (initiative, quantity) in counts {
+        ties.insert(
+            initiative,
+            next_initiative_order(connection, id, initiative, quantity)?,
+        );
+    }
+    let mut rows = Vec::with_capacity(participants.len());
+    for (position, input) in (start..).zip(participants) {
+        let tie = ties
+            .get_mut(&input.initiative)
+            .expect("reserved for every initiative");
+        let key = insert_participant(connection, owner_id, id, input, position, *tie)?;
+        *tie += 1;
+        rows.push(
+            participant(connection, owner_id, &key)?
+                .ok_or(LocalStateError::ParticipantNotFound(key))?,
+        );
+    }
+    Ok(rows)
+}
+
+fn insert_participant(
+    connection: &Connection,
+    owner_id: i64,
+    encounter_id: i64,
+    participant: AddEncounterParticipant,
+    position: i64,
+    initiative_order: i64,
+) -> LocalStateResult<String> {
     let now = now_rfc3339()?;
     if let Some(key) = &participant.record_key {
         crate::references::retain(
@@ -259,8 +322,6 @@ pub(crate) fn add_participant(
                 .unwrap_or(&participant.display_name),
         )?;
     }
-    let position = next_position(connection, encounter_id)?;
-    let initiative_order = next_initiative_order(connection, encounter_id, participant.initiative)?;
     for _ in 0..5 {
         let participant_key = new_participant_key();
         let result = connection.execute(
@@ -1011,13 +1072,22 @@ fn participant_owner_and_initiative(
         .optional()
 }
 
-fn next_position(connection: &Connection, encounter_id: i64) -> LocalStateResult<i64> {
+fn batch_start(last: i64, quantity: usize) -> Option<i64> {
+    let end = last.checked_add(i64::try_from(quantity).ok()?)?;
+    (end < i64::MAX).then(|| last + 1)
+}
+
+fn next_position(
+    connection: &Connection,
+    encounter_id: i64,
+    quantity: usize,
+) -> LocalStateResult<i64> {
     let max: Option<i64> = connection.query_row(
         "SELECT MAX(position) FROM encounter_participants WHERE encounter_id=?1",
         [encounter_id],
         |row| row.get(0),
     )?;
-    if let Some(next) = initiative_order::successor(max.unwrap_or_default()) {
+    if let Some(next) = batch_start(max.unwrap_or_default(), quantity) {
         return Ok(next);
     }
     initiative_order::next_after_compaction(compact_positions(connection, encounter_id)?)
@@ -1043,6 +1113,7 @@ fn next_initiative_order(
     connection: &Connection,
     encounter_id: i64,
     initiative: Option<i64>,
+    quantity: usize,
 ) -> LocalStateResult<i64> {
     let (max, count): (Option<i64>, usize) = connection.query_row(
         "SELECT MAX(initiative_order),COUNT(*) FROM encounter_participants
@@ -1050,7 +1121,7 @@ fn next_initiative_order(
         params![encounter_id, initiative],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    if let Some(next) = initiative_order::successor(max.unwrap_or_default()) {
+    if let Some(next) = batch_start(max.unwrap_or_default(), quantity) {
         return Ok(next);
     }
     let mut order = InitiativeOrder::load(connection, encounter_id)?;

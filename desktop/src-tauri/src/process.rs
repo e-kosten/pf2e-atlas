@@ -415,7 +415,7 @@ impl From<SetupError> for Value {
     }
 }
 
-fn completion(output: &[u8], success: bool) -> Result<(), SetupError> {
+fn completion(mode: &Setup, output: &[u8], success: bool) -> Result<(), SetupError> {
     let result = decode::<Request<Completion>>(output)
         .ok()
         .and_then(|response| response.checked().ok())
@@ -423,7 +423,11 @@ fn completion(output: &[u8], success: bool) -> Result<(), SetupError> {
     Err(match result {
         Completion::Ready {} if success => return Ok(()),
         Completion::Busy { message } => SetupError {
-            code: "workspace_busy",
+            code: if matches!(mode, Setup::Upgrade {}) {
+                "workspace_upgrade_busy"
+            } else {
+                "workspace_busy"
+            },
             message,
         },
         Completion::Cancelled {} => SetupError {
@@ -506,7 +510,7 @@ pub fn setup(
     });
     let output = child.wait_with_output().map_err(display)?;
     let _ = progress_reader.join();
-    completion(&output.stdout, output.status.success())
+    completion(&mode, &output.stdout, output.status.success())
 }
 
 fn decode<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, String> {
@@ -535,6 +539,19 @@ mod tests {
             serde_json::to_vec(&serde_json::json!({"status":"ok","data":Request::new(intent)}))
                 .unwrap()
         };
+        assert_eq!(
+            completion(
+                &Setup::Upgrade {},
+                &output(Completion::Busy {
+                    message: "busy".into()
+                }),
+                false
+            )
+            .unwrap_err()
+            .code,
+            "workspace_upgrade_busy"
+        );
+        let completion = |bytes: &[u8], ok| super::completion(&Setup::Check {}, bytes, ok);
         let failure = completion(
             &output(Completion::Failed {
                 message: "Setup was interrupted.?!".into(),

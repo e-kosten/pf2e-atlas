@@ -77,17 +77,33 @@ impl Route {
             .transpose()
     }
 
-    pub(crate) fn review_original(&self) -> Option<String> {
-        if self.index().is_ok() {
-            return None;
+    /// Only a failed route may be re-admitted. Never replace a running
+    /// session's pinned path with a newer selection during inspection.
+    fn retry_selection(
+        &self,
+        observe: impl Fn() -> Result<Observation, String>,
+        admit: impl FnOnce() -> Result<Option<PathBuf>, String>,
+    ) -> (Option<String>, Option<String>) {
+        let before = observe().ok();
+        let index = admit();
+        let error = index.as_ref().err().cloned();
+        if error.is_none() {
+            self.set_index(index);
+            return (None, None);
         }
-        let observation = process::observe_selection().ok()?;
+        let stable = before.filter(|prior| observe().as_ref() == Ok(prior));
+        let mut route = lock(&self.0);
+        route.index = index;
+        if stable.as_ref() != route.review.as_ref().map(|(_, observation)| observation) {
+            route.review = None
+        }
+        let token = stable.and_then(|observation| Self::review_original(&mut route, observation));
+        (error, token)
+    }
+
+    fn review_original(route: &mut RouteState, observation: Observation) -> Option<String> {
         if matches!(&observation, Observation::Valid {config} if config.pending.is_some() || config.returning.is_some())
         {
-            return None;
-        }
-        let mut route = lock(&self.0);
-        if route.index.is_ok() {
             return None;
         }
         if let Some((token, reviewed)) = &route.review
@@ -292,6 +308,26 @@ pub(crate) fn recovery_info(app: &AppHandle) -> Option<RecoveryInfo> {
     })
 }
 
+pub(crate) fn inspect_selection(
+    app: &AppHandle,
+) -> Result<(Option<String>, Option<String>), String> {
+    let desktop = app.state::<Desktop>();
+    let route = &desktop.workspace_route;
+    if route.index().is_ok() {
+        return Ok((None, None));
+    }
+    let _operation = desktop
+        .operation
+        .try_lock()
+        .map_err(|_| "Atlas is already working.")?;
+    if route.index().is_ok() {
+        return Ok((None, None));
+    }
+    Ok(route.retry_selection(process::observe_selection, || {
+        startup(app, crate::updates::installed_build().as_ref())
+    }))
+}
+
 pub(crate) fn initialize(app: &AppHandle, installed: Option<&Build>) {
     app.state::<Desktop>()
         .workspace_route
@@ -410,6 +446,40 @@ mod tests {
     use super::*;
     use atlas_desktop_protocol::workspace_selection::{ManagedWorkspaceInfo, SelectionSnapshot};
 
+    #[test]
+    fn retry_binds_only_a_stable_failure_and_accepts_a_repaired_selection() {
+        let route = Route::default();
+        let failed = || Err("Missing".to_string());
+        route.set_index(failed());
+        let observation = || {
+            Ok(Observation::Valid {
+                config: Box::new(Config {
+                    active: Role::Separate,
+                    ..Config::default()
+                }),
+            })
+        };
+        let (_, token) = route.retry_selection(observation, failed);
+        assert!(token.is_some());
+        let before = std::cell::Cell::new(true);
+        let (_, token) = route.retry_selection(
+            || {
+                if before.replace(false) {
+                    Ok(Observation::Missing)
+                } else {
+                    observation()
+                }
+            },
+            failed,
+        );
+        assert!(token.is_none());
+        assert!(lock(&route.0).review.is_none());
+        let path = PathBuf::from("/Atlas/separate-workspace.sqlite");
+        let outcome = route.retry_selection(observation, || Ok(Some(path.clone())));
+        assert_eq!(outcome, (None, None));
+        assert_eq!(route.index().unwrap(), Some(path));
+        assert!(lock(&route.0).review.is_none());
+    }
     #[test]
     fn running_workspace_is_pinned_when_another_app_changes_the_default() {
         let original = PathBuf::from("/Atlas/workspace.sqlite");

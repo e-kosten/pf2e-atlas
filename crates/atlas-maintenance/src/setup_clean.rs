@@ -124,6 +124,14 @@ fn ensure_workspace_outside_target(target: &Path, workspace: &Path) -> Result<()
 /// retaining nonexistent suffixes without creating directories. A broken alias
 /// or inaccessible component is an error, not evidence that cleanup is safe.
 fn resolve_without_creating(path: &Path, protected: Option<&Path>) -> std::io::Result<PathBuf> {
+    resolve_components(path, protected, &mut 40)
+}
+
+fn resolve_components(
+    path: &Path,
+    protected: Option<&Path>,
+    links_left: &mut u8,
+) -> std::io::Result<PathBuf> {
     let absolute = if path.is_absolute() {
         path.to_owned()
     } else {
@@ -146,6 +154,28 @@ fn resolve_without_creating(path: &Path, protected: Option<&Path>) -> std::io::R
                     ));
                 }
                 match fs::symlink_metadata(&resolved) {
+                    Ok(metadata) if metadata.is_symlink() => {
+                        // canonicalize alone discards intermediate aliases. A
+                        // cache can contain a link in the middle of the route,
+                        // including one named by a relative link target.
+                        *links_left = links_left
+                            .checked_sub(1)
+                            .ok_or_else(|| std::io::Error::other("too many workspace symlinks"))?;
+                        let link = fs::read_link(&resolved)?;
+                        let parent = resolved
+                            .parent()
+                            .ok_or_else(|| std::io::Error::other("symlink has no parent"))?;
+                        let destination =
+                            resolve_components(&parent.join(link), protected, links_left)?;
+                        // Nonexistent tails are allowed only outside a link.
+                        let physical = fs::canonicalize(&resolved)?;
+                        if physical != destination {
+                            return Err(std::io::Error::other(
+                                "workspace symlink changed during cleanup checks",
+                            ));
+                        }
+                        resolved = physical;
+                    }
                     Ok(_) => resolved = fs::canonicalize(&resolved)?,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error),
@@ -303,6 +333,16 @@ mod tests {
         symlink(&workspace, &file_alias).unwrap();
         assert!(ensure_workspace_outside_target(&other, &file_alias).is_err());
         assert!(ensure_workspace_outside_target(&cache, &file_alias).is_err());
+        let outside = dir.path().join("external");
+        fs::create_dir(&outside).unwrap();
+        let middle = cache.join("middle");
+        symlink("../external", &middle).unwrap();
+        let chained = other.join("chained");
+        symlink("../cache/middle", &chained).unwrap();
+        assert!(
+            ensure_workspace_outside_target(&cache, &chained.join("workspace.sqlite")).is_err()
+        );
+        assert!(ensure_workspace_outside_target(&other, &outside.join("workspace.sqlite")).is_ok());
         let broken = dir.path().join("broken");
         symlink(dir.path().join("absent"), &broken).unwrap();
         assert!(ensure_workspace_outside_target(&other, &broken).is_err());

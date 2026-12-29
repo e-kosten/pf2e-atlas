@@ -375,7 +375,7 @@ fn active_selection_is_read_only_and_ignores_a_broken_inactive_alias() {
     command.env("HOME", home.path());
     let active = || {
         let result = probe(
-            &mut Command::new(env!("CARGO_BIN_EXE_atlas")).env("HOME", home.path()),
+            Command::new(env!("CARGO_BIN_EXE_atlas")).env("HOME", home.path()),
             serde_json::json!({"operation":"active"}),
         );
         assert!(result.status.success(), "{result:?}");

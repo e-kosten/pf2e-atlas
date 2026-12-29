@@ -53,7 +53,7 @@ impl AtlasAppService {
         execution.check()?;
         match intent {
             FilterEditorIntent::Editor(request) => self
-                .editor(request, execution)
+                .editor(*request, execution)
                 .map(|editor| FilterEditorResponse::Editor(Box::new(editor))),
             FilterEditorIntent::Applicability(request) => {
                 let check = execution.clone();
@@ -530,11 +530,11 @@ fn discovery_keys(
     list_ref: Option<&str>,
     connection: Option<&atlas_app_model::SearchConnectionScope>,
 ) -> AppServiceResult<Option<Vec<RecordKey>>> {
-    let list = scoped_list_keys(workspace, list_ref)?;
     let connected = connection
         .map(|context| crate::connection_scope::resolve_connection_scope(workspace, context))
         .transpose()?
         .and_then(|scope| scope.keys);
+    let list = scoped_list_keys(workspace, list_ref)?;
     Ok(match (list, connected) {
         (Some(list), Some(connected)) => {
             let allowed: std::collections::BTreeSet<_> = connected.into_iter().collect();

@@ -124,30 +124,20 @@ impl AtlasRuntime {
     pub fn upgrade_desktop_workspace(
         &self,
         verify: impl FnOnce(&atlas_storage::Workspace) -> Result<(), String>,
-    ) -> Result<(), String> {
-        crate::workspace::register_extensions().map_err(|error| error.to_string())?;
-        let workspace = atlas_storage::Workspace::existing(self.index_path())
-            .map_err(|error| error.to_string())?;
-        let _setup = workspace.setup_guard().map_err(|error| match error {
-            atlas_storage::StorageError::Busy => "setup already running".into(),
-            error => error.to_string(),
-        })?;
-        let _service = workspace.service_guard().map_err(|error| match error {
-            atlas_storage::StorageError::Busy => {
-                "Close Atlas desktop and atlas web sessions for this workspace before upgrading."
-                    .into()
-            }
-            error => error.to_string(),
-        })?;
-        verify(&workspace)?;
-        let schema = workspace
-            .check_migration_history(crate::workspace::RELEASE_HISTORY)
-            .map_err(|error| error.to_string())?;
+    ) -> Result<(), RuntimeError> {
+        crate::workspace::register_extensions()?;
+        let workspace = atlas_storage::Workspace::existing(self.index_path())?;
+        let _setup = workspace.setup_guard()?;
+        let _service = workspace.service_guard()?;
+        verify(&workspace).map_err(RuntimeError::workspace_selection)?;
+        let schema = workspace.check_migration_history(crate::workspace::RELEASE_HISTORY)?;
         if schema == 0 {
-            return Err("This workspace needs first-run setup.".into());
+            return Err(RuntimeError::workspace_selection(
+                "This workspace needs first-run setup.",
+            ));
         }
         tracing::info!(target: "atlas_progress", phase = "check_setup", "Upgrading workspace format");
-        crate::initialize_workspace(workspace.path()).map_err(|error| error.to_string())?;
+        crate::initialize_workspace(workspace.path())?;
         Ok(())
     }
 

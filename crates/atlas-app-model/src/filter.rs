@@ -57,7 +57,7 @@ pub struct FilterApplicabilityRequest {
 #[serde(untagged)]
 pub enum FilterEditorIntent {
     Applicability(Box<FilterApplicabilityRequest>),
-    Editor(DiscoverFilterEditorRequest),
+    Editor(Box<DiscoverFilterEditorRequest>),
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

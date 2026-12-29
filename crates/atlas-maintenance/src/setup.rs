@@ -90,7 +90,7 @@ fn stored_reference(
     ),
     atlas_index::IndexError,
 > {
-    let workspace = atlas_storage::Workspace::at(path)?;
+    let workspace = atlas_storage::Workspace::existing(path)?;
     let read = workspace.read(atlas_runtime::WORKSPACE_SCHEMA_VERSION)?;
     atlas_index::read_reference_upgrade(read.connection())?
         .ok_or_else(|| atlas_index::IndexError::Unavailable("reference context is absent".into()))

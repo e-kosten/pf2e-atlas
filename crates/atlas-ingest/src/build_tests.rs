@@ -117,6 +117,13 @@ fn captured_git_revision_matches_the_published_manifest_after_checkout_advances(
     let mut options = fixture.options();
     options.output_path = destination.path().join("artifact.sqlite");
     let captured = CapturedBuildInputs::capture(options.clone()).unwrap();
+    assert_eq!(captured.source_origin(), Some(original_revision.as_str()));
+    fs::write(fixture.0.join(".git/info/exclude"), "extra.local\n").unwrap();
+    fs::write(fixture.0.join("extra.local"), "local configuration").unwrap();
+    assert!(git(&["status", "--porcelain"]).is_empty());
+    let custom = CapturedBuildInputs::capture(options.clone()).unwrap();
+    assert_eq!(custom.source_origin(), None);
+    assert!(!custom.is_complete_pin());
     let manifest = fixture.0.join("module.json");
     let changed = fs::read_to_string(&manifest)
         .unwrap()
