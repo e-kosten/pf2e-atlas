@@ -1028,3 +1028,10 @@ the precedence edit and one pixel farther after removing the strongest source.
 All overlapping pixels matched the previous sources and fallback references
 at those offsets. The edited source link and the Turn section retained their
 focus outlines. The other 38 checkpoints retained their references.
+
+The [Linux capture](https://github.com/e-kosten/pf2e-atlas/actions/runs/52427411918)
+used the [PR #601 fixture](https://github.com/e-kosten/pf2e-atlas/actions/runs/52426772289)
+from merge commit fc1e0f04a on Ubuntu 24.04 x64. Playwright 1.66.1 reproduced
+the same phone WebKit scroll offsets. The ten phone Chromium frames changed
+around text glyphs, with the same wrapping, controls and dialog positions.
+The desktop Chromium and tablet WebKit references still matched.
