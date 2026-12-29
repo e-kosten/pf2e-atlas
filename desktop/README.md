@@ -182,8 +182,21 @@ standalone commands. See the
 [desktop service boundary](../docs/architecture/decisions/0029-local-web-app-boundary.md#macos-desktop-host)
 for ownership and transport details.
 
-Run the bootstrap and bundle configuration tests with
-`node --test desktop/bootstrap.test.mjs desktop/release-config.test.mjs`.
+For changes to selection, setup or channel switching, build the host and
+bundled CLI together. Their private requests and receipts must agree on the
+version in [atlas-desktop-protocol](../crates/atlas-desktop-protocol/src/lib.rs).
+Keep the launcher's input pipe open while testing a lease. Closing it ends
+that lease. An updater descriptor check needs no workspace, while an actual
+switch checks both workspace locations. Test recovery against the exact
+selection reviewed, including a change made between review and confirmation.
+
+Run these checks from the repository root for CLI integration, startup
+messages and bundle configuration. They leave the app closed.
+
+```sh
+cargo test --locked -p atlas-cli --no-default-features --test desktop
+node --test desktop/bootstrap.test.mjs desktop/release-config.test.mjs
+```
 
 ### macOS native smoke
 

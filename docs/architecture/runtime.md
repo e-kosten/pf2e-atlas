@@ -38,24 +38,41 @@ flowchart TD
 
 ## Managed workspace selection
 
-Runtime resolves the shared global workspace selection for current desktop and
-CLI builds. Explicit index overrides and repository mode bypass that setting.
-The desktop host uses the bundled CLI to read or atomically update the selection
-and pending switch journal; it pins one explicit workspace for its running service.
+Runtime resolves the active global workspace for desktop and CLI builds.
+Explicit index overrides and repository mode bypass that setting. The first
+launch can create the original workspace. A missing committed workspace needs
+recovery. Ordinary probes inspect only the active path, so a broken inactive
+copy cannot prevent opening the selected workspace. Switching checks both
+copies. Setup cleanup checks both locations and the effective index, including
+aliases, during planning and again under the setup guard before each removal.
+
+The desktop host pins one explicit workspace for its running service. It uses
+the bundled CLI for selection and pending switch operations. Recovery of the
+original compares the exact state the user reviewed under the selection lock.
+An intervening change requires fresh review. Pending switches have their own
+guarded recovery path.
 [ADR0070](decisions/0070-desktop-release-channel-transitions.md) owns channel
 switching, commit timing and recovery. Source and model caches remain independent
 of which workspace is selected.
 
 ## Pinned reference acquisition
 
-Runtime acquires the exact PF2e commit emitted by model generation from the
-canonical source pin (ADR0052). Managed setup downloads the upstream commit
-archive over HTTPS. Its expected tree digest is generated from the pinned Git
-tree and packaged with Atlas. Setup bounds extraction, verifies the inventory and
-bytes, and publishes a commit-keyed cache atomically. Existing matching Git
-checkout caches are verified by content without invoking Git. Explicit or persisted user source directories are inspected without
-mutation. Ingest rejects incompatible PF2e system manifest versions before product
-preparation; developer admission reports remain usable for unsupported sources.
+Maintenance acquires the exact PF2e commit emitted by model generation from the
+[canonical source pin](decisions/0052-pinned-reference-source.md). Managed
+setup downloads the upstream commit archive over HTTPS. It bounds extraction,
+checks the packaged tree digest and publishes a commit-keyed cache atomically.
+Matching cached trees can be verified without Git. Explicit user directories
+remain read-only.
+
+Verification supplies ingest with an owned inventory of paths and content
+hashes. Ingest checks the selected manifest, pack membership, migrations,
+language catalogs, documents and notices against that evidence as it captures
+and consumes inputs. A source's origin and the completeness of the selected
+inputs are separate facts. A clean checkout with a custom manifest can publish
+a subset. Only a verified tree with the canonical selection qualifies for the
+full pinned reference checks. Seed export also requires matching publication
+coverage, preparation, locale and model. Developer admission reports remain
+available for unsupported sources.
 
 The approved reference supplement is a bundled, normalized subset with its source
 pin, mapping/extraction recipe and complete content notices. Normal setup and
@@ -167,9 +184,8 @@ and checks that the expression and its relationship rows agree. Companion
 possession is a typed leaf without a record destination. A bundled catalog
 supplies the reviewed routes, using admitted records, literal grants and
 checked source choices. Its identity is part of the combined reference inputs.
-On a record read the app service can omit the companion directory when
-`omit_companion_acquisition` is true. This skips directory assembly while
-preserving the requirements and direct relations. A capability links to its
+Browser progression reads omit the companion directory while preserving
+the requirements and direct relations. The CLI includes the directory. A capability links to its
 immediate providers. The optional directory retains the ordered steps and
 terminal edges. The index reads adjacent choices from the published paths
 in either direction and skips native class choices with their own occurrences.
@@ -214,9 +230,9 @@ style skill. Without a style, show which styles support each possibility.
 A missing association cannot admit a feat to a restricted pick.
 
 Progression pages keep the offered level, printed feat level and selector
-level distinct. With `browse_selections`, Adopted Ancestry presents the
-verified ancestry choices before their native feat pools. The default read
-retains the expanded potential feats. Reverse access identifies the matching
+level distinct. In the browser, Adopted Ancestry presents the verified ancestry
+choices before their native feat pools. The CLI retains the expanded
+potential feats. Reverse access identifies the matching
 ancestry pools and preserves the GM condition. Neither view establishes a
 character's eligibility.
 
@@ -1040,8 +1056,11 @@ The workspace lives in platform application-data storage; source checkouts and
 model assets remain in platform cache storage. Explicit repo mode uses
 `.cache/pf2e/<commit>`, `.cache/hf-models` and `.atlas/workspace.sqlite`. Source path,
 manifest, locale and requested profiles are durable configuration independent of
-active reference output. Explicit setup overrides update that intent; omitted
-options preserve it. Adding a profile retains already requested profiles.
+active reference output. Setup merges overrides with the saved request before
+checking the locale and embedding batch size. An invalid effective request
+leaves the prior one intact. A valid request persists before acquisition, so
+a failed download can be retried with the same settings. Adding a profile
+retains the others.
 
 Runtime composes reference and saved-domain SQL into the release checkpoint and
 one ordered migration ledger. Storage creates new workspaces at schema 60 and
@@ -1098,6 +1117,13 @@ excludes setup cleanup for the same workspace. Managed service ownership exclude
 a required format upgrade until its foreground launchers exit. Data-only setup
 uses ordinary publication admission and can coexist with the service.
 
+The paired desktop host and CLI use versioned, operation-specific requests.
+Status and committed receipts carry a workspace key and an opaque generation
+from the same snapshot. The host checks the workspace even when its path has
+stayed the same. A missing completion receipt requires a fresh probe. Typed
+busy, cancellation and seed outcomes guide recovery independently of progress
+messages.
+
 Managed macOS first-run setup uses the same setup guard across two commits.
 The first publishes records and keyword search from the captured source.
 The second activates requested semantic profiles against that committed
@@ -1138,12 +1164,27 @@ and transaction. Source-free lists and encounters can operate before reference
 publication. App-service receives typed `WorkspaceRead`, `StateRead` and
 `WorkspaceWrite` capabilities; it does not open databases or coordinate raw SQL.
 
-Saved-list creation with initial entries resolves inputs against one reference
+CLI list creation with initial entries resolves inputs against one reference
 revision, then creates the list and applies successful inputs in one bounded write.
 Input resolution failures are per-item outcomes; systemic errors roll back the
 whole action. Entry-note reads and writes use saved-state sessions without reference
 hydration, returning the committed note and canonical list/entry identity. Notes
 remain editable when their reference records are unavailable.
+
+The browser can attach a first record in the create request. Creation commits
+first, even without reference access. The response identifies the new list
+and reports the attachment outcome separately. On failure retry the item by
+list key. On a missing reply refresh the directory and check the matching
+list for that record before deciding whether to retry. The list filter with
+an empty request shares the saved-order read. Header, note and keys-only
+lookups remain independent of record hydration.
+
+The CLI and browser submit specific party edits. Local state checks the
+owner, party revision, applicable character revisions and membership under
+one write transaction. Renames only touch the party. Reorder writes changed
+positions and level edits update shared characters. List and encounter
+responses give rows in display order. Signed storage positions and initiative
+tie breakers stay in the workspace and its backup.
 
 Shell completion uses separate app-service read functions over resolved runtime
 paths. It never runs normal service startup migrations or loads inference. Index
@@ -1165,8 +1206,14 @@ Before feature components mount, the browser checks the data-independent web API
 fingerprint. HTTP middleware rejects an advertised mismatch before app-service
 execution. This transport check is separate from reference readiness and saved-state
 revision guards; see [ADR0029](./decisions/0029-local-web-app-boundary.md#browserbackend-compatibility).
-Semantic queries prepare their embedding before opening the consuming session,
-then recheck the profile contract. Default query-profile warming and retained
+A semantic or hybrid text query first admits one short read. It checks the
+expected generation, predicate, scope and input before resolving the exact
+profile identity. Runtime performs inference after the read and worker are
+released. The consuming read checks generation before binding the embedding
+to the profile in that snapshot. A replaced generation therefore takes
+precedence even if the new index lacks the profile. Lexical Search checks
+the generation and resolves scopes in one ordinary read. CLI named filters
+and Similar locators share a resolution batch and carry its generation. Default query-profile warming and retained
 model sessions are independent of database lifetimes. Lexical/reference reads and
 stored-vector Similar remain model-free.
 
@@ -1191,9 +1238,10 @@ unknown work stays unknown. JSON stdout and disabled progress remain clean.
 Workflow completion clears the display before reports or errors are printed.
 Nested artifact builds do not complete the enclosing setup workflow's display.
 
-Search pages, contextual filter counts, and both contextual and count-free value
-discovery receive an explicit, non-serialized `ReadExecutionContext`. Unrelated callers
-choose an uncancellable context. App-service checks abandonment before lazy open
+Search and filter discovery, reference and embedded reading, filtered saved
+lists, roster and addition comparisons receive a non-serialized
+`ReadExecutionContext`. Commands without a canceling caller supply an
+uncancellable context. App-service checks abandonment before lazy open
 and queue admission, before a worker enters its expensive closure, and after
 completed retrieval before app projection. A canceled queued item can retain its
 slot and blocking waiter until drained; the contract saves work rather than
@@ -1224,11 +1272,25 @@ scoped attribution/notices. Record backing returns existing navigation and ordin
 prepared record content, including authored placeholders and controls. Traits-only
 coverage preserves ordinary reads with explicit setup-required nontrait help.
 
-`AtlasRetrievalService` is a concrete service over index, an explicit default
-profile and an optional prepared query embedding. Narrow inherent methods own strict name/key lookup, browse, text search,
+One record detail request selects the exact root, field, embedded path or
+passage. Sheet and Similar family hints are opt-in for eligible roots. Related
+uses checked Core family metadata to apply a saved section preference. When
+the hint is absent, it can still request the parts inventory on demand.
+Explicit part selection and Compare keep their own checked inventory.
+Trait pages share definition content and its typed Search predicate. The
+five-row preview separately reads exact trait membership.
+
+`AtlasRetrievalService` opens over the index and default profile. Vector
+text search binds a checked query to the admitted reader. Narrow inherent
+methods own strict name/key lookup, browse, text search,
 similar, graph, bounded record/term remaster information, Suggested variants and
 catalog discovery. The
 service uses the concrete index reader defined by the artifact contract.
+
+The filter editor returns groups for browsing or a generation-bound set of
+excluded fields for applicability checks. Rust owns the Kind fallback. The
+picker shares one workspace for scope and value discovery. Contextual counts,
+independent vocabulary and CLI field inspection keep their separate purposes.
 
 The shared predicate compiles to index-owned parameterized eligibility SQL.
 CLI CEL and UI structured requests independently target it. Applicable source
@@ -1611,6 +1673,19 @@ reads reuse the checked selected root alongside the same roster snapshot; select
 owner paths and spell rank remain inputs to their own projections. This reuse is
 request-local and does not retain checked sources between workspace operations.
 
+Both browser paths for adding a reference record to an existing encounter
+review one comparison. A single admitted roster supplies current and
+projected difficulty. A changed target, adjustment, scenario, quantity,
+revision or generation invalidates the review. Apply the prepared choice
+and guards from that result. Failed comparisons can be retried. A new
+encounter still uses the draft preview and creation receipt.
+
+Encounter detail retains a full roster with participant presentations.
+The selected inspector can switch immediately and share the same revision
+with turn review. Delayed route reads cannot replace a confirmed edit.
+A participant carries a separate record summary only when the checked
+presentation cannot supply the same identity.
+
 The encounter index uses a local-state aggregate of saved participant rows. It
 preserves encounter owner scope and ordering without decoding roster state or
 reading participant condition, ability or spell-resource details.
@@ -1870,18 +1945,21 @@ executable. Explicit normal setup owns subsequent updates. Source/model caches
 remain shared, while compiler targets stay checkout-local. See
 [the contributor baseline workflow](../development/setup-and-preview.md#reusable-development-baseline).
 
-For a refreshable candidate preview, `atlas-dev baseline web --managed` owns one
-foreground supervisor and its live app child. Checkout-local serialized requests
-refresh or stop that owned child; stored process IDs never authorize signaling.
-Refresh checks the index contract while the old server remains available. Changed
-candidates pass a private cold web-start/HTTP readiness/UI probe, which is reaped
-before stable-port replacement. Initial startup checks its actual child; an
-unchanged executable/UI checks the current child directly. Web startup authenticates
-the migration ledger, and readiness requires every stored profile usable.
-Preview admission serves the published artifact; setup intent/source freshness
-remain explicit maintenance checks. A failed replacement attempts to restore the
-previous frozen executable. Runtime copies expire when superseded or the owner stops; the task
-database, source/model selection and review edits remain in place.
+For a refreshable candidate preview, `atlas-dev baseline web --managed` owns
+one foreground supervisor and a launcher lease. The candidate's read-only check
+verifies compatibility, the migration ledger, stored profile readiness and
+the embedded frontend while the old service stays available. An unchanged
+candidate reuses a healthy worker with the expected identity. For a changed
+build the supervisor releases only its lease and waits for the worker to drain.
+Another launcher's lease can prevent replacement. Stored process IDs never
+authorize signaling.
+
+The replacement must prove its running instance, executable digest, frontend
+digest, API contract and readiness at the same URL. After a failed replacement,
+the supervisor attempts to restore the previous frozen build if it can acquire
+ownership. The task database, source and model selection and review edits stay
+in place. See the [refresh procedure](../development/setup-and-preview.md) for
+timeouts and recovery.
 
 Normal init/status/web remain build-free. Separate candidate-build orchestration
 reuses matching frontend inputs/API identity and verified bundle bytes, then

@@ -11,7 +11,7 @@ repository, commit and system version constants beside the model contract digest
 Runtime uses those constants; ordinary Rust builds require neither Node nor an
 upstream checkout. A pin update is a coordinated model/data support change.
 
-Runtime owns a commit-keyed reference cache: `.cache/pf2e/<commit>` in repo mode,
+Runtime locates the reference cache at `.cache/pf2e/<commit>` in repo mode
 or `pf2e-atlas/pf2e/<commit>` under the platform cache directory in global mode.
 Setup downloads the archive for the pinned commit into a temporary sibling
 directory under a per-pin lock. It verifies a digest over sorted relative file
@@ -25,19 +25,21 @@ Explicit custom selections remain in effect until changed.
 
 Ingest validates a PF2e system manifest's version before product preparation,
 including direct builds, and checks the manifest against the captured source
-inventory. Runtime performs the same preflight for setup. Incompatibility reports
+inventory. Setup performs the same preflight. Incompatibility reports
 expected version/commit and detected version before inference or reference
 publication. Developer loading/admission diagnostics remain available for
-unsupported inputs. A custom module's own version is not a PF2e version; modules
-continue through ordinary checked admission without claiming verified upstream
-version compatibility. Supplied sources can be edited, exported, or custom;
-matching a version label is not a proof of byte identity. An official pin in a published reference requires both a verified inventory
-and selection of its canonical system manifest. Ingest checks the selected
-manifest, pack bindings, membership, catalogs, migrations and separate license
-notices against the verified inputs. A clean Git checkout can identify the origin
-of an external subset while the subset remains ineligible for full-corpus checks
-and managed seed export. Seed producers compare the admitted publication's
-selection, preparation, locale and model against the verified managed inputs.
+unsupported inputs. A module's own version identifies that module. Custom
+modules continue through ordinary checked admission without claiming verified
+upstream version compatibility.
+
+A version label alone cannot establish byte identity. An official pin in a
+published reference requires a verified inventory and selection of its canonical
+system manifest. Ingest checks the selected manifest, pack bindings, membership,
+catalogs, migrations and separate license notices against the verified inputs.
+A clean Git checkout can identify the origin of an external subset. That
+selection remains ineligible for full-corpus checks and managed seed export.
+Seed producers compare the admitted publication's selection, preparation,
+locale and model against the verified managed inputs.
 
 ## Consequences
 

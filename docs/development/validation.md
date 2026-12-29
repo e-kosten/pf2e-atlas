@@ -175,6 +175,17 @@ The `product` target groups `source_product`, `workspace_recovery`,
 web feature. Grouping reduces linked output and may increase relink time for
 one edited module. Keep the dedicated desktop and managed preview checks.
 
+For retrieval performance changes, check work counts separately from elapsed
+time and memory. The tests below count creature membership lookups, optional
+source reads, complete field exports on warm opens and context decodes per
+admitted reuse batch. Include changed revisions, incompatible contexts and
+malformed profile storage when adjusting reuse.
+
+```sh
+cargo test --locked -p atlas-search --lib creature_families
+cargo test --locked -p atlas-index --lib reuse_reader
+```
+
 For dependency work use `cargo tree --locked -p atlas-search -e normal,build`
 and `cargo test --locked -p atlas-search --lib --no-run --message-format=json`.
 Inspect compiler artifacts as well as the tree. Repeat separately for index,

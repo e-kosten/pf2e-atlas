@@ -326,6 +326,21 @@ nonpositive positions before assigning 1 through the item count in the
 same transaction. Positive positions can compact directly in ascending
 order. Compact on append only if the largest position has no successor.
 
+Roster positions and initiative tie slots are positive and below the signed
+64-bit maximum. Participant tracker positions may reach that maximum. Compact
+only the exhausted sequence inside the write, preserving identities and relative
+order. Keep exact integers in archives. Product responses convey list and roster
+order through their arrays so clients can preserve it without rounding a stored
+position. Mutations address rows by key.
+
+For a batch of initiative changes, apply the requested moves in order in memory,
+including ties among participants without initiative. Preserve an existing tie
+slot on edits that leave initiative unchanged. Stage moving rows in distinct
+negative slots and persist their final assignments once. Compute revisions
+from the logical edits, including intermediate moves, independently of those
+temporary slots. Check revision increments against each saved domain's bounds
+in Rust. A range failure rolls back the write.
+
 Saved-list display names are unique within the destination owner, including archived
 lists. Compare names case-insensitively after trimming surrounding whitespace.
 Check creates, renames and portable imports inside the saved write transaction.
@@ -409,16 +424,21 @@ only a compact rule reference. Ordinary prepared spells carry spent state per
 occurrence. Ranked slot pools carry a remaining counter when the mode and source
 establish it. Pathbuilder's exported capacity and preparations omit runtime state.
 
-New Pathbuilder creation, refresh and encounter-addition receipts bind the exact accepted
-export text through a digest. A version marker selects the full import intent
-for new receipts and the original intent for legacy receipts. Both recover the
-original outcome without applying the import again. A Pathbuilder encounter
-addition that fails reference preparation rechecks its receipt on the original
-owner-bound encounter key before returning that error. A refresh records its
+Pathbuilder creation and refresh receipts bind the exact accepted export text
+through a digest. A version marker selects the full import intent for new
+receipts and the original intent for legacy receipts. A refresh records its
 request ID and digest in the same transaction as the character update. Multiple
 refresh receipts can identify one character. A replay authenticates the owner,
-checks the original intent and reports whether the target still exists. The
-existing receipt table and archive represent these operations.
+checks the original intent and reports whether the target still exists.
+
+An encounter adds a saved character, creates a linked manual character or
+adds a reviewed party. Import a Pathbuilder export or assign a membership in
+the character or party workflow first. Preserve the null party slot in the
+single-PC intent digest so older equivalent requests still match. A replay
+reports the original keys even when the participant has since been removed
+or linked to another character. Restore still accepts historical direct-import
+and party-assignment receipts and unlinked participants, including their
+independent initial current and maximum HP.
 
 Schema 49 extends encounter command receipts with `record_addition`. Its
 encounter-owned row acknowledges the batch independently of the participants'
@@ -458,8 +478,12 @@ The runtime captures all saved owners, lists, parties, encounters, referenced
 identities and requested reference configuration on one authenticated read
 snapshot. Local state owns the saved data, including receipt identity and the
 condition ID allocation floor. Index owns requested reference configuration.
-The CLI stages and syncs a new archive file before publishing it. Restore
-validates the archive and applies it to an empty saved state in one transaction
+For manual backups and schema upgrades, flush and rewind the staged file,
+then validate those bytes with the restore reader before syncing the file
+and publishing it. Manual backup refuses an existing destination. An upgrade
+replaces its previous archive atomically after validation. Report a directory
+sync failure separately because the new file is already visible. Restore
+validates its input and applies it to an empty saved state in one transaction
 on a current-schema workspace. Generated reference data and the SQLite
 migration backup have their own storage lifecycles.
 

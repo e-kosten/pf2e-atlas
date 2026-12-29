@@ -69,10 +69,12 @@ restore any missing source files and run `atlas setup` again.
 
 Before changing the schema, Atlas retains one saved-state archive beside the
 database at `workspace.sqlite.upgrade-archive.json`. It includes saved lists,
-parties, encounters and the requested reference configuration. Reference data
-and embeddings stay in the workspace. If capture fails, Atlas stops before
-changing the database. If migration fails after capture, the database rolls back
-and the archive stays available.
+characters, parties, encounters and the requested reference configuration.
+Reference data and embeddings stay in the workspace. Atlas reads and checks
+the new archive before replacing the previous one. If capture or validation
+fails, Atlas leaves both the database and the previous archive in place. If
+migration fails after capture, the database rolls back and the new archive
+stays available.
 
 To recover saved work, follow the
 [workspace restore procedure](cli-examples.md#back-up-and-restore-saved-workspace-data)
