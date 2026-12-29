@@ -73,15 +73,8 @@ impl TextEmbedder {
         {
             options = options.with_auto_device(fastembed::AutoDevicePolicy::PreferCPU);
         }
-        let mut library = TextEmbedding::try_new_from_user_defined(model, options)
+        let library = TextEmbedding::try_new_from_user_defined(model, options)
             .map_err(|e| load_error(directory, e))?;
-        // Atlas has already checked every actual input with the exact tokenizer.
-        // Disable truncation even inside the library so oversized input cannot
-        // become an apparently successful clipped vector.
-        library
-            .tokenizer
-            .with_truncation(None)
-            .map_err(|e| EmbeddingError::TokenizationFailed(e.to_string()))?;
         let tokenizer = TextEmbeddingTokenizer::from_tokenizer(spec, native_tokenizer)?;
         Ok(Self {
             spec,
@@ -162,24 +155,38 @@ impl TextEmbedder {
         if texts.is_empty() {
             return Ok(Vec::new());
         }
-        // FastEmbed configures padding and special-token declarations at load.
-        // Check its actual input IDs against the pinned native tokenizer rather
-        // than assuming this configuration preserves the research contract.
+        // FastEmbed 8 uses its immutable tokenizer's defaults inside embed().
+        // Check the complete input against both limits before any batch runs,
+        // including prepared documents that bypass the raw-text entry points.
+        let tokenizer = &self.library.tokenizer;
+        let budget = self.tokenizer.max_input_tokens();
+        let max = tokenizer
+            .get_truncation()
+            .map_or(budget, |t| budget.min(t.max_length));
+        let options = inference_tokenizers::EncodeOptions::default().without_truncation();
         for text in texts {
             let native = self
                 .tokenizer
                 .tokenizer()
                 .encode(*text, true)
                 .map_err(|e| EmbeddingError::TokenizationFailed(e.to_string()))?;
-            let configured = self
-                .library
-                .tokenizer
-                .encode(*text, true)
+            if native.len() > max {
+                return Err(EmbeddingError::TokenBudgetExceeded {
+                    actual: native.len(),
+                    max,
+                });
+            }
+            let encodings = tokenizer
+                .encode(*text, &options)
+                .wait()
                 .map_err(|e| EmbeddingError::TokenizationFailed(e.to_string()))?;
-            if native.get_ids() != configured.get_ids()
-                || native.get_attention_mask() != configured.get_attention_mask()
-                || native.get_type_ids() != configured.get_type_ids()
-            {
+            let [configured] = encodings.as_slice() else {
+                return Err(EmbeddingError::TokenizationFailed(format!(
+                    "expected one inference encoding, got {}",
+                    encodings.len()
+                )));
+            };
+            if !same_model_input(&native, configured) {
                 return Err(EmbeddingError::TokenizationFailed(
                     "native and inference tokenizer inputs differ".into(),
                 ));
@@ -192,6 +199,26 @@ impl TextEmbedder {
         Ok(vectors)
     }
 }
+
+fn same_model_input(
+    native: &tokenizers::Encoding,
+    configured: &inference_tokenizers::Encoding,
+) -> bool {
+    // FastEmbed materializes absent masks as ones and absent type IDs as zeros.
+    fn matches(native: &[u32], configured: Option<&[u8]>, default: u32) -> bool {
+        match configured {
+            Some(values) => native
+                .iter()
+                .copied()
+                .eq(values.iter().copied().map(u32::from)),
+            None => native.iter().all(|&value| value == default),
+        }
+    }
+    native.get_ids() == configured.ids()
+        && matches(native.get_attention_mask(), configured.attention_mask(), 1)
+        && matches(native.get_type_ids(), configured.type_ids(), 0)
+}
+
 fn check_outputs(
     vectors: &[Vec<f32>],
     expected: usize,
@@ -411,6 +438,39 @@ mod compatibility_tests {
     use super::*;
 
     #[test]
+    fn inference_encoding_matches_all_native_fields_including_implicit_defaults() {
+        let mut native = crate::tests::tokenizer()
+            .tokenizer()
+            .encode("one two", true)
+            .unwrap();
+        let agrees = |ids: &[u32], types, mask| {
+            let encoding = inference_tokenizers::Encoding::new(
+                ids.iter().copied().map(Into::into).collect(),
+                types,
+                mask,
+            );
+            same_model_input(&native, &encoding)
+        };
+        assert!(agrees(&[1, 0], None, None));
+        assert!(agrees(&[1, 0], Some(vec![0, 0]), Some(vec![1, 1])));
+        assert!(!agrees(&[0, 1], None, None));
+        assert!(!agrees(&[1], None, None));
+        assert!(!agrees(&[1, 0], Some(vec![0, 1]), None));
+        assert!(!agrees(&[1, 0], None, Some(vec![1, 0])));
+        assert!(!agrees(&[1, 0], None, Some(vec![1])));
+
+        // Omitted fields still have to match the native values.
+        native.set_type_ids(vec![0, 1]);
+        let implicit = inference_tokenizers::Encoding::new(vec![1.into(), 0.into()], None, None);
+        assert!(!same_model_input(&native, &implicit));
+        native.set_type_ids(vec![0, 0]);
+        native.pad(3, 0, 0, "[PAD]", tokenizers::PaddingDirection::Right);
+        let padded =
+            inference_tokenizers::Encoding::new(vec![1.into(), 0.into(), 0.into()], None, None);
+        assert!(!same_model_input(&native, &padded));
+    }
+
+    #[test]
     #[ignore = "requires verified tokenizer assets for both profiles"]
     fn pinned_query_and_document_token_ids_match_the_compatibility_baseline() {
         let cache = std::env::var_os("ATLAS_TEST_MODEL_CACHE").expect("set ATLAS_TEST_MODEL_CACHE");
@@ -487,6 +547,19 @@ mod compatibility_tests {
             let near_limit = phrase.repeat(low);
             let counts = fits(&near_limit).unwrap();
             assert!(counts.into_iter().max().unwrap() >= limit - 16);
+            // The indexing path accepts already-prepared documents. It must
+            // reject the entire batch even when only a later input overflows.
+            let oversized = phrase.repeat(limit);
+            for result in [
+                embedder.embed_queries(&[&oversized]),
+                embedder.embed_documents(&[&oversized]),
+                embedder.infer_prepared_documents(&["Undead", &oversized]),
+            ] {
+                assert!(
+                    matches!(result, Err(EmbeddingError::TokenBudgetExceeded { actual, max })
+                    if max == limit && actual > limit)
+                );
+            }
             let texts = [
                 "Undead",
                 "Résumé @item.level: 2d8 HP\n\n𐐀 cafe\u{301}.",

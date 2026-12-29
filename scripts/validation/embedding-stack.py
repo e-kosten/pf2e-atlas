@@ -10,10 +10,14 @@ ROOT = Path(__file__).resolve().parents[2]
 RECEIPT = ROOT / "scripts/validation/embedding-stack.json"
 PACKAGES = {
     "fastembed", "tokenizers", "text-splitter", "ort", "ort-sys",
+    "tk-encode", "tk-serialize", "tk-convert", "bitcannon", "hifijson", "ptr_hash", "yada",
+    "icu_normalizer", "icu_normalizer_data", "icu_properties", "icu_properties_data", "unicode_categories",
     "onig", "onig_sys", "ndarray", "matrixmultiply",
     "esaxx-rs", "regex", "regex-syntax", "spm_precompiled",
     "unicode-normalization-alignments", "unicode-segmentation", "daachorse",
 }
+# Cargo.lock records both tokenizer versions under the same package name.
+DECLARATIONS = PACKAGES | {"inference-tokenizers"}
 
 
 BASELINE_PIN = "scripts/validation/embedding-baseline.json"
@@ -60,7 +64,7 @@ def snapshot(ref=None):
     declared = manifest["workspace"]["dependencies"]
     return {
         "packages": sorted(packages, key=lambda entry: (entry["name"], entry["version"])),
-        "workspace_dependencies": {name: declared[name] for name in PACKAGES if name in declared},
+        "workspace_dependencies": {name: declared[name] for name in DECLARATIONS if name in declared},
     }
 
 
@@ -122,7 +126,7 @@ def selected_checks(base, manual, reusable=False, packaged=False):
     paths = set(git("diff", "--no-renames", "--name-only", base).splitlines())
     schema = any(map(schema_path, paths))
     before, after = snapshot(base), snapshot()
-    native = PACKAGES - {"text-splitter"}
+    native = DECLARATIONS - {"text-splitter"}
     watched = {
         BASELINE_PIN, RELEASE_PREDECESSOR_PIN, "scripts/validation/embedding-fixtures-v2.json", ".github/workflows/ci.yml",
         ".github/workflows/release-build-check.yml", "scripts/validation/embedding-stack.py",
