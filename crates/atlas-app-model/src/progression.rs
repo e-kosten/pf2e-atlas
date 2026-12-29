@@ -1774,7 +1774,6 @@ mod tests {
             json!({"kind":"access_providers", "offset":12}),
             json!({"kind":"ancestry_routes", "offset":12}),
             json!({"kind":"pool", "pool":{"kind":"ancestry","trait_key":"elf"}, "offset":12}),
-            json!({"kind":"feat_groups", "pool":{"kind":"class"}, "selection":{"kind":"any"}, "offset":72}),
         ] {
             let compact: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
             assert!(!compact.include_entry_requirements());
@@ -1787,13 +1786,23 @@ mod tests {
             wire["include_entry_requirements"] = json!(null);
             assert!(serde_json::from_value::<ProgressionRead>(wire).is_err());
         }
-        for kind in ["prerequisites", "family", "graph_root"] {
+        for kind in ["prerequisites", "graph_root"] {
             assert!(
                 serde_json::from_value::<ProgressionRead>(json!({
                     "kind":kind, "include_entry_requirements":true
                 }))
                 .is_err()
             );
+        }
+    }
+
+    #[test]
+    fn retired_progression_reads_are_rejected() {
+        for wire in [
+            json!({"kind":"family"}),
+            json!({"kind":"feat_groups", "pool":{"kind":"class"}, "selection":{"kind":"any"}, "offset":72}),
+        ] {
+            assert!(serde_json::from_value::<ProgressionRead>(wire).is_err());
         }
     }
 }
