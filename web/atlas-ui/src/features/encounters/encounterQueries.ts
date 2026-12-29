@@ -8,6 +8,7 @@ import {
 import type { EncounterDetailView, EncounterSettingsView } from "../../generated/atlas";
 import {
   encounterKeys,
+  requireFreshRead,
   invalidateSavedReads,
   restartEncounterRoutes,
 } from "../../shared/queries/savedQueries";
@@ -48,12 +49,14 @@ export function encounterSettingsQuery(key: string) {
 export function readEncounterRevision(client: QueryClient, key: string) {
   const queryKey = encounterKeys.revision(key);
   void client.cancelQueries({ queryKey, exact: true });
-  return client.fetchQuery({
-    queryKey,
-    queryFn: ({ signal }) => getEncounterRevision(key, signal),
-    staleTime: 0,
-    retry: false,
-  });
+  return requireFreshRead(client, queryKey, () =>
+    client.fetchQuery({
+      queryKey,
+      queryFn: ({ signal }) => getEncounterRevision(key, signal),
+      staleTime: 0,
+      retry: false,
+    }),
+  );
 }
 
 function encounterRead({ queryKey: [kind, ref, target], state }: Query, key: string) {
@@ -72,6 +75,13 @@ function dependentRevision(
 }
 
 function prepareEncounterRefresh(client: QueryClient, key: string) {
+  // Destination-only comparisons have no revision in their key. Stop
+  // even an initial in-flight read and refetch any mounted comparison.
+  void invalidateSavedReads(
+    client,
+    ({ queryKey: [kind, ref] }) =>
+      kind === encounterKeys.comparisons()[0] && ref === key,
+  );
   const affected = (query: Query) =>
     encounterRead(query, key) ||
     query.queryKey[0] === "encounters" ||
@@ -116,7 +126,9 @@ export async function refreshEncounter<View extends EncounterSettingsView>(
 ) {
   const previous = client.getQueryData<EncounterDetailView>(encounterKeys.detail(key));
   prepareEncounterRefresh(client, key);
-  const canonical = client.fetchQuery({ ...options, staleTime: 0, retry: false });
+  const canonical = requireFreshRead<View>(client, options.queryKey, () =>
+    client.fetchQuery({ ...options, staleTime: 0, retry: false }),
+  );
   restartEncounterRoutes(client);
   const ancillary = client.refetchQueries(
     {

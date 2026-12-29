@@ -4,7 +4,8 @@ import {
 } from "../../api/atlasApi";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { isSharedFailure } from "../../shared/feedback/errorMessages";
-import { useQuery } from "@tanstack/react-query";
+import { encounterKeys } from "../../shared/queries/savedQueries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button, theme } from "antd";
 import type { FormInstance } from "antd";
 import { useEffect, useState } from "react";
@@ -94,9 +95,12 @@ export function useEncounterAddition({
     ...(artifactGeneration && { expected_artifact_generation: artifactGeneration }),
     addition: addition!,
   };
+  const client = useQueryClient();
+  const queryKey = [...encounterKeys.comparisons(encounterKey), request];
   const preview = useQuery({
     meta: referenceQueryMeta,
-    queryKey: ["encounter-add-difficulty", encounterKey, request],
+    queryKey,
+    staleTime: 0,
     queryFn: async ({ signal }) => {
       const comparison = await compareEncounterAddition(encounterKey!, request, signal);
       signal.throwIfAborted();
@@ -119,8 +123,13 @@ export function useEncounterAddition({
   function commandFor(
     current: EncounterDifficultyAddition | null,
   ): ReviewedRecordCommand | null {
+    const state = client.getQueryState(queryKey);
     if (
       !reviewed ||
+      state?.data !== reviewed ||
+      state.status !== "success" ||
+      state.isInvalidated ||
+      state.fetchStatus !== "idle" ||
       !current ||
       JSON.stringify(current) !== JSON.stringify(reviewed.addition)
     )

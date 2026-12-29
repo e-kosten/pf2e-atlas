@@ -134,7 +134,14 @@ it("keeps list choice and dialog through pending/failure, then closes after retr
   fireEvent.mouseDown(document.querySelector(".ant-modal-wrap")!);
   fireEvent.click(document.querySelector(".ant-modal-wrap")!);
   expect(dialog).toBeVisible();
-  await act(async () => reject(new Error("Record could not be added")));
+  await act(async () =>
+    reject(
+      new AtlasApiError(422, "Record could not be added", {
+        code: "record_not_found",
+        message: "Record could not be added",
+      }),
+    ),
+  );
   expect(await within(dialog).findByRole("alert")).toHaveTextContent(
     "Record could not be added",
   );

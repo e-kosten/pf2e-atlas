@@ -471,7 +471,8 @@ function useEncounterMutationState<View extends EncounterSettingsView>(
       const conflict =
         (command.kind === "archive" && isArchiveConflict(error)) ||
         isEncounterConflict(error) ||
-        (command.kind === "gm-adjustment" && isArtifactGenerationChanged(error));
+        ((command.kind === "gm-adjustment" || command.kind === "add-record") &&
+          isArtifactGenerationChanged(error));
       const uncertain =
         (command.kind === "archive" ||
           command.kind === "initiative" ||

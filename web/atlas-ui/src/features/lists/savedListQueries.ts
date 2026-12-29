@@ -47,7 +47,7 @@ export function invalidateSavedListQueries(
   return invalidateSavedReads(client, affected, publish);
 }
 
-function savedListsKey(includeArchived: boolean) {
+export function savedListsKey(includeArchived: boolean) {
   return includeArchived ? ["saved-lists", "all"] : ["saved-lists"];
 }
 

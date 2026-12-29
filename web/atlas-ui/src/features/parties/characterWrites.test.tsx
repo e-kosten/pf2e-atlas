@@ -1,3 +1,4 @@
+import { AtlasConnectionError } from "../../api/availability";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   cleanup,
@@ -12,6 +13,7 @@ import type { ReactNode } from "react";
 import { AtlasApiError } from "../../api/apiError";
 import type { CharacterSheetView } from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
+import { cacheParty } from "./useParties";
 import { CharacterEditor } from "./CharacterEditor";
 import { refreshCharacters } from "./characterQueries";
 import { CharacterPicker } from "./CharacterPicker";
@@ -63,6 +65,30 @@ beforeEach(() => {
   api.getParties.mockResolvedValue({ parties: [] });
 });
 afterEach(cleanup);
+
+it("keeps a newer character when a late party edit returns the same roster revision", async () => {
+  const { client } = setup();
+  const key = ["parties", "roster", "party"];
+  const member = {
+    character_key: "pc",
+    name: "Aster",
+    character_revision: 4,
+    imported: false,
+  };
+  const roster = {
+    party_key: "party",
+    name: "New group",
+    revision: 2,
+    members: [member],
+  };
+  client.setQueryData(key, roster);
+  await cacheParty(client, {
+    ...roster,
+    members: [{ ...member, name: "Old name", character_revision: 3 }],
+  });
+  expect(client.getQueryData(key)).toEqual(roster);
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+});
 
 it.each([
   { name: "character", headerKey: ["character", "pc"] },
@@ -245,7 +271,9 @@ it("retries only the roster read after a confirmed add, then starts a new reques
     available: true,
   });
   api.getEncounterRevision
-    .mockRejectedValueOnce(new Error("Roster read interrupted"))
+    .mockRejectedValueOnce(
+      new AtlasConnectionError(false, new Error("Roster read interrupted")),
+    )
     .mockResolvedValue({ revision: 6 });
   const closed = vi.fn();
   render(

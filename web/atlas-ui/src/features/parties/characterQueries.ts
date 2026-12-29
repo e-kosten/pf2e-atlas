@@ -1,5 +1,6 @@
 import {
   characterKeys,
+  requireFreshRead,
   invalidateSavedReads,
   restartEncounterRoutes,
 } from "../../shared/queries/savedQueries";
@@ -29,11 +30,13 @@ function characterDirectoryQuery() {
 
 export function reviewCharacterDirectory(client: QueryClient) {
   void client.cancelQueries({ queryKey: characterKeys.directory, exact: true });
-  return client.fetchQuery({
-    ...characterDirectoryQuery(),
-    staleTime: 0,
-    retry: false,
-  });
+  return requireFreshRead(client, characterKeys.directory, () =>
+    client.fetchQuery({
+      ...characterDirectoryQuery(),
+      staleTime: 0,
+      retry: false,
+    }),
+  );
 }
 
 export function useCharacter(characterKey: string) {
@@ -75,7 +78,8 @@ export function refreshCharacters(
     }
     // Encounter projections don't expose their underlying character keys.
     // Include unresolved identities and refresh the roster when a PC can be affected.
-    if (kind === "encounter") return !encounterKey || ref === encounterKey;
+    if (kind === "encounter" || kind === "encounter-add-difficulty")
+      return !encounterKey || ref === encounterKey;
     return false;
   };
   const refresh = invalidateSavedReads(client, affected, () => {

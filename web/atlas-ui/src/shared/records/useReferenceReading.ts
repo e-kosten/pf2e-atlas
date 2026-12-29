@@ -1,4 +1,4 @@
-import { useRelatedFamily } from "./useRelatedFamily";
+import { useRelatedFamily, type RelatedProfile } from "./useRelatedFamily";
 import { useContextualBack } from "../../app/contextualBack";
 import { isJournalPassage } from "./journalPassage";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
@@ -75,7 +75,10 @@ export function useReferenceReading(
   epoch = 0,
   ownerGeneration?: string | null,
   sectionRenderingRecord?: string,
-  includeCharacterSheet = false,
+  {
+    includeCharacterSheet = false,
+    relatedProfile,
+  }: { includeCharacterSheet?: boolean; relatedProfile?: RelatedProfile } = {},
 ) {
   const [session, dispatch] = useReducer(
     (
@@ -165,35 +168,30 @@ export function useReferenceReading(
       }),
     [epoch],
   );
-  const renderSections =
-    (sectionRenderingRecord !== undefined &&
-      sectionRenderingRecord === request?.navigation.record_key) ||
-    isJournalPassage(request?.landing);
-  const includeSimilarityFamily = useRelatedFamily();
-  const parentOptions = recordDetailQueryOptions(
-    request?.navigation.record_key ?? null,
-    request?.navigation,
-    generation,
-    request?.fields,
-    renderSections,
-    includeCharacterSheet,
-    includeSimilarityFamily,
+  const includeSimilarityFamily = useRelatedFamily(relatedProfile);
+  // Preparing a selection must populate exactly the query that will own
+  // the new parent after commit, including opt-in root metadata.
+  const parentQueryOptions = useCallback(
+    (selection: ReadingRequest | null, basis?: string | null) =>
+      recordDetailQueryOptions(
+        selection?.navigation.record_key ?? null,
+        selection?.navigation,
+        basis,
+        selection?.fields,
+        (sectionRenderingRecord !== undefined &&
+          sectionRenderingRecord === selection?.navigation.record_key) ||
+          isJournalPassage(selection?.landing),
+        includeCharacterSheet,
+        includeSimilarityFamily,
+      ),
+    [sectionRenderingRecord, includeCharacterSheet, includeSimilarityFamily],
   );
+  const parentOptions = parentQueryOptions(request, generation);
   const client = useQueryClient();
   // A cold link may already have opened this exact document. Preserve its
   // original freshness when a result from the same collection selects it.
   const currentOptions =
-    generation && request
-      ? recordDetailQueryOptions(
-          request.navigation.record_key,
-          request.navigation,
-          undefined,
-          request.fields,
-          renderSections,
-          includeCharacterSheet,
-          includeSimilarityFamily,
-        )
-      : undefined;
+    generation && request ? parentQueryOptions(request) : undefined;
   const latest = currentOptions
     ? client.getQueryState<RecordDetailView>(currentOptions.queryKey)
     : undefined;
@@ -291,6 +289,7 @@ export function useReferenceReading(
     }
   };
   return {
+    parentQueryOptions,
     inspectJournalPage,
     changeRank: (navigation: RecordNavigationView) =>
       dispatch({

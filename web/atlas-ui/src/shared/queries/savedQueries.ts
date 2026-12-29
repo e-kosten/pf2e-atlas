@@ -15,8 +15,31 @@ export function invalidateSavedReads(
   });
 }
 
+// With a warm cache, cancelQueries can resolve an in-flight fetch with
+// the reverted value. A write confirmation must observe an actual update.
+export async function requireFreshRead<T>(
+  client: QueryClient,
+  queryKey: readonly unknown[],
+  read: () => Promise<T>,
+): Promise<T> {
+  const previous = client.getQueryState(queryKey)?.dataUpdateCount ?? 0;
+  await read();
+  const current = client.getQueryState<T>(queryKey);
+  if (
+    !current ||
+    current.data === undefined ||
+    current.status !== "success" ||
+    current.isInvalidated ||
+    current.fetchStatus !== "idle" ||
+    current.dataUpdateCount <= previous
+  )
+    throw new Error("Another refresh interrupted this read. Try again.");
+  return current.data;
+}
+
 export const encounterKeys = {
   directory: ["encounters"] as const,
+  comparisons: (key?: string) => ["encounter-add-difficulty", key] as const,
   detail: (key?: string) => ["encounter", key] as const,
   settings: (key: string) => ["encounter-settings", key] as const,
   route: (slug: string, navigation: string) =>

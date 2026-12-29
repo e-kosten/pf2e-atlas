@@ -1,11 +1,20 @@
-import { useSearchProfile } from "../search/SearchProfileContext";
+import {
+  useSearchProfile,
+  type SearchProfileSelection,
+} from "../search/SearchProfileContext";
 import {
   hasCoreSourcePreference,
   similarityFromPreferences,
 } from "../search/similarityState";
 
-export function useRelatedFamily() {
-  const profile = useSearchProfile();
+export type RelatedProfile = Pick<
+  SearchProfileSelection,
+  "id" | "storedVectors" | "preferences"
+>;
+
+export function useRelatedFamily(owner?: RelatedProfile) {
+  const inherited = useSearchProfile();
+  const profile = owner ?? inherited;
   return (
     profile.id !== null &&
     profile.storedVectors &&

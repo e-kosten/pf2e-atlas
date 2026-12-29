@@ -1,3 +1,5 @@
+import { refreshOpenEncounter } from "./encounterQueries";
+import { createAtlasQueryClient } from "../../app/queryClient";
 import * as api from "../../api/atlasApi";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider, Form, InputNumber, Select } from "antd";
@@ -345,3 +347,73 @@ it("checks the scenario, form and owner again before creating the guarded comman
   expect(result.current.commandFor(addition)).toBeNull();
   expect(compare).toHaveBeenCalledTimes(2);
 });
+
+it.each(["pending", "warm"])(
+  "replaces a %s destination comparison after another tab saves",
+  async (phase) => {
+    const client = createAtlasQueryClient();
+    const addition = { record_ref: "hazards:trap", quantity: 1 };
+    let revision = 1;
+    const compare = vi
+      .spyOn(api, "compareEncounterAddition")
+      .mockImplementation(async () => ({
+        encounter_key: "owned",
+        record_key: addition.record_ref,
+        revision,
+        artifact_generation: "g",
+        current,
+        projected: current,
+      }));
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    if (phase === "pending")
+      compare.mockImplementationOnce(async () => {
+        await held;
+        return {
+          encounter_key: "owned",
+          record_key: addition.record_ref,
+          revision: 1,
+          artifact_generation: "g",
+          current,
+          projected: current,
+        };
+      });
+    const { result } = renderHook(
+      () =>
+        useEncounterAddition({
+          encounterKey: "owned",
+          addition,
+          recordName: "Trap",
+          disabled: false,
+        }),
+      {
+        wrapper: ({ children }) => (
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        ),
+      },
+    );
+    await waitFor(() => expect(compare).toHaveBeenCalledOnce());
+    if (phase === "warm")
+      await waitFor(() =>
+        expect(result.current.commandFor(addition)?.expected_revision).toBe(1),
+      );
+    const old = result.current;
+    revision = 2;
+    await act(async () => {
+      const refreshing = refreshOpenEncounter(client, "owned");
+      expect(old.commandFor(addition)).toBeNull();
+      await refreshing;
+    });
+    await waitFor(() =>
+      expect(result.current.commandFor(addition)?.expected_revision).toBe(2),
+    );
+    await act(async () => {
+      release();
+      await held;
+    });
+    expect(result.current.commandFor(addition)?.expected_revision).toBe(2);
+    expect(compare).toHaveBeenCalledTimes(2);
+  },
+);

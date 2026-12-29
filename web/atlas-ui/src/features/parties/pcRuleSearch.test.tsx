@@ -36,6 +36,7 @@ const api = vi.hoisted(() => ({
   getCharacterSheet: vi.fn(),
   getCharacterImportDetails: vi.fn(),
   getEncounterPcReference: vi.fn(),
+  setEncounterPcReference: vi.fn(),
   searchPage: vi.fn(),
   getRecordDetail: vi.fn(),
   savePcAbilityLink: vi.fn(),
@@ -661,7 +662,7 @@ it("returns focus to the encounter association when the open details character c
 
   await act(async () =>
     client.setQueryData(
-      ["pc-reference", "encounter", "encounter", "participant"],
+      ["pc-reference", "encounter", "encounter", "participant", 2],
       replacement,
     ),
   );
@@ -673,6 +674,36 @@ it("returns focus to the encounter association when the open details character c
     expect(screen.getByRole("button", { name: "Change character" })).toHaveFocus();
   });
   expect(api.getCharacterImportDetails).toHaveBeenCalledTimes(1);
+});
+
+it("checks the actual PC link after losing the response to a detach", async () => {
+  api.setEncounterPcReference.mockRejectedValueOnce(new Error("Response lost"));
+  api.getEncounterPcReference
+    .mockResolvedValueOnce({ reference: character })
+    .mockResolvedValue({ reference: null });
+  render(
+    <Harness>
+      <PcCharacterDrawer
+        location={{
+          encounterKey: "encounter",
+          participantKey: "participant",
+          revision: 2,
+        }}
+        name={character.name}
+        encounterHp={{
+          effective_max_hp: { state: "missing", value: null, adjustment: null },
+          temporary_hp: 0,
+        }}
+      />
+    </Harness>,
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Detach" }));
+  await screen.findByText("Could not update character link");
+  expect(
+    await screen.findByRole("button", { name: "Attach to character" }),
+  ).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Detach" })).toBeNull();
+  expect(api.setEncounterPcReference).toHaveBeenCalledTimes(1);
 });
 
 async function openAbilities() {

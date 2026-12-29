@@ -1,3 +1,4 @@
+import { encounterKeys } from "../../shared/queries/savedQueries";
 import { readEncounterReview, reviewGuards } from "./reviewSnapshot";
 import { useRouter } from "@tanstack/react-router";
 import { useContextualBack } from "../../app/contextualBack";
@@ -6,7 +7,10 @@ import { canFocusTabElement } from "../../app/DesktopTabContext";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { WorkspaceContextBar } from "../../shared/layout/WorkspaceContextBar";
-import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
+import {
+  referenceQueryMeta,
+  refreshPublishedReference,
+} from "../../shared/queries/referenceQueries";
 import { restoreOverlayFocus } from "../../shared/ui/overlays/restoreOverlayFocus";
 import { EncounterRecoveryModal } from "./EncounterRecoveryModal";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
@@ -585,6 +589,22 @@ function EncounterDetail({ route, onCloseDirectEditor }: EncounterDetailViewProp
             filterHeaderActions={difficulty && <EncounterDifficulty {...difficulty} />}
             filter={
               <EncounterRosterPane
+                onRefreshAddition={async () => {
+                  const result = await encounter.refetch();
+                  if (!result.isSuccess) return;
+                  const latest = result.data;
+                  if (
+                    latest.artifact_generation !== encounter.data?.artifact_generation
+                  ) {
+                    await refreshPublishedReference(client, false);
+                  } else if (latest.revision === encounter.data?.revision) {
+                    await client.invalidateQueries({
+                      queryKey: encounterKeys.comparisons(
+                        latest.encounter.encounter_key,
+                      ),
+                    });
+                  }
+                }}
                 key={encounter.data.encounter.encounter_key}
                 pending={mutations.pending}
                 encounterSummary={encounterSummary ?? undefined}

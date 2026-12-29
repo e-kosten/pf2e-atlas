@@ -2527,6 +2527,58 @@ describe("encounter views", () => {
     expect(apiMocks.updateEncounterParticipant).not.toHaveBeenCalled();
   });
 
+  it("rechecks the open encounter after conflicts during comparison and submission", async () => {
+    const stale = (revision: number) => {
+      serverEncounter = { ...serverEncounter, revision };
+      throw new AtlasApiError(409, "Stale", {
+        code: "encounter_participant_conflict",
+        message: "Stale",
+        retryable: false,
+      });
+    };
+    apiMocks.compareEncounterAddition.mockImplementationOnce(async () => stale(7));
+    apiMocks.addEncounterRecordParticipant.mockImplementationOnce(async () => stale(8));
+    render(<EncounterDetailView route={{ slug: "ambush" }} />, {
+      wrapper: queryClientWrapper(),
+    });
+    const open = await screen.findByRole("button", { name: "Add participants" });
+    await waitFor(() => expect(open).toBeEnabled());
+    fireEvent.click(open);
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Add creature or hazard…" }),
+    );
+    const dialog = within(
+      await screen.findByRole("dialog", { name: "Add creature or hazard" }),
+    );
+    const search = dialog.getByRole("searchbox", { name: "Search records" });
+    fireEvent.change(search, { target: { value: "goblin" } });
+    fireEvent.keyDown(search, { key: "Enter", keyCode: 13 });
+    fireEvent.click((await dialog.findByText("Goblin Warrior")).closest("a")!);
+    const retry = await dialog.findByRole("button", { name: "Retry" });
+    const add = () => dialog.getByRole("button", { name: "Add" });
+    expect(add()).toBeDisabled();
+    fireEvent.click(retry);
+    for (const revision of [7, 8]) {
+      await waitFor(() =>
+        expect(apiMocks.compareEncounterAddition).toHaveBeenCalledWith(
+          "encounter_ambush",
+          expect.objectContaining({ expected_revision: revision }),
+          expect.any(AbortSignal),
+        ),
+      );
+      await waitFor(() => expect(add()).toBeEnabled());
+      expect(search).toHaveValue("goblin");
+      fireEvent.click(add());
+      await waitFor(() =>
+        expect(apiMocks.addEncounterRecordParticipant).toHaveBeenLastCalledWith(
+          "encounter_ambush",
+          expect.objectContaining({ expected_revision: revision }),
+        ),
+      );
+    }
+    expect(apiMocks.addEncounterRecordParticipant).toHaveBeenCalledTimes(2);
+  });
+
   it("searches before adding a record-backed participant", async () => {
     render(<EncounterDetailView route={{ slug: "ambush" }} />, {
       wrapper: queryClientWrapper(),

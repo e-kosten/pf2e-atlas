@@ -10,6 +10,7 @@ import {
   knownFact,
 } from "../../test/fixtures";
 import { retireReferenceQueries } from "../queries/referenceQueries";
+import { DEFAULT_SEARCH_PREFERENCES } from "../search/searchPreferences";
 import { usePreparedReferenceSelection } from "./usePreparedReferenceSelection";
 import { useRecordDetail } from "./useRecordDetail";
 import { rootNavigation, useReferenceReading } from "./useReferenceReading";
@@ -557,6 +558,51 @@ it("does not lend a retired document after Activity suspension misses the remova
     expect(result.current.error?.message).toBe("New reference offline"),
   );
   expect(result.current.detail).toBeUndefined();
+});
+
+it("prepares the exact Related query used by the committed reader", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
+  });
+  const parent = detailFixture("actors:ghoul");
+  api.mockResolvedValue(parent);
+  const { result } = renderHook(
+    () => {
+      const reading = useReferenceReading(null, true, 0, undefined, undefined, {
+        relatedProfile: {
+          id: "bge-base",
+          storedVectors: true,
+          preferences: {
+            ...DEFAULT_SEARCH_PREFERENCES,
+            sourceSectionsByFamily: { npc: "core" },
+          },
+        },
+      });
+      return {
+        reading,
+        selection: usePreparedReferenceSelection(reading, true, "research", null),
+      };
+    },
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await act(async () =>
+    result.current.selection.select({
+      request: { navigation: rootNavigation("actors:ghoul") },
+      name: "Ghoul",
+      generation: null,
+      commit: vi.fn(),
+    }),
+  );
+  expect(result.current.reading.detail).toEqual(parent);
+  expect(api).toHaveBeenCalledWith(
+    expect.objectContaining({ include_similarity_family: true }),
+    expect.any(AbortSignal),
+  );
+  expect(api).toHaveBeenCalledOnce();
 });
 
 it("prepares an unpinned selection and its generation-bound fallback before committing", async () => {

@@ -127,6 +127,39 @@ describe("useSearchWorkspace", () => {
     history.replaceState(null, "", "/");
   });
 
+  it("requests the Related family from the owning Search profile when Core is selected", async () => {
+    seedSearchUrl("fireball");
+    apiMocks.getRecordDetail.mockResolvedValue({
+      ...detailFixture("spell:fireball"),
+      artifact_generation: "generation-a",
+    });
+    apiMocks.searchPage.mockResolvedValue(searchResultsPage(["spell:fireball"]));
+    const { result } = renderHook(
+      () =>
+        useSearchWorkspace({
+          searchProfile: "bge-base",
+          searchPreferences: {
+            ...DEFAULT_SEARCH_PREFERENCES,
+            sourceSectionsByFamily: { spell: "core" },
+          },
+        }),
+      { wrapper: queryClientWrapper() },
+    );
+    await waitFor(() =>
+      expect(result.current.resultPage?.rows[0].record.record_key).toBe(
+        "spell:fireball",
+      ),
+    );
+    act(() => result.current.selectRecord("spell:fireball"));
+    await waitFor(() =>
+      expect(apiMocks.getRecordDetail).toHaveBeenCalledWith(
+        expect.objectContaining({ include_similarity_family: true }),
+        expect.any(AbortSignal),
+      ),
+    );
+    expect(apiMocks.getSimilarityParts).not.toHaveBeenCalled();
+  });
+
   it("offers a correction beside populated results and restores the original query on Back", async () => {
     seedSearchUrl("spellls that let me tleeport");
     const ranked = deferred<SearchResultsPage>();

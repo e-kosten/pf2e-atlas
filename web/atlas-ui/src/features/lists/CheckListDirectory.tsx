@@ -2,7 +2,8 @@ import { useRouter } from "@tanstack/react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AtlasApiError, getSavedListItemNote } from "../../api/atlasApi";
 import { Button, Typography } from "antd";
-import { useSavedLists } from "./savedListQueries";
+import { requireFreshRead } from "../../shared/queries/savedQueries";
+import { savedListsKey, useSavedLists } from "./savedListQueries";
 import { listDestination } from "../../app/destinations";
 import { destinationHref } from "../../app/navigation";
 
@@ -11,7 +12,7 @@ export function CheckListDirectory({
   attachment,
 }: {
   onChecked: () => void;
-  attachment?: { name: string; recordKey: string };
+  attachment?: { name: string; recordKey: string; listKey?: string };
 }) {
   const atlasRouter = useRouter();
   const client = useQueryClient();
@@ -19,13 +20,23 @@ export function CheckListDirectory({
   const check = useMutation({
     retry: false,
     mutationFn: async () => {
-      const result = await lists.refetch({ throwOnError: true });
-      await client.invalidateQueries({ queryKey: ["saved-lists"], exact: true });
-      const directory = result.data!.lists;
+      // Tag suggestions may still be loading a pre-create directory.
+      void client.cancelQueries({ queryKey: ["saved-lists"] });
+      void client.invalidateQueries({ queryKey: ["saved-lists"], exact: true });
+      const { lists: directory } = await requireFreshRead(
+        client,
+        savedListsKey(true),
+        async () => (await lists.refetch({ throwOnError: true })).data!,
+      );
       // Only inspect an exact candidate. A name match cannot prove this
       // attempt created it, so never retry or select it automatically.
       const list =
-        attachment && directory.find((item) => item.name === attachment.name);
+        attachment &&
+        directory.find((item) =>
+          attachment.listKey
+            ? item.list_key === attachment.listKey
+            : item.name === attachment.name,
+        );
       if (!attachment || !list) return { directory };
       let present;
       try {

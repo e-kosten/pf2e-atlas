@@ -176,3 +176,21 @@ it("cancels an inactive settings request before an addition and keeps the full r
   expect(client.getQueryData(["encounter-settings", "owned"])).toBeUndefined();
   expect(api.getEncounter).toHaveBeenCalledOnce();
 });
+
+it("never confirms a canceled canonical refresh with its prior warm value", async () => {
+  const client = createClient();
+  const key = ["encounter", "owned"];
+  client.setQueryData(key, view(20, 1));
+  api.getEncounter.mockResolvedValueOnce(view(20, 1));
+  const tab = renderHook(() => useCanonicalEncounter("owned"), {
+    wrapper: mount(client),
+  });
+  await waitFor(() => expect(tab.result.current.isFetching).toBe(false));
+  const held = deferred<EncounterDetailView>();
+  api.getEncounter.mockReturnValueOnce(held.promise);
+  const pending = refreshEncounterForAddition(client, "owned");
+  await client.cancelQueries({ queryKey: key });
+  await expect(pending).rejects.toThrow();
+  held.resolve(view(15, 2));
+  expect(client.getQueryData(key)).toEqual(view(20, 1));
+});

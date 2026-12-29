@@ -426,7 +426,14 @@ export function useSearchWorkspace({
     retrieval.epoch,
     undefined,
     undefined,
-    true,
+    {
+      includeCharacterSheet: true,
+      relatedProfile: {
+        id: searchProfile,
+        storedVectors: searchProfileStored,
+        preferences: searchPreferences,
+      },
+    },
   );
   const inspectReading = reading.select;
   const positions = useBrowsePositions();

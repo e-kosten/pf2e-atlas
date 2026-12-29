@@ -283,7 +283,7 @@ function AddToRecordModal({
   const waitingForDraft =
     newEncounter &&
     (!reviewed || (scenario && !reviewed.projected.prepared_creature_choice));
-  const listBlocked = listCreateUncertain && !directoryChecked;
+
   const choices =
     selected && !destinations.some((item) => item.key === selected.key)
       ? [selected, ...destinations]
@@ -387,6 +387,7 @@ function AddToRecordModal({
       }
       if (!destination) throw new Error("Choose a destination.");
       if (kind === "list") {
+        setDirectoryChecked(false);
         const receipt = await addSavedListItem(destination.key, {
           record_ref: recordKey,
           ...(note ? { note } : {}),
@@ -460,12 +461,26 @@ function AddToRecordModal({
       inFlight.current = false;
     },
   });
+  const attachmentUncertain =
+    kind === "list" &&
+    !creating &&
+    !!selected &&
+    !submit.variables?.name &&
+    submit.isError &&
+    isUnconfirmedMutation(submit.error);
+  const listBlocked = (listCreateUncertain || attachmentUncertain) && !directoryChecked;
   const nameConflict =
     creating && kind === "list"
       ? listNameConflictHelp(submit.error, atlasRouter)
       : undefined;
   const run = (name?: string) => {
-    if (inFlight.current || paused || (!frozen && !creating && !selected)) return;
+    if (
+      inFlight.current ||
+      paused ||
+      listBlocked ||
+      (!frozen && !creating && !selected)
+    )
+      return;
     inFlight.current = true;
     submit.mutate({
       name,
@@ -844,40 +859,50 @@ function AddToRecordModal({
           <ErrorNotice
             error={submit.error}
             outcome={
-              createdList
-                ? "saved"
-                : frozen || listCreateUncertain
-                  ? "uncertain"
-                  : undefined
+              attachmentUncertain
+                ? "uncertain"
+                : createdList
+                  ? "saved"
+                  : frozen || listCreateUncertain
+                    ? "uncertain"
+                    : undefined
             }
             description={
-              listCreateUncertain
-                ? "Check the list directory and look for this record in the new list before trying again."
-                : submit.error instanceof AtlasApiError &&
-                    submit.error.appError?.code === "encounter_turn_conflict"
-                  ? "The encounter changed. Review the updated addition before trying again."
-                  : undefined
+              attachmentUncertain
+                ? "Check whether the record is in the list before trying again."
+                : listCreateUncertain
+                  ? "Check the list directory and look for this record in the new list before trying again."
+                  : submit.error instanceof AtlasApiError &&
+                      submit.error.appError?.code === "encounter_turn_conflict"
+                    ? "The encounter changed. Review the updated addition before trying again."
+                    : undefined
             }
             action={
-              listCreateUncertain && (
+              (listCreateUncertain || attachmentUncertain) && (
                 <CheckListDirectory
-                  attachment={{ name: submit.variables?.name ?? "", recordKey }}
+                  attachment={{
+                    name: submit.variables?.name ?? "",
+                    recordKey,
+                    listKey: attachmentUncertain ? selected?.key : undefined,
+                  }}
                   onChecked={() => setDirectoryChecked(true)}
                 />
               )
             }
             title={
-              createdList
-                ? `${selected?.name} was created. The record could not be added.`
-                : listCreateUncertain
-                  ? "List creation could not be confirmed"
-                  : unconfirmedCreation
-                    ? "Encounter creation could not be confirmed"
-                    : unconfirmed
-                      ? "Addition could not be confirmed"
-                      : creating
-                        ? `${kind === "list" ? "List" : "Encounter"} could not be created`
-                        : "Record could not be added"
+              attachmentUncertain
+                ? "List addition could not be confirmed"
+                : createdList
+                  ? `${selected?.name} was created. The record could not be added.`
+                  : listCreateUncertain
+                    ? "List creation could not be confirmed"
+                    : unconfirmedCreation
+                      ? "Encounter creation could not be confirmed"
+                      : unconfirmed
+                        ? "Addition could not be confirmed"
+                        : creating
+                          ? `${kind === "list" ? "List" : "Encounter"} could not be created`
+                          : "Record could not be added"
             }
           />
         )}

@@ -317,9 +317,15 @@ it("retains the reviewed creation request across a lost response and retries it 
 it("refreshes existing choices after an uncertain create so the same list can be selected", async () => {
   const later = { ...list, list_key: "list_second", name: "Cavern", slug: "cavern" };
   let committed = false;
-  api.getSavedLists.mockImplementation(async () => ({
-    lists: committed ? [list, later] : [list],
-  }));
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  api.getSavedLists.mockImplementation(async (archived) => {
+    if (committed) return { lists: [list, later] };
+    if (archived) await held;
+    return { lists: [list] };
+  });
   api.createSavedList.mockImplementation(async () => {
     committed = true;
     throw new Error("Lost response");
@@ -343,6 +349,10 @@ it("refreshes existing choices after an uncertain create so the same list can be
   expect(await screen.findByText("List creation could not be confirmed")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Check list directory" }));
   await screen.findByText(/Couldn’t check whether/);
+  await act(async () => {
+    release();
+    await held;
+  });
   expect(
     screen.getByRole("button", { name: "Create another list & add" }),
   ).toBeDisabled();
@@ -370,6 +380,32 @@ it("refreshes existing choices after an uncertain create so the same list can be
   );
   expect(api.createSavedList).toHaveBeenCalledOnce();
 });
+it("checks the exact destination after losing the response to an existing list addition", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  api.getSavedLists.mockResolvedValue({ lists: [list] });
+  api.addSavedListItem.mockRejectedValueOnce(new Error("Response lost"));
+  api.getSavedListItemNote.mockResolvedValue({
+    list_key: list.list_key,
+    record_key: creature.record_key,
+  });
+  setup(creature, null, client);
+  const picker = screen.getByRole("combobox", { name: "Saved list" });
+  await waitFor(() => expect(picker).toBeEnabled());
+  fireEvent.mouseDown(picker);
+  fireEvent.click(await screen.findByText(list.name));
+  const add = screen.getByRole("button", { name: "Add" });
+  fireEvent.click(add);
+  await screen.findByText("List addition could not be confirmed");
+  expect(add).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Check list directory" }));
+  await screen.findByText(/Record already in this list/);
+  expect(api.getSavedListItemNote).toHaveBeenCalledWith(
+    list.list_key,
+    creature.record_key,
+  );
+  expect(api.addSavedListItem).toHaveBeenCalledOnce();
+});
+
 it("reuses the new list after its record attachment fails", async () => {
   api.createSavedList.mockResolvedValue({
     list,

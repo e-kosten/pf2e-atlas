@@ -49,6 +49,7 @@ export function EncounterRosterPane({
   removingKey,
   loading,
   onAddRecord,
+  onRefreshAddition,
   onAddInitiativeEntry,
   initiativeEntryError,
   pending,
@@ -76,6 +77,7 @@ export function EncounterRosterPane({
   removingKey: string | null;
   removeError?: { participantKey: string; message: string };
   loading: boolean;
+  onRefreshAddition: () => Promise<void>;
   onAddRecord: (
     encounterKey: string,
     request: ReviewedRecordCommand,
@@ -509,7 +511,11 @@ export function EncounterRosterPane({
         compactOptions
         summary={
           difficulty && recordOpen ? (
-            <EncounterAddDifficulty review={comparison} value={difficulty.value} />
+            <EncounterAddDifficulty
+              review={comparison}
+              value={difficulty.value}
+              refreshBasis={onRefreshAddition}
+            />
           ) : undefined
         }
         status={

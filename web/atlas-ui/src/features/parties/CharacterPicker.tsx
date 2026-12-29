@@ -291,6 +291,7 @@ export function CharacterPicker({
                 : "Current roster could not load"
             }
             error={review.error}
+            outcome={needsEncounterRead ? "saved" : "changed"}
             action={
               <Button
                 disabled={busy}

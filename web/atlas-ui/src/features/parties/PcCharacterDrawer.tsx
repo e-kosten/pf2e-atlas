@@ -57,6 +57,7 @@ export function PcCharacterDrawer({
     "encounter",
     location.encounterKey,
     location.participantKey,
+    location.revision,
   ];
   const reference = useQuery({
     queryKey,
@@ -88,7 +89,7 @@ export function PcCharacterDrawer({
         expected_encounter_revision: encounter.revision,
         association,
       }),
-    onSuccess: async (_receipt, { encounter }) => {
+    onSettled: async (_receipt, _error, { encounter }) => {
       ruleLinks.current?.retire();
       await Promise.all([
         invalidateSavedReads(
@@ -102,12 +103,10 @@ export function PcCharacterDrawer({
       ]);
       setEditingAssociation(false);
     },
-    onError: (_error, { encounter }) => {
-      void refreshOpenEncounter(client, encounter.encounterKey);
-    },
   });
 
-  const busy = save.isPending || attach.isPending;
+  const saving = save.isPending || attach.isPending;
+  const busy = saving || reference.isError || reference.isFetching;
   const associationOptions = characters.data?.characters.map((character) => ({
     value: character.character_key,
     label: [
@@ -214,8 +213,8 @@ export function PcCharacterDrawer({
         ruleLinks.current?.retire();
         setClosing(true);
       }}
-      closable={!busy}
-      keyboard={!busy}
+      closable={!saving}
+      keyboard={!saving}
       mask={{ closable: !busy }}
       afterOpenChange={(open) => {
         if (!open) {
@@ -276,7 +275,9 @@ export function PcCharacterDrawer({
             revision={doc.character_revision}
             doc={doc}
             link={save}
-            blocked={paused || attach.isPending}
+            blocked={
+              paused || attach.isPending || reference.isError || reference.isFetching
+            }
           />
         </Fragment>
       )}
