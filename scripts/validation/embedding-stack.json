@@ -1,6 +1,12 @@
 {
   "packages": [
     {
+      "checksum": "7679245cd188023e2341351faff056aac362e0505e09310a673de79df2b5fce3",
+      "name": "bitcannon",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.1"
+    },
+    {
       "checksum": "5614204febbc33cc07a2806aa6440b904ac012b68eecc37f4493ea4a76455a3d",
       "name": "daachorse",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
@@ -13,7 +19,7 @@
       "version": "0.1.10"
     },
     {
-      "checksum": "44a9bc53955bbc057a9df08b50218b297ff24aa791f3559d0cce5696cdd425ab",
+      "checksum": "9079e365240f4191222f37f38e3f0fb5342fd39d7f770b32dbfefcf591575777",
       "dependencies": [
         "ndarray",
         "ort",
@@ -21,11 +27,58 @@
         "serde",
         "serde_json",
         "thiserror",
-        "tokenizers"
+        "tokenizers 1.0.1"
       ],
       "name": "fastembed",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
-      "version": "7.6.1"
+      "version": "8.1.2"
+    },
+    {
+      "checksum": "5a9dfcf92104a9752d8dbac1879032a51873d7cebcf7e4cb2bdd0513e069440f",
+      "name": "hifijson",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.5.1"
+    },
+    {
+      "checksum": "12f9cf5f235641ed274641dd81c3f28d870e276763d0797aeeab72317b1c646f",
+      "dependencies": [
+        "icu_collections",
+        "icu_normalizer_data",
+        "icu_properties",
+        "icu_provider",
+        "smallvec",
+        "zerovec"
+      ],
+      "name": "icu_normalizer",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "2.3.0"
+    },
+    {
+      "checksum": "1563da1ed3e0b3bf3d74c9b85917ac9c56464d2f57242270c09c9e752f8021a0",
+      "name": "icu_normalizer_data",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "2.3.0"
+    },
+    {
+      "checksum": "7e7ca276ad3145661a65914e6daf131ca5120cd3dcee8f8f3214b8875184a148",
+      "dependencies": [
+        "displaydoc",
+        "icu_collections",
+        "icu_locale_core",
+        "icu_properties_data",
+        "icu_provider",
+        "zerotrie",
+        "zerovec"
+      ],
+      "name": "icu_properties",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "2.3.0"
+    },
+    {
+      "checksum": "e590f038c1464a96894fd6d10127e90a8be4509f56ff7ecef851b15cee0b7caa",
+      "name": "icu_properties_data",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "2.3.0"
     },
     {
       "checksum": "a06de3016e9fae57a36fd14dba131fccf49f74b40b7fbdb472f96e361ec71a08",
@@ -99,6 +152,27 @@
       "version": "2.0.0-rc.15"
     },
     {
+      "checksum": "0d2381547e2e36c72a455c1cc418d5c60ecd6e94f4819d7560456108e99a4efa",
+      "dependencies": [
+        "bitvec",
+        "colored 3.1.1",
+        "fastrand",
+        "fxhash",
+        "itertools 0.15.0",
+        "log",
+        "mem_dbg",
+        "prefetch-index",
+        "rand 0.10.5",
+        "rand_chacha 0.10.1",
+        "rdst",
+        "tempfile",
+        "xxhash-rust"
+      ],
+      "name": "ptr_hash",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "2.1.5"
+    },
+    {
       "checksum": "e10754a14b9137dd7b1e3e5b0493cc9171fdd105e0ab477f51b72e7f3ac0e276",
       "dependencies": [
         "aho-corasick",
@@ -141,11 +215,58 @@
         "memchr",
         "strum",
         "thiserror",
-        "tokenizers"
+        "tokenizers 0.23.2"
       ],
       "name": "text-splitter",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "version": "0.33.6"
+    },
+    {
+      "checksum": "b0f1d01982c7518aad345d974c827a9a5bd9ab941a202cef7029e100c8d44bb4",
+      "dependencies": [
+        "bitcannon",
+        "serde_json",
+        "thiserror"
+      ],
+      "name": "tk-convert",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.1"
+    },
+    {
+      "checksum": "92c82333d65a7fa54de488d7b90748b2a624a2d14758cef29f8eb0edefd8d9d0",
+      "dependencies": [
+        "ahash",
+        "bitcannon",
+        "dary_heap",
+        "icu_normalizer",
+        "icu_properties",
+        "log",
+        "memchr",
+        "ptr_hash",
+        "rand 0.10.5",
+        "rayon",
+        "spm_precompiled",
+        "thiserror",
+        "unicode-segmentation",
+        "unicode_categories",
+        "wide",
+        "yada"
+      ],
+      "name": "tk-encode",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.1"
+    },
+    {
+      "checksum": "84cbc65adb8e57b2a8b46e9e7c3848822b2d7315681323cf8a4ffa495ec57506",
+      "dependencies": [
+        "base64 0.22.1",
+        "bitcannon",
+        "hifijson",
+        "tk-encode"
+      ],
+      "name": "tk-serialize",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.1"
     },
     {
       "checksum": "7afbf6e88718afcc138bad01d6ccc3051dbbc3b2ce9793d8b8a3aeb610969cfc",
@@ -181,6 +302,17 @@
       "version": "0.23.2"
     },
     {
+      "checksum": "6fa997010043d6c418dd332b62c93dbe4b4f1a024cf0255d6f9e7297c7aa9b5b",
+      "dependencies": [
+        "tk-convert",
+        "tk-encode",
+        "tk-serialize"
+      ],
+      "name": "tokenizers",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "1.0.1"
+    },
+    {
       "checksum": "43f613e4fa046e69818dd287fdc4bc78175ff20331479dab6e1b0f98d57062de",
       "dependencies": [
         "smallvec"
@@ -194,6 +326,18 @@
       "name": "unicode-segmentation",
       "source": "registry+https://github.com/rust-lang/crates.io-index",
       "version": "1.13.2"
+    },
+    {
+      "checksum": "39ec24b3121d976906ece63c9daad25b85969647682eee313cb5779fdd69e14e",
+      "name": "unicode_categories",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.1.1"
+    },
+    {
+      "checksum": "53c3bb06259642a57b4ea1bf2a8260f7d94b7b78a096c46f193318918d925f61",
+      "name": "yada",
+      "source": "registry+https://github.com/rust-lang/crates.io-index",
+      "version": "0.7.0"
     }
   ],
   "workspace_dependencies": {
@@ -202,7 +346,11 @@
       "features": [
         "ort-download-binaries-rustls-tls"
       ],
-      "version": "=7.6.1"
+      "version": "=8.1.2"
+    },
+    "inference-tokenizers": {
+      "package": "tokenizers",
+      "version": "=1.0.1"
     },
     "text-splitter": {
       "default-features": false,

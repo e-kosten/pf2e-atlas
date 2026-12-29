@@ -155,13 +155,24 @@ class Routing(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "pin is missing"):
             self.select("HEAD", False)
 
+    def test_inference_tokenizer_and_native_tokenizer_have_independent_receipts(self):
+        snapshot = STACK["snapshot"]()
+        declarations = snapshot["workspace_dependencies"]
+        self.assertEqual(declarations["inference-tokenizers"]["package"], "tokenizers")
+        versions = {row["version"] for row in snapshot["packages"] if row["name"] == "tokenizers"}
+        self.assertEqual(versions, {declarations[key]["version"].removeprefix("=")
+                                    for key in ("tokenizers", "inference-tokenizers")})
+
     def test_transitive_tokenizer_update_runs_matrix(self):
         lockfile = self.root / "Cargo.lock"
-        lockfile.write_text(lockfile.read_text().replace(
-            'name = "unicode-normalization-alignments"\nversion = "',
-            'name = "unicode-normalization-alignments"\nversion = "fixture-',
-        ))
-        self.assertEqual(self.select("HEAD", False)["model"], STACK["FULL_MATRIX"])
+        original = lockfile.read_text()
+        for package in ("unicode-normalization-alignments", "tk-encode", "tk-serialize", "tk-convert",
+                        "icu_normalizer_data"):
+            with self.subTest(package=package):
+                marker = f'name = "{package}"\nversion = "'
+                lockfile.write_text(original.replace(marker, marker + "fixture-"))
+                self.assertEqual(self.select("HEAD", False)["model"], STACK["FULL_MATRIX"])
+                self.assertTrue(STACK["probe_depth"]("HEAD")["near_limit"])
 
     def test_daachorse_only_update_requires_review_and_runs_matrix(self):
         before = STACK["snapshot"]()

@@ -63,11 +63,14 @@ impl TextEmbeddingTokenizer {
             return Err(EmbeddingError::EmptyInput);
         }
         let actual = self.count_tokens(rendered, true)?;
-        let max = self.spec.max_input_tokens.unwrap_or(512);
+        let max = self.max_input_tokens();
         if actual > max {
             return Err(EmbeddingError::TokenBudgetExceeded { actual, max });
         }
         Ok(actual)
+    }
+    pub(crate) fn max_input_tokens(&self) -> usize {
+        self.spec.max_input_tokens.unwrap_or(512)
     }
     pub(crate) fn tokenizer(&self) -> &Tokenizer {
         &self.tokenizer
