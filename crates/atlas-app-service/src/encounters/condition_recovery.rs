@@ -1,6 +1,6 @@
 //! Lifecycle commands prepare source facts once and save check outcomes with consequences.
 use super::conditions::ConditionRule;
-use super::event_execution::EncounterEvent;
+use super::event_execution::{EncounterEvent, Target, execute_receipt};
 use super::{rules, workflow};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::*;
@@ -24,43 +24,30 @@ impl AtlasAppService {
         request: ApplyConditionLifecycleRequest,
     ) -> AppServiceResult<ConditionLifecycleResultView> {
         let intent = serde_json::json!({"action":"condition_lifecycle","request":request});
-        let (snapshot, pending) = self.with_state(|session| {
-            let store = session.local_state()?;
-            let encounter = store
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            if let Some(receipt) = store.encounters().condition_event_receipt(
-                &encounter.encounter.encounter_key,
-                &request.request_id,
-                &intent,
-            )? {
-                return Ok((Err(receipt), vec![]));
-            }
-            let pending = store
-                .encounters()
-                .pending_condition_consequences(&encounter.encounter.encounter_key)?;
-            Ok((Ok(encounter), pending))
-        })?;
-        let snapshot = match snapshot {
-            Err(receipt) => return Ok(receipt_view(receipt)),
-            Ok(snapshot) => snapshot,
-        };
-        if snapshot.encounter.revision != request.expected_encounter_revision {
-            return Err(atlas_local_state::LocalStateError::StaleEncounterRevision {
-                encounter_key: snapshot.encounter.encounter_key,
-                expected_revision: request.expected_encounter_revision,
-                actual_revision: snapshot.encounter.revision,
-            }
-            .into());
-        }
-        let saved_boundary = self.with_state(|session| {
-            super::outgoing_turns::boundary(
-                &session.local_state()?.encounters(),
-                &snapshot.encounter.encounter_key,
+        execute_receipt(self, encounter_ref, &request.request_id, &intent, |key| {
+            self.resolve_condition_lifecycle(key, &request, &intent)
+        })
+        .map(receipt_view)
+    }
+
+    fn resolve_condition_lifecycle(
+        &self,
+        key: &str,
+        request: &ApplyConditionLifecycleRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<EncounterEventReceipt> {
+        let (snapshot, pending, saved_boundary) = self.with_state(|session| {
+            let store = session.local_state()?.encounters();
+            let snapshot =
+                Target::Key(key).checked_roster(&store, request.expected_encounter_revision)?;
+            let pending = store.pending_condition_consequences(key)?;
+            let boundary = super::outgoing_turns::boundary(
+                &store,
+                key,
                 request.boundary_key.as_deref(),
                 &request.participant_key,
-            )
+            )?;
+            Ok((snapshot, pending, boundary))
         })?;
         if saved_boundary.is_some()
             && !matches!(
@@ -142,11 +129,11 @@ impl AtlasAppService {
                     }),
             )
         };
-        let receipt = EncounterEvent {
+        EncounterEvent {
             condition_sources: &[(&participant.participant_key, &subject.source_conditions)],
             encounter_key: &snapshot.encounter.encounter_key,
             request_id: &request.request_id,
-            intent: &intent,
+            intent,
             expected_revision: request.expected_encounter_revision,
             reference_revision: subject.reference_revision,
             participant_revision: None,

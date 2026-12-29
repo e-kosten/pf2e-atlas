@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use atlas_dice::RollOutcome;
 use serde::{Deserialize, Serialize};
 
-use super::{EncountersWrite, UpdateEncounterParticipant, storage};
+use super::{EncountersWrite, initiative_order::InitiativeOrder, storage};
 use crate::{LocalStateError, LocalStateResult};
 
 /// Source resolution happens before entering the write transaction.
@@ -66,6 +66,8 @@ impl EncountersWrite<'_> {
                     "select between 1 and 200 participants",
                 ));
             }
+            let mut order = InitiativeOrder::from_roster(&snapshot.participants);
+            let revision = crate::revision::encounter(expected_revision, resolved.len() as i64)?;
             let mut seen = HashSet::new();
             // Validate the entire batch before drawing any dice or changing tie order.
             let mut prepared = Vec::with_capacity(resolved.len());
@@ -75,13 +77,8 @@ impl EncountersWrite<'_> {
                         "participant selected more than once",
                     ));
                 }
-                let participant = snapshot
-                    .participants
-                    .iter()
-                    .find(|p| p.participant_key == input.participant_key)
-                    .ok_or_else(|| {
-                        LocalStateError::ParticipantNotFound(input.participant_key.clone())
-                    })?;
+                let index = order.index(&input.participant_key)?;
+                let participant = &snapshot.participants[index];
                 if participant.participant_kind == super::ParticipantKind::InitiativeEntry {
                     return Err(LocalStateError::InvalidRollRequest(
                         "Custom turns have a fixed initiative value",
@@ -94,44 +91,25 @@ impl EncountersWrite<'_> {
                         actual_revision: participant.revision,
                     });
                 }
-                prepared.push(atlas_dice::prepare(&input.formula)?);
+                crate::revision::encounter(participant.revision, 1)?;
+                prepared.push((index, atlas_dice::prepare(&input.formula)?));
             }
             let mut rolls = Vec::with_capacity(resolved.len());
-            for (input, prepared) in resolved.iter().zip(prepared) {
+            for (input, (index, prepared)) in resolved.iter().zip(prepared) {
                 let outcome = prepared.roll()?;
-                // Earlier changes may compact ties and bump another participant's revision.
-                let p = storage::participant(transaction, self.owner_id, &input.participant_key)?
-                    .ok_or_else(|| {
-                    LocalStateError::ParticipantNotFound(input.participant_key.clone())
-                })?;
+                order.roll(index, i64::from(outcome.total))?;
                 rolls.push(ParticipantInitiativeRoll {
-                    participant_key: p.participant_key.clone(),
-                    display_name: p.display_name.clone(),
+                    participant_key: input.participant_key.clone(),
+                    display_name: snapshot.participants[index].display_name.clone(),
                     basis: input.basis.clone(),
-                    outcome: outcome.clone(),
+                    outcome,
                 });
-                storage::update_participant(
-                    transaction,
-                    self.owner_id,
-                    UpdateEncounterParticipant {
-                        expected_revision: p.revision,
-                        participant_key: p.participant_key,
-                        display_name: p.display_name,
-                        side: p.side,
-                        participant_variant: p.participant_variant,
-                        initiative: Some(i64::from(outcome.total)),
-                        max_hp: p.max_hp,
-                        current_hp: p.current_hp,
-                        temporary_hp: p.temporary_hp,
-                        defeated: p.defeated,
-                        hazard_disabled: p.hazard_disabled,
-                        hidden: p.hidden,
-                        note: p.note,
-                        hp_origin: p.hp_origin,
-                        variant_origin: p.variant_origin,
-                    },
-                )?;
             }
+            order.save(transaction)?;
+            transaction.execute(
+                "UPDATE encounters SET revision=?1, updated_at=?2 WHERE encounter_key=?3 AND owner_id=?4",
+                rusqlite::params![revision, storage::now_rfc3339()?, encounter_key,self.owner_id],
+            )?;
             Ok(InitiativeRollReceipt {
                 request_id: request_id.into(),
                 encounter_key: encounter_key.into(),

@@ -275,9 +275,15 @@ impl<'a> CharactersWrite<'a> {
             let level = level.unwrap_or(current.level);
             validate_fields(name, level)?;
             self.connection.execute(
-                "UPDATE characters SET name=?1,level=?2,revision=revision+1
+                "UPDATE characters SET name=?1,level=?2,revision=?5
                  WHERE character_key=?3 AND owner_id=?4",
-                params![name.trim(), level, key, self.owner_id],
+                params![
+                    name.trim(),
+                    level,
+                    key,
+                    self.owner_id,
+                    crate::revision::next(revision)?
+                ],
             )?;
             Ok(())
         })
@@ -329,15 +335,38 @@ impl<'a> CharactersWrite<'a> {
             if let Some(reference) = reference {
                 reference.validate()?;
             }
-            self.connection.execute("UPDATE characters SET name=?1,level=?2,reference_payload=?3,pathbuilder_source=coalesce(?4,pathbuilder_source),revision=revision+1 WHERE character_key=?5 AND owner_id=?6",params![name.trim(),level,reference.map(encode).transpose()?,source.map(PathbuilderSource::json),key,self.owner_id])?;
+            self.connection.execute("UPDATE characters SET name=?1,level=?2,reference_payload=?3,pathbuilder_source=coalesce(?4,pathbuilder_source),revision=?7 WHERE character_key=?5 AND owner_id=?6",params![name.trim(),level,reference.map(encode).transpose()?,source.map(PathbuilderSource::json),key,self.owner_id,crate::revision::next(revision)?])?;
             self.get(key)
         })
     }
     pub fn delete(&self, key: &str, revision: i64) -> LocalStateResult<()> {
         crate::atomic_action::run(self.connection, || {
             self.get_at_revision(key, revision)?;
-            self.connection.execute("UPDATE parties SET revision=revision+1 WHERE owner_id=?1 AND party_key IN (SELECT party_key FROM party_character_memberships WHERE character_key=?2)",params![self.owner_id,key])?;
-            self.connection.execute("UPDATE encounters SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE owner_id=?1 AND id IN (SELECT p.encounter_id FROM encounter_pc_characters a JOIN encounter_participants p ON p.id=a.participant_id WHERE a.character_key=?2)",params![self.owner_id,key])?;
+            let parties = self
+                .connection
+                .prepare(
+                    "SELECT party_key,revision FROM parties WHERE owner_id=?1 AND party_key IN
+                 (SELECT party_key FROM party_character_memberships WHERE character_key=?2)",
+                )?
+                .query_map(params![self.owner_id, key], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+                })?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for (party, revision) in parties {
+                self.connection.execute(
+                    "UPDATE parties SET revision=?3 WHERE owner_id=?1 AND party_key=?2",
+                    params![self.owner_id, party, crate::revision::next(revision)?],
+                )?;
+            }
+            let encounters = self.connection.prepare(
+                "SELECT id,revision FROM encounters WHERE owner_id=?1 AND id IN
+                 (SELECT p.encounter_id FROM encounter_pc_characters a JOIN encounter_participants p ON p.id=a.participant_id WHERE a.character_key=?2)"
+            )?.query_map(params![self.owner_id,key],|row| Ok((row.get::<_,i64>(0)?,row.get::<_,i64>(1)?)))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            for (id, revision) in encounters {
+                self.connection.execute("UPDATE encounters SET revision=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
+                    params![id,crate::revision::encounter(revision,1)?])?;
+            }
             self.connection.execute(
                 "DELETE FROM characters WHERE character_key=?1 AND owner_id=?2",
                 params![key, self.owner_id],
@@ -381,7 +410,7 @@ impl<'a> CharactersWrite<'a> {
                     [id],
                 )?;
             }
-            self.connection.execute("UPDATE encounters SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE encounter_key=?1 AND owner_id=?2",params![encounter,self.owner_id])?;
+            self.connection.execute("UPDATE encounters SET revision=?3,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE encounter_key=?1 AND owner_id=?2",params![encounter,self.owner_id,crate::revision::encounter(revision,1)?])?;
             Ok(())
         })
     }

@@ -308,3 +308,132 @@ fn batched_roster_preserves_child_order_empty_values_and_other_encounter_isolati
     );
     Ok(())
 }
+
+#[test]
+fn note_edits_leave_every_tie_untouched() -> crate::LocalStateResult<()> {
+    let store = fixture("sparse-notes")?;
+    let mut db = store.connection()?;
+    for initiative in [None, Some(10)] {
+        let a = store
+            .encounters()
+            .add_participant("test", creature("A", initiative, 20))?;
+        let b = store
+            .encounters()
+            .add_participant("test", creature("B", initiative, 20))?;
+        for order in [2, 27, 1_000_001] {
+            db.execute(
+                "UPDATE encounter_participants SET initiative_order=?1 WHERE participant_key=?2",
+                rusqlite::params![order, b.participant_key],
+            )?;
+            let snapshot = store.encounters().get_with_participants("test")?.unwrap();
+            let mut change = edit(
+                snapshot
+                    .participants
+                    .iter()
+                    .find(|p| p.participant_key == a.participant_key)
+                    .unwrap(),
+            );
+            change.note = Some(format!("Order {order}"));
+            let (_, statements) = trace_statements(&mut db, |db| {
+                let tx = db.transaction()?;
+                EncountersWrite::from_connection(&tx, 1).update_participant(change)?;
+                tx.commit()?;
+                Ok(())
+            })?;
+            assert!(
+                statements
+                    .iter()
+                    .all(|s| !s.starts_with("UPDATE encounter_participants")
+                        || !s.contains("initiative_order"))
+            );
+            let saved = store.encounters().get_with_participants("test")?.unwrap();
+            let other = saved
+                .participants
+                .iter()
+                .find(|p| p.participant_key == b.participant_key)
+                .unwrap();
+            assert_eq!((other.initiative_order, other.revision), (order, 0));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn initiative_batch_writes_scale_with_changed_rows() -> crate::LocalStateResult<()> {
+    let mut metrics = Vec::new();
+    for count in [1, 40, 200] {
+        let store = fixture(&format!("roll-count-{count}"))?;
+        let mut db = store.connection()?;
+        let mut batch = Vec::new();
+        {
+            let tx = db.transaction()?;
+            let domain = EncountersWrite::from_connection(&tx, 1);
+            for n in 0..count {
+                let p =
+                    domain.add_participant("test", creature(&format!("Actor {n}"), None, 20))?;
+                batch.push(ResolvedInitiativeRoll {
+                    participant_key: p.participant_key,
+                    expected_revision: 0,
+                    basis: "Perception".into(),
+                    formula: "20".into(),
+                });
+            }
+            tx.commit()?;
+        }
+        let before = store.encounters().get_with_participants("test")?.unwrap();
+        let start = std::time::Instant::now();
+        let (receipt, statements) = trace_statements(&mut db, |db| {
+            let tx = db.transaction()?;
+            let receipt = EncountersWrite::from_connection(&tx, 1).roll_initiative(
+                &before.encounter.encounter_key,
+                "roll",
+                before.encounter.revision,
+                &batch,
+            )?;
+            tx.commit()?;
+            Ok(receipt)
+        })?;
+        let elapsed = start.elapsed();
+        let writes = statements
+            .iter()
+            .filter(|s| {
+                s.starts_with("UPDATE encounter_participants") && s.contains("initiative_order")
+            })
+            .count();
+        eprintln!(
+            "initiative {count}: {} statements, {writes} tie writes, {elapsed:?} elapsed with trace",
+            statements.len()
+        );
+        let saved = store.encounters().get_with_participants("test")?.unwrap();
+        assert_eq!(
+            saved.encounter.revision,
+            before.encounter.revision + count as i64
+        );
+        for (i, ((input, roll), p)) in batch
+            .iter()
+            .zip(receipt.rolls)
+            .zip(saved.participants)
+            .enumerate()
+        {
+            assert_eq!(input.participant_key, roll.participant_key);
+            assert_eq!(p.participant_key, roll.participant_key);
+            assert_eq!(
+                (p.initiative, p.initiative_order, p.revision),
+                (Some(20), i as i64 + 1, i as i64 + 1)
+            );
+        }
+        let issued = statements
+            .iter()
+            .filter(|s| !s.starts_with("-- TRIGGER "))
+            .count();
+        metrics.push((count, writes, issued));
+    }
+    for (count, writes, statements) in metrics {
+        assert!(
+            writes <= 2 * count,
+            "{writes} order writes for {count} rolls"
+        );
+        assert!(statements <= 2 * count + 20, "unexpected per-roll work");
+    }
+    Ok(())
+}

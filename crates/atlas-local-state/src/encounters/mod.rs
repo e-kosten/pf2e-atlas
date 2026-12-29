@@ -4,6 +4,7 @@ pub(crate) mod portability;
 mod tags;
 pub use portability::{EncounterDocument, EncounterRecordSource};
 mod adjustments;
+mod countdown_order;
 pub use adjustments::{AdjustmentChange, AdjustmentTiming, EncounterAdjustment};
 mod manual_trackers;
 pub use manual_trackers::{ManualTracker, ManualTrackerChange, TrackerProgress};
@@ -34,6 +35,7 @@ pub use condition_parameters::{
     ConditionOrigin, ConditionParameters, ConditionSubject, DamageMultiplier, FrightenedRecovery,
     MortalityState, PersistentRecovery, WakingRule,
 };
+mod initiative_order;
 mod initiative_rolls;
 mod model;
 mod receipt_codec;

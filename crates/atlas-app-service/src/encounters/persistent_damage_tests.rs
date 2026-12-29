@@ -2541,3 +2541,44 @@ fn encounter_portability_resumes_outgoing_review_without_repeating_committed_dam
     }
     assert_eq!(source.worker.export_encounter(&key).unwrap(), bytes);
 }
+
+#[test]
+fn damage_retry_finds_the_concurrent_receipt_after_the_turn_changes() {
+    let (f, key, participant) = fixture();
+    let boundary = outgoing_boundary(&f, &key, &participant);
+    let mut request = batch(&f, &key, &participant);
+    request.boundary_key = Some(boundary);
+    for group in &mut request.groups {
+        group.damage = PersistentDamageInput::TableResult { amount: 1 };
+    }
+    let (retry, (committed, after)) = super::event_execution::during_miss(
+        || f.worker.apply_persistent_damage(&key, request.clone()),
+        || {
+            let result = f
+                .worker
+                .apply_persistent_damage(&key, request.clone())
+                .unwrap();
+            f.worker
+                .advance_encounter_turn(
+                    &key,
+                    AdvanceEncounterTurnRequest {
+                        request_id: "advance-again".into(),
+                        expected_revision: snapshot(&f, &key).encounter.revision,
+                    },
+                )
+                .unwrap();
+            (result, snapshot(&f, &key))
+        },
+    );
+    assert_eq!(retry.unwrap(), committed);
+    assert_eq!(after.participants[0].current_hp, Some(3));
+    assert_eq!(
+        f.worker
+            .apply_persistent_damage(&key, request.clone())
+            .unwrap(),
+        committed
+    );
+    request.groups[0].damage = PersistentDamageInput::TableResult { amount: 2 };
+    assert!(f.worker.apply_persistent_damage(&key, request).is_err());
+    assert_eq!(snapshot(&f, &key), after);
+}

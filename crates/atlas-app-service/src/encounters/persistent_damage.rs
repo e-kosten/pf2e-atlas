@@ -1,4 +1,4 @@
-use super::event_execution::EncounterEvent;
+use super::event_execution::{EncounterEvent, Target, execute_receipt};
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::{
     DamageMultiplierView, PersistentDamageGroupView, PersistentDamageSourceView,
@@ -191,21 +191,14 @@ impl AtlasAppService {
         request: RecoverPersistentDamageRequest,
     ) -> AppServiceResult<PersistentRecoveryResultView> {
         let intent = serde_json::json!({"action": "persistent_recovery", "request": request});
-        self.with_write(|session| {
+        execute_receipt(self, encounter_ref, &request.request_id, &intent, |key| {
+            self.with_write(|session| {
             let store = session.local_state()?.encounters();
-            let encounter = store
-                .get(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            if let Some(receipt) = store.condition_event_receipt(
-                &encounter.encounter_key,
-                &request.request_id,
-                &intent,
-            )? {
-                return recovery_view(receipt);
+            if let Some(receipt) = store.condition_event_receipt(key,&request.request_id,&intent)? {
+                return Ok(receipt);
             }
-            let snapshot = store
-                .get_with_participants(&encounter.encounter_key)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
+            let snapshot = Target::Key(key).checked_roster(&store, request.expected_encounter_revision)?;
+            let encounter = &snapshot.encounter;
             let participant = snapshot
                 .participants
                 .iter()
@@ -267,7 +260,7 @@ impl AtlasAppService {
             } else {
                 vec![]
             };
-            let receipt = EncounterEvent {
+            EncounterEvent {
             condition_sources: &[],
                 encounter_key: &encounter.encounter_key, request_id: &request.request_id, intent: &intent,
                 expected_revision: request.expected_encounter_revision, reference_revision: None, participant_revision: None,
@@ -300,9 +293,9 @@ impl AtlasAppService {
                         ..Default::default()
                     })
                 },
-            )?;
-            recovery_view(receipt)
-        })
+            )
+            })
+        }).and_then(recovery_view)
     }
 }
 

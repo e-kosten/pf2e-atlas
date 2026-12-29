@@ -59,7 +59,7 @@ impl EncountersWrite<'_> {
         encounter: &str,
         change: &ManualTrackerChange,
     ) -> LocalStateResult<()> {
-        let changed = self.connection.execute("UPDATE encounter_participants SET revision=revision+1 WHERE participant_key=?1 AND encounter_id=(SELECT id FROM encounters WHERE encounter_key=?2 AND owner_id=?3)",params![change.participant_key,encounter,self.owner_id])?;
+        let changed = self.connection.execute("UPDATE encounter_participants SET revision=?4 WHERE participant_key=?1 AND encounter_id=(SELECT id FROM encounters WHERE encounter_key=?2 AND owner_id=?3)",params![change.participant_key,encounter,self.owner_id,self.next_participant_revision(encounter,&change.participant_key)?])?;
         if changed != 1 {
             return Err(LocalStateError::ParticipantNotFound(
                 change.participant_key.clone(),
@@ -67,13 +67,11 @@ impl EncountersWrite<'_> {
         }
         match &change.value {
             Some(value) => {
-                self.connection.execute(
-                    "INSERT INTO encounter_manual_trackers(participant_key, tracker_key, payload_json, position)
-                     SELECT ?1, ?2, ?3, COALESCE(MAX(position), 0) + 1
-                     FROM encounter_manual_trackers WHERE participant_key = ?1
-                     ON CONFLICT(participant_key, tracker_key)
-                     DO UPDATE SET payload_json = excluded.payload_json",
-                    params![change.participant_key, change.tracker_key, receipt_codec::encode(value)?],
+                super::countdown_order::Countdown::Tracker.save(
+                    self.connection,
+                    &change.participant_key,
+                    &change.tracker_key,
+                    &receipt_codec::encode(value)?,
                 )?;
             }
             None => {

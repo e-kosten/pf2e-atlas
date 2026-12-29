@@ -109,6 +109,17 @@ impl EncountersRead<'_> {
     }
 }
 impl EncountersWrite<'_> {
+    pub(super) fn next_participant_revision(
+        &self,
+        key: &str,
+        participant: &str,
+    ) -> LocalStateResult<i64> {
+        let current = self
+            .event_participant_revision(key, participant)?
+            .ok_or_else(|| LocalStateError::ParticipantNotFound(participant.into()))?;
+        crate::revision::encounter(current, 1)
+    }
+
     /// Remove workflow-selected obsolete decisions as part of an already guarded write.
     pub fn remove_pending_condition_consequences(
         &self,
@@ -380,7 +391,7 @@ impl EncountersWrite<'_> {
                 self.save_turn_resources(encounter_key, resources)?;
             }
             for change in changes.participant_changes {
-                self.connection.execute("UPDATE encounter_participants SET current_hp=?2,temporary_hp=?3,track_dying=?4,mortality=?5,defeated=?6,hazard_disabled=?7,level_override=?8,base_death_threshold=?9,hp_origin=CASE WHEN current_hp IS NOT ?2 AND hp_origin='derived_pristine' THEN 'derived_edited' ELSE hp_origin END,revision=revision+1 WHERE participant_key=?1 AND encounter_id=(SELECT id FROM encounters WHERE encounter_key=?10 AND owner_id=?11)",params![change.participant_key,change.current_hp,change.temporary_hp,change.track_dying,match change.mortality {super::MortalityState::Alive=>"alive",super::MortalityState::Dead=>"dead"},change.defeated,change.hazard_disabled,change.level_override,change.base_death_threshold,encounter_key,self.owner_id])?;
+                self.connection.execute("UPDATE encounter_participants SET current_hp=?2,temporary_hp=?3,track_dying=?4,mortality=?5,defeated=?6,hazard_disabled=?7,level_override=?8,base_death_threshold=?9,hp_origin=CASE WHEN current_hp IS NOT ?2 AND hp_origin='derived_pristine' THEN 'derived_edited' ELSE hp_origin END,revision=?12 WHERE participant_key=?1 AND encounter_id=(SELECT id FROM encounters WHERE encounter_key=?10 AND owner_id=?11)",params![change.participant_key,change.current_hp,change.temporary_hp,change.track_dying,match change.mortality {super::MortalityState::Alive=>"alive",super::MortalityState::Dead=>"dead"},change.defeated,change.hazard_disabled,change.level_override,change.base_death_threshold,encounter_key,self.owner_id,self.next_participant_revision(encounter_key,&change.participant_key)?])?;
             }
             for movement in changes.initiative_moves {
                 if !snapshot
@@ -463,7 +474,9 @@ impl EncountersWrite<'_> {
             for key in changes.resolved_pending_keys {
                 self.connection.execute("DELETE FROM encounter_pending_consequences WHERE encounter_id=(SELECT id FROM encounters WHERE encounter_key=?1 AND owner_id=?3) AND consequence_key=?2",params![encounter_key,key,self.owner_id])?;
             }
-            self.connection.execute("UPDATE encounters SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE encounter_key=?1 AND owner_id=?2",params![encounter_key,self.owner_id])?;
+            let id = storage::encounter_id(self.connection, self.owner_id, encounter_key)?
+                .ok_or_else(|| LocalStateError::EncounterNotFound(encounter_key.into()))?;
+            storage::touch_encounter(self.connection, id)?;
             let receipt = EncounterEventReceipt {
                 encounter_key: encounter_key.into(),
                 request_id: request_id.into(),

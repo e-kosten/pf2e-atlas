@@ -1,5 +1,5 @@
 //! All persistent types at one boundary feed one HP/lifecycle event.
-use super::event_execution::EncounterEvent;
+use super::event_execution::{EncounterEvent, Target, execute_receipt};
 use super::rules::hp_events::HpEventInput;
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::{
@@ -42,29 +42,30 @@ impl AtlasAppService {
         } else {
             serde_json::json!({"action":"persistent_damage", "request":request})
         };
-        let (snapshot, recovered) = self.with_state(|session| {
+        execute_receipt(self, encounter_ref, &request.request_id, &intent, |key| {
+            self.resolve_persistent_damage(key, &request, &intent)
+        })
+        .and_then(damage_view)
+    }
+
+    fn resolve_persistent_damage(
+        &self,
+        key: &str,
+        request: &ApplyPersistentDamageRequest,
+        intent: &serde_json::Value,
+    ) -> AppServiceResult<EncounterEventReceipt> {
+        let (snapshot, boundary) = self.with_state(|session| {
             let store = session.local_state()?.encounters();
-            let snapshot = store
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            let recovered = store.condition_event_receipt(
-                &snapshot.encounter.encounter_key,
-                &request.request_id,
-                &intent,
+            let snapshot =
+                Target::Key(key).checked_roster(&store, request.expected_encounter_revision)?;
+            let boundary = super::outgoing_turns::boundary(
+                &store,
+                key,
+                request.boundary_key.as_deref(),
+                &request.participant_key,
             )?;
-            Ok((snapshot, recovered))
+            Ok((snapshot, boundary))
         })?;
-        if let Some(receipt) = recovered {
-            return damage_view(receipt);
-        }
-        if snapshot.encounter.revision != request.expected_encounter_revision {
-            return Err(atlas_local_state::LocalStateError::StaleEncounterRevision {
-                encounter_key: snapshot.encounter.encounter_key,
-                expected_revision: request.expected_encounter_revision,
-                actual_revision: snapshot.encounter.revision,
-            }
-            .into());
-        }
         let participant = snapshot
             .participants
             .iter()
@@ -72,14 +73,6 @@ impl AtlasAppService {
             .ok_or_else(|| {
                 AppServiceError::invalid_request("Participant is no longer in this encounter")
             })?;
-        let boundary = self.with_state(|session| {
-            super::outgoing_turns::boundary(
-                &session.local_state()?.encounters(),
-                &snapshot.encounter.encounter_key,
-                request.boundary_key.as_deref(),
-                &request.participant_key,
-            )
-        })?;
         let frozen = boundary
             .as_ref()
             .map(|saved| super::outgoing_turns::frozen_participant(saved, participant))
@@ -294,194 +287,181 @@ impl AtlasAppService {
                 "Set current HP before recording this event",
             ));
         }
-        self.with_write(|session| {
-            let store = session.local_state()?.encounters();
-            if let Some(receipt) = store.condition_event_receipt(
-                &snapshot.encounter.encounter_key,
-                &request.request_id,
-                &intent,
-            )? {
-                return damage_view(receipt);
-            }
-            let mut recovery_ids = std::collections::BTreeSet::new();
-            let mut recovery_outcomes = Vec::new();
-            for input in &request.recoveries {
-                let (episode_id, clearing, draft) = match input {
-                    PersistentRecoveryInput::Clear { episode_id, draft } => {
-                        (episode_id, true, draft.as_ref())
-                    }
-                    PersistentRecoveryInput::Prepared { episode_id, draft } => {
-                        (episode_id, false, Some(draft))
-                    }
-                };
-                if !recovery_ids.insert(episode_id.as_str()) {
-                    return Err(AppServiceError::invalid_request(
-                        "Choose one recovery outcome per damage type",
-                    ));
+        let mut recovery_ids = std::collections::BTreeSet::new();
+        let mut recovery_outcomes = Vec::new();
+        for input in &request.recoveries {
+            let (episode_id, clearing, draft) = match input {
+                PersistentRecoveryInput::Clear { episode_id, draft } => {
+                    (episode_id, true, draft.as_ref())
                 }
-                let group = groups
-                    .iter()
-                    .find(|group| group.episode_id == episode_id)
-                    .ok_or_else(|| AppServiceError::invalid_request("Recovery source changed"))?;
-                let result = if let Some(draft) = draft {
-                    let success = super::persistent_preparation::validate_recovery(
-                        draft,
-                        &preparation_context,
-                        group,
-                    )?;
-                    (Some(draft.dc), draft.roll.clone(), success)
-                } else {
-                    (None, None, true)
-                };
-                let remove = clearing || result.2;
-                recovery_outcomes.push((group, remove, result));
+                PersistentRecoveryInput::Prepared { episode_id, draft } => {
+                    (episode_id, false, Some(draft))
+                }
+            };
+            if !recovery_ids.insert(episode_id.as_str()) {
+                return Err(AppServiceError::invalid_request(
+                    "Choose one recovery outcome per damage type",
+                ));
             }
-            let claim = super::persistent_damage::boundary_claim(
+            let group = groups
+                .iter()
+                .find(|group| group.episode_id == episode_id)
+                .ok_or_else(|| AppServiceError::invalid_request("Recovery source changed"))?;
+            let result = if let Some(draft) = draft {
+                let success = super::persistent_preparation::validate_recovery(
+                    draft,
+                    &preparation_context,
+                    group,
+                )?;
+                (Some(draft.dc), draft.roll.clone(), success)
+            } else {
+                (None, None, true)
+            };
+            let remove = clearing || result.2;
+            recovery_outcomes.push((group, remove, result));
+        }
+        let claim = super::persistent_damage::boundary_claim(
+            participant,
+            round,
+            atlas_local_state::EncounterBoundaryKind::PersistentDamage,
+            "",
+        );
+        let mut claims = vec![claim];
+        claims.extend(recovery_outcomes.iter().map(|(group, _, _)| {
+            super::persistent_damage::boundary_claim(
                 participant,
                 round,
-                atlas_local_state::EncounterBoundaryKind::PersistentDamage,
-                "",
-            );
-            let mut claims = vec![claim];
-            claims.extend(recovery_outcomes.iter().map(|(group, _, _)| {
-                super::persistent_damage::boundary_claim(
-                    participant,
-                    round,
-                    atlas_local_state::EncounterBoundaryKind::PersistentRecovery,
-                    group.episode_id,
-                )
-            }));
-            let receipt = EncounterEvent {
-                condition_sources: &[(&participant.participant_key, &subject.source_conditions)],
-                encounter_key: &snapshot.encounter.encounter_key,
-                request_id: &request.request_id,
-                intent: &intent,
-                expected_revision: request.expected_encounter_revision,
-                reference_revision: reference_revision.or(subject.reference_revision),
-                participant_revision: None,
-            }
-            .evaluate_in(
-                session,
-                atlas_local_state::ConditionEventBoundary {
-                    claims: &claims,
-                    outgoing_boundary_key: request.boundary_key.as_deref(),
-                },
-                || {
-                    let mut outcomes = vec![];
-                    let mut total = 0i64;
-                    for (group, input, selected, multiplier, roll, protection) in prepared {
-                        if let Some(saved) = recorded.remove(group.episode_id) {
-                            total = total.checked_add(saved.amount).ok_or_else(|| {
-                                atlas_local_state::LocalStateError::InvalidRollRequest(
-                                    "Damage total is too large",
-                                )
-                            })?;
-                            outcomes.push(saved);
-                            continue;
-                        }
-                        let rolled = roll
-                            .map(|roll| roll.roll())
-                            .transpose()
-                            .map_err(atlas_local_state::LocalStateError::from)?;
-                        let amount = match &input.damage {
-                            PersistentDamageInput::Prepared { .. } => {
-                                return Err(
-                                    atlas_local_state::LocalStateError::InvalidRollRequest(
-                                        "Prepared damage is unavailable",
-                                    ),
-                                );
-                            }
-                            PersistentDamageInput::TableResult { amount } => *amount,
-                            PersistentDamageInput::Roll => {
-                                let roll = rolled.as_ref().ok_or_else(|| {
-                                    atlas_local_state::LocalStateError::InvalidRollRequest(
-                                        "Damage roll unavailable",
-                                    )
-                                })?;
-                                let protection = protection.ok_or_else(|| {
-                                    atlas_local_state::LocalStateError::InvalidRollRequest(
-                                        "Damage protections unavailable",
-                                    )
-                                })?;
-                                protection.apply(super::rules::persistent_damage::scaled(
-                                    i64::from(roll.total),
-                                    multiplier,
-                                ))
-                            }
-                        };
-                        total = total.checked_add(amount).ok_or_else(|| {
+                atlas_local_state::EncounterBoundaryKind::PersistentRecovery,
+                group.episode_id,
+            )
+        }));
+        EncounterEvent {
+            condition_sources: &[(&participant.participant_key, &subject.source_conditions)],
+            encounter_key: &snapshot.encounter.encounter_key,
+            request_id: &request.request_id,
+            intent,
+            expected_revision: request.expected_encounter_revision,
+            reference_revision: reference_revision.or(subject.reference_revision),
+            participant_revision: None,
+        }
+        .evaluate(
+            self,
+            atlas_local_state::ConditionEventBoundary {
+                claims: &claims,
+                outgoing_boundary_key: request.boundary_key.as_deref(),
+            },
+            || {
+                let mut outcomes = vec![];
+                let mut total = 0i64;
+                for (group, input, selected, multiplier, roll, protection) in prepared {
+                    if let Some(saved) = recorded.remove(group.episode_id) {
+                        total = total.checked_add(saved.amount).ok_or_else(|| {
                             atlas_local_state::LocalStateError::InvalidRollRequest(
                                 "Damage total is too large",
                             )
                         })?;
-                        outcomes.push(PersistentDamageOutcome {
-                            episode_id: group.episode_id.into(),
-                            damage_type: group.damage_type.into(),
-                            source_condition_id: selected,
-                            roll: rolled,
-                            amount,
-                            table_resolved: matches!(
-                                input.damage,
-                                PersistentDamageInput::TableResult { .. }
-                            ),
-                            protection: protection.map(|p| {
-                                atlas_local_state::PersistentDamageProtection {
-                                    immune: p.immune,
-                                    weakness: p.weakness,
-                                    resistance: p.resistance,
-                                }
-                            }),
-                        });
+                        outcomes.push(saved);
+                        continue;
                     }
-                    let hardness_absorbed = total.min(hardness);
-                    total -= hardness_absorbed;
-                    let mut changes = super::rules::hp_events::plan_hp_event(
-                        participant,
-                        &subject.source_conditions,
-                        &HpEventInput::ResolvedDamage { amount: total },
-                        &context,
-                        participant.max_hp,
-                        &request.request_id,
-                    )
-                    .map_err(|error| {
-                        atlas_local_state::LocalStateError::InvalidConditionEvent(
-                            error.into_app_error().message,
+                    let rolled = roll
+                        .map(|roll| roll.roll())
+                        .transpose()
+                        .map_err(atlas_local_state::LocalStateError::from)?;
+                    let amount = match &input.damage {
+                        PersistentDamageInput::Prepared { .. } => {
+                            return Err(atlas_local_state::LocalStateError::InvalidRollRequest(
+                                "Prepared damage is unavailable",
+                            ));
+                        }
+                        PersistentDamageInput::TableResult { amount } => *amount,
+                        PersistentDamageInput::Roll => {
+                            let roll = rolled.as_ref().ok_or_else(|| {
+                                atlas_local_state::LocalStateError::InvalidRollRequest(
+                                    "Damage roll unavailable",
+                                )
+                            })?;
+                            let protection = protection.ok_or_else(|| {
+                                atlas_local_state::LocalStateError::InvalidRollRequest(
+                                    "Damage protections unavailable",
+                                )
+                            })?;
+                            protection.apply(super::rules::persistent_damage::scaled(
+                                i64::from(roll.total),
+                                multiplier,
+                            ))
+                        }
+                    };
+                    total = total.checked_add(amount).ok_or_else(|| {
+                        atlas_local_state::LocalStateError::InvalidRollRequest(
+                            "Damage total is too large",
                         )
                     })?;
-                    for (group, remove, (dc, roll, success)) in recovery_outcomes {
-                        if remove {
-                            changes
-                                .condition_changes
-                                .extend(group.sources.iter().map(|source| {
-                                    atlas_local_state::ConditionEventChange::Remove {
-                                        participant_key: participant.participant_key.clone(),
-                                        condition_id: source.condition_id,
-                                    }
-                                }));
-                        }
+                    outcomes.push(PersistentDamageOutcome {
+                        episode_id: group.episode_id.into(),
+                        damage_type: group.damage_type.into(),
+                        source_condition_id: selected,
+                        roll: rolled,
+                        amount,
+                        table_resolved: matches!(
+                            input.damage,
+                            PersistentDamageInput::TableResult { .. }
+                        ),
+                        protection: protection.map(|p| {
+                            atlas_local_state::PersistentDamageProtection {
+                                immune: p.immune,
+                                weakness: p.weakness,
+                                resistance: p.resistance,
+                            }
+                        }),
+                    });
+                }
+                let hardness_absorbed = total.min(hardness);
+                total -= hardness_absorbed;
+                let mut changes = super::rules::hp_events::plan_hp_event(
+                    participant,
+                    &subject.source_conditions,
+                    &HpEventInput::ResolvedDamage { amount: total },
+                    &context,
+                    participant.max_hp,
+                    &request.request_id,
+                )
+                .map_err(|error| {
+                    atlas_local_state::LocalStateError::InvalidConditionEvent(
+                        error.into_app_error().message,
+                    )
+                })?;
+                for (group, remove, (dc, roll, success)) in recovery_outcomes {
+                    if remove {
                         changes
-                            .outcomes
-                            .push(ConditionEventOutcome::PersistentRecovery {
-                                episode_id: group.episode_id.into(),
-                                damage_type: group.damage_type.into(),
-                                dc,
-                                roll,
-                                success,
-                            });
+                            .condition_changes
+                            .extend(group.sources.iter().map(|source| {
+                                atlas_local_state::ConditionEventChange::Remove {
+                                    participant_key: participant.participant_key.clone(),
+                                    condition_id: source.condition_id,
+                                }
+                            }));
                     }
                     changes
                         .outcomes
-                        .push(ConditionEventOutcome::PersistentDamage {
-                            participant_key: participant.participant_key.clone(),
-                            groups: outcomes,
-                            total,
-                            hardness_absorbed,
+                        .push(ConditionEventOutcome::PersistentRecovery {
+                            episode_id: group.episode_id.into(),
+                            damage_type: group.damage_type.into(),
+                            dc,
+                            roll,
+                            success,
                         });
-                    Ok(changes)
-                },
-            )?;
-            damage_view(receipt)
-        })
+                }
+                changes
+                    .outcomes
+                    .push(ConditionEventOutcome::PersistentDamage {
+                        participant_key: participant.participant_key.clone(),
+                        groups: outcomes,
+                        total,
+                        hardness_absorbed,
+                    });
+                Ok(changes)
+            },
+        )
     }
 }
 

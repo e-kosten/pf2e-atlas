@@ -2522,3 +2522,58 @@ fn gm_adjustment_end_and_start_on_wrap_expire_at_distinct_boundaries() {
         ));
     }
 }
+
+#[test]
+fn condition_retry_finds_the_concurrent_receipt_after_the_turn_changes() {
+    let (f, key, a, _) = fixture();
+    let frightened =
+        super::conditions::modeled_condition_by_rule(super::conditions::ConditionRule::Frightened)
+            .unwrap();
+    add(&f, &a, Some(frightened.condition_ref), None);
+    set(&f, &key, &a);
+    next(&f, &key);
+    let boundary = f
+        .worker
+        .encounter_turn_review(&key)
+        .unwrap()
+        .outgoing
+        .unwrap()
+        .boundary_key;
+    let before = snapshot(&f, &key);
+    let request = ApplyConditionLifecycleRequest {
+        boundary_key: Some(boundary),
+        request_id: "race-frightened".into(),
+        expected_encounter_revision: before.encounter.revision,
+        participant_key: a,
+        action: ConditionLifecycleActionView::FrightenedEndTurn,
+    };
+    let (retry, (committed, after)) = super::event_execution::during_miss(
+        || {
+            f.worker
+                .apply_condition_lifecycle(&before.encounter.slug, request.clone())
+        },
+        || {
+            let result = f
+                .worker
+                .apply_condition_lifecycle(&key, request.clone())
+                .unwrap();
+            next(&f, &key);
+            (result, snapshot(&f, &key))
+        },
+    );
+    assert_eq!(retry.unwrap(), committed);
+    assert_eq!(after.participants[0].conditions[0].value, Some(1));
+    let mut changed = request.clone();
+    changed.boundary_key = None;
+    assert!(f.worker.apply_condition_lifecycle(&key, changed).is_err());
+    let mut stale = request;
+    stale.request_id = "different".into();
+    stale.expected_encounter_revision = after.encounter.revision;
+    let error = f
+        .worker
+        .apply_condition_lifecycle(&key, stale)
+        .unwrap_err()
+        .into_app_error();
+    assert!(error.message.contains("no longer current"));
+    assert_eq!(snapshot(&f, &key), after);
+}

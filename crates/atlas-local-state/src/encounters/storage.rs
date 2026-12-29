@@ -1,4 +1,5 @@
-use atlas_domain::ReorderPlacement;
+use super::initiative_order::{self, InitiativeOrder};
+use crate::revision;
 use rand::random;
 use rusqlite::{Connection, OptionalExtension, params};
 use time::OffsetDateTime;
@@ -153,9 +154,19 @@ pub(crate) fn update_encounter(
         ));
     }
     let now = now_rfc3339()?;
+    let Some(revision) = connection
+        .query_row(
+            "SELECT revision FROM encounters WHERE encounter_key=?1 AND owner_id=?2",
+            params![encounter.encounter_key, owner_id],
+            |row| row.get(0),
+        )
+        .optional()?
+    else {
+        return Ok(false);
+    };
     let result = connection.query_row(
         "UPDATE encounters
-         SET slug = ?1, name = ?2, description = ?3, note = ?4, archived = ?5, updated_at = ?6, revision = revision + 1,round_duration_seconds=COALESCE(?8,round_duration_seconds)
+         SET slug = ?1, name = ?2, description = ?3, note = ?4, archived = ?5, updated_at = ?6, revision = ?10,round_duration_seconds=COALESCE(?8,round_duration_seconds)
          WHERE encounter_key = ?7 AND owner_id = ?9 RETURNING id",
         params![
             encounter.slug,
@@ -167,6 +178,7 @@ pub(crate) fn update_encounter(
             encounter.encounter_key,
             encounter.round_duration_seconds,
             owner_id,
+            revision::encounter(revision, 1)?,
         ],
         |row| row.get::<_, i64>(0),
     ).optional();
@@ -323,45 +335,30 @@ pub(crate) fn update_participant(
             actual_revision,
         });
     }
-    let initiative_order = if old_initiative == participant.initiative {
-        current_initiative_order(connection, &participant.participant_key)?
-    } else {
-        next_initiative_order(connection, encounter_id, participant.initiative)?
-    };
-    let now = now_rfc3339()?;
-    let updated = connection.execute(
+    connection.execute(
         "UPDATE encounter_participants
-         SET display_name = ?1, side = ?2, participant_variant = ?3,
-             initiative = ?4, initiative_order = ?5, max_hp = ?6, current_hp = ?7,
-             temporary_hp = ?8, defeated = ?9, hidden = ?10, note = ?11, updated_at = ?12, hp_origin = ?14, variant_origin = ?15,
-             hazard_disabled = ?17, revision = revision + 1
-         WHERE participant_key = ?13 AND revision = ?16",
+         SET display_name = ?1, side = ?2, participant_variant = ?3, max_hp = ?4, current_hp = ?5,
+             temporary_hp = ?6, defeated = ?7, hidden = ?8, note = ?9, updated_at = ?10, hp_origin = ?11,
+             variant_origin = ?12, hazard_disabled = ?13, revision = ?14
+         WHERE participant_key = ?15",
         params![
-            participant.display_name,
-            participant.side.as_str(),
-            participant.participant_variant.as_str(),
-            participant.initiative,
-            initiative_order,
-            participant.max_hp,
-            participant.current_hp,
-            participant.temporary_hp,
-            participant.defeated,
-            participant.hidden,
-            participant.note,
-            now,
-            participant.participant_key,
-            participant.hp_origin.as_str(),
-            participant.variant_origin.as_str(),
-            participant.expected_revision,
-            participant.hazard_disabled,
+            participant.display_name, participant.side.as_str(), participant.participant_variant.as_str(),
+            participant.max_hp, participant.current_hp, participant.temporary_hp, participant.defeated,
+            participant.hidden, participant.note, now_rfc3339()?, participant.hp_origin.as_str(),
+            participant.variant_origin.as_str(), participant.hazard_disabled,
+            revision::encounter(actual_revision, 1)?, participant.participant_key,
         ],
     )?;
-    if updated > 0 {
-        compact_initiative_order(connection, encounter_id, old_initiative)?;
-        compact_initiative_order(connection, encounter_id, participant.initiative)?;
-        touch_encounter(connection, encounter_id)?;
+    if old_initiative != participant.initiative {
+        let mut order = InitiativeOrder::load(connection, encounter_id)?;
+        order.change(
+            order.index(&participant.participant_key)?,
+            participant.initiative,
+        )?;
+        order.save(connection)?;
     }
-    Ok(updated > 0)
+    touch_encounter(connection, encounter_id)?;
+    Ok(true)
 }
 
 pub(crate) fn reorder_participant(
@@ -369,67 +366,17 @@ pub(crate) fn reorder_participant(
     owner_id: i64,
     reorder: ReorderEncounterParticipant,
 ) -> LocalStateResult<bool> {
-    let Some((encounter_id, old_initiative)) =
-        participant_owner_and_initiative(connection, owner_id, &reorder.participant_key)?
+    let Some(encounter_id) =
+        participant_encounter_id(connection, owner_id, &reorder.participant_key)?
     else {
         return Ok(false);
     };
-    let Some((target_encounter_id, target_initiative)) =
-        participant_owner_and_initiative(connection, owner_id, &reorder.target_participant_key)?
-    else {
-        return Err(LocalStateError::ParticipantNotFound(
-            reorder.target_participant_key,
-        ));
-    };
-    if encounter_id != target_encounter_id {
-        return Err(LocalStateError::ParticipantNotFound(
-            reorder.target_participant_key,
-        ));
-    }
     if reorder.participant_key == reorder.target_participant_key {
         return Ok(true);
     }
-
-    if target_initiative.is_none()
-        && participant(connection, owner_id, &reorder.participant_key)?
-            .is_some_and(|row| row.participant_kind == ParticipantKind::InitiativeEntry)
-    {
-        return Err(LocalStateError::InvalidRollRequest(
-            "Custom turns require an initiative value",
-        ));
-    }
-
-    let mut keys = if target_initiative.is_some() {
-        participant_keys_for_initiative(connection, encounter_id, target_initiative)?
-    } else {
-        participant_keys_for_unset_initiative(connection, encounter_id)?
-    };
-    keys.retain(|key| key != &reorder.participant_key);
-    let Some(target_index) = keys
-        .iter()
-        .position(|key| key == &reorder.target_participant_key)
-    else {
-        return Err(LocalStateError::ParticipantNotFound(
-            reorder.target_participant_key,
-        ));
-    };
-    let insert_index = match reorder.placement {
-        ReorderPlacement::Before => target_index,
-        ReorderPlacement::After => target_index + 1,
-    };
-    keys.insert(insert_index, reorder.participant_key.clone());
-    connection.execute(
-        "UPDATE encounter_participants SET initiative_order = ?1 WHERE participant_key = ?2",
-        params![9_999_999_i64, reorder.participant_key],
-    )?;
-    connection.execute(
-        "UPDATE encounter_participants SET initiative = ?1, revision = revision + 1, updated_at = ?3 WHERE participant_key = ?2",
-        params![target_initiative, reorder.participant_key, now_rfc3339()?],
-    )?;
-    write_initiative_order(connection, &keys)?;
-    if old_initiative != target_initiative {
-        compact_initiative_order(connection, encounter_id, old_initiative)?;
-    }
+    let mut order = InitiativeOrder::load(connection, encounter_id)?;
+    order.drag(&reorder)?;
+    order.save(connection)?;
     touch_encounter(connection, encounter_id)?;
     Ok(true)
 }
@@ -454,7 +401,9 @@ pub(crate) fn remove_participant(
     )?;
     if removed > 0 {
         compact_positions(connection, encounter_id)?;
-        compact_initiative_order(connection, encounter_id, initiative)?;
+        let mut order = InitiativeOrder::load(connection, encounter_id)?;
+        order.compact(initiative)?;
+        order.save(connection)?;
         touch_encounter(connection, encounter_id)?;
     }
     Ok(removed > 0)
@@ -631,17 +580,21 @@ pub(crate) fn set_turn_state(
             participant_key.to_string(),
         ));
     }
+    if round_number == Some(i64::MAX) {
+        return Err(LocalStateError::SavedRange("round number"));
+    }
     let now = now_rfc3339()?;
     connection.execute(
         "UPDATE encounters
          SET current_turn_participant_key = ?1, round_number = COALESCE(?2, round_number),
-             updated_at = ?3, revision = revision + 1
+             updated_at = ?3, revision = ?5
          WHERE id = ?4",
         params![
             participant_key,
             round_number.map(|round| round.max(1)),
             now,
-            encounter_id
+            encounter_id,
+            next_revision(connection, encounter_id)?
         ],
     )?;
     Ok(true)
@@ -1058,133 +1011,52 @@ fn participant_owner_and_initiative(
         .optional()
 }
 
-fn current_initiative_order(
-    connection: &Connection,
-    participant_key: &str,
-) -> rusqlite::Result<i64> {
-    connection.query_row(
-        "SELECT initiative_order FROM encounter_participants WHERE participant_key = ?1",
-        params![participant_key],
-        |row| row.get(0),
-    )
-}
-
-fn next_position(connection: &Connection, encounter_id: i64) -> rusqlite::Result<i64> {
-    let max_position: Option<i64> = connection.query_row(
-        "SELECT MAX(position) FROM encounter_participants WHERE encounter_id = ?1",
-        params![encounter_id],
+fn next_position(connection: &Connection, encounter_id: i64) -> LocalStateResult<i64> {
+    let max: Option<i64> = connection.query_row(
+        "SELECT MAX(position) FROM encounter_participants WHERE encounter_id=?1",
+        [encounter_id],
         |row| row.get(0),
     )?;
-    Ok(max_position.map_or(1, |position| position + 1))
+    if let Some(next) = initiative_order::successor(max.unwrap_or_default()) {
+        return Ok(next);
+    }
+    initiative_order::next_after_compaction(compact_positions(connection, encounter_id)?)
 }
 
-pub(super) fn next_initiative_order(
+fn compact_positions(connection: &Connection, encounter_id: i64) -> LocalStateResult<usize> {
+    let rows = connection.prepare(
+        "SELECT id, position, revision FROM encounter_participants WHERE encounter_id=?1 ORDER BY position"
+    )?.query_map([encounter_id], |row| Ok((row.get::<_,i64>(0)?,row.get::<_,i64>(1)?,row.get::<_,i64>(2)?)))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    // Positive distinct positions can compact in ascending order without staging.
+    let mut update = connection
+        .prepare_cached("UPDATE encounter_participants SET position=?1,revision=?2 WHERE id=?3")?;
+    for (slot, &(id, old, revision)) in (1_i64..).zip(&rows) {
+        if old != slot {
+            update.execute(params![slot, revision::encounter(revision, 1)?, id])?;
+        }
+    }
+    Ok(rows.len())
+}
+
+fn next_initiative_order(
     connection: &Connection,
     encounter_id: i64,
     initiative: Option<i64>,
-) -> rusqlite::Result<i64> {
-    let max_order: Option<i64> = connection.query_row(
-        "SELECT MAX(initiative_order)
-         FROM encounter_participants
-         WHERE encounter_id = ?1 AND initiative IS ?2 AND initiative_order > 0",
+) -> LocalStateResult<i64> {
+    let (max, count): (Option<i64>, usize) = connection.query_row(
+        "SELECT MAX(initiative_order),COUNT(*) FROM encounter_participants
+         WHERE encounter_id=?1 AND initiative IS ?2",
         params![encounter_id, initiative],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    Ok(max_order.map_or(1, |order| order + 1))
-}
-
-fn compact_positions(connection: &Connection, encounter_id: i64) -> rusqlite::Result<()> {
-    let keys = participant_keys_for_order(
-        connection,
-        encounter_id,
-        "ORDER BY position ASC, participant_key ASC",
-    )?;
-    for (index, key) in keys.iter().enumerate() {
-        connection.execute(
-            "UPDATE encounter_participants SET position = ?1, revision = revision + 1 WHERE participant_key = ?2 AND position != ?1",
-            params![i64::try_from(index + 1).unwrap_or(i64::MAX), key],
-        )?;
+    if let Some(next) = initiative_order::successor(max.unwrap_or_default()) {
+        return Ok(next);
     }
-    Ok(())
-}
-
-fn compact_initiative_order(
-    connection: &Connection,
-    encounter_id: i64,
-    initiative: Option<i64>,
-) -> rusqlite::Result<()> {
-    let keys = if initiative.is_some() {
-        participant_keys_for_initiative(connection, encounter_id, initiative)?
-    } else {
-        participant_keys_for_unset_initiative(connection, encounter_id)?
-    };
-    write_initiative_order(connection, &keys)
-}
-
-fn write_initiative_order(connection: &Connection, keys: &[String]) -> rusqlite::Result<()> {
-    for (index, key) in keys.iter().enumerate() {
-        connection.execute(
-            "UPDATE encounter_participants SET initiative_order = ?1,
-                revision = revision + CASE WHEN initiative_order = ?3 THEN 0 ELSE 1 END
-             WHERE participant_key = ?2",
-            params![
-                1_000_000_i64 + i64::try_from(index + 1).unwrap_or(i64::MAX),
-                key,
-                i64::try_from(index + 1).unwrap_or(i64::MAX)
-            ],
-        )?;
-    }
-    for (index, key) in keys.iter().enumerate() {
-        connection.execute(
-            "UPDATE encounter_participants SET initiative_order = ?1 WHERE participant_key = ?2",
-            params![i64::try_from(index + 1).unwrap_or(i64::MAX), key],
-        )?;
-    }
-    Ok(())
-}
-
-fn participant_keys_for_initiative(
-    connection: &Connection,
-    encounter_id: i64,
-    initiative: Option<i64>,
-) -> rusqlite::Result<Vec<String>> {
-    let mut statement = connection.prepare(
-        "SELECT participant_key
-         FROM encounter_participants
-         WHERE encounter_id = ?1 AND initiative = ?2
-         ORDER BY initiative_order ASC, position ASC, participant_key ASC",
-    )?;
-    statement
-        .query_map(params![encounter_id, initiative], |row| row.get(0))?
-        .collect()
-}
-
-fn participant_keys_for_unset_initiative(
-    connection: &Connection,
-    encounter_id: i64,
-) -> rusqlite::Result<Vec<String>> {
-    let mut statement = connection.prepare(
-        "SELECT participant_key
-         FROM encounter_participants
-         WHERE encounter_id = ?1 AND initiative IS NULL
-         ORDER BY initiative_order ASC, position ASC, participant_key ASC",
-    )?;
-    statement
-        .query_map(params![encounter_id], |row| row.get(0))?
-        .collect()
-}
-
-fn participant_keys_for_order(
-    connection: &Connection,
-    encounter_id: i64,
-    order_clause: &str,
-) -> rusqlite::Result<Vec<String>> {
-    let mut statement = connection.prepare(&format!(
-        "SELECT participant_key FROM encounter_participants WHERE encounter_id = ?1 {order_clause}"
-    ))?;
-    statement
-        .query_map(params![encounter_id], |row| row.get(0))?
-        .collect()
+    let mut order = InitiativeOrder::load(connection, encounter_id)?;
+    order.compact(initiative)?;
+    order.save(connection)?;
+    initiative_order::next_after_compaction(count)
 }
 
 fn slug_exists(connection: &Connection, owner_id: i64, slug: &str) -> rusqlite::Result<bool> {
@@ -1198,10 +1070,23 @@ fn slug_exists(connection: &Connection, owner_id: i64, slug: &str) -> rusqlite::
         .map(|value| value.is_some())
 }
 
-fn touch_encounter(connection: &Connection, encounter_id: i64) -> LocalStateResult<()> {
+fn next_revision(connection: &Connection, encounter_id: i64) -> LocalStateResult<i64> {
+    let current = connection.query_row(
+        "SELECT revision FROM encounters WHERE id=?1",
+        [encounter_id],
+        |row| row.get(0),
+    )?;
+    revision::encounter(current, 1)
+}
+
+pub(super) fn touch_encounter(connection: &Connection, encounter_id: i64) -> LocalStateResult<()> {
     connection.execute(
-        "UPDATE encounters SET updated_at = ?1, revision = revision + 1 WHERE id = ?2",
-        params![now_rfc3339()?, encounter_id],
+        "UPDATE encounters SET updated_at = ?1, revision = ?3 WHERE id = ?2",
+        params![
+            now_rfc3339()?,
+            encounter_id,
+            next_revision(connection, encounter_id)?
+        ],
     )?;
     Ok(())
 }

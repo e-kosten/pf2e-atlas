@@ -113,42 +113,20 @@ impl EncountersWrite<'_> {
                     actual_revision: snapshot.encounter.revision,
                 });
             }
+            let mut order = initiative_order::InitiativeOrder::from_roster(&snapshot.participants);
             let mut seen = std::collections::BTreeSet::new();
             for (participant, _) in replacements {
-                if !seen.insert(participant)
-                    || !snapshot
-                        .participants
-                        .iter()
-                        .any(|p| &p.participant_key == participant)
-                {
+                if !seen.insert(participant) || order.index(participant).is_err() {
                     return Err(LocalStateError::InvalidRollRequest(
                         "recovery participants changed",
                     ));
                 }
             }
+            order.recover(replacements)?;
+            order.save(self.connection)?;
+            let key = &snapshot.encounter.encounter_key;
             for (participant, state) in replacements {
-                if snapshot
-                    .participants
-                    .iter()
-                    .any(|p| &p.participant_key == participant && p.initiative != state.initiative)
-                {
-                    self.connection.execute("UPDATE encounter_participants SET initiative=NULL,initiative_order=-id WHERE participant_key=?1 AND encounter_id=(SELECT id FROM encounters WHERE encounter_key=?2 AND owner_id=?3)", params![participant,snapshot.encounter.encounter_key,self.owner_id])?;
-                }
-            }
-            for (participant, state) in replacements {
-                let order = snapshot
-                    .participants
-                    .iter()
-                    .find(|p| &p.participant_key == participant && p.initiative == state.initiative)
-                    .map(|p| p.initiative_order);
-                replace(
-                    self.connection,
-                    self.owner_id,
-                    &snapshot.encounter.encounter_key,
-                    participant,
-                    state,
-                    order,
-                )?;
+                replace(self.connection, self.owner_id, key, participant, state)?;
                 for table in [
                     "encounter_pending_consequences",
                     "encounter_boundary_claims",
@@ -163,12 +141,18 @@ impl EncountersWrite<'_> {
             // Clear superseded context; lifetime turn receipts survive reset/rest.
             self.connection.execute("DELETE FROM encounter_outgoing_turns WHERE encounter_id=(SELECT id FROM encounters WHERE encounter_key=?1 AND owner_id=?2)", params![key,self.owner_id])?;
             if end_turn || reset_encounter {
-                self.connection.execute("UPDATE encounter_participants SET turn_resources_json=NULL,revision=revision+1 WHERE turn_resources_json IS NOT NULL AND encounter_id=(SELECT id FROM encounters WHERE encounter_key=?1 AND owner_id=?2)", params![key,self.owner_id])?;
-            }
-            if end_turn || reset_encounter {
+                for participant in &snapshot.participants {
+                    if participant.turn_resources.is_some()
+                        && !seen.contains(&participant.participant_key)
+                    {
+                        let next =
+                            self.next_participant_revision(key, &participant.participant_key)?;
+                        self.connection.execute("UPDATE encounter_participants SET turn_resources_json=NULL,revision=?2 WHERE participant_key=?1", params![participant.participant_key, next])?;
+                    }
+                }
                 self.connection.execute("DELETE FROM encounter_boundary_claims WHERE encounter_id=(SELECT id FROM encounters WHERE encounter_key=?1 AND owner_id=?2)", params![key,self.owner_id])?;
             }
-            self.connection.execute("UPDATE encounters SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),round_number=CASE WHEN ?2 THEN 1 ELSE round_number END,current_turn_participant_key=CASE WHEN ?3 OR ?2 THEN NULL ELSE current_turn_participant_key END WHERE encounter_key=?1 AND owner_id=?4", params![key,reset_encounter,end_turn,self.owner_id])?;
+            self.connection.execute("UPDATE encounters SET revision=?5,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),round_number=CASE WHEN ?2 THEN 1 ELSE round_number END,current_turn_participant_key=CASE WHEN ?3 OR ?2 THEN NULL ELSE current_turn_participant_key END WHERE encounter_key=?1 AND owner_id=?4", params![key,reset_encounter,end_turn,self.owner_id,crate::revision::encounter(expected_revision,1)?])?;
             Ok(())
         })
     }
@@ -179,11 +163,10 @@ fn replace(
     encounter_key: &str,
     key: &str,
     s: &ParticipantGameplay,
-    preserved_order: Option<i64>,
 ) -> LocalStateResult<()> {
-    let (participant_id, encounter_id) = c
+    let (participant_id, revision) = c
         .query_row(
-            "SELECT p.id,p.encounter_id FROM encounter_participants p
+            "SELECT p.id,p.revision FROM encounter_participants p
              JOIN encounters e ON e.id=p.encounter_id
              WHERE p.participant_key=?1 AND e.encounter_key=?2 AND e.owner_id=?3",
             params![key, encounter_key, owner_id],
@@ -191,12 +174,8 @@ fn replace(
         )
         .optional()?
         .ok_or_else(|| LocalStateError::ParticipantNotFound(key.into()))?;
-    let order = match preserved_order {
-        Some(order) => order,
-        None => storage::next_initiative_order(c, encounter_id, s.initiative)?,
-    };
-    c.execute("UPDATE encounter_participants SET participant_variant=?2,variant_origin=?3,level_override=?4,hp_origin=?5,max_hp=?6,current_hp=?7,temporary_hp=?8,initiative=?9,initiative_order=?10,defeated=?11,hazard_disabled=?12,mortality=?13,track_dying=?14,base_death_threshold=?15,turn_resources_json=NULL,revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
-        params![participant_id,s.participant_variant.as_str(),s.variant_origin.as_str(),s.level_override,s.hp_origin.as_str(),s.max_hp,s.current_hp,s.temporary_hp,s.initiative,order,s.defeated,s.hazard_disabled, if s.mortality==MortalityState::Dead {"dead"} else {"alive"},s.track_dying,s.base_death_threshold])?;
+    c.execute("UPDATE encounter_participants SET participant_variant=?2,variant_origin=?3,level_override=?4,hp_origin=?5,max_hp=?6,current_hp=?7,temporary_hp=?8,defeated=?9,hazard_disabled=?10,mortality=?11,track_dying=?12,base_death_threshold=?13,turn_resources_json=NULL,revision=?14,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",
+        params![participant_id,s.participant_variant.as_str(),s.variant_origin.as_str(),s.level_override,s.hp_origin.as_str(),s.max_hp,s.current_hp,s.temporary_hp,s.defeated,s.hazard_disabled, if s.mortality==MortalityState::Dead {"dead"} else {"alive"},s.track_dying,s.base_death_threshold,crate::revision::encounter(revision,1)?])?;
     // Keep surviving condition identities so unaffected workflow references stay valid.
     let p = storage::participant(c, owner_id, key)?
         .ok_or_else(|| LocalStateError::ParticipantNotFound(key.into()))?;

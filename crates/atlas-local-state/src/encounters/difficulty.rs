@@ -40,7 +40,7 @@ impl EncountersWrite<'_> {
                     actual_revision: encounter.revision,
                 });
             }
-            self.connection.execute("UPDATE encounters SET difficulty_party_level=?1, difficulty_party_size=?2, revision=revision+1, updated_at=?3 WHERE owner_id=?5 AND encounter_key=?4", rusqlite::params![reference.party_level, reference.party_size, storage::now_rfc3339()?, encounter.encounter_key,self.owner_id])?;
+            self.connection.execute("UPDATE encounters SET difficulty_party_level=?1, difficulty_party_size=?2, revision=?6, updated_at=?3 WHERE owner_id=?5 AND encounter_key=?4", rusqlite::params![reference.party_level, reference.party_size, storage::now_rfc3339()?, encounter.encounter_key,self.owner_id,crate::revision::encounter(expected_revision,1)?])?;
             storage::get(self.connection, self.owner_id, &encounter.encounter_key)?
                 .ok_or(LocalStateError::EncounterNotFound(encounter.encounter_key))
         })

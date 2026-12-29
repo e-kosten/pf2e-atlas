@@ -72,8 +72,8 @@ impl EncountersWrite<'_> {
         change: &AbilityStateChange,
     ) -> LocalStateResult<()> {
         let changed = self.connection.execute(
-            "UPDATE encounter_participants SET revision=revision+1 WHERE participant_key=?1 AND encounter_id=(SELECT id FROM encounters WHERE encounter_key=?2 AND owner_id=?3)",
-            params![change.participant_key,encounter_key,self.owner_id],
+            "UPDATE encounter_participants SET revision=?4 WHERE participant_key=?1 AND encounter_id=(SELECT id FROM encounters WHERE encounter_key=?2 AND owner_id=?3)",
+            params![change.participant_key,encounter_key,self.owner_id,self.next_participant_revision(encounter_key,&change.participant_key)?],
         )?;
         if changed != 1 {
             return Err(LocalStateError::InvalidRollRequest(
