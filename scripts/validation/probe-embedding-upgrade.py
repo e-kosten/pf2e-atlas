@@ -238,9 +238,10 @@ def saved_list_state(view):
     required = ("list_key", "slug", "name", "tags", "created_at", "updated_at")
     return {
         "list": {**{key: summary[key] for key in required}, "description": summary.get("description")},
+        # Both CLI versions return items in display order. Only older fixtures
+        # also expose the internal storage positions.
         "items": [
-            {"record_key": row["record_key"], "position": row["position"],
-             "note": row.get("note"), "snapshot": row["snapshot"]}
+            {"record_key": row["record_key"], "note": row.get("note"), "snapshot": row["snapshot"]}
             for row in view["items"]
         ],
     }
