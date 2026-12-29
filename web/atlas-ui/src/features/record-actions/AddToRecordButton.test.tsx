@@ -383,6 +383,8 @@ it("refreshes existing choices after an uncertain create so the same list can be
 it("checks the exact destination after losing the response to an existing list addition", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   api.getSavedLists.mockResolvedValue({ lists: [list] });
+  const detailKey = ["saved-list", list.slug, "page-1"];
+  client.setQueryData(detailKey, { list, items: [] });
   api.addSavedListItem.mockRejectedValueOnce(new Error("Response lost"));
   api.getSavedListItemNote.mockResolvedValue({
     list_key: list.list_key,
@@ -399,6 +401,7 @@ it("checks the exact destination after losing the response to an existing list a
   expect(add).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Check list directory" }));
   await screen.findByText(/Record already in this list/);
+  expect(client.getQueryState(detailKey)?.isInvalidated).toBe(true);
   expect(api.getSavedListItemNote).toHaveBeenCalledWith(
     list.list_key,
     creature.record_key,

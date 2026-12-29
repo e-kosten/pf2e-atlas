@@ -2527,17 +2527,7 @@ describe("encounter views", () => {
     expect(apiMocks.updateEncounterParticipant).not.toHaveBeenCalled();
   });
 
-  it("rechecks the open encounter after conflicts during comparison and submission", async () => {
-    const stale = (revision: number) => {
-      serverEncounter = { ...serverEncounter, revision };
-      throw new AtlasApiError(409, "Stale", {
-        code: "encounter_participant_conflict",
-        message: "Stale",
-        retryable: false,
-      });
-    };
-    apiMocks.compareEncounterAddition.mockImplementationOnce(async () => stale(7));
-    apiMocks.addEncounterRecordParticipant.mockImplementationOnce(async () => stale(8));
+  async function retryGoblinComparison() {
     render(<EncounterDetailView route={{ slug: "ambush" }} />, {
       wrapper: queryClientWrapper(),
     });
@@ -2558,6 +2548,93 @@ describe("encounter views", () => {
     const add = () => dialog.getByRole("button", { name: "Add" });
     expect(add()).toBeDisabled();
     fireEvent.click(retry);
+    return { dialog, search, add };
+  }
+
+  it("retires scenario choices when Retry finds a new collection at the same encounter revision", async () => {
+    let generation = "generation-a";
+    apiMocks.getRecordDetail.mockImplementation(({ record_key }) => {
+      const detail = recordDetailFixture(record_key);
+      return Promise.resolve({
+        ...detail,
+        artifact_generation: generation,
+        record: {
+          ...detail.record,
+          creature_display: {
+            qualifiers: [],
+            uses: [
+              { id: "low", label: "Low" },
+              { id: "high", label: "High" },
+            ],
+          },
+        },
+      });
+    });
+    apiMocks.searchPage.mockImplementation(async () => ({
+      ...searchResultsFixture(),
+      artifact_generation: generation,
+    }));
+    const choice = { record_key: "actors:goblin", initial_adjustment: "normal" };
+    apiMocks.compareEncounterAddition.mockImplementation(
+      async (encounter_key, { addition, expected_artifact_generation }) => {
+        if (generation === "generation-a") {
+          generation = "generation-b";
+          serverEncounter = { ...serverEncounter, artifact_generation: generation };
+        }
+        if (
+          expected_artifact_generation !== generation ||
+          addition.creature_scenario?.artifact_generation !== generation
+        )
+          throw new AtlasApiError(409, "Source changed", {
+            code: "artifact_generation_changed",
+            message: "Source changed",
+            retryable: false,
+          });
+        return {
+          encounter_key,
+          record_key: addition.record_ref,
+          revision: serverEncounter.revision,
+          artifact_generation: generation,
+          current: serverEncounter.difficulty,
+          projected: {
+            ...serverEncounter.difficulty,
+            prepared_creature_choice: choice,
+          },
+        };
+      },
+    );
+    const { dialog, search, add } = await retryGoblinComparison();
+    await dialog.findByText(/Select the creature or hazard again/);
+    expect(search).toHaveValue("goblin");
+    expect(add()).toBeDisabled();
+    fireEvent.click((await dialog.findByText("Goblin Warrior")).closest("a")!);
+    await waitFor(() => expect(add()).toBeEnabled());
+    fireEvent.click(add());
+    await waitFor(() =>
+      expect(apiMocks.addEncounterRecordParticipant).toHaveBeenCalledWith(
+        "encounter_ambush",
+        expect.objectContaining({
+          expected_revision: 0,
+          expected_artifact_generation: generation,
+          creature_scenario: { artifact_generation: generation, expected: choice },
+        }),
+      ),
+    );
+    expect(apiMocks.addEncounterRecordParticipant).toHaveBeenCalledOnce();
+  });
+
+  it("rechecks the open encounter after conflicts during comparison and submission", async () => {
+    const stale = (revision: number) => {
+      serverEncounter = { ...serverEncounter, revision };
+      throw new AtlasApiError(409, "Stale", {
+        code: "encounter_participant_conflict",
+        message: "Stale",
+        retryable: false,
+      });
+    };
+    apiMocks.compareEncounterAddition.mockImplementationOnce(async () => stale(7));
+    apiMocks.addEncounterRecordParticipant.mockImplementationOnce(async () => stale(8));
+    const { search, add } = await retryGoblinComparison();
     for (const revision of [7, 8]) {
       await waitFor(() =>
         expect(apiMocks.compareEncounterAddition).toHaveBeenCalledWith(

@@ -62,6 +62,7 @@ import type {
   RecordSummaryView,
 } from "../../generated/atlas";
 import { PaneIconButton } from "../../shared/ui/actions/PaneAction";
+import { encounterKeys } from "../../shared/queries/savedQueries";
 import { CheckListDirectory } from "../lists/CheckListDirectory";
 import { listNameConflictHelp } from "../lists/listNameConflict";
 import { invalidateSavedListQueries, useSavedLists } from "../lists/savedListQueries";
@@ -264,7 +265,7 @@ function AddToRecordModal({
   async function refreshAdditionBasis() {
     if (creature) await detail.refetch();
     await queryClient.invalidateQueries({
-      queryKey: ["encounter-add-difficulty", encounterKey],
+      queryKey: encounterKeys.comparisons(encounterKey),
     });
   }
   const draftValid =

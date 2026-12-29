@@ -141,7 +141,15 @@ export function EncounterRosterPane({
     observer.observe(pane);
     return () => observer.disconnect();
   }, []);
-  const [candidate, setCandidate] = useState<PickerSelection | null>(null);
+  const generation = difficulty?.artifactGeneration;
+  const [picked, setPicked] = useState<{
+    selection: PickerSelection;
+    owner: typeof generation;
+  } | null>(null);
+  // A publication can change scenario choices and the default adjustment
+  // without advancing the encounter revision. Preserve any frozen command.
+  const reviewAgain = !!picked && picked.owner !== generation;
+  const candidate = reviewAgain ? null : picked?.selection;
   const selectedRecordKey = candidate?.record.record_key ?? null;
   const scenario = candidate?.detail.record.creature_display?.uses.length
     ? { artifact_generation: candidate.detail.artifact_generation }
@@ -502,10 +510,11 @@ export function EncounterRosterPane({
               },
             ]);
           }
-          setCandidate(selection);
+          setPicked(selection ? { selection, owner: generation } : null);
         }}
         open={recordOpen}
         selectedRecordKey={selectedRecordKey}
+        ownerGeneration={generation}
         title="Add creature or hazard"
         dismissLabel="Done"
         compactOptions
@@ -520,12 +529,19 @@ export function EncounterRosterPane({
         }
         status={
           (recovery ||
+            reviewAgain ||
             error ||
             unconfirmed ||
             added ||
             (!disabled && committedAdd)) && (
             <>
               {recovery}
+              {reviewAgain && !unconfirmed && (
+                <span role="status">
+                  The reference collection changed. Select the creature or hazard again
+                  to review it.
+                </span>
+              )}
               {unconfirmed && (
                 <ErrorNotice
                   error={error}

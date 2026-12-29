@@ -3,7 +3,11 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AtlasApiError, getSavedListItemNote } from "../../api/atlasApi";
 import { Button, Typography } from "antd";
 import { requireFreshRead } from "../../shared/queries/savedQueries";
-import { savedListsKey, useSavedLists } from "./savedListQueries";
+import {
+  invalidateSavedListQueries,
+  savedListsKey,
+  useSavedLists,
+} from "./savedListQueries";
 import { listDestination } from "../../app/destinations";
 import { destinationHref } from "../../app/navigation";
 
@@ -52,6 +56,8 @@ export function CheckListDirectory({
           throw error;
         present = false;
       }
+      // A confirmed attachment can also be visible in an open sibling tab.
+      if (present) await invalidateSavedListQueries(client, [list.list_key, list.slug]);
       return { directory, membership: { key: list.list_key, present } };
     },
   });

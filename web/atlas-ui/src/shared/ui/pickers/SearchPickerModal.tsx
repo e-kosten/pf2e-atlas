@@ -106,6 +106,7 @@ export function SearchPickerModal<FormValues>({
   compactOptions = false,
   searchHeader,
   selectionContext,
+  ownerGeneration,
   footerLayout = "form",
   initialSelection,
   initialQuery,
@@ -134,6 +135,7 @@ export function SearchPickerModal<FormValues>({
   compactOptions?: boolean;
   searchHeader?: (scope: SearchResultsPage["connection_scope"]) => React.ReactNode;
   selectionContext?: string;
+  ownerGeneration?: string | null;
   footerLayout?: "form" | "actions";
   initialSelection?: RecordNavigationView;
   initialQuery?: string;
@@ -234,6 +236,7 @@ export function SearchPickerModal<FormValues>({
     request,
     retrieval.epoch,
     generation,
+    ownerGeneration,
   ];
   const resultsKey = resultsKeyForGeneration(retrieval.generation);
   const recordResults = useQuery<SearchResultsPage>({
@@ -246,6 +249,7 @@ export function SearchPickerModal<FormValues>({
       previousQuery?.queryKey[2] &&
       previousQuery.queryKey[3] === retrieval.epoch &&
       previousQuery.queryKey[4] === retrieval.generation &&
+      previousQuery.queryKey[5] === ownerGeneration &&
       sameSearchPageContext(previousQuery.queryKey[2] as SearchResultsRequest, request)
         ? previous
         : undefined,
@@ -329,13 +333,18 @@ export function SearchPickerModal<FormValues>({
     retrieval.epoch,
     retrieval.generation,
   );
-  const previousSelectionContext = useRef(selectionContext);
+  const previousContext = useRef({ selectionContext, ownerGeneration });
   useLayoutEffect(() => {
-    if (previousSelectionContext.current === selectionContext) return;
-    previousSelectionContext.current = selectionContext;
+    const previous = previousContext.current;
+    const published = previous.ownerGeneration !== ownerGeneration;
+    if (!published && previous.selectionContext === selectionContext) return;
+    previousContext.current = { selectionContext, ownerGeneration };
     selection.cancel();
     reading.select(null);
-  }, [selectionContext, selection, reading]);
+    // Keep search text, page and filters. Only a changed collection needs
+    // a new page identity and a new generation for the next selection.
+    if (published && open) resetGeneration();
+  }, [selectionContext, ownerGeneration, open, resetGeneration, selection, reading]);
   const preparing = selection.current;
   const selectionGenerationChanged = isArtifactGenerationChanged(preparing?.error);
   const context = {
