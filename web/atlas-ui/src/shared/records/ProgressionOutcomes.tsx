@@ -12,6 +12,7 @@ import type {
   ProgressionSubjectView,
   ProgressionGrantView,
   ProgressionGraphLinkView as Link,
+  ProficiencyRank,
 } from "../../generated/atlas";
 import {
   BrowseSkillsLink,
@@ -74,6 +75,92 @@ function destination(
   );
 }
 
+type SkillDestination = { link: Link; name: string };
+type SkillRankRow = {
+  id: string;
+  label: string;
+  skills: SkillDestination[];
+};
+
+function compactSkill(grant: ProgressionGrantView, routes: ReadonlyMap<string, Link>) {
+  const [id] = grant.destinations;
+  const link = routes.get(id);
+  if (
+    !link ||
+    grant.heading.kind !== "proficiencies" ||
+    grant.destinations.length !== 1 ||
+    grant.table ||
+    grant.inheritance ||
+    grant.summary ||
+    grant.notes.length ||
+    grant.browse_skills
+  )
+    return;
+
+  const { neighbor, route } = link;
+  const fact = neighbor.fact;
+  if (
+    route.kind !== "effect" ||
+    fact?.kind !== "proficiency" ||
+    (fact.subject.kind !== "skill" && fact.subject.kind !== "lore") ||
+    neighbor.level != null ||
+    neighbor.navigation ||
+    neighbor.qualifications?.length ||
+    neighbor.facts?.length ||
+    route.level != null ||
+    route.notes?.length
+  )
+    return;
+
+  const { condition, effect, selection, timing, presentation } = route.outcome;
+  if (
+    effect.kind !== "proficiency" ||
+    condition ||
+    selection !== "fixed" ||
+    timing.trigger !== "acquisition" ||
+    timing.earliest_level != null ||
+    presentation.layout.kind !== "single"
+  )
+    return;
+
+  const { change, level, eligibility, lifetime, restrictions } = effect.value;
+  if (
+    change !== "grant_minimum" ||
+    level != null ||
+    eligibility ||
+    lifetime.kind !== "permanent" ||
+    restrictions?.length
+  )
+    return;
+
+  return {
+    rank: fact.minimum,
+    label: fact.rank_label,
+    skill: { link, name: fact.subject.name },
+  };
+}
+
+function grantRows(grants: ProgressionGrantView[], routes: ReadonlyMap<string, Link>) {
+  const byRank = new Map<ProficiencyRank, SkillRankRow>();
+  const rows: (ProgressionGrantView | SkillRankRow)[] = [];
+  for (const grant of grants) {
+    const compact = compactSkill(grant, routes);
+    if (!compact) {
+      rows.push(grant);
+      continue;
+    }
+    const existing = byRank.get(compact.rank);
+    if (existing) {
+      existing.skills.push(compact.skill);
+    } else {
+      const row = { id: grant.id, label: compact.label, skills: [compact.skill] };
+      byRank.set(compact.rank, row);
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
 export type ScheduleState = {
   isOpen: (id: string) => boolean;
   setOpen: (id: string, open: boolean) => void;
@@ -97,8 +184,31 @@ export function ProgressionGrants({
     <>
       {descriptions.length > 0 && (
         <ul className="progression-grants">
-          {descriptions.map(
-            ({ id, table, inheritance, summary, destinations, notes }) => (
+          {grantRows(descriptions, routes).map((row) => {
+            if ("skills" in row) {
+              const grouped = row.skills.length > 1;
+              return (
+                <li className="progression-grant" key={row.id}>
+                  <ProgressionRelationshipIdentity
+                    title={
+                      <div className="progression-grant__rank">
+                        {grouped && <strong>{row.label}</strong>}
+                        <div className="progression-grant__skills">
+                          {row.skills.map(({ link, name }) => (
+                            <span key={link.route.id}>
+                              {destination(link, grouped ? name : link.neighbor.label)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    }
+                  />
+                </li>
+              );
+            }
+
+            const { id, table, inheritance, summary, destinations, notes } = row;
+            return (
               <li className="progression-grant" key={id}>
                 {inheritance && (
                   <p>
@@ -162,8 +272,8 @@ export function ProgressionGrants({
                 ))}
                 {directory?.id === id && <BrowseSkillsLink />}
               </li>
-            ),
-          )}
+            );
+          })}
         </ul>
       )}
     </>

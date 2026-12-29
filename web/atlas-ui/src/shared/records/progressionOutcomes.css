@@ -27,6 +27,20 @@
   flex-wrap: wrap;
   gap: var(--space-control) var(--space-group);
 }
+.progression-grant__rank,
+.progression-grant__skills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
+  min-inline-size: 0;
+}
+.progression-grant__rank > strong + .progression-grant__skills {
+  font-weight: 400;
+}
+.progression-grant__skills > span {
+  min-inline-size: 0;
+}
 .progression-grant > a {
   justify-self: start;
 }
