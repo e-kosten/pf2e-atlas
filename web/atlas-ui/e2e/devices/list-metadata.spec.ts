@@ -3,6 +3,7 @@ import {
   pressMarkdownShortcut,
   replaceMarkdown,
 } from "./markdownEditor";
+import type { SavedListSummaryView } from "../../src/generated/http";
 import { expect, test } from "./fixtures";
 import { expectControlGaps } from "./controlGeometry";
 import {
@@ -672,10 +673,13 @@ test("directory row actions stay reachable at phone width and retain focus after
             excerpt.evaluate((element) => element.scrollWidth > element.clientWidth),
           )
           .toBe(true);
+        const header = await page.request.get(`/api/lists/${list.list_key}/header`);
+        expect(header.ok()).toBe(true);
+        const summary = (await header.json()) as SavedListSummaryView;
         const date = await page.evaluate(
           (stamp) =>
             new Date(stamp).toLocaleDateString(undefined, { dateStyle: "short" }),
-          list.updated_at,
+          summary.updated_at,
         );
         await expect(updated).toHaveText(`Updated ${date}`);
         await expect(row.getByRole("link")).toHaveCount(1);

@@ -2656,6 +2656,26 @@ describe("encounter views", () => {
     expect(apiMocks.addEncounterRecordParticipant).toHaveBeenCalledTimes(2);
   });
 
+  async function addGoblinQuantity(dialog: HTMLElement, quantity: number) {
+    // The button can still reflect the previous quantity while the form updates.
+    fireEvent.change(within(dialog).getByLabelText("Quantity"), {
+      target: { value: String(quantity) },
+    });
+    await waitFor(() =>
+      expect(apiMocks.compareEncounterAddition).toHaveBeenLastCalledWith(
+        "encounter_ambush",
+        expect.objectContaining({
+          addition: expect.objectContaining({ record_ref: "actors:goblin", quantity }),
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
+    );
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+  }
+
   it("searches before adding a record-backed participant", async () => {
     render(<EncounterDetailView route={{ slug: "ambush" }} />, {
       wrapper: queryClientWrapper(),
@@ -2707,22 +2727,7 @@ describe("encounter views", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
     await within(dialog).findByText(/whole number/);
     expect(apiMocks.addEncounterRecordParticipant).not.toHaveBeenCalled();
-    fireEvent.change(within(dialog).getByLabelText("Quantity"), {
-      target: { value: "2" },
-    });
-    await waitFor(() =>
-      expect(apiMocks.compareEncounterAddition).toHaveBeenLastCalledWith(
-        "encounter_ambush",
-        expect.objectContaining({
-          addition: expect.objectContaining({ quantity: 2 }),
-        }),
-        expect.any(AbortSignal),
-      ),
-    );
-    await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
-    );
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await addGoblinQuantity(dialog, 2);
 
     await waitFor(() =>
       expect(apiMocks.addEncounterRecordParticipant).toHaveBeenCalledWith(
@@ -2748,22 +2753,7 @@ describe("encounter views", () => {
     apiMocks.addEncounterRecordParticipant.mockRejectedValueOnce(
       new Error("Lost response"),
     );
-    fireEvent.change(within(dialog).getByLabelText("Quantity"), {
-      target: { value: "3" },
-    });
-    await waitFor(() =>
-      expect(apiMocks.compareEncounterAddition).toHaveBeenLastCalledWith(
-        "encounter_ambush",
-        expect.objectContaining({
-          addition: expect.objectContaining({ quantity: 3 }),
-        }),
-        expect.any(AbortSignal),
-      ),
-    );
-    await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
-    );
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+    await addGoblinQuantity(dialog, 3);
     await waitFor(() =>
       expect(apiMocks.addEncounterRecordParticipant).toHaveBeenLastCalledWith(
         "encounter_ambush",
@@ -2822,13 +2812,13 @@ describe("encounter views", () => {
     await waitFor(() =>
       expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
     );
-    fireEvent.change(within(dialog).getByLabelText("Quantity"), {
-      target: { value: "2" },
-    });
+    await addGoblinQuantity(dialog, 2);
     await waitFor(() =>
-      expect(within(dialog).getByRole("button", { name: "Add" })).toBeEnabled(),
+      expect(apiMocks.addEncounterRecordParticipant).toHaveBeenCalledWith(
+        "encounter_ambush",
+        expect.objectContaining({ record_ref: "actors:goblin", quantity: 2 }),
+      ),
     );
-    fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
     await within(dialog).findByText("Saved, but the encounter could not refresh");
     expect(within(dialog).getByLabelText("Quantity")).toHaveValue("2");
     expect(within(dialog).getByRole("button", { name: /Add$/ })).toBeDisabled();

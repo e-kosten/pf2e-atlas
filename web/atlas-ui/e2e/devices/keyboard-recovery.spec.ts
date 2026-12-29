@@ -206,7 +206,7 @@ test("the Actions picker shows the selected row when reopened after a search", a
   const action = "bestiary-ability-glossary-srd:grab";
   await page.route("**/api/filters/values", async (route) => {
     const request = route.request().postDataJSON();
-    if (request.kind !== "contextual" || request.field_id !== "actions" || request.text)
+    if (request.kind !== "picker" || request.field_id !== "actions" || request.text)
       return route.continue();
     // The compact browser fixture has no resolved Actions options.
     const response = await route.fetch();

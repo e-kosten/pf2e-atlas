@@ -7,7 +7,12 @@ import {
   replaceMarkdown,
 } from "./markdownEditor";
 import { readUrl } from "../readingUrl";
-import type { TableRollView } from "../../src/generated/http";
+import type {
+  FilterEditorIntent,
+  SavedListCreationView,
+  SavedListDetailView,
+  TableRollView,
+} from "../../src/generated/http";
 import { decodeFilterUrl, encodeFilterUrl } from "../../src/shared/filters/filterUrl";
 import { encodeReadingAddress } from "../../src/app/readingUrl";
 import { expect, test } from "./fixtures";
@@ -385,7 +390,9 @@ test("both list creation forms accept Unicode display names and use their return
     await dialog.getByRole("textbox", { name: /Name$/ }).fill("森林");
     const first = createResponse();
     await activate(dialog.getByRole("button", { name: "Create list" }), info);
-    const { list: directoryList } = await (await first).json();
+    const { list: directoryList } = (await (
+      await first
+    ).json()) as SavedListCreationView;
     created.push(directoryList.list_key);
     await expect(page).toHaveURL(
       (url) => url.pathname === `/lists/${directoryList.slug}`,
@@ -403,17 +410,18 @@ test("both list creation forms accept Unicode display names and use their return
     await tags.press("Escape");
     const second = createResponse();
     await activate(dialog.getByRole("button", { name: "Create & add" }), info);
-    const { list: recordList } = await (await second).json();
+    const { list: recordList, attachment } = (await (
+      await second
+    ).json()) as SavedListCreationView;
     created.push(recordList.list_key);
-    expect(recordList.tags).toEqual(["航海"]);
+    expect(attachment?.outcome).toBe("added");
     expect(directoryList.slug).not.toBe(recordList.slug);
     await expect(dialog).toBeHidden();
-    const saved = await (
+    const saved = (await (
       await page.request.post(`/api/lists/${recordList.list_key}/filter`, { data: {} })
-    ).json();
-    expect(saved.items.map((item: { record_key: string }) => item.record_key)).toEqual([
-      sentinel,
-    ]);
+    ).json()) as SavedListDetailView;
+    expect(saved.list.tags).toEqual(["航海"]);
+    expect(saved.items.map((item) => item.record_key)).toEqual([sentinel]);
   } finally {
     for (const key of created) await page.request.delete(`/api/lists/${key}`);
   }
@@ -3606,12 +3614,12 @@ test("replacement fields follow the remaining Kind even when refinements match n
   const fields = drawer.getByRole("combobox", { name: "Filter field", exact: true });
   await expect(fields).toHaveCount(3);
   const original = page.url();
-  const requests: unknown[] = [];
+  const requests: FilterEditorIntent[] = [];
   const gate = Promise.withResolvers<void>();
   await page.route("**/api/filters/editor", async (route) => {
-    const request = route.request().postDataJSON();
-    if (!request.include_search_toolbar) {
-      requests.push(request.filter);
+    const request = route.request().postDataJSON() as FilterEditorIntent;
+    if ("expression" in request || !request.include_search_toolbar) {
+      requests.push(request);
       await gate.promise;
     }
     await route.continue();
@@ -3629,8 +3637,10 @@ test("replacement fields follow the remaining Kind even when refinements match n
   await expect(menu.getByText("Land Speed", { exact: true })).toBeVisible();
   await expect(field).toHaveValue("Land Speed");
   expect(requests).toMatchObject([
-    { kind: "all_of", children: [kind, { field: "level", value: 99 }] },
-    kind,
+    {
+      expression: { kind: "all_of", children: [kind, { field: "level", value: 99 }] },
+      fallback_kind: kind,
+    },
   ]);
   for (const label of ["Hazard Stealth", "Base Type"]) {
     await field.fill(label);
@@ -3645,7 +3655,7 @@ test("replacement fields follow the remaining Kind even when refinements match n
   await expect(
     drawer.getByRole("textbox", { name: /^Land Speed( minimum)?$/ }),
   ).toBeVisible();
-  expect(requests).toHaveLength(2);
+  expect(requests).toHaveLength(1);
   await noPageOverflow(page);
 });
 

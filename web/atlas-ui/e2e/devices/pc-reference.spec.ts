@@ -1,4 +1,5 @@
 import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/test";
+import type { UpdatePartyRequest } from "../../src/generated/http";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
 import type {
@@ -822,15 +823,17 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     ).json()) as PcReferenceView;
     const joined = await page.request.patch(`/api/parties/${second.party_key}`, {
       data: {
-        name: second.name,
         expected_revision: second.revision,
-        members: [
-          {
-            character_key: characterKey,
-            expected_character_revision: saved.character_revision,
-          },
-        ],
-      },
+        edit: {
+          kind: "append",
+          members: [
+            {
+              character_key: characterKey,
+              expected_character_revision: saved.character_revision,
+            },
+          ],
+        },
+      } satisfies UpdatePartyRequest,
     });
     expect(joined.ok()).toBe(true);
     await page.goto(`/parties/${second.party_key}`);
