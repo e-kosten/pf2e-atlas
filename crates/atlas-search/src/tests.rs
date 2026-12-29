@@ -185,9 +185,7 @@ fn explicit_request_overrides_service_default_and_single_profile_does_not_choose
     let mut retrieval = AtlasRetrievalService::from_index(
         index,
         atlas_domain::SearchProfileId::new("embeddinggemma"),
-        None,
-    )
-    .unwrap();
+    );
     let mut request = TextSearchRequest::new("One", SearchPage::default());
     request.mode = RetrievalMode::Fts;
     assert_eq!(
@@ -211,7 +209,7 @@ fn explicit_request_overrides_service_default_and_single_profile_does_not_choose
         .retain(|unit| unit.profile_id.as_str() == "embeddinggemma");
     let (artifact, _) = service(gemma_only);
     let index = atlas_index::test_support::open_reader(artifact.path()).unwrap();
-    let mut service = AtlasRetrievalService::from_index(index, base.clone(), None).unwrap();
+    let mut service = AtlasRetrievalService::from_index(index, base.clone());
     let mut request = TextSearchRequest::new("One", SearchPage::default());
     request.search_profile = Some(&base);
     let error = service.search_text(request).unwrap_err();
@@ -1131,12 +1129,8 @@ fn full_production_artifact_preserves_owned_and_gm_definition_navigation() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../scratch/ingest-validation/full-lexical.sqlite");
     let reader = atlas_index::test_support::open_reader(path).unwrap();
-    let mut service = AtlasRetrievalService::from_index(
-        reader,
-        atlas_domain::SearchProfileId::new("bge-base"),
-        None,
-    )
-    .unwrap();
+    let mut service =
+        AtlasRetrievalService::from_index(reader, atlas_domain::SearchProfileId::new("bge-base"));
     for (pack, text, key, field) in [
         (
             "pathfinder-bestiary",
@@ -1564,9 +1558,7 @@ fn generation_includes_preparation_context_beyond_navigation_fingerprint() {
         AtlasRetrievalService::from_index(
             atlas_index::test_support::open_reader(artifact.path()).unwrap(),
             atlas_domain::SearchProfileId::new("bge-base"),
-            None,
         )
-        .unwrap()
     };
     let updated = reopen();
     assert_eq!(updated.source_fingerprint(), fingerprint);

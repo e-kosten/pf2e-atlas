@@ -1,5 +1,6 @@
 import * as api from "../../api/atlasApi";
-import { atlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
+import { RouterContextProvider } from "@tanstack/react-router";
 import {
   act,
   fireEvent,
@@ -17,18 +18,41 @@ import { EffectReferenceLink } from "./EffectReferenceLink";
 import { detailFixture } from "../../test/fixtures";
 import { RecordPreviewDrawer } from "./RecordPreviewDrawer";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+// Exercise the local history and bookmark owner in isolation. The application
+// router still owns explicit navigation, and contextual traversal has its own suite.
+vi.mock("../../app/contextualBack", async (original) => ({
+  ...(await original<typeof import("../../app/contextualBack")>()),
+  useContextualBack: () => ({
+    available: false,
+    depth: 0,
+    back: () => false,
+    enter: () => undefined,
+    retire: () => undefined,
+    updateOrigin: () => undefined,
+    replaceFrame: () => undefined,
+    cancelLatest: () => undefined,
+    ownsTraversal: () => false,
+  }),
+}));
 function QueryWrapper({ children }: { children: import("react").ReactNode }) {
   const [client] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
-  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return (
+    <RouterContextProvider router={atlasRouter}>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
+    </RouterContextProvider>
+  );
 }
 
 beforeEach(() => {
-  vi.spyOn(api, "getRecordDetail").mockImplementation(async (key, request) => ({
-    ...detailFixture(key, key === "actors:ghoul" ? "Ghoul" : undefined),
-    artifact_generation: request?.expected_artifact_generation ?? "test-generation",
-  }));
+  vi.spyOn(api, "getRecordDetail").mockImplementation(async (request) => {
+    const key = request.record_key;
+    return {
+      ...detailFixture(key, key === "actors:ghoul" ? "Ghoul" : undefined),
+      artifact_generation: request?.expected_artifact_generation ?? "test-generation",
+    };
+  });
 });
 afterEach(() => vi.restoreAllMocks());
 
@@ -543,7 +567,7 @@ it("shows visible progress at the first opening threshold and opens no Drawer af
 
 it("keeps the visible document and its destinations while a nested read is pending, then restores them with Back after failure", async () => {
   const second = deferRecord();
-  vi.mocked(api.getRecordDetail).mockImplementation((key) =>
+  vi.mocked(api.getRecordDetail).mockImplementation(({ record_key: key }) =>
     key === "rules:first"
       ? Promise.resolve(detailFixture(key, "First rule", "rules:second"))
       : second.promise,
@@ -711,7 +735,8 @@ it("keeps only the latest nested read and a rank change cancels it", async () =>
   const second = deferRecord();
   const third = deferRecord();
   const first = detailFixture("spells:first", "First spell");
-  vi.mocked(api.getRecordDetail).mockImplementation((key, request) => {
+  vi.mocked(api.getRecordDetail).mockImplementation((request) => {
+    const key = request.record_key;
     if (key === "rules:second") return second.promise;
     if (key === "rules:third") return third.promise;
     return Promise.resolve({

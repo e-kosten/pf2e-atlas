@@ -133,12 +133,12 @@ import {
   selectOperator,
   transitionOperand,
 } from "./operatorTransitions";
+import { filterFieldGroups, type FieldMenuContext } from "./filterFieldGroups";
 import { ActorMetricPicker } from "./ActorMetricPicker";
 import {
   ACTOR_METRIC_CHOOSERS,
   actorMetricKind,
   isActorMetricChooser,
-  type ActorMetricKind,
 } from "./actorMetricFields";
 
 const compactToolbarMedia = "(max-width: 767px), (max-height: 520px)";
@@ -1187,14 +1187,8 @@ function AdvancedFilterSurface({
   );
 }
 
-type BuilderContext = {
-  editor: FilterEditorView;
+type BuilderContext = FieldMenuContext & {
   query: RuleGroupType;
-  scope: string | null;
-  narrowFields: boolean;
-  relatedTarget: boolean;
-  allowRecordLinks: boolean;
-  allowProgressionFrom: boolean;
   workspace: FilterPanelState;
   addCondition: (path: number[], fieldId: string) => void;
   pendingConditionRef: RefObject<string | null>;
@@ -1449,7 +1443,7 @@ function FilterRule(props: RuleProps) {
         data-filter-layout={
           draftRule.field === LINK_CONDITION || relatedEntryRule
             ? "relationship"
-            : scope === null && actorMetricKind(draftRule.field)
+            : scope === null && actorMetricKind(draftRule.field, field)
               ? "grouped"
               : undefined
         }
@@ -1488,169 +1482,16 @@ function isPositiveConjunction(
     })
   );
 }
-function contextualFieldLabel(field: FilterEditorFieldView) {
-  switch (field.definition.id) {
-    case "campaign_feature.category":
-      return "Feature category";
-    default:
-      return null;
-  }
-}
-const authoredSpellFilters = new Set([
-  "spell.defense.save",
-  "spell.damage",
-  "spell.duration_text",
-]);
-
-type FilterFieldOption = {
-  value: string;
-  label: string;
-  searchText: string;
-  rowLabel?: string;
-};
-function filterFieldGroups(
-  {
-    editor,
-    scope,
-    narrowFields,
-    relatedTarget,
-    allowRecordLinks,
-    allowProgressionFrom,
-  }: Pick<
-    BuilderContext,
-    | "editor"
-    | "scope"
-    | "narrowFields"
-    | "relatedTarget"
-    | "allowRecordLinks"
-    | "allowProgressionFrom"
-  >,
-  addingCondition: boolean,
-  currentField?: string,
-  excluded?: ReadonlySet<string>,
-): {
-  label: string;
-  options: FilterFieldOption[];
-}[] {
-  const currentMetric = currentField && actorMetricKind(currentField);
-  const seenKinds = new Set<ActorMetricKind>();
-  return [
-    ...editor.groups
-      .map((group) => ({
-        label: group.label,
-        options: group.fields
-          .filter(
-            (field) =>
-              field.definition.scope === scope &&
-              !isEmbeddedEntryField(field) &&
-              (scope !== null ||
-                field.definition.id === currentField ||
-                !authoredSpellFilters.has(field.definition.id)) &&
-              (field.definition.id === currentField ||
-                !relatedTarget ||
-                scope === null ||
-                field.definition.path !== "kind" ||
-                field.definition.choices.length !== 1) &&
-              (scope === null || field.definition.field_type !== "collection") &&
-              (addingCondition
-                ? !narrowFields || field.applicable
-                : !excluded?.has(field.definition.id) ||
-                  field.definition.id === currentField ||
-                  field.unit_fields.some((unit) => unit.field_id === currentField) ||
-                  (currentMetric &&
-                    actorMetricKind(field.definition.id) === currentMetric)) &&
-              (!field.unit_fields.length ||
-                field.unit_fields[0].field_id === field.definition.id),
-          )
-          .flatMap<FilterFieldOption>((field) => {
-            const kind = scope === null ? actorMetricKind(field.definition.id) : null;
-            if (kind) {
-              if (seenKinds.has(kind)) return [];
-              seenKinds.add(kind);
-              const label = kind === "ability" ? "Ability" : "Skill";
-              return [
-                {
-                  value: ACTOR_METRIC_CHOOSERS[kind],
-                  label,
-                  searchText:
-                    label +
-                    " " +
-                    group.fields
-                      .filter(
-                        (candidate) =>
-                          actorMetricKind(candidate.definition.id) === kind,
-                      )
-                      .map((candidate) => candidate.label)
-                      .join(" "),
-                },
-              ];
-            }
-            return [
-              {
-                value: field.definition.id,
-                label: contextualFieldLabel(field) ? "Category" : field.label,
-                rowLabel: contextualFieldLabel(field) ?? field.label,
-                searchText: field.label,
-              },
-            ];
-          }),
-      }))
-      .filter((group) => group.options.length),
-    ...(scope === null && !relatedTarget
-      ? [
-          {
-            label: "Relationships",
-            options: [
-              {
-                value: RELATED_CONDITION,
-                label: "Related entries",
-                searchText:
-                  "Related entries contains abilities spells equipment links to linked from",
-              },
-              ...(allowRecordLinks || currentField === LINK_CONDITION
-                ? [
-                    {
-                      value: LINK_CONDITION,
-                      label: "Record links",
-                      searchText: "Record links",
-                    },
-                  ]
-                : []),
-              ...(allowProgressionFrom || currentField === PROGRESSION_FROM_CONDITION
-                ? [
-                    {
-                      value: PROGRESSION_FROM_CONDITION,
-                      label: "Progression from",
-                      searchText:
-                        "Progression from prerequisite offers automatic grants conditional grants contributed by contributor required dedications direct indirect dependents descendants",
-                    },
-                  ]
-                : []),
-            ],
-          },
-        ]
-      : []),
-    ...(currentField === BOOLEAN_CONDITION
-      ? [
-          {
-            label: "Technical condition",
-            options: [
-              {
-                value: BOOLEAN_CONDITION,
-                label: "Constant condition",
-                searchText: "Constant condition",
-              },
-            ],
-          },
-        ]
-      : []),
-  ];
-}
 function BuilderFieldSelector(props: FieldSelectorProps) {
   const context = props.context as BuilderContext;
   const { editor, scope, query, relatedTarget, workspace } = context;
   const editing = useContext(RuleEditContext);
-  const selectedKind = scope === null ? actorMetricKind(props.value ?? "~") : null;
+  const fields = editor.groups
+    .flatMap((group) => group.fields)
+    .filter((field) => field.definition.scope === scope);
+  const selectedField = fields.find((field) => field.definition.id === props.value);
+  const selectedKind =
+    scope === null ? actorMetricKind(props.value ?? "~", selectedField) : undefined;
   const addingCondition = !props.value || props.value === "~";
   const [open, setOpen] = useState(false);
   const projection =
@@ -1666,11 +1507,7 @@ function BuilderFieldSelector(props: FieldSelectorProps) {
   const { pending, excluded } = useReplacementFields(projection, editor, workspace);
   const loading = useDelayedLoading(pending);
   const groups = filterFieldGroups(context, addingCondition, props.value, excluded);
-  const related = editor.groups.some((group) =>
-    group.fields.some(
-      (field) => field.definition.id === props.value && isEmbeddedEntryField(field),
-    ),
-  );
+  const related = isEmbeddedEntryField(selectedField);
   const chooser = (
     <FilterFieldSelect
       className={selectedKind ? undefined : props.className}
@@ -1704,10 +1541,7 @@ function BuilderFieldSelector(props: FieldSelectorProps) {
             ? ACTOR_METRIC_CHOOSERS[selectedKind]
             : props.value === "~"
               ? undefined
-              : (editor.groups
-                  .flatMap((group) => group.fields)
-                  .find((field) => field.definition.id === props.value)?.unit_fields[0]
-                  ?.field_id ?? props.value)
+              : (selectedField?.unit_fields[0]?.field_id ?? props.value)
       }
       onChange={(value) => {
         if (isActorMetricChooser(value) && editing) {
@@ -1730,9 +1564,7 @@ function BuilderFieldSelector(props: FieldSelectorProps) {
       {chooser}
       <ActorMetricPicker
         kind={selectedKind}
-        fields={editor.groups
-          .flatMap((group) => group.fields)
-          .filter((field) => field.definition.scope === scope)}
+        fields={fields}
         value={props.value ?? "~"}
         disabled={props.disabled}
         onChange={(field) =>

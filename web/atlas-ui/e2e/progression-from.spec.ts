@@ -419,7 +419,7 @@ test("Saved Lists restores combined connection types beside a Level limit", asyn
       "feats-srd:KxaYlC50zzHysJj8",
       "feats-srd:w0nSRBNwexM5Dh0D",
     ]) {
-      const added = await page.request.post(`/api/lists/${slug}/items`, {
+      const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
         data: { record_ref },
       });
       expect(added.ok()).toBeTruthy();

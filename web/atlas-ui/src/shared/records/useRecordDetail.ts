@@ -1,3 +1,4 @@
+import { useRelatedFamily } from "./useRelatedFamily";
 import { useReferenceQueryRetirement } from "../queries/useReferenceQueryRetirement";
 import { recordReadingIdentity, useRetainedRecord } from "./useRetainedRecord";
 import { useQuery } from "@tanstack/react-query";
@@ -11,6 +12,7 @@ export function useRecordDetail(
   includeSectionRendering = false,
   includeCharacterSheet = false,
 ) {
+  const includeSimilarityFamily = useRelatedFamily();
   const options = recordDetailQueryOptions(
     recordKey,
     selection,
@@ -18,6 +20,7 @@ export function useRecordDetail(
     fields,
     includeSectionRendering,
     includeCharacterSheet,
+    includeSimilarityFamily,
   );
   const query = useQuery(options);
   const retirement = useReferenceQueryRetirement(options.queryKey);
@@ -28,6 +31,7 @@ export function useRecordDetail(
       fields,
       includeSectionRendering,
       includeCharacterSheet,
+      includeSimilarityFamily,
       retirement,
     ]),
     query.data,

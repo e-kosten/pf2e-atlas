@@ -296,7 +296,9 @@ Non-browser clients may omit the request header. This is a local compatibility
 guard, not authentication or database-generation validation. Existing source and
 revision checks still apply independently.
 
-List and Graph requests opt into `include_build_choices` and `include_option_counts`.
+The service derives build choices and counts from the browser read. Search
+evidence can skip the choice domain on an unscoped visit. The ancestry
+directory includes counts. CLI reads retain their own projection and budget.
 A choice uses the subject endpoint for its overview and independent pages
 of sources and options. A fact uses a requirement read. A returned
 `visit_scope` belongs to that visit and travels with its continuation,
@@ -343,15 +345,21 @@ The browser stores no authority to infer a grant. The generated contract
 fingerprint covers the new variants and fields. No workspace state is
 written by exploring a path.
 
-Standalone and embedded Progression share the same subject reads. Record List
-requests the generation-bound Overview with header and reverse ancestry
-evidence, the family, and the first grouped pages for the selected levels.
-Use list_page for List reads that support it, including continuations. Respect
-the returned next_offset and keep optional connection failures local. List
-requests later pages automatically for the active selection. The browser
-requests `include_prerequisite_branches` only on GraphRoot. The service also
-supports it on Overview and Prerequisites. An overview with fewer than two
-comparable facts needs no sibling comparison and returns an empty branch
+Standalone and embedded Progression share the same subject reads. A record
+List requests a generation-bound Overview with `list_page`, a header and
+reverse ancestry evidence. The same admitted record and binding supply the
+List family details. Embedded summaries and CLI reads omit those details.
+An outgoing Graph access occurrence carries any provider-specific section
+heading. A focused contribution identifies its provider and decision field
+directly. Decision and group IDs are opaque. The browser may start the
+focused read alongside a known root and must admit the root first.
+
+Use `list_page` for List reads that support it, including continuations.
+Respect the returned `next_offset` and keep optional connection failures
+local. List requests later pages automatically for the active selection.
+Live collection visits filter by offered levels for archetype offers and
+printed levels for class feats. GraphRoot supplies prerequisite branch
+evidence. A tree with fewer than two comparable facts returns an empty branch
 list. Focused trees can still match inherited facts. An omitted branch supplies
 no proof of overlap. Only the service marks mandatory leaves as `shareable`.
 CLI requests default to ordinary reads without this evidence. Both

@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { referenceExternalUrl } from "./recordReferenceDestination";
 import { useReferenceRecordNavigation as useContextualReference } from "./ReferenceHelp";
 import { referenceQueryMeta } from "../queries/referenceQueries";
@@ -271,7 +271,7 @@ function ReferencePreview({
   onReload,
   reloadLabel,
 }: ExploreProps & { incoming: boolean }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const { query, filter } = useReferencePreview(detail, incoming);
   const profile = useSearchProfile();
   const data = isArtifactGenerationChanged(query.error) ? undefined : query.data;
@@ -497,7 +497,7 @@ function FamilyVersions({
 }
 
 function Versions({ detail, onReference, onReload, reloadLabel }: ExploreProps) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const related = useRelated(detail);
   const [comparison, setComparison] = useState<{
     target: string;
@@ -694,7 +694,7 @@ function Versions({ detail, onReference, onReload, reloadLabel }: ExploreProps) 
 }
 
 function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreProps) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const seed = documentSeed(detail.selected);
   useRememberSimilaritySource(seed, {
     title: detail.presentation.identity.title,
@@ -705,19 +705,23 @@ function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreP
   const similarity = similarityFromPreferences(profile.preferences.recordSimilarity);
   const needsFamily =
     !seed.embedded_path?.length &&
+    !detail.similarity_family &&
     similarity.method !== "baseline" &&
     hasCoreSourcePreference(profile.preferences);
   const seedInventory = useQuery({
     ...similarityPartsQueryOptions(seed, profile.id, detail.artifact_generation),
     enabled: needsFamily && profile.id !== null && profile.storedVectors,
   });
-  const inventoryGenerationChanged = isArtifactGenerationChanged(seedInventory.error);
-  const inventory = inventoryGenerationChanged ? undefined : seedInventory.data;
+  const inventoryGenerationChanged =
+    needsFamily && isArtifactGenerationChanged(seedInventory.error);
+  const inventory =
+    !needsFamily || inventoryGenerationChanged ? undefined : seedInventory.data;
+  const family = detail.similarity_family ?? inventory?.core?.family;
   const sourceSections =
     similarity.method === "baseline"
       ? undefined
-      : inventory?.core
-        ? preferredSourceSections(profile.preferences, inventory.core.family)
+      : family
+        ? preferredSourceSections(profile.preferences, family)
         : "all";
   const searchLocation = currentSearchLocation(atlasRouter);
   const currentSearch =
@@ -775,7 +779,7 @@ function SimilarPreview({ detail, onReference, onReload, reloadLabel }: ExploreP
   const changedGeneration =
     inventoryGenerationChanged || isArtifactGenerationChanged(similar.error);
   const data = changedGeneration ? undefined : similar.data;
-  const previewError = seedInventory.error ?? similar.error;
+  const previewError = (needsFamily && seedInventory.error) || similar.error;
   const browseSort = currentSearch
     ? browseSortForRankedSearch(
         currentSearch,
@@ -887,6 +891,7 @@ function Comparison({
   onClose: () => void;
   onAfterClose: () => void;
 }) {
+  const atlasRouter = useRouter();
   const reference = useContextualReference();
   const left = useRecordDetail(source, undefined, generation);
   const right = useRecordDetail(target, undefined, generation);
@@ -900,6 +905,8 @@ function Comparison({
         recordKey,
         selection,
       }),
+      undefined,
+      atlasRouter,
     );
   };
   return (

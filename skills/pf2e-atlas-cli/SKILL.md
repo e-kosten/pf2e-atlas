@@ -440,6 +440,10 @@ atlas lists export undead-research --output undead-research.json
 atlas lists import undead-research.json --index /path/to/destination/workspace.sqlite --json
 ```
 
+Use list and record keys for edits. Text row numbers follow the current sort
+and can change on the next read. Use the returned roster order to break
+initiative ties in encounter JSON.
+
 `lists create` also accepts repeated `--record` inputs to initialize a new list.
 `lists show --sort` accepts repeated attribute orders above, sole `saved_order`
 (the default), or `random` with optional `--seed`. Attribute and Random order are

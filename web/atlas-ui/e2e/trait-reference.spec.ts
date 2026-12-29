@@ -1,7 +1,7 @@
 import { recordUrl, readUrl } from "./readingUrl";
 import { expect, test, type APIRequestContext } from "@playwright/test";
 import type {
-  TraitDetailView,
+  DefinitionDetailView,
   TraitRecordsPage,
   RecordNavigationView,
 } from "../src/generated/atlas";
@@ -9,16 +9,16 @@ import type {
 // Every POST in this file is an ordinary read API. The caller supplies the real
 // server and isolated full-corpus workspace; no source or saved state is changed.
 async function definition(request: APIRequestContext, traitKey: string) {
-  const response = await request.post("/api/traits/detail", {
-    data: { trait_key: traitKey, expected_artifact_generation: null },
+  const response = await request.post("/api/definitions/detail", {
+    data: { definition_key: traitKey, expected_artifact_generation: null },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
-  return (await response.json()) as TraitDetailView;
+  return (await response.json()) as DefinitionDetailView;
 }
-async function memberships(request: APIRequestContext, detail: TraitDetailView) {
+async function memberships(request: APIRequestContext, detail: DefinitionDetailView) {
   const response = await request.post("/api/traits/records", {
     data: {
-      trait_key: detail.trait_key,
+      trait_key: detail.definition_key,
       page: { number: 1, size: 5 },
       expected_artifact_generation: detail.artifact_generation,
     },
@@ -83,11 +83,11 @@ test("missing definitions and exact parameter variants stay distinct", async ({
   await expect(page.getByText("Link not found", { exact: true })).toBeVisible();
   const d8 = await definition(request, "trait:deadly-d8");
   const d12 = await definition(request, "trait:deadly-d12");
-  expect(d8.trait_key).not.toBe(d12.trait_key);
+  expect(d8.definition_key).not.toBe(d12.definition_key);
   expect(d8.content).not.toBeNull();
   expect(d12.content).not.toBeNull();
   for (const detail of [d8, d12]) {
-    await page.goto(`/traits/${detail.trait_key}`);
+    await page.goto(`/traits/${detail.definition_key}`);
     await expect(
       page.getByRole("heading", { name: detail.label, exact: true }),
     ).toBeVisible();

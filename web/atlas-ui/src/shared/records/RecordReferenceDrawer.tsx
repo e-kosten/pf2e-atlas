@@ -1,6 +1,6 @@
+import { useRouter } from "@tanstack/react-router";
 import { useContextualReader } from "./recordExploreLocation";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
-import { useAtlasRouter } from "../../app/router";
 import { AtlasDrawer as Drawer } from "../ui/overlays/AtlasDrawer";
 import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
@@ -76,7 +76,7 @@ export function RecordReferenceDrawer({
   primaryCopy?: boolean;
   anchor: RecordPreviewAnchor | null;
 } & RecordPreviewContentProps) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   const [closing, setClosing] = useState(false);
@@ -105,7 +105,7 @@ export function RecordReferenceDrawer({
     help?.definition_key,
     landing,
   );
-  const href = unavailable ? undefined : destinationHref(typedRoute);
+  const href = unavailable ? undefined : destinationHref(typedRoute, atlasRouter);
   const openFullPage = () => {
     if (unavailable) return;
     const navigate = () => void navigateDestination(typedRoute, undefined, atlasRouter);
@@ -359,7 +359,7 @@ function ProgressionPreviewActions({
   rememberHandoff: () => void;
   onNavigateAway: () => void;
 }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const rejected = useRejectedReferenceGeneration(detail.artifact_generation);
   const contextual = useContextualReader();
   if (rejected) return null;
@@ -373,7 +373,7 @@ function ProgressionPreviewActions({
         size="middle"
         label={label}
         icon={<Icon size={16} aria-hidden="true" />}
-        href={destinationHref(destination)}
+        href={destinationHref(destination, router)}
         target={contextual ? "_blank" : undefined}
         rel={contextual ? "noopener" : undefined}
         onClick={(event) => {

@@ -1,10 +1,11 @@
+import type { AtlasRouter } from "../../app/router";
 import { Typography } from "antd";
 import { AtlasApiError } from "../../api/apiError";
 import { listDestination } from "../../app/destinations";
 import { destinationHref } from "../../app/navigation";
 import { errorExplanation } from "../../shared/feedback/errorMessages";
 
-export function listNameConflictHelp(error: unknown) {
+export function listNameConflictHelp(error: unknown, atlasRouter: AtlasRouter) {
   if (
     !(error instanceof AtlasApiError) ||
     error.appError?.code !== "saved_list_name_conflict"
@@ -28,6 +29,7 @@ export function listNameConflictHelp(error: unknown) {
       <Typography.Link
         href={destinationHref(
           listDestination({ slug: details.slug, selectedRecordKey: null }),
+          atlasRouter,
         )}
         target="_blank"
         rel="noopener"

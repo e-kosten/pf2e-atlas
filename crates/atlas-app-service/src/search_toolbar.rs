@@ -281,7 +281,20 @@ fn kind_scope<'a>(filter: &'a QueryPredicate, journal_packs: &[&'a str]) -> Opti
     })
 }
 
-pub(crate) fn journal_only_kind_scope(filter: &QueryPredicate) -> bool {
+pub(crate) fn journal_page_search(
+    enabled: bool,
+    filter: Option<&QueryPredicate>,
+) -> atlas_search::JournalPageSearch {
+    if !enabled {
+        atlas_search::JournalPageSearch::Disabled
+    } else if filter.is_some_and(journal_only_kind_scope) {
+        atlas_search::JournalPageSearch::JournalOnly
+    } else {
+        atlas_search::JournalPageSearch::General
+    }
+}
+
+fn journal_only_kind_scope(filter: &QueryPredicate) -> bool {
     kind_scope(filter, &[]).is_some_and(|scope| scope.explicit_journals && !scope.atoms.is_empty())
 }
 
@@ -514,7 +527,6 @@ mod tests {
         let filter = serde_json::from_value(filter).unwrap();
         let editor = crate::discovery::filter_editor_view(
             atlas_search::discover_filter_fields().unwrap(),
-            &[],
             "fixture".into(),
             vec![],
         )

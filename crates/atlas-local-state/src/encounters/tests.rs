@@ -2959,6 +2959,8 @@ fn stored_closed_enums_reject_corruption_instead_of_reinterpreting_saved_gamepla
     Ok(())
 }
 
+#[path = "order_tests.rs"]
+mod order_tests;
 #[path = "portability_tests.rs"]
 mod portability_tests;
 #[path = "roster_read_tests.rs"]

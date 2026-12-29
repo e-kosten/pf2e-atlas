@@ -1,8 +1,7 @@
 //! Product editor metadata decorates, but never replaces, the executable catalog.
 use atlas_app_model::{
     FilterChoiceView, FilterCollectionControlView, FilterControlView, FilterEditorFieldView,
-    FilterEditorGroupView, FilterEditorView, FilterFieldPlacement, FilterOperandView,
-    FilterOperatorView,
+    FilterEditorGroupView, FilterEditorView, FilterOperandView, FilterOperatorView,
 };
 use atlas_domain::query::{
     ATTRIBUTE_PREREQUISITES, CASTING_PREREQUISITE_SPELL, PROFICIENCY_GRANTS,
@@ -107,17 +106,40 @@ pub(crate) fn select_filter_group(catalog: &mut QueryCapability, id: &str) -> bo
     !catalog.fields.is_empty()
 }
 
-fn visible_field(field: &QueryFieldDefinition) -> bool {
+pub(crate) fn visible_field(field: &QueryFieldDefinition) -> bool {
     // Technical binding; ancestry has a separate slug control.
     field.path != "heritage.ancestry.uuid"
 }
 
+fn actor_metric(
+    metric: atlas_search::ActorFilterMetric,
+    label: &str,
+) -> atlas_app_model::FilterActorMetric {
+    use atlas_app_model::{FilterMetricKind::*, FilterMetricMeasure::*};
+    use atlas_search::ActorFilterMetric as Metric;
+    let (kind, entity, measure) = match metric {
+        Metric::AbilityModifier(key) => (Ability, key, Modifier),
+        Metric::SkillModifier(key) => (Skill, key, Modifier),
+        Metric::SkillRank(key) => (Skill, key, Rank),
+    };
+    let suffix = match measure {
+        Modifier => " Modifier",
+        Rank => " Rank",
+    };
+    atlas_app_model::FilterActorMetric {
+        kind,
+        entity: entity.into(),
+        measure,
+        entity_label: label.strip_suffix(suffix).unwrap_or(label).into(),
+    }
+}
+
 pub(crate) fn filter_editor_view(
     catalog: QueryCapability,
-    selected: &[String],
     artifact_generation: String,
     relationship_clauses: Vec<atlas_app_model::RelationshipClausePresentationView>,
 ) -> crate::AppServiceResult<FilterEditorView> {
+    let metrics = atlas_search::actor_filter_metrics()?;
     let mut groups = BTreeMap::<ProductGroup, FilterEditorGroupView>::new();
     for definition in catalog.fields.into_iter().filter(visible_field) {
         let group = product_group(&definition);
@@ -128,12 +150,6 @@ pub(crate) fn filter_editor_view(
             QueryFieldType::Set => FilterControlView::Set,
             QueryFieldType::Collection => FilterControlView::Collection,
         };
-        let placement =
-            if selected.contains(&definition.id) || COMMON.contains(&definition.id.as_str()) {
-                FilterFieldPlacement::InitiallyVisible
-            } else {
-                FilterFieldPlacement::Addable
-            };
         let label = definition.label.clone();
         let mut choices: Vec<_> = definition
             .choices
@@ -273,9 +289,22 @@ pub(crate) fn filter_editor_view(
                 || definition.id == "deity.favored_weapons"
                 || definition.id == CASTING_PREREQUISITE_SPELL)
                 .then_some(false),
+            existing_only: definition.scope.is_none()
+                && matches!(
+                    definition.id.as_str(),
+                    "spell.defense.save" | "spell.damage" | "spell.duration_text"
+                ),
+            contextual_label: (definition.id == "campaign_feature.category").then(|| {
+                atlas_app_model::FilterContextualLabel {
+                    menu: "Category".into(),
+                    row: "Feature category".into(),
+                }
+            }),
+            actor_metric: metrics
+                .get(definition.id.as_str())
+                .map(|metric| actor_metric(*metric, &label)),
             definition,
             control,
-            placement,
             label,
             help,
             choices,

@@ -1,4 +1,4 @@
-import { atlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
 import { encodeFilterUrl } from "../../shared/filters/filterUrl";
 import { fieldFixture } from "../../test/fixtures";
 import { DEFAULT_SEARCH_STATE } from "../../shared/filters/searchState";
@@ -213,7 +213,7 @@ it("resets restored paging before executing a recovered URL without adding a rem
 
 function initialWorkspaceInteractionState() {
   atlasRouter.updateLatestLocation();
-  return readInitialState();
+  return readInitialState(undefined, atlasRouter);
 }
 
 it("suppresses remembered Kind defaults for an empty recovery entry", () => {

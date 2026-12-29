@@ -639,19 +639,27 @@ class ProbeInputs(unittest.TestCase):
             main()
         self.assertEqual(consumer.call_args.args[3], ("embeddinggemma",))
 
-    def test_saved_state_ignores_hydrated_presentation_but_detects_item_changes(self):
-        baseline = {
-            "list": {"list_key": "key", "slug": "list", "name": "List", "tags": [],
-                     "created_at": "created", "updated_at": "updated"},
-            "items": [{"record_key": "record", "position": 1, "snapshot": {"title": "Title"},
-                       "record": {"kind_label": "Old"}}],
-        }
-        project = PROBE["saved_list_state"]
-        original = project(baseline)
-        baseline["items"][0]["record"]["kind_label"] = "New"
-        self.assertEqual(project(baseline), original)
-        baseline["items"][0]["note"] = "Different"
-        self.assertNotEqual(project(baseline), original)
+    def test_saved_state_compares_order_and_notes_across_cli_versions(self):
+        summary = {"list_key": "key", "slug": "list", "name": "List", "tags": [],
+                   "created_at": "created", "updated_at": "updated"}
+        frozen = [
+            {"record_key": "first", "position": 3, "snapshot": {"title": "Title"},
+             "record": {"kind_label": "Old"}},
+            {"record_key": "second", "position": 9, "snapshot": {"title": "Other"}},
+        ]
+        current = [
+            {"record_key": "first", "snapshot": {"title": "Title"}, "record": {"kind_label": "New"}},
+            {"record_key": "second", "snapshot": {"title": "Other"}},
+        ]
+
+        def project(items):
+            return PROBE["saved_list_state"]({"list": summary, "items": items})
+
+        original = project(frozen)
+        self.assertEqual(project(current), original)
+        self.assertNotEqual(project(current[::-1]), original)
+        current[0]["note"] = "Different"
+        self.assertNotEqual(project(current), original)
 
 
 class FrozenVectors(unittest.TestCase):

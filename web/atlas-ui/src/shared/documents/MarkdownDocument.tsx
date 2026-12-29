@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import Markdown, { defaultUrlTransform, type Components } from "react-markdown";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
@@ -34,6 +35,7 @@ const RecordLinkContext = createContext<
 >(null);
 
 function MarkdownLink({ href, children }: { href?: string; children?: ReactNode }) {
+  const atlasRouter = useRouter();
   const open = useContext(RecordLinkContext);
   if (!href?.startsWith(recordPrefix)) {
     return href ? <a href={href}>{children}</a> : <>{children}</>;
@@ -42,7 +44,7 @@ function MarkdownLink({ href, children }: { href?: string; children?: ReactNode 
   if (!key) return <span>{children} (record unavailable)</span>;
   return (
     <a
-      href={destinationHref(recordDestination({ recordKey: key }))}
+      href={destinationHref(recordDestination({ recordKey: key }), atlasRouter)}
       onClick={(event) => {
         if (!open || !isPrimaryActivation(event)) return;
         event.preventDefault();

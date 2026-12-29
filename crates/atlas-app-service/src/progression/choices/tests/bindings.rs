@@ -23,8 +23,6 @@ fn request(
         key: key.to_owned(),
         visit_scope: scope,
         artifact_generation: "audit".into(),
-        include_build_choices: true,
-        include_option_counts: true,
         read,
     }
 }

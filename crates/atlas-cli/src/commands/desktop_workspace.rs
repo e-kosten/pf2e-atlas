@@ -1,4 +1,5 @@
 //! Admission checks shared by desktop setup commands on every CLI platform.
+#[cfg(feature = "web")]
 use atlas_desktop_protocol::workspace_selection::Role;
 use atlas_runtime::{Workspace, workspace_file_id};
 use std::{io, path::PathBuf};
@@ -49,6 +50,7 @@ pub(crate) fn verify_expected_workspace(workspace: &Workspace) -> Result<(), Str
     Ok(())
 }
 
+#[cfg(feature = "web")]
 pub(crate) fn is_managed_index(index: &std::path::Path) -> bool {
     [Role::Original, Role::Separate]
         .iter()

@@ -1,5 +1,5 @@
 use super::{
-    filters::{resolve_filter, resolve_reference},
+    filters::resolve_similar,
     followup::{EvidenceDetail, OccurrenceArgs, filter_args, workspace_args},
     product::{
         app_result, print_relationship_evidence, print_search_matches, print_summary,
@@ -64,23 +64,15 @@ pub(crate) fn run_similar(o: SimilarOptions) -> Result<ExitCode, String> {
             o.json,
         )
     };
-    let filter = if o.list_parts {
-        None
-    } else {
-        match resolve_filter(
-            &o.filter_options,
-            &service,
-            o.artifact_generation.as_deref(),
-        ) {
-            Ok(filter) => filter,
-            Err(error) => return resolve_error(error),
-        }
+    let (resolved, record_key) = match resolve_similar(
+        &o.filter_options,
+        &service,
+        o.artifact_generation.as_deref(),
+        &o.record_ref,
+    ) {
+        Ok(resolved) => resolved,
+        Err(error) => return resolve_error(error),
     };
-    let record_key =
-        match resolve_reference(&service, &o.record_ref, o.artifact_generation.as_deref()) {
-            Ok(record_key) => record_key,
-            Err(error) => return resolve_error(error),
-        };
     let seed = SimilaritySeed::root(record_key.clone());
     let rediscovery = recovery::command(&o, Some(&seed));
     let explicit_parts = !o.parts.is_empty();
@@ -94,7 +86,7 @@ pub(crate) fn run_similar(o: SimilarOptions) -> Result<ExitCode, String> {
                 SimilarityPartsRequest {
                     seed,
                     search_profile: o.search_profile,
-                    expected_artifact_generation: None,
+                    expected_artifact_generation: resolved.generation,
                 },
                 &atlas_app_service::ReadExecutionContext::uncancellable(),
             ),
@@ -150,7 +142,7 @@ pub(crate) fn run_similar(o: SimilarOptions) -> Result<ExitCode, String> {
         seed_record_key: record_key.to_string(),
         embedded_path: vec![],
         source_fingerprint: None,
-        filter,
+        filter: resolved.predicate,
         similarity: Some(options),
     };
     let result = match app_result(
@@ -173,7 +165,7 @@ pub(crate) fn run_similar(o: SimilarOptions) -> Result<ExitCode, String> {
                         number: o.page,
                         size: o.limit,
                     },
-                    expected_artifact_generation: o.artifact_generation,
+                    expected_artifact_generation: resolved.generation,
                 },
                 &atlas_app_service::ReadExecutionContext::uncancellable(),
             )

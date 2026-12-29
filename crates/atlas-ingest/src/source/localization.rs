@@ -11,6 +11,20 @@ use std::{
     fs,
     path::{Component, Path, PathBuf},
 };
+/// Catalog identifiers are portable, single-component source names.
+pub fn validate_locale(locale: &str) -> Result<(), IngestError> {
+    if locale.is_empty()
+        || !locale
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+    {
+        return Err(IngestError::LocalizationFailed(
+            "locale must contain only ASCII letters, digits or hyphens and cannot be empty".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[derive(Debug)]
 pub(crate) struct LocalizationCatalog {
     english: LoadedCatalogs,
@@ -48,15 +62,7 @@ impl LocalizationCatalog {
         manifest: Option<&Path>,
         capture: Option<&SourceCapture>,
     ) -> Result<Self, IngestError> {
-        if locale.is_empty()
-            || !locale
-                .bytes()
-                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-        {
-            return Err(IngestError::LocalizationFailed(
-                "locale must be an explicit catalog identifier".into(),
-            ));
-        }
+        validate_locale(locale)?;
         let english_paths = if let Some(capture) = capture {
             capture.english_catalog_paths().to_vec()
         } else {

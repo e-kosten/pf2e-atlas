@@ -52,15 +52,12 @@ const participant: EncounterParticipantView = {
   variant_origin: "explicit",
   participant_variant: "normal",
   status: "active",
-  position: 1,
   side: "enemy",
-  initiative_order: 1,
   temporary_hp: 0,
   defeated: false,
   hazard_disabled: false,
   cast_unavailable_reason: null,
   hidden: false,
-  note_hint: null,
   conditions: [],
 };
 const outcome = {

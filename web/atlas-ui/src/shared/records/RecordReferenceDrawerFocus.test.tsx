@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { Button, ConfigProvider } from "antd";
 import { detailFixture } from "../../test/fixtures";
 import { RecordReferenceDrawer } from "./RecordReferenceDrawer";

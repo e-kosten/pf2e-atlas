@@ -13,166 +13,218 @@ use atlas_cli_support::{write_json_data, write_json_error};
 
 pub(crate) mod args;
 
-use args::{DesktopStage, SetupArgs, SetupCommand, SetupPathOptions, SetupRunOptions};
+use args::{SetupArgs, SetupCommand, SetupPathOptions, SetupRunOptions};
+use atlas_desktop_protocol::{
+    SetupStage as DesktopStage,
+    request::{Completion, Request, Setup},
+};
 
-pub(crate) fn run_setup(args: SetupArgs) -> Result<ExitCode, String> {
+pub(crate) fn run_setup(mut args: SetupArgs) -> Result<ExitCode, String> {
     let json = args.paths.json;
-    if args.desktop_upgrade_workspace {
-        if !cfg!(feature = "web")
-            || args.command.is_some()
-            || !matches!(args.paths.path_mode, atlas_cli_support::CliPathMode::Global)
-            || args.paths.source.is_some()
+    if let Some(SetupCommand::Clean(options)) = args.command {
+        if args.desktop_request.is_some()
             || args.run.check
-            || args.run.no_embeddings
             || args.run.offline
-            || args.run.force_rebuild
-            || args.run.checks_embedding_coverage()
-            || args.run.build_embeddings_locally
-            || args.run.locale.is_some()
-            || !args.run.search_profiles.is_empty()
+            || args.run.has_install_options()
         {
-            return invalid_setup_input(json, "invalid desktop workspace upgrade options".into());
+            return invalid_setup_input(json,
+                "Use install options with atlas setup. Use setup clean --check for a cleanup dry run.".into());
         }
-        let runtime = setup_runtime(args.paths)?;
-        if let Err(message) = runtime.upgrade_desktop_workspace(
-            crate::commands::desktop_workspace::verify_expected_workspace,
-        ) {
-            write_json_error("workspace_upgrade_failed", message)?;
-            return Ok(ExitCode::FAILURE);
-        }
-        write_json_data(serde_json::json!({"ready": true}))?;
-        return Ok(ExitCode::SUCCESS);
+        return match setup_runtime(args.paths) {
+            Ok(runtime) => run_setup_clean(runtime, options, json),
+            Err(message) => invalid_setup_input(json, message),
+        };
     }
-    if let Some(offer) = args.desktop_reference_offer.as_deref() {
-        if !cfg!(feature = "web")
-            || args.command.is_some()
-            || !matches!(args.paths.path_mode, atlas_cli_support::CliPathMode::Global)
-            || args.paths.source.is_some()
+    let Some(intent) = args.desktop_request.take() else {
+        return match setup_runtime(args.paths) {
+            Ok(runtime) => run_setup_install(runtime, args.run, None, false, json, false),
+            Err(message) => invalid_setup_input(json, message),
+        };
+    };
+    if matches!(intent, Setup::Check {}) && args.run.check && !args.run.has_install_options() {
+        return run_setup_install(
+            setup_runtime(args.paths)?,
+            args.run,
+            None,
+            false,
+            true,
+            false,
+        );
+    }
+    #[cfg(feature = "web")]
+    {
+        let fixture = cfg!(debug_assertions)
+            && matches!(
+                intent,
+                Setup::Prepare { .. }
+                    | Setup::Stage {
+                        stage: DesktopStage::FirstRun,
+                        ..
+                    }
+            )
+            && std::env::var_os("ATLAS_PILOT_SMOKE").is_some()
+            && std::env::var_os("ATLAS_PILOT_HOME")
+                .filter(|home| std::env::var_os("HOME").as_ref() == Some(home))
+                .is_some_and(|home| {
+                    args.paths.source.as_ref()
+                        == Some(&std::path::PathBuf::from(home).join("source"))
+                });
+        if !matches!(args.paths.path_mode, atlas_cli_support::CliPathMode::Global)
+            || args.paths.embedding_cache_path.is_some()
             || args
                 .paths
                 .index
                 .as_deref()
-                .is_some_and(|path| !crate::commands::desktop_workspace::is_managed_index(path))
-            || args.paths.embedding_cache_path.is_some()
+                .is_none_or(|path| !crate::commands::desktop_workspace::is_managed_index(path))
             || args.run.check
-            || args.run.no_embeddings
-            || args.run.offline
-            || args.run.force_rebuild
-            || args.run.checks_embedding_coverage()
-            || args.run.locale.is_some()
-            || !args.run.search_profiles.is_empty()
-            || offer.len() != 64
-            || !offer.bytes().all(|byte| byte.is_ascii_hexdigit())
+            || args.run.has_install_options()
+            || ((args.paths.source.is_some() || args.run.offline) && !fixture)
         {
-            return invalid_setup_input(json, "invalid desktop reference refresh options".into());
+            return invalid_setup_input(json, "Invalid desktop setup request.".into());
         }
-        #[cfg(feature = "web")]
-        {
-            let runtime = match setup_runtime(args.paths) {
-                Ok(runtime) => runtime,
-                Err(message) => return invalid_setup_input(json, message),
-            };
-            let maintenance = AtlasMaintenance::new(&runtime);
-            let models = args
-                .desktop_model_selection
-                .as_deref()
-                .map(serde_json::from_str::<atlas_desktop_protocol::ModelSelection>)
-                .transpose()
-                .map_err(|_| "Invalid desktop search model selection.")?
-                .map(|selection| atlas_maintenance::DesktopModelSelection {
-                    profiles: selection.profiles,
-                    preferred: selection.preferred,
-                });
-            if args.desktop_set_default {
-                if args.run.build_embeddings_locally {
-                    return invalid_setup_input(
-                        json,
-                        "invalid desktop default model options".into(),
-                    );
-                }
-                let selection = models.as_ref().ok_or("Select a default search model.")?;
-                if let Err(error) = maintenance.set_desktop_search_default(offer, selection) {
-                    if matches!(error, atlas_maintenance::DesktopRefreshError::Busy) {
-                        emit_desktop_outcome(atlas_maintenance::DesktopReferenceOutcome::Busy);
-                    }
-                    write_json_error("search_model_default_failed", error.to_string())?;
-                    return Ok(ExitCode::FAILURE);
-                }
-                super::web::managed::notify_semantic_publication(&runtime);
-                write_json_data(serde_json::json!({"ready": true}))?;
-                return Ok(ExitCode::SUCCESS);
-            }
-            #[cfg(debug_assertions)]
-            if maintenance.holds_desktop_reference_fixture() {
-                tracing::info!(target:"atlas_progress", phase="check_setup", "Checking reference data");
-                loop {
-                    std::thread::park();
-                }
-            }
-            let report = maintenance.refresh_desktop_reference(
-                args.run.build_embeddings_locally,
-                offer,
-                models.as_ref(),
-                emit_desktop_outcome,
-            );
-            if report.ready && !report.search_profiles.is_empty() {
-                super::web::managed::notify_semantic_publication(&runtime);
-            }
-            return finish_setup_report(&report, true, false);
-        }
-    }
-    let fixture = cfg!(debug_assertions)
-        && matches!(args.desktop_stage, Some(DesktopStage::FirstRun))
-        && std::env::var_os("ATLAS_PILOT_SMOKE")
-            .is_some_and(|mode| mode == "normal" || mode == "retry" || mode == "preflight")
-        && std::env::var_os("ATLAS_PILOT_HOME")
-            .filter(|home| std::env::var_os("HOME").as_ref() == Some(home))
-            .is_some_and(|home| {
-                args.paths.source.as_ref() == Some(&std::path::PathBuf::from(home).join("source"))
-            });
-    if args.desktop_stage.is_some() && !cfg!(feature = "web") {
-        return invalid_setup_input(
-            json,
-            "staged desktop setup requires the bundled Atlas command".into(),
-        );
-    }
-    if args.desktop_stage.is_some()
-        && (args.command.is_some()
-            || (args.paths.source.is_some() && !fixture)
-            || args.paths.embedding_cache_path.is_some()
-            || args.run.checks_embedding_coverage()
-            || (args.run.offline && !fixture))
-    {
-        return invalid_setup_input(json, "invalid staged desktop setup options".into());
-    }
-    match args.command {
-        Some(SetupCommand::Clean(options)) => {
-            if args.run.check
-                || args.run.no_embeddings
-                || args.run.offline
-                || args.run.force_rebuild
-                || args.run.checks_embedding_coverage()
-                || args.run.build_embeddings_locally
-                || !args.run.search_profiles.is_empty()
-            {
-                return invalid_setup_input(
-                    json,
-                    "setup install options must appear on atlas setup, not atlas setup clean; use setup clean --check for cleanup dry runs".to_string(),
+        let start_desktop = || {
+            std::thread::spawn(|| {
+                let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
+                let _ = atlas_cli_support::write_json_data(
+                    atlas_desktop_protocol::request::Request::new(
+                        atlas_desktop_protocol::request::Completion::Cancelled {},
+                    ),
                 );
+                std::process::exit(130);
+            });
+            setup_runtime(args.paths)
+        };
+        match intent {
+            Setup::Check {} => invalid_setup_input(json, "Invalid desktop setup request.".into()),
+            Setup::Upgrade {} => {
+                let outcome = match start_desktop()?.upgrade_desktop_workspace(
+                    crate::commands::desktop_workspace::verify_expected_workspace,
+                ) {
+                    Ok(()) => Completion::Ready {},
+                    Err(error)
+                        if matches!(
+                            error.kind(),
+                            atlas_runtime::RuntimeErrorKind::WorkspaceBusy
+                        ) =>
+                    {
+                        Completion::Busy {
+                            message: error.to_string(),
+                        }
+                    }
+                    Err(error) => Completion::Failed {
+                        message: error.to_string(),
+                    },
+                };
+                finish_desktop(outcome)
             }
-            let runtime = match setup_runtime(args.paths) {
-                Ok(runtime) => runtime,
-                Err(message) => return invalid_setup_input(json, message),
-            };
-            run_setup_clean(runtime, options, json)
+            Setup::Prepare { local } | Setup::Stage { local, .. } => {
+                args.run.build_embeddings_locally = local;
+                let stage = match intent {
+                    Setup::Stage { stage, .. } => Some(stage),
+                    _ => None,
+                };
+                run_setup_install(start_desktop()?, args.run, stage, fixture, true, true)
+            }
+            Setup::Refresh { offer, local } => {
+                desktop_reference(&start_desktop()?, offer, None, false, local)
+            }
+            Setup::Models {
+                offer,
+                selection,
+                local,
+            } => desktop_reference(&start_desktop()?, offer, Some(selection), false, local),
+            Setup::SetDefault { offer, selection } => {
+                desktop_reference(&start_desktop()?, offer, Some(selection), true, false)
+            }
         }
-        None => {
-            let runtime = match setup_runtime(args.paths) {
-                Ok(runtime) => runtime,
-                Err(message) => return invalid_setup_input(json, message),
-            };
-            run_setup_install(runtime, args.run, args.desktop_stage, fixture, json)
+    }
+    #[cfg(not(feature = "web"))]
+    invalid_setup_input(
+        json,
+        "Desktop setup requires the bundled Atlas command.".into(),
+    )
+}
+
+#[cfg(feature = "web")]
+fn desktop_reference(
+    runtime: &AtlasRuntime,
+    offer: String,
+    models: Option<atlas_desktop_protocol::ModelSelection>,
+    default_only: bool,
+    local: bool,
+) -> Result<ExitCode, String> {
+    if offer.len() != 64 || !offer.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return invalid_setup_input(true, "Invalid desktop reference offer.".into());
+    }
+    let maintenance = AtlasMaintenance::new(runtime);
+    let models = models.map(|selection| atlas_maintenance::DesktopModelSelection {
+        profiles: selection.profiles,
+        preferred: selection.preferred,
+    });
+    if default_only {
+        let selection = models.as_ref().ok_or("Select a default search model.")?;
+        if let Err(error) = maintenance.set_desktop_search_default(&offer, selection) {
+            let message = error.to_string();
+            return finish_desktop(
+                if matches!(error, atlas_maintenance::DesktopRefreshError::Busy) {
+                    emit_desktop_outcome(atlas_maintenance::DesktopReferenceOutcome::Busy);
+                    Completion::Busy { message }
+                } else {
+                    Completion::Failed { message }
+                },
+            );
         }
+        super::web::managed::notify_semantic_publication(runtime);
+        return finish_desktop(Completion::Ready {});
+    }
+    #[cfg(debug_assertions)]
+    if maintenance.holds_desktop_reference_fixture() {
+        tracing::info!(target:"atlas_progress", phase="check_setup", "Checking reference data");
+        loop {
+            std::thread::park();
+        }
+    }
+    let report =
+        maintenance.refresh_desktop_reference(local, &offer, models.as_ref(), emit_desktop_outcome);
+    if report.ready && !report.search_profiles.is_empty() {
+        super::web::managed::notify_semantic_publication(runtime);
+    }
+    finish_desktop(desktop_completion(&report))
+}
+
+fn finish_desktop(outcome: Completion) -> Result<ExitCode, String> {
+    let ready = matches!(outcome, Completion::Ready {});
+    write_json_data(Request::new(outcome))?;
+    Ok(if ready {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    })
+}
+
+fn desktop_completion(report: &atlas_maintenance::SetupReport) -> Completion {
+    use atlas_maintenance::SetupCause;
+    if report.ready {
+        return Completion::Ready {};
+    }
+    let reasons = || report.checks.iter().chain(&report.actions);
+    let Some(action) = [
+        SetupActionStatus::Failed,
+        SetupActionStatus::Blocked,
+        SetupActionStatus::Planned,
+    ]
+    .into_iter()
+    .find_map(|status| reasons().rev().find(|action| action.status == status)) else {
+        return Completion::Unknown {};
+    };
+    let message = action
+        .reason
+        .clone()
+        .unwrap_or_else(|| "Setup could not finish. Check the workspace and try again.".into());
+    match action.cause {
+        Some(SetupCause::Busy) => Completion::Busy { message },
+        Some(SetupCause::SeedUnavailable) => Completion::SeedUnavailable { message },
+        _ => Completion::Failed { message },
     }
 }
 
@@ -182,10 +234,12 @@ fn emit_desktop_outcome(outcome: atlas_maintenance::DesktopReferenceOutcome) {
     use atlas_maintenance::DesktopReferenceOutcome;
     let outcome = match outcome {
         DesktopReferenceOutcome::Ready {
+            workspace_key,
             generation,
             updated,
             model_repaired,
         } => ReferenceRefreshOutcome::Ready {
+            workspace_key,
             generation,
             updated,
             model_repaired,
@@ -223,6 +277,7 @@ fn run_setup_install(
     desktop_stage: Option<DesktopStage>,
     fixture: bool,
     json: bool,
+    desktop: bool,
 ) -> Result<ExitCode, String> {
     let checks_embedding_coverage = options.checks_embedding_coverage();
     let maintenance = AtlasMaintenance::new(&runtime);
@@ -237,7 +292,7 @@ fn run_setup_install(
         force_rebuild: options.force_rebuild,
         build_embeddings_locally: options.build_embeddings_locally,
         search_profiles: options.search_profiles,
-        embedding_batch_size: options.embedding_batch_size,
+        embedding_batch_size: options.embedding_batch_size.unwrap_or(32),
         locale: options.locale,
         desktop_workspace_check: std::env::var_os("ATLAS_DESKTOP_EXPECTED_WORKSPACE")
             .map(|_| crate::commands::desktop_workspace::verify_expected_workspace as _),
@@ -254,6 +309,7 @@ fn run_setup_install(
                 let event = atlas_desktop_protocol::SetupPublication {
                     setup_event_version: atlas_desktop_protocol::SETUP_EVENT_VERSION,
                     workspace: publication.workspace,
+                    workspace_key: publication.workspace_key,
                     generation: publication.generation,
                     semantic: publication.semantic,
                 };
@@ -279,6 +335,17 @@ fn run_setup_install(
     #[cfg(feature = "web")]
     if desktop_stage.is_some() && report.ready {
         super::web::managed::notify_semantic_publication(&runtime);
+    }
+    if desktop {
+        return finish_desktop(desktop_completion(&report));
+    }
+    if let Some(error) = report
+        .checks
+        .iter()
+        .find(|check| check.cause == Some(atlas_maintenance::SetupCause::InvalidInput))
+        && let Some(message) = &error.reason
+    {
+        return invalid_setup_input(json, message.clone());
     }
     finish_setup_report(&report, json, checks_embedding_coverage)
 }
@@ -677,7 +744,9 @@ fn setup_not_ready_code(action: &atlas_maintenance::SetupAction) -> &'static str
         Some(SetupCause::Offline) => "offline_blocked",
         None
         | Some(
-            SetupCause::NoPublication
+            SetupCause::Busy
+            | SetupCause::InvalidInput
+            | SetupCause::NoPublication
             | SetupCause::PreparationChanged
             | SetupCause::LocaleChanged
             | SetupCause::ProfilesChanged

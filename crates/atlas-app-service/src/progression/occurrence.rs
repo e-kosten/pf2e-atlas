@@ -349,6 +349,7 @@ pub(super) fn occurrence(
         Mechanism::DeclaredGrant { .. } => (Role::DeclaredGrant, "Declared grant"),
     };
     Occurrence {
+        section_heading: None,
         id,
         kind,
         label: label.into(),

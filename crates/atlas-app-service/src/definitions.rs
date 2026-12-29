@@ -87,12 +87,7 @@ impl AtlasAppService {
                 .collect();
             projection_execution.check()?;
             if let ReferenceBacking::Prepared { content, .. } = entry.backing {
-                detail.content = Some(crate::prepared_content::reference_body(
-                    content,
-                    r,
-                    "reference-definition/v1",
-                    request.include_section_rendering,
-                )?);
+                detail.content = Some(crate::prepared_content::reference_body(content, r)?);
             }
             Ok(detail)
         })
@@ -196,7 +191,11 @@ fn property_action(
         }
         QueryFieldType::Set => QueryExpression::SetMatch {
             field: field.path.clone(),
-            op: QuerySetMatch::Includes,
+            op: if path == "traits" {
+                QuerySetMatch::IncludesAny
+            } else {
+                QuerySetMatch::Includes
+            },
             values: vec![value.into()],
         },
         QueryFieldType::String => QueryExpression::Compare {

@@ -94,7 +94,7 @@ fn simultaneous_launchers_share_a_service_and_exit_releases_ownership() {
 }
 
 #[test]
-fn explicit_workspace_with_missing_default_uses_the_same_hosted_and_direct_search() {
+fn explicit_workspace_uses_direct_lexical_search_and_never_retries_hosted_errors() {
     use atlas_search::test_support::{input, record};
     use serde_json::{Value, json};
 
@@ -126,24 +126,28 @@ fn explicit_workspace_with_missing_default_uses_the_same_hosted_and_direct_searc
 
     let index = home.path().join("workspace.sqlite");
     let workspace = atlas_runtime::initialize_workspace(&index).unwrap();
-    let source = record(
-        "actions",
-        "Item",
-        json!({
-            "_id":"aaaaaaaaaaaaaaaa","name":"Treat Wounds","type":"action",
-            "system":{"description":{"value":"<h2>Fever Signs</h2><p>Chills.</p>"}}
-        }),
-    );
-    atlas_index::test_support::publish_input_in(
-        &workspace,
-        atlas_runtime::WORKSPACE_SCHEMA_VERSION,
-        &input(vec![source], false),
-    )
-    .unwrap();
-    let search = |detail, execution| {
+    let publish = |semantic| {
+        let source = record(
+            "actions",
+            "Item",
+            json!({
+                "_id":"aaaaaaaaaaaaaaaa","name":"Treat Wounds","type":"action",
+                "system":{"description":{"value":"<h2>Fever Signs</h2><p>Chills.</p>"}}
+            }),
+        );
+        atlas_index::test_support::publish_input_in(
+            &workspace,
+            atlas_runtime::WORKSPACE_SCHEMA_VERSION,
+            &input(vec![source], semantic),
+        )
+        .unwrap();
+    };
+    publish(false);
+    let search = |detail, options: &[&str], hosted: bool| {
         let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
             .args(["search", "fever", "--detail", detail, "--json", "--index"])
             .arg(&index)
+            .args(options)
             .env("HOME", home.path())
             .env("LOCALAPPDATA", home.path())
             .env("XDG_DATA_HOME", home.path())
@@ -151,24 +155,44 @@ fn explicit_workspace_with_missing_default_uses_the_same_hosted_and_direct_searc
             .output()
             .unwrap();
         let log = String::from_utf8_lossy(&output.stderr);
-        assert!(
-            output.status.success(),
-            "{log}: {}",
-            String::from_utf8_lossy(&output.stdout)
+        assert_eq!(
+            log.matches("using direct Atlas search").count(),
+            usize::from(!hosted),
+            "{log}"
         );
-        assert!(log.contains(execution), "{log}");
+        assert_eq!(
+            log.matches("using the running Atlas service for search")
+                .count(),
+            usize::from(hosted),
+            "{log}"
+        );
         let data: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(data["data"]["rows"][0]["record"]["title"], "Treat Wounds");
+        assert_eq!(output.status.success(), !hosted, "{data}");
         data
     };
     let details = ["records", "preview", "full"];
-    let direct = details.map(|d| search(d, "using direct Atlas search"));
+    let direct = details.map(|d| search(d, &[], false));
     let (_launcher, ready) = launch(home.path());
     ready.recv_timeout(Duration::from_secs(20)).unwrap();
     for (detail, expected) in details.into_iter().zip(direct) {
         assert_eq!(
-            search(detail, "using the running Atlas service for search"),
-            expected
+            expected["data"]["rows"][0]["record"]["title"],
+            "Treat Wounds"
+        );
+        assert_eq!(search(detail, &[], false), expected);
+        assert_eq!(search(detail, &["--retrieval", "fts"], false), expected);
+    }
+    let hybrid = ["--retrieval", "hybrid", "--links-to", "Treat Wounds"];
+    assert_eq!(
+        search("records", &hybrid, true)["error"]["code"],
+        "vector_readiness_required"
+    );
+    publish(true);
+    for options in [&[][..], &hybrid[..]] {
+        let response = search("records", options, true);
+        assert_eq!(
+            response["error"]["code"], "embedding_model_unavailable",
+            "{response}"
         );
     }
 }
@@ -198,7 +222,7 @@ fn desktop_launcher_releases_the_service_when_its_input_pipe_closes() {
     });
     let line = receiver.recv_timeout(Duration::from_secs(20)).unwrap();
     let report: serde_json::Value = serde_json::from_str(&line).unwrap();
-    assert_eq!(report["data"]["version"], 1);
+    assert_eq!(report["data"]["version"], 2);
     assert!(report["data"]["api_contract"].as_str().is_some());
     let url = report["data"]["endpoint"].as_str().unwrap();
     drop(launcher.0.stdin.take());
@@ -259,4 +283,118 @@ fn desktop_launcher_exits_if_its_input_closes_before_readiness() {
         );
         std::thread::sleep(Duration::from_millis(30));
     }
+}
+
+#[test]
+fn preview_checks_running_bytes_and_releases_only_its_own_workspace_lease() {
+    use atlas_search::test_support::{input, record};
+    use serde_json::{Value, json};
+    let home = tempfile::tempdir().unwrap();
+    let index = home.path().join("workspace.sqlite");
+    let workspace = atlas_runtime::initialize_workspace(&index).unwrap();
+    let source = record(
+        "actions",
+        "Item",
+        json!({
+            "_id":"aaaaaaaaaaaaaaaa","name":"Treat Wounds","type":"action",
+            "system":{"description":{"value":"A fever."}}
+        }),
+    );
+    atlas_index::test_support::publish_input_in(
+        &workspace,
+        atlas_runtime::WORKSPACE_SCHEMA_VERSION,
+        &input(vec![source], false),
+    )
+    .unwrap();
+    let preview = |intent: &str, port: u16| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_atlas"));
+        command
+            .args([
+                "web",
+                "--preview",
+                intent,
+                "--port",
+                &port.to_string(),
+                "--index",
+            ])
+            .arg(&index)
+            .env("HOME", home.path())
+            .env("LOCALAPPDATA", home.path())
+            .env("XDG_CACHE_HOME", home.path())
+            .env("XDG_DATA_HOME", home.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        command
+    };
+    let port = std::net::TcpListener::bind(("127.0.0.1", 0))
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port();
+    let before = std::fs::read(&index).unwrap();
+    let report = preview("check", port).output().unwrap();
+    assert!(report.status.success(), "{report:?}");
+    let proof = serde_json::from_slice::<Value>(&report.stdout).unwrap()["data"].clone();
+    assert_eq!(proof["readiness"]["status"], "ready");
+    assert_eq!(proof["workspace"], json!(workspace.path()));
+    assert_eq!(std::fs::read(&index).unwrap(), before);
+    assert!(std::net::TcpListener::bind(("127.0.0.1", port)).is_ok());
+    let start = |intent: &str| {
+        let mut worker = Launcher(preview(intent, port).spawn().unwrap());
+        let stdout = worker.0.stdout.take().unwrap();
+        let (send, recv) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = send.send(BufReader::new(stdout).lines().next());
+        });
+        let line = recv
+            .recv_timeout(Duration::from_secs(25))
+            .unwrap()
+            .transpose()
+            .unwrap();
+        (worker, line)
+    };
+    let (mut first, line) = start("managed");
+    let ready = serde_json::from_str::<Value>(&line.unwrap()).unwrap()["data"].clone();
+    assert_eq!(ready["candidate"], proof["candidate"]);
+    assert_eq!(ready["candidate"]["api_contract"], atlas_web::API_CONTRACT);
+    assert_eq!(
+        ready["candidate"]["binary_sha256"].as_str().unwrap().len(),
+        64
+    );
+    assert_eq!(
+        ready["candidate"]["frontend_sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    let (mut other, announcement) = start("direct");
+    assert_eq!(
+        announcement.unwrap(),
+        format!("Atlas web service listening at http://127.0.0.1:{port}")
+    );
+    drop(first.0.stdin.take());
+    assert!(first.0.wait().unwrap().success());
+    let (mut rejected, result) = start("managed");
+    assert!(result.is_none());
+    assert!(!rejected.0.wait().unwrap().success());
+    assert!(other.0.try_wait().unwrap().is_none());
+    assert!(matches!(
+        workspace.service_guard(),
+        Err(atlas_runtime::StorageError::Busy)
+    ));
+    other.stop();
+    let deadline = Instant::now() + Duration::from_secs(8);
+    while workspace.service_guard().is_err() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(Duration::from_millis(40));
+    }
+    let (mut replacement, line) = start("managed");
+    let second = serde_json::from_str::<Value>(&line.unwrap()).unwrap()["data"].clone();
+    assert_ne!(second["instance"], ready["instance"]);
+    assert_eq!(second["endpoint"], ready["endpoint"]);
+    assert_eq!(second["candidate"], proof["candidate"]);
+    drop(replacement.0.stdin.take());
+    assert!(replacement.0.wait().unwrap().success());
 }

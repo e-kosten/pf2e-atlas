@@ -1,3 +1,8 @@
+import { useRouter } from "@tanstack/react-router";
+import {
+  encounterDirectoryQuery,
+  refreshOpenEncounter,
+} from "../encounters/encounterQueries";
 import { SavedTagField } from "../saved-tags/SavedTagField";
 import { normalizeTags } from "../../shared/savedTags";
 import { useConfirmDangerAction } from "../../shared/ui/actions/useConfirmDangerAction";
@@ -8,16 +13,13 @@ import {
   MarkdownEditor,
   type MarkdownEditorHandle,
 } from "../../shared/documents/MarkdownEditor";
-import { useAtlasRouter } from "../../app/router";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { useCreatureScenario } from "../../shared/records/CreatureScenarioChoices";
 import {
   EncounterAddDifficulty,
   encounterRecordAddition,
   recordAdditionRequest,
-  encounterPreviewBasis,
-  type PreparedCreatureAddition,
-  type ReviewedAddition,
+  useEncounterAddition,
   type EncounterRecordAddForm,
 } from "../encounters/EncounterAddDifficulty";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
@@ -47,10 +49,7 @@ import {
   createEncounterWithAddition,
   previewDraftEncounterAddition,
   createSavedList,
-  getEncounterAdditionContext,
   getCreatureAdditionContext,
-  getEncounters,
-  previewEncounterDifficulty,
 } from "../../api/atlasApi";
 import { encounterDestination, listDestination } from "../../app/destinations";
 import {
@@ -63,6 +62,7 @@ import type {
   RecordSummaryView,
 } from "../../generated/atlas";
 import { PaneIconButton } from "../../shared/ui/actions/PaneAction";
+import { encounterKeys } from "../../shared/queries/savedQueries";
 import { CheckListDirectory } from "../lists/CheckListDirectory";
 import { listNameConflictHelp } from "../lists/listNameConflict";
 import { invalidateSavedListQueries, useSavedLists } from "../lists/savedListQueries";
@@ -131,7 +131,7 @@ function AddToRecordModal({
   record?: RecordSummaryView;
   onClose: () => void;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const paused = useSavedWritesPaused();
   const [destinationKind, setKind] = useState<DestinationKind>("list");
   const kind = encounterOnly ? "encounter" : canAddEncounter ? destinationKind : "list";
@@ -190,11 +190,9 @@ function AddToRecordModal({
       hasDraftTags() ||
       (creating && form.getFieldValue("name")?.trim()),
     );
-  const createdDestination = useRef<Destination | null>(null);
   const lists = useSavedLists({ enabled: open && kind === "list" });
   const encounters = useQuery({
-    queryKey: ["encounters"],
-    queryFn: getEncounters,
+    ...encounterDirectoryQuery(),
     enabled: open && kind === "encounter",
   });
   const catalog = kind === "list" ? lists : encounters;
@@ -224,11 +222,6 @@ function AddToRecordModal({
   if (selection && !selected) setSelected(null);
   const encounterKey =
     open && kind === "encounter" && !creating ? selected?.key : undefined;
-  const encounter = useQuery({
-    queryKey: ["encounter", encounterKey, "addition-context"],
-    queryFn: () => getEncounterAdditionContext(encounterKey!),
-    enabled: Boolean(encounterKey),
-  });
   const creature = record?.kind === "creature";
   const detail = useQuery({
     queryKey: ["creature-addition-context", recordKey],
@@ -237,11 +230,6 @@ function AddToRecordModal({
     enabled: open && kind === "encounter" && creature,
   });
   const { useId } = useCreatureScenario(recordKey);
-  const [reviewedAddition, setReviewedAddition] = useState<ReviewedAddition | null>(
-    null,
-  );
-  const [preparedCreature, setPreparedCreature] =
-    useState<PreparedCreatureAddition | null>(null);
   const scenario = detail.data?.has_scenario_uses
     ? {
         artifact_generation: detail.data.artifact_generation,
@@ -250,22 +238,6 @@ function AddToRecordModal({
     : undefined;
   Form.useWatch("quantity", form);
   Form.useWatch("adjustment", form);
-  const previewBasis =
-    encounterKey && encounter.data
-      ? encounterPreviewBasis(encounterKey, encounter.data.revision)
-      : undefined;
-  const currentAddition = () =>
-    encounterRecordAddition(
-      recordKey,
-      creature,
-      form,
-      scenario,
-      preparedCreature,
-      previewBasis,
-    );
-  const waitingForCreaturePreview = Boolean(
-    encounterKey && scenario && !currentAddition().creature_scenario?.expected,
-  );
   const resolvedAdjustment =
     detail.data?.record_key === recordKey ? detail.data.adjustment : undefined;
   const adjustmentBlocked = kind === "encounter" && creature && !resolvedAdjustment;
@@ -283,15 +255,17 @@ function AddToRecordModal({
   }, [open, kind, creature, form, resolvedAdjustment]);
   const newEncounter = open && creating && kind === "encounter";
   const draftAddition = encounterRecordAddition(recordKey, creature, form, scenario);
-  const reviewMatches =
-    reviewedAddition &&
-    reviewedAddition.basis === previewBasis &&
-    JSON.stringify(reviewedAddition.request) === JSON.stringify(draftAddition);
+  const comparison = useEncounterAddition({
+    encounterKey,
+    artifactGeneration: creature ? detail.data?.artifact_generation : undefined,
+    addition: encounterKey ? draftAddition : null,
+    recordName: record?.title ?? recordKey,
+    disabled: adjustmentBlocked || frozen,
+  });
   async function refreshAdditionBasis() {
-    setReviewedAddition(null);
-    await Promise.all([encounter.refetch(), ...(creature ? [detail.refetch()] : [])]);
+    if (creature) await detail.refetch();
     await queryClient.invalidateQueries({
-      queryKey: ["encounter-add-difficulty", encounterKey],
+      queryKey: encounterKeys.comparisons(encounterKey),
     });
   }
   const draftValid =
@@ -310,7 +284,7 @@ function AddToRecordModal({
   const waitingForDraft =
     newEncounter &&
     (!reviewed || (scenario && !reviewed.projected.prepared_creature_choice));
-  const listBlocked = listCreateUncertain && !directoryChecked;
+
   const choices =
     selected && !destinations.some((item) => item.key === selected.key)
       ? [selected, ...destinations]
@@ -352,7 +326,7 @@ function AddToRecordModal({
         try {
           const receipt = await createEncounterWithAddition(request);
           setUnconfirmedCreation(null);
-          void queryClient.invalidateQueries({ queryKey: ["encounters"] });
+          void refreshOpenEncounter(queryClient, receipt.encounter_key);
           return {
             destination: {
               key: receipt.encounter_key,
@@ -374,26 +348,47 @@ function AddToRecordModal({
       }
       if (creating && kind === "list" && name) {
         setDirectoryChecked(false);
+        let view;
         try {
-          const view = await createSavedList({ name, tags });
-          setListCreateUncertain(false);
-          destination = {
-            key: view.list.list_key,
-            slug: view.list.slug,
-            name: view.list.name,
-          };
+          view = await createSavedList({
+            name,
+            tags,
+            first_item: { record_ref: recordKey, ...(note ? { note } : {}) },
+          });
         } catch (error) {
           setListCreateUncertain(isUnconfirmedMutation(error));
           throw error;
         }
-        createdDestination.current = destination;
+        setListCreateUncertain(false);
+        destination = {
+          key: view.list.list_key,
+          slug: view.list.slug,
+          name: view.list.name,
+        };
         void invalidateSavedListQueries(queryClient, [
           destination.key,
           destination.slug,
         ]);
+        if (!view.attachment || view.attachment.outcome === "failed") {
+          // Creation committed. Reuse its key even while the directory lags.
+          form.resetFields(["name", "tags"]);
+          setSelected(destination);
+          setCreating(false);
+          setCreatedList(true);
+          if (!view.attachment)
+            throw new Error("Check this list for the record before trying again.");
+          const { error } = view.attachment;
+          throw new AtlasApiError(200, error.message, error);
+        }
+        return {
+          destination,
+          alreadyPresent: view.attachment.outcome === "already_present",
+          deleted: false,
+        };
       }
       if (!destination) throw new Error("Choose a destination.");
       if (kind === "list") {
+        setDirectoryChecked(false);
         const receipt = await addSavedListItem(destination.key, {
           record_ref: recordKey,
           ...(note ? { note } : {}),
@@ -410,14 +405,12 @@ function AddToRecordModal({
           deleted: false,
         };
       }
-      if (!unconfirmed && (!reviewMatches || !encounter.data)) {
-        throw new Error("Review the updated addition first.");
-      }
-      const request = unconfirmed?.request ?? {
-        ...recordAdditionRequest(currentAddition()),
-        expected_revision: encounter.data!.revision,
-        expected_artifact_generation: reviewedAddition!.generation,
-      };
+      const request =
+        unconfirmed?.request ??
+        comparison.commandFor(
+          encounterRecordAddition(recordKey, creature, form, scenario),
+        );
+      if (!request) throw new Error("Review the updated addition first.");
       let receipt;
       try {
         receipt = await addEncounterRecordParticipant(destination.key, request);
@@ -429,14 +422,7 @@ function AddToRecordModal({
         throw error;
       }
       setUnconfirmed(null);
-      void queryClient.invalidateQueries({ queryKey: ["encounters"] });
-      for (const ref of new Set([
-        destination.key,
-        destination.slug,
-        receipt.encounter_key,
-      ])) {
-        void queryClient.invalidateQueries({ queryKey: ["encounter", ref] });
-      }
+      void refreshOpenEncounter(queryClient, receipt.encounter_key);
       return { destination, alreadyPresent: false, deleted: false };
     },
     onSuccess: (result) => {
@@ -458,7 +444,7 @@ function AddToRecordModal({
             {alreadyPresent ? "Already in " : "Added to "}
             <Typography.Link
               style={{ pointerEvents: "auto" }}
-              href={destinationHref(target)}
+              href={destinationHref(target, atlasRouter)}
               onClick={(event) => {
                 if (!isPrimaryActivation(event)) return;
                 event.preventDefault();
@@ -472,23 +458,30 @@ function AddToRecordModal({
       });
       onClose();
     },
-    onError: () => {
-      if (createdDestination.current) {
-        // Only the attachment needs retrying. The new list already owns these fields.
-        if (creating) form.resetFields(["name", "tags"]);
-        setSelected(createdDestination.current);
-        setCreating(false);
-        setCreatedList(true);
-      }
-    },
     onSettled: () => {
       inFlight.current = false;
     },
   });
+  const attachmentUncertain =
+    kind === "list" &&
+    !creating &&
+    !!selected &&
+    !submit.variables?.name &&
+    submit.isError &&
+    isUnconfirmedMutation(submit.error);
+  const listBlocked = (listCreateUncertain || attachmentUncertain) && !directoryChecked;
   const nameConflict =
-    creating && kind === "list" ? listNameConflictHelp(submit.error) : undefined;
+    creating && kind === "list"
+      ? listNameConflictHelp(submit.error, atlasRouter)
+      : undefined;
   const run = (name?: string) => {
-    if (inFlight.current || paused || (!frozen && !creating && !selected)) return;
+    if (
+      inFlight.current ||
+      paused ||
+      listBlocked ||
+      (!frozen && !creating && !selected)
+    )
+      return;
     inFlight.current = true;
     submit.mutate({
       name,
@@ -514,7 +507,6 @@ function AddToRecordModal({
   };
   const changeMode = (next: boolean) => {
     if (inFlight.current) return;
-    createdDestination.current = null;
     setCreating(next);
     setCreatedList(false);
     setListCreateUncertain(false);
@@ -530,7 +522,6 @@ function AddToRecordModal({
       afterClose={() => {
         // Reopening an unconfirmed add must retain its original destination and ID.
         if (frozen) return;
-        createdDestination.current = null;
         setKind("list");
         setSelected(null);
         setCreating(false);
@@ -562,8 +553,7 @@ function AddToRecordModal({
             (listBlocked ||
               waitingForDraft ||
               adjustmentBlocked ||
-              waitingForCreaturePreview ||
-              (Boolean(encounterKey) && !reviewMatches) ||
+              (Boolean(encounterKey) && !comparison.ready) ||
               (!creating && !selected))),
       }}
       closable={{ disabled: submit.isPending }}
@@ -618,7 +608,6 @@ function AddToRecordModal({
           animated={false}
           onChange={(value) =>
             leaveCreation(() => {
-              createdDestination.current = null;
               setKind(value as DestinationKind);
               setSelected(null);
               setCreating(false);
@@ -656,9 +645,7 @@ function AddToRecordModal({
               listBlocked ||
               waitingForDraft ||
               adjustmentBlocked ||
-              (encounterKey &&
-                scenario &&
-                !currentAddition().creature_scenario?.expected)
+              (encounterKey && !comparison.ready)
             )
               return;
             if (creating && name) run(name.trim());
@@ -706,7 +693,6 @@ function AddToRecordModal({
                   options={options}
                   onChange={(key) => {
                     if (inFlight.current) return;
-                    createdDestination.current = null;
                     setSelected(destinations.find((item) => item.key === key) ?? null);
                     setCreatedList(false);
                     setListCreateUncertain(false);
@@ -830,22 +816,10 @@ function AddToRecordModal({
             ) : null}
           </section>
         )}
-        {encounter.data && encounterKey && (
+        {encounterKey && !adjustmentBlocked && (
           <EncounterAddDifficulty
-            encounterKey={encounterKey}
-            revision={encounter.data.revision}
-            artifactGeneration={encounter.data.artifact_generation}
-            value={encounter.data.difficulty}
-            onPreview={(request) => previewEncounterDifficulty(encounterKey, request)}
-            form={form}
-            selectedRecordKey={recordKey}
-            creature={creature}
-            scenario={scenario}
-            onPreparedCreature={setPreparedCreature}
-            onReviewed={setReviewedAddition}
+            review={comparison}
             refreshBasis={refreshAdditionBasis}
-            recordName={record?.title ?? recordKey}
-            disabled={submit.isPending || adjustmentBlocked || frozen}
           />
         )}
         {adjustmentBlocked && detail.error && (
@@ -853,12 +827,6 @@ function AddToRecordModal({
             error={detail.error}
             title="Creature adjustment could not load"
             action={<Button onClick={() => void detail.refetch()}>Retry</Button>}
-          />
-        )}
-        {encounter.error && (
-          <ErrorNotice
-            error={encounter.error}
-            title="Encounter difficulty could not load"
           />
         )}
         {catalog.error && !creating && (
@@ -892,37 +860,50 @@ function AddToRecordModal({
           <ErrorNotice
             error={submit.error}
             outcome={
-              createdList
-                ? "saved"
-                : frozen || listCreateUncertain
-                  ? "uncertain"
-                  : undefined
+              attachmentUncertain
+                ? "uncertain"
+                : createdList
+                  ? "saved"
+                  : frozen || listCreateUncertain
+                    ? "uncertain"
+                    : undefined
             }
             description={
-              listCreateUncertain
-                ? "Check the list directory before creating another list."
-                : submit.error instanceof AtlasApiError &&
-                    submit.error.appError?.code === "encounter_turn_conflict"
-                  ? "The encounter changed. Review the updated addition before trying again."
-                  : undefined
+              attachmentUncertain
+                ? "Check whether the record is in the list before trying again."
+                : listCreateUncertain
+                  ? "Check the list directory and look for this record in the new list before trying again."
+                  : submit.error instanceof AtlasApiError &&
+                      submit.error.appError?.code === "encounter_turn_conflict"
+                    ? "The encounter changed. Review the updated addition before trying again."
+                    : undefined
             }
             action={
-              listCreateUncertain && (
-                <CheckListDirectory onChecked={() => setDirectoryChecked(true)} />
+              (listCreateUncertain || attachmentUncertain) && (
+                <CheckListDirectory
+                  attachment={{
+                    name: submit.variables?.name ?? "",
+                    recordKey,
+                    listKey: attachmentUncertain ? selected?.key : undefined,
+                  }}
+                  onChecked={() => setDirectoryChecked(true)}
+                />
               )
             }
             title={
-              createdList
-                ? `${selected?.name} was created. The record could not be added.`
-                : listCreateUncertain
-                  ? "List creation could not be confirmed"
-                  : unconfirmedCreation
-                    ? "Encounter creation could not be confirmed"
-                    : unconfirmed
-                      ? "Addition could not be confirmed"
-                      : creating
-                        ? `${kind === "list" ? "List" : "Encounter"} could not be created`
-                        : "Record could not be added"
+              attachmentUncertain
+                ? "List addition could not be confirmed"
+                : createdList
+                  ? `${selected?.name} was created. The record could not be added.`
+                  : listCreateUncertain
+                    ? "List creation could not be confirmed"
+                    : unconfirmedCreation
+                      ? "Encounter creation could not be confirmed"
+                      : unconfirmed
+                        ? "Addition could not be confirmed"
+                        : creating
+                          ? `${kind === "list" ? "List" : "Encounter"} could not be created`
+                          : "Record could not be added"
             }
           />
         )}

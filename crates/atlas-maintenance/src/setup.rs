@@ -3,7 +3,8 @@ use crate::desktop_reference::{
     DesktopModelSelection, DesktopReferenceOutcome, DesktopRefreshError, Refresh,
 };
 use crate::setup_freshness::{
-    ReferencePlan, has_current_reference_preparation, matches_requested_profiles, source_is_fresh,
+    ReferencePlan, has_current_reference_preparation, matches_complete_pin,
+    matches_requested_profiles,
 };
 use crate::setup_model::*;
 use atlas_embedding_contract::required_embedding_model_cache_files;
@@ -63,6 +64,7 @@ fn reference_failure(
     error: DesktopRefreshError,
     refresh_request: &mut Option<RefreshRequest<'_>>,
 ) -> SetupReport {
+    let busy = matches!(error, DesktopRefreshError::Busy);
     let message = match error {
         DesktopRefreshError::Busy => {
             if let Some(request) = refresh_request {
@@ -72,7 +74,11 @@ fn reference_failure(
         }
         DesktopRefreshError::Other(message) => message,
     };
-    configuration_failure(paths, options, message)
+    let mut report = configuration_failure(paths, options, message);
+    if busy {
+        report.checks[0].cause = Some(SetupCause::Busy);
+    }
+    report
 }
 
 fn stored_reference(
@@ -84,13 +90,14 @@ fn stored_reference(
     ),
     atlas_index::IndexError,
 > {
-    let workspace = atlas_storage::Workspace::at(path)?;
+    let workspace = atlas_storage::Workspace::existing(path)?;
     let read = workspace.read(atlas_runtime::WORKSPACE_SCHEMA_VERSION)?;
     atlas_index::read_reference_upgrade(read.connection())?
         .ok_or_else(|| atlas_index::IndexError::Unavailable("reference context is absent".into()))
 }
 
 struct SetupIndexStatus {
+    workspace_key: String,
     semantic_ready: bool,
     stored_profiles: Vec<atlas_domain::SearchProfileId>,
     generation: String,
@@ -190,12 +197,14 @@ fn report_publication(
         return Err("reference publication changed during setup; reopen Atlas".into());
     }
     let generation = instance.generation();
+    let workspace_key = instance.workspace_key().to_owned();
     let workspace = paths
         .index_path
         .canonicalize()
         .map_err(|error| error.to_string())?;
     drop(index);
     on_publish(SetupPublication {
+        workspace_key,
         workspace,
         generation,
         semantic,
@@ -277,10 +286,12 @@ fn run_setup(
         match workspace.and_then(|workspace| Ok((workspace.setup_guard()?, workspace))) {
             Ok(guarded) => Some(guarded),
             Err(atlas_storage::StorageError::Busy) => {
-                if let Some(request) = &mut refresh_request {
-                    (request.on_complete)(DesktopReferenceOutcome::Busy);
-                }
-                return configuration_failure(paths, &options, "setup already running".into());
+                return reference_failure(
+                    paths,
+                    &options,
+                    DesktopRefreshError::Busy,
+                    &mut refresh_request,
+                );
             }
             Err(error) => return configuration_failure(paths, &options, error.to_string()),
         }
@@ -407,12 +418,22 @@ fn run_setup(
         .as_ref()
         .map(|refresh| refresh.configuration.clone())
         .or(resume_config)
-        .map(Ok)
+        .map(|config| {
+            crate::source_configuration::validate_effective(&config, options.embedding_batch_size)?;
+            Ok(config)
+        })
         .unwrap_or_else(|| {
             crate::source_configuration::resolve_setup_configuration(paths, &options)
         }) {
         Ok(configuration) => configuration,
-        Err(error) => return configuration_failure(paths, &options, error),
+        Err(crate::ReferenceBuildError::InvalidInput(message)) => {
+            let mut report = configuration_failure(paths, &options, message);
+            report.checks[0].cause = Some(SetupCause::InvalidInput);
+            return report;
+        }
+        Err(crate::ReferenceBuildError::Environment(message)) => {
+            return configuration_failure(paths, &options, message);
+        }
     };
     let managed_source = configuration.source_root == paths.managed_source_root;
     let mut effective_paths = paths.clone();
@@ -451,10 +472,25 @@ fn run_setup(
         &mut actions,
     );
     let source_ready = captured.is_some();
+    let complete_pin = captured
+        .as_ref()
+        .is_some_and(atlas_ingest::CapturedBuildInputs::is_complete_pin);
+    let use_seeds = use_seeds && complete_pin;
+    if refresh.is_some()
+        && source_ready
+        && !complete_pin
+        && !crate::desktop_reference::fixture(paths)
+    {
+        return configuration_failure(
+            paths,
+            &options,
+            "Desktop reference updates require the verified complete source.".into(),
+        );
+    }
     if changing_models
         && !captured.as_ref().is_some_and(|inputs| {
             stored_reference(&paths.index_path)
-                .is_ok_and(|(context, _)| source_is_fresh(inputs, &context))
+                .is_ok_and(|(context, _)| matches_complete_pin(inputs, &context))
         })
     {
         return configuration_failure(
@@ -485,7 +521,7 @@ fn run_setup(
                 let index =
                     open_workspace_index(&paths.index_path).map_err(|error| error.to_string())?;
                 if !index.context().search_profiles.is_empty()
-                    || !source_is_fresh(inputs, index.context())
+                    || !matches_complete_pin(inputs, index.context())
                 {
                     return Err("reference data changed; update reference data explicitly".into());
                 }
@@ -527,7 +563,7 @@ fn run_setup(
         prior.as_ref().ok(),
         captured.as_ref(),
         &locale,
-        refresh.is_some(),
+        refresh.is_some() && !crate::desktop_reference::fixture(paths),
         blocked,
     );
     if changing_models && !plan.can_change_models {
@@ -748,6 +784,7 @@ fn run_setup(
                 .map(|profile| profile.profile_id.clone())
                 .collect(),
             generation: index.artifact_instance().generation(),
+            workspace_key: index.artifact_instance().workspace_key().to_owned(),
         }
     });
     let records_ready =
@@ -825,9 +862,14 @@ fn run_setup(
             return configuration_failure(paths, &options, error);
         }
         if report.ready
-            && let Ok(SetupIndexStatus { generation, .. }) = current
+            && let Ok(SetupIndexStatus {
+                workspace_key,
+                generation,
+                ..
+            }) = current
         {
             on_complete(DesktopReferenceOutcome::Ready {
+                workspace_key,
                 updated: refresh.generation != generation,
                 model_repaired: report.actions.iter().any(|action| {
                     action.kind == SetupActionKind::PrepareEmbeddingModel

@@ -393,3 +393,74 @@ test("replacing the reference library restarts only the open vocabulary page", a
     contentType: "image/png",
   });
 });
+
+test("a routed encounter keeps its focused, scrolled roster through reference publication", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 630 });
+  const name = `Reference refresh ${crypto.randomUUID()}`;
+  const created = await page.request.post("/api/encounters", { data: { name } });
+  expect(created.ok()).toBeTruthy();
+  const { encounter } = await created.json();
+  const path = `/api/encounters/${encounter.encounter_key}`;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  try {
+    for (let index = 0; index < 16; index++) {
+      const { revision } = await (await page.request.get(`${path}/revision`)).json();
+      const added = await page.request.post(`${path}/participants/initiative-entry`, {
+        data: {
+          request_id: crypto.randomUUID(),
+          expected_revision: revision,
+          initiative: index + 1,
+          display_name: `Turn ${index + 1}`,
+        },
+      });
+      expect(added.ok()).toBeTruthy();
+    }
+    await page.goto(`/encounters/${encounter.slug}`);
+    const roster = page.getByLabel("Encounter participants", { exact: true });
+    await expect(roster.locator("[data-participant-key]")).toHaveCount(16);
+    await roster.focus();
+    const before = await roster.evaluate((element) => {
+      element.scrollTop = 120;
+      return element.scrollTop;
+    });
+    expect(before).toBeGreaterThan(0);
+    const renamed = name + " revised";
+    expect(
+      (
+        await page.request.patch(path, {
+          data: { name: { expected: name, value: renamed } },
+        })
+      ).ok(),
+    ).toBeTruthy();
+    await page.route(
+      (url) => url.pathname === path,
+      async (route) => {
+        const response = await route.fetch();
+        await held;
+        await route.fulfill({ response });
+      },
+    );
+    const pending = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === path,
+    );
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event("atlas-reference-updated")),
+    );
+    await pending;
+    await expect(roster).toBeFocused();
+    expect(await roster.evaluate((element) => element.scrollTop)).toBe(before);
+    await expect(roster.locator("[data-participant-key]")).toHaveCount(16);
+    release();
+    await expect(page.getByText(renamed, { exact: true }).first()).toBeVisible();
+    await expect(roster).toBeFocused();
+    expect(await roster.evaluate((element) => element.scrollTop)).toBe(before);
+  } finally {
+    release();
+    await page.request.delete(path);
+  }
+});

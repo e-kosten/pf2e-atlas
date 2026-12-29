@@ -1,5 +1,4 @@
 import { useDesktopTab } from "./DesktopTabContext";
-import { useAtlasRouter } from "./router";
 import { ConfigProvider, App } from "antd";
 import {
   Activity,
@@ -10,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { Outlet, useRouterState } from "@tanstack/react-router";
+import { useRouter, Outlet, useRouterState } from "@tanstack/react-router";
 import {
   COLOR_SCHEME_STORAGE_KEY,
   applyAtlasDocumentTheme,
@@ -34,7 +33,7 @@ import { LoadingStatus } from "../shared/ui/LoadingStatus";
 
 import { useSearchWorkspace } from "../features/search/useSearchWorkspace";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { isReferenceQuery } from "../shared/queries/referenceQueries";
+import { refreshPublishedReference } from "../shared/queries/referenceQueries";
 
 import { getReadiness } from "../api/atlasApi";
 import {
@@ -136,7 +135,7 @@ function AtlasWorkspace({
   resolvedColorScheme: ResolvedColorScheme;
   routeError?: ReactNode;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const active = useDesktopTab()?.active ?? true;
   const section = useRouterState({
     select: (state) =>
@@ -160,11 +159,7 @@ function AtlasWorkspace({
     if (!active) return;
     const refreshReference = (event: Event) => {
       const semanticOnly = event instanceof CustomEvent && event.detail === "semantic";
-      void queryClient.invalidateQueries({
-        predicate: (query) =>
-          query.queryKey[0] === "readiness" ||
-          (!semanticOnly && isReferenceQuery(query)),
-      });
+      void refreshPublishedReference(queryClient, semanticOnly);
     };
     window.addEventListener("atlas-reference-updated", refreshReference);
     return () =>

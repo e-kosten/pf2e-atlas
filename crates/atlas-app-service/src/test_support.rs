@@ -82,3 +82,87 @@ pub(crate) fn next_request_id() -> String {
         NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     )
 }
+
+impl AtlasAppService {
+    pub(crate) fn seed_linked_pc(
+        &self,
+        key: &str,
+        name: &str,
+        max_hp: Option<i64>,
+        current_hp: Option<i64>,
+        initiative: Option<i64>,
+    ) -> crate::AppServiceResult<atlas_app_model::EncounterCharacterMutationView> {
+        use atlas_app_model::{
+            AddEncounterCharacterRequest, ApplyEncounterHpActionRequest, EncounterCharacterSource,
+            EncounterHpAction,
+        };
+        let added = self.add_encounter_character(
+            key,
+            AddEncounterCharacterRequest {
+                expected_encounter_revision: self.encounter_revision(key)?.revision,
+                request_id: next_request_id(),
+                source: EncounterCharacterSource::Manual {
+                    name: name.into(),
+                    level: None,
+                    max_hp,
+                    initiative,
+                },
+            },
+        )?;
+        if current_hp != max_hp {
+            let expected_revision = self.with_state(|state| {
+                Ok(state
+                    .local_state()?
+                    .encounters()
+                    .event_participant_revision(&added.encounter_key, &added.participant_key)?
+                    .unwrap())
+            })?;
+            self.apply_encounter_hp_action(
+                &added.encounter_key,
+                &added.participant_key,
+                ApplyEncounterHpActionRequest {
+                    request_id: next_request_id(),
+                    expected_revision,
+                    context: None,
+                    action: EncounterHpAction::SetCurrent {
+                        input: current_hp.map(|n| n.to_string()),
+                    },
+                },
+            )?;
+        }
+        Ok(added)
+    }
+
+    /// Old unlinked PCs could start with current HP independent of maximum.
+    pub(crate) fn seed_historical_pc(&self, key: &str, max_hp: Option<i64>, current_hp: i64) {
+        use atlas_local_state::{
+            AddEncounterParticipant, ParticipantHpOrigin, ParticipantKind, ParticipantSide,
+            ParticipantVariant, ParticipantVariantOrigin,
+        };
+        self.with_write(|session| {
+            session.local_state()?.encounters().add_participant(
+                key,
+                AddEncounterParticipant {
+                    level_override: None,
+                    spell_resources: vec![],
+                    participant_variant: ParticipantVariant::Normal,
+                    variant_origin: ParticipantVariantOrigin::Explicit,
+                    hp_origin: ParticipantHpOrigin::Explicit,
+                    record_key: None,
+                    participant_kind: ParticipantKind::Pc,
+                    display_name: "PC".into(),
+                    record_title_snapshot: None,
+                    record_kind_snapshot: None,
+                    side: ParticipantSide::Pc,
+                    initiative: Some(12),
+                    max_hp,
+                    current_hp: Some(current_hp),
+                    temporary_hp: 0,
+                    note: None,
+                },
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    }
+}

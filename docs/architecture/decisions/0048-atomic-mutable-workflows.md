@@ -52,7 +52,13 @@ For a creature or hazard addition, the HTTP client supplies `request_id` on
 `POST /api/encounters/{encounter_ref}/participants/record`. Use one UUID for
 each deliberate addition and retain the canonical encounter key and complete
 submitted payload to confirm an uncertain result. Reusing an ID for changed
-details returns HTTP 409. A preview needs only prospective addition data.
+details returns HTTP 409. Before a fresh browser addition, compare the draft
+against the saved encounter through `POST /api/encounters/{encounter_ref}/addition-context`.
+One snapshot supplies current and projected difficulty, the prepared choice,
+canonical keys, encounter revision and reference generation. Both guards
+travel with the write. Unknown XP can be reviewed. Changes to the draft or
+destination require a new comparison. A lost response calls for retrying the
+original command unchanged, including its guards and request ID.
 App-service checks the owned receipt before opening the reference catalog and
 again inside the write that inserts the participants, initializes derived HP,
 and records the acknowledgement. This permits a replay after a catalog change
@@ -67,9 +73,8 @@ Existing-encounter mutations return a durable receipt containing the encounter
 key. They do not hydrate reference presentation after commit. Create and delete
 retain their identity receipts. Saved-list import reuses already resolved
 reference summaries when composing its receipt. Additions retain the canonical
-encounter key resolved before source work. Pathbuilder additions also check
-that key for a matching receipt after failed reference preparation. Reads
-hydrate current presentation independently of committed writes.
+encounter key resolved before source work. Reads hydrate current presentation
+independently of committed writes.
 
 Encounter detail and edit routes share one route-local mutation owner. It keeps
 controls pending through the write and canonical-key refresh, updates the route
@@ -213,6 +218,21 @@ same owned encounter key. Both original and recovered responses identify the ori
 boundary even after its review is superseded. Intent reuse remains an error. Receipt,
 context replacement and gameplay changes commit in one action. ADR0055 owns the
 shared condition rules used by these actions.
+
+Bind current reviews to the displayed encounter key and revision. Check the
+applicable reference generation in the same snapshot, including its absence
+when references are unavailable. Turn review also checks the frozen boundary
+and uses its participant's facts even when another participant is selected.
+A stale review cannot authorize an action. Refresh its owner if that view is
+still current. Keep independently available saved decisions usable when
+optional source enrichment fails.
+
+Condition and persistent damage recovery return the saved outcome, including
+the original roll. After a receipt miss, prepare against the canonical encounter
+key. If preparation fails, release the snapshot and check for a matching
+concurrent receipt before reporting the error. Check again in the write before
+guards or dice. A changed intent still conflicts.
+
 A condition duration stores one amount and its unit. For rounds the amount is
 remaining, and an explicit participant/start-or-end anchor identifies the event
 that decrements it. Nonround units are table reminders. Source attribution does

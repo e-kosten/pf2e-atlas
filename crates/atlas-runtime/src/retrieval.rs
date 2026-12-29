@@ -66,42 +66,24 @@ impl AtlasRuntime {
     /// Warm the active profile without retaining a database snapshot during model load.
     pub fn warm_default_search_profile(&self) -> Result<(), SearchError> {
         let inference = self.query_inference()?;
-        let profile = self.query_profile(None)?;
+        let profile = self
+            .read_workspace()
+            .map_err(|e| SearchError::vector_readiness_required(e.to_string()))?
+            .retrieval()
+            .query_profile(None)?;
         inference
             .preload(&profile.profile_id)
             .map_err(SearchError::query_embedding)?;
         Ok(())
     }
 
-    /// Resolve profile metadata under a short snapshot, then infer with no
-    /// admitted database session. The consuming operation checks the profile again.
+    /// Model work uses only the identity captured by the caller's preflight.
     pub fn prepare_query(
         &self,
-        requested: Option<&atlas_domain::SearchProfileId>,
+        profile: atlas_index::SourceSearchProfileIdentity,
         text: &str,
     ) -> Result<atlas_search::PreparedQueryEmbedding, SearchError> {
-        let inference = self.query_inference()?;
-        let profile = self.query_profile(requested)?;
-        atlas_search::PreparedQueryEmbedding::prepare(inference, profile, text)
-    }
-
-    fn query_profile(
-        &self,
-        requested: Option<&atlas_domain::SearchProfileId>,
-    ) -> Result<atlas_index::SourceSearchProfileIdentity, SearchError> {
-        let index = self.open_index()?;
-        index
-            .require_vectors()
-            .map_err(|error| SearchError::vector_readiness_required(error.to_string()))?;
-        let id = match requested {
-            Some(id) => id.clone(),
-            None => self.resolve_default_search_profile(&index)?,
-        };
-        index
-            .context()
-            .search_profile(&id)
-            .cloned()
-            .map_err(|error| SearchError::vector_readiness_required(error.to_string()))
+        atlas_search::PreparedQueryEmbedding::prepare(self.query_inference()?, profile, text)
     }
 }
 

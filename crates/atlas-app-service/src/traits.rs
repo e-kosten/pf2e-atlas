@@ -4,66 +4,12 @@ use crate::{
     definitions::check_generation,
 };
 use atlas_app_model::{
-    RecordNavigationView, TraitDetailRequest, TraitDetailView, TraitRecordView, TraitRecordsPage,
-    TraitRecordsRequest,
+    RecordNavigationView, TraitRecordView, TraitRecordsPage, TraitRecordsRequest,
 };
 use atlas_domain::TraitKey;
 use atlas_search::{SearchPage, TraitAssociationRequest};
 
 impl AtlasAppService {
-    pub fn trait_definition(
-        &self,
-        request: TraitDetailRequest,
-        execution: &ReadExecutionContext,
-    ) -> AppServiceResult<TraitDetailView> {
-        execution.check()?;
-        let key = parse_key(&request.trait_key)?;
-        let projection_execution = execution.clone();
-        self.with_retrieval(execution, move |retrieval| {
-            let generation = retrieval.artifact_generation()?;
-            check_generation(request.expected_artifact_generation.as_deref(), &generation)?;
-            let definition = retrieval.trait_definition(&key)?;
-            projection_execution.check()?;
-            Ok(match definition {
-                Some(definition) => TraitDetailView {
-                    artifact_generation: generation,
-                    trait_key: definition.key.to_string(),
-                    label: definition.label,
-                    content: definition
-                        .prepared
-                        .filter(|prepared| {
-                            atlas_record::source_content::has_prepared_reading_content(
-                                &prepared.text,
-                                &prepared.html,
-                                prepared.interactions.len(),
-                            )
-                        })
-                        .map(|prepared| {
-                            crate::prepared_content::reference_body(
-                                prepared,
-                                retrieval,
-                                "trait-definition-centroid/v1",
-                                request.include_section_rendering,
-                            )
-                        })
-                        .transpose()?,
-                    catalogs: definition.catalogs,
-                    source_revision: definition.source_revision,
-                    indexing_locale: Some(definition.indexing_locale),
-                },
-                None => TraitDetailView {
-                    artifact_generation: generation,
-                    trait_key: key.to_string(),
-                    label: key.identifier().to_owned(),
-                    content: None,
-                    catalogs: vec![],
-                    source_revision: None,
-                    indexing_locale: None,
-                },
-            })
-        })
-    }
-
     pub fn trait_records(
         &self,
         request: TraitRecordsRequest,
@@ -129,19 +75,17 @@ mod tests {
         let execution = ReadExecutionContext::uncancellable();
         let view = fixture
             .worker
-            .trait_definition(
-                TraitDetailRequest {
-                    include_section_rendering: false,
-                    trait_key: "trait:custom-trait".into(),
+            .definition_detail(
+                atlas_app_model::DefinitionDetailRequest {
+                    definition_key: "trait:custom-trait".into(),
                     expected_artifact_generation: None,
                 },
                 &execution,
             )
             .unwrap();
-        assert_eq!(view.trait_key, "trait:custom-trait");
+        assert_eq!(view.definition_key, "trait:custom-trait");
         assert!(view.content.is_none());
-        assert!(view.source_revision.is_none());
-        assert!(view.indexing_locale.is_none());
+        assert!(view.notices.is_empty());
         let request = TraitRecordsRequest {
             trait_key: "trait:attack".into(),
             page: SearchPageRequest {
@@ -198,10 +142,9 @@ mod tests {
         let execution = ReadExecutionContext::uncancellable();
         let definition = fixture
             .worker
-            .trait_definition(
-                TraitDetailRequest {
-                    include_section_rendering: false,
-                    trait_key: "trait:agile".into(),
+            .definition_detail(
+                atlas_app_model::DefinitionDetailRequest {
+                    definition_key: "trait:agile".into(),
                     expected_artifact_generation: None,
                 },
                 &execution,

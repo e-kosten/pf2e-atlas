@@ -5,7 +5,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { AtlasConnectionError } from "../../api/availability";
 import { AtlasApiError } from "../../api/apiError";
 import { DesktopTabContext } from "../../app/DesktopTabContext";
-import { atlasRouter, createAtlasRouter } from "../../app/router";
+import { createAtlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
 import { listsDestination } from "../../app/destinations";
 import { RouterTestContext } from "../../test/router";
 import type {

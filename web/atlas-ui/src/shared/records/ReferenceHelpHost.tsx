@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import {
   createContext,
   createElement,
@@ -88,7 +88,7 @@ function ReferenceHelpSession({
   primaryCopy,
 }: HelpHostProps & ReferencePreviewOptions) {
   const Drawer = useContext(ReferencePreviewRenderer);
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const { destination, closeForNavigation } = preview;
   useEffect(() => {
     if (!destination) return;

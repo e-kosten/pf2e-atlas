@@ -13,7 +13,7 @@ use atlas_local_state::{
 
 use crate::error::{AppServiceError, AppServiceResult};
 
-use super::hydration::prepare_participant_records;
+use super::hydration::prepare_participant_records_for_read;
 use super::rules::participant_runtime_block;
 use super::rules::project_participant;
 
@@ -26,6 +26,16 @@ pub enum EncounterReadDetail {
 }
 
 impl EncounterReadDetail {
+    pub(super) fn validate(
+        &self,
+        roster: &atlas_local_state::EncounterWithParticipants,
+    ) -> AppServiceResult<()> {
+        if let Self::Participant(key) = self {
+            super::review::subject(roster, key)?;
+        }
+        Ok(())
+    }
+
     fn includes(&self, participant: &EncounterParticipant) -> bool {
         match self {
             Self::Participant(key) => key == &participant.participant_key,
@@ -34,7 +44,14 @@ impl EncounterReadDetail {
     }
 }
 
-pub(super) struct ParticipantPresentation {
+#[derive(Default)]
+pub(super) struct RosterReferences {
+    artifact_generation: Option<String>,
+    records_by_key: BTreeMap<String, super::hydration::PreparedParticipantRecord>,
+    presentations: BTreeMap<String, ParticipantPresentation>,
+}
+
+struct ParticipantPresentation {
     summary: atlas_app_model::RecordSummaryView,
     presentation: atlas_app_model::RecordPresentationView,
 }
@@ -45,9 +62,10 @@ pub(super) fn encounter_detail_view(
     tags: Vec<String>,
     participants: Vec<EncounterParticipant>,
     scope: &EncounterReadDetail,
+    execution: &crate::ReadExecutionContext,
 ) -> AppServiceResult<EncounterDetailView> {
     let (artifact_generation, records_by_key) =
-        prepare_participant_records(retrieval, &participants)?;
+        prepare_participant_records_for_read(retrieval, &participants, execution)?;
     let mut presentations = BTreeMap::new();
     let selected_record = match scope {
         EncounterReadDetail::Participant(key) => participants
@@ -57,6 +75,7 @@ pub(super) fn encounter_detail_view(
         _ => None,
     };
     for (key, record) in &records_by_key {
+        execution.check()?;
         if matches!(scope, EncounterReadDetail::Compact)
             || matches!(scope, EncounterReadDetail::Participant(_)) && selected_record != Some(key)
         {
@@ -89,11 +108,14 @@ pub(super) fn encounter_detail_view(
         encounter,
         tags,
         participants,
-        artifact_generation,
-        records_by_key,
-        presentations,
+        RosterReferences {
+            artifact_generation,
+            records_by_key,
+            presentations,
+        },
         scope,
-    );
+        execution,
+    )?;
     crate::presentation::reference_help::annotate_many(
         view.participants
             .iter_mut()
@@ -107,11 +129,16 @@ pub(super) fn encounter_detail_from_records(
     encounter: Encounter,
     tags: Vec<String>,
     participants: Vec<EncounterParticipant>,
-    artifact_generation: Option<String>,
-    records_by_key: BTreeMap<String, super::hydration::PreparedParticipantRecord>,
-    presentations: BTreeMap<String, ParticipantPresentation>,
+    references: RosterReferences,
     scope: &EncounterReadDetail,
-) -> EncounterDetailView {
+    execution: &crate::ReadExecutionContext,
+) -> AppServiceResult<EncounterDetailView> {
+    execution.check()?;
+    let RosterReferences {
+        artifact_generation,
+        records_by_key,
+        presentations,
+    } = references;
     let condition_sources =
         super::hydration::roster_source_conditions(&participants, &records_by_key);
     let participant_count = participants.len() as u32;
@@ -128,7 +155,7 @@ pub(super) fn encounter_detail_from_records(
             records_by_key.get(key).map(|record| &record.detail)
         });
     let round_seconds = encounter.round_duration_seconds;
-    EncounterDetailView {
+    Ok(EncounterDetailView {
         reference_error: None,
         difficulty,
         revision: encounter.revision,
@@ -145,6 +172,7 @@ pub(super) fn encounter_detail_from_records(
             .iter()
             .filter(|participant| scope.includes(participant))
             .map(|participant| {
+                execution.check()?;
                 let mut view = participant_view(
                     participant.clone(),
                     &records_by_key,
@@ -164,10 +192,10 @@ pub(super) fn encounter_detail_from_records(
                         ),
                     );
                 }
-                view
+                Ok(view)
             })
-            .collect(),
-    }
+            .collect::<AppServiceResult<_>>()?,
+    })
 }
 
 pub(super) fn encounter_summary(
@@ -214,7 +242,6 @@ fn participant_view(
         .record_key
         .as_ref()
         .and_then(|key| presentations.get(key));
-    let record = presented.map(|r| r.summary.clone());
     let stat_block = record_detail
         .and_then(|record| {
             record.arithmetic_baseline.as_ref().map(|baseline| {
@@ -244,10 +271,6 @@ fn participant_view(
     } else {
         EncounterParticipantStatusView::Unresolved
     };
-    let note_hint = participant
-        .note
-        .as_ref()
-        .map(|note| note.chars().take(40).collect::<String>().trim().to_string());
     let presentation = stat_block
         .as_ref()
         .and_then(|block| {
@@ -457,11 +480,9 @@ fn participant_view(
         participant_kind: participant_kind(participant.participant_kind),
         participant_variant: participant_variant_view(participant.participant_variant),
         status,
-        position: participant.position,
         display_name: participant.display_name,
         side: participant_side_view(participant.side),
         initiative: participant.initiative,
-        initiative_order: participant.initiative_order,
         max_hp: participant.max_hp,
         current_hp: participant.current_hp,
         temporary_hp: participant.temporary_hp,
@@ -469,7 +490,6 @@ fn participant_view(
         hazard_disabled: participant.hazard_disabled,
         hidden: participant.hidden,
         note: participant.note,
-        note_hint: note_hint.filter(|value| !value.is_empty()),
         inherent_conditions,
         conditions: participant
             .conditions
@@ -483,8 +503,16 @@ fn participant_view(
                 condition_view(c, round_seconds, guidance)
             })
             .collect(),
+        // Keep source identity when a missing arithmetic baseline prevents a
+        // presentation, or an adjusted identity differs from the published one.
+        record: presented
+            .filter(|p| {
+                presentation
+                    .as_ref()
+                    .is_none_or(|view| view.identity != p.summary)
+            })
+            .map(|p| p.summary.clone()),
         presentation,
-        record,
     }
 }
 

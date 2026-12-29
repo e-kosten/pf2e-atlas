@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import { useEffect } from "react";
@@ -26,7 +26,7 @@ export function DefinitionView({ definitionKey }: { definitionKey: string }) {
 }
 
 function DefinitionViewContent({ definitionKey }: { definitionKey: string }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const query = useDefinitionDetail(definitionKey);
   const onReference = useReferenceRecordNavigation()!;
   const client = useQueryClient();

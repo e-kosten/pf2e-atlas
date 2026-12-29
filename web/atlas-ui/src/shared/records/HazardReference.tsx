@@ -1,17 +1,15 @@
+import { ActorActivities, hasActorActivities } from "./ActorActivities";
 import { ReferenceValue } from "./ReferenceHelp";
 import { Children, type ReactNode } from "react";
 import type { HazardPresentationView } from "../../generated/atlas";
-import {
-  ActorActivities,
-  hasActorActivities,
-  type CastingAnnotations,
-} from "./ActorReference";
+import { type CastingAnnotations } from "./ActorReference";
 import {
   ActorEncounterLayout,
   type ActorEncounterContent,
 } from "./ActorEncounterLayout";
 import { HazardDefenses, hasHazardDefenses } from "./HazardDefenses";
-import { ReferenceFact, referenceRows, renderReferenceFact } from "./ReferenceProfiles";
+import { referenceRows } from "./ReferenceProfiles";
+import { ReferenceFact, renderReferenceFact } from "./presentationFacts";
 import type { EmbeddedReadingContext } from "./EmbeddedAbilityReading";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import type { ActorActivityView } from "../../generated/atlas";

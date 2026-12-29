@@ -145,15 +145,15 @@ pub(super) fn condition_sources_context(
 }
 
 pub(super) fn read_condition_subjects<'a>(
-    service: &crate::AtlasAppService,
+    mut session: Option<&mut atlas_runtime::WorkspaceRead>,
     participants: impl Iterator<Item = &'a EncounterParticipant>,
 ) -> AppServiceResult<BTreeMap<String, SourceConditions>> {
     let mut by_participant = BTreeMap::new();
-    let mut by_root: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut by_root: BTreeMap<&str, Vec<String>> = BTreeMap::new();
     for participant in participants {
-        match &participant.record_key {
+        match participant.record_key.as_deref() {
             Some(key) => by_root
-                .entry(key.clone())
+                .entry(key)
                 .or_default()
                 .push(participant.participant_key.clone()),
             None => {
@@ -164,33 +164,16 @@ pub(super) fn read_condition_subjects<'a>(
             }
         }
     }
-    if by_root.is_empty() {
-        return Ok(by_participant);
-    }
-    let roots = by_root.keys().cloned().collect::<Vec<_>>();
-    let checked = allow_unavailable_condition_reference(service.with_workspace(
-        &crate::ReadExecutionContext::uncancellable(),
-        move |session| {
-            let retrieval = session.retrieval_mut();
-            roots
-                .into_iter()
-                .map(|key| {
-                    let conditions = allow_unavailable_condition_reference(
-                        read_authored_conditions(retrieval, &key),
-                    )?
-                    .map(|source| source.unwrap_or_else(subject_source_unavailable))
-                    .unwrap_or_else(SourceConditions::unavailable);
-                    Ok((key, conditions))
-                })
-                .collect::<AppServiceResult<BTreeMap<_, _>>>()
-        },
-    ))?;
     for (key, participants) in by_root {
-        let conditions = checked
-            .as_ref()
-            .and_then(|sources| sources.get(&key))
-            .cloned()
-            .unwrap_or_else(SourceConditions::unavailable);
+        let conditions = match session.as_deref_mut() {
+            Some(session) => allow_unavailable_condition_reference(read_authored_conditions(
+                session.retrieval_mut(),
+                key,
+            ))?
+            .map(|source| source.unwrap_or_else(subject_source_unavailable))
+            .unwrap_or_else(SourceConditions::unavailable),
+            None => SourceConditions::unavailable(),
+        };
         by_participant.extend(
             participants
                 .into_iter()
@@ -206,6 +189,7 @@ pub(super) fn load_participant_sources(
     r: &mut atlas_search::AtlasRetrievalService,
     participants: &[EncounterParticipant],
     records: &mut BTreeMap<String, SourceRecordDetail>,
+    execution: &crate::ReadExecutionContext,
 ) -> AppServiceResult<Option<String>> {
     let keys = participants
         .iter()
@@ -219,6 +203,7 @@ pub(super) fn load_participant_sources(
         return Ok(None);
     }
     for key in keys {
+        execution.check()?;
         if records.contains_key(&key.to_string()) {
             continue;
         }
@@ -233,10 +218,23 @@ pub(super) fn prepare_participant_records(
     r: &mut atlas_search::AtlasRetrievalService,
     participants: &[EncounterParticipant],
 ) -> AppServiceResult<(Option<String>, BTreeMap<String, PreparedParticipantRecord>)> {
+    prepare_participant_records_for_read(
+        r,
+        participants,
+        &crate::ReadExecutionContext::uncancellable(),
+    )
+}
+
+pub(super) fn prepare_participant_records_for_read(
+    r: &mut atlas_search::AtlasRetrievalService,
+    participants: &[EncounterParticipant],
+    execution: &crate::ReadExecutionContext,
+) -> AppServiceResult<(Option<String>, BTreeMap<String, PreparedParticipantRecord>)> {
     let mut sources = BTreeMap::new();
-    let generation = load_participant_sources(r, participants, &mut sources)?;
+    let generation = load_participant_sources(r, participants, &mut sources, execution)?;
     let mut records = BTreeMap::new();
     for (key, detail) in sources {
+        execution.check()?;
         let arithmetic_baseline = source_baseline(&detail.source, r, None)?;
         let adjustment_applicable = adjustment_applicable(&detail.source);
         records.insert(

@@ -73,8 +73,7 @@ impl Preparation<'_> {
         let mut document_units = 0usize;
         let companions = companion_catalogs()
             .map_err(|error| index(atlas_index::IndexError::Invalid(error.to_owned())))?;
-        let verify_companions = spool.context().source_revision.as_deref()
-            == Some(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT)
+        let verify_companions = self.inputs.is_complete_pin()
             && spool
                 .context()
                 .reference_preparation

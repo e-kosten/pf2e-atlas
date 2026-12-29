@@ -24,13 +24,22 @@ pub struct SetEncounterDifficultyRequest {
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PreviewEncounterDifficultyRequest {
     pub expected_revision: i64,
     pub reference: EncounterDifficultyReferenceInput,
-    pub addition: Option<EncounterDifficultyAddition>,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompareEncounterAdditionRequest {
+    pub expected_revision: Option<i64>,
+    pub expected_artifact_generation: Option<String>,
+    pub addition: EncounterDifficultyAddition,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct EncounterDifficultyAddition {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub creature_scenario: Option<crate::CreatureScenarioContext>,
@@ -42,10 +51,6 @@ pub struct EncounterDifficultyAddition {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EncounterDifficultyView {
-    /// Reference generation used to preview a record addition to a saved encounter.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub addition_generation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub prepared_creature_choice: Option<crate::PreparedCreatureChoice>,
@@ -107,7 +112,8 @@ pub struct EncounterDifficultyRuleView {
 }
 
 /// Current and prospective XP, calculated from the same saved roster and reference generation.
-#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct EncounterDifficultyComparison {
     pub record_key: String,
     pub encounter_key: String,

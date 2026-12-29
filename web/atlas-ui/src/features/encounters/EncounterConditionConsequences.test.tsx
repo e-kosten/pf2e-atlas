@@ -26,7 +26,7 @@ it("retains the Drained HP preview through edits and failed refreshes without au
           encounterRef="encounter"
           encounterRevision={1}
           row={{
-            condition_ref: "drained",
+            display_condition_id: 1,
             consequence_key: "consequence",
             participant_key: "actor",
             magnitude_increase: 1,

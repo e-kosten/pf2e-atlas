@@ -13,6 +13,7 @@ mod markdown;
 mod parties;
 pub use parties::{PartiesRead, PartiesWrite, Party, PartyMember, PartyMemberInput, PartySummary};
 mod references;
+mod revision;
 mod saved_lists;
 mod saved_tags;
 pub use saved_tags::normalize_saved_tags;

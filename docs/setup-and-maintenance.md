@@ -36,6 +36,13 @@ missing embeddings on your computer instead, run
 The desktop setup window also offers **Build embeddings locally**. Generating
 embeddings locally can take an hour or longer.
 
+If you set a locale, use letters A–Z or a–z, digits and hyphens. To repair an
+invalid saved locale, run `atlas setup --locale en` or specify another available
+catalog. A valid request survives an interrupted download. Invalid locale or
+batch-size settings leave the previous request intact. The embedding batch size
+must be positive whenever the workspace requests any search model, including
+models retained from earlier setup.
+
 If setup names a missing or unreadable source pack, restore that folder and rerun
 setup. For a custom source, remove its manifest declaration only when you intend
 to remove that pack's reference content. Atlas keeps the previous reference
@@ -62,10 +69,12 @@ restore any missing source files and run `atlas setup` again.
 
 Before changing the schema, Atlas retains one saved-state archive beside the
 database at `workspace.sqlite.upgrade-archive.json`. It includes saved lists,
-parties, encounters and the requested reference configuration. Reference data
-and embeddings stay in the workspace. If capture fails, Atlas stops before
-changing the database. If migration fails after capture, the database rolls back
-and the archive stays available.
+characters, parties, encounters and the requested reference configuration.
+Reference data and embeddings stay in the workspace. Atlas reads and checks
+the new archive before replacing the previous one. If capture or validation
+fails, Atlas leaves both the database and the previous archive in place. If
+migration fails after capture, the database rolls back and the new archive
+stays available.
 
 To recover saved work, follow the
 [workspace restore procedure](cli-examples.md#back-up-and-restore-saved-workspace-data)
@@ -170,6 +179,10 @@ atlas setup clean --all --yes
 Use `--embeddings` instead of `--all` to select only model files, or
 `--source-checkout` to select only the downloaded PF2e source. `--check` always
 previews without removing anything. Removing both caches requires `--yes`.
+
+Keep installation options such as `--locale` and `--embedding-batch-size` off
+cleanup commands. Atlas refuses cache paths that overlap the selected database
+or either managed workspace, even with a custom `--index`.
 
 Cleanup keeps your workspace, lists and encounters. Searching by meaning needs
 the model files; run `atlas setup` to download them again when needed.

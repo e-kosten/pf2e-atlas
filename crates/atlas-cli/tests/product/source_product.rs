@@ -209,6 +209,25 @@ fn collection_discovery_lists_members_and_suggests_the_collection_path() {
     let groups = f.data(&["filters", "fields", "--json"]);
     let full = f.data(&["filters", "fields", "--detail", "full", "--json"]);
     let full_groups = full["groups"].as_array().unwrap();
+    let fields: std::collections::BTreeMap<_, _> = full_groups
+        .iter()
+        .flat_map(|group| group["fields"].as_array().unwrap())
+        .map(|field| (field["definition"]["id"].as_str().unwrap(), field))
+        .collect();
+    assert!(
+        fields
+            .values()
+            .all(|field| field.get("placement").is_none())
+    );
+    assert_eq!(fields["spell.duration_text"]["existing_only"], true);
+    assert_eq!(
+        fields["skills.athletics.rank"]["actor_metric"]["measure"],
+        "rank"
+    );
+    assert_eq!(
+        fields["campaign_feature.category"]["contextual_label"]["row"],
+        "Feature category"
+    );
     let directory: Vec<_> = full_groups
         .iter()
         .map(|group| {
@@ -2372,9 +2391,10 @@ fn list_notes_edit_clear_and_preserve_unavailable_entries_and_exports() {
     ]);
     let after = f.data(&["lists", "show", "research", "--json"]);
     assert_eq!(
-        after["items"][0]["position"],
-        before["items"][0]["position"]
+        after["items"][0]["record_key"],
+        before["items"][0]["record_key"]
     );
+    assert!(after["items"][0].get("position").is_none());
     assert_eq!(after["items"][0]["status"], "unresolved");
     assert_eq!(after["items"][0]["note"], "Still useful context");
     assert_eq!(sorted_snapshot()["items"], after["items"]);
@@ -3949,4 +3969,131 @@ fn journal_reader_preserves_page_ownership_and_expands_each_page_once() {
         "--json",
     ]);
     assert_eq!(read["results"][0]["value"]["rules"][0], *inline);
+}
+
+#[test]
+fn cleanup_rejects_install_flags_and_protects_both_managed_copies_with_custom_index() {
+    let home = tempfile::tempdir().unwrap();
+    let command = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_atlas"));
+        for var in [
+            "HOME",
+            "USERPROFILE",
+            "LOCALAPPDATA",
+            "XDG_DATA_HOME",
+            "XDG_CACHE_HOME",
+        ] {
+            command.env(var, home.path());
+        }
+        command
+            .args(["setup", "--json", "--index"])
+            .arg(home.path().join("custom/index.sqlite"));
+        command
+    };
+    let data = if cfg!(target_os = "macos") {
+        home.path().join("Library/Application Support")
+    } else {
+        home.path().to_owned()
+    }
+    .join("pf2e-atlas");
+    let cache = home.path().join("cache");
+    fs::create_dir_all(&cache).unwrap();
+    let checked = command()
+        .args(["--check", "--offline", "--no-embeddings"])
+        .output()
+        .unwrap();
+    assert!(!checked.status.success());
+    assert!(
+        !home.path().join("custom").exists(),
+        "setup check must not create a directory or lock"
+    );
+    let sentinel = cache.join("preserved");
+    fs::write(&sentinel, "cached").unwrap();
+    for flags in [
+        &["--locale", "en", "clean", "--embeddings"][..],
+        &["--embedding-batch-size=32", "clean", "--embeddings"],
+        &[
+            "--embedding-batch-size",
+            "64",
+            "clean",
+            "--check",
+            "--embeddings",
+        ],
+        &["clean", "--embeddings", "--locale", "en"],
+        &["clean", "--embeddings", "--embedding-batch-size=32"],
+        &["--check", "clean", "--embeddings"],
+        &["--force", "clean", "--embeddings"],
+        &["--desktop-progress", "clean", "--embeddings"],
+    ] {
+        let output = command()
+            .arg("--embedding-cache-path")
+            .arg(&cache)
+            .args(flags)
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{flags:?} {output:?}");
+        assert!(sentinel.is_file());
+        assert!(!home.path().join("custom").exists());
+    }
+    for name in [
+        "workspace.sqlite",
+        "separate-workspace.sqlite",
+        "workspace.sqlite-wal",
+        "separate-workspace.sqlite.setup.lock",
+    ] {
+        fs::create_dir_all(&data).unwrap();
+        let protected = data.join(name);
+        fs::write(&protected, "saved").unwrap();
+        for check in [true, false] {
+            let mut cleanup = command();
+            cleanup
+                .args(["clean", "--all", "--yes", "--source"])
+                .arg(&data)
+                .arg("--embedding-cache-path")
+                .arg(&cache);
+            if check {
+                cleanup.arg("--check");
+            }
+            let output = cleanup.output().unwrap();
+            assert!(!output.status.success(), "{output:?}");
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(result["data"]["targets"][0]["status"], "failed");
+            assert_eq!(
+                result["data"]["targets"][1]["status"],
+                if check { "planned" } else { "removed" }
+            );
+            assert_eq!(fs::read_to_string(&protected).unwrap(), "saved");
+        }
+        fs::remove_file(protected).unwrap();
+        fs::create_dir_all(&cache).unwrap();
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+        // Canonicalizing either complete path would skip the intermediate
+        // link in the cache and leave the configured workspace dangling.
+        let actual = home.path().join("other.sqlite");
+        fs::write(&actual, "saved").unwrap();
+        let alias = cache.join("alias.sqlite");
+        symlink("../other.sqlite", &alias).unwrap();
+        let configured = data.join("separate-workspace.sqlite");
+        symlink(&alias, &configured).unwrap();
+        for check in [true, false] {
+            let mut cleanup = command();
+            cleanup
+                .args(["clean", "--embeddings", "--yes", "--embedding-cache-path"])
+                .arg(&cache);
+            if check {
+                cleanup.arg("--check");
+            }
+            let output = cleanup.output().unwrap();
+            let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+            assert_eq!(
+                result["data"]["targets"][0]["status"], "failed",
+                "{output:?}"
+            );
+            assert!(!output.status.success());
+            assert_eq!(fs::read_to_string(&configured).unwrap(), "saved");
+        }
+    }
 }

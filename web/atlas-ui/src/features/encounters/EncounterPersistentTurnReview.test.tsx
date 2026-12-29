@@ -62,6 +62,10 @@ it("keeps every source and queues a table recovery without dropping its damage f
     },
   }));
   const review = {
+    damage_types: [
+      { value: "fire", label: "Fire" },
+      { value: "bleed", label: "Bleed" },
+    ],
     encounter_revision: 1,
     damage_groups: [fire, bleed],
     round_number: 1,
@@ -110,10 +114,6 @@ it("keeps every source and queues a table recovery without dropping its damage f
       encounterRevision={1}
       boundaryKey="outgoing"
       generation={null}
-      damageTypes={[
-        { value: "fire", label: "Fire" },
-        { value: "bleed", label: "Bleed" },
-      ]}
       disabled={false}
       pending={false}
       onApply={onApply}

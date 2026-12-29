@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { useLayoutEffect, useRef, type ComponentProps } from "react";
 import { recordDestination } from "../../app/destinations";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
@@ -19,6 +20,7 @@ const INTERACTIVE_CONTENT =
   "a, button, [data-atlas-reference], [data-atlas-interaction], [aria-hidden=true]";
 
 function LinkedPrerequisite({ links, ...props }: PrerequisiteContentProps) {
+  const atlasRouter = useRouter();
   const { content, onReference } = props;
   const root = useRef<HTMLDivElement>(null);
   const activate = useRef(onReference);
@@ -75,6 +77,7 @@ function LinkedPrerequisite({ links, ...props }: PrerequisiteContentProps) {
         const target = link.navigation;
         anchor.href = destinationHref(
           recordDestination({ recordKey: target.record_key, selection: target }),
+          atlasRouter,
         );
         anchor.textContent = link.label ?? link.text;
         anchor.addEventListener("click", (event) => {
@@ -97,7 +100,7 @@ function LinkedPrerequisite({ links, ...props }: PrerequisiteContentProps) {
       }
       for (const parent of parents) parent.normalize();
     };
-  }, [content, links]);
+  }, [content, links, atlasRouter]);
 
   return (
     <div ref={root}>

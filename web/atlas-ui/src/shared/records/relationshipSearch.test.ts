@@ -1,3 +1,4 @@
+import { atlasRouter } from "../../test/router";
 import { stringifySearchParams } from "../../app/urlState";
 import type { QueryRelationship } from "../../generated/atlas";
 import { linkLeaf } from "../filters/linkPredicates";
@@ -41,7 +42,12 @@ it("ANDs a record-origin condition with the entire previous tree while retaining
         "bge-base",
       ),
   );
-  const route = relationshipSearchRoute(linkLeaf(constraint, "new"));
+  atlasRouter.updateLatestLocation();
+  const route = relationshipSearchRoute(
+    linkLeaf(constraint, "new"),
+    undefined,
+    atlasRouter,
+  );
   if (route.to !== "/search") throw new Error("Expected Search");
   const search = decodeSearchStateFromParams(
     new URLSearchParams(stringifySearchParams(route.search)),
@@ -65,13 +71,19 @@ it("ANDs a record-origin condition with the entire previous tree while retaining
 
 it("opens a filtered Explore search from a record with the current model", () => {
   history.replaceState(null, "", "/records/items:dagger");
+  atlasRouter.updateLatestLocation();
   const route = relationshipSearchRoute(
     { kind: "boolean_constant", value: false },
     "bge-base",
+    atlasRouter,
   );
   expect(route.search).toEqual({
     search_profile: "bge-base",
-    ranking: "score",
     filter: expect.any(String),
   });
+  expect(
+    decodeSearchStateFromParams(
+      new URLSearchParams(stringifySearchParams(route.search)),
+    ).ranking,
+  ).toBe("score");
 });

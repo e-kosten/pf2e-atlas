@@ -1,4 +1,4 @@
-import { atlasRouter } from "./router";
+import { atlasRouter } from "../test/router";
 import { createMemoryHistory } from "@tanstack/react-router";
 import {
   destinationHref,
@@ -69,32 +69,39 @@ it.each([
 );
 
 it("builds native destinations for every workspace", () => {
-  expect(destinationHref(searchDestination())).toBe("/search");
-  expect(destinationHref(searchDestination({ selectedRecordKey: "spell:heal" }))).toBe(
-    "/search/records/spell:heal",
-  );
-  expect(destinationHref(listsDestination())).toBe("/lists");
+  expect(destinationHref(searchDestination(), atlasRouter)).toBe("/search");
   expect(
-    destinationHref(listDestination({ slug: "session-prep", selectedRecordKey: null })),
+    destinationHref(
+      searchDestination({ selectedRecordKey: "spell:heal" }),
+      atlasRouter,
+    ),
+  ).toBe("/search/records/spell:heal");
+  expect(destinationHref(listsDestination(), atlasRouter)).toBe("/lists");
+  expect(
+    destinationHref(
+      listDestination({ slug: "session-prep", selectedRecordKey: null }),
+      atlasRouter,
+    ),
   ).toBe("/lists/session-prep");
   expect(
     destinationHref(
       listDestination({ slug: "session-prep", selectedRecordKey: "spell:heal" }),
+      atlasRouter,
     ),
   ).toBe("/lists/session-prep/records/spell:heal");
-  expect(destinationHref(listEditDestination({ slug: "session-prep" }))).toBe(
-    "/lists/session-prep/edit",
-  );
-  expect(destinationHref(encountersDestination())).toBe("/encounters");
-  expect(destinationHref(encounterDestination({ slug: "ambush" }))).toBe(
+  expect(
+    destinationHref(listEditDestination({ slug: "session-prep" }), atlasRouter),
+  ).toBe("/lists/session-prep/edit");
+  expect(destinationHref(encountersDestination(), atlasRouter)).toBe("/encounters");
+  expect(destinationHref(encounterDestination({ slug: "ambush" }), atlasRouter)).toBe(
     "/encounters/ambush",
   );
-  expect(destinationHref(encounterEditDestination({ slug: "ambush" }))).toBe(
-    "/encounters/ambush/edit",
-  );
-  expect(destinationHref(traitDestination({ traitKey: "trait:deadly-d8" }))).toBe(
-    "/traits/trait:deadly-d8",
-  );
+  expect(
+    destinationHref(encounterEditDestination({ slug: "ambush" }), atlasRouter),
+  ).toBe("/encounters/ambush/edit");
+  expect(
+    destinationHref(traitDestination({ traitKey: "trait:deadly-d8" }), atlasRouter),
+  ).toBe("/traits/trait:deadly-d8");
 });
 
 it.each(["search", "list", "record"])(
@@ -127,8 +134,12 @@ it.each(["search", "list", "record"])(
       href:
         path + "?" + criterion + "&filter=" + filter + "&sort=level_desc&sort=name_asc",
     });
-    await navigateDestination(recordDestination({ recordKey: parent, selection }));
-    const href = ownerReturnHref(parent, selection);
+    await navigateDestination(
+      recordDestination({ recordKey: parent, selection }),
+      undefined,
+      atlasRouter,
+    );
+    const href = ownerReturnHref(parent, selection, atlasRouter);
     const url = new URL(href, window.location.origin);
     expect(url.pathname).toBe(path);
     expect(url.searchParams.get("similar")).toBe(
@@ -143,7 +154,7 @@ it.each(["search", "list", "record"])(
       selection,
     );
     expect(url.searchParams.has("at")).toBe(false);
-    await navigatePath(href);
+    await navigatePath(href, atlasRouter);
     expect(
       selectedNavigation(atlasRouter.state.location.search, parent, "focus"),
     ).toEqual(selection);
@@ -151,12 +162,12 @@ it.each(["search", "list", "record"])(
 );
 
 it("keeps document sections separate from exact selections, including malformed escapes", async () => {
-  await navigatePath("/records/journals:classes#atlas-section-123-4");
+  await navigatePath("/records/journals:classes#atlas-section-123-4", atlasRouter);
   expect(atlasRouter.state.location.hash).toBe("atlas-section-123-4");
   expect(
     selectedNavigation(atlasRouter.state.location.search, "journals:classes"),
   ).toBeUndefined();
-  await navigatePath("/records/journals:classes#%");
+  await navigatePath("/records/journals:classes#%", atlasRouter);
   expect(atlasRouter.state.location.hash).toBe("%");
 });
 
@@ -167,6 +178,7 @@ it("retains sort priority on trait native links", () => {
         traitKey: "trait:agile",
         query: "?tab=references&sort=level_desc&sort=name_asc",
       }),
+      atlasRouter,
     ),
   ).toBe("/traits/trait:agile?sort=level_desc&sort=name_asc");
 });

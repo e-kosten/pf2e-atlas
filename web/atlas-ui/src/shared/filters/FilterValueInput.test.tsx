@@ -160,29 +160,25 @@ describe("shared value control vocabulary", () => {
       },
     });
     api.discoverFilterValues.mockImplementation((request) =>
-      Promise.resolve(
-        request.kind === "contextual"
-          ? {
-              kind: "contextual",
-              search_profile: "bge-base",
-              artifact_generation: "generation-a",
-              outcome: { status: "unavailable", reason: "non_conjunctive_context" },
-            }
-          : {
-              kind: "vocabulary",
-              artifact_generation: "generation-a",
-              scope: request.scope,
-              values: {
-                field: "traits",
-                selected_values: request.selected_values ?? [],
-                total_values: 90,
-                options: request.offset
-                  ? [{ value: "second-page", label: "Second-page" }]
-                  : [{ value: "fire", label: "Fire" }],
-                basis: "product_key_scope",
-              },
-            },
-      ),
+      Promise.resolve({
+        search_profile: "bge-base",
+        kind: "vocabulary",
+        artifact_generation: "generation-a",
+        scope:
+          request.kind === "vocabulary"
+            ? request.scope
+            : { kind: "saved_list", list_ref: "research" },
+        values: {
+          field: "traits",
+          selected_values:
+            "selected_values" in request ? (request.selected_values ?? []) : [],
+          total_values: 90,
+          options: request.offset
+            ? [{ value: "second-page", label: "Second-page" }]
+            : [{ value: "fire", label: "Fire" }],
+          basis: "product_key_scope",
+        },
+      }),
     );
   });
   it("uses closed labels locally without requesting any discovery", () => {
@@ -340,7 +336,7 @@ describe("shared value control vocabulary", () => {
 
   it("keeps the full catalog open after selecting a value", async () => {
     api.discoverFilterValues.mockImplementation(async (request) => {
-      if (request.kind === "contextual")
+      if (request.kind === "picker")
         return {
           kind: "contextual",
           search_profile: "bge-base",
@@ -358,6 +354,7 @@ describe("shared value control vocabulary", () => {
             },
           },
         };
+      if (request.kind !== "vocabulary") throw new Error("Expected vocabulary");
       return {
         kind: "vocabulary",
         artifact_generation: "generation-a",

@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { ReferenceValue } from "./ReferenceHelp";
 import {
   destinationHref,
@@ -38,7 +38,7 @@ export function PhysicalReference({
   onReference: RecordReferenceHandler;
   children: ReactNode;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const profile = useSearchProfile();
   const consumable = item.consumable;
   const spell = consumable?.spell.value;
@@ -138,6 +138,7 @@ export function PhysicalReference({
                   recordKey: spell.navigation.record_key,
                   selection: spell.navigation,
                 }),
+                atlasRouter,
               )}
               onClick={(event) => {
                 if (!isPrimaryActivation(event)) return;
@@ -177,7 +178,7 @@ export function PhysicalReference({
           {baseRoute && baseType ? (
             <FactRow label="Base type">
               <Typography.Link
-                href={destinationHref(baseRoute)}
+                href={destinationHref(baseRoute, atlasRouter)}
                 onClick={(event) => {
                   event.stopPropagation();
                   if (!isPrimaryActivation(event)) return;

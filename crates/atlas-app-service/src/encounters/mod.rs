@@ -20,6 +20,8 @@ pub use projection::EncounterReadDetail;
 mod record_addition;
 #[cfg(test)]
 mod record_addition_tests;
+mod review;
+pub use review::EncounterReviewGuard;
 mod recovery;
 #[cfg(test)]
 mod recovery_tests;

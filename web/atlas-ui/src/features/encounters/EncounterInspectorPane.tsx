@@ -210,6 +210,7 @@ export function EncounterInspectorPane({
         aria-label="Participant"
       >
         <EncounterConditionRecovery
+          generation={artifactGeneration}
           key={participant.participant_key}
           encounterRef={encounterKey}
           revision={encounterRevision}
@@ -576,6 +577,7 @@ function EncounterParticipantSurface({
       </Button>
     ) : (
       <EncounterLifeStatus
+        generation={artifactGeneration}
         encounterRef={encounterKey}
         revision={encounterRevision}
         participant={participant}

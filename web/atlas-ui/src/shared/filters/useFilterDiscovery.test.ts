@@ -20,6 +20,7 @@ import { invalidateSavedListQueries } from "../../features/lists/savedListQuerie
 
 const api = vi.hoisted(() => ({
   discoverFilterEditor: vi.fn(),
+  discoverFilterApplicability: vi.fn(),
   discoverFilterCounts: vi.fn(),
   discoverFilterValues: vi.fn(),
 }));
@@ -671,7 +672,7 @@ it.each(["artifact_generation_changed", "internal_error"])(
     await waitFor(() => expect(result.current.error?.message).toBe(message));
     expect(api.discoverFilterValues).toHaveBeenCalledTimes(1);
     expect(api.discoverFilterValues).toHaveBeenCalledWith(
-      expect.objectContaining({ kind: "contextual" }),
+      expect.objectContaining({ kind: "picker" }),
       expect.any(AbortSignal),
     );
   },
@@ -994,36 +995,26 @@ it.each<{
     expect(result.current.data).toBeUndefined();
     await waitFor(() => expect(api.discoverFilterValues).toHaveBeenCalledTimes(2));
     expect(api.discoverFilterValues).toHaveBeenLastCalledWith(
-      expect.objectContaining({ kind: "contextual", context: next }),
+      expect.objectContaining({ kind: "picker", context: next }),
       expect.any(AbortSignal),
     );
   },
 );
 
-it("keeps scoped discovery unavailability explicit and falls back to independent count-free vocabulary", async () => {
-  api.discoverFilterValues.mockImplementation((request) =>
-    Promise.resolve(
-      request.kind === "contextual"
-        ? {
-            kind: "contextual",
-            search_profile: "bge-base",
-            artifact_generation: "generation-a",
-            outcome: { status: "unavailable", reason: "non_conjunctive_context" },
-          }
-        : {
-            kind: "vocabulary",
-            artifact_generation: "generation-a",
-            scope: request.scope,
-            values: {
-              field: request.field_id,
-              options: [{ value: "fire" }],
-              selected_values: request.selected_values,
-              total_values: 1,
-              basis: "product_artifact",
-            },
-          },
-    ),
-  );
+it("uses a single picker request for count-free fallback with retained selections", async () => {
+  api.discoverFilterValues.mockResolvedValue({
+    kind: "vocabulary",
+    search_profile: "bge-base",
+    artifact_generation: "generation-a",
+    scope: { kind: "artifact" },
+    values: {
+      field: "traits",
+      options: [{ value: "fire" }],
+      selected_values: ["retained"],
+      total_values: 1,
+      basis: "product_artifact",
+    },
+  });
   const { result } = renderHook(
     () =>
       useFilterVocabulary({ kind: "artifact" }, "traits", "", 0, ["retained"], true, {
@@ -1033,14 +1024,11 @@ it("keeps scoped discovery unavailability explicit and falls back to independent
     { wrapper: wrapper() },
   );
   await waitFor(() => expect(result.current.data?.contextual).toBe(false));
-  expect(api.discoverFilterValues.mock.calls[0][0]).toMatchObject({
-    kind: "contextual",
+  expect(api.discoverFilterValues).toHaveBeenCalledTimes(1);
+  expect(api.discoverFilterValues.mock.calls[0][0]).toEqual({
+    kind: "picker",
     context: relationshipContext,
-  });
-  expect(api.discoverFilterValues.mock.calls[1][0]).toEqual({
-    kind: "vocabulary",
-    expected_artifact_generation: "generation-a",
-    scope: { kind: "artifact" },
+    clause_id: null,
     field_id: "traits",
     text: null,
     offset: 0,
@@ -1069,6 +1057,10 @@ describe("replacement field discovery", () => {
     editor.groups[0].fields[0].applicable = false;
     return editor;
   }
+  const applicability = (generation = "generation-a") => ({
+    artifact_generation: generation,
+    excluded_field_ids: ["hazard.hardness"],
+  });
   const workspace = {
     search: DEFAULT_SEARCH_STATE,
     setSearch: vi.fn(),
@@ -1088,26 +1080,52 @@ describe("replacement field discovery", () => {
       { initialProps: true, wrapper: wrapper() },
     );
     expect(result.current.excluded?.has("hazard.hardness")).toBe(true);
-    expect(api.discoverFilterEditor).not.toHaveBeenCalled();
-    api.discoverFilterEditor
-      .mockResolvedValueOnce(editorFixture())
-      .mockResolvedValueOnce(editor);
+    expect(api.discoverFilterApplicability).not.toHaveBeenCalled();
+    api.discoverFilterApplicability.mockResolvedValueOnce(applicability());
     rerender(false);
     await waitFor(() =>
       expect(result.current.excluded?.has("hazard.hardness")).toBe(true),
     );
-    expect(
-      api.discoverFilterEditor.mock.calls.map(([request]) => request.filter),
-    ).toEqual([projection.filter, kind]);
+    expect(api.discoverFilterEditor).not.toHaveBeenCalled();
+    expect(api.discoverFilterApplicability).toHaveBeenCalledExactlyOnceWith(
+      {
+        expression: projection.filter,
+        fallback_kind: kind,
+        expected_artifact_generation: editor.artifact_generation,
+      },
+      expect.any(AbortSignal),
+    );
+  });
+  it("requests only the independent Kind when the local editor already allows every field", async () => {
+    const editor = editorFixture();
+    api.discoverFilterApplicability.mockResolvedValueOnce(applicability());
+    const { result } = renderHook(
+      () =>
+        useReplacementFields(projection, editor, {
+          ...workspace,
+          filterDiscoveryContext: { ...context, filter: projection.filter },
+        }),
+      { wrapper: wrapper() },
+    );
+    await waitFor(() =>
+      expect(result.current.excluded?.has("hazard.hardness")).toBe(true),
+    );
+    expect(api.discoverFilterApplicability).toHaveBeenCalledExactlyOnceWith(
+      {
+        expression: kind,
+        expected_artifact_generation: editor.artifact_generation,
+      },
+      expect.any(AbortSignal),
+    );
   });
   it("keeps late responses out of a new generation and reuses the settled menu on reopen", async () => {
-    let settle!: (editor: ReturnType<typeof catalog>) => void;
-    const late = new Promise<ReturnType<typeof catalog>>((resolve) => {
+    let settle!: (editor: ReturnType<typeof applicability>) => void;
+    const late = new Promise<ReturnType<typeof applicability>>((resolve) => {
       settle = resolve;
     });
-    api.discoverFilterEditor
+    api.discoverFilterApplicability
       .mockReturnValueOnce(late)
-      .mockResolvedValueOnce(catalog("new"));
+      .mockResolvedValueOnce(applicability("new"));
     const { result, rerender } = renderHook(
       ({ generation, open }) =>
         useReplacementFields(open ? projection : null, catalog(generation), {
@@ -1126,23 +1144,23 @@ describe("replacement field discovery", () => {
     await waitFor(() =>
       expect(result.current.excluded?.has("hazard.hardness")).toBe(true),
     );
-    expect(api.discoverFilterEditor.mock.calls[0][1].aborted).toBe(true);
-    settle({ ...editorFixture(), artifact_generation: "old" });
+    expect(api.discoverFilterApplicability.mock.calls[0][1].aborted).toBe(true);
+    settle({ excluded_field_ids: [], artifact_generation: "old" });
     await late;
     rerender({ generation: "new", open: false });
     expect(result.current.excluded).toBeUndefined();
     rerender({ generation: "new", open: true });
     expect(result.current.excluded?.has("hazard.hardness")).toBe(true);
-    expect(api.discoverFilterEditor).toHaveBeenCalledTimes(2);
+    expect(api.discoverFilterApplicability).toHaveBeenCalledTimes(2);
   });
   it("leaves broad choices on discovery failure without a fallback request", async () => {
-    api.discoverFilterEditor.mockRejectedValueOnce(new Error("failed"));
+    api.discoverFilterApplicability.mockRejectedValueOnce(new Error("failed"));
     const { result } = renderHook(
       () => useReplacementFields(projection, catalog(), workspace),
       { wrapper: wrapper() },
     );
     await waitFor(() => expect(result.current.pending).toBe(false));
     expect(result.current.excluded).toBeUndefined();
-    expect(api.discoverFilterEditor).toHaveBeenCalledTimes(1);
+    expect(api.discoverFilterApplicability).toHaveBeenCalledTimes(1);
   });
 });

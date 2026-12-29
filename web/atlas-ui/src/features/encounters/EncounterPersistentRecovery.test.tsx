@@ -1,5 +1,6 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { ConfigProvider } from "antd";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import type {
   PersistentDamageGroupView,
   PersistentRecoveryResultView,

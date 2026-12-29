@@ -100,8 +100,6 @@ it("shows updated derived HP after a submitted edit and variant capacity change"
     mortality: "alive",
     base_death_threshold: 4,
     participant_key: "ghoul",
-    position: 1,
-    initiative_order: 1,
     display_name: "Ghoul",
     hp_origin: "derived",
     variant_origin: "default_unadjusted",
@@ -117,7 +115,6 @@ it("shows updated derived HP after a submitted edit and variant capacity change"
     hazard_disabled: false,
     cast_unavailable_reason: null,
     hidden: false,
-    note_hint: "",
     conditions: [],
   };
   const onAction = vi.fn().mockResolvedValue(true);

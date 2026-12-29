@@ -1,3 +1,4 @@
+import { addReviewedRecord } from "../reviewedAddition";
 import { devices, type Locator } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow, sentinel, waitForReferenceDrawer } from "./reading";
@@ -24,7 +25,7 @@ test("encounter ability prose stops at the document measure in a wide inspector"
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${path}/participants/record`, {
+    const added = await addReviewedRecord(page.request, path, {
       data: { request_id: crypto.randomUUID(), record_ref: sentinel, quantity: 1 },
     });
     expect(added.ok()).toBeTruthy();

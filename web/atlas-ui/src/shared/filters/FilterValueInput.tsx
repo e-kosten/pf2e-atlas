@@ -5,7 +5,6 @@ import { useState } from "react";
 import { AdvancedVocabularyPicker } from "./FilterChoicePicker";
 import { kindChoicesWithSelection, kindChoiceTree } from "./kindChoiceTree";
 import { withoutCoveredChoices } from "./filterControls";
-import { actorMetric } from "./actorMetricFields";
 import { ProficiencyRankInput } from "./ProficiencyRankInput";
 import type {
   FilterEditorFieldView,
@@ -98,7 +97,7 @@ export function FilterValueInput({
         onChange={onChange}
       />
     );
-  if (actorMetric(definition.id)?.measure === "rank")
+  if (field.actor_metric?.measure === "rank")
     return (
       <ProficiencyRankInput
         label={label}

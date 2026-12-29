@@ -38,8 +38,8 @@ async fn party_directory_roster_and_list_header_match_their_readers() {
     let (status, renamed) = fixture
         .json(
             Method::PATCH,
-            &format!("/api/parties/{key}/name"),
-            Some(json!({"expected_revision":party["revision"],"name":"New team"})),
+            &format!("/api/parties/{key}"),
+            Some(json!({"expected_revision":party["revision"],"edit":{"kind":"rename","name":"New team"}})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -97,7 +97,17 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
     assert_eq!(ok, StatusCode::OK, "{party}");
     let path = format!("/api/parties/{}", party["party_key"].as_str().unwrap());
     let mut request =
-        json!({"name":"Team","members":members,"expected_revision":party["revision"]});
+        json!({"expected_revision":party["revision"],"edit":{"kind":"reorder","members":members}});
+    for bad in [
+        json!({"expected_revision":party["revision"],"name":"obsolete","members":members}),
+        json!({"expected_revision":party["revision"],"edit":{"kind":"rename","name":"mixed","members":members}}),
+    ] {
+        assert_eq!(
+            fixture.json(Method::PATCH, &path, Some(bad)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(fixture.json(Method::GET, &path, None).await.1, party);
+    }
     let (ok, unchanged) = fixture
         .json(Method::PATCH, &path, Some(request.clone()))
         .await;
@@ -105,6 +115,7 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
     assert_eq!(unchanged["members"], party["members"]);
 
     request["expected_revision"] = unchanged["revision"].clone();
+    request["edit"] = json!({"kind":"set_levels"});
     let first_key = &members[0]["character_key"];
     let second_key = &members[1]["character_key"];
     let edit = |key: &Value, revision, level: Value| json!({"character_key":key, "expected_character_revision":revision,"level":level});
@@ -112,7 +123,7 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
         (members[1].clone(), StatusCode::BAD_REQUEST),
         (edit(second_key, 1, json!(null)), StatusCode::CONFLICT),
     ] {
-        request["level_updates"] = json!([edit(first_key, 0, json!(9)), invalid]);
+        request["edit"]["updates"] = json!([edit(first_key, 0, json!(9)), invalid]);
         assert_eq!(
             fixture
                 .json(Method::PATCH, &path, Some(request.clone()))
@@ -133,7 +144,7 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
             assert_eq!(pc["character_revision"], 0);
         }
     }
-    request["level_updates"] = json!([
+    request["edit"]["updates"] = json!([
         edit(first_key, 0, json!(9)),
         edit(second_key, 0, json!(null))
     ]);
@@ -704,12 +715,14 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
         ],
     );
     let path = "/api/records/detail";
-    let opted_in = "/api/records/detail?include_character_sheet=true";
-    let body = json!({"record_key":"paizo-pregens:atlasPregen00001"});
-    for target in [path, opted_in, path] {
-        let (status, record) = fixture.json(Method::POST, target, Some(body.clone())).await;
+    for opted_in in [false, true, false] {
+        let mut body = json!({"record_key":"paizo-pregens:atlasPregen00001"});
+        if opted_in {
+            body["include_character_sheet"] = json!(true);
+        }
+        let (status, record) = fixture.json(Method::POST, path, Some(body)).await;
         assert_eq!(status, StatusCode::OK);
-        if target == opted_in {
+        if opted_in {
             let sheet = &record["character_sheet"];
             assert_eq!(sheet["name"], "Fern the Pregen", "{record}");
             assert_eq!(sheet["status"]["current_hp"], 12);
@@ -988,22 +1001,22 @@ async fn public_pregen_sheet_is_opt_in_and_bound_to_the_root_and_generation() {
         }
         assert!(record.get("presentation").is_some());
     }
-    let embedded = json!({
+    let embedded = json!({"include_character_sheet":true,
         "record_key":"paizo-pregens:atlasPregen00001",
         "embedded_path":[{"collection":"/items","identity":{"Stable":"atlasAction00001"}}]
     });
-    let (status, record) = fixture.json(Method::POST, opted_in, Some(embedded)).await;
+    let (status, record) = fixture.json(Method::POST, path, Some(embedded)).await;
     assert_eq!(status, StatusCode::OK, "{record}");
     assert!(record.get("character_sheet").is_none());
-    let other = json!({"record_key":"actors:atlasPregen00001"});
-    let (status, record) = fixture.json(Method::POST, opted_in, Some(other)).await;
+    let other = json!({"include_character_sheet":true,"record_key":"actors:atlasPregen00001"});
+    let (status, record) = fixture.json(Method::POST, path, Some(other)).await;
     assert_eq!(status, StatusCode::OK);
     assert!(record.get("character_sheet").is_none());
-    let stale = json!({
+    let stale = json!({"include_character_sheet":true,
         "record_key":"paizo-pregens:atlasPregen00001",
         "expected_artifact_generation":"old-generation"
     });
-    let (status, _) = fixture.json(Method::POST, opted_in, Some(stale)).await;
+    let (status, _) = fixture.json(Method::POST, path, Some(stale)).await;
     assert_eq!(status, StatusCode::CONFLICT);
 }
 
@@ -1077,8 +1090,8 @@ async fn equivalent_foundry_and_pathbuilder_inputs_prepare_the_same_sheet_facts(
     let (status, pregen) = fixture
         .json(
             Method::POST,
-            "/api/records/detail?include_character_sheet=true",
-            Some(json!({"record_key":"paizo-pregens:atlasParity00001"})),
+            "/api/records/detail",
+            Some(json!({"include_character_sheet":true,"record_key":"paizo-pregens:atlasParity00001"})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{pregen}");
@@ -1265,8 +1278,8 @@ async fn equivalent_foundry_and_pathbuilder_inputs_prepare_the_same_sheet_facts(
     let (status, changed) = fixture
         .json(
             Method::POST,
-            "/api/records/detail?include_character_sheet=true",
-            Some(json!({"record_key":"paizo-pregens:atlasParity00002"})),
+            "/api/records/detail",
+            Some(json!({"include_character_sheet":true,"record_key":"paizo-pregens:atlasParity00002"})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{changed}");
@@ -1378,8 +1391,8 @@ async fn skill_uncertainty_names_link_only_to_one_exact_checked_item() {
     let (status, response) = fixture
         .json(
             Method::POST,
-            "/api/records/detail?include_character_sheet=true",
-            Some(json!({"record_key":"paizo-pregens:skillActor000001"})),
+            "/api/records/detail",
+            Some(json!({"include_character_sheet":true,"record_key":"paizo-pregens:skillActor000001"})),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{response}");

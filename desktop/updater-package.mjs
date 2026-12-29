@@ -38,7 +38,7 @@ if (action === "prepare") {
   }
 } else if (action === "compatibility") {
   if (!version || !publicKey) throw new Error("Expected an updater-enabled Atlas release");
-  const info = JSON.parse(execFileSync(input, ["desktop-probe", "--update-compatibility"], { encoding: "utf8" }));
+  const info = JSON.parse(execFileSync(input, ["desktop-probe"], { encoding: "utf8", input: JSON.stringify({ protocol: 2, intent: { operation: "descriptor" } }) + "\n" }));
   if (info.status !== "ok" || !Number.isSafeInteger(info.data?.workspaceSchema)
       || !/^[0-9a-f]{40}$/.test(info.data?.foundryCommit)
       || !/^\d+\.\d+\.\d+$/.test(info.data?.foundryVersion)) {

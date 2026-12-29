@@ -1,7 +1,7 @@
+import { encounterDirectoryQuery } from "../encounters/encounterQueries";
 import { useQuery } from "@tanstack/react-query";
 import { Button, Form, Select } from "antd";
 import { useMemo } from "react";
-import { getEncounters } from "../../api/atlasApi";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { isSharedFailure } from "../../shared/feedback/errorMessages";
 import { normalizeTags, savedTagOptions } from "../../shared/savedTags";
@@ -11,8 +11,7 @@ import { useSavedLists } from "../lists/savedListQueries";
 function useTagSuggestions(enabled: boolean) {
   const lists = useSavedLists({ enabled, includeArchived: true });
   const encounters = useQuery({
-    queryKey: ["encounters"],
-    queryFn: getEncounters,
+    ...encounterDirectoryQuery(),
     enabled,
   });
   const options = useMemo(

@@ -87,9 +87,9 @@ async fn oversized_authored_integer_reaches_http_as_an_exact_json_number() {
     let fixture = Fixture::with_actor_armor_class(armor_class);
     let detail = response(
         &fixture,
-        Method::GET,
-        &format!("/api/records/{ACTOR}"),
-        None,
+        Method::POST,
+        "/api/records/detail",
+        Some(serde_json::json!({"record_key":ACTOR})),
     )
     .await;
     assert_eq!(
@@ -104,29 +104,22 @@ async fn unknown_source_adjustment_uses_normal_for_detail_preview_and_add() {
     fixture.seed_ambush();
     let detail = response(
         &fixture,
-        Method::GET,
-        &format!("/api/records/{ACTOR}"),
-        None,
+        Method::POST,
+        "/api/records/detail",
+        Some(serde_json::json!({"record_key":ACTOR})),
     )
     .await;
     assert_eq!(detail["encounter_adjustment"], "normal");
     let encounter = response(&fixture, Method::GET, "/api/encounters/ambush", None).await;
-    let preview = response(
-        &fixture,
-        Method::POST,
-        "/api/encounters/ambush/difficulty/preview",
-        Some(json!({
-            "expected_revision": encounter["revision"],
-            "reference": {"party_level":1,"party_size":4},
-            "addition": {"record_ref":ACTOR,"quantity":1}
-        })),
-    )
-    .await;
-    assert_eq!(preview["total_xp"], 40);
+    response(&fixture,Method::PATCH,"/api/encounters/ambush/difficulty",Some(json!({"expected_revision":encounter["revision"],"reference":{"party_level":1,"party_size":4}}))).await;
+    let (path, comparison) = fixture
+        .review_addition("ambush", json!({"record_ref":ACTOR,"quantity":1}))
+        .await;
+    assert_eq!(comparison["projected"]["total_xp"], 40);
     response(
         &fixture,
         Method::POST,
-        "/api/encounters/ambush/participants/record",
+        &path,
         Some(json!({"request_id":"add-actor","record_ref":ACTOR,"quantity":1})),
     )
     .await;
@@ -145,7 +138,10 @@ async fn unknown_source_adjustment_uses_normal_for_detail_preview_and_add() {
 async fn record_addition_requires_an_id_and_rejects_reuse_for_another_intent() {
     let fixture = Fixture::new();
     fixture.seed_ambush();
-    let path = "/api/encounters/ambush/participants/record";
+    let (path, _) = fixture
+        .review_addition("ambush", json!({"record_ref":ACTOR,"quantity":3}))
+        .await;
+    let path = path.as_str();
     for id in [
         None,
         Some(Value::Null),
@@ -228,9 +224,9 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
     assert_eq!(trait_records["page"]["total"], 1);
     let ordinary = response(
         &fixture,
-        Method::GET,
-        &format!("/api/records/{ACTOR}"),
-        None,
+        Method::POST,
+        "/api/records/detail",
+        Some(serde_json::json!({"record_key":ACTOR})),
     )
     .await;
     assert_eq!(
@@ -255,13 +251,7 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
         })),
     )
     .await;
-    response(
-        &fixture,
-        Method::POST,
-        "/api/encounters/ambush/participants/manual",
-        Some(json!({"display_name":"Zero hero","current_hp":0,"max_hp":20,"initiative":-1})),
-    )
-    .await;
+    fixture.seed_pc("ambush", "Zero hero", 20, 0, -1);
     let detail = fixture.service.encounter("ambush").unwrap();
     let zero_key = detail
         .participants
@@ -399,7 +389,7 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
     response(
         &fixture,
         Method::POST,
-        "/api/encounters/ambush/participants/record",
+        &fixture.review_addition("ambush",json!({"record_ref":ACTOR,"quantity":1,"participant_variant":"elite"})).await.0,
         Some(
             json!({"request_id":"add-actor","record_ref":ACTOR,"quantity":1,"participant_variant":"elite","initiative":20}),
         ),
@@ -518,9 +508,9 @@ async fn creature_reference_exposes_only_embedded_conditions_with_authored_value
     let fixture = Fixture::with_embedded_conditions();
     let body = response(
         &fixture,
-        Method::GET,
-        "/api/records/actors:conditionactor01",
-        None,
+        Method::POST,
+        "/api/records/detail",
+        Some(json!({"record_key":"actors:conditionactor01"})),
     )
     .await;
     let actor = &body["presentation"]["body"]["value"];
@@ -563,9 +553,9 @@ async fn creature_reference_exposes_only_embedded_conditions_with_authored_value
     assert_eq!(selected["presentation"]["identity"]["title"], "Clumsy");
     let empty = response(
         &fixture,
-        Method::GET,
-        &format!("/api/records/{ACTOR}"),
-        None,
+        Method::POST,
+        "/api/records/detail",
+        Some(serde_json::json!({"record_key":ACTOR})),
     )
     .await;
     assert!(

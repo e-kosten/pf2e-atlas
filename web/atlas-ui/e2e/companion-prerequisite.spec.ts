@@ -144,7 +144,7 @@ test("Saved Lists keeps all choices and filters the list membership", async ({
       "feats-srd:DgYC8yxISZ6Dfmky",
       "feats-srd:FQzAifYHaMd9Qf1R",
     ]) {
-      const added = await page.request.post(`/api/lists/${slug}/items`, {
+      const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
         data: { record_ref },
       });
       expect(added.ok()).toBeTruthy();

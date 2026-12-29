@@ -17,9 +17,7 @@ fn audit_selected_page_reads() {
     let reader = AtlasRetrievalService::from_index(
         runtime.open_index().unwrap(),
         atlas_domain::SearchProfileId::new("bge-base"),
-        None,
-    )
-    .unwrap();
+    );
     for (id, expected_grants, max_decodes, open_only) in [
         ("classfeatures:oADE2kM43wpF7MT5", 1, 5, true),
         ("feats-srd:7UDWeLq8OAL04gHR", 1, 1, true),
@@ -82,18 +80,21 @@ fn audit_selected_page_reads() {
     }
     const WRESTLER: &str = "feats-srd:5npovgLMUlvtot2J";
     for (id, pool) in [
-        (WRESTLER, ProgressionFeatGroupPool::Archetype {}),
+        (
+            WRESTLER,
+            atlas_app_model::ProgressionAccessPoolKind::ArchetypeFeats,
+        ),
         (
             "classes:8zn3cD6GSmoo1LW4",
-            ProgressionFeatGroupPool::Class {},
+            atlas_app_model::ProgressionAccessPoolKind::ClassFeats,
         ),
         (
             "feats-srd:lyD6eXl4wc7Pq61q",
-            ProgressionFeatGroupPool::Archetype {},
+            atlas_app_model::ProgressionAccessPoolKind::ArchetypeFeats,
         ),
         (
             "feats-srd:U6rhukKZTA3TLWvf",
-            ProgressionFeatGroupPool::Archetype {},
+            atlas_app_model::ProgressionAccessPoolKind::ArchetypeFeats,
         ),
     ] {
         let key = RecordKey::parse(id).unwrap();
@@ -127,21 +128,16 @@ fn audit_selected_page_reads() {
         let read = |full| {
             reader.reset_read_metrics();
             let started = std::time::Instant::now();
-            let list = access::feat_groups(
+            let list = access::from_pool(
                 &mut access::Projection::new(&reader, full, Default::default()),
                 &record,
-                pool.clone(),
-                ProgressionFeatGroupSelection::Any {},
+                pool,
                 0,
                 LIST_PAGE_SIZE,
             )
             .unwrap();
             let elapsed = started.elapsed();
-            let count = list
-                .groups
-                .iter()
-                .map(|group| group.entries.len())
-                .sum::<usize>();
+            let count = list.entries.len();
             let bytes = serde_json::to_vec(&list).unwrap().len();
             let reads = reader.read_metrics();
             eprintln!(
@@ -158,7 +154,7 @@ fn audit_selected_page_reads() {
         if id == WRESTLER {
             let mut nonempty = 0;
             let mut matched = 0;
-            for entry in full.groups.iter().flat_map(|group| &group.entries) {
+            for entry in &full.entries {
                 let atlas_app_model::ProgressionRequirementCoverage::Included {
                     tree,
                     witnesses,

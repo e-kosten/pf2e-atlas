@@ -1,4 +1,7 @@
+import { addEncounterPc, cleanupEncounterPcs } from "./encounterPc";
 import { expect, test } from "@playwright/test";
+
+test.afterEach(cleanupEncounterPcs);
 
 test("committed edits keep refresh feedback compact and Retry only reloads", async ({
   page,
@@ -9,7 +12,7 @@ test("committed edits keep refresh feedback compact and Retry only reloads", asy
   expect(created.ok()).toBeTruthy();
   const { encounter } = await created.json();
   const detailPath = `/api/encounters/${encounter.encounter_key}`;
-  const added = await page.request.post(`${detailPath}/participants/manual`, {
+  const added = await addEncounterPc(page, detailPath, {
     data: {
       display_name: "Recovery Hero",
       max_hp: 30,

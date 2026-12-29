@@ -1,6 +1,8 @@
+import { renderWithAtlas as render } from "../../test/render";
+import { atlasRouter } from "../../test/router";
 import { referenceRecordTarget } from "./recordReferenceDestination";
 import { RouterTestContext } from "../../test/router";
-import { within, waitFor, fireEvent, render, screen } from "@testing-library/react";
+import { within, waitFor, fireEvent, screen } from "@testing-library/react";
 import { PreparedContent } from "./PreparedContent";
 import { EncounterContentCurrent } from "./encounterReading";
 import { ReferenceHelpProvider } from "./ReferenceHelp";
@@ -238,6 +240,7 @@ describe("prepared source HTML", () => {
           recordKey: referenceRecordTarget(edge.destination)!.record_key,
           selection: referenceRecordTarget(edge.destination)!,
         }),
+        atlasRouter,
       ),
     );
     fireEvent.click(link, { ctrlKey: true });
@@ -432,6 +435,7 @@ describe("prepared source HTML", () => {
           recordKey: "rules:nested",
           selection: referenceRecordTarget(detail.relationships[0].destination)!,
         }),
+        atlasRouter,
       ),
     );
     expect(reference).not.toHaveAttribute("role", "button");
@@ -522,6 +526,7 @@ it("retains exact native local addresses, modifiers and target intent through li
     "href",
     destinationHref(
       recordDestination({ recordKey: target.record_key, selection: target }),
+      atlasRouter,
     ),
   );
   for (const modifiers of [
@@ -596,6 +601,7 @@ it("opens verified item context without changing the original citation", () => {
         recordKey: "equipment:wand",
         selection: edge.contextual_target,
       }),
+      atlasRouter,
     ),
   );
   fireEvent.click(link);
@@ -759,6 +765,7 @@ it.each([false, true])(
       "href",
       destinationHref(
         recordDestination({ recordKey: contextual.record_key, selection: contextual }),
+        atlasRouter,
       ),
     );
     expect(link).not.toHaveAttribute("title", "Spell from this item");

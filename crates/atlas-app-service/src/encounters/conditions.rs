@@ -77,27 +77,31 @@ fn condition_policy(
     })
 }
 
+pub(super) fn damage_types() -> Vec<atlas_app_model::EncounterDamageTypeView> {
+    atlas_foundry_model::generated::ModularConfigDamageType::ALL
+        .iter()
+        .map(|kind| kind.as_str())
+        .map(|value| atlas_app_model::EncounterDamageTypeView {
+            value: value.into(),
+            label: value
+                .chars()
+                .enumerate()
+                .map(|(index, character)| {
+                    if index == 0 {
+                        character.to_ascii_uppercase()
+                    } else {
+                        character
+                    }
+                })
+                .collect(),
+        })
+        .collect()
+}
+
 pub(super) fn condition_catalog() -> EncounterConditionCatalogView {
     EncounterConditionCatalogView {
         standard_persistent_recovery_dc: super::rules::persistent_damage::STANDARD_RECOVERY_DC,
-        damage_types: atlas_foundry_model::generated::ModularConfigDamageType::ALL
-            .iter()
-            .map(|kind| kind.as_str())
-            .map(|value| atlas_app_model::EncounterDamageTypeView {
-                value: value.into(),
-                label: value
-                    .chars()
-                    .enumerate()
-                    .map(|(index, character)| {
-                        if index == 0 {
-                            character.to_ascii_uppercase()
-                        } else {
-                            character
-                        }
-                    })
-                    .collect(),
-            })
-            .collect(),
+        damage_types: damage_types(),
         conditions: CONDITION_DEFINITIONS
             .iter()
             .filter_map(|definition| modeled_condition_by_rule(definition.id))

@@ -84,7 +84,8 @@ try {
     $overlay = [Text.Encoding]::UTF8.GetBytes("`r`nAtlas disposable old-sidecar qualification fixture`r`n")
     $stream = [IO.File]::Open($oldCli, [IO.FileMode]::Append)
     try { $stream.Write($overlay, 0, $overlay.Length) } finally { $stream.Dispose() }
-    Invoke-Checked $oldCli @('desktop-probe', '--update-compatibility')
+    '{"protocol":2,"intent":{"operation":"descriptor"}}' | & $oldCli desktop-probe
+    if ($LASTEXITCODE -ne 0) { throw 'The fixture CLI rejected the descriptor request.' }
     $oldInstaller = Join-Path $root 'old-setup.exe'
     & "$PSScriptRoot/bundle-windows.ps1" -PackagedCli $oldCli -Version $stable -OutputInstaller $oldInstaller -HostTargetDirectory "$PSScriptRoot/src-tauri/target"
     if ($LASTEXITCODE -ne 0) { throw 'Could not build the old rehearsal installer.' }

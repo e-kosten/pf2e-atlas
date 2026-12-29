@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { screen } from "@testing-library/react";
 import { FactLine } from "./presentationFacts";
 import { DamageComponents } from "./ActorReference";
 import { RecordPresentation } from "./RecordPresentation";

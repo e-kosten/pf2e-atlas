@@ -185,3 +185,52 @@ export function FactRow({
     </div>
   );
 }
+
+export function renderReferenceFact<T>({
+  label,
+  fact,
+  format = scalarFactText,
+  unit = "",
+  optional = false,
+  emptyLabel,
+  renderValue,
+}: {
+  label: string;
+  fact: FactView<T> | NumberFactView;
+  format?: (value: T) => string;
+  unit?: string;
+  optional?: boolean;
+  emptyLabel?: string;
+  renderValue?: (value: T) => ReactNode;
+}) {
+  if (
+    fact.state === "not_applicable" ||
+    (optional && ["missing", "null"].includes(fact.state))
+  )
+    return null;
+  const value = fact.value;
+  if (
+    fact.state === "value" &&
+    (value === "" || (Array.isArray(value) && value.length === 0))
+  )
+    return emptyLabel ? <FactRow label={label}>{emptyLabel}</FactRow> : null;
+  return (
+    <FactRow label={label}>
+      {fact.state === "value" && value !== null ? (
+        "adjustment" in fact ? (
+          <NumberFact
+            fact={fact}
+            label={label}
+            format={(number) => format(number as T)}
+            unit={unit}
+          />
+        ) : (
+          <>{renderValue ? renderValue(value as T) : `${format(value as T)}${unit}`}</>
+        )
+      ) : (
+        <span className="muted">Unavailable</span>
+      )}
+    </FactRow>
+  );
+}
+export const ReferenceFact = renderReferenceFact;

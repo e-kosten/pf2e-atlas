@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { Button } from "antd";
 import { Search } from "lucide-react";
 import type { ReactNode } from "react";
@@ -24,7 +24,7 @@ export function ExploreSearchAction({
   browseSort?: BrowseResultSort;
   disabled?: boolean;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   return (
     <div className="record-explore__search-toolbar">
       {summary && <span className="record-explore__search-summary">{summary}</span>}
@@ -32,7 +32,7 @@ export function ExploreSearchAction({
         type="default"
         disabled={disabled}
         icon={<Search size={16} />}
-        href={destinationHref(route)}
+        href={destinationHref(route, atlasRouter)}
         onClick={(event) => {
           if (!isPrimaryActivation(event)) return;
           event.preventDefault();

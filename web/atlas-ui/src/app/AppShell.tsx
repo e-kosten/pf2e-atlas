@@ -1,3 +1,4 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { AtlasTooltip } from "../shared/ui/AtlasTooltip";
 import { useDesktopTab } from "./DesktopTabContext";
 import { DesktopSettingsControls } from "./DesktopSettings";
@@ -18,11 +19,7 @@ import {
   subscribeCompatibilityFailures,
 } from "../api/compatibility";
 import { reloadFrontend } from "../shared/browser/reloadFrontend";
-import {
-  AtlasConnectionError,
-  getAvailabilityFailure,
-  subscribeAvailabilityFailures,
-} from "../api/availability";
+import { AtlasConnectionError, availabilityFor } from "../api/availability";
 import { errorExplanation } from "../shared/feedback/errorMessages";
 import { GlobalFeedback } from "../shared/feedback/GlobalFeedback";
 import { Alert, Button, Menu, Popover, Segmented, Space, Typography } from "antd";
@@ -74,9 +71,10 @@ export function AppShell({
     subscribeCompatibilityFailures,
     getCompatibilityFailure,
   );
+  const availability = availabilityFor(useQueryClient());
   const availabilityFailure = useSyncExternalStore(
-    subscribeAvailabilityFailures,
-    getAvailabilityFailure,
+    availability.subscribe,
+    availability.visible,
   );
   const connectionFailure =
     availabilityFailure instanceof AtlasConnectionError ? availabilityFailure : null;

@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { ContentFields } from "./RecordPresentation";
+import { ContentFields } from "./ContentFields";
 import { SpellChanges, SpellReference } from "./SpellReference";
 import type {
   PreparedFieldBodyView,

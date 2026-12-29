@@ -23,7 +23,7 @@ import { Button } from "antd";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { useCompleteList } from "./progressionListReads";
 import { recordCaptions, type RecordCaption } from "./progressionRecordIdentity";
-import { ChoiceOptions } from "./RecordProgression";
+import { ChoiceOptions } from "./ProgressionAccessResults";
 import { optionRulesFor, section } from "./progressionSections";
 import { choiceSourcesQuery, type ChoiceOverview } from "./recordExploreQueries";
 

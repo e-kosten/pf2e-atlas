@@ -3,7 +3,7 @@ import {
   type SearchFormState,
 } from "../../shared/filters/searchState";
 import { currentSearchLocation } from "../../app/searchLocation";
-import { atlasRouter, type AtlasRouter } from "../../app/router";
+import type { AtlasRouter } from "../../app/router";
 import type { QueryFieldDefinition, QueryPredicate } from "../../generated/atlas";
 import {
   commonCondition,
@@ -124,7 +124,7 @@ export type WorkspaceInteractionEvent =
     };
 export function initialWorkspaceInteractionState(
   preferences: SearchPreferences = DEFAULT_SEARCH_PREFERENCES,
-  router: AtlasRouter = atlasRouter,
+  router: AtlasRouter,
 ): WorkspaceInteractionState {
   let search = decodeSearchStateFromParams(
     new URLSearchParams(router.latestLocation.searchStr),

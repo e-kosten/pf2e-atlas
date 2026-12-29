@@ -71,18 +71,6 @@ pub struct ConditionLifecycleResultView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
-pub enum PendingConditionRecoveryView {
-    ConfusedDamage {
-        consequence_key: String,
-        participant_key: String,
-        condition_ids: Vec<i64>,
-        #[cfg_attr(feature = "openapi", schema(required))]
-        qualifying_damage: Option<bool>,
-    },
-}
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
 pub enum FrightenedRecoveryView {
     EndTurn { minimum: i64 },
     Held,

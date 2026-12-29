@@ -385,7 +385,6 @@ pub(in crate::progression) fn read(
     let mut browse = Browse::parse(&request.key, request.visit_scope.as_deref())?;
     let mut state = selection.choices(reader, &browse)?;
     let source = selection.source(&browse, &state)?;
-    let counts = request.include_option_counts;
     let sources = |offset| ProgressionChoiceSourcesView {
         entries: if offset == 0 {
             vec![source.clone()]
@@ -410,17 +409,17 @@ pub(in crate::progression) fn read(
                     facts: vec![],
                     qualifications: vec![],
                     spell_search: None,
-                    option_count: counts.then_some(state.total).filter(|n| *n > 0),
+                    option_count: Some(state.total).filter(|n| *n > 0),
                 }),
                 active: Some(Box::new(source.clone())),
                 sources: sources(0),
-                options: Some(selection.page(reader, &browse, &state, 0, counts)?),
+                options: Some(selection.page(reader, &browse, &state, 0, true)?),
             }
         }
         ProgressionSubjectRead::ChoiceOptions { offset } if choices::valid_offset(*offset) => {
             Result::ChoiceOptions {
                 offset: *offset,
-                page: selection.page(reader, &browse, &state, *offset, counts)?,
+                page: selection.page(reader, &browse, &state, *offset, true)?,
             }
         }
         ProgressionSubjectRead::ChoiceSources { offset } if choices::valid_offset(*offset) => {
@@ -439,7 +438,7 @@ pub(in crate::progression) fn read(
             state.keys = keys;
             Result::ChoiceMembers {
                 members: members.clone(),
-                page: selection.page(reader, &browse, &state, 0, counts)?,
+                page: selection.page(reader, &browse, &state, 0, true)?,
             }
         }
         _ => return Err(invalid()),

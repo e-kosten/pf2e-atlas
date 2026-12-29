@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { fireEvent, screen } from "@testing-library/react";
 import type {
   PreparedContentFieldView,
   SimilarityPartsView,
@@ -13,7 +14,7 @@ import {
   knownFact,
   summaryFixture,
 } from "../../test/fixtures";
-import { ActorActivities } from "./ActorReference";
+import { ActorActivities } from "./ActorActivities";
 import { RecordPresentation } from "./RecordPresentation";
 
 const location = {
@@ -41,7 +42,6 @@ const inventory = {
   search_profile: "bge-base",
   seed: { kind: "record", record_key: location.record },
   role_recipe: "roles/v1",
-  supports_corresponding_parts: true,
   core: {
     family: "hazard",
     selectors: ["part-0"],

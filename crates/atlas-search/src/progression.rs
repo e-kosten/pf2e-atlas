@@ -98,18 +98,6 @@ impl AtlasRetrievalService {
             .native_ancestry_feat_page(key, selection, offset, limit)?)
     }
 
-    pub fn read_prerequisite_dependents_excluding(
-        &self,
-        key: &RecordKey,
-        offset: usize,
-        limit: usize,
-        excluded: &[RecordKey],
-    ) -> Result<ProgressionPage<PrerequisiteDependent>, SearchError> {
-        Ok(self
-            .index
-            .read_prerequisite_dependents_excluding(key, offset, limit, excluded)?)
-    }
-
     pub fn progression_grant_kinds(
         &self,
         key: &RecordKey,

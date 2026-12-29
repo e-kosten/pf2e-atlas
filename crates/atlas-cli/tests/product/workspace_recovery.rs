@@ -645,3 +645,125 @@ fn sample_app(db: &Path) -> atlas_app_service::AtlasAppService {
     })
     .unwrap()
 }
+
+#[test]
+fn extreme_order_is_archive_only_and_remains_editable_after_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = dir.path().join("source.sqlite");
+    let target = dir.path().join("target.sqlite");
+    let workspace = initialize_workspace(&db).unwrap();
+    initialize_workspace(&target).unwrap();
+    let input = dir.path().join("input.json");
+    let mut archive: Value =
+        serde_json::from_str(include_str!("../fixtures/workspace-archive-rich-1.0.json")).unwrap();
+    let owner = &mut archive["saved"]["owners"][1];
+    let list = &mut owner["lists"][0];
+    list["items"][0]["position"] = i64::MIN.into();
+    list["items"][1]["position"] = i64::MAX.into();
+    let encounter = &mut owner["encounters"][0];
+    let actor = &mut encounter["snapshot"]["participants"][0];
+    actor["position"] = (i64::MAX - 1).into();
+    actor["initiative_order"] = (i64::MAX - 1).into();
+    encounter["tracker_positions"]["saved-participant"][0] = i64::MAX.into();
+    write_archive(&input, &archive);
+    success(workspace_command(&db, "restore", &input, &[]));
+    let cli = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_atlas"))
+            .args(args)
+            .arg("--index")
+            .arg(&db)
+            .arg("--json")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{args:?}: {out:?}");
+        let body: Value = serde_json::from_slice(&out.stdout).unwrap();
+        body["data"].clone()
+    };
+    let keys = ["spells:bbbbbbbbbbbbbbbb", "bestiary:aaaaaaaaaaaaaaaa"];
+    for args in [
+        &["lists", "show", "shared", "--no-records"][..],
+        &["lists", "show", "shared"][..],
+    ] {
+        let list = cli(args);
+        let items = list["items"].as_array().unwrap();
+        assert_eq!(items.len(), 2);
+        for (row, key) in items.iter().zip(keys) {
+            assert_eq!(row["record_key"], key);
+            assert!(row.get("position").is_none());
+        }
+        assert_eq!(items[1]["note"], "Keep this note");
+    }
+    for detail in ["standard", "full"] {
+        let view = cli(&["encounters", "show", "live", "--detail", detail]);
+        let p = &view["participants"][0];
+        assert_eq!(p["participant_key"], "saved-participant");
+        assert_eq!(p["initiative"], 15);
+        assert!(p.get("position").is_none());
+        assert!(p.get("initiative_order").is_none());
+    }
+
+    // The display reads must not have compacted or rounded anything.
+    let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
+    let db_read = read.connection();
+    let positions = db_read.prepare("SELECT position,typeof(position) FROM saved_list_items WHERE list_id=(SELECT id FROM saved_lists WHERE list_key='local-list') ORDER BY position").unwrap().query_map([],|r|Ok((r.get::<_,i64>(0)?, r.get::<_,String>(1)?))).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
+    assert_eq!(
+        positions,
+        [(i64::MIN, "integer".into()), (i64::MAX, "integer".into())]
+    );
+    let saved = db_read.query_row("SELECT p.position,p.initiative_order,t.position,typeof(p.position),typeof(p.initiative_order),typeof(t.position) FROM encounter_participants p JOIN encounter_manual_trackers t USING(participant_key) WHERE p.participant_key='saved-participant'",[],|r|Ok((r.get::<_,i64>(0)?, r.get::<_,i64>(1)?, r.get::<_,i64>(2)?,r.get::<_,String>(3)?, r.get::<_,String>(4)?, r.get::<_,String>(5)?))).unwrap();
+    assert_eq!(
+        saved,
+        (
+            i64::MAX - 1,
+            i64::MAX - 1,
+            i64::MAX,
+            "integer".into(),
+            "integer".into(),
+            "integer".into()
+        )
+    );
+
+    drop(read);
+    sample_app(&db)
+        .reorder_saved_list_item(
+            "shared",
+            atlas_app_model::ReorderSavedListItemRequest {
+                record_ref: keys[1].into(),
+                target_record_ref: keys[0].into(),
+                placement: atlas_domain::ReorderPlacement::Before,
+            },
+        )
+        .unwrap();
+    cli(&["lists", "note", "shared", keys[1], "--text", "Edited"]);
+    cli(&["lists", "remove", "shared", keys[0]]);
+    let exported = dir.path().join("export.json");
+    let after = dir.path().join("after.json");
+    success(workspace_command(&db, "export", &exported, &[]));
+    success(workspace_command(&target, "restore", &exported, &[]));
+    success(workspace_command(&target, "export", &after, &[]));
+    let result = read_archive(&after);
+    assert_eq!(result, read_archive(&exported));
+    let local = result["saved"]["owners"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|o| o["key"] == "local")
+        .unwrap();
+    let items = &local["lists"][0]["items"];
+    assert_eq!(items.as_array().unwrap().len(), 1);
+    assert_eq!(items[0]["record_key"], keys[1]);
+    assert_eq!(items[0]["position"], 1);
+    assert_eq!(items[0]["note"], "Edited");
+
+    let live = local["encounters"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["snapshot"]["encounter"]["slug"] == "live")
+        .unwrap();
+    assert_eq!(
+        live["snapshot"]["participants"][0]["initiative_order"],
+        i64::MAX - 1
+    );
+    assert_eq!(live["tracker_positions"]["saved-participant"][0], i64::MAX);
+}

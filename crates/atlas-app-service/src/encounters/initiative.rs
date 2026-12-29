@@ -10,30 +10,26 @@ impl AtlasAppService {
         &self,
         encounter_ref: &str,
     ) -> AppServiceResult<InitiativeOptionsView> {
-        let initial = self.with_state(|session| {
-            session
-                .local_state()?
-                .encounters()
-                .get_with_participants(encounter_ref)?
-                .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))
-        })?;
-        if !initial.participants.iter().any(|p| {
-            p.record_key
-                .as_deref()
-                .is_some_and(|key| atlas_domain::RecordKey::parse(key).is_ok())
-        }) {
-            return Ok(options_with_records(&initial, None, Default::default()));
-        }
-        let encounter_ref = encounter_ref.to_owned();
-        self.with_workspace(
+        self.encounter_initiative_options_with_execution(
+            encounter_ref,
             &crate::ReadExecutionContext::uncancellable(),
-            move |session| {
-                let snapshot = session
-                    .local_state()?
-                    .encounters()
-                    .get_with_participants(&encounter_ref)?
-                    .ok_or_else(|| super::projection::encounter_not_found(&encounter_ref))?;
-                options(session.retrieval_mut(), &snapshot)
+        )
+    }
+
+    pub fn encounter_initiative_options_with_execution(
+        &self,
+        encounter_ref: &str,
+        execution: &crate::ReadExecutionContext,
+    ) -> AppServiceResult<InitiativeOptionsView> {
+        let encounter_ref = encounter_ref.to_owned();
+        let projection = execution.clone();
+        self.with_saved_detail(
+            execution,
+            atlas_runtime::AtlasRuntime::record_detail_read,
+            move |state| super::workflow::encounter_roster(state, &encounter_ref),
+            move |snapshot, reference| match reference? {
+                Some(session) => options(session.retrieval_mut(), &snapshot, &projection),
+                None => options_with_records(&snapshot, None, Default::default(), &projection),
             },
         )
     }
@@ -70,7 +66,11 @@ impl AtlasAppService {
                         .encounters()
                         .get_with_participants(&key)?
                         .ok_or_else(|| super::projection::encounter_not_found(&key))?;
-                    let choices = options(session.retrieval_mut(), &snapshot)?;
+                    let choices = options(
+                        session.retrieval_mut(),
+                        &snapshot,
+                        &crate::ReadExecutionContext::uncancellable(),
+                    )?;
                     Ok((choices, session.reference_revision()?))
                 },
             )?;
@@ -145,22 +145,28 @@ impl AtlasAppService {
 fn options(
     retrieval: &mut atlas_search::AtlasRetrievalService,
     snapshot: &EncounterWithParticipants,
+    execution: &crate::ReadExecutionContext,
 ) -> AppServiceResult<InitiativeOptionsView> {
-    let (artifact_generation, records) =
-        super::hydration::prepare_participant_records(retrieval, &snapshot.participants)?;
-    Ok(options_with_records(snapshot, artifact_generation, records))
+    let (artifact_generation, records) = super::hydration::prepare_participant_records_for_read(
+        retrieval,
+        &snapshot.participants,
+        execution,
+    )?;
+    options_with_records(snapshot, artifact_generation, records, execution)
 }
 
 fn options_with_records(
     snapshot: &EncounterWithParticipants,
     artifact_generation: Option<String>,
     records: std::collections::BTreeMap<String, super::hydration::PreparedParticipantRecord>,
-) -> InitiativeOptionsView {
+    execution: &crate::ReadExecutionContext,
+) -> AppServiceResult<InitiativeOptionsView> {
     let participants = snapshot
         .participants
         .iter()
         .filter(|p| p.participant_kind != atlas_local_state::ParticipantKind::InitiativeEntry)
         .map(|p| {
+            execution.check()?;
             let record = p.record_key.as_ref().and_then(|key| records.get(key));
             let statistics = record
                 .and_then(|r| {
@@ -225,19 +231,19 @@ fn options_with_records(
                         .collect()
                 })
                 .unwrap_or_default();
-            InitiativeParticipantOptionsView {
+            Ok(InitiativeParticipantOptionsView {
                 participant_key: p.participant_key.clone(),
                 expected_revision: p.revision,
                 statistics,
-            }
+            })
         })
-        .collect();
-    InitiativeOptionsView {
+        .collect::<AppServiceResult<_>>()?;
+    Ok(InitiativeOptionsView {
         artifact_generation,
         encounter_key: snapshot.encounter.encounter_key.clone(),
         expected_revision: snapshot.encounter.revision,
         participants,
-    }
+    })
 }
 
 // PF2e NPC.prepareDerivedData: an unlisted skill uses its ability modifier.

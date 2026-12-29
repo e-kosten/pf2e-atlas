@@ -20,7 +20,6 @@ const api = vi.hoisted(() => ({
   getParties: vi.fn(),
   getParty: vi.fn(),
   getPartyRosters: vi.fn(),
-  renameParty: vi.fn(),
   createParty: vi.fn(),
   updateParty: vi.fn(),
   deleteParty: vi.fn(),
@@ -72,7 +71,6 @@ beforeEach(() => {
   });
   api.getParty.mockResolvedValue(party);
   api.getPartyRosters.mockResolvedValue({ parties: [party] });
-  api.renameParty.mockResolvedValue(party);
 });
 afterEach(cleanup);
 it("adds the whole chosen party in one click without a modal or subset fields", async () => {
@@ -201,14 +199,11 @@ it("updates only selected characters during level review", async () => {
   await waitFor(() =>
     expect(api.updateParty).toHaveBeenCalledWith("party", {
       expected_revision: 4,
-      name: "Campaign",
-      members: [
-        { character_key: "pc-a", expected_character_revision: 2 },
-        { character_key: "pc-b", expected_character_revision: 3 },
-      ],
-      level_updates: [
-        { character_key: "pc-a", expected_character_revision: 2, level: 7 },
-      ],
+      reviewed: [{ character_key: "pc-b", expected_character_revision: 3 }],
+      edit: {
+        kind: "set_levels",
+        updates: [{ character_key: "pc-a", expected_character_revision: 2, level: 7 }],
+      },
     }),
   );
 });
@@ -262,21 +257,18 @@ it("reviews a concurrent roster change before retrying retained level and charac
   fireEvent.click(save);
   await waitFor(() =>
     expect(api.updateParty).toHaveBeenLastCalledWith("party", {
-      name: "Saved elsewhere",
       expected_revision: 9,
-      members: [
-        { character_key: "pc-c", expected_character_revision: 8 },
-        { character_key: "pc-a", expected_character_revision: 6 },
-      ],
-      level_updates: [
-        { character_key: "pc-a", expected_character_revision: 6, level: 7 },
-      ],
+      reviewed: [{ character_key: "pc-c", expected_character_revision: 8 }],
+      edit: {
+        kind: "set_levels",
+        updates: [{ character_key: "pc-a", expected_character_revision: 6, level: 7 }],
+      },
     }),
   );
 });
 
 it("reviews the saved name and current roster while retaining a separate rename draft", async () => {
-  api.renameParty.mockRejectedValueOnce(new AtlasApiError(409, "The party changed."));
+  api.updateParty.mockRejectedValueOnce(new AtlasApiError(409, "The party changed."));
   render(<PartyPage partyKey="party" />, { wrapper });
   fireEvent.click(await screen.findByRole("button", { name: "Party actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Rename party" }));
@@ -298,12 +290,12 @@ it("reviews the saved name and current roster while retaining a separate rename 
   fireEvent.click(review);
   expect(await dialog.findByText("Saved name: Saved elsewhere")).toBeVisible();
   expect(input).toHaveValue("My draft");
-  expect(api.renameParty).toHaveBeenCalledTimes(1);
+  expect(api.updateParty).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(save).toBeEnabled());
   fireEvent.click(save);
   await waitFor(() =>
-    expect(api.renameParty).toHaveBeenLastCalledWith("party", {
-      name: "My draft",
+    expect(api.updateParty).toHaveBeenLastCalledWith("party", {
+      edit: { kind: "rename", name: "My draft" },
       expected_revision: 9,
     }),
   );

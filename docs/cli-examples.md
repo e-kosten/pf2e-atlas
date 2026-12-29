@@ -593,6 +593,10 @@ atlas lists import undead-research.json --index /path/to/destination/workspace.s
 `lists create --json` returns the created key at `data.list_key` and slug at
 `data.slug`, including when the list starts empty. The receipt includes ordered
 item outcomes and counts. Use `atlas lists show KEY --json` for saved metadata.
+Text row numbers start at one in the displayed order. Sorting changes them.
+Use the list and record keys to edit a row, including after a Random sort.
+Encounter JSON likewise preserves roster order and actual initiative values.
+Internal storage positions and tie breakers stay in workspace backups.
 
 To delete a list, take its `list_key` from `lists list --json` and run
 `atlas lists delete LIST_KEY`. Use the same key on every retry.

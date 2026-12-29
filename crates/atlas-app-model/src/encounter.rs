@@ -626,13 +626,11 @@ pub struct EncounterParticipantView {
     pub participant_kind: EncounterParticipantKindView,
     pub participant_variant: EncounterParticipantVariantView,
     pub status: EncounterParticipantStatusView,
-    pub position: i64,
     pub display_name: String,
     pub side: EncounterParticipantSideView,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub initiative: Option<i64>,
-    pub initiative_order: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub max_hp: Option<i64>,
@@ -646,8 +644,6 @@ pub struct EncounterParticipantView {
     #[serde(skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub note: Option<String>,
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub note_hint: Option<String>,
     pub conditions: Vec<EncounterParticipantConditionView>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -765,19 +761,6 @@ pub struct CreatureScenarioContext {
 pub struct PreparedCreatureChoice {
     pub record_key: String,
     pub initial_adjustment: EncounterParticipantVariantView,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case", deny_unknown_fields)]
-pub struct AddEncounterManualParticipantRequest {
-    pub display_name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub max_hp: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub current_hp: Option<i64>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub initiative: Option<i64>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1374,15 +1357,6 @@ mod turn_boundary_wire_tests {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct EncounterRevisionView {
     pub revision: i64,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Serialize, Deserialize)]
-pub struct EncounterAdditionContextView {
-    pub revision: i64,
-    #[cfg_attr(feature = "openapi", schema(required))]
-    pub artifact_generation: Option<String>,
-    pub difficulty: crate::EncounterDifficultyView,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

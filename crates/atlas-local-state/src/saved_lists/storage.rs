@@ -202,6 +202,19 @@ pub(crate) fn delete(
         .optional()?)
 }
 
+fn touch_list(connection: &Connection, list_id: i64, now: &str) -> LocalStateResult<()> {
+    let current = connection.query_row(
+        "SELECT revision FROM saved_lists WHERE id=?1",
+        [list_id],
+        |row| row.get(0),
+    )?;
+    connection.execute(
+        "UPDATE saved_lists SET revision=?3, updated_at=?1 WHERE id=?2",
+        params![now, list_id, crate::revision::next(current)?],
+    )?;
+    Ok(())
+}
+
 pub(crate) fn replace_items(
     connection: &Connection,
     owner_id: i64,
@@ -216,26 +229,23 @@ pub(crate) fn replace_items(
         params![list_id],
     )?;
     insert_imported_items(connection, list_id, items)?;
-    connection.execute(
-        "UPDATE saved_lists SET revision = revision + 1, updated_at = ?1 WHERE id = ?2",
-        params![now_rfc3339()?, list_id],
-    )?;
+    touch_list(connection, list_id, &now_rfc3339()?)?;
     Ok(())
 }
 
 pub(crate) fn update_list(
     connection: &Connection,
     owner_id: i64,
-    previous_name: &str,
+    current: &SavedList,
     list: UpdateSavedList,
 ) -> LocalStateResult<bool> {
-    if previous_name != list.name {
+    if current.name != list.name {
         ensure_name_available(connection, owner_id, &list.name, Some(&list.list_key))?;
     }
     let now = now_rfc3339()?;
     let result = connection.execute(
         "UPDATE saved_lists
-         SET revision = revision + 1, slug = ?1, name = ?2, description = ?3, updated_at = ?4, archived = ?5
+         SET revision = ?8, slug = ?1, name = ?2, description = ?3, updated_at = ?4, archived = ?5
          WHERE list_key = ?6 AND owner_id = ?7",
         params![
             list.slug,
@@ -244,7 +254,8 @@ pub(crate) fn update_list(
             now,
             list.archived,
             list.list_key,
-            owner_id
+            owner_id,
+            crate::revision::next(current.revision)?
         ],
     );
     match result {
@@ -304,10 +315,7 @@ pub(crate) fn add_item(
             now
         ],
     )?;
-    connection.execute(
-        "UPDATE saved_lists SET revision = revision + 1, updated_at = ?1 WHERE id = ?2",
-        params![now, list_id],
-    )?;
+    touch_list(connection, list_id, &now)?;
     Ok(AddSavedListItemOutcome::Added)
 }
 
@@ -356,10 +364,7 @@ pub(crate) fn remove_item(
     if removed > 0 {
         let items = ordered_positions(connection, list_id)?;
         write_positions(connection, list_id, &items, None)?;
-        connection.execute(
-            "UPDATE saved_lists SET revision = revision + 1, updated_at = ?1 WHERE id = ?2",
-            params![now_rfc3339()?, list_id],
-        )?;
+        touch_list(connection, list_id, &now_rfc3339()?)?;
     }
     Ok(removed > 0)
 }
@@ -394,10 +399,7 @@ pub(crate) fn reorder_item(
     items.insert(index, item);
     let now = now_rfc3339()?;
     write_positions(connection, list_id, &items, Some(&now))?;
-    connection.execute(
-        "UPDATE saved_lists SET revision = revision + 1, updated_at = ?1 WHERE id = ?2",
-        params![now, list_id],
-    )?;
+    touch_list(connection, list_id, &now)?;
     Ok(true)
 }
 
@@ -416,10 +418,7 @@ pub(crate) fn update_item_note(
         params![list_id, record_key, note, now_rfc3339()?],
     )?;
     if changed > 0 {
-        connection.execute(
-            "UPDATE saved_lists SET revision = revision + 1, updated_at = ?1 WHERE id = ?2",
-            params![now_rfc3339()?, list_id],
-        )?;
+        touch_list(connection, list_id, &now_rfc3339()?)?;
     }
     Ok(changed > 0)
 }

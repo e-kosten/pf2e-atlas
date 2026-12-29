@@ -20,11 +20,7 @@ import { useDeleteCharacter } from "./useDeleteCharacter";
 import { CharacterSheet } from "../../shared/characters/CharacterSheet";
 import { CharacterEditor } from "./CharacterEditor";
 import { CharacterMemberships } from "./CharactersPage";
-import {
-  characterQueryKey,
-  useCharacter,
-  useSavedAbilityLink,
-} from "./characterQueries";
+import { useCharacter, useSavedAbilityLink } from "./characterQueries";
 import { PathbuilderImport } from "./PathbuilderImport";
 import type { PcReferenceView } from "../../generated/atlas";
 
@@ -79,10 +75,7 @@ function CharacterDocument({
   const importSaved = useRef(false);
   const hasRules = hasImportedRuleLinks(character);
   const paused = useSavedWritesPaused();
-  const link = useSavedAbilityLink(
-    character,
-    characterQueryKey(character.character_key),
-  );
+  const link = useSavedAbilityLink(character);
   const navigate = useNavigate();
   const deletion = useDeleteCharacter(() => navigate(charactersDestination()));
   const [edit, setEdit] = useState<{

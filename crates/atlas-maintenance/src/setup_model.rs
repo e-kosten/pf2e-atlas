@@ -11,6 +11,7 @@ pub enum DesktopSetupStage {
 
 #[derive(Debug)]
 pub struct SetupPublication {
+    pub workspace_key: String,
     pub workspace: std::path::PathBuf,
     pub generation: String,
     pub semantic: bool,
@@ -152,6 +153,8 @@ impl SetupCleanReport {
 /// Why setup needs work. Human-readable action messages are independent of this cause.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SetupCause {
+    InvalidInput,
+    Busy,
     SourceUnavailable,
     ModelUnavailable,
     SeedUnavailable,

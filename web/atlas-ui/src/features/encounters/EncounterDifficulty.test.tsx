@@ -1,14 +1,8 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
 import { ConfigProvider } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { EncounterDifficulty } from "./EncounterDifficulty";
 import type { EncounterDifficultyView } from "../../generated/atlas";
 import { previewEncounterDifficulty } from "../../api/atlasApi";
@@ -85,7 +79,6 @@ it("previews edits without saving, and submits one explicit reference", async ()
     expect(previewEncounterDifficulty).toHaveBeenCalledWith("encounter", {
       expected_revision: 9,
       reference: { party_level: 6, party_size: null },
-      addition: null,
     }),
   );
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
@@ -157,7 +150,6 @@ it.each([
       expect(previewEncounterDifficulty).toHaveBeenCalledWith("encounter", {
         expected_revision: 9,
         reference,
-        addition: null,
       }),
     );
   },

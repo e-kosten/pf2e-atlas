@@ -40,8 +40,7 @@ fn open_service(
     })
     .map_err(|e| e.to_string())?;
     let index = runtime.open_index().map_err(|e| e.to_string())?;
-    let service = AtlasRetrievalService::from_index(index, profile.clone(), None)
-        .map_err(|e| e.to_string())?;
+    let service = AtlasRetrievalService::from_index(index, profile.clone());
     execution::verify_generation(&service, &manifest.artifact_generation)?;
     if service.artifact_context().source_revision.as_deref()
         != Some(manifest.source_revision.as_str())

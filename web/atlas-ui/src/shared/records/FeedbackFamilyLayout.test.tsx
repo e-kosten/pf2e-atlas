@@ -1,6 +1,8 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { ConfigProvider } from "antd";
-import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
-import { ContentFields, RecordPresentation } from "./RecordPresentation";
+import { fireEvent, screen, within, waitFor } from "@testing-library/react";
+import { ContentFields } from "./ContentFields";
+import { RecordPresentation } from "./RecordPresentation";
 import {
   actorFixture,
   activityFixture,

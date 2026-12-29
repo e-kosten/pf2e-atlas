@@ -1,5 +1,6 @@
+import { useRouter } from "@tanstack/react-router";
+import { isVisiblePrerequisite } from "./ContentFields";
 import { CharacterSheet } from "../characters/CharacterSheet";
-import { useAtlasRouter } from "../../app/router";
 import { RecordEditionNotice } from "./RecordEditionNotice";
 import { RecordContextError } from "./recordContextError";
 import { ErrorNotice } from "../feedback/ErrorNotice";
@@ -14,11 +15,7 @@ import { ParticipantReading } from "./encounterReading";
 import { useCallback, useContext, useRef, type ReactNode, type Ref } from "react";
 import type { AtlasApiError } from "../../api/atlasApi";
 import type { RecordDetailView } from "../../generated/atlas";
-import {
-  RecordPresentation,
-  RecordPresentationIdentity,
-  isVisiblePrerequisite,
-} from "./RecordPresentation";
+import { RecordPresentation, RecordPresentationIdentity } from "./RecordPresentation";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { recordReadingIdentity } from "./useRetainedRecord";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -96,7 +93,7 @@ export function RecordDetailPane({
   ) => void;
 }) {
   const encounter = useContext(ParticipantReading);
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const retireProgression = useRef<(() => void) | null>(null);
   const onReference = useCallback<RecordReferenceHandler>(
     (...args) => {
@@ -232,6 +229,7 @@ export function RecordDetailPane({
                             size="small"
                             href={destinationHref(
                               searchDestination({ selectedRecordKey: null }),
+                              atlasRouter,
                             )}
                             onClick={(event) => {
                               if (!isPrimaryActivation(event)) return;

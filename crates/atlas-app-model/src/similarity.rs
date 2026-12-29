@@ -53,7 +53,6 @@ pub struct SimilarityPartsView {
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub source: Option<SimilaritySourceDescriptor>,
     pub role_recipe: String,
-    pub supports_corresponding_parts: bool,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

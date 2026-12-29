@@ -1,4 +1,4 @@
-import { atlasRouter, type AtlasRouter } from "../../app/router";
+import type { AtlasRouter } from "../../app/router";
 import { searchDestination } from "../../app/destinations";
 import { appendLink } from "../filters/linkPredicates";
 import { currentSearchLocation } from "../../app/searchLocation";
@@ -11,13 +11,11 @@ import {
 /** Known-record links AND one exact condition with the complete active expression. */
 export function relationshipSearchRoute(
   filter: QueryPredicate,
-  profile?: string | null,
-  router: AtlasRouter = atlasRouter,
+  profile: string | null | undefined,
+  router: AtlasRouter,
 ) {
   const route = currentSearchLocation(router);
-  const params = new URLSearchParams(
-    router === atlasRouter ? window.location.search : router.latestLocation.searchStr,
-  );
+  const params = new URLSearchParams(router.latestLocation.searchStr);
   const search =
     route !== null ? decodeSearchStateFromParams(params) : DEFAULT_SEARCH_STATE;
   const next =

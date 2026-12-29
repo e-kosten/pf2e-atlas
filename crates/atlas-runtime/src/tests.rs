@@ -219,7 +219,7 @@ fn assert_projection_backfill(query_changed: bool, lexical_changed: bool) {
     let expected_revision = before + 1;
     assert_eq!(
         runtime
-            .read_workspace(None)
+            .read_workspace()
             .unwrap()
             .reference_revision()
             .unwrap(),
@@ -385,7 +385,15 @@ fn stored_vector_runtime_needs_no_query_model_but_full_mode_does() {
     assert_eq!(statistics.semantic_units, 1);
     assert_eq!(
         runtime
-            .prepare_query(None, "test query")
+            .prepare_query(
+                runtime
+                    .read_workspace()
+                    .unwrap()
+                    .retrieval()
+                    .query_profile(None)
+                    .unwrap(),
+                "test query"
+            )
             .err()
             .expect("a stored-only runtime cannot infer queries")
             .kind(),
@@ -442,13 +450,13 @@ fn search_default_uses_workspace_preference_and_explicit_override_on_the_admitte
     )
     .unwrap();
 
-    let first = runtime.read_workspace(None).unwrap();
+    let first = runtime.read_workspace().unwrap();
     assert_eq!(first.retrieval().default_search_profile(), &base);
     let write = workspace.write(crate::WORKSPACE_SCHEMA_VERSION).unwrap();
     let revision = write.reference_revision().unwrap();
     atlas_index::set_preferred_search_profile(write.connection(), Some(&gemma)).unwrap();
     write.commit().unwrap();
-    let next = runtime.read_workspace(None).unwrap();
+    let next = runtime.read_workspace().unwrap();
     assert_eq!(first.retrieval().default_search_profile(), &base);
     assert_eq!(next.retrieval().default_search_profile(), &gemma);
     assert_eq!(
@@ -464,7 +472,7 @@ fn search_default_uses_workspace_preference_and_explicit_override_on_the_admitte
     .unwrap();
     assert_eq!(
         explicit
-            .read_workspace(None)
+            .read_workspace()
             .unwrap()
             .retrieval()
             .default_search_profile(),
@@ -505,10 +513,46 @@ fn current_reference_startup_and_reading_continue_during_publisher_preparation()
     assert!(!runtime.upgrade_workspace_if_present().unwrap());
     assert_eq!(
         runtime
-            .read_workspace(None)
+            .read_workspace()
             .unwrap()
             .reference_revision()
             .unwrap(),
         before
     );
+}
+
+#[test]
+fn desktop_upgrade_preserves_new_guard_contention_after_probe() {
+    let home = tempfile::tempdir().unwrap();
+    let paths = paths(home.path());
+    let runtime = AtlasRuntime::resolve(AtlasRuntimeOptions {
+        overrides: AtlasPathOverrides {
+            source_root: Some(paths.source_root),
+            embedding_cache_root: Some(paths.embedding_cache_root),
+            index_path: Some(paths.index_path.clone()),
+        },
+        ..Default::default()
+    })
+    .unwrap();
+    let workspace = initialize_workspace(&paths.index_path).unwrap();
+    for setup in [false, true] {
+        let probe = runtime.check_workspace_if_present();
+        assert!(probe.is_ok());
+        let check = || {
+            assert_eq!(
+                runtime
+                    .upgrade_desktop_workspace(|_| panic!("must not upgrade while busy"))
+                    .unwrap_err()
+                    .kind(),
+                &RuntimeErrorKind::WorkspaceBusy
+            )
+        };
+        if setup {
+            let _guard = workspace.setup_guard().unwrap();
+            check()
+        } else {
+            let _guard = workspace.service_guard().unwrap();
+            check()
+        }
+    }
 }

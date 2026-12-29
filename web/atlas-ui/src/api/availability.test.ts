@@ -1,3 +1,4 @@
+import { QueryClient } from "@tanstack/react-query";
 import {
   AtlasApiError,
   createSavedList,
@@ -12,30 +13,25 @@ import {
   API_CONTRACT_HEADER,
   clearCompatibilityFailure,
 } from "./compatibility";
-import {
-  AtlasConnectionError,
-  clearAvailabilityFailure,
-  getAvailabilityFailure,
-  reportAvailabilityFailure,
-} from "./availability";
+import { AtlasConnectionError, availabilityFor } from "./availability";
 
+let client: QueryClient;
 const fetchMock = vi.fn();
 beforeEach(() => {
+  client = new QueryClient();
   clearCompatibilityFailure();
-  clearAvailabilityFailure();
   fetchMock.mockReset();
   vi.stubGlobal("fetch", fetchMock);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
-  clearAvailabilityFailure();
 });
 
 it("keeps native transport diagnostics while distinguishing read-only POSTs from writes", async () => {
   const cause = new TypeError("fetch failed: private proxy detail");
   fetchMock.mockRejectedValue(cause);
   await expect(
-    getRecordDetail("actors:ghoul", {
+    getRecordDetail({
       record_key: "actors:ghoul",
       embedded_path: [],
       fields: [],
@@ -69,16 +65,16 @@ it("does not turn an abandoned read into a connection failure", async () => {
   const cause = new DOMException("aborted", "AbortError");
   fetchMock.mockRejectedValue(cause);
   await expect(
-    getRecordDetail("actors:ghoul", undefined, controller.signal),
+    getRecordDetail({ record_key: "actors:ghoul" }, controller.signal),
   ).rejects.toBe(cause);
-  expect(getAvailabilityFailure()).toBeNull();
+  expect(availabilityFor(client).visible()).toBeNull();
 });
 
 it("retains an unconfirmed write outcome when subsequent background reads fail", () => {
   const write = new AtlasConnectionError(true, "write interrupted");
-  reportAvailabilityFailure(write);
-  reportAvailabilityFailure(new AtlasConnectionError(false, "read interrupted"));
-  expect(getAvailabilityFailure()).toBe(write);
+  availabilityFor(client).report(write);
+  availabilityFor(client).report(new AtlasConnectionError(false, "read interrupted"));
+  expect(availabilityFor(client).visible()).toBe(write);
 });
 
 it.each([false, true])(
@@ -129,12 +125,12 @@ it.each(["network", "stream", "gateway"] as const)(
     expect(error).toMatchObject({ write: false });
     if (failure !== "gateway") expect(error).toHaveProperty("cause", cause);
     expect(errorExplanation(error)).toBeUndefined();
-    reportAvailabilityFailure(error);
-    expect(getAvailabilityFailure()).toBe(error);
+    availabilityFor(client).report(error);
+    expect(availabilityFor(client).visible()).toBe(error);
     const write = new AtlasConnectionError(true, "uncertain save");
-    reportAvailabilityFailure(write);
-    reportAvailabilityFailure(error);
-    expect(getAvailabilityFailure()).toBe(write);
+    availabilityFor(client).report(write);
+    availabilityFor(client).report(error);
+    expect(availabilityFor(client).visible()).toBe(write);
     expect(fetchMock).toHaveBeenCalledOnce();
   },
 );
@@ -170,6 +166,6 @@ it.each(["network", "stream"] as const)(
     await expect(getSimilarityParts(similarityRequest, controller.signal)).rejects.toBe(
       cause,
     );
-    expect(getAvailabilityFailure()).toBeNull();
+    expect(availabilityFor(client).visible()).toBeNull();
   },
 );

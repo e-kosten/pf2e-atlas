@@ -87,10 +87,8 @@ function PartyRoster({ party }: { party: PartyView }) {
     retry: false,
     mutationFn: (members: PartyView["members"]) =>
       updateParty(party.party_key, {
-        name: party.name,
         expected_revision: party.revision,
-        members: membershipInputs(members),
-        level_updates: [],
+        edit: { kind: "reorder", members: membershipInputs(members) },
       }),
     onSuccess: async (saved) => {
       await cacheParty(client, saved);
@@ -323,27 +321,14 @@ function PartyRoster({ party }: { party: PartyView }) {
                               onConfirm={async () => {
                                 const saved = await updateParty(party.party_key, {
                                   expected_revision: party.revision,
-                                  name: party.name,
-                                  members: membershipInputs(
-                                    party.members.filter(
-                                      (item) =>
-                                        item.character_key !== member.character_key,
-                                    ),
-                                  ),
-                                  level_updates: [],
+                                  reviewed: membershipInputs(party.members),
+                                  edit: {
+                                    kind: "remove",
+                                    character_keys: [member.character_key],
+                                  },
                                 });
                                 await cacheParty(client, saved);
-                                void Promise.all([
-                                  client.invalidateQueries({
-                                    queryKey: ["characters"],
-                                  }),
-                                  client.invalidateQueries({
-                                    queryKey: ["character", member.character_key],
-                                  }),
-                                  client.invalidateQueries({
-                                    queryKey: ["pc-reference"],
-                                  }),
-                                ]);
+                                void refreshCharacters(client, member.character_key);
                                 restoreOverlayFocus(() => actions.current, undefined);
                               }}
                             />

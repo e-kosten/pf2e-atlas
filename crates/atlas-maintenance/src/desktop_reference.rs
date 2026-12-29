@@ -68,6 +68,7 @@ impl DesktopModelSelection {
 }
 
 pub struct DesktopReferenceStatus {
+    pub workspace_key: String,
     pub workspace: PathBuf,
     pub generation: String,
     pub revision: Option<String>,
@@ -83,6 +84,7 @@ pub struct DesktopReferenceStatus {
 
 pub enum DesktopReferenceOutcome {
     Ready {
+        workspace_key: String,
         generation: String,
         updated: bool,
         model_repaired: bool,
@@ -180,9 +182,10 @@ fn snapshot(paths: &ResolvedAtlasPaths, workspace: &Workspace) -> Result<Snapsho
         .ok_or("Reference data is unavailable.")?;
     let upgrade =
         atlas_index::classify_reference_upgrade(read.connection()).map_err(|e| e.to_string())?;
+    let workspace_key = read.workspace_key().map_err(|e| e.to_string())?;
     let generation = format!(
         "{}:{}",
-        read.workspace_key().map_err(|e| e.to_string())?,
+        workspace_key,
         read.reference_revision().map_err(|e| e.to_string())?,
     );
     let revision = context
@@ -198,7 +201,7 @@ fn snapshot(paths: &ResolvedAtlasPaths, workspace: &Workspace) -> Result<Snapsho
         .as_ref()
         .filter(|config| {
             managed
-                && revision.is_some()
+                && (revision.is_some() || fixture(paths))
                 && upgrade != atlas_index::ReferenceUpgrade::SourceReplacement
                 && !crate::setup::can_resume_desktop_stage(paths, config, &context)
         })
@@ -246,6 +249,7 @@ fn snapshot(paths: &ResolvedAtlasPaths, workspace: &Workspace) -> Result<Snapsho
     }
     Ok(Snapshot {
         status: DesktopReferenceStatus {
+            workspace_key,
             workspace: workspace.path().to_owned(),
             generation,
             revision,
@@ -284,6 +288,8 @@ impl Refresh {
         let mut configuration = admitted
             .configuration
             .ok_or_else(|| "Reference configuration is unavailable.".to_owned())?;
+        crate::source_configuration::validate_effective(&configuration, 32)
+            .map_err(|error| error.to_string())?;
         if configuration.source_root != paths.managed_source_root {
             configuration
                 .source_root

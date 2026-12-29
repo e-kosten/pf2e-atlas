@@ -11,9 +11,6 @@ pub struct TraitMembershipResult {
     pub page: SearchPageInfo,
 }
 impl AtlasRetrievalService {
-    pub fn trait_definition(&self, key: &TraitKey) -> Result<Option<TraitDefinition>, SearchError> {
-        Ok(self.index.trait_definition(key)?)
-    }
     pub fn trait_memberships(
         &self,
         request: TraitAssociationRequest<'_>,

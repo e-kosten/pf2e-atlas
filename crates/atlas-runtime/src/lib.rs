@@ -14,7 +14,8 @@ mod tests;
 mod workspace;
 mod workspace_selection;
 pub use workspace_selection::{
-    load_workspace_selection, managed_workspace_path, recover_original_workspace_selection,
+    active_workspace_selection, load_workspace_selection, managed_workspace_path,
+    managed_workspace_paths, observe_workspace_selection, recover_original_workspace_selection,
     save_workspace_selection,
 };
 mod workspace_archive;

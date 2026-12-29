@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { Info } from "lucide-react";
 import { InlineContext, InlineIconLink } from "../ui/actions/InlineAction";
 import { Button, Typography } from "antd";
@@ -22,10 +23,12 @@ function RemasterRecordLink({
   children: React.ReactNode;
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   return (
     <Typography.Link
       href={destinationHref(
         recordDestination({ recordKey: navigation.record_key, selection: navigation }),
+        atlasRouter,
       )}
       onClick={(event) => {
         if (!isPrimaryActivation(event)) return;
@@ -54,6 +57,7 @@ function Relationship({
   referenceActions?: (references: RemasterReferencePart[]) => React.ReactNode;
   showExplanations?: boolean;
 }) {
+  const atlasRouter = useRouter();
   const actions = referenceActions?.(
     relationship.parts.filter(
       (part): part is RemasterReferencePart => part.kind === "reference",
@@ -71,6 +75,7 @@ function Relationship({
                 recordKey: link.navigation.record_key,
                 selection: link.navigation,
               }),
+              atlasRouter,
             )}
             onClick={(event) => {
               if (!isPrimaryActivation(event)) return;

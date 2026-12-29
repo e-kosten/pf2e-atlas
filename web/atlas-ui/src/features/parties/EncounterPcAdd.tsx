@@ -1,9 +1,10 @@
+import { readEncounterRevision } from "../encounters/encounterQueries";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { isUnconfirmedMutation } from "../../api/apiError";
 import { Button, Form, Input, InputNumber } from "antd";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
-import { addEncounterCharacter, getEncounterRevision } from "../../api/atlasApi";
+import { addEncounterCharacter } from "../../api/atlasApi";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { AtlasModal } from "../../shared/ui/overlays/AtlasModal";
@@ -32,7 +33,7 @@ export function EncounterPcAdd({
   const [revision, setRevision] = useState(encounter.revision);
   const review = useMutation({
     retry: false,
-    mutationFn: () => getEncounterRevision(encounter.encounterKey),
+    mutationFn: () => readEncounterRevision(client, encounter.encounterKey),
     onSuccess: (latest) => {
       setRevision(latest.revision);
       save.reset();
@@ -44,7 +45,12 @@ export function EncounterPcAdd({
       addEncounterCharacter(...args),
     onError: () => void refreshCharacters(client),
     onSuccess: async (saved) => {
-      await refreshCharacters(client);
+      await refreshCharacters(
+        client,
+        saved.character_key,
+        undefined,
+        saved.encounter_key,
+      );
       if (!saved.available) return;
       setClosing(true);
     },
@@ -68,7 +74,9 @@ export function EncounterPcAdd({
         else form.submit();
       }}
       okText={uncertain ? "Retry to confirm" : "Add to encounter"}
-      okButtonProps={{ disabled: paused || canReview || review.isPending }}
+      okButtonProps={{
+        disabled: paused || canReview || review.isPending || save.isSuccess,
+      }}
       cancelButtonProps={{ disabled: save.isPending }}
       confirmLoading={save.isPending}
       closable={!save.isPending}
@@ -112,8 +120,8 @@ export function EncounterPcAdd({
         )}
         {save.data && !save.data.available && (
           <p role="status">
-            The participant from this request was removed. Close this form to start a
-            new addition.
+            The original participant was removed or is no longer linked to this
+            character. Close this form to start a new addition.
           </p>
         )}
         {review.error && (

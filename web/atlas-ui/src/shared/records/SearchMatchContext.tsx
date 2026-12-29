@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { DEFAULT_MATCH_DISPLAY, type MatchDisplay } from "../search/searchPreferences";
 import { useContext } from "react";
 import { ReaderMatchNavigation } from "./ReaderMatchNavigation";
@@ -33,6 +34,7 @@ export function SearchMatchContext({
   matchDisplay?: MatchDisplay;
   showSmallerWeights?: boolean;
 }) {
+  const atlasRouter = useRouter();
   const { token } = theme.useToken();
   const onNavigate = useContext(ReaderMatchNavigation);
   if (matchDisplay === "hidden") return null;
@@ -78,6 +80,7 @@ export function SearchMatchContext({
                       recordKey: section.navigation.record_key,
                       selection: section.navigation,
                     }),
+                    atlasRouter,
                   )}
                   onClick={(event) => {
                     if (!onNavigate || !isPrimaryActivation(event)) return;

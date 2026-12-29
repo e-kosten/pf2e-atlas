@@ -148,27 +148,7 @@ impl EncountersWrite<'_> {
     ) -> LocalStateResult<Vec<EncounterParticipant>> {
         crate::atomic_action::run(self.connection, || {
             validate_ref(encounter_ref)?;
-            let transaction = self.connection;
-            if storage::get(transaction, self.owner_id, encounter_ref)?.is_none() {
-                return Err(LocalStateError::EncounterNotFound(
-                    encounter_ref.to_string(),
-                ));
-            }
-            let mut result = Vec::with_capacity(participants.len());
-            for participant in participants {
-                let key = storage::add_participant(
-                    transaction,
-                    self.owner_id,
-                    encounter_ref,
-                    participant,
-                )?;
-                result.push(
-                    storage::participant(transaction, self.owner_id, &key)?
-                        .ok_or(LocalStateError::ParticipantNotFound(key))?,
-                );
-            }
-
-            Ok(result)
+            storage::add_participants(self.connection, self.owner_id, encounter_ref, participants)
         })
     }
 

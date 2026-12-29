@@ -1,6 +1,7 @@
 //! Versioned subprocess messages and exact record links shared by Atlas and its desktop host.
 #![deny(unsafe_code)]
 
+pub mod request;
 pub mod workspace_selection;
 
 pub use atlas_domain::SearchProfileId;
@@ -9,9 +10,10 @@ use percent_encoding::{AsciiSet, CONTROLS, percent_decode_str, utf8_percent_enco
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
-pub const VERSION: u32 = 1;
-pub const SETUP_EVENT_VERSION: u32 = 1;
-pub const REFERENCE_REFRESH_VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
+pub const PROGRESS_VERSION: u32 = 1;
+pub const SETUP_EVENT_VERSION: u32 = 2;
+pub const REFERENCE_REFRESH_VERSION: u32 = 2;
 pub const BUNDLE_ID: &str = "com.ekosten.pf2e-atlas";
 const KEY_ENCODING: &AsciiSet = &CONTROLS
     .add(b' ')
@@ -60,6 +62,7 @@ pub enum SetupStage {
 pub struct SetupPublication {
     pub setup_event_version: u32,
     pub workspace: PathBuf,
+    pub workspace_key: String,
     pub generation: String,
     pub semantic: bool,
 }
@@ -84,6 +87,7 @@ pub struct SearchModelStatus {
 pub struct ReferenceStatus {
     pub version: u32,
     pub workspace: PathBuf,
+    pub workspace_key: String,
     pub generation: String,
     pub revision: Option<String>,
     pub target: String,
@@ -107,6 +111,7 @@ pub struct ReferenceRefreshResult {
 #[serde(tag = "outcome", rename_all = "snake_case")]
 pub enum ReferenceRefreshOutcome {
     Ready {
+        workspace_key: String,
         generation: String,
         updated: bool,
         model_repaired: bool,

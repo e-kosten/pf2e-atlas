@@ -15,7 +15,7 @@ import {
   choiceConnectors,
   choiceConnector,
 } from "./progressionGraphModel";
-import { providerChoice } from "./progressionGraphSession";
+import { providerChoice } from "./progressionBranchScan";
 import { rootNavigation } from "./useReferenceReading";
 import { sectionOptions } from "./progressionGraphInspection";
 import { supportingPaths, retractPaths } from "./progressionGraphPaths";

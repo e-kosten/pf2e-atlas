@@ -1,5 +1,7 @@
 use super::saved_workspace::{ReviewedMember, SelectionOptions, WorkspaceOptions, respond};
-use atlas_app_model::{CreatePartyRequest, DeletePartyRequest, PartyView};
+use atlas_app_model::{
+    CharacterLevelUpdate, CreatePartyRequest, DeletePartyRequest, PartyEdit, PartyView,
+};
 use clap::{ArgGroup, Args, Subcommand};
 use std::process::ExitCode;
 
@@ -189,7 +191,7 @@ pub(crate) fn run(args: PartiesArgs) -> Result<ExitCode, String> {
             name,
             expected_revision,
         } => respond(
-            service.edit_party_name(&party, expected_revision, name),
+            service.edit_party(&party, expected_revision, PartyEdit::Rename { name }, None),
             json,
             roster,
         ),
@@ -211,10 +213,13 @@ pub(crate) fn run(args: PartiesArgs) -> Result<ExitCode, String> {
             members,
             expected_revision,
         } => respond(
-            service.add_party_members(
+            service.edit_party(
                 &party,
                 expected_revision,
-                members.into_iter().map(|m| m.0).collect(),
+                PartyEdit::Append {
+                    members: members.into_iter().map(|m| m.0).collect(),
+                },
+                None,
             ),
             json,
             roster,
@@ -224,7 +229,14 @@ pub(crate) fn run(args: PartiesArgs) -> Result<ExitCode, String> {
             characters,
             expected_revision,
         } => respond(
-            service.remove_party_members(&party, expected_revision, characters),
+            service.edit_party(
+                &party,
+                expected_revision,
+                PartyEdit::Remove {
+                    character_keys: characters,
+                },
+                None,
+            ),
             json,
             roster,
         ),
@@ -233,20 +245,33 @@ pub(crate) fn run(args: PartiesArgs) -> Result<ExitCode, String> {
             members,
             expected_revision,
         } => respond(
-            service.reorder_party_members(
+            service.edit_party(
                 &party,
                 expected_revision,
-                members.into_iter().map(|m| m.0).collect(),
+                PartyEdit::Reorder {
+                    members: members.into_iter().map(|m| m.0).collect(),
+                },
+                None,
             ),
             json,
             roster,
         ),
         PartyCommand::SetLevel(options) => respond(
-            service.set_party_character_levels(
+            service.edit_party(
                 &options.party,
                 options.expected_revision,
-                options.members.into_iter().map(|m| m.0).collect(),
-                options.level,
+                PartyEdit::SetLevels {
+                    updates: options
+                        .members
+                        .into_iter()
+                        .map(|m| CharacterLevelUpdate {
+                            character_key: m.0.character_key,
+                            expected_character_revision: m.0.expected_character_revision,
+                            level: options.level,
+                        })
+                        .collect(),
+                },
+                None,
             ),
             json,
             roster,

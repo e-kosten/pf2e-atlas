@@ -14,6 +14,9 @@ pub fn read_stored_reference_context(
     Ok(read_stored_reference_metadata(c)?.map(|(context, _)| context))
 }
 
+#[cfg(test)]
+thread_local! {pub(crate) static CONTEXT_DECODES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };}
+
 pub(crate) fn read_stored_reference_metadata(
     c: &Connection,
 ) -> Result<Option<(SourceArtifactBuildContext, String)>, IndexError> {
@@ -32,6 +35,8 @@ pub(crate) fn read_stored_reference_metadata(
             "stored context checksum mismatch".into(),
         ));
     }
+    #[cfg(test)]
+    CONTEXT_DECODES.with(|count| count.set(count.get() + 1));
     let original: SourceArtifactBuildContext = serde_json::from_str(&json)?;
     if format != crate::ARTIFACT_FORMAT_VERSION || original.format_version != format {
         return Err(IndexError::Unsupported(
@@ -100,10 +105,18 @@ pub fn read_reference_upgrade(
 ) -> Result<Option<(SourceArtifactBuildContext, ReferenceUpgrade)>, IndexError> {
     read_stored_reference_context(c)?
         .map(|context| {
-            let (upgrade, _) = upgrade_plan(c, &context)?;
+            let upgrade = classify_authenticated_context(c, &context)?;
             Ok((context, upgrade))
         })
         .transpose()
+}
+
+/// The caller has verified the physical JSON digest in this read session.
+pub(crate) fn classify_authenticated_context(
+    c: &Connection,
+    context: &SourceArtifactBuildContext,
+) -> Result<ReferenceUpgrade, IndexError> {
+    upgrade_plan(c, context).map(|(upgrade, _)| upgrade)
 }
 
 // These exact predecessors are replaced from source.

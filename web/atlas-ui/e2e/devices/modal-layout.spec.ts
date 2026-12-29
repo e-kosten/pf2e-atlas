@@ -1,3 +1,4 @@
+import { addEncounterPc } from "../encounterPc";
 import {
   markdownSource,
   pressMarkdownShortcut,
@@ -143,7 +144,7 @@ test("encounter forms retain their anchor through expanding fields and reclamp o
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Anchor hero",
             max_hp: 30,
@@ -305,7 +306,7 @@ for (const visualOnly of [false, true]) {
           failAdd = resolve;
         });
         await page.route(
-          "**/participants/record",
+          "**/participants/record?**",
           async (route) => {
             await pending;
             await route.fulfill({

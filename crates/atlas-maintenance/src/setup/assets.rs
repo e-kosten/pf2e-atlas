@@ -136,6 +136,7 @@ pub(super) fn capture(
     let mut source_ready = paths.source_root.is_dir();
     let mut source_issue = None;
     let mut captured = None;
+    let mut acquired = None;
     if !source_ready && managed_source && !models.invalid && !changing_models {
         if options.check || options.offline {
             actions.push(SetupAction::missing_asset(
@@ -151,7 +152,8 @@ pub(super) fn capture(
         } else {
             progress("fetch_source", "Preparing Foundry source");
             match crate::source_acquisition::acquire(&paths.source_root) {
-                Ok(()) => {
+                Ok(tree) => {
+                    acquired = Some(tree);
                     source_ready = true;
                     actions.push(SetupAction::new(
                         SetupActionKind::FetchSource,
@@ -173,14 +175,16 @@ pub(super) fn capture(
         }
     }
     if source_ready {
-        let validation = if managed_source
-            && !(options.offline && crate::desktop_reference::fixture(paths))
-        {
-            crate::source_acquisition::validate(&paths.source_root).map_err(|error| (error, false))
+        let validation = if let Some(tree) = acquired {
+            Ok(atlas_ingest::SourceEvidence::Verified(tree))
+        } else if managed_source && !(options.offline && crate::desktop_reference::fixture(paths)) {
+            crate::source_acquisition::validate(&paths.source_root)
+                .map(atlas_ingest::SourceEvidence::Verified)
+                .map_err(|error| (error, false))
         } else {
-            Ok(())
+            Ok(atlas_ingest::SourceEvidence::DetectGit)
         }
-        .and_then(|()| {
+        .and_then(|evidence| {
             capture_build_inputs(
                 BuildArtifactOptions {
                     source_root: paths.source_root.clone(),
@@ -191,10 +195,7 @@ pub(super) fn capture(
                     reuse_passage_layouts: !options.force_rebuild,
                     embedding_batch_size: options.embedding_batch_size,
                 },
-                crate::source_acquisition::revision(
-                    managed_source,
-                    configuration.manifest_path.is_some(),
-                ),
+                evidence,
             )
             .map_err(|error| {
                 let failed = !matches!(error, atlas_ingest::IngestError::SourceIncompatible(_));

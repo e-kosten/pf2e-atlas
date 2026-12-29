@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { Typography } from "antd";
 import { useId } from "react";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
@@ -22,6 +23,7 @@ export function EncounterAbilityStates({
   onChange?: AbilityStateHandler;
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   const headingId = useId();
   const configurable = abilities?.filter(
     ({ state }) =>
@@ -49,6 +51,7 @@ export function EncounterAbilityStates({
                 recordKey: ability.navigation.record_key,
                 selection: ability.navigation,
               }),
+              atlasRouter,
             )}
             onClick={(event) => {
               if (!isPrimaryActivation(event)) return;

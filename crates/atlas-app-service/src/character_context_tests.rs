@@ -287,7 +287,7 @@ fn sheet_places_imported_stats_by_use_and_keeps_cli_section_membership() {
         "acTotal": {"acTotal": 14}
     }});
     let key = import_source(&service, source.to_string());
-    let sheet = service.character_sheet(&key).unwrap().sheet.unwrap();
+    let sheet = service.character_sheet(&key).unwrap().sheet;
     let groups = &sheet
         .sections
         .iter()
@@ -616,14 +616,24 @@ fn discovery_rejects_duplicate_names_and_stale_roster_edits_preserve_state() {
     );
     let party = party(&service, "Party", &[&first, &second]);
     let changed = service
-        .edit_party_name(&party.party_key, party.revision, "Renamed".into())
+        .edit_party(
+            &party.party_key,
+            party.revision,
+            PartyEdit::Rename {
+                name: "Renamed".into(),
+            },
+            None,
+        )
         .unwrap();
     assert!(
         service
-            .remove_party_members(
+            .edit_party(
                 &party.party_key,
                 party.revision,
-                vec![first.character_key.clone()]
+                PartyEdit::Remove {
+                    character_keys: vec![first.character_key.clone()]
+                },
+                None
             )
             .is_err()
     );
@@ -631,11 +641,20 @@ fn discovery_rejects_duplicate_names_and_stale_roster_edits_preserve_state() {
     stale.expected_character_revision += 1;
     assert!(
         service
-            .set_party_character_levels(
+            .edit_party(
                 &party.party_key,
                 changed.revision,
-                vec![member(&first), stale],
-                Some(9)
+                PartyEdit::SetLevels {
+                    updates: vec![member(&first), stale]
+                        .into_iter()
+                        .map(|m| CharacterLevelUpdate {
+                            character_key: m.character_key,
+                            expected_character_revision: m.expected_character_revision,
+                            level: Some(9)
+                        })
+                        .collect()
+                },
+                None
             )
             .is_err()
     );
@@ -714,8 +733,7 @@ fn saved_sheet_states_and_owner_isolation_work_without_reference_content() {
     let sheet = service
         .character_sheet(&manual.character_key)
         .unwrap()
-        .sheet
-        .unwrap();
+        .sheet;
     assert_eq!(sheet.name, "Imported PC");
     let json = serde_json::to_value(view).unwrap();
     assert_eq!(

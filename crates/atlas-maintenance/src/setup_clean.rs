@@ -11,24 +11,63 @@ pub(crate) fn clean_setup(
     paths: &ResolvedAtlasPaths,
     options: SetupCleanOptions,
 ) -> SetupCleanReport {
-    let guard = if options.check {
-        Ok(None)
-    } else {
-        atlas_storage::Workspace::at(&paths.index_path)
-            .and_then(|workspace| workspace.setup_guard())
-            .map(Some)
-    };
-    let clean = |kind, path: &Path| match &guard {
-        Ok(_) => clean_directory_target(kind, path, options.check, &paths.index_path),
-        Err(error) => SetupCleanTarget::with_reason(
-            kind,
-            SetupCleanTargetStatus::Failed,
-            path.display().to_string(),
-            match error {
-                atlas_storage::StorageError::Busy => "setup already running".into(),
-                error => error.to_string(),
-            },
-        ),
+    let managed = atlas_runtime::managed_workspace_paths().map_err(|err| err.to_string());
+    let guard = std::cell::OnceCell::new();
+    let clean = |kind: SetupCleanTargetKind, path: &Path| {
+        let protect = || -> Result<(), String> {
+            let managed = managed.as_ref().map_err(Clone::clone)?;
+            for workspace in std::iter::once(&paths.index_path).chain(managed) {
+                ensure_workspace_outside_target(path, workspace)?;
+            }
+            Ok(())
+        };
+        let execute = || -> Result<SetupCleanTarget, String> {
+            protect()?;
+            let display = path.display().to_string();
+            if !path.try_exists().map_err(|err| err.to_string())? {
+                return Ok(SetupCleanTarget::with_reason(
+                    kind.clone(),
+                    SetupCleanTargetStatus::Skipped,
+                    display,
+                    "path does not exist",
+                ));
+            }
+            if options.check {
+                return Ok(SetupCleanTarget::new(
+                    kind.clone(),
+                    SetupCleanTargetStatus::Planned,
+                    display,
+                ));
+            }
+            // Avoid creating directories during planning. Hold the same guard
+            // across both removals, and resolve aliases anew before each one.
+            guard
+                .get_or_init(|| {
+                    atlas_storage::Workspace::at(&paths.index_path)
+                        .and_then(|workspace| workspace.setup_guard())
+                        .map_err(|error| match error {
+                            atlas_storage::StorageError::Busy => "setup already running".into(),
+                            error => error.to_string(),
+                        })
+                })
+                .as_ref()
+                .map_err(Clone::clone)?;
+            protect()?;
+            fs::remove_dir_all(path).map_err(|err| err.to_string())?;
+            Ok(SetupCleanTarget::new(
+                kind.clone(),
+                SetupCleanTargetStatus::Removed,
+                display,
+            ))
+        };
+        execute().unwrap_or_else(|reason| {
+            SetupCleanTarget::with_reason(
+                kind,
+                SetupCleanTargetStatus::Failed,
+                path.display().to_string(),
+                reason,
+            )
+        })
     };
     let mut targets = Vec::new();
     if options.source {
@@ -52,58 +91,22 @@ pub(crate) fn clean_setup(
     }
 }
 
-fn clean_directory_target(
-    kind: SetupCleanTargetKind,
-    path: &Path,
-    check: bool,
-    workspace: &Path,
-) -> SetupCleanTarget {
-    let display_path = path.display().to_string();
-    if let Err(reason) = ensure_workspace_outside_target(path, workspace) {
-        return SetupCleanTarget::with_reason(
-            kind,
-            SetupCleanTargetStatus::Failed,
-            display_path,
-            reason,
-        );
-    }
-    if !path.exists() {
-        return SetupCleanTarget::with_reason(
-            kind,
-            SetupCleanTargetStatus::Skipped,
-            display_path,
-            "path does not exist",
-        );
-    }
-    if check {
-        return SetupCleanTarget::new(kind, SetupCleanTargetStatus::Planned, display_path);
-    }
-    match fs::remove_dir_all(path) {
-        Ok(()) => SetupCleanTarget::new(kind, SetupCleanTargetStatus::Removed, display_path),
-        Err(error) => SetupCleanTarget::with_reason(
-            kind,
-            SetupCleanTargetStatus::Failed,
-            display_path,
-            error.to_string(),
-        ),
-    }
-}
-
 /// Protect both a configured workspace alias and its physical location. Checking
 /// their parent directories also protects adjacent SQLite journals, backups, and
 /// stable admission/publisher lock files without duplicating storage filenames.
 fn ensure_workspace_outside_target(target: &Path, workspace: &Path) -> Result<(), String> {
-    let resolve = |path: &Path| {
-        resolve_without_creating(path)
+    let resolve = |path: &Path, protected: Option<&Path>| {
+        resolve_without_creating(path, protected)
             .map_err(|error| format!("cannot safely resolve {}: {error}", path.display()))
     };
-    let target = resolve(target)?;
-    let physical_workspace = resolve(workspace)?;
+    let target = resolve(target, None)?;
+    let physical_workspace = resolve(workspace, Some(&target))?;
     let configured_parent = resolve(
         workspace
             .parent()
             .filter(|p| !p.as_os_str().is_empty())
             .unwrap_or(Path::new(".")),
+        Some(&target),
     )?;
     let physical_parent = physical_workspace
         .parent()
@@ -120,7 +123,15 @@ fn ensure_workspace_outside_target(target: &Path, workspace: &Path) -> Result<()
 /// Canonicalize existing components in order (including symlinks before `..`),
 /// retaining nonexistent suffixes without creating directories. A broken alias
 /// or inaccessible component is an error, not evidence that cleanup is safe.
-fn resolve_without_creating(path: &Path) -> std::io::Result<PathBuf> {
+fn resolve_without_creating(path: &Path, protected: Option<&Path>) -> std::io::Result<PathBuf> {
+    resolve_components(path, protected, &mut 40)
+}
+
+fn resolve_components(
+    path: &Path,
+    protected: Option<&Path>,
+    links_left: &mut u8,
+) -> std::io::Result<PathBuf> {
     let absolute = if path.is_absolute() {
         path.to_owned()
     } else {
@@ -135,7 +146,36 @@ fn resolve_without_creating(path: &Path) -> std::io::Result<PathBuf> {
             }
             component => {
                 resolved.push(component.as_os_str());
+                // Keep the configured route usable too. A symlink *inside*
+                // the cache may point to a workspace outside that cache.
+                if protected.is_some_and(|target| resolved.starts_with(target)) {
+                    return Err(std::io::Error::other(
+                        "cleanup would remove a configured workspace path",
+                    ));
+                }
                 match fs::symlink_metadata(&resolved) {
+                    Ok(metadata) if metadata.is_symlink() => {
+                        // canonicalize alone discards intermediate aliases. A
+                        // cache can contain a link in the middle of the route,
+                        // including one named by a relative link target.
+                        *links_left = links_left
+                            .checked_sub(1)
+                            .ok_or_else(|| std::io::Error::other("too many workspace symlinks"))?;
+                        let link = fs::read_link(&resolved)?;
+                        let parent = resolved
+                            .parent()
+                            .ok_or_else(|| std::io::Error::other("symlink has no parent"))?;
+                        let destination =
+                            resolve_components(&parent.join(link), protected, links_left)?;
+                        // Nonexistent tails are allowed only outside a link.
+                        let physical = fs::canonicalize(&resolved)?;
+                        if physical != destination {
+                            return Err(std::io::Error::other(
+                                "workspace symlink changed during cleanup checks",
+                            ));
+                        }
+                        resolved = physical;
+                    }
                     Ok(_) => resolved = fs::canonicalize(&resolved)?,
                     Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
                     Err(error) => return Err(error),
@@ -283,10 +323,26 @@ mod tests {
         symlink(&cache, &alias).unwrap();
         assert!(ensure_workspace_outside_target(&alias, &workspace).is_err());
         assert!(ensure_workspace_outside_target(&cache, &alias.join("workspace.sqlite")).is_err());
+        let parent_alias = other.join("alias");
+        symlink(&cache, &parent_alias).unwrap();
+        assert!(
+            ensure_workspace_outside_target(&other, &parent_alias.join("workspace.sqlite"))
+                .is_err()
+        );
         let file_alias = other.join("workspace.sqlite");
         symlink(&workspace, &file_alias).unwrap();
         assert!(ensure_workspace_outside_target(&other, &file_alias).is_err());
         assert!(ensure_workspace_outside_target(&cache, &file_alias).is_err());
+        let outside = dir.path().join("external");
+        fs::create_dir(&outside).unwrap();
+        let middle = cache.join("middle");
+        symlink("../external", &middle).unwrap();
+        let chained = other.join("chained");
+        symlink("../cache/middle", &chained).unwrap();
+        assert!(
+            ensure_workspace_outside_target(&cache, &chained.join("workspace.sqlite")).is_err()
+        );
+        assert!(ensure_workspace_outside_target(&other, &outside.join("workspace.sqlite")).is_ok());
         let broken = dir.path().join("broken");
         symlink(dir.path().join("absent"), &broken).unwrap();
         assert!(ensure_workspace_outside_target(&other, &broken).is_err());

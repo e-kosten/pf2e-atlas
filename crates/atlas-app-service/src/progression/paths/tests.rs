@@ -43,8 +43,6 @@ impl Atlas {
                 key: key.into(),
                 visit_scope: scope.map(str::to_owned),
                 artifact_generation: self.generation.clone(),
-                include_build_choices: true,
-                include_option_counts: true,
                 read,
             },
             &ReadExecutionContext::uncancellable(),
@@ -59,12 +57,7 @@ impl Atlas {
                     record_key: key.into(),
                     visit_scope: scope.map(str::to_owned),
                     artifact_generation: self.generation.clone(),
-                    include_build_choices: true,
-                    include_option_counts: true,
-                    omit_companion_acquisition: true,
-                    browse_selections: true,
                     list_page: true,
-                    include_prerequisite_branches: false,
                     read,
                 },
                 &ReadExecutionContext::uncancellable(),
@@ -517,37 +510,7 @@ fn audit_path_slots() {
                 .any(|p| p.label == "Possible choices")
         );
         // Graceful Poise depends on Double Slice but is outside either offer.
-        let ProgressionResult::Overview(http) = atlas
-            .app
-            .record_progression(
-                ProgressionRequest {
-                    record_key: provider.into(),
-                    visit_scope: None,
-                    artifact_generation: atlas.generation.clone(),
-                    include_build_choices: false,
-                    include_option_counts: false,
-                    omit_companion_acquisition: false,
-                    browse_selections: false,
-                    list_page: false,
-                    include_prerequisite_branches: false,
-                    read: overview(full),
-                },
-                &ReadExecutionContext::uncancellable(),
-            )
-            .unwrap()
-            .result
-        else {
-            panic!()
-        };
         let preview = cli.pool_preview.expect("CLI selection preview");
-        assert!(
-            http.pool_preview
-                .unwrap()
-                .page
-                .entries
-                .iter()
-                .any(|e| e.title == "Double Slice" && e.has_prerequisite_dependents)
-        );
         assert!(
             preview
                 .page

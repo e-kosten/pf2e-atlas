@@ -100,6 +100,7 @@ struct Inspection {
     selection_error: Option<String>,
     terminal_requested: bool,
     workspace_recovery: Option<workspace_switch::RecoveryInfo>,
+    original_review: Option<String>,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -317,7 +318,7 @@ async fn inspect(window: WebviewWindow, app: AppHandle) -> Result<Inspection, St
             std::thread::sleep(std::time::Duration::from_millis(1_200));
         }
         let desktop = app.state::<Desktop>();
-        let selection_error = desktop.workspace_route.index().err();
+        let (selection_error, original_review) = workspace_switch::inspect_selection(&app)?;
         let probe = match &selection_error {
             Some(message) => WorkspaceProbe {
                 version: atlas_desktop_protocol::VERSION,
@@ -339,6 +340,7 @@ async fn inspect(window: WebviewWindow, app: AppHandle) -> Result<Inspection, St
             selection_error,
             terminal_requested: desktop.bootstrap_terminal.swap(false, Ordering::AcqRel),
             workspace_recovery: workspace_switch::recovery_info(&app),
+            original_review,
             opening_error: if initial {
                 lock(&desktop.primary).error().map(str::to_owned)
             } else {
@@ -479,10 +481,6 @@ fn prepare_bootstrap(
     job: &BootstrapJob,
     local: bool,
 ) -> Result<String, serde_json::Value> {
-    let staged = process::probe(app)?.stage;
-    if let Some(stage) = staged {
-        return staged_setup::from_bootstrap(app.clone(), job.clone(), stage, local);
-    }
     let desktop = app.state::<Desktop>();
     let _operation = desktop
         .operation
@@ -492,6 +490,9 @@ fn prepare_bootstrap(
         return Err("Atlas setup is already running.".into());
     }
     let probe = process::probe(app)?;
+    if let Some(stage) = probe.stage {
+        return staged_setup::from_bootstrap(app.clone(), job.clone(), stage, local, _operation);
+    }
     let upgrade = probe.status == WorkspaceStatus::UpgradeRequired;
     let running = lock(&desktop.launcher).is_some();
     if upgrade {
@@ -513,11 +514,10 @@ fn prepare_bootstrap(
     let result = process::setup(
         app,
         if upgrade {
-            process::SetupMode::UpgradeWorkspace
+            atlas_desktop_protocol::request::Setup::Upgrade {}
         } else {
-            process::SetupMode::Ordinary
+            atlas_desktop_protocol::request::Setup::Prepare { local }
         },
-        !upgrade && local,
         move |event| {
             if progress_job
                 .window

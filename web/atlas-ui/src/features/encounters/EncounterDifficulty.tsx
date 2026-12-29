@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
@@ -130,6 +131,7 @@ function DifficultyReference({
     draft: EncounterDifficultyReferenceView,
   ) => void;
 }) {
+  const atlasRouter = useRouter();
   const levelId = useId();
   const sizeId = useId();
   const [draft, setDraft] = useState(initialReference);
@@ -172,7 +174,6 @@ function DifficultyReference({
       onPreview({
         expected_revision: revision,
         reference: debounced,
-        addition: null,
       }),
     enabled: valid && !unchanged,
     retry: false,
@@ -394,6 +395,7 @@ function DifficultyReference({
                 recordKey: rule.navigation.record_key,
                 selection: rule.navigation,
               }),
+              atlasRouter,
             )}
             onClick={(event) => {
               if (!isPrimaryActivation(event)) return;

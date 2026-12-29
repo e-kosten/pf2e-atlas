@@ -1,3 +1,4 @@
+import { addEncounterPc } from "../encounterPc";
 import { expect, test as base } from "./fixtures";
 import type { Locator, Page, TestInfo } from "@playwright/test";
 import { activate, noPageOverflow } from "./reading";
@@ -88,7 +89,7 @@ test.describe(() => {
   }, info) => {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Precedence hero",
             initiative: 20,
@@ -314,7 +315,7 @@ test("delayed condition previews retain geometry, focus and the HP opt-out", asy
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    await page.request.post(`${path}/participants/manual`, {
+    await addEncounterPc(page, path, {
       data: {
         display_name: "Preview hero",
         max_hp: 40,
@@ -448,7 +449,7 @@ test("Quickened keeps action restrictions through edits and clears hidden guidan
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Quickened hero",
             max_hp: 40,

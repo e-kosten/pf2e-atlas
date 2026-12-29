@@ -98,7 +98,13 @@ fn saved_list_reorder_keeps_unresolved_records_and_export_import_order() {
         )
         .unwrap();
     assert_eq!(receipt.outcome, SavedListItemMutationOutcomeView::Reordered);
-    let view = f.worker.saved_list(&receipt.list_key).unwrap();
+    let view = f
+        .worker
+        .filter_saved_list(
+            &receipt.list_key,
+            serde_json::from_value(serde_json::json!({})).unwrap(),
+        )
+        .unwrap();
     assert_eq!(
         view.items
             .iter()
@@ -129,17 +135,23 @@ fn saved_list_reorder_keeps_unresolved_records_and_export_import_order() {
             replace: false,
         })
         .unwrap();
-    let copied = f.worker.saved_list("reorder-copy").unwrap();
+    let copied = f
+        .worker
+        .filter_saved_list(
+            "reorder-copy",
+            serde_json::from_value(serde_json::json!({})).unwrap(),
+        )
+        .unwrap();
     assert_eq!(copied.items[0], view.items[0]);
     assert_eq!(
         copied
             .items
             .iter()
-            .map(|item| (&item.record_key, item.position, &item.note))
+            .map(|item| (&item.record_key, &item.note))
             .collect::<Vec<_>>(),
         view.items
             .iter()
-            .map(|item| (&item.record_key, item.position, &item.note))
+            .map(|item| (&item.record_key, &item.note))
             .collect::<Vec<_>>()
     );
     for (source, target) in [(keys[0], "actions:absent"), ("actions:absent", keys[0])] {
@@ -155,7 +167,15 @@ fn saved_list_reorder_keeps_unresolved_records_and_export_import_order() {
             )
             .unwrap_err();
         assert_eq!(error.into_app_error().code, AppErrorCode::InvalidRequest);
-        assert_eq!(f.worker.saved_list("reorder").unwrap(), view);
+        assert_eq!(
+            f.worker
+                .filter_saved_list(
+                    "reorder",
+                    serde_json::from_value(serde_json::json!({})).unwrap()
+                )
+                .unwrap(),
+            view
+        );
     }
 }
 
@@ -206,6 +226,8 @@ fn table_results_preserve_collection_states_and_have_one_authoritative_list() {
             let selected = f
                 .worker
                 .record_detail_at(RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
@@ -413,6 +435,8 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
         let detail = f
             .worker
             .record_detail_at(RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
@@ -445,6 +469,8 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
     let detail = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -472,6 +498,8 @@ fn spell_physical_and_roll_table_details_display_authored_facts() {
     let detail = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -516,6 +544,8 @@ fn default_detail_batches_only_root_content_and_owned_navigation_loads_exact_fie
     let owned = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: true,
             expected_artifact_generation: None,
@@ -554,6 +584,8 @@ fn default_detail_batches_only_root_content_and_owned_navigation_loads_exact_fie
         },
     };
     let mut request = RecordDetailRequest {
+        include_character_sheet: false,
+        include_similarity_family: false,
         include_build_choices: false,
         include_section_rendering: true,
         expected_artifact_generation: None,
@@ -612,6 +644,8 @@ fn default_detail_batches_only_root_content_and_owned_navigation_loads_exact_fie
     assert!(
         f.worker
             .record_detail_at(RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
@@ -664,6 +698,8 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
         assert!(
             f.worker
                 .record_detail_at(RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: None,
@@ -682,6 +718,8 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
     let selected = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -734,6 +772,8 @@ fn large_owned_collection_does_not_eagerly_decode_child_html_and_unstable_naviga
     assert!(
         f.worker
             .record_detail_at(RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
@@ -867,7 +907,13 @@ fn saved_lists_over_1024_batch_summaries_preserve_missing_snapshots_and_export_o
                 })?)
         })
         .unwrap();
-    let list = f.worker.saved_list("large-list").unwrap();
+    let list = f
+        .worker
+        .filter_saved_list(
+            "large-list",
+            serde_json::from_value(serde_json::json!({})).unwrap(),
+        )
+        .unwrap();
     assert_eq!(
         list.items
             .iter()
@@ -1016,7 +1062,13 @@ fn v1_replacement_is_rejected_and_v2_round_trips_without_reference() {
         error.into_app_error().code,
         atlas_app_model::AppErrorCode::InvalidRequest
     );
-    let saved = f.worker.saved_list("portable").unwrap();
+    let saved = f
+        .worker
+        .filter_saved_list(
+            "portable",
+            serde_json::from_value(serde_json::json!({})).unwrap(),
+        )
+        .unwrap();
     assert!(saved.reference_error.is_some());
     assert!(
         saved
@@ -1045,20 +1097,21 @@ fn v1_replacement_is_rejected_and_v2_round_trips_without_reference() {
 fn editor_uses_shared_catalog_validation_and_rejects_unsupported_facet_removal() {
     let f = fixture_worker();
     let predicate:atlas_domain::QueryPredicate=serde_json::from_value(json!({"clause_id":"hp-choice","kind":"compare","field":"defenses.hp.maximum","op":"gte","value":50})).unwrap();
-    assert!(
+    assert!({
+        let filter = predicate.clone();
         f.worker
-            .validate_filter(predicate.clone())
+            .with_retrieval(
+                &crate::ReadExecutionContext::uncancellable(),
+                move |reader| Ok(reader.validate_filter(&filter).is_ok()),
+            )
             .unwrap()
-            .errors
-            .is_empty()
-    );
+    });
     let editor = f
         .worker
         .discover_filter_editor(DiscoverFilterEditorRequest {
             include_search_toolbar: false,
             expected_artifact_generation: None,
             filter: None,
-            selected_field_ids: vec!["defenses.hp.maximum".into()],
         })
         .unwrap();
     let hp = editor
@@ -1069,20 +1122,30 @@ fn editor_uses_shared_catalog_validation_and_rejects_unsupported_facet_removal()
         .unwrap();
     assert_eq!(hp.control, FilterControlView::Numeric);
     let invalid=serde_json::from_value(json!({"clause_id":"invalid-choice","kind":"compare","field":"invented.field","op":"gte","value":50})).unwrap();
-    let validation = f.worker.validate_filter(invalid).unwrap();
-    assert_eq!(validation.errors.len(), 1);
-    assert_eq!(
-        validation.errors[0].field.as_deref(),
-        Some("invented.field")
-    );
+    let validation = f
+        .worker
+        .with_retrieval(
+            &crate::ReadExecutionContext::uncancellable(),
+            move |reader| {
+                Ok(reader
+                    .validate_filter(&invalid)
+                    .unwrap_err()
+                    .query_error
+                    .unwrap())
+            },
+        )
+        .unwrap();
+    assert_eq!(validation.field.as_deref(), Some("invented.field"));
     let disjunction:atlas_domain::QueryPredicate=serde_json::from_value(json!({"kind":"any_of","children":[predicate, {"clause_id":"level-choice","kind":"compare","field":"level","op":"gte","value":2}]})).unwrap();
-    assert!(
+    assert!({
+        let filter = disjunction.clone();
         f.worker
-            .validate_filter(disjunction.clone())
+            .with_retrieval(
+                &crate::ReadExecutionContext::uncancellable(),
+                move |reader| Ok(reader.validate_filter(&filter).is_ok()),
+            )
             .unwrap()
-            .errors
-            .is_empty()
-    );
+    });
     assert!(
         f.worker
             .discover_cli_filter_values(crate::CliFilterValuesRequest {
@@ -1120,6 +1183,8 @@ fn explicitly_selected_empty_and_null_prose_keep_distinct_availability() {
     let d = f
         .worker
         .record_detail_at(RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             expected_artifact_generation: None,
@@ -1195,6 +1260,8 @@ fn rebuilt_snapshot_rejects_navigation_to_a_reordered_unstable_child() {
         .clone();
     let after = fixture_worker_with_executor(make(true, 'b'));
     let request = RecordDetailRequest {
+        include_character_sheet: false,
+        include_similarity_family: false,
         include_build_choices: false,
         include_section_rendering: false,
         expected_artifact_generation: None,
@@ -1226,7 +1293,6 @@ fn editor_metadata_preserves_catalog_authority_and_orders_common_product_fields(
             include_search_toolbar: false,
             expected_artifact_generation: None,
             filter: None,
-            selected_field_ids: vec![],
         })
         .unwrap();
     assert_eq!(
@@ -1536,6 +1602,7 @@ fn vocabulary_uses_artifact_or_saved_membership_without_search_conditions_or_cou
             scope: actual_scope,
             artifact_generation,
             values,
+            search_profile: None,
         } = response
         else {
             panic!("explicit vocabulary response")
@@ -1562,6 +1629,79 @@ fn vocabulary_uses_artifact_or_saved_membership_without_search_conditions_or_cou
         let encoded = serde_json::to_value(values).unwrap().to_string();
         assert!(!encoded.contains("distinct_roots"));
     }
+    let picker =
+        |list: &str, query: Option<&str>, text: Option<&str>| DiscoverFilterValuesRequest::Picker {
+            context: Box::new(atlas_app_model::FilterDiscoveryContext::SavedList {
+                list_ref: list.into(),
+                connection_scope: None,
+                search_content: None,
+                search_profile: None,
+                text: query.map(str::to_owned),
+                filter: None,
+                expected_artifact_generation: Some(generation.clone()),
+            }),
+            field_id: "traits".into(),
+            clause_id: None,
+            text: text.map(str::to_owned),
+            offset: 0,
+            limit: 20,
+            selected_values: vec![atlas_domain::QueryLiteral::String("retained".into())],
+        };
+    // A successful empty contextual page must not trigger vocabulary fallback.
+    executor.fail_after_submissions(1);
+    let result = f
+        .worker
+        .discover_filter_values(
+            picker("fire-list", None, Some("missing")),
+            &crate::ReadExecutionContext::uncancellable(),
+        )
+        .unwrap();
+    let FilterValueListView::Contextual {
+        outcome: atlas_domain::QueryFacetOutcome::Available { value },
+        ..
+    } = result
+    else {
+        panic!("expected a contextual page")
+    };
+    assert!(value.options.is_empty());
+    assert_eq!(value.total_values, 0);
+    assert_eq!(executor.remaining_submission_budget(), Some(0));
+    // An unavailable context falls back within the same saved-state read.
+    executor.fail_after_submissions(1);
+    let result = f
+        .worker
+        .discover_filter_values(
+            picker("fire-list", Some("dragon"), None),
+            &crate::ReadExecutionContext::uncancellable(),
+        )
+        .unwrap();
+    let FilterValueListView::Vocabulary {
+        values,
+        scope,
+        search_profile: Some(_),
+        artifact_generation,
+    } = result
+    else {
+        panic!("expected fallback vocabulary")
+    };
+    assert_eq!(artifact_generation, generation);
+    assert_eq!(
+        scope,
+        FilterVocabularyScope::SavedList {
+            list_ref: "fire-list".into()
+        }
+    );
+    assert_eq!(
+        values.selected_values,
+        [atlas_domain::QueryLiteral::String("retained".into())]
+    );
+    assert_eq!(values.options.len(), 1);
+    assert_eq!(
+        values.options[0].value,
+        atlas_domain::QueryLiteral::String("fire".into())
+    );
+    assert_eq!(executor.remaining_submission_budget(), Some(0));
+
     // Counts and suggested values must fit in one admitted reference/saved-state read.
     // This bound would fail if a second read could observe a later membership.
     executor.fail_after_submissions(1);
@@ -1614,6 +1754,17 @@ fn vocabulary_uses_artifact_or_saved_membership_without_search_conditions_or_cou
         ),
     )
     .unwrap();
+    // Generation rejection takes precedence over resolving a missing list.
+    executor.fail_after_submissions(1);
+    let error = f
+        .worker
+        .discover_filter_values(
+            picker("missing-list", Some("dragon"), None),
+            &crate::ReadExecutionContext::uncancellable(),
+        )
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::ArtifactGenerationChanged);
     executor.fail_after_submissions(1);
     let error = f
         .worker
@@ -1643,7 +1794,6 @@ fn companion_prerequisite_catalog_exposes_one_feat_condition_and_five_categories
 
     let editor = crate::discovery::filter_editor_view(
         crate::discover_filter_fields().unwrap(),
-        &[],
         String::new(),
         vec![],
     )
@@ -1689,7 +1839,6 @@ fn companion_prerequisite_catalog_exposes_one_feat_condition_and_five_categories
 fn explicit_collections_share_grouping_and_movement_uses_feet() {
     let editor = crate::discovery::filter_editor_view(
         crate::discover_filter_fields().unwrap(),
-        &[],
         String::new(),
         vec![],
     )
@@ -1811,6 +1960,8 @@ fn multi_field_projection_reopens_without_record_wide_edges_or_duplicate_fields(
         ),
     ] {
         let mut request = RecordDetailRequest {
+            include_character_sheet: false,
+            include_similarity_family: false,
             include_build_choices: false,
             include_section_rendering: false,
             record_key: key.into(),
@@ -1884,6 +2035,8 @@ fn defenses_only_skips_unrelated_activities_and_edges_and_retains_defense_facts(
         },
     ));
     let request = RecordDetailRequest {
+        include_character_sheet: false,
+        include_similarity_family: false,
         include_build_choices: false,
         include_section_rendering: false,
         record_key: "actors:defender00000001".into(),

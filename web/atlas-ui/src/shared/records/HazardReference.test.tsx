@@ -1,4 +1,5 @@
-import { render, screen } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { screen } from "@testing-library/react";
 import { HazardReference } from "./HazardReference";
 import {
   actorFixture,

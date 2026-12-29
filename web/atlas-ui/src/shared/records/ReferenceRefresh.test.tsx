@@ -165,7 +165,7 @@ it.each(["changed", "unreadable"] as const)(
                 },
       };
     });
-    vi.mocked(getRecordDetail).mockImplementation(async (key) => {
+    vi.mocked(getRecordDetail).mockImplementation(async ({ record_key: key }) => {
       const detail = detailFixture(
         key,
         key === old.record_key ? "Old entry" : "New entry",
@@ -215,10 +215,10 @@ it.each(["changed", "unreadable"] as const)(
     ).toBe(true);
     const replacements = vi
       .mocked(getRecordDetail)
-      .mock.calls.filter(([key]) => key === replacement.record_key);
+      .mock.calls.filter(([{ record_key: key }]) => key === replacement.record_key);
     if (outcome === "changed") {
       expect(replacements.length).toBeGreaterThan(0);
-      for (const [, request] of replacements) {
+      for (const [request] of replacements) {
         expect(request).toMatchObject({
           record_key: replacement.record_key,
           expected_artifact_generation: "g2",
@@ -266,7 +266,8 @@ it("keeps the complete direct-record address when refresh is refused", async () 
   refuse = true;
   fireEvent.click(await screen.findByRole("button", { name: "Refresh record" }));
   expect(await screen.findByText("Unable to load this record")).toBeVisible();
-  for (const [key, request] of vi.mocked(getRecordDetail).mock.calls) {
+  for (const [request] of vi.mocked(getRecordDetail).mock.calls) {
+    const key = request.record_key;
     expect(key).toBe(selection.record_key);
     expect(request).toMatchObject({
       embedded_path: selection.embedded_path,

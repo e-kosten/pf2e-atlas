@@ -1,17 +1,16 @@
 use crate::error::Path;
 use atlas_app_model::{
-    AddEncounterInitiativeEntryRequest, AddEncounterManualParticipantRequest,
-    AddEncounterParticipantConditionRequest, AddEncounterRecordParticipantRequest,
-    AddSavedListItemRequest, AdvanceEncounterTurnRequest, ApplyEncounterHpActionRequest,
-    ApplyEncounterSpellActionRequest, CreateEncounterRequest, CreateSavedListRequest,
-    DiscoverFilterEditorRequest, DiscoverFilterValuesRequest, FilterSavedListRequest,
-    RemoveSavedListItemRequest, ReorderEncounterParticipantRequest, ReorderSavedListItemRequest,
-    SavedEditPayload, SearchRecoveryRequest, SearchResultsRequest, SetEncounterTurnRequest,
-    UpdateEncounterParticipantConditionRequest, UpdateEncounterParticipantEdit,
-    UpdateEncounterRequest, UpdateSavedListItemNoteRequest, UpdateSavedListRequest,
+    AddEncounterInitiativeEntryRequest, AddEncounterParticipantConditionRequest,
+    AddEncounterRecordParticipantRequest, AddSavedListItemRequest, AdvanceEncounterTurnRequest,
+    ApplyEncounterHpActionRequest, ApplyEncounterSpellActionRequest, CreateEncounterRequest,
+    CreateSavedListRequest, DiscoverFilterValuesRequest, FilterEditorIntent,
+    FilterSavedListRequest, RemoveSavedListItemRequest, ReorderEncounterParticipantRequest,
+    ReorderSavedListItemRequest, SavedEditPayload, SearchRecoveryRequest, SearchResultsRequest,
+    SetEncounterTurnRequest, UpdateEncounterParticipantConditionRequest,
+    UpdateEncounterParticipantEdit, UpdateEncounterRequest, UpdateSavedListItemNoteRequest,
+    UpdateSavedListRequest,
 };
 use atlas_app_model::{DiscoverFilterCountsRequest, ExactSearchRequest, RecordDetailRequest};
-use atlas_domain::QueryPredicate;
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, QueryRejection};
 use axum::extract::{Query, State};
@@ -26,8 +25,8 @@ pub(crate) async fn initiative_options(
     Path(encounter_ref): Path<String>,
 ) -> Result<impl IntoResponse, WebError> {
     Ok(Json(
-        call_service(state, move |service| {
-            service.encounter_initiative_options(&encounter_ref)
+        call_read_service(state, move |service, execution| {
+            service.encounter_initiative_options_with_execution(&encounter_ref, &execution)
         })
         .await?,
     ))
@@ -82,16 +81,6 @@ pub(crate) async fn saved_lists(
     ))
 }
 
-#[utoipa::path(get, path = "/api/lists/{list_ref}", operation_id = "savedList", params(("list_ref" = String, Path, description = "Stable key or current slug.")), responses((status = 200, description = "Successful response", body = atlas_app_model::SavedListDetailView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn saved_list(
-    State(state): State<AtlasWebState>,
-    Path(list_ref): Path<String>,
-) -> Result<impl IntoResponse, WebError> {
-    Ok(Json(
-        call_service(state, move |service| service.saved_list(&list_ref)).await?,
-    ))
-}
-
 #[utoipa::path(get, path = "/api/lists/{list_ref}/header", operation_id = "savedListHeader", params(("list_ref" = String, Path, description = "Saved list key or slug")), responses((status = 200, description = "Successful response", body = atlas_app_model::SavedListSummaryView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn saved_list_header(
     State(state): State<AtlasWebState>,
@@ -110,14 +99,14 @@ pub(crate) async fn filter_saved_list(
 ) -> Result<impl IntoResponse, WebError> {
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| {
-            service.filter_saved_list(&list_ref, request)
+        call_read_service(state, move |service, execution| {
+            service.filter_saved_list_with_execution(&list_ref, request, &execution)
         })
         .await?,
     ))
 }
 
-#[utoipa::path(post, path = "/api/lists", operation_id = "createSavedList", request_body = CreateSavedListRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::SavedListMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(post, path = "/api/lists", operation_id = "createSavedList", request_body = CreateSavedListRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::SavedListCreationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn create_saved_list(
     State(state): State<AtlasWebState>,
     payload: Result<Json<CreateSavedListRequest>, JsonRejection>,
@@ -128,7 +117,7 @@ pub(crate) async fn create_saved_list(
     ))
 }
 
-#[utoipa::path(patch, path = "/api/lists/{list_ref}", operation_id = "updateSavedList", params(("list_ref" = String, Path, description = "Stable key returned by GET. Fetch by slug first if needed.")), request_body = UpdateSavedListRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::SavedListMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(patch, path = "/api/lists/{list_ref}", operation_id = "updateSavedList", params(("list_ref" = String, Path, description = "Stable key from the list header or filtered results.")), request_body = UpdateSavedListRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::SavedListMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn update_saved_list(
     State(state): State<AtlasWebState>,
     Path(list_ref): Path<String>,
@@ -207,25 +196,21 @@ pub(crate) async fn encounters(
     ))
 }
 
-#[utoipa::path(get, path = "/api/encounters/condition-definitions", operation_id = "encounterConditionDefinitions", responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterConditionCatalogView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn encounter_condition_definitions(
-    State(state): State<AtlasWebState>,
-) -> Result<impl IntoResponse, WebError> {
-    Ok(Json(
-        call_service(state, move |service| {
-            service.encounter_condition_definitions()
-        })
-        .await?,
-    ))
-}
-
 #[utoipa::path(get, path = "/api/encounters/{encounter_ref}", operation_id = "encounter", params(("encounter_ref" = String, Path, description = "Stable key or current slug.")), responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterDetailView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn encounter(
     State(state): State<AtlasWebState>,
     Path(encounter_ref): Path<String>,
 ) -> Result<impl IntoResponse, WebError> {
     Ok(Json(
-        call_service(state, move |service| service.encounter(&encounter_ref)).await?,
+        call_read_service(state, move |service, execution| {
+            service.encounter_projected_with_execution(
+                &encounter_ref,
+                Default::default(),
+                Default::default(),
+                &execution,
+            )
+        })
+        .await?,
     ))
 }
 
@@ -294,7 +279,7 @@ pub(crate) async fn delete_encounter(
     ))
 }
 
-#[utoipa::path(patch, path = "/api/encounters/{encounter_ref}", operation_id = "updateEncounter", params(("encounter_ref" = String, Path, description = "Stable key returned by GET. Fetch by slug first if needed.")), request_body = UpdateEncounterRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(patch, path = "/api/encounters/{encounter_ref}", operation_id = "updateEncounter", params(("encounter_ref" = String, Path, description = "Stable key from the list header or filtered results.")), request_body = UpdateEncounterRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn update_encounter(
     State(state): State<AtlasWebState>,
     Path(encounter_ref): Path<String>,
@@ -310,12 +295,13 @@ pub(crate) async fn update_encounter(
 }
 
 #[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(crate) struct AdditionPreconditions {
-    expected_revision: Option<i64>,
-    expected_artifact_generation: Option<String>,
+    expected_revision: i64,
+    expected_artifact_generation: String,
 }
 
-#[utoipa::path(post, path = "/api/encounters/{encounter_ref}/participants/record", operation_id = "addEncounterRecordParticipant", params(("encounter_ref" = String, Path), ("expected_revision" = Option<i64>, Query, description = "Encounter revision used for the reviewed addition."), ("expected_artifact_generation" = Option<String>, Query, description = "Reference generation returned by the addition preview.")), request_body = AddEncounterRecordParticipantRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(post, path = "/api/encounters/{encounter_ref}/participants/record", operation_id = "addEncounterRecordParticipant", params(("encounter_ref" = String, Path), ("expected_revision" = i64, Query, description = "Encounter revision used for the reviewed addition."), ("expected_artifact_generation" = String, Query, description = "Reference generation returned by the addition preview.")), request_body = AddEncounterRecordParticipantRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn add_encounter_record_participant(
     State(state): State<AtlasWebState>,
     Path(encounter_ref): Path<String>,
@@ -330,27 +316,12 @@ pub(crate) async fn add_encounter_record_participant(
                 .add_reviewed_encounter_record_participant(
                     &encounter_ref,
                     request,
-                    guards.expected_revision,
-                    guards.expected_artifact_generation,
+                    Some(guards.expected_revision),
+                    Some(guards.expected_artifact_generation),
                 )
                 .map(|result| atlas_app_model::EncounterMutationView {
                     encounter_key: result.encounter_key,
                 })
-        })
-        .await?,
-    ))
-}
-
-#[utoipa::path(post, path = "/api/encounters/{encounter_ref}/participants/manual", operation_id = "addEncounterManualParticipant", params(("encounter_ref" = String, Path)), request_body = AddEncounterManualParticipantRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn add_encounter_manual_participant(
-    State(state): State<AtlasWebState>,
-    Path(encounter_ref): Path<String>,
-    payload: Result<Json<AddEncounterManualParticipantRequest>, JsonRejection>,
-) -> Result<impl IntoResponse, WebError> {
-    let Json(request) = payload.map_err(WebError::invalid_request)?;
-    Ok(Json(
-        call_service(state, move |service| {
-            service.add_encounter_manual_participant(&encounter_ref, request)
         })
         .await?,
     ))
@@ -545,15 +516,15 @@ pub(crate) async fn remove_encounter_participant_condition(
     ))
 }
 
-#[utoipa::path(post, path = "/api/filters/editor", operation_id = "discoverFilterEditor", request_body = DiscoverFilterEditorRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::FilterEditorView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(post, path = "/api/filters/editor", operation_id = "discoverFilterEditor", request_body = FilterEditorIntent, responses((status = 200, description = "Successful response", body = atlas_app_model::FilterEditorResponse), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn discover_filter_editor(
     State(state): State<AtlasWebState>,
-    payload: Result<Json<DiscoverFilterEditorRequest>, JsonRejection>,
+    payload: Result<Json<FilterEditorIntent>, JsonRejection>,
 ) -> Result<impl IntoResponse, WebError> {
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| {
-            service.discover_filter_editor(request)
+        call_read_service(state, move |service, execution| {
+            service.filter_editor(request, &execution)
         })
         .await?,
     ))
@@ -657,41 +628,15 @@ pub(crate) async fn similarity_parts(
     ))
 }
 
-#[utoipa::path(get, path = "/api/records/{record_key}", operation_id = "getRecordDetail", params(("record_key" = String, Path)), responses((status = 200, description = "Record detail", body = atlas_app_model::RecordDetailView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn record_detail(
-    State(state): State<AtlasWebState>,
-    Path(record_key): Path<String>,
-) -> Result<impl IntoResponse, WebError> {
-    Ok(Json(
-        call_service(state, move |service| service.record_detail(&record_key)).await?,
-    ))
-}
-#[derive(serde::Deserialize, utoipa::IntoParams)]
-#[into_params(parameter_in = Query)]
-pub(crate) struct RecordDetailOptions {
-    /// Include the read-only character sheet for a full built-in pregen read.
-    pub include_character_sheet: Option<bool>,
-}
-
-#[utoipa::path(post, path = "/api/records/detail", operation_id = "recordDetailAt", request_body = RecordDetailRequest, params(RecordDetailOptions), responses((status = 200, description = "Successful response", body = atlas_app_model::RecordDetailView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(post, path = "/api/records/detail", operation_id = "recordDetailAt", request_body = RecordDetailRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::RecordDetailView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn record_detail_at(
     State(state): State<AtlasWebState>,
-    options: Result<Query<RecordDetailOptions>, QueryRejection>,
     payload: Result<Json<RecordDetailRequest>, JsonRejection>,
 ) -> Result<impl IntoResponse, WebError> {
-    let Query(options) = options.map_err(|error| {
-        WebError(atlas_app_model::AppError::new(
-            atlas_app_model::AppErrorCode::InvalidRequest,
-            format!("invalid record detail query: {error}"),
-        ))
-    })?;
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| {
-            service.record_detail_at_with_sheet(
-                request,
-                options.include_character_sheet.unwrap_or(false),
-            )
+        call_read_service(state, move |service, execution| {
+            service.record_detail_at_with_execution(request, &execution)
         })
         .await?,
     ))
@@ -733,8 +678,13 @@ pub(crate) async fn encounter_embedded_reading(
 ) -> Result<impl IntoResponse, WebError> {
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| {
-            service.encounter_embedded_reading(&encounter_ref, &participant_key, request)
+        call_read_service(state, move |service, execution| {
+            service.encounter_embedded_reading(
+                &encounter_ref,
+                &participant_key,
+                request,
+                &execution,
+            )
         })
         .await?,
     ))
@@ -747,7 +697,10 @@ pub(crate) async fn embedded_reading(
 ) -> Result<impl IntoResponse, WebError> {
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| service.embedded_reading(request)).await?,
+        call_read_service(state, move |service, execution| {
+            service.embedded_reading_with_execution(request, &execution)
+        })
+        .await?,
     ))
 }
 #[utoipa::path(post, path = "/api/filters/counts", operation_id = "discoverFilterCounts", request_body = DiscoverFilterCountsRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::FilterCountsView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
@@ -761,16 +714,6 @@ pub(crate) async fn discover_filter_counts(
             service.discover_filter_counts(request, &execution)
         })
         .await?,
-    ))
-}
-#[utoipa::path(post, path = "/api/filters/validate", operation_id = "validateFilter", request_body = QueryPredicate, responses((status = 200, description = "Successful response", body = atlas_app_model::FilterValidationResult), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn validate_filter(
-    State(state): State<AtlasWebState>,
-    payload: Result<Json<QueryPredicate>, JsonRejection>,
-) -> Result<impl IntoResponse, WebError> {
-    let Json(request) = payload.map_err(WebError::invalid_request)?;
-    Ok(Json(
-        call_service(state, move |service| service.validate_filter(request)).await?,
     ))
 }
 
@@ -910,14 +853,24 @@ pub(crate) async fn roll_encounter_strike(
     ))
 }
 
-#[utoipa::path(get, path = "/api/encounters/{encounter_ref}/participants/{participant_key}/condition-definitions", operation_id = "participantEncounterConditionDefinitions", params(("encounter_ref" = String, Path), ("participant_key" = String, Path)), responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterConditionCatalogView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(get, path = "/api/encounters/{encounter_ref}/participants/{participant_key}/condition-definitions", operation_id = "participantEncounterConditionDefinitions", params(("encounter_ref" = String, Path), ("participant_key" = String, Path), EncounterReviewQuery), responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterConditionCatalogView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn participant_encounter_condition_definitions(
     State(state): State<AtlasWebState>,
     Path((encounter_ref, participant_key)): Path<(String, String)>,
+    query: Result<Query<EncounterReviewQuery>, QueryRejection>,
 ) -> Result<impl IntoResponse, WebError> {
+    let Query(query) = query?;
     Ok(Json(
-        call_service(state, move |service| {
-            service.participant_encounter_condition_definitions(&encounter_ref, &participant_key)
+        call_read_service(state, move |service, execution| {
+            service.participant_encounter_condition_definitions(
+                &encounter_ref,
+                &participant_key,
+                atlas_app_service::EncounterReviewGuard {
+                    execution,
+                    expected_revision: query.expected_revision,
+                    expected_artifact_generation: query.expected_artifact_generation,
+                },
+            )
         })
         .await?,
     ))
@@ -959,14 +912,17 @@ pub(crate) async fn preview_encounter_condition_update(
         .await?,
     ))
 }
-#[utoipa::path(get, path = "/api/encounters/{encounter_ref}/condition-consequences", operation_id = "pendingEncounterConditionConsequences", params(("encounter_ref" = String, Path)), responses((status = 200, description = "Successful response", body = Vec<atlas_app_model::PendingConditionConsequenceView>), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(get, path = "/api/encounters/{encounter_ref}/condition-consequences", operation_id = "pendingEncounterConditionConsequences", params(("encounter_ref" = String, Path), SavedReviewQuery), responses((status = 200, description = "Successful response", body = Vec<atlas_app_model::PendingConditionConsequenceView>), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn pending_encounter_condition_consequences(
     State(state): State<AtlasWebState>,
     Path(encounter_ref): Path<String>,
+    query: Result<Query<SavedReviewQuery>, QueryRejection>,
 ) -> Result<impl IntoResponse, WebError> {
+    let Query(query) = query?;
     Ok(Json(
         call_service(state, move |service| {
-            service.pending_encounter_condition_consequences(&encounter_ref)
+            service
+                .pending_encounter_condition_consequences(&encounter_ref, query.expected_revision)
         })
         .await?,
     ))
@@ -1029,14 +985,23 @@ pub(crate) async fn recover_persistent_damage(
     ))
 }
 
-#[utoipa::path(get, path = "/api/encounters/{encounter_ref}/hp-lifecycle", operation_id = "pendingEncounterHpLifecycle", params(("encounter_ref" = String, Path)), responses((status = 200, description = "Successful response", body = Vec<atlas_app_model::PendingHpLifecycleView>), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+#[utoipa::path(get, path = "/api/encounters/{encounter_ref}/hp-lifecycle", operation_id = "pendingEncounterHpLifecycle", params(("encounter_ref" = String, Path), EncounterReviewQuery), responses((status = 200, description = "Successful response", body = Vec<atlas_app_model::PendingHpLifecycleView>), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn pending_encounter_hp_lifecycle(
     State(state): State<AtlasWebState>,
     Path(encounter_ref): Path<String>,
+    query: Result<Query<EncounterReviewQuery>, QueryRejection>,
 ) -> Result<impl IntoResponse, WebError> {
+    let Query(query) = query?;
     Ok(Json(
-        call_service(state, move |service| {
-            service.pending_encounter_hp_lifecycle(&encounter_ref)
+        call_read_service(state, move |service, execution| {
+            service.pending_encounter_hp_lifecycle(
+                &encounter_ref,
+                atlas_app_service::EncounterReviewGuard {
+                    execution,
+                    expected_revision: query.expected_revision,
+                    expected_artifact_generation: query.expected_artifact_generation,
+                },
+            )
         })
         .await?,
     ))
@@ -1120,7 +1085,23 @@ pub(crate) async fn encounter_casting_reminders(
 pub(crate) struct ConditionReviewQuery {
     participant_key: String,
     boundary_key: Option<String>,
+    expected_revision: Option<i64>,
+    expected_artifact_generation: Option<String>,
 }
+
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct EncounterReviewQuery {
+    expected_revision: Option<i64>,
+    expected_artifact_generation: Option<String>,
+}
+
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub(crate) struct SavedReviewQuery {
+    expected_revision: Option<i64>,
+}
+
 #[utoipa::path(get, path = "/api/encounters/{encounter_ref}/persistent-review", operation_id = "persistentDamageReview", params(("encounter_ref" = String, Path), ConditionReviewQuery), responses((status = 200, description = "Successful response", body = atlas_app_model::PersistentReviewView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn persistent_damage_review(
     State(state): State<AtlasWebState>,
@@ -1129,27 +1110,17 @@ pub(crate) async fn persistent_damage_review(
 ) -> Result<impl IntoResponse, WebError> {
     let Query(query) = query?;
     Ok(Json(
-        call_service(state, move |service| {
+        call_read_service(state, move |service, execution| {
             service.persistent_damage_review(
                 &encounter_ref,
                 &query.participant_key,
                 query.boundary_key.as_deref(),
+                atlas_app_service::EncounterReviewGuard {
+                    execution,
+                    expected_revision: query.expected_revision,
+                    expected_artifact_generation: query.expected_artifact_generation,
+                },
             )
-        })
-        .await?,
-    ))
-}
-
-#[utoipa::path(post, path = "/api/encounters/{encounter_ref}/hp-lifecycle/preview", operation_id = "previewEncounterHpLifecycle", params(("encounter_ref" = String, Path)), request_body = atlas_app_model::ResolveEncounterHpLifecycleRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::PendingHpLifecycleView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn preview_encounter_hp_lifecycle(
-    State(state): State<AtlasWebState>,
-    Path(encounter_ref): Path<String>,
-    payload: Result<Json<atlas_app_model::ResolveEncounterHpLifecycleRequest>, JsonRejection>,
-) -> Result<impl IntoResponse, WebError> {
-    let Json(request) = payload.map_err(WebError::invalid_request)?;
-    Ok(Json(
-        call_service(state, move |service| {
-            service.preview_encounter_hp_lifecycle(&encounter_ref, request)
         })
         .await?,
     ))
@@ -1177,24 +1148,17 @@ pub(crate) async fn condition_lifecycle_actions(
 ) -> Result<impl IntoResponse, WebError> {
     let Query(query) = query?;
     Ok(Json(
-        call_service(state, move |service| {
+        call_read_service(state, move |service, execution| {
             service.condition_lifecycle_actions(
                 &encounter_ref,
                 &query.participant_key,
                 query.boundary_key.as_deref(),
+                atlas_app_service::EncounterReviewGuard {
+                    execution,
+                    expected_revision: query.expected_revision,
+                    expected_artifact_generation: query.expected_artifact_generation,
+                },
             )
-        })
-        .await?,
-    ))
-}
-#[utoipa::path(get, path = "/api/encounters/{encounter_ref}/condition-recoveries", operation_id = "pendingConditionRecoveries", params(("encounter_ref" = String, Path)), responses((status = 200, description = "Successful response", body = Vec<atlas_app_model::PendingConditionRecoveryView>), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn pending_condition_recoveries(
-    State(state): State<AtlasWebState>,
-    Path(encounter_ref): Path<String>,
-) -> Result<impl IntoResponse, WebError> {
-    Ok(Json(
-        call_service(state, move |service| {
-            service.pending_condition_recoveries(&encounter_ref)
         })
         .await?,
     ))
@@ -1237,20 +1201,6 @@ pub(crate) async fn definition_detail(
     Ok(Json(
         call_read_service(state, move |service, execution| {
             service.definition_detail(request, &execution)
-        })
-        .await?,
-    ))
-}
-
-#[utoipa::path(post, path = "/api/traits/detail", operation_id = "traitDefinition", request_body = atlas_app_model::TraitDetailRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::TraitDetailView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn trait_definition(
-    State(state): State<AtlasWebState>,
-    payload: Result<Json<atlas_app_model::TraitDetailRequest>, JsonRejection>,
-) -> Result<impl IntoResponse, WebError> {
-    let Json(request) = payload.map_err(WebError::invalid_request)?;
-    Ok(Json(
-        call_read_service(state, move |service, execution| {
-            service.trait_definition(request, &execution)
         })
         .await?,
     ))
@@ -1381,8 +1331,8 @@ pub(crate) async fn preview_encounter_difficulty(
 ) -> Result<impl IntoResponse, WebError> {
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| {
-            service.preview_encounter_difficulty(&encounter_ref, request)
+        call_read_service(state, move |service, execution| {
+            service.preview_encounter_difficulty_with_execution(&encounter_ref, request, &execution)
         })
         .await?,
     ))
@@ -1430,14 +1380,21 @@ pub(crate) async fn encounter_revision(
     ))
 }
 
-#[utoipa::path(get, path = "/api/encounters/{encounter_ref}/addition-context", operation_id = "encounterAdditionContext", params(("encounter_ref" = String, Path, description = "Stable key or current slug.")), responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterAdditionContextView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn encounter_addition_context(
+#[utoipa::path(post, path = "/api/encounters/{encounter_ref}/addition-context", operation_id = "compareEncounterAddition", params(("encounter_ref" = String, Path, description = "Stable key or current slug.")), request_body = atlas_app_model::CompareEncounterAdditionRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::EncounterDifficultyComparison), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+pub(crate) async fn compare_encounter_addition(
     State(state): State<AtlasWebState>,
     Path(encounter_ref): Path<String>,
+    payload: Result<Json<atlas_app_model::CompareEncounterAdditionRequest>, JsonRejection>,
 ) -> Result<impl IntoResponse, WebError> {
+    let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| {
-            service.encounter_addition_context(&encounter_ref)
+        call_read_service(state, move |service, execution| {
+            service.compare_encounter_addition_with_execution(
+                &encounter_ref,
+                request,
+                Default::default(),
+                &execution,
+            )
         })
         .await?,
     ))

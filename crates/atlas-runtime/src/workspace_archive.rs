@@ -167,10 +167,8 @@ impl WorkspaceArchive {
             self.write(&mut output)?;
             output.flush().map_err(message)?;
         }
-        if upgrade {
-            staged.as_file_mut().rewind().map_err(message)?;
-            Self::read(BufReader::new(staged.as_file()))?;
-        }
+        staged.as_file_mut().rewind().map_err(message)?;
+        drop(Self::read(BufReader::new(staged.as_file()))?);
         staged.as_file().sync_all().map_err(message)?;
         if upgrade {
             staged.persist(path)
@@ -413,6 +411,56 @@ mod tests {
         let mut bytes = Vec::new();
         archive.write(&mut bytes).unwrap();
         serde_json::from_slice(&bytes).unwrap()
+    }
+
+    #[test]
+    fn publication_validates_both_stages_and_preserves_prior_archives() {
+        let dir = tempfile::tempdir().unwrap();
+        let source = initialize_workspace(dir.path().join("source.sqlite")).unwrap();
+        let mut archive = runtime(source.path()).capture_workspace_archive().unwrap();
+        let manual = dir.path().join("manual.json");
+        let upgrade = dir.path().join("upgrade.json");
+        std::fs::write(&upgrade, b"prior upgrade").unwrap();
+
+        archive.format = "invalid".into();
+        assert!(
+            archive
+                .export(&manual)
+                .unwrap_err()
+                .contains("Unsupported workspace archive format")
+        );
+        assert!(!manual.exists());
+        assert!(archive.publish(&upgrade, true).is_err());
+        assert_eq!(std::fs::read(&upgrade).unwrap(), b"prior upgrade");
+
+        archive.format = FORMAT.into();
+        archive.export(&manual).unwrap();
+        let bytes = std::fs::read(&manual).unwrap();
+        assert!(
+            archive
+                .export(&manual)
+                .unwrap_err()
+                .contains("Cannot publish")
+        );
+        assert_eq!(std::fs::read(&manual).unwrap(), bytes);
+        archive.publish(&upgrade, true).unwrap();
+        assert_eq!(std::fs::read(&upgrade).unwrap(), bytes);
+
+        let target = runtime(
+            initialize_workspace(dir.path().join("target.sqlite"))
+                .unwrap()
+                .path(),
+        );
+        let validated = WorkspaceArchive::read(bytes.as_slice()).unwrap();
+        target
+            .restore_workspace_archive(
+                &validated,
+                &target.preflight_workspace_restore().unwrap(),
+                false,
+            )
+            .unwrap();
+        let mut tiny = [0; 8];
+        assert!(archive.write(tiny.as_mut_slice()).is_err());
     }
 
     #[test]

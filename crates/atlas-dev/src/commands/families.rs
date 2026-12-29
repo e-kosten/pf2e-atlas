@@ -58,8 +58,7 @@ pub(crate) fn run(options: AuditOptions) -> Result<ExitCode, String> {
     })
     .map_err(|error| error.to_string())?;
     let index = runtime.open_index().map_err(|error| error.to_string())?;
-    let retrieval = AtlasRetrievalService::from_index(index, profile, None)
-        .map_err(|error| error.to_string())?;
+    let retrieval = AtlasRetrievalService::from_index(index, profile);
     let keys = equipment_keys(&retrieval)?;
 
     if options.propose_grades {

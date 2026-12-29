@@ -1,8 +1,9 @@
 use crate::{AppServiceResult, AtlasAppService, ReadExecutionContext};
 use atlas_app_model::{
     DiscoverFilterCountsRequest, DiscoverFilterEditorRequest, DiscoverFilterValuesRequest,
-    FilterCountsView, FilterDiscoveryContext, FilterEditorView, FilterValueListView,
-    FilterValueOptionsView, FilterVocabularyScope, ProgressionFromRecordView,
+    FilterApplicabilityView, FilterCountsView, FilterDiscoveryContext, FilterEditorIntent,
+    FilterEditorResponse, FilterEditorView, FilterValueListView, FilterValueOptionsView,
+    FilterVocabularyScope, ProgressionFromRecordView,
 };
 use atlas_domain::{
     QueryCapability, QueryFacetOutcome, QueryFieldCounts, QueryPredicate, RecordKey,
@@ -41,30 +42,66 @@ impl AtlasAppService {
         &self,
         request: DiscoverFilterEditorRequest,
     ) -> AppServiceResult<FilterEditorView> {
+        self.editor(request, &ReadExecutionContext::uncancellable())
+    }
+
+    pub fn filter_editor(
+        &self,
+        intent: FilterEditorIntent,
+        execution: &ReadExecutionContext,
+    ) -> AppServiceResult<FilterEditorResponse> {
+        execution.check()?;
+        match intent {
+            FilterEditorIntent::Editor(request) => self
+                .editor(*request, execution)
+                .map(|editor| FilterEditorResponse::Editor(Box::new(editor))),
+            FilterEditorIntent::Applicability(request) => {
+                let check = execution.clone();
+                self.with_retrieval(execution, move |retrieval| {
+                    let artifact_generation =
+                        check_generation(retrieval, Some(&request.expected_artifact_generation))?;
+                    let mut excluded_field_ids = excluded_fields(retrieval, &request.expression)?;
+                    check.check()?;
+                    if excluded_field_ids.is_empty()
+                        && let Some(kind) = &request.fallback_kind
+                    {
+                        excluded_field_ids = excluded_fields(retrieval, kind)?;
+                    }
+                    check.check()?;
+                    Ok(FilterEditorResponse::Applicability(
+                        FilterApplicabilityView {
+                            artifact_generation,
+                            excluded_field_ids,
+                        },
+                    ))
+                })
+            }
+        }
+    }
+
+    fn editor(
+        &self,
+        request: DiscoverFilterEditorRequest,
+        execution: &ReadExecutionContext,
+    ) -> AppServiceResult<FilterEditorView> {
         // Editor metadata describes the global executable catalog. Invalid current
         // criteria must not prevent discovering the controls needed to repair them.
-        self.with_retrieval(
-            &crate::ReadExecutionContext::uncancellable(),
-            move |retrieval| {
-                let generation =
-                    check_generation(retrieval, request.expected_artifact_generation.as_deref())?;
-                let presentations =
-                    crate::relationship_search::presentations(retrieval, request.filter.as_ref())?;
-                let catalog = atlas_search::discover_filter_fields()?;
-                let editor = crate::discovery::filter_editor_view(
-                    catalog,
-                    &request.selected_field_ids,
-                    generation,
-                    presentations,
-                )?;
-                let filter = request
-                    .filter
-                    .as_ref()
-                    .filter(|filter| retrieval.validate_filter(filter).is_ok());
-                let mut editor = enrich_editor(retrieval, editor, filter)?;
-                if let Some(predicate) = request.filter.as_ref() {
-                    let batch = retrieval.progression_from_records(predicate)?;
-                    editor.progression_from_records = batch
+        self.with_retrieval(execution, move |retrieval| {
+            let generation =
+                check_generation(retrieval, request.expected_artifact_generation.as_deref())?;
+            let presentations =
+                crate::relationship_search::presentations(retrieval, request.filter.as_ref())?;
+            let catalog = atlas_search::discover_filter_fields()?;
+            let editor = crate::discovery::filter_editor_view(catalog, generation, presentations)?;
+            let filter = request
+                .filter
+                .as_ref()
+                .filter(|filter| retrieval.validate_filter(filter).is_ok());
+            let mut editor = enrich_editor(retrieval, editor, filter)?;
+            if let Some(predicate) = request.filter.as_ref() {
+                let batch = retrieval.progression_from_records(predicate)?;
+                editor.progression_from_records =
+                    batch
                         .records
                         .into_iter()
                         .map(|record| ProgressionFromRecordView {
@@ -92,13 +129,12 @@ impl AtlasAppService {
                             }
                         }))
                         .collect();
-                }
-                if request.include_search_toolbar {
-                    editor.search_toolbar = Some(crate::search_toolbar::resolve(&editor, filter));
-                }
-                Ok(editor)
-            },
-        )
+            }
+            if request.include_search_toolbar {
+                editor.search_toolbar = Some(crate::search_toolbar::resolve(&editor, filter));
+            }
+            Ok(editor)
+        })
     }
     pub fn discover_cli_filter_group(
         &self,
@@ -111,7 +147,6 @@ impl AtlasAppService {
             }
             let editor = crate::discovery::filter_editor_view(
                 catalog,
-                &[],
                 retrieval.artifact_generation()?,
                 vec![],
             )?;
@@ -163,84 +198,142 @@ impl AtlasAppService {
     ) -> AppServiceResult<FilterValueListView> {
         execution.check()?;
         let projection_execution = execution.clone();
-        match request {
-            DiscoverFilterValuesRequest::Contextual {
-                only_matching,
-                context,
-                field_id,
-                clause_id,
-                text: value_text,
-                offset,
-                limit,
-            } => {
-                let context = context_parts(*context)?;
-                self.with_workspace(execution, move |workspace| {
-                    let (keys, generation) = context.admit(workspace)?;
-                    let retrieval = workspace.retrieval_mut();
-                    let resolved =
-                        retrieval.resolve_search_profile(context.search_profile.as_ref(), false)?;
-                    let outcome = retrieval.discover_filter_values(SearchValues {
-                        only_matching,
-                        field: &field_id,
-                        clause_id: clause_id.as_deref(),
-                        context: context.search(&keys, None),
-                        text: value_text.as_deref(),
-                        offset,
-                        limit,
-                    })?;
-                    projection_execution.check()?;
-                    let outcome = match outcome {
-                        QueryFacetOutcome::Available { value } => QueryFacetOutcome::Available {
-                            value: crate::definition_values::options(retrieval, value)?,
-                        },
-                        QueryFacetOutcome::Unavailable { reason } => {
-                            QueryFacetOutcome::Unavailable { reason }
-                        }
-                    };
-                    Ok(FilterValueListView::Contextual {
-                        outcome,
-                        search_profile: resolved,
-                        artifact_generation: generation,
-                    })
-                })
-            }
-            DiscoverFilterValuesRequest::Vocabulary {
-                expected_artifact_generation,
-                scope: vocabulary_scope,
-                field_id,
-                text,
-                offset,
-                limit,
-                selected_values,
-            } => self.with_workspace(execution, move |workspace| {
-                let keys = match &vocabulary_scope {
-                    FilterVocabularyScope::Artifact => None,
-                    FilterVocabularyScope::SavedList { list_ref } => {
-                        scoped_list_keys(workspace, Some(list_ref))?
-                    }
-                };
-                let retrieval = workspace.retrieval_mut();
-                let artifact_generation = retrieval.artifact_generation()?;
-                crate::connection_scope::check_generation(
-                    expected_artifact_generation.as_deref(),
-                    &artifact_generation,
-                )?;
-                let values = retrieval.discover_filter_vocabulary(SearchVocabulary {
-                    field: &field_id,
-                    scope: scope(&keys),
-                    text: text.as_deref(),
+        let (context, field_id, clause_id, text, offset, limit, only_matching, picker) =
+            match request {
+                DiscoverFilterValuesRequest::Contextual {
+                    only_matching,
+                    context,
+                    field_id,
+                    clause_id,
+                    text,
                     offset,
                     limit,
-                    selected_values: &selected_values,
-                })?;
-                projection_execution.check()?;
-                Ok(FilterValueListView::Vocabulary {
-                    artifact_generation,
+                } => (
+                    context,
+                    field_id,
+                    clause_id,
+                    text,
+                    offset,
+                    limit,
+                    only_matching,
+                    None,
+                ),
+                DiscoverFilterValuesRequest::Picker {
+                    context,
+                    field_id,
+                    clause_id,
+                    text,
+                    offset,
+                    limit,
+                    selected_values,
+                } => (
+                    context,
+                    field_id,
+                    clause_id,
+                    text,
+                    offset,
+                    limit,
+                    true,
+                    Some(selected_values),
+                ),
+                DiscoverFilterValuesRequest::Vocabulary {
+                    expected_artifact_generation,
                     scope: vocabulary_scope,
-                    values: crate::definition_values::vocabulary(retrieval, values)?,
-                })
-            }),
-        }
+                    field_id,
+                    text,
+                    offset,
+                    limit,
+                    selected_values,
+                } => {
+                    return self.with_workspace(execution, move |workspace| {
+                        let artifact_generation = check_generation(
+                            workspace.retrieval(),
+                            expected_artifact_generation.as_deref(),
+                        )?;
+                        let keys = match &vocabulary_scope {
+                            FilterVocabularyScope::Artifact => None,
+                            FilterVocabularyScope::SavedList { list_ref } => {
+                                scoped_list_keys(workspace, Some(list_ref))?
+                            }
+                        };
+                        let retrieval = workspace.retrieval_mut();
+                        let values = retrieval.discover_filter_vocabulary(SearchVocabulary {
+                            field: &field_id,
+                            scope: scope(&keys),
+                            text: text.as_deref(),
+                            offset,
+                            limit,
+                            selected_values: &selected_values,
+                        })?;
+                        projection_execution.check()?;
+                        Ok(FilterValueListView::Vocabulary {
+                            artifact_generation,
+                            search_profile: None,
+                            scope: vocabulary_scope,
+                            values: crate::definition_values::vocabulary(retrieval, values)?,
+                        })
+                    });
+                }
+            };
+        let context = context_parts(*context)?;
+        self.with_workspace(execution, move |workspace| {
+            let (keys, generation) = context.admit(workspace)?;
+            let retrieval = workspace.retrieval_mut();
+            let resolved =
+                retrieval.resolve_search_profile(context.search_profile.as_ref(), false)?;
+            let outcome = retrieval.discover_filter_values(SearchValues {
+                only_matching,
+                field: &field_id,
+                clause_id: clause_id.as_deref(),
+                context: context.search(&keys, None),
+                text: text.as_deref(),
+                offset,
+                limit,
+            })?;
+            projection_execution.check()?;
+            let outcome = match (outcome, picker) {
+                (QueryFacetOutcome::Available { value }, _) => QueryFacetOutcome::Available {
+                    value: crate::definition_values::options(retrieval, value)?,
+                },
+                (QueryFacetOutcome::Unavailable { reason }, None) => {
+                    QueryFacetOutcome::Unavailable { reason }
+                }
+                (QueryFacetOutcome::Unavailable { .. }, Some(selected_values)) => {
+                    // Vocabulary is independent of the expression and connection.
+                    // Keep the saved-list boundary in this same admitted session.
+                    let keys = if context.connection_scope.is_some() {
+                        scoped_list_keys(workspace, context.list_ref.as_deref())?
+                    } else {
+                        keys
+                    };
+                    let retrieval = workspace.retrieval_mut();
+                    let values = retrieval.discover_filter_vocabulary(SearchVocabulary {
+                        field: &field_id,
+                        scope: scope(&keys),
+                        text: text.as_deref(),
+                        offset,
+                        limit,
+                        selected_values: &selected_values,
+                    })?;
+                    projection_execution.check()?;
+                    return Ok(FilterValueListView::Vocabulary {
+                        artifact_generation: generation,
+                        search_profile: Some(resolved),
+                        scope: context
+                            .list_ref
+                            .map_or(FilterVocabularyScope::Artifact, |list_ref| {
+                                FilterVocabularyScope::SavedList { list_ref }
+                            }),
+                        values: crate::definition_values::vocabulary(retrieval, values)?,
+                    });
+                }
+            };
+            Ok(FilterValueListView::Contextual {
+                outcome,
+                search_profile: resolved,
+                artifact_generation: generation,
+            })
+        })
     }
     pub fn discover_filter_counts(
         &self,
@@ -270,6 +363,31 @@ impl AtlasAppService {
         })
     }
 }
+fn applicable(field: &atlas_domain::QueryFieldDefinition, families: &[String]) -> bool {
+    field.scope.is_some()
+        || families.is_empty()
+        || field.family_types.is_empty()
+        || field
+            .family_types
+            .iter()
+            .any(|family| families.contains(family))
+}
+
+fn excluded_fields(
+    retrieval: &mut atlas_search::AtlasRetrievalService,
+    expression: &QueryPredicate,
+) -> AppServiceResult<Vec<String>> {
+    let valid = retrieval
+        .validate_filter(expression)
+        .is_ok()
+        .then_some(expression);
+    let families = editor_values(retrieval, "source.type", valid)?;
+    Ok(atlas_search::field_definitions()?
+        .filter(|field| crate::discovery::visible_field(field) && !applicable(field, &families))
+        .map(|field| field.id.clone())
+        .collect())
+}
+
 fn enrich_editor(
     retrieval: &mut atlas_search::AtlasRetrievalService,
     mut editor: FilterEditorView,
@@ -277,14 +395,7 @@ fn enrich_editor(
 ) -> AppServiceResult<FilterEditorView> {
     let families = editor_values(retrieval, "source.type", filter)?;
     for field in editor.groups.iter_mut().flat_map(|group| &mut group.fields) {
-        field.applicable = field.definition.scope.is_some()
-            || families.is_empty()
-            || field.definition.family_types.is_empty()
-            || field
-                .definition
-                .family_types
-                .iter()
-                .any(|family| families.contains(family));
+        field.applicable = applicable(&field.definition, &families);
         if field.definition.id == "kind" {
             let packs = retrieval.journal_kind_packs()?;
             field.choices.extend(packs.iter().map(|(pack, _)| {
@@ -349,13 +460,13 @@ impl DiscoveryContext {
         &self,
         workspace: &mut atlas_runtime::WorkspaceRead,
     ) -> AppServiceResult<(Option<Vec<RecordKey>>, String)> {
+        let generation =
+            check_generation(workspace.retrieval(), self.expected_generation.as_deref())?;
         let keys = discovery_keys(
             workspace,
             self.list_ref.as_deref(),
             self.connection_scope.as_ref(),
         )?;
-        let generation =
-            check_generation(workspace.retrieval(), self.expected_generation.as_deref())?;
         Ok((keys, generation))
     }
 
@@ -419,11 +530,11 @@ fn discovery_keys(
     list_ref: Option<&str>,
     connection: Option<&atlas_app_model::SearchConnectionScope>,
 ) -> AppServiceResult<Option<Vec<RecordKey>>> {
-    let list = scoped_list_keys(workspace, list_ref)?;
     let connected = connection
         .map(|context| crate::connection_scope::resolve_connection_scope(workspace, context))
         .transpose()?
         .and_then(|scope| scope.keys);
+    let list = scoped_list_keys(workspace, list_ref)?;
     Ok(match (list, connected) {
         (Some(list), Some(connected)) => {
             let allowed: std::collections::BTreeSet<_> = connected.into_iter().collect();
@@ -566,7 +677,6 @@ mod tests {
             include_search_toolbar: false,
             expected_artifact_generation: None,
             filter: None,
-            selected_field_ids: vec!["defenses.hp.maximum".into()],
         }
     }
 
@@ -579,13 +689,15 @@ mod tests {
             json!({"kind":"in","clause_id":"invalid","field":"kind","values":["rule"]}),
         ] {
             let predicate: QueryPredicate = serde_json::from_value(input).unwrap();
-            assert!(
-                !f.worker
-                    .validate_filter(predicate.clone())
+            assert!(!{
+                let filter = predicate.clone();
+                f.worker
+                    .with_retrieval(
+                        &crate::ReadExecutionContext::uncancellable(),
+                        move |reader| Ok(reader.validate_filter(&filter).is_ok()),
+                    )
                     .unwrap()
-                    .errors
-                    .is_empty()
-            );
+            });
             let search_error = f
                 .worker
                 .search_page(
@@ -654,7 +766,6 @@ mod tests {
                     )
                     .unwrap(),
                 ),
-                selected_field_ids: vec![],
             })
             .unwrap();
         let fields: Vec<_> = editor
@@ -688,6 +799,125 @@ mod tests {
             .unwrap();
         assert_eq!(duration.unit_fields.len(), 4);
         assert_eq!(duration.label, "Duration");
+    }
+
+    #[test]
+    fn applicability_matches_root_editor_exclusions_and_uses_kind_only_for_empty_results() {
+        let f = fixture_worker();
+        let kind = json!({"kind":"in","field":"kind","values":["creature"]});
+        let editor = f
+            .worker
+            .discover_filter_editor(DiscoverFilterEditorRequest {
+                filter: Some(serde_json::from_value(kind.clone()).unwrap()),
+                ..editor_request()
+            })
+            .unwrap();
+        let mut expected: Vec<_> = editor
+            .groups
+            .iter()
+            .flat_map(|group| &group.fields)
+            .filter(|field| field.definition.scope.is_none() && !field.applicable)
+            .map(|field| field.definition.id.clone())
+            .collect();
+        expected.sort();
+        assert!(!expected.is_empty());
+        let no_results = json!({"kind":"boolean_constant","value":false});
+        for (expression, fallback_kind, expected_ids) in [
+            (&no_results, None, vec![]),
+            (&no_results, Some(&kind), expected.clone()),
+            (&kind, Some(&no_results), expected),
+        ] {
+            let intent = serde_json::from_value(json!({
+                "expression":expression, "fallback_kind":fallback_kind,
+                "expected_artifact_generation": editor.artifact_generation,
+            }))
+            .unwrap();
+            let response = f
+                .worker
+                .filter_editor(intent, &ReadExecutionContext::uncancellable())
+                .unwrap();
+            let FilterEditorResponse::Applicability(mut view) = response else {
+                panic!("expected narrow response")
+            };
+            view.excluded_field_ids.sort();
+            assert_eq!(view.artifact_generation, editor.artifact_generation);
+            assert_eq!(view.excluded_field_ids, expected_ids);
+        }
+    }
+
+    #[test]
+    fn filter_hints_preserve_executable_fields_and_distinguish_authored_conditions() {
+        let catalog = discover_filter_fields().unwrap();
+        let editor =
+            crate::discovery::filter_editor_view(catalog.clone(), String::new(), vec![]).unwrap();
+        assert_eq!(catalog.version, editor.catalog_version);
+        let definitions: BTreeMap<_, _> =
+            catalog.fields.iter().map(|d| (d.id.as_str(), d)).collect();
+        let fields: BTreeMap<_, _> = editor
+            .groups
+            .iter()
+            .flat_map(|group| &group.fields)
+            .map(|field| (field.definition.id.as_str(), field))
+            .collect();
+        for (&id, field) in &fields {
+            assert_eq!(&field.definition, definitions[id]);
+            assert_eq!(
+                field.existing_only,
+                matches!(
+                    id,
+                    "spell.defense.save" | "spell.damage" | "spell.duration_text"
+                )
+            );
+            if field.definition.scope.is_some() {
+                assert!(field.actor_metric.is_none());
+            }
+        }
+        for id in ["spell.defense.save", "spell.damage", "spell.duration_text"] {
+            assert!(fields[id].existing_only);
+        }
+        for id in [
+            "spell.saving_throws",
+            "spell.damage_types",
+            "spell.duration.minutes",
+        ] {
+            assert!(!fields[id].existing_only);
+        }
+        let category = fields["campaign_feature.category"]
+            .contextual_label
+            .as_ref()
+            .unwrap();
+        assert_eq!(category.menu, "Category");
+        assert_eq!(category.row, "Feature category");
+        use atlas_app_model::{FilterMetricKind::*, FilterMetricMeasure::*};
+        for (id, kind, entity, label, measure) in [
+            (
+                "abilities.str.modifier",
+                Ability,
+                "str",
+                "Strength",
+                Modifier,
+            ),
+            (
+                "skills.athletics.modifier",
+                Skill,
+                "athletics",
+                "Athletics",
+                Modifier,
+            ),
+            (
+                "skills.athletics.rank",
+                Skill,
+                "athletics",
+                "Athletics",
+                Rank,
+            ),
+        ] {
+            let metric = fields[id].actor_metric.as_ref().unwrap();
+            assert_eq!(metric.kind, kind);
+            assert_eq!(metric.entity, entity);
+            assert_eq!(metric.entity_label, label);
+            assert_eq!(metric.measure, measure);
+        }
     }
 
     #[test]
@@ -730,17 +960,21 @@ mod tests {
         };
         assert!(
             f.worker
-                .validate_filter(includes(vec!["fire"]))
+                .with_retrieval(
+                    &crate::ReadExecutionContext::uncancellable(),
+                    move |reader| Ok(reader.validate_filter(&includes(vec!["fire"])).is_ok())
+                )
                 .unwrap()
-                .errors
-                .is_empty()
         );
         assert!(
             !f.worker
-                .validate_filter(includes(vec!["fire", "magical"]))
+                .with_retrieval(
+                    &crate::ReadExecutionContext::uncancellable(),
+                    move |reader| Ok(reader
+                        .validate_filter(&includes(vec!["fire", "magical"]))
+                        .is_ok())
+                )
                 .unwrap()
-                .errors
-                .is_empty()
         );
     }
 }

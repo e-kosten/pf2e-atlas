@@ -100,7 +100,8 @@ impl From<LocalStateError> for AppServiceError {
         let code = match &error {
             LocalStateError::RecordAdditionConflict => AppErrorCode::EncounterAdditionConflict,
             LocalStateError::EncounterBoundaryConflict => AppErrorCode::EncounterTurnConflict,
-            LocalStateError::InvalidRecordAddition(_)
+            LocalStateError::SavedRange(_)
+            | LocalStateError::InvalidRecordAddition(_)
             | LocalStateError::InvalidDifficultyReference(_)
             | LocalStateError::InvalidParty(_)
             | LocalStateError::InvalidSlug { .. }

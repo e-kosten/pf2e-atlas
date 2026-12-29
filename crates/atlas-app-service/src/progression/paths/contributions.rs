@@ -326,7 +326,19 @@ pub(in crate::progression) fn inherit(
             ..
         } => Some(page),
         ProgressionResult::Overview(view) => view.outgoing.as_mut(),
-        _ => None,
+        ProgressionResult::Graph {
+            direction: ProgressionPathDirection::Incoming,
+            ..
+        }
+        | ProgressionResult::GraphRoot { .. }
+        | ProgressionResult::Prerequisites { .. }
+        | ProgressionResult::AvailableThrough(_)
+        | ProgressionResult::AccessProviders { .. }
+        | ProgressionResult::AncestryRoutes { .. }
+        | ProgressionResult::SearchMatches(_)
+        | ProgressionResult::DirectOptions { .. }
+        | ProgressionResult::Pool(_)
+        | ProgressionResult::RequiredBy { .. } => None,
     }) else {
         return Ok(());
     };

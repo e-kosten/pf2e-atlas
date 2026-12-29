@@ -12,7 +12,7 @@ import {
 } from "./useReferenceReading";
 
 import { recordDetailQueryOptions } from "./recordDetailQuery";
-import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
+import type { RecordDetailView } from "../../generated/atlas";
 
 type Selection = {
   request: ReadingRequest;
@@ -24,6 +24,7 @@ type Attempt = Selection & {
   ticket: number;
   epoch: number | string;
   origin: ReadingRequest | null;
+  options: ReferenceReading["parentQueryOptions"];
   loading: boolean;
   slow: boolean;
   error: Error | null;
@@ -47,13 +48,14 @@ export function usePreparedReferenceSelection(
       sequence.current += 1;
       clearTimeout(timer.current);
     },
-    [enabled, epoch, generation, reading.request],
+    [enabled, epoch, generation, reading.request, reading.parentQueryOptions],
   );
   const current =
     enabled &&
     attempt?.epoch === epoch &&
     attempt.generation === generation &&
-    attempt.origin === reading.request
+    attempt.origin === reading.request &&
+    attempt.options === reading.parentQueryOptions
       ? attempt
       : null;
   if (attempt && !current) setAttempt(null);
@@ -67,6 +69,7 @@ export function usePreparedReferenceSelection(
       ticket,
       epoch,
       origin: reading.request,
+      options: reading.parentQueryOptions,
       loading: true,
       slow: false,
       error: null,
@@ -85,16 +88,8 @@ export function usePreparedReferenceSelection(
         (query) => client.getQueryCache().get(query.queryHash) === query,
       );
     async function prepareDocument(
-      navigation: RecordNavigationView,
-      documentGeneration = selection.generation,
-      fields?: string[],
+      options: ReturnType<typeof recordDetailQueryOptions>,
     ) {
-      const options = recordDetailQueryOptions(
-        navigation.record_key,
-        navigation,
-        documentGeneration,
-        fields,
-      );
       const promise = client.fetchQuery({ ...options, retry: false });
       const sourceQuery = client
         .getQueryCache()
@@ -111,12 +106,17 @@ export function usePreparedReferenceSelection(
     }
     try {
       const parent = await prepareDocument(
-        selection.request.navigation,
-        selection.generation,
-        selection.request.fields,
+        reading.parentQueryOptions(selection.request, selection.generation),
       );
       const fallback = referenceReadingFallback(selection.request, parent);
-      if (fallback) await prepareDocument(fallback, parent.artifact_generation);
+      if (fallback)
+        await prepareDocument(
+          recordDetailQueryOptions(
+            fallback.record_key,
+            fallback,
+            parent.artifact_generation,
+          ),
+        );
       if (!isCurrent()) throw new CancelledError();
       // React batches these updates: the candidate, reading address and already
       // cached exact document become visible together, with no loading shell.

@@ -1,7 +1,7 @@
 //! Build orchestration: source admission, preparation, inference, atomic publication.
 use crate::source::localization::LocalizationCatalog;
 use crate::{
-    BuildArtifactOptions, BuildArtifactReport, IngestError, SourceFingerprint,
+    BuildArtifactOptions, BuildArtifactReport, IngestError, SourceEvidence, SourceFingerprint,
     source_fingerprint::SourceCapture, source_git_commit_if_clean,
 };
 use atlas_index::{
@@ -95,7 +95,7 @@ pub(crate) fn build_context(
         format_version: ARTIFACT_FORMAT_VERSION,
         snapshot_version: atlas_foundry_model::SNAPSHOT_VERSION,
         source_contract: atlas_foundry_model::SOURCE_CONTRACT_ID.into(),
-        source_revision: inputs.source_revision.clone(),
+        source_revision: inputs.publication_revision().map(str::to_owned),
         source_fingerprint: fingerprint.value.clone(),
         source_file_count: fingerprint.file_count,
         indexing_locale: catalog.locale.clone(),
@@ -121,7 +121,8 @@ pub(crate) fn build_context(
 pub struct CapturedBuildInputs {
     options: BuildArtifactOptions,
     capture: SourceCapture,
-    source_revision: Option<String>,
+    origin: Option<String>,
+    complete_pin: bool,
     reference_supplement: crate::reference_supplement::ReferenceSupplementCapture,
     reference_inputs_identity: String,
     reference_notices: crate::reference_notices::CapturedReferenceNotices,
@@ -143,49 +144,58 @@ fn captured_pack_systems(capture: &SourceCapture) -> BTreeMap<String, Option<Str
     }
     systems
 }
-/// How to attribute the files read by the build.
-#[derive(Clone, Copy)]
-pub enum SourceRevision<'a> {
-    DetectGit,
-    Verified(&'a str),
-    Unspecified,
-}
-
 impl CapturedBuildInputs {
     pub fn capture(options: BuildArtifactOptions) -> Result<Self, IngestError> {
-        Self::capture_with_revision(options, SourceRevision::DetectGit)
+        Self::capture_with_evidence(options, SourceEvidence::DetectGit)
     }
 
     /// Capture inputs from a managed snapshot whose revision the caller verified.
-    pub fn capture_with_revision(
+    pub fn capture_with_evidence(
         options: BuildArtifactOptions,
-        revision: SourceRevision<'_>,
+        evidence: SourceEvidence,
     ) -> Result<Self, IngestError> {
         Self::capture_with_inputs(
             options,
-            revision,
+            evidence,
             &atlas_record::progression::REFERENCE_INPUTS,
         )
     }
 
     fn capture_with_inputs(
         options: BuildArtifactOptions,
-        revision: SourceRevision<'_>,
+        evidence: SourceEvidence,
         progression: &[&str],
     ) -> Result<Self, IngestError> {
         let started = Instant::now();
-        let before = match revision {
-            SourceRevision::DetectGit => source_git_commit_if_clean(&options.source_root).ok(),
-            SourceRevision::Verified(revision) => Some(revision.to_owned()),
-            SourceRevision::Unspecified => None,
+        use atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT as PIN;
+        let detect_git = matches!(evidence, SourceEvidence::DetectGit);
+        let (mut tree, origin) = match evidence {
+            SourceEvidence::DetectGit => {
+                let origin = source_git_commit_if_clean(&options.source_root).ok();
+                let tree = (origin.as_deref() == Some(PIN))
+                    .then(|| {
+                        crate::source_evidence::SourceInventory::scan(&options.source_root)
+                            .and_then(crate::source_evidence::SourceInventory::verify)
+                            .map_err(IngestError::SourceUnavailable)
+                    })
+                    .transpose()?;
+                (tree, origin)
+            }
+            SourceEvidence::Verified(tree) => (Some(tree), Some(PIN.to_owned())),
+            SourceEvidence::Unspecified => (None, None),
         };
-        let capture =
-            SourceCapture::capture(&options.source_root, options.manifest_path.as_deref())?;
-        let source_revision = before.filter(|before| {
-            !matches!(revision, SourceRevision::DetectGit)
+        let capture = SourceCapture::capture_with_evidence(
+            &options.source_root,
+            options.manifest_path.as_deref(),
+            tree.as_mut(),
+        )?;
+        let origin = origin.filter(|before| {
+            !detect_git
                 || source_git_commit_if_clean(&options.source_root)
                     .is_ok_and(|after| after == *before)
         });
+        let complete_pin =
+            tree.is_some() && capture.manifest_path == options.source_root.join("system.pf2e.json");
         crate::source_compatibility::validate_parsed_manifest(
             &capture.manifest_path,
             &capture.manifest().manifest,
@@ -202,7 +212,8 @@ impl CapturedBuildInputs {
         let reference_notices = crate::reference_notices::CapturedReferenceNotices::capture(
             &options.source_root,
             package,
-            source_revision.as_deref(),
+            origin.as_deref(),
+            tree.as_mut(),
         )?;
         let reference_inputs_identity = {
             use sha2::{Digest, Sha256};
@@ -228,7 +239,8 @@ impl CapturedBuildInputs {
         Ok(Self {
             options,
             capture,
-            source_revision,
+            origin,
+            complete_pin,
             reference_supplement,
             reference_inputs_identity,
             reference_notices,
@@ -237,8 +249,28 @@ impl CapturedBuildInputs {
     pub(crate) fn reference_pack_systems(&self) -> BTreeMap<String, Option<String>> {
         captured_pack_systems(&self.capture)
     }
-    pub(crate) fn source_revision(&self) -> Option<&str> {
-        self.source_revision.as_deref()
+    pub(crate) fn source_origin(&self) -> Option<&str> {
+        self.origin.as_deref()
+    }
+    pub fn indexing_locale(&self) -> &str {
+        &self.options.locale
+    }
+    pub fn is_complete_pin(&self) -> bool {
+        self.complete_pin
+    }
+    fn publication_revision(&self) -> Option<&str> {
+        let pin = atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT;
+        if self.complete_pin {
+            Some(pin)
+        } else {
+            self.source_origin().filter(|origin| *origin != pin)
+        }
+    }
+    #[cfg(test)]
+    pub(crate) fn seed_fixture(options: BuildArtifactOptions) -> Result<Self, IngestError> {
+        let mut inputs = Self::capture(options)?;
+        inputs.complete_pin = true;
+        Ok(inputs)
     }
     pub(crate) fn reference_notices(&self) -> &crate::reference_notices::CapturedReferenceNotices {
         &self.reference_notices
@@ -365,18 +397,18 @@ pub(crate) fn build_artifact(
     schema: u32,
     options: BuildArtifactOptions,
 ) -> Result<BuildArtifactReport, IngestError> {
-    build_artifact_with_revision(workspace, schema, options, SourceRevision::DetectGit)
+    build_artifact_with_evidence(workspace, schema, options, SourceEvidence::DetectGit)
 }
 
-pub fn build_artifact_with_revision(
+pub fn build_artifact_with_evidence(
     workspace: &atlas_storage::Workspace,
     schema: u32,
     options: BuildArtifactOptions,
-    revision: SourceRevision<'_>,
+    evidence: SourceEvidence,
 ) -> Result<BuildArtifactReport, IngestError> {
     let started = Instant::now();
     let (owner, scratch) = begin_build(workspace, schema, &options, None)?;
-    let inputs = CapturedBuildInputs::capture_with_revision(options, revision)?;
+    let inputs = CapturedBuildInputs::capture_with_evidence(options, evidence)?;
     finish_build(
         workspace,
         schema,
@@ -391,7 +423,7 @@ pub fn build_artifact_with_revision(
 pub fn rebuild_artifact(
     repair: atlas_storage::ReferenceRepair<'_>,
     options: BuildArtifactOptions,
-    revision: SourceRevision<'_>,
+    evidence: SourceEvidence,
 ) -> Result<BuildArtifactReport, IngestError> {
     let mut options = options;
     let started = Instant::now();
@@ -405,7 +437,7 @@ pub fn rebuild_artifact(
     }
     options.reuse_passage_layouts = false;
     let scratch = atlas_index::BuildScratch::new(owner).map_err(index_error)?;
-    let inputs = CapturedBuildInputs::capture_with_revision(options, revision)?;
+    let inputs = CapturedBuildInputs::capture_with_evidence(options, evidence)?;
     finish_build(
         &workspace,
         schema,
@@ -531,6 +563,10 @@ fn finish_build(
         None => atlas_index::ReferenceReuseReader::new(workspace, schema).map_err(index_error)?,
     };
     let phase_started = Instant::now();
+    inputs
+        .capture
+        .check_selection(&inputs.options.source_root)?;
+    inputs.reference_notices.check_selection()?;
     let prepared = crate::product_preparation::prepare(inputs, &reuse, scratch.path())?;
     let options = &inputs.options;
     tracing::info!(target:"atlas_build_diagnostic",stage="source_preparation",elapsed_ms=phase_started.elapsed().as_secs_f64()*1000.,"Completed ingest phase");
@@ -684,12 +720,12 @@ fn capture_fingerprints_every_progression_catalog_with_the_source_held_fixed() {
     };
     let inputs = atlas_record::progression::REFERENCE_INPUTS;
     let original =
-        CapturedBuildInputs::capture_with_revision(options.clone(), SourceRevision::Unspecified)
+        CapturedBuildInputs::capture_with_evidence(options.clone(), SourceEvidence::Unspecified)
             .unwrap();
     let hash = |values: &[&str]| {
         CapturedBuildInputs::capture_with_inputs(
             options.clone(),
-            SourceRevision::Unspecified,
+            SourceEvidence::Unspecified,
             values,
         )
         .unwrap()

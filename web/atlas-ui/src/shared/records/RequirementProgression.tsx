@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { isCollection, progressionContextQuery } from "./progressionContextQueries";
 import { ProgressionPathSections } from "./progressionContext";
 import { ChoiceList } from "./ChoiceProgression";
@@ -43,7 +44,6 @@ import {
 } from "./progressionSections";
 
 import type { ProgressionMode } from "../../app/progressionLocation";
-import { useAtlasRouter } from "../../app/router";
 import type {
   ProgressionGraphLinkView,
   ProgressionPathDirection,
@@ -119,7 +119,7 @@ export function RequirementProgression({
   onReload: () => void;
   renderLayout: WorkspaceProgressionLayout;
 }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const client = useQueryClient();
   const readingVisit = useRecordReadingVisit();
   const graphVisit = scopeProgressionVisit(router, visit);

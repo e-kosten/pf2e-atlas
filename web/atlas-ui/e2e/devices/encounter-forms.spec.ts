@@ -1,3 +1,5 @@
+import { addReviewedRecord } from "../reviewedAddition";
+import { addEncounterPc } from "../encounterPc";
 import { markdownSource } from "./markdownEditor";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
@@ -79,7 +81,7 @@ test("the hazard badge, reference and state action stay together through activat
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${path}/participants/record`, {
+    const added = await addReviewedRecord(page.request, path, {
       data: {
         request_id: crypto.randomUUID(),
         record_ref: "browser-hazards:chime00000000001",
@@ -132,7 +134,7 @@ test("overnight review reopens a stale draft and checks current values after a l
   ).json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   const add = async (name: string, hp: number) => {
-    const response = await page.request.post(`${path}/participants/manual`, {
+    const response = await addEncounterPc(page, path, {
       data: {
         display_name: name,
         max_hp: 30,
@@ -243,7 +245,7 @@ test("inline HP formulas stay bounded without displacing facts or actions", asyn
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Formula Hero",
             current_hp: 300,
@@ -418,7 +420,7 @@ test("persistent form uses visible workarea, flat DC, accessible damage row and 
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Form Hero",
             initiative: 20,
@@ -528,7 +530,7 @@ test("incomplete persistent damage is a reminder without eager errors or automat
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    await page.request.post(`${path}/participants/manual`, {
+    await addEncounterPc(page, path, {
       data: {
         display_name: "Reminder Hero",
         initiative: 20,
@@ -667,7 +669,7 @@ test("life status stays compact and stable while saving, without replacing the s
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/record`, {
+        await addReviewedRecord(page.request, path, {
           data: {
             request_id: crypto.randomUUID(),
             record_ref: "browser-actors:sentinel00000001",
@@ -794,7 +796,7 @@ test("overnight review preserves zero healing and unavailable HP through the rea
     ]) {
       expect(
         (
-          await page.request.post(`${path}/participants/manual`, {
+          await addEncounterPc(page, path, {
             data: { ...participant },
           })
         ).ok(),

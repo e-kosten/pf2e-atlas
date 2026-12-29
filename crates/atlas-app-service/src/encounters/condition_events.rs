@@ -315,6 +315,7 @@ impl AtlasAppService {
     pub fn pending_encounter_condition_consequences(
         &self,
         encounter_ref: &str,
+        expected_revision: Option<i64>,
     ) -> AppServiceResult<Vec<PendingConditionConsequenceView>> {
         self.with_state(|session| {
             let encounter = session
@@ -322,9 +323,9 @@ impl AtlasAppService {
                 .encounters()
                 .get(encounter_ref)?
                 .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
-            Ok(session
-                .local_state()?
-                .encounters()
+            super::review::check_saved(&encounter, encounter_ref, expected_revision)?;
+            let store = session.local_state()?.encounters();
+            let mut pending = store
                 .pending_condition_consequences(&encounter.encounter_key)?
                 .into_iter()
                 .filter_map(|pending| match pending.consequence {
@@ -332,14 +333,37 @@ impl AtlasAppService {
                         participant_key,
                         magnitude_increase,
                     } => Some(PendingConditionConsequenceView {
-                        condition_ref: ConditionRule::Drained.definition().record_key.into(),
+                        display_condition_id: None,
                         consequence_key: pending.consequence_key,
                         participant_key,
                         magnitude_increase,
                     }),
                     _ => None,
                 })
-                .collect())
+                .collect::<Vec<_>>();
+            if !pending.is_empty() {
+                let roster = store
+                    .get_with_participants(&encounter.encounter_key)?
+                    .ok_or_else(|| super::projection::encounter_not_found(encounter_ref))?;
+                for participant in roster.participants {
+                    let mut conditions = participant.conditions.iter().filter(|c| {
+                        c.condition_key.as_deref()
+                            == Some(ConditionRule::Drained.definition().record_key)
+                    });
+                    let mut losses = pending
+                        .iter_mut()
+                        .filter(|row| row.participant_key == participant.participant_key);
+                    if let (Some(condition), None, Some(loss), None) = (
+                        conditions.next(),
+                        conditions.next(),
+                        losses.next(),
+                        losses.next(),
+                    ) {
+                        loss.display_condition_id = Some(condition.condition_id);
+                    }
+                }
+            }
+            Ok(pending)
         })
     }
     pub fn resolve_encounter_drained_consequence(
@@ -1311,15 +1335,7 @@ mod lifecycle_event_tests {
             .unwrap()
             .encounter;
         worker
-            .add_encounter_manual_participant(
-                &encounter.encounter_key,
-                AddEncounterManualParticipantRequest {
-                    display_name: "PC".into(),
-                    max_hp: Some(10),
-                    current_hp: Some(10),
-                    initiative: None,
-                },
-            )
+            .seed_linked_pc(&encounter.encounter_key, "PC", Some(10), Some(10), None)
             .unwrap();
         let detail = worker.encounter(&encounter.encounter_key).unwrap();
         let participant = detail.participants[0].participant_key.clone();
@@ -1590,6 +1606,78 @@ mod lifecycle_event_tests {
         }
     }
     #[test]
+    fn repeated_and_detached_drained_losses_remain_separate_from_the_hp_queue() {
+        let (worker, key, participant) = fixture();
+        let losses = || {
+            worker
+                .pending_encounter_condition_consequences(&key, None)
+                .unwrap()
+        };
+        add(
+            &worker,
+            &key,
+            &participant,
+            ConditionRule::Drained,
+            "first",
+            Some(1),
+            ConditionEventIntentView::Apply,
+        );
+        let single = losses();
+        assert_eq!(single.len(), 1);
+        assert_eq!(
+            single[0].display_condition_id,
+            Some(worker.encounter(&key).unwrap().participants[0].conditions[0].condition_id)
+        );
+        add(
+            &worker,
+            &key,
+            &participant,
+            ConditionRule::Drained,
+            "second",
+            Some(3),
+            ConditionEventIntentView::Apply,
+        );
+        let repeated = losses();
+        assert_eq!(repeated.len(), 2);
+        assert_ne!(repeated[0].consequence_key, repeated[1].consequence_key);
+        assert!(
+            repeated
+                .iter()
+                .all(|loss| loss.display_condition_id.is_none())
+        );
+        let rows = worker
+            .encounter(&key)
+            .unwrap()
+            .participants
+            .remove(0)
+            .conditions;
+        for row in rows {
+            worker
+                .remove_encounter_participant_condition(
+                    &key,
+                    &participant,
+                    row.condition_id,
+                    RemoveEncounterParticipantConditionRequest {
+                        request_id: format!("detach-{}", row.condition_id),
+                        expected_encounter_revision: worker
+                            .encounter_revision(&key)
+                            .unwrap()
+                            .revision,
+                        intent: ConditionRemovalIntentView::RemoveEffect,
+                    },
+                )
+                .unwrap();
+        }
+        assert_eq!(losses(), repeated);
+        assert!(
+            worker
+                .pending_encounter_hp_lifecycle(&key, Default::default())
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
     fn missing_level_defers_drained_loss_and_resolution_retry_never_charges_twice() {
         let (worker, key, participant) = fixture();
         add(
@@ -1606,7 +1694,7 @@ mod lifecycle_event_tests {
             Some(10)
         );
         let pending = worker
-            .pending_encounter_condition_consequences(&key)
+            .pending_encounter_condition_consequences(&key, None)
             .unwrap();
         assert_eq!(pending.len(), 1);
         let request = ResolveDrainedConsequenceRequest {
@@ -1628,7 +1716,7 @@ mod lifecycle_event_tests {
         );
         assert!(
             worker
-                .pending_encounter_condition_consequences(&key)
+                .pending_encounter_condition_consequences(&key, None)
                 .unwrap()
                 .is_empty()
         );
@@ -1768,7 +1856,10 @@ mod lifecycle_event_tests {
             Some(0)
         );
         assert_eq!(
-            worker.pending_encounter_hp_lifecycle(&key).unwrap().len(),
+            worker
+                .pending_encounter_hp_lifecycle(&key, Default::default())
+                .unwrap()
+                .len(),
             1
         );
     }
@@ -1975,15 +2066,7 @@ mod lifecycle_event_tests {
     fn fascinated_subject_is_typed_scoped_and_independent_of_causal_origin() {
         let (worker, key, participant) = fixture();
         worker
-            .add_encounter_manual_participant(
-                &key,
-                AddEncounterManualParticipantRequest {
-                    display_name: "Originator".into(),
-                    max_hp: None,
-                    current_hp: None,
-                    initiative: None,
-                },
-            )
+            .seed_linked_pc(&key, "Originator", None, None, None)
             .unwrap();
         let origin = worker.encounter(&key).unwrap().participants[1]
             .participant_key
@@ -2172,7 +2255,7 @@ mod lifecycle_event_tests {
                 .is_err()
         );
         let pending = worker
-            .pending_encounter_condition_consequences(&key)
+            .pending_encounter_condition_consequences(&key, None)
             .unwrap()
             .remove(0);
         let mut request = ResolveDrainedConsequenceRequest {
@@ -2212,7 +2295,7 @@ mod lifecycle_event_tests {
         );
         assert!(
             worker
-                .pending_encounter_condition_consequences(&key)
+                .pending_encounter_condition_consequences(&key, None)
                 .unwrap()
                 .is_empty()
         );
@@ -2291,7 +2374,7 @@ mod lifecycle_event_tests {
         );
         assert!(
             worker
-                .pending_encounter_hp_lifecycle(&key)
+                .pending_encounter_hp_lifecycle(&key, Default::default())
                 .unwrap()
                 .is_empty()
         );

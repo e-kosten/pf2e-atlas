@@ -16,7 +16,7 @@ mod discovery;
 pub use creature_families::{
     CreatureAdjustment, CreatureDisplay, CreatureFamilyMember, CreatureFamilyRecord,
     CreatureFamilyRecords, CreatureScenarioUse, NamedCreatureLinks, creature_display,
-    creature_token_name,
+    creature_displays, creature_token_name,
 };
 mod error;
 mod graph;
@@ -107,7 +107,9 @@ pub use traits::{
     TraitMembershipResult,
 };
 
-pub use atlas_index::query::has_award_filter;
+pub use atlas_index::query::{
+    ActorFilterMetric, actor_filter_metrics, field_definitions, has_award_filter,
+};
 pub use atlas_index::{RelationshipOccurrencePage, RelationshipOccurrencePageRequest};
 
 #[cfg(test)]

@@ -1,3 +1,4 @@
+import { readEncounterReview } from "./reviewSnapshot";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { persistentReviewQuery } from "./usePersistentReview";
 import { conditionLifecycleQuery } from "./conditionLifecycleQuery";
@@ -8,6 +9,8 @@ import type {
   RollOutcome,
 } from "../../generated/atlas";
 import { useEffect, useRef, useState } from "react";
+import { encounterKeys } from "../../shared/queries/savedQueries";
+import type { EncounterDetailView } from "../../generated/atlas";
 import { getEncounterTurnReview } from "../../api/atlasApi";
 import type {
   EncounterMutationCommand,
@@ -19,21 +22,33 @@ type CommittedAdvance = { receipt: AdvanceEncounterTurnView; refreshed: boolean 
 /** One notification for the completed turn boundary; closing has no gameplay effect. */
 export function useEncounterTurnReview({
   encounterRef,
+  enabled = true,
   mutations,
   onAdvance,
   expectedRevision,
+  generation = null,
   onFinish,
   onPresent,
 }: {
   encounterRef: string;
+  enabled?: boolean;
   expectedRevision: number;
+  generation?: string | null;
   mutations: ReturnType<typeof useEncounterMutations>;
   onAdvance: (expectedRevision: number) => Promise<CommittedAdvance | undefined>;
   onFinish?: () => void;
   onPresent?: (participantKey: string, event: ConditionTurnEvent) => void;
 }) {
   const client = useQueryClient();
-  const key = ["encounter-turn-review", encounterRef, expectedRevision.toString()];
+  const reviewOptions = (revision: number) => ({
+    queryKey: ["encounter-turn-review", encounterRef, revision.toString()],
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      readEncounterReview(client, encounterRef, revision, undefined, () =>
+        getEncounterTurnReview(encounterRef, signal, revision),
+      ),
+    staleTime: 1_000,
+    retry: false,
+  });
   const [preparing, setPreparing] = useState(false);
   const [open, setOpen] = useState(false);
   const [event, setEvent] = useState<ConditionTurnEvent>("end");
@@ -58,9 +73,8 @@ export function useEncounterTurnReview({
     };
   }, []);
   const review = useQuery({
-    queryKey: key,
-    queryFn: () => getEncounterTurnReview(encounterRef),
-    retry: false,
+    ...reviewOptions(expectedRevision),
+    enabled,
     placeholderData: (previous, query) =>
       query?.queryKey[1] === encounterRef ? previous : undefined,
   });
@@ -88,6 +102,10 @@ export function useEncounterTurnReview({
       if (!pending.followedAfterReadFailure) onFinish?.();
       return;
     }
+    const owner = client.getQueryData<EncounterDetailView>(
+      encounterKeys.detail(encounterRef),
+    );
+    const currentGeneration = owner ? (owner.artifact_generation ?? null) : generation;
     const reads: Promise<unknown>[] = [];
     if (
       outgoing &&
@@ -101,6 +119,7 @@ export function useEncounterTurnReview({
             outgoing.participant_key,
             data.expected_revision,
             outgoing.boundary_key,
+            currentGeneration,
           ),
         ),
       );
@@ -116,6 +135,7 @@ export function useEncounterTurnReview({
             participantKey,
             data.expected_revision,
             outgoing!.boundary_key,
+            currentGeneration,
           ),
         ),
       );
@@ -134,14 +154,17 @@ export function useEncounterTurnReview({
   };
   const refresh = async (afterAdvance = false) => {
     try {
-      if (afterAdvance) {
-        // The availability read may have started before this advance committed.
-        await client.cancelQueries({ queryKey: key, exact: true });
-      }
+      // The runner may already have rebound to the new revision. Share that
+      // request even when the command captured an earlier render.
+      const canonical = client.getQueryData<EncounterDetailView>(
+        encounterKeys.detail(encounterRef),
+      );
+      const options = reviewOptions(canonical?.revision ?? expectedRevision);
+      if (afterAdvance && !canonical)
+        await client.cancelQueries({ queryKey: options.queryKey, exact: true });
       const data = await client.fetchQuery({
-        queryKey: key,
-        queryFn: () => getEncounterTurnReview(encounterRef),
-        staleTime: 0,
+        ...options,
+        staleTime: canonical && afterAdvance ? options.staleTime : 0,
       });
       if (active.current) {
         setReadError(null);
@@ -222,11 +245,11 @@ export function useEncounterTurnReview({
       ) {
         setOutcomes((previous) => [...previous, ...rolls]);
       }
-      if (result.refreshed) await refresh();
+      if (result.refreshed) await refresh(true);
       return result.receipt;
     } catch (error) {
       const current = await mutations.retryRefresh();
-      if (current && active.current) await refresh();
+      if (current && active.current) await refresh(true);
       throw error;
     }
   };
@@ -245,7 +268,8 @@ export function useEncounterTurnReview({
     outcomes,
     data: review.data,
     error: readError ?? review.error,
-    loading: review.isFetching,
+    loading: review.isFetching || review.isPlaceholderData,
+    placeholder: review.isPlaceholderData,
     close: () => {
       if (!open) return;
       unseen.current = null;

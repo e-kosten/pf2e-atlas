@@ -1,11 +1,6 @@
-import {
-  act,
-  fireEvent,
-  render,
-  renderHook,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { RouterTestContext } from "../../test/router";
+import { renderWithAtlas as render } from "../../test/render";
+import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider, Grid } from "antd";
 import { StrictMode } from "react";
@@ -460,7 +455,9 @@ it("restores participant-bound facts after visiting an immutable reference and r
     {
       initialProps: { identity: "participant-a" },
       wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        <RouterTestContext>
+          <QueryClientProvider client={client}>{children}</QueryClientProvider>
+        </RouterTestContext>
       ),
     },
   );
@@ -481,21 +478,27 @@ it("restores participant-bound facts after visiting an immutable reference and r
     ),
   );
   expect(api.getRecordDetail).toHaveBeenCalledWith(
-    "rules:linked",
-    expect.objectContaining({ expected_artifact_generation: "generation-a" }),
+    expect.objectContaining({
+      record_key: "rules:linked",
+      expected_artifact_generation: "generation-a",
+    }),
     expect.any(AbortSignal),
   );
   act(() => result.current.readingHistory.onBack());
   await waitFor(() =>
     expect(result.current.detail?.presentation.identity.title).toBe("Adjusted Jaws"),
   );
-  expect(api.getRecordDetail.mock.calls.every(([key]) => key === "rules:linked")).toBe(
-    true,
-  );
+  expect(
+    api.getRecordDetail.mock.calls.every(
+      ([{ record_key: key }]) => key === "rules:linked",
+    ),
+  ).toBe(true);
   rerender({ identity: "participant-b" });
   expect(result.current.detail).toBeUndefined();
   expect(result.current.error?.message).toContain("participant has changed");
-  expect(api.getRecordDetail.mock.calls.every(([key]) => key === "rules:linked")).toBe(
-    true,
-  );
+  expect(
+    api.getRecordDetail.mock.calls.every(
+      ([{ record_key: key }]) => key === "rules:linked",
+    ),
+  ).toBe(true);
 });

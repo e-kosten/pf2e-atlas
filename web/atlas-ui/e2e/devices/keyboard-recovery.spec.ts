@@ -1,3 +1,4 @@
+import { addEncounterPc } from "../encounterPc";
 import { expect, test } from "@playwright/test";
 
 test("Escape closes the Sort mode menu before closing Sort and restoring focus", async ({
@@ -103,7 +104,7 @@ test("failed encounter removal keeps keyboard focus on the retry button", async 
   const { encounter } = await created.json();
   const detailPath = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${detailPath}/participants/manual`, {
+    const added = await addEncounterPc(page, detailPath, {
       data: { display_name: "Retry Hero", max_hp: 30, current_hp: 30 },
     });
     expect(added.ok()).toBeTruthy();
@@ -145,7 +146,7 @@ test("compact roster removal uses the row menu and returns focus after retry", a
       "Long named champion of the northern pass",
       "Next participant",
     ]) {
-      const added = await page.request.post(`${detailPath}/participants/manual`, {
+      const added = await addEncounterPc(page, detailPath, {
         data: { display_name, max_hp: 30, current_hp: 30 },
       });
       expect(added.ok()).toBe(true);
@@ -205,7 +206,7 @@ test("the Actions picker shows the selected row when reopened after a search", a
   const action = "bestiary-ability-glossary-srd:grab";
   await page.route("**/api/filters/values", async (route) => {
     const request = route.request().postDataJSON();
-    if (request.kind !== "contextual" || request.field_id !== "actions" || request.text)
+    if (request.kind !== "picker" || request.field_id !== "actions" || request.text)
       return route.continue();
     // The compact browser fixture has no resolved Actions options.
     const response = await route.fetch();

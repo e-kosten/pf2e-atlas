@@ -4,13 +4,13 @@ use atlas_app_model::{
     AddSavedListItemRequest, AppErrorCode, BatchAddSavedListItemsRequest, BatchSavedListItemInput,
     BatchSavedListItemMutationView, BatchSavedListItemOutcomeView, BatchSavedListItemResultView,
     CreateSavedListRequest, DeleteSavedListView, FilterSavedListRequest, ImportSavedListRequest,
-    ImportSavedListView, ImportedListResolutionView, RecordResolutionAmbiguousView,
-    RemoveSavedListItemRequest, ReorderSavedListItemRequest, SavedListDetailView,
-    SavedListExportDocumentView, SavedListExportItemView, SavedListExportListView,
-    SavedListIndexView, SavedListItemMutationOutcomeView, SavedListItemMutationView,
-    SavedListItemNoteView, SavedListItemSnapshotView, SavedListItemStatusView, SavedListItemView,
-    SavedListMutationView, SavedListSummaryView, UpdateSavedListItemNoteRequest,
-    UpdateSavedListRequest,
+    ImportSavedListView, ImportedListResolutionView, ListAttachmentView,
+    RecordResolutionAmbiguousView, RemoveSavedListItemRequest, ReorderSavedListItemRequest,
+    SavedListCreationView, SavedListDetailView, SavedListExportDocumentView,
+    SavedListExportItemView, SavedListExportListView, SavedListIndexView,
+    SavedListItemMutationOutcomeView, SavedListItemMutationView, SavedListItemNoteView,
+    SavedListItemSnapshotView, SavedListItemStatusView, SavedListItemView, SavedListMutationView,
+    SavedListSummaryView, UpdateSavedListItemNoteRequest, UpdateSavedListRequest,
 };
 use atlas_domain::RecordKey;
 use atlas_local_state::{
@@ -28,6 +28,11 @@ use time::format_description::well_known::Rfc3339;
 use crate::error::{AppServiceError, AppServiceResult};
 use crate::saved_edit::{SavedEditCheck, require_name};
 use crate::service::AtlasAppService;
+
+enum ListTarget {
+    Existing(String),
+    Create(CreateSavedListRequest),
+}
 
 impl AtlasAppService {
     pub fn saved_lists(&self, include_archived: bool) -> AppServiceResult<SavedListIndexView> {
@@ -51,9 +56,14 @@ impl AtlasAppService {
         })
     }
 
-    pub fn saved_list(&self, list_ref: &str) -> AppServiceResult<SavedListDetailView> {
+    fn saved_list(
+        &self,
+        list_ref: &str,
+        execution: &crate::ReadExecutionContext,
+    ) -> AppServiceResult<SavedListDetailView> {
         let list_ref = list_ref.to_owned();
-        self.with_saved_operation(move |runtime| {
+        let check = execution.clone();
+        self.with_saved_operation(execution, move |runtime| {
             let state = runtime.read_state()?;
             let list = state
                 .local_state()?
@@ -82,14 +92,19 @@ impl AtlasAppService {
                 }
                 Err(error) => return Err(error.into()),
             };
-            let records_by_key = records
-                .summaries(&keys)?
+            let mut summaries = Vec::with_capacity(keys.len());
+            for batch in keys.chunks(256) {
+                check.check()?;
+                summaries.extend(records.summaries(batch)?);
+            }
+            check.check()?;
+            let displays = records.creature_displays(&summaries);
+            let records_by_key = summaries
                 .into_iter()
-                .map(|record| {
-                    let mut view = crate::projection::record_summary_view_with_display(
-                        &record,
-                        records.creature_display(&record),
-                    );
+                .zip(displays)
+                .map(|(record, display)| {
+                    let mut view =
+                        crate::projection::record_summary_view_with_display(&record, display);
                     for badge in &mut view.traits {
                         if let Some(label) = records.trait_label(&badge.value) {
                             badge.label = label.into();
@@ -124,7 +139,14 @@ impl AtlasAppService {
     ) -> AppServiceResult<SavedListDetailView> {
         let sort = crate::result_order::saved_list_sort(sort)?;
         if sort.is_record_order() {
-            return self.saved_list_with_filter(list_ref, None, None, sort, false);
+            return self.saved_list_with_filter(
+                list_ref,
+                None,
+                None,
+                sort,
+                false,
+                &crate::ReadExecutionContext::uncancellable(),
+            );
         }
         self.with_state(|session| {
             let list = session
@@ -147,6 +169,18 @@ impl AtlasAppService {
         list_ref: &str,
         request: FilterSavedListRequest,
     ) -> AppServiceResult<SavedListDetailView> {
+        self.filter_saved_list_with_execution(
+            list_ref,
+            request,
+            &crate::ReadExecutionContext::uncancellable(),
+        )
+    }
+    pub fn filter_saved_list_with_execution(
+        &self,
+        list_ref: &str,
+        request: FilterSavedListRequest,
+        execution: &crate::ReadExecutionContext,
+    ) -> AppServiceResult<SavedListDetailView> {
         let sort = crate::result_order::saved_list_sort(request.sort)?;
         let filter = request.filter;
         let query = request
@@ -155,21 +189,44 @@ impl AtlasAppService {
             .map(str::trim)
             .filter(|query| !query.is_empty());
         if filter.is_none() && query.is_none() && !sort.is_record_order() {
-            return self.saved_list(list_ref);
+            return self.saved_list(list_ref, execution);
         }
-        self.saved_list_with_filter(list_ref, filter.as_ref(), query, sort, true)
+        self.saved_list_with_filter(list_ref, filter.as_ref(), query, sort, true, execution)
     }
 
     pub fn create_saved_list(
         &self,
-        request: CreateSavedListRequest,
-    ) -> AppServiceResult<SavedListMutationView> {
-        self.with_write(move |session| {
+        mut request: CreateSavedListRequest,
+    ) -> AppServiceResult<SavedListCreationView> {
+        let first = request.first_item.take();
+        let list = self.with_write(move |session| {
             let store = session.local_state()?;
-            let list = create_list(&store.saved_lists(), request)?;
-            Ok(SavedListMutationView {
-                list: saved_list_summary(list),
-            })
+            create_list(&store.saved_lists(), request)
+        })?;
+        // A committed list always has an address, even if reference admission
+        // or attachment subsequently fails. Retry only against this key.
+        let attachment = first.map(
+            |item| match self.add_saved_list_item(&list.list_key, item) {
+                Ok(receipt)
+                    if receipt.outcome == SavedListItemMutationOutcomeView::AlreadyPresent =>
+                {
+                    ListAttachmentView::AlreadyPresent
+                }
+                Ok(_) => ListAttachmentView::Added,
+                Err(error) => ListAttachmentView::Failed {
+                    error: error.into_app_error(),
+                },
+            },
+        );
+        // Return the committed identity. A summary read before attachment
+        // would have a stale count, and a follow-up read could fail after commit.
+        Ok(SavedListCreationView {
+            list: atlas_app_model::CreatedListView {
+                list_key: list.list_key,
+                slug: list.slug,
+                name: list.name,
+            },
+            attachment,
         })
     }
 
@@ -322,37 +379,16 @@ impl AtlasAppService {
         list_ref: &str,
         request: AddSavedListItemRequest,
     ) -> AppServiceResult<SavedListItemMutationView> {
-        if let Ok(key) = RecordKey::parse(&request.record_ref) {
-            return self.with_write(move |session| {
-                let lists = session.local_state()?.saved_lists();
-                let list = lists
-                    .get(list_ref)?
-                    .ok_or_else(|| saved_list_not_found(list_ref))?;
-                let record = exact_add_record(session, &key, &request.record_ref)?;
-                add_resolved_list_record(&lists, list, record, request.note)
-            });
-        }
-        let record_ref = request.record_ref.clone();
-        let list_ref = list_ref.to_owned();
-        let (record, list, revision) = self.with_workspace(
-            &crate::ReadExecutionContext::uncancellable(),
-            move |session| {
-                let list = session
-                    .local_state()?
-                    .saved_lists()
-                    .get(&list_ref)?
-                    .ok_or_else(|| saved_list_not_found(&list_ref))?;
-                let record = resolve_record_ref(session.retrieval_mut(), &record_ref)?;
-                Ok((record, list, session.reference_revision()?))
-            },
-        )?;
+        let key = RecordKey::parse(&request.record_ref)
+            .map_err(|_| AppServiceError::invalid_request("An exact record key is required"))?;
         self.with_write(move |session| {
-            session.require_reference_revision(revision)?;
             let lists = session.local_state()?.saved_lists();
             let list = lists
-                .get(&list.list_key)?
-                .ok_or_else(|| saved_list_not_found(&list.list_key))?;
-            add_resolved_list_record(&lists, list, record, request.note)
+                .get(list_ref)?
+                .filter(|list| list.list_key == list_ref)
+                .ok_or_else(|| saved_list_not_found(list_ref))?;
+            let record = exact_add_record(session, &key, &request.record_ref)?;
+            add_resolved_list_record(&lists, &list, record, request.note)
         })
     }
 
@@ -360,7 +396,7 @@ impl AtlasAppService {
         &self,
         request: BatchAddSavedListItemsRequest,
     ) -> AppServiceResult<BatchSavedListItemMutationView> {
-        self.write_saved_list_items(request, None)
+        self.write_saved_list_items(ListTarget::Existing(request.list_ref), request.items)
     }
 
     /// Create a new list and commit all successfully resolved inputs in one write.
@@ -369,74 +405,74 @@ impl AtlasAppService {
         request: CreateSavedListRequest,
         items: Vec<BatchSavedListItemInput>,
     ) -> AppServiceResult<BatchSavedListItemMutationView> {
-        self.write_saved_list_items(
-            BatchAddSavedListItemsRequest {
-                list_ref: request.slug.clone().unwrap_or_default(),
-                items,
-            },
-            Some(request),
-        )
+        if request.first_item.is_some() {
+            return Err(AppServiceError::invalid_request(
+                "Batch creation takes items separately",
+            ));
+        }
+        if items.is_empty() {
+            return self.with_write(move |session| {
+                let lists = session.local_state()?.saved_lists();
+                let list = create_list(&lists, request)?;
+                apply_list_add_batch(&lists, list, [])
+            });
+        }
+        self.write_saved_list_items(ListTarget::Create(request), items)
     }
 
     fn write_saved_list_items(
         &self,
-        request: BatchAddSavedListItemsRequest,
-        create: Option<CreateSavedListRequest>,
+        target: ListTarget,
+        items: Vec<BatchSavedListItemInput>,
     ) -> AppServiceResult<BatchSavedListItemMutationView> {
-        if create.is_none()
-            && let [item] = request.items.as_slice()
+        if let ListTarget::Existing(list_ref) = &target
+            && let [item] = items.as_slice()
             && let Ok(key) = RecordKey::parse(&item.record_ref)
         {
             let item = item.clone();
             return self.with_write(move |session| {
                 let lists = session.local_state()?.saved_lists();
                 let list = lists
-                    .get(&request.list_ref)?
-                    .ok_or_else(|| saved_list_not_found(&request.list_ref))?;
+                    .get(list_ref)?
+                    .ok_or_else(|| saved_list_not_found(list_ref))?;
                 let resolved = exact_add_record(session, &key, &item.record_ref);
                 apply_list_add_batch(&lists, list, [(item.record_ref, item.note, resolved)])
             });
         }
-        let creating = create.is_some();
-        let (list_key, resolved, revision) = self.with_workspace(
+        let (target, resolved, revision) = self.with_workspace(
             &crate::ReadExecutionContext::uncancellable(),
             move |session| {
-                let list_key = if creating {
-                    None
-                } else {
-                    Some(
+                let target = match target {
+                    ListTarget::Existing(list_ref) => ListTarget::Existing(
                         session
                             .local_state()?
                             .saved_lists()
-                            .get(&request.list_ref)?
-                            .ok_or_else(|| saved_list_not_found(&request.list_ref))?
+                            .get(&list_ref)?
+                            .ok_or_else(|| saved_list_not_found(&list_ref))?
                             .list_key,
-                    )
+                    ),
+                    create => create,
                 };
-                let resolved = request
-                    .items
+                let resolved = items
                     .into_iter()
                     .map(|item| {
                         let record = resolve_record_ref(session.retrieval_mut(), &item.record_ref);
                         (item.record_ref, item.note, record)
                     })
                     .collect::<Vec<_>>();
-                Ok((list_key, resolved, session.reference_revision()?))
+                Ok((target, resolved, session.reference_revision()?))
             },
         )?;
         self.with_write(move |session| {
             session.require_reference_revision(revision)?;
             let store = session.local_state()?;
-            let list = if let Some(request) = create {
-                create_list(&store.saved_lists(), request)?
-            } else {
-                let list_key = list_key.ok_or_else(|| {
-                    AppServiceError::invalid_request("saved-list key is required")
-                })?;
-                store
+            let list = match target {
+                ListTarget::Create(request) => create_list(&store.saved_lists(), request)?,
+                ListTarget::Existing(key) => store
                     .saved_lists()
-                    .get(&list_key)?
-                    .ok_or_else(|| saved_list_not_found(&list_key))?
+                    .get(&key)?
+                    .filter(|list| list.list_key == key)
+                    .ok_or_else(|| saved_list_not_found(&key))?,
             };
             apply_list_add_batch(&store.saved_lists(), list, resolved)
         })
@@ -639,13 +675,16 @@ impl AtlasAppService {
         query: Option<&str>,
         sort: atlas_domain::ResultSort,
         include_records: bool,
+        execution: &crate::ReadExecutionContext,
     ) -> AppServiceResult<SavedListDetailView> {
         let has_match_scope = filter.is_some() || query.is_some();
         let list_ref = list_ref.to_owned();
         let filter = filter.cloned();
         let query = query.map(str::to_owned);
+        let check = execution.clone();
         self.with_saved_detail(
-            |runtime, state| runtime.reference_read(state, None),
+            execution,
+            atlas_runtime::AtlasRuntime::reference_read,
             move |state| {
                 let list = state
                     .local_state()?
@@ -685,6 +724,7 @@ impl AtlasAppService {
                     view.items = ordered_saved_items(view.items, ordered)?;
                     return Ok(view);
                 }
+                check.check()?;
                 let mut records_by_key = if has_match_scope {
                     let membership = session
                         .local_state()?
@@ -726,7 +766,7 @@ impl AtlasAppService {
                         })
                         .collect()
                 } else {
-                    hydrate_saved_list_records(session.retrieval_mut(), &list.items)?
+                    hydrate_saved_list_records(session.retrieval_mut(), &list.items, &check)?
                 };
                 if sort.is_unit_price() {
                     let mut views = records_by_key
@@ -832,22 +872,17 @@ fn saved_list_without_reference(
 fn hydrate_saved_list_records(
     retrieval: &mut atlas_search::AtlasRetrievalService,
     items: &[SavedListItem],
+    execution: &crate::ReadExecutionContext,
 ) -> AppServiceResult<BTreeMap<String, HydratedListRecord>> {
     let record_keys = items
         .iter()
         .filter_map(|item| RecordKey::parse(&item.record_key).ok())
         .collect::<Vec<_>>();
-    if record_keys.is_empty() {
-        return Ok(BTreeMap::new());
-    }
-
-    Ok(retrieval
-        .get_records(GetRecordsRequest {
-            record_keys: &record_keys,
-        })?
-        .records
-        .into_iter()
-        .map(|record| {
+    let mut results = BTreeMap::new();
+    for keys in record_keys.chunks(256) {
+        execution.check()?;
+        let records = retrieval.get_records(GetRecordsRequest { record_keys: keys })?;
+        results.extend(records.records.into_iter().map(|record| {
             (
                 record.key.to_string(),
                 HydratedListRecord {
@@ -855,8 +890,9 @@ fn hydrate_saved_list_records(
                     summary: record,
                 },
             )
-        })
-        .collect())
+        }));
+    }
+    Ok(results)
 }
 
 fn exact_add_record(
@@ -884,7 +920,7 @@ fn resolved_item(
 
 fn add_resolved_list_record(
     lists: &atlas_local_state::SavedListsWrite<'_>,
-    list: SavedList,
+    list: &SavedList,
     record: atlas_domain::SourceRecordSummary,
     note: Option<String>,
 ) -> AppServiceResult<SavedListItemMutationView> {
@@ -899,8 +935,8 @@ fn add_resolved_list_record(
         resolved_item(record, record_name.clone(), note),
     )?;
     Ok(SavedListItemMutationView {
-        list_key: list.list_key,
-        slug: list.slug,
+        list_key: list.list_key.clone(),
+        slug: list.slug.clone(),
         record_key,
         record_name: Some(record_name),
         outcome: match outcome {
@@ -946,31 +982,19 @@ fn apply_list_add_batch(
                 continue;
             }
         };
-        let record_key = record.key.to_string();
-        let record_name = record
-            .name
-            .as_value()
-            .cloned()
-            .unwrap_or_else(|| record.key.to_string());
-        let outcome = lists.add_resolved_item(
-            &list.list_key,
-            resolved_item(record, record_name.clone(), note),
-        )?;
-        let outcome = match outcome {
-            AddSavedListItemOutcome::Added => {
-                added_count += 1;
-                BatchSavedListItemOutcomeView::Added
-            }
-            AddSavedListItemOutcome::AlreadyPresent => {
-                already_present_count += 1;
-                BatchSavedListItemOutcomeView::AlreadyPresent
-            }
+        let receipt = add_resolved_list_record(lists, &list, record, note)?;
+        let outcome = if receipt.outcome == SavedListItemMutationOutcomeView::Added {
+            added_count += 1;
+            BatchSavedListItemOutcomeView::Added
+        } else {
+            already_present_count += 1;
+            BatchSavedListItemOutcomeView::AlreadyPresent
         };
         items.push(BatchSavedListItemResultView {
             input,
             outcome,
-            record_key: Some(record_key),
-            record_name: Some(record_name),
+            record_key: Some(receipt.record_key),
+            record_name: receipt.record_name,
             error: None,
         });
     }
@@ -1127,7 +1151,6 @@ fn saved_list_item_from_hydrated(
 ) -> SavedListItemView {
     SavedListItemView {
         record_key: item.record_key,
-        position: item.position,
         note: item.note,
         status: saved_list_item_status(item.status),
         snapshot: SavedListItemSnapshotView {

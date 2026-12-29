@@ -1,3 +1,4 @@
+import { AtlasConnectionError } from "../../api/availability";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
   cleanup,
@@ -12,6 +13,7 @@ import type { ReactNode } from "react";
 import { AtlasApiError } from "../../api/apiError";
 import type { CharacterSheetView } from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
+import { cacheParty } from "./useParties";
 import { CharacterEditor } from "./CharacterEditor";
 import { refreshCharacters } from "./characterQueries";
 import { CharacterPicker } from "./CharacterPicker";
@@ -63,6 +65,30 @@ beforeEach(() => {
   api.getParties.mockResolvedValue({ parties: [] });
 });
 afterEach(cleanup);
+
+it("keeps a newer character when a late party edit returns the same roster revision", async () => {
+  const { client } = setup();
+  const key = ["parties", "roster", "party"];
+  const member = {
+    character_key: "pc",
+    name: "Aster",
+    character_revision: 4,
+    imported: false,
+  };
+  const roster = {
+    party_key: "party",
+    name: "New group",
+    revision: 2,
+    members: [member],
+  };
+  client.setQueryData(key, roster);
+  await cacheParty(client, {
+    ...roster,
+    members: [{ ...member, name: "Old name", character_revision: 3 }],
+  });
+  expect(client.getQueryData(key)).toEqual(roster);
+  expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+});
 
 it.each([
   { name: "character", headerKey: ["character", "pc"] },
@@ -245,7 +271,9 @@ it("retries only the roster read after a confirmed add, then starts a new reques
     available: true,
   });
   api.getEncounterRevision
-    .mockRejectedValueOnce(new Error("Roster read interrupted"))
+    .mockRejectedValueOnce(
+      new AtlasConnectionError(false, new Error("Roster read interrupted")),
+    )
     .mockResolvedValue({ revision: 6 });
   const closed = vi.fn();
   render(
@@ -309,12 +337,12 @@ it("keeps the party picker open and reviews a lost membership response without r
   fireEvent.click(screen.getByRole("button", { name: /^Add Bram/ }));
   await screen.findByText("Bram added to Campaign.");
   expect(api.updateParty).toHaveBeenLastCalledWith("p", {
-    name: "Campaign",
     expected_revision: 5,
-    members: [
-      { character_key: "c", expected_character_revision: 3 },
-      { character_key: "d", expected_character_revision: 8 },
-    ],
+    reviewed: [{ character_key: "c", expected_character_revision: 3 }],
+    edit: {
+      kind: "append",
+      members: [{ character_key: "d", expected_character_revision: 8 }],
+    },
   });
   expect(closed).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();

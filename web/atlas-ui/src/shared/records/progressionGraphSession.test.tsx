@@ -1,3 +1,4 @@
+import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -21,7 +22,6 @@ import {
   useOpeningInspection,
   transferGraph,
   type GraphVisitSnapshot,
-  type ProgressionGraphRoot,
   useProgressionGraph,
 } from "./progressionGraphSession";
 import {

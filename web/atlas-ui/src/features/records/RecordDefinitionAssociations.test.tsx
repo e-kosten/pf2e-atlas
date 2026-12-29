@@ -206,7 +206,6 @@ it.each(["matching", "changed"] as const)(
       ),
     ).toHaveLength(oldRequests);
     expect(recordApi).toHaveBeenCalledWith(
-      recordKey,
       {
         record_key: recordKey,
         embedded_path: [],
@@ -214,6 +213,7 @@ it.each(["matching", "changed"] as const)(
         source_fingerprint: null,
         passage: null,
         include_build_choices: true,
+        include_character_sheet: true,
       },
       expect.any(AbortSignal),
     );

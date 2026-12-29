@@ -55,7 +55,6 @@ function setup() {
     onCancel,
     encounterRef: "encounter",
     generation: null,
-    damageTypes: [],
     onLifecycle: vi.fn(),
     onApplyPersistent: vi.fn(),
     onRecoverPersistent: vi.fn(),

@@ -20,14 +20,16 @@ fn fixture_http_server() {
     let port = std::env::var("ATLAS_PREVIEW_FIXTURE_PORT").unwrap();
     let html = std::env::var("ATLAS_PREVIEW_FIXTURE_HTML").unwrap();
     let mode = std::env::var("ATLAS_PREVIEW_FIXTURE_MODE").unwrap_or_default();
-    let readiness = match mode.as_str() {
-        "missing-profiles" => json!({"status":"ready"}),
-        "malformed-profiles" => json!({"status":"ready","search_profiles":{}}),
-        "empty-profiles" => json!({"status":"ready","search_profiles":[]}),
-        "unusable-profile" => json!({"status":"ready","search_profiles":[{"usable":false}]}),
-        _ => json!({"status":"ready","search_profiles":[{"usable":true}]}),
+    let readiness = if mode == "bad-health" {
+        json!({"status":"unavailable"})
+    } else {
+        json!({"status":"ready","search_profiles":[{"usable":true}]})
     }
     .to_string();
+    thread::spawn(|| {
+        let _ = std::io::copy(&mut std::io::stdin(), &mut std::io::sink());
+        std::process::exit(0);
+    });
     let server = TcpListener::bind(format!("127.0.0.1:{port}")).unwrap();
     for stream in server.incoming() {
         let mut stream = stream.unwrap();
@@ -39,9 +41,6 @@ fn fixture_http_server() {
             continue;
         }
         let body = if first.contains(" /api/readiness ") {
-            if mode == "slow-probe" {
-                thread::sleep(Duration::from_secs(60));
-            }
             &readiness
         } else {
             &html
@@ -106,17 +105,60 @@ impl Fixture {
         let index = self.checkout.join(format!("{name}.html"));
         let html = format!("<html>{name}</html>");
         fs::write(&index, &html).unwrap();
-        let index_check = if mode == "preflight-failure" {
-            "echo '{\"status\":\"error\",\"message\":\"requires explicit setup\"}'; exit 2"
-        } else {
-            "echo '{\"status\":\"ok\",\"data\":{}}'"
+        let readiness = match mode {
+            "missing-profiles" => json!({"status":"ready"}),
+            "malformed-profiles" => json!({"status":"ready","search_profiles":{}}),
+            "empty-profiles" => json!({"status":"ready","search_profiles":[]}),
+            "unusable-profile" => json!({"status":"ready","search_profiles":[{"usable":false}]}),
+            _ => json!({"status":"ready","search_profiles":[{"usable":true}]}),
         };
-        let web = format!(
-            "export ATLAS_PREVIEW_FIXTURE_HTML='{html}'\nexport ATLAS_PREVIEW_FIXTURE_MODE='{mode}'\nwhile [ \"$#\" -gt 0 ]; do\n if [ \"$1\" = --port ]; then shift; export ATLAS_PREVIEW_FIXTURE_PORT=$1; fi\n shift\ndone\nprintf '%s %s %s\\n' '{name}' \"$ATLAS_PREVIEW_FIXTURE_PORT\" \"$$\" >> '{}';\nif [ '{mode}' = startup-failure ] && [ \"$ATLAS_PREVIEW_FIXTURE_PORT\" = '{}' ]; then exit 9; fi\nif [ '{mode}' = ledger-failure ]; then echo 'migration ledger mismatch' >&2; exit 8; fi\nexec \"$ATLAS_PREVIEW_TEST_EXECUTABLE\" --exact fixture_http_server --ignored --nocapture",
-            self.checkout.join(".atlas/web-starts").display(),
-            self.port
+        let script = format!(
+            r#"#!/bin/sh
+[ "$1" = web ] || exit 99
+export ATLAS_PREVIEW_FIXTURE_HTML='{html}'
+export ATLAS_PREVIEW_FIXTURE_MODE='{mode}'
+while [ "$#" -gt 0 ]; do
+ case "$1" in
+ --port) shift; export ATLAS_PREVIEW_FIXTURE_PORT=$1;;
+ --preview) shift; phase=$1;;
+ esac
+ shift
+done
+if [ "$phase" = check ]; then
+ case '{mode}' in
+ slow-probe) echo $$ > .atlas/check-pid; exec sleep 60;;
+ preflight-failure|ledger-failure) exit 2;;
+ esac
+ cat '{name}.proof'
+ exit
+fi
+[ "$phase" = managed ] || exit 91
+if [ '{mode}' = cannot-restart ] && [ -e .atlas/web-starts ]; then exit 7; fi
+printf '%s %s %s\n' '{name}' "$ATLAS_PREVIEW_FIXTURE_PORT" "$$" >> .atlas/web-starts
+if [ '{mode}' = startup-failure ]; then exit 9; fi
+cat '{name}.ready'
+exec "$ATLAS_PREVIEW_TEST_EXECUTABLE" --exact fixture_http_server --ignored --nocapture >&2
+"#
         );
-        fs::write(&binary,format!("#!/bin/sh\ncase \"$1\" in\n setup) echo 'unexpected maintenance check' >&2; exit 98;;\n index) {index_check};;\n web) {web};;\n *) exit 99;;\nesac\n")).unwrap();
+        fs::write(&binary, &script).unwrap();
+        let workspace = self.checkout.join(".atlas/workspace.sqlite");
+        let mut candidate = json!({"binary_sha256":digest(script.as_bytes()),"frontend_sha256":digest(html.as_bytes()),"api_contract":"fake-contract"});
+        let proof = json!({"status":"ok","data":{"readiness":readiness,"candidate":candidate,"workspace":workspace}});
+        fs::write(
+            self.checkout.join(format!("{name}.proof")),
+            format!("{proof}\n"),
+        )
+        .unwrap();
+        if mode == "foreign-worker" {
+            candidate["binary_sha256"] = json!("other");
+        }
+        let instance = if mode == "bad-instance" { "" } else { name };
+        let ready = json!({"status":"ok","data":{"instance":instance,"candidate":candidate,"workspace":workspace,"endpoint":format!("http://127.0.0.1:{}",self.port)}});
+        fs::write(
+            self.checkout.join(format!("{name}.ready")),
+            format!("{ready}\n"),
+        )
+        .unwrap();
         fs::set_permissions(&binary, fs::Permissions::from_mode(0o755)).unwrap();
         (binary, index)
     }
@@ -233,17 +275,11 @@ fn refresh_keeps_url_and_table_edits_and_retires_the_previous_runtime_copy() {
     assert_eq!(report["url"], old["url"]);
     assert_eq!(fixture.html(), "<html>second</html>");
     let starts = fixture.starts();
-    assert_eq!(starts.len(), 3, "initial server, cold probe, replacement");
-    assert_eq!((starts[0].1, starts[2].1), (fixture.port, fixture.port));
-    assert_ne!(starts[1].1, fixture.port);
-    assert!(
-        !Command::new("kill")
-            .args(["-0", &starts[1].2.to_string()])
-            .stderr(Stdio::null())
-            .status()
-            .unwrap()
-            .success(),
-        "probe must be reaped before replacement"
+    assert_eq!(starts.len(), 2, "one initial server and one replacement");
+    assert!(starts.iter().all(|start| start.1 == fixture.port));
+    assert_ne!(
+        report["selected_build"]["instance"],
+        old["selected_build"]["instance"]
     );
     assert_eq!(
         fs::read(fixture.checkout.join(".atlas/workspace.sqlite")).unwrap(),
@@ -510,7 +546,7 @@ fn capabilities_do_not_require_an_existing_checkout_or_workspace() {
 }
 
 #[test]
-fn interrupting_a_cold_probe_reaps_probe_and_current_server() {
+fn interrupting_preflight_reaps_the_check_and_owned_launcher() {
     let mut fixture = Fixture::new();
     let (first, index) = fixture.app("first", "ok");
     fixture.start(&first, &index);
@@ -526,11 +562,13 @@ fn interrupting_a_cold_probe_reaps_probe_and_current_server() {
         .spawn()
         .unwrap();
     let deadline = Instant::now() + Duration::from_secs(5);
-    while fixture.starts().len() < 2 && Instant::now() < deadline {
+    let check_pid = fixture.checkout.join(".atlas/check-pid");
+    while !check_pid.exists() && Instant::now() < deadline {
         thread::sleep(Duration::from_millis(20));
     }
     let starts = fixture.starts();
-    assert_eq!(starts.len(), 2, "cold probe must have started");
+    assert_eq!(starts.len(), 1, "preflight must not start a server");
+    let check_pid = fs::read_to_string(check_pid).unwrap();
     let owner = fixture.owner.as_mut().unwrap();
     assert!(
         Command::new("kill")
@@ -541,6 +579,14 @@ fn interrupting_a_cold_probe_reaps_probe_and_current_server() {
     );
     assert!(owner.wait().unwrap().success());
     assert!(!request.wait().unwrap().success());
+    assert!(
+        !Command::new("kill")
+            .args(["-0", check_pid.trim()])
+            .stderr(Stdio::null())
+            .status()
+            .unwrap()
+            .success()
+    );
     for (_, port, pid) in starts {
         assert!(TcpListener::bind(("127.0.0.1", port)).is_ok());
         assert!(
@@ -552,4 +598,35 @@ fn interrupting_a_cold_probe_reaps_probe_and_current_server() {
                 .success()
         );
     }
+}
+
+#[test]
+fn bad_worker_identity_and_bad_health_restore_the_previous_snapshot() {
+    for mode in ["foreign-worker", "bad-health", "bad-instance"] {
+        let mut fixture = Fixture::new();
+        let (first, index) = fixture.app("first", "ok");
+        fixture.start(&first, &index);
+        let (bad, index) = fixture.app("second", mode);
+        let output = fixture.refresh(&bad, &index);
+        assert!(!output.status.success(), "{mode}");
+        assert_eq!(
+            fixture.report().unwrap()["outcome"]["previous_build_restored"],
+            true,
+            "{mode}"
+        );
+        assert_eq!(fixture.html(), "<html>first</html>");
+    }
+}
+
+#[test]
+fn failed_rollback_leaves_the_supervisor_available_and_reports_both_failures() {
+    let mut fixture = Fixture::new();
+    let (first, index) = fixture.app("first", "cannot-restart");
+    fixture.start(&first, &index);
+    let (bad, index) = fixture.app("second", "startup-failure");
+    assert!(!fixture.refresh(&bad, &index).status.success());
+    let report = fixture.report().unwrap();
+    assert_eq!(report["state"], "failed");
+    assert!(report["outcome"]["replacement_error"].is_string());
+    assert!(report["outcome"]["restore_error"].is_string());
 }

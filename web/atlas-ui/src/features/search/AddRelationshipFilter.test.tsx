@@ -115,7 +115,7 @@ beforeEach(() => {
     artifact_generation: "generation-a",
     counts: { status: "unavailable", reason: "non_conjunctive_context" },
   });
-  vi.mocked(getRecordDetail).mockImplementation(async (key) => ({
+  vi.mocked(getRecordDetail).mockImplementation(async ({ record_key: key }) => ({
     ...detailFixture(key, "Leather Armor"),
     artifact_generation: "generation-a",
   }));
@@ -414,7 +414,7 @@ it("rejects a newly selected record from a different reference generation withou
     ...(await lookup(...args)),
     artifact_generation: "generation-b",
   }));
-  vi.mocked(getRecordDetail).mockImplementation(async (key) => ({
+  vi.mocked(getRecordDetail).mockImplementation(async ({ record_key: key }) => ({
     ...detailFixture(key, "Leather Armor"),
     artifact_generation: "generation-b",
   }));

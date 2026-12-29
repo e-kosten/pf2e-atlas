@@ -162,7 +162,7 @@ test("saved list entries remain usable when reference details cannot be checked"
   expect(created.ok()).toBeTruthy();
   const { list: savedList } = await created.json();
   try {
-    const added = await page.request.post(`/api/lists/${slug}/items`, {
+    const added = await page.request.post(`/api/lists/${savedList.list_key}/items`, {
       data: { record_ref: "browser-conditions:offguard00000001" },
     });
     expect(added.ok()).toBeTruthy();

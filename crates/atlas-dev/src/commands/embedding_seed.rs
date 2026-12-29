@@ -110,20 +110,11 @@ fn export_from(
     output: &Path,
 ) -> Result<(EmbeddingSeedFile, atlas_index::EmbeddingSeedHeader), String> {
     let result = |error: atlas_index::IndexError| error.to_string();
-    let workspace = runtime.open_index().map_err(result)?;
-    let requested = atlas_index::read_requested_reference_config(workspace.workspace_session())
-        .map_err(result)?
-        .ok_or("the producer workspace has no requested configuration")?;
-    if requested.manifest_path.is_some()
-        || requested.source_root != runtime.paths().managed_source_root
-    {
-        return Err(
-            "export requires a dedicated workspace prepared from the managed source".into(),
-        );
-    }
+    let profile = SearchProfileId::new(profile);
+    let workspace = AtlasMaintenance::new(runtime).open_seed_export(&profile)?;
     let model = workspace
         .context()
-        .search_profile(&SearchProfileId::new(profile))
+        .search_profile(&profile)
         .map_err(result)?;
     let directory = output
         .parent()

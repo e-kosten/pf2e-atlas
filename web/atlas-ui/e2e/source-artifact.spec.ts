@@ -1,7 +1,11 @@
+import { addReviewedRecord } from "./reviewedAddition";
+import { addEncounterPc, cleanupEncounterPcs } from "./encounterPc";
 import { readUrl, recordUrl } from "./readingUrl";
 import { test, expect } from "@playwright/test";
 import { encodeFilterUrl, decodeFilterUrl } from "../src/shared/filters/filterUrl";
 import type { RelatedRecordsView, SearchResultsPage } from "../src/generated/atlas";
+
+test.afterEach(cleanupEncounterPcs);
 
 test("narrow preview restores focus after reopening and keeps checks as plain text", async ({
   page,
@@ -177,7 +181,7 @@ test("roster confirms the original previewed batch after its response is lost", 
     await search.press("Enter");
     await picker.locator(`[data-record-key="${recordKey}"]`).click();
     const previewed = page.waitForResponse((response) => {
-      if (!response.url().endsWith("/difficulty/preview")) return false;
+      if (!response.url().endsWith("/addition-context")) return false;
       const addition = response.request().postDataJSON()?.addition;
       return addition?.quantity === 3 && addition.participant_variant === "elite";
     });
@@ -187,11 +191,13 @@ test("roster confirms the original previewed batch after its response is lost", 
       .getByText("Elite", { exact: true })
       .click();
     await picker.getByRole("spinbutton", { name: "Quantity" }).fill("3");
-    const { prepared_creature_choice: choice } = await (await previewed).json();
+    const {
+      projected: { prepared_creature_choice: choice },
+    } = await (await previewed).json();
     expect(choice).toBeTruthy();
     let firstRequest;
     await page.route(
-      "**/participants/record",
+      "**/participants/record?**",
       async (route) => {
         firstRequest = route.request().postDataJSON();
         const saved = await route.fetch();
@@ -218,8 +224,8 @@ test("roster confirms the original previewed batch after its response is lost", 
       body: await picker.screenshot(),
       contentType: "image/png",
     });
-    const replay = page.waitForRequest((request) =>
-      request.url().endsWith(`${path}/participants/record`),
+    const replay = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === `${path}/participants/record`,
     );
     await retry.click();
     expect((await replay).postDataJSON()).toEqual(firstRequest);
@@ -241,7 +247,7 @@ test("record reader preserves a stale encounter addition until the refreshed pre
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   const revision = async () => {
-    const response = await page.request.get(`${path}/addition-context`);
+    const response = await page.request.get(`${path}/revision`);
     expect(response.ok()).toBeTruthy();
     return (await response.json()).revision as number;
   };
@@ -254,12 +260,12 @@ test("record reader preserves a stale encounter addition until the refreshed pre
     });
     expect(result.ok()).toBeTruthy();
   };
-  const previewFor = (revision: number) =>
+  const previewFor = () =>
     page.waitForResponse((response) => {
-      if (!response.url().endsWith(`${path}/difficulty/preview`) || !response.ok())
+      if (!response.url().endsWith(`${path}/addition-context`) || !response.ok())
         return false;
       const request = response.request().postDataJSON();
-      return request.expected_revision === revision && request.addition?.quantity === 2;
+      return request.addition?.quantity === 2;
     });
   const commit = () =>
     page.waitForResponse(
@@ -285,17 +291,17 @@ test("record reader preserves a stale encounter addition until the refreshed pre
       name: "Encounter difficulty preview",
     });
     const add = dialog.getByRole("button", { name: "Add", exact: true });
-    const initial = previewFor(originalRevision);
+    const initial = previewFor();
     await quantity.fill("2");
     const first = await (await initial).json();
-    await expect(preview).toContainText(`${first.total_xp} XP`);
+    await expect(preview).toContainText(`${first.projected.total_xp} XP`);
     await expect(add).toBeEnabled();
 
     await setLevel(originalRevision, 3);
     const currentRevision = await revision();
     expect(currentRevision).toBeGreaterThan(originalRevision);
     const staleCommit = commit();
-    const revised = previewFor(currentRevision);
+    const revised = previewFor();
     await add.click();
     const rejected = await staleCommit;
     expect(rejected.status()).toBe(409);
@@ -303,7 +309,7 @@ test("record reader preserves a stale encounter addition until the refreshed pre
     const rejectedGuards = new URL(rejected.url()).searchParams;
     expect(rejectedGuards.get("expected_revision")).toBe(String(originalRevision));
     expect(rejectedGuards.get("expected_artifact_generation")).toBe(
-      first.addition_generation,
+      first.artifact_generation,
     );
     expect(rejected.request().postDataJSON()).toMatchObject({
       record_ref: recordKey,
@@ -311,13 +317,13 @@ test("record reader preserves a stale encounter addition until the refreshed pre
     });
     expect((await (await page.request.get(path)).json()).participants).toHaveLength(0);
     const latest = await (await revised).json();
-    expect(latest.total_xp).not.toEqual(first.total_xp);
+    expect(latest.projected.total_xp).not.toEqual(first.projected.total_xp);
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("alert")).toContainText(
       "Review the updated addition",
     );
     await expect(quantity).toHaveValue("2");
-    await expect(preview).toContainText(`${latest.total_xp} XP`);
+    await expect(preview).toContainText(`${latest.projected.total_xp} XP`);
     await expect(add).toBeEnabled();
     await info.attach("Revised addition preview", {
       body: await dialog.screenshot(),
@@ -331,7 +337,7 @@ test("record reader preserves a stale encounter addition until the refreshed pre
     const acceptedGuards = new URL(accepted.url()).searchParams;
     expect(acceptedGuards.get("expected_revision")).toBe(String(currentRevision));
     expect(acceptedGuards.get("expected_artifact_generation")).toBe(
-      latest.addition_generation,
+      latest.artifact_generation,
     );
     expect(accepted.request().postDataJSON()).toMatchObject({
       record_ref: recordKey,
@@ -374,6 +380,8 @@ test("record reader creates an encounter, previews its creature and confirms the
     .getByRole("textbox", { name: "New encounter name" })
     .inputValue();
   await picker.press("Escape");
+  await expect(picker.getByText("Discard this draft?")).toBeVisible();
+  await picker.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(picker).toBeHidden();
   const index = await (await page.request.get("/api/encounters")).json();
   expect(index.encounters.some((entry: { name: string }) => entry.name === name)).toBe(
@@ -492,7 +500,7 @@ test("unknown manual HP stays unknown until corrected and survives reload", asyn
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${path}/participants/manual`, {
+    const added = await addEncounterPc(page, path, {
       data: { display_name: "Unknown Hero" },
     });
     expect(added.ok()).toBeTruthy();
@@ -599,7 +607,7 @@ test("Ghoul condition-adjusted facts and damaged elite HP survive reload", async
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${path}/participants/record`, {
+    const added = await addReviewedRecord(page.request, path, {
       data: {
         request_id: crypto.randomUUID(),
         record_ref: "pathfinder-bestiary:LHHgGSs0ELCR4CYK",

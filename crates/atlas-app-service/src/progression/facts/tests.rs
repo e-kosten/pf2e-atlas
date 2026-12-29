@@ -16,8 +16,6 @@ fn request(target: &Target, binding: Binding) -> ProgressionSubjectRequest {
         key: key(target).unwrap(),
         visit_scope: binding.encode().unwrap(),
         artifact_generation: "test".into(),
-        include_build_choices: true,
-        include_option_counts: true,
         read: ProgressionSubjectRead::Overview {},
     }
 }
@@ -609,8 +607,6 @@ fn audit_fact_round_trips() {
         key: "deity".into(),
         visit_scope: incoming.facts[0].visit_scope.clone(),
         artifact_generation: "test".into(),
-        include_build_choices: true,
-        include_option_counts: true,
         read: ProgressionSubjectRead::ChoiceOverview {},
     };
     let ProgressionSubjectResult::ChoiceOverview { sources, .. } =

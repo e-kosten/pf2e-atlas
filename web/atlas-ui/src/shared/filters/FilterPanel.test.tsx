@@ -14,6 +14,7 @@ import { FilterControls } from "./FilterPanel";
 import { DEFAULT_SEARCH_STATE, type SearchFormState } from "./searchState";
 import { editorFixture, fieldFixture, valuesFixture } from "../../test/fixtures";
 import type {
+  FilterActorMetric,
   FilterDiscoveryContext,
   FilterEditorView,
   QueryPredicate,
@@ -24,8 +25,8 @@ function render(ui: ReactElement) {
 }
 
 const kindLabels = { kind: { creature: "Creature", spell: "Spell" } };
-const actorMetricCatalog = () =>
-  editorFixture([
+const actorMetricCatalog = () => {
+  const editor = editorFixture([
     fieldFixture("abilities.str.modifier", "number", "Strength Modifier"),
     fieldFixture("abilities.dex.modifier", "number", "Dexterity Modifier"),
     fieldFixture("skills.athletics.modifier", "number", "Athletics Modifier"),
@@ -33,6 +34,24 @@ const actorMetricCatalog = () =>
     fieldFixture("skills.arcana.modifier", "number", "Arcana Modifier"),
     fieldFixture("skills.arcana.rank", "number", "Arcana Rank"),
   ]);
+  const metrics: FilterActorMetric[] = [
+    { kind: "ability", entity: "str", entity_label: "Strength", measure: "modifier" },
+    { kind: "ability", entity: "dex", entity_label: "Dexterity", measure: "modifier" },
+    {
+      kind: "skill",
+      entity: "athletics",
+      entity_label: "Athletics",
+      measure: "modifier",
+    },
+    { kind: "skill", entity: "athletics", entity_label: "Athletics", measure: "rank" },
+    { kind: "skill", entity: "arcana", entity_label: "Arcana", measure: "modifier" },
+    { kind: "skill", entity: "arcana", entity_label: "Arcana", measure: "rank" },
+  ];
+  editor.groups[0].fields.forEach((field, index) => {
+    field.actor_metric = metrics[index];
+  });
+  return editor;
+};
 function chooseActorMetricOption(label: string, option: string) {
   const control = screen.getByRole("combobox", { name: label });
   fireEvent.mouseDown(control);
@@ -127,6 +146,27 @@ describe("combined ability and skill conditions", () => {
     ).toHaveTextContent("Expert");
   });
 
+  it("uses opaque field identifiers and explicit entity labels from discovery", async () => {
+    const editor = actorMetricCatalog();
+    const rank = editor.groups[0].fields[3];
+    rank.definition.id = "opaque";
+    rank.definition.path = "statistic.value";
+    rank.label = "Trained status";
+    const change = renderControls(editor);
+    fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
+    chooseActorMetricOption("Add condition", "Skill");
+    chooseActorMetricOption("Skill", "Athletics");
+    chooseActorMetricOption("Skill statistic", "Proficiency rank");
+    chooseActorMetricOption("Trained status", "Expert");
+    await waitFor(() =>
+      expect(change).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          filter: expect.objectContaining({ field: "statistic.value", value: 2 }),
+        }),
+      ),
+    );
+  });
+
   it("keeps the selected Skill family available when the remaining filter excludes actor metrics", async () => {
     const editor = actorMetricCatalog();
     editor.groups.push(
@@ -134,11 +174,12 @@ describe("combined ability and skill conditions", () => {
         (group) => ({ ...group, id: "levels", label: "Levels" }),
       ),
     );
-    const remaining = structuredClone(editor);
-    for (const field of remaining.groups[0].fields) field.applicable = false;
     const discovery = vi
-      .spyOn(atlasApi, "discoverFilterEditor")
-      .mockResolvedValue(remaining);
+      .spyOn(atlasApi, "discoverFilterApplicability")
+      .mockResolvedValue({
+        artifact_generation: editor.artifact_generation,
+        excluded_field_ids: editor.groups[0].fields.map((field) => field.definition.id),
+      });
     const change = renderControls(
       editor,
       {
@@ -1570,7 +1611,7 @@ describe("field applicability while editing Boolean groups", () => {
         await waitFor(() =>
           expect(values).toHaveBeenLastCalledWith(
             expect.objectContaining({
-              kind: "contextual",
+              kind: "picker",
               field_id: "physical.base_type",
               context: expect.objectContaining({ filter }),
             }),
@@ -1606,13 +1647,13 @@ describe("field applicability while editing Boolean groups", () => {
       fieldFixture("physical.base_type", "string", "Base Type"),
       fieldFixture("level", "number", "Level"),
     ]);
-    const remaining = structuredClone(editor);
-    remaining.groups[0].fields[1].applicable = false;
-    remaining.groups[0].fields[2].applicable = false;
     editor.groups[0].fields[3].applicable = false;
     const discover = vi
-      .spyOn(atlasApi, "discoverFilterEditor")
-      .mockResolvedValue(remaining);
+      .spyOn(atlasApi, "discoverFilterApplicability")
+      .mockResolvedValue({
+        artifact_generation: editor.artifact_generation,
+        excluded_field_ids: ["hazard.hardness", "physical.base_type"],
+      });
     const kind: QueryPredicate = {
       kind: "in",
       field: "kind",
@@ -1638,7 +1679,7 @@ describe("field applicability while editing Boolean groups", () => {
       await waitFor(() =>
         expect(discover).toHaveBeenCalledWith(
           expect.objectContaining({
-            filter: expect.objectContaining({
+            expression: expect.objectContaining({
               kind: "all_of",
               children: [expect.objectContaining(kind)],
             }),
@@ -1938,19 +1979,18 @@ it("distinguishes a failed name lookup from an unavailable Links target", async 
 
 it("offers normalized spell duration and Sustained while retaining an authored duration condition", () => {
   const breakpoint = vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true });
-  renderControls(
-    editorFixture([
-      fieldFixture("spell.duration_text", "string", "Authored duration"),
-      fieldFixture("spell.duration.minutes", "number", "Duration"),
-      fieldFixture("spell.sustained", "boolean", "Sustained"),
-    ]),
-    {
-      kind: "compare",
-      field: "spell.duration_text",
-      op: "eq",
-      value: "1 hour",
-    },
-  );
+  const editor = editorFixture([
+    fieldFixture("spell.duration_text", "string", "Authored duration"),
+    fieldFixture("spell.duration.minutes", "number", "Duration"),
+    fieldFixture("spell.sustained", "boolean", "Sustained"),
+  ]);
+  editor.groups[0].fields[0].existing_only = true;
+  renderControls(editor, {
+    kind: "compare",
+    field: "spell.duration_text",
+    op: "eq",
+    value: "1 hour",
+  });
   fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
   expect(screen.getByText("1 hour")).toBeInTheDocument();
   fireEvent.mouseDown(screen.getByRole("combobox", { name: "Add condition" }));

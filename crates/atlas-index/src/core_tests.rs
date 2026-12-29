@@ -441,7 +441,13 @@ fn no_core_prose_and_unmodelled_kind_keep_distinct_identity_only_outcomes() {
         (1, CoreFallbackReason::UnmodelledKind),
     ] {
         let key = input.records[index].record.key();
+        let before = reader.read_metrics();
+        let family = reader.core_family(key).unwrap();
+        let after = reader.read_metrics();
+        assert_eq!(after.sql_statements, before.sql_statements + 1);
+        assert_eq!(after.selector_catalog_rows, before.selector_catalog_rows);
         let core = reader.core_selection(key, Some(&profile)).unwrap();
+        assert_eq!(family, core.family);
         assert_eq!(core.representation, CoreSectionRepresentation::IdentityOnly);
         assert_eq!(core.fallback_reason, Some(reason));
         assert_eq!(core.selectors.len(), 1);

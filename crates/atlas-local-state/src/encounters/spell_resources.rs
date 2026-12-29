@@ -81,8 +81,8 @@ impl EncountersWrite<'_> {
             for resource in resources {
                 tx.execute("INSERT INTO encounter_spell_resources(participant_id,resource_key,capacity,remaining,undo_remaining) VALUES(?1,?2,?3,?4,?5)", params![id, resource.key, resource.capacity, resource.remaining, resource.undo_remaining])?;
             }
-            tx.execute("UPDATE encounter_participants SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1", [id])?;
-            tx.execute("UPDATE encounters SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1", [encounter])?;
+            tx.execute("UPDATE encounter_participants SET revision=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",params![id,crate::revision::encounter(revision,1)?])?;
+            super::storage::touch_encounter(tx, encounter)?;
 
             Ok(())
         })
@@ -126,8 +126,8 @@ impl EncountersWrite<'_> {
                     params![id, spell],
                 )?;
             }
-            tx.execute("UPDATE encounter_participants SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",[id])?;
-            tx.execute("UPDATE encounters SET revision=revision+1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",[encounter])?;
+            tx.execute("UPDATE encounter_participants SET revision=?2,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now') WHERE id=?1",params![id,crate::revision::encounter(revision,1)?])?;
+            super::storage::touch_encounter(tx, encounter)?;
 
             Ok(())
         })

@@ -1,22 +1,26 @@
+import { useRouter } from "@tanstack/react-router";
+import {
+  encounterDirectoryQuery,
+  encounterSettingsQuery,
+  forgetEncounter,
+  refreshOpenEncounter,
+} from "./encounterQueries";
+import { encounterKeys } from "../../shared/queries/savedQueries";
+import { useReferenceQueryRetirement } from "../../shared/queries/useReferenceQueryRetirement";
 import { useDirectory } from "../directory/useDirectory";
 import { ArchiveBadge, useDirectoryActions } from "../directory/DirectoryActions";
 import { SavedTagSummary } from "../../shared/ui/SavedTagSummary";
-import { useAtlasRouter } from "../../app/router";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { AtlasLink } from "../../app/AtlasLink";
 import { navigateDestination } from "../../app/navigation";
 import { encounterDestination } from "../../app/destinations";
 import { usePageTitle } from "../../shared/browser/usePageTitle";
-import { useQuery, useQueryClient, type QueryFilters } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Button } from "antd";
 import type { ColumnType, ColumnsType } from "antd/es/table";
 import { Plus } from "lucide-react";
 import { type ReactNode, useState } from "react";
-import {
-  deleteEncounter,
-  getEncounters,
-  getEncounterSettings,
-} from "../../api/atlasApi";
+import { deleteEncounter } from "../../api/atlasApi";
 import type {
   EncounterSettingsView,
   EncounterIndexView as EncounterIndex,
@@ -36,30 +40,16 @@ type EncounterIndexViewProps = {
   route: Record<string, never>;
 };
 export function EncounterIndexView(_props: EncounterIndexViewProps) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   usePageTitle("Encounters");
   const paused = useSavedWritesPaused();
   const queryClient = useQueryClient();
   const [createOpen, setCreateOpen] = useState(false);
   const editing = useEncounterSettingsOpening("directory");
-  const encounters = useQuery({ queryKey: ["encounters"], queryFn: getEncounters });
+  const encounters = useQuery(encounterDirectoryQuery());
   const directory = useDirectory("encounters", encounters.data?.encounters);
-  async function refresh(row: EncounterSummaryView) {
-    const key = row.encounter_key;
-    const affected: QueryFilters = {
-      predicate: ({ queryKey: [kind, ref, target], state }) => {
-        if (kind === "encounters") return true;
-        if (kind === "encounter" || kind === "encounter-settings") return ref === key;
-        // A pending resolution can still publish into the canonical cache. Once
-        // bound, leave the route alone even if a new encounter reuses its slug.
-        if (state.status !== "pending") return false;
-        if (kind === "encounter-route") return ref === row.slug || ref === key;
-        return kind === "settings-opening" && target === key;
-      },
-    };
-    // Invalidation alone reuses an in-flight first read without cached data.
-    await queryClient.cancelQueries(affected);
-    await queryClient.invalidateQueries(affected);
+  function refresh(row: EncounterSummaryView) {
+    return refreshOpenEncounter(queryClient, row.encounter_key);
   }
   const actions = useDirectoryActions({
     kind: "encounter",
@@ -67,7 +57,7 @@ export function EncounterIndexView(_props: EncounterIndexViewProps) {
     query: encounters,
     rows: encounters.data?.encounters,
     keyOf: (row) => row.encounter_key,
-    readError: () => queryClient.getQueryState(["encounters"])?.error,
+    readError: () => queryClient.getQueryState(encounterKeys.directory)?.error,
     editing,
     focus: directory.focus,
     archive: async (row) => {
@@ -76,22 +66,12 @@ export function EncounterIndexView(_props: EncounterIndexViewProps) {
     },
     remove: async (row) => {
       const receipt = await deleteEncounter(row.encounter_key);
-      queryClient.removeQueries({
-        predicate: (query) => {
-          const [kind, ref] = query.queryKey;
-          return (
-            query.getObserversCount() === 0 &&
-            ((kind === "encounter-settings" && ref === receipt.encounter_key) ||
-              (kind === "encounter" && ref === receipt.encounter_key))
-          );
-        },
-      });
-      await refresh(row);
+      await forgetEncounter(queryClient, receipt.encounter_key);
     },
     refresh,
     present: (row) =>
       !!queryClient
-        .getQueryData<EncounterIndex>(["encounters"])
+        .getQueryData<EncounterIndex>(encounterKeys.directory)
         ?.encounters.some((item) => item.encounter_key === row.encounter_key),
   });
   return (
@@ -189,10 +169,10 @@ function EncounterIndexEditor({
 }) {
   const encounterKey = initialDetail.encounter.encounter_key;
   const encounter = useQuery({
-    queryKey: ["encounter-settings", encounterKey],
-    queryFn: () => getEncounterSettings(encounterKey),
+    ...encounterSettingsQuery(encounterKey),
     staleTime: 20_000,
   });
+  useReferenceQueryRetirement(encounterKeys.settings(encounterKey));
   const mutations = useEncounterSettingsMutations(encounterKey);
   return (
     <EncounterSettingsEditor

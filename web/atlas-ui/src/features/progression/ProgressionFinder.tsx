@@ -155,9 +155,6 @@ export function ProgressionFinder({
           artifact_generation: generation!,
           input,
           offset: pageParam,
-          ...(input.kind === "browse" && input.category === "ancestries"
-            ? { include_option_counts: true }
-            : {}),
         },
         signal,
       );

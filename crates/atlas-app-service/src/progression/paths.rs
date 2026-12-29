@@ -533,7 +533,7 @@ pub(super) fn context(
         ),
         _ => return Ok(None),
     };
-    if !request.include_build_choices || id(target) != request.key {
+    if id(target) != request.key {
         return Err(invalid());
     }
     if collections::slots::is_key(&request.key) {

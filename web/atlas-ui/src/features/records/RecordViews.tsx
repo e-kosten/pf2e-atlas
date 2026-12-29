@@ -1,7 +1,7 @@
+import { useRouter } from "@tanstack/react-router";
 import { isJournalPassage } from "../../shared/records/journalPassage";
 import { useEffect, useRef, useState } from "react";
 import { recordNavigationIdentity } from "../../shared/records/recordNavigationIdentity";
-import { useAtlasRouter } from "../../app/router";
 import { CopyEntityLink } from "../../app/CopyEntityLink";
 import { useReferenceRecordNavigation } from "../../shared/records/ReferenceHelp";
 import {
@@ -60,7 +60,7 @@ export function RecordView({ route }: RecordViewProps) {
     if (generation) setRankGuard(null);
     else await detail.refetch();
   };
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const changeRank = (spell_rank: number | undefined) => {
     if (!detail.data) return;
     const selection = { ...detail.data.selected, spell_rank };
@@ -116,7 +116,7 @@ function RecordViewContent({
 }) {
   usePageTitle(detail.data?.presentation.identity.title ?? "Record");
   const onReference = useReferenceRecordNavigation()!;
-  const router = useAtlasRouter();
+  const router = useRouter();
   const client = useQueryClient();
   const { message } = App.useApp();
   const pageRequest = useRef(0);

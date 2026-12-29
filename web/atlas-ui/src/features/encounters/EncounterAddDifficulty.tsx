@@ -1,20 +1,22 @@
+import {
+  compareEncounterAddition,
+  type addEncounterRecordParticipant,
+} from "../../api/atlasApi";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { isSharedFailure } from "../../shared/feedback/errorMessages";
-import { useQuery } from "@tanstack/react-query";
-import { Button, Form, theme } from "antd";
+import { encounterKeys } from "../../shared/queries/savedQueries";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Button, theme } from "antd";
 import type { FormInstance } from "antd";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import type {
   AddEncounterRecordParticipantRequest,
   CreatureScenarioContext,
   EncounterDifficultyAddition,
   EncounterParticipantVariantView,
-  PreparedCreatureChoice,
+  EncounterDifficultyView,
 } from "../../generated/atlas";
-import {
-  difficultySummary,
-  type EncounterDifficultyProps,
-} from "./EncounterDifficulty";
+import { difficultySummary } from "./EncounterDifficulty";
 import { EncounterDifficultyMeter } from "./EncounterDifficultyMeter";
 
 export type EncounterRecordAddForm = {
@@ -22,29 +24,13 @@ export type EncounterRecordAddForm = {
   adjustment?: EncounterParticipantVariantView;
 };
 
-export type ReviewedAddition = {
-  basis: string;
-  request: EncounterDifficultyAddition;
-  generation: string;
-};
-
-export type PreparedCreatureAddition = {
-  request: EncounterDifficultyAddition;
-  choice: PreparedCreatureChoice;
-  basis: string;
-};
-
-export function encounterPreviewBasis(encounterKey: string, revision: number) {
-  return JSON.stringify([encounterKey, revision]);
-}
+export type ReviewedRecordCommand = Parameters<typeof addEncounterRecordParticipant>[1];
 
 export function encounterRecordAddition(
   recordKey: string,
   creature: boolean,
   form: FormInstance<EncounterRecordAddForm>,
   scenario?: CreatureScenarioContext,
-  prepared?: PreparedCreatureAddition | null,
-  basis?: string,
 ): EncounterDifficultyAddition {
   const quantity = form.getFieldValue("quantity");
   const addition: EncounterDifficultyAddition = {
@@ -55,20 +41,7 @@ export function encounterRecordAddition(
         ? (form.getFieldValue("adjustment") ?? null)
         : null,
   };
-  if (scenario) {
-    const expected = prepared?.request;
-    const matches =
-      prepared?.basis === basis &&
-      expected?.record_ref === recordKey &&
-      expected.quantity === addition.quantity &&
-      expected.participant_variant === addition.participant_variant &&
-      expected.creature_scenario?.use_id === scenario.use_id &&
-      expected.creature_scenario?.artifact_generation === scenario.artifact_generation;
-    addition.creature_scenario = {
-      ...scenario,
-      ...(matches && prepared ? { expected: prepared.choice } : {}),
-    };
-  }
+  if (scenario) addition.creature_scenario = scenario;
   return addition;
 }
 
@@ -83,145 +56,133 @@ export function recordAdditionRequest({
   };
 }
 
-/** Footer-only projection: no reference editor and no speculative saved participants. */
-export function EncounterAddDifficulty({
+/** A preview can be displayed while stale. Only a successful comparison
+ * for the exact current draft can produce a new command. */
+export function useEncounterAddition({
   encounterKey,
   revision,
   artifactGeneration,
-  value,
-  onPreview,
-  form,
-  selectedRecordKey,
-  creature,
+  addition,
   recordName,
-  scenario: creatureScenario,
-  onPreparedCreature,
-  onReviewed,
-  refreshBasis,
   disabled,
-}: Pick<
-  EncounterDifficultyProps,
-  | "encounterKey"
-  | "revision"
-  | "value"
-  | "onPreview"
-  | "disabled"
-  | "artifactGeneration"
-> & {
-  form: FormInstance<EncounterRecordAddForm>;
-  selectedRecordKey: string | null;
-  creature: boolean;
+}: {
+  encounterKey?: string;
+  revision?: number;
+  artifactGeneration?: string | null;
+  addition: EncounterDifficultyAddition | null;
   recordName: string;
-  scenario?: CreatureScenarioContext;
-  onReviewed?: (review: ReviewedAddition | null) => void;
-  refreshBasis?: () => Promise<void>;
-  onPreparedCreature?: (prepared: PreparedCreatureAddition | null) => void;
+  disabled: boolean;
 }) {
-  const { token } = theme.useToken();
-  // Subscribe to field edits, then read the same form snapshot as submission.
-  Form.useWatch("quantity", form);
-  Form.useWatch("adjustment", form);
-  const fields = selectedRecordKey
-    ? encounterRecordAddition(selectedRecordKey, creature, form)
-    : null;
-  const recordRef = fields?.record_ref;
-  const quantity = fields?.quantity;
-  const variant = fields?.participant_variant;
-  const useId = creatureScenario?.use_id;
-  const scenarioGeneration = creatureScenario?.artifact_generation;
-  const addition = useMemo<EncounterDifficultyAddition | null>(
-    () =>
-      recordRef && quantity !== undefined
-        ? {
-            record_ref: recordRef,
-            quantity,
-            participant_variant: variant ?? null,
-            ...(scenarioGeneration
-              ? {
-                  creature_scenario: {
-                    artifact_generation: scenarioGeneration,
-                    ...(useId === undefined ? {} : { use_id: useId }),
-                  },
-                }
-              : {}),
-          }
-        : null,
-    [recordRef, quantity, variant, scenarioGeneration, useId],
-  );
   const valid =
-    addition !== null &&
+    !!addition &&
     Number.isInteger(addition.quantity) &&
     addition.quantity >= 1 &&
     addition.quantity <= 50;
-  const [debounced, setDebounced] = useState(addition);
+  const fingerprint = JSON.stringify(addition);
+  const [debounced, setDebounced] = useState({
+    key: addition?.record_ref,
+    fingerprint,
+  });
+  const key = addition?.record_ref;
   useEffect(() => {
-    const timer = setTimeout(() => setDebounced(addition), 125);
+    const timer = setTimeout(() => setDebounced({ key, fingerprint }), 125);
     return () => clearTimeout(timer);
-  }, [addition]);
-  // A different selection starts immediately; only edits to the same candidate
-  // wait for typing to settle. The query key still owns each exact projection.
-  const requested =
-    addition?.record_ref !== debounced?.record_ref ? addition : debounced;
-  const settled = JSON.stringify(addition) === JSON.stringify(requested);
+  }, [key, fingerprint]);
+  const settled = debounced.key !== key || fingerprint === debounced.fingerprint;
+  const enabled = Boolean(encounterKey && valid && settled && !disabled);
+  const request = {
+    ...(revision !== undefined && { expected_revision: revision }),
+    ...(artifactGeneration && { expected_artifact_generation: artifactGeneration }),
+    addition: addition!,
+  };
+  const client = useQueryClient();
+  const queryKey = [...encounterKeys.comparisons(encounterKey), request];
   const preview = useQuery({
     meta: referenceQueryMeta,
-    queryKey: [
-      "encounter-add-difficulty",
-      encounterKey,
-      revision.toString(),
-      value.reference,
-      requested,
-      artifactGeneration,
-    ],
-    queryFn: async () => ({
-      value: await onPreview({
-        expected_revision: revision,
-        reference: value.reference,
-        addition: requested,
-      }),
-      addition: requested!,
-      name: recordName,
-    }),
-    enabled: valid && settled && !disabled,
+    queryKey,
+    staleTime: 0,
+    queryFn: async ({ signal }) => {
+      const comparison = await compareEncounterAddition(encounterKey!, request, signal);
+      signal.throwIfAborted();
+      if (
+        comparison.encounter_key !== encounterKey ||
+        comparison.record_key !== request.addition.record_ref ||
+        (revision !== undefined && comparison.revision !== revision) ||
+        (artifactGeneration && comparison.artifact_generation !== artifactGeneration) ||
+        (addition?.creature_scenario && !comparison.projected.prepared_creature_choice)
+      )
+        throw new Error("The encounter addition changed. Review it again.");
+      return { comparison, addition: request.addition, name: recordName };
+    },
+    enabled,
     retry: false,
   });
-  // The last what-if belongs to this encounter basis, with its own candidate
-  // identity. Keep that complete scenario while another is requested; never
-  // relabel its values as the new selection or carry it across a saved revision.
-  const identity = JSON.stringify([
-    encounterKey,
-    revision.toString(),
-    artifactGeneration,
-    value.reference,
-  ]);
+  const received = valid && settled ? preview.data : undefined;
+  const reviewed =
+    enabled && preview.isSuccess && !preview.isFetching ? received : undefined;
+  function commandFor(
+    current: EncounterDifficultyAddition | null,
+  ): ReviewedRecordCommand | null {
+    const state = client.getQueryState(queryKey);
+    if (
+      !reviewed ||
+      state?.data !== reviewed ||
+      state.status !== "success" ||
+      state.isInvalidated ||
+      state.fetchStatus !== "idle" ||
+      !current ||
+      JSON.stringify(current) !== JSON.stringify(reviewed.addition)
+    )
+      return null;
+    const { revision, artifact_generation, projected } = reviewed.comparison;
+    const command = recordAdditionRequest(current);
+    if (current.creature_scenario && projected.prepared_creature_choice) {
+      command.creature_scenario = {
+        ...current.creature_scenario,
+        expected: projected.prepared_creature_choice,
+      };
+    }
+    return {
+      ...command,
+      expected_revision: revision,
+      expected_artifact_generation: artifact_generation,
+    };
+  }
+  return {
+    preview,
+    addition,
+    valid,
+    settled,
+    received,
+    ready: !!reviewed,
+    commandFor,
+    identity: JSON.stringify([encounterKey, revision, artifactGeneration]),
+  };
+}
+
+export function EncounterAddDifficulty({
+  review,
+  value: saved,
+  refreshBasis,
+}: {
+  review: ReturnType<typeof useEncounterAddition>;
+  value?: EncounterDifficultyView;
+  refreshBasis?: () => Promise<void>;
+}) {
+  const { token } = theme.useToken();
+  const { preview, addition, valid, settled, received, identity } = review;
+  const selectedRecordKey = addition?.record_ref;
   const [retained, setRetained] = useState<{
     identity: string;
     data: typeof preview.data;
   }>();
-  const received = valid && settled ? preview.data : undefined;
-  const preparedBasis = encounterPreviewBasis(encounterKey, revision);
-  useEffect(() => {
-    const generation = received?.value.addition_generation;
-    onReviewed?.(
-      generation && received && !preview.error && !preview.isFetching
-        ? { basis: preparedBasis, request: received.addition, generation }
-        : null,
-    );
-  }, [onReviewed, preparedBasis, received, preview.error, preview.isFetching]);
-  useEffect(() => {
-    const choice = received?.value.prepared_creature_choice;
-    onPreparedCreature?.(
-      received?.addition && choice
-        ? { request: received.addition, choice, basis: preparedBasis }
-        : null,
-    );
-  }, [onPreparedCreature, preparedBasis, received]);
   if (received && (retained?.identity !== identity || retained.data !== received))
     setRetained({ identity, data: received });
   const shown = selectedRecordKey
     ? (received ?? (retained?.identity === identity ? retained.data : undefined))
     : undefined;
-  const display = shown?.value ?? value;
+  const value = shown?.comparison.current ?? saved;
+  const display = shown?.comparison.projected ?? value;
   const error = valid && settled ? preview.error : null;
   const pending = valid && (!settled || preview.isFetching);
   const requestIdentity = JSON.stringify([identity, addition]);
@@ -248,6 +209,28 @@ export function EncounterAddDifficulty({
     return () => clearTimeout(timer);
   }, [pending, requestIdentity, settled]);
   const slowPending = pending && feedback.identity === requestIdentity && feedback.slow;
+  if (!value || !display)
+    return (
+      <div role="status" className="encounter-add-difficulty">
+        {error ? (
+          <>
+            Encounter difficulty could not load.{" "}
+            {!isSharedFailure(error) && (
+              <Button
+                size="small"
+                onClick={() => void (refreshBasis ? refreshBasis() : preview.refetch())}
+              >
+                Retry
+              </Button>
+            )}
+          </>
+        ) : valid ? (
+          "Preparing addition…"
+        ) : (
+          "Enter quantity 1–50"
+        )}
+      </div>
+    );
   const scenario = shown ? `${shown.addition.quantity} × ${shown.name}` : null;
   const context = error
     ? `Update failed · ${scenario ? `previous: ${scenario}` : "current encounter"}`

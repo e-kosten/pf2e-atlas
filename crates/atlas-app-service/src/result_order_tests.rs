@@ -205,7 +205,13 @@ fn sorting_saved_lists_is_temporary_and_retains_unavailable_tails_and_explicit_e
                 })?)
         })
         .unwrap();
-    let before = f.worker.saved_list("ordered").unwrap();
+    let before = f
+        .worker
+        .filter_saved_list(
+            "ordered",
+            serde_json::from_value(serde_json::json!({})).unwrap(),
+        )
+        .unwrap();
     assert_eq!(before.sort, ResultSort::SavedOrder {});
     assert_eq!(
         before
@@ -312,7 +318,12 @@ fn sorting_saved_lists_is_temporary_and_retains_unavailable_tails_and_explicit_e
         [keys[0], keys[2], keys[4], keys[5]]
     );
     assert_eq!(
-        f.worker.saved_list("ordered").unwrap(),
+        f.worker
+            .filter_saved_list(
+                "ordered",
+                serde_json::from_value(serde_json::json!({})).unwrap()
+            )
+            .unwrap(),
         before,
         "view sorting must not mutate positions, notes, snapshots or saved order"
     );

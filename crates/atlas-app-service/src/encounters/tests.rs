@@ -29,15 +29,7 @@ fn encounter_index_counts_saved_participants_without_reference_reads() {
         )
         .unwrap();
     f.worker
-        .add_encounter_manual_participant(
-            &encounter.encounter_key,
-            AddEncounterManualParticipantRequest {
-                display_name: "Manual PC".into(),
-                max_hp: None,
-                current_hp: None,
-                initiative: None,
-            },
-        )
+        .seed_linked_pc(&encounter.encounter_key, "Manual PC", None, None, None)
         .unwrap();
     let empty = f
         .worker
@@ -109,14 +101,12 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
         .unwrap()
         .encounter;
     let detail = worker
-        .add_encounter_manual_participant(
+        .seed_linked_pc(
             &encounter.encounter_key,
-            AddEncounterManualParticipantRequest {
-                display_name: "Manual PC".into(),
-                max_hp: Some(0),
-                current_hp: Some(0),
-                initiative: None,
-            },
+            "Manual PC",
+            Some(0),
+            Some(0),
+            None,
         )
         .and_then(|receipt| worker.encounter(&receipt.encounter_key))
         .unwrap();
@@ -124,7 +114,6 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
         .preview_encounter_difficulty(
             &encounter.encounter_key,
             PreviewEncounterDifficultyRequest {
-                addition: None,
                 expected_revision: detail.revision,
                 reference: EncounterDifficultyReferenceInput {
                     party_level: Some(5),
@@ -157,11 +146,11 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
         saved.encounter,
         vec![],
         vec![invalid],
-        None,
-        Default::default(),
         Default::default(),
         &super::EncounterReadDetail::Full,
-    );
+        &crate::ReadExecutionContext::uncancellable(),
+    )
+    .unwrap();
     assert!(projected.artifact_generation.is_none());
     assert_eq!(
         projected.participants[0].status,
@@ -490,18 +479,12 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
             )
             .unwrap(),
     );
-    assert_receipt(
+    assert_eq!(
         worker
-            .add_encounter_manual_participant(
-                &key,
-                AddEncounterManualParticipantRequest {
-                    display_name: "Manual".into(),
-                    max_hp: Some(10),
-                    current_hp: Some(10),
-                    initiative: Some(15),
-                },
-            )
-            .unwrap(),
+            .seed_linked_pc(&key, "Manual", Some(10), Some(10), Some(15))
+            .unwrap()
+            .encounter_key,
+        key
     );
     let edit = hp_edit(
         &initial,
@@ -749,7 +732,10 @@ fn empty_list_import_remains_available_without_reference() {
     );
     assert!(
         f.worker
-            .saved_list("empty-import")
+            .filter_saved_list(
+                "empty-import",
+                serde_json::from_value(serde_json::json!({})).unwrap()
+            )
             .unwrap()
             .items
             .is_empty()
@@ -1029,6 +1015,7 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
                     vec![],
                     snapshot.participants,
                     &super::EncounterReadDetail::Full,
+                    &crate::ReadExecutionContext::uncancellable(),
                 )?;
                 Ok((
                     detail,
@@ -1054,8 +1041,18 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
                 .participants)
         })
         .unwrap();
-    let conditions =
-        super::hydration::read_condition_subjects(&f.worker, participants.iter()).unwrap();
+    let condition_sources = || {
+        let participants = participants.clone();
+        f.worker
+            .with_workspace(
+                &crate::ReadExecutionContext::uncancellable(),
+                move |workspace| {
+                    super::hydration::read_condition_subjects(Some(workspace), participants.iter())
+                },
+            )
+            .unwrap()
+    };
+    let conditions = condition_sources();
     assert_eq!(conditions.len(), participants.len());
     assert_eq!(f.worker.last_read_metrics().source_body_decodes, 2);
     let compact = f
@@ -1087,19 +1084,42 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
         .unwrap();
     assert_eq!(selected.participants, detail.participants[..1]);
     assert_eq!(
+        f.worker
+            .encounter_projected(
+                &e.encounter_key,
+                Default::default(),
+                super::EncounterReadDetail::Participant("missing".into())
+            )
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterParticipantNotFound
+    );
+    assert_eq!(
         selected.encounter.participant_count,
         detail.encounter.participant_count
     );
-    let context = f
+    let comparison = f
         .worker
-        .encounter_addition_context(&e.encounter_key)
-        .unwrap();
-    assert_eq!(
-        (context.difficulty, context.artifact_generation),
-        (
-            detail.difficulty.clone(),
-            detail.artifact_generation.clone()
+        .compare_encounter_addition(
+            &e.encounter_key,
+            atlas_app_model::CompareEncounterAdditionRequest {
+                expected_revision: Some(detail.revision),
+                expected_artifact_generation: detail.artifact_generation.clone(),
+                addition: EncounterDifficultyAddition {
+                    record_ref: detail.participants[0].record_key.clone().unwrap(),
+                    quantity: 1,
+                    participant_variant: None,
+                    creature_scenario: None,
+                },
+            },
+            Default::default(),
         )
+        .unwrap();
+    assert_eq!(comparison.current, detail.difficulty);
+    assert_eq!(
+        Some(comparison.artifact_generation),
+        detail.artifact_generation
     );
     assert_eq!(
         f.worker
@@ -1136,6 +1156,8 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
         Some(8.into())
     );
     let source_request = RecordDetailRequest {
+        include_character_sheet: false,
+        include_similarity_family: false,
         include_build_choices: false,
         include_section_rendering: false,
         expected_artifact_generation: None,
@@ -1179,8 +1201,7 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
         [hazard_key],
     ).unwrap(), 1);
     write.commit().unwrap();
-    let with_unavailable =
-        super::hydration::read_condition_subjects(&f.worker, participants.iter()).unwrap();
+    let with_unavailable = condition_sources();
     for participant in &participants[..3] {
         let before = &conditions[&participant.participant_key];
         let after = &with_unavailable[&participant.participant_key];
@@ -1935,19 +1956,9 @@ fn same_value_hp_edit_is_preserved_and_manual_hp_is_never_clamped() {
     }
     .unwrap();
     assert_eq!(p.current_hp, Some(400));
-    let detail = f
-        .worker
-        .add_encounter_manual_participant(
-            &encounter.encounter_key,
-            AddEncounterManualParticipantRequest {
-                display_name: "PC".into(),
-                max_hp: Some(10),
-                current_hp: Some(-2),
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    f.worker
+        .seed_historical_pc(&encounter.encounter_key, Some(10), -2);
+    let detail = f.worker.encounter(&encounter.encounter_key).unwrap();
     let p = detail
         .participants
         .iter()
@@ -2384,7 +2395,11 @@ fn artifact_rebuild_does_not_reinitialize_capacity_or_current_hp() {
         (Some(60), Some(17), 4)
     );
     assert_eq!(p.hp_origin, "derived_edited");
-    assert_eq!(p.record.as_ref().unwrap().title, "Updated creature");
+    assert_eq!(
+        p.presentation.as_ref().unwrap().identity.title,
+        "Updated creature"
+    );
+    assert!(p.record.is_none());
     assert_eq!(
         actor(p).maximum_hp.value.clone().unwrap(),
         // Encounter presentation follows the retained capacity, not a source rebuild.
@@ -2730,15 +2745,7 @@ fn manual_participants_keep_exact_condition_notes_without_authored_statistics() 
         .unwrap()
         .encounter;
     f.worker
-        .add_encounter_manual_participant(
-            &e.encounter_key,
-            AddEncounterManualParticipantRequest {
-                display_name: "PC".into(),
-                max_hp: None,
-                current_hp: None,
-                initiative: None,
-            },
-        )
+        .seed_linked_pc(&e.encounter_key, "PC", None, None, None)
         .unwrap();
     let p = f
         .worker
@@ -2967,6 +2974,8 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
             condition_id: None,
             artifact_generation: current.artifact_generation.clone().unwrap(),
             selection: RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
@@ -3513,15 +3522,7 @@ fn initiative_entry_takes_a_turn_without_actor_resources_and_round_trips() {
     worker.add_encounter_initiative_entry(key, add).unwrap();
     assert_eq!(worker.encounter(key).unwrap().participants.len(), 1);
     worker
-        .add_encounter_manual_participant(
-            key,
-            AddEncounterManualParticipantRequest {
-                display_name: "PC".into(),
-                max_hp: None,
-                current_hp: None,
-                initiative: Some(20),
-            },
-        )
+        .seed_linked_pc(key, "PC", None, None, Some(20))
         .unwrap();
     let snapshot = worker.encounter(key).unwrap();
     let entry = snapshot
@@ -3747,15 +3748,7 @@ fn matching_next_turn_recovers_a_commit_after_the_initial_receipt_miss() {
         .unwrap();
     let key = &created.encounter.encounter_key;
     service
-        .add_encounter_manual_participant(
-            key,
-            AddEncounterManualParticipantRequest {
-                display_name: "PC".into(),
-                max_hp: None,
-                current_hp: None,
-                initiative: Some(20),
-            },
-        )
+        .seed_linked_pc(key, "PC", None, None, Some(20))
         .unwrap();
     let request = AdvanceEncounterTurnRequest {
         request_id: "racing-next-turn".into(),

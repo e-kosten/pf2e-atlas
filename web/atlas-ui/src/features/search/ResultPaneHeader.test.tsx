@@ -509,6 +509,7 @@ function workspace(
     resultPage: searchResultsPage(),
     reading: {
       changeRank: vi.fn(),
+      parentQueryOptions: vi.fn(),
       request: null,
       inspectJournalPage: vi.fn(async () => {}),
       inspect: vi.fn(),

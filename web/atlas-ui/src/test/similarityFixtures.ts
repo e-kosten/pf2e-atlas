@@ -36,7 +36,6 @@ export function similarityPartsFixture(
     artifact_generation,
     search_profile: "bge-base",
     role_recipe: "roles/v1",
-    supports_corresponding_parts: true,
     core: {
       family: "hazard",
       selectors: ["description-b"],

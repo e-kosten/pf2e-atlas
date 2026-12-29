@@ -1,3 +1,5 @@
+import { characterKeys } from "../queries/savedQueries";
+import { useReferenceQueryRetirement } from "../queries/useReferenceQueryRetirement";
 import { Button, Collapse, Tabs, Typography } from "antd";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -172,7 +174,7 @@ export function CharacterSheet({
   const characterKey = saved?.character_key;
   const revision = saved?.character_revision;
   const sheetQuery = useQuery({
-    queryKey: ["character-sheet", characterKey, revision],
+    queryKey: characterKeys.sheet(characterKey, revision),
     queryFn: async ({ signal }) => {
       const response = await getCharacterSheet(characterKey!, signal);
       if (
@@ -191,6 +193,7 @@ export function CharacterSheet({
     retry: false,
     meta: referenceQueryMeta,
   });
+  useReferenceQueryRetirement(characterKeys.sheet(characterKey, revision));
   const sheet = draftSheet ?? sheetQuery.data?.sheet;
   const snapshot = draftSheet ?? sheetQuery.data;
   const sameSpellViewScope =

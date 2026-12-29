@@ -55,6 +55,7 @@ function unavailableReason(choices: ConditionLifecycleOptionView[]) {
 /** One query owner; condition rows and turn reminders place its hints and actions. */
 export function EncounterConditionRecovery({
   encounterRef,
+  generation = null,
   boundaryKey = null,
   contextualTurnActions = false,
   revision,
@@ -64,6 +65,7 @@ export function EncounterConditionRecovery({
   children,
 }: {
   encounterRef: string;
+  generation?: string | null;
   boundaryKey?: string | null;
   contextualTurnActions?: boolean;
   revision: number;
@@ -80,12 +82,14 @@ export function EncounterConditionRecovery({
       participant.participant_key,
       revision,
       boundaryKey,
+      generation,
     ),
   );
   const [selected, setSelected] = useState<{
     anchor: string;
     option?: ConditionLifecycleOptionView;
     revision: number;
+    generation: string | null;
     condition?: EncounterParticipantConditionView;
   } | null>(null);
   const [pendingTurnOption, setPendingTurnOption] =
@@ -117,6 +121,7 @@ export function EncounterConditionRecovery({
             open
               ? {
                   anchor,
+                  generation,
                   revision: query.data?.encounter_revision ?? revision,
                   option: choices.length === 1 ? choices[0] : undefined,
                   condition: participant.conditions.find(
@@ -147,9 +152,15 @@ export function EncounterConditionRecovery({
             >
               {selected.option ? (
                 <RecoveryContent
-                  key={`${optionKey(selected.option)}:${selected.revision}`}
+                  key={JSON.stringify([
+                    optionKey(selected.option),
+                    selected.revision,
+                    selected.generation,
+                  ])}
                   option={selected.option}
-                  changed={selected.revision !== revision}
+                  changed={
+                    selected.revision !== revision || selected.generation !== generation
+                  }
                   disabled={
                     disabled ||
                     query.isFetching ||
@@ -160,7 +171,8 @@ export function EncounterConditionRecovery({
                     const option = options.find(
                       (option) => optionKey(option) === optionKey(selected.option!),
                     );
-                    if (option) setSelected({ ...selected, option, revision });
+                    if (option)
+                      setSelected({ ...selected, option, revision, generation });
                     else setSelected(null);
                   }}
                   onApply={async (action) => {

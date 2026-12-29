@@ -91,13 +91,14 @@ it("keeps selected-reader child references, owner suppression and source actions
     inclusions: [],
     html: '<p><a data-atlas-reference="0" href="#">Own child</a> <a data-atlas-reference="1" href="#">Other child</a></p>',
   };
-  vi.mocked(getRecordDetail).mockImplementation(async (key, request) =>
-    request?.embedded_path?.length
+  vi.mocked(getRecordDetail).mockImplementation(async (request) => {
+    const key = request.record_key;
+    return request?.embedded_path?.length
       ? childDetail(key)
       : key === "actors:ghoul"
         ? parent
-        : detailFixture(key, "Dragon"),
-  );
+        : detailFixture(key, "Dragon");
+  });
   vi.mocked(getDefinitionDetail).mockResolvedValue(trait);
   const actions = vi.fn((record) => <button>Reader action {record.title}</button>);
   let clearReading: () => void;
@@ -181,9 +182,10 @@ it("preserves the standalone visible root owner when its scoped Host is nested u
     kind: "resolved_embedded",
     target: child("actors:ghoul"),
   };
-  vi.mocked(getRecordDetail).mockImplementation(async (key, request) =>
-    request?.embedded_path?.length ? childDetail(key) : parent,
-  );
+  vi.mocked(getRecordDetail).mockImplementation(async (request) => {
+    const key = request.record_key;
+    return request?.embedded_path?.length ? childDetail(key) : parent;
+  });
   render(
     <RouterTestContext>
       <QueryClientProvider

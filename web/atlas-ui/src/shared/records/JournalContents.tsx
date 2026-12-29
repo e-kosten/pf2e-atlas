@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { literalInputProps } from "../ui/forms/literalInputProps";
 import { Button, Input, Popover, Typography, type GetRef } from "antd";
 import { useEffect, useRef, useState } from "react";
@@ -59,6 +60,7 @@ function ContentsList({
   selected?: string;
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   const Heading = depth === 0 ? "h4" : depth === 1 ? "h5" : "h6";
   return (
     <ul className="journal-contents__pages">
@@ -78,6 +80,7 @@ function ContentsList({
                   recordKey: navigation.record_key,
                   selection: navigation,
                 }),
+                atlasRouter,
               )}
               onClick={(event) => {
                 if (!isPrimaryActivation(event)) return;

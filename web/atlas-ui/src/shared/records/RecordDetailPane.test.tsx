@@ -1,10 +1,11 @@
+import { renderWithAtlas as render } from "../../test/render";
 import {
   detailFixture,
   actorFixture,
   numberFact,
   summaryFixture,
 } from "../../test/fixtures";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
 import { AtlasApiError } from "../../api/atlasApi";
 import type { RecordDetailView } from "../../generated/atlas";
 import { remasterInformationFixture } from "../../test/remasterFixtures";

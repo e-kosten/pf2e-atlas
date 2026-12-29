@@ -7,7 +7,6 @@ import { ListItemsPane } from "./ListItemsPane";
 const items: SavedListItemView[] = ["First", "Unavailable", "Last"].map(
   (title, index) => ({
     record_key: `rules:item${index}`,
-    position: index + 1,
     status: "unresolved",
     snapshot: { title },
   }),
@@ -95,10 +94,7 @@ it("retains the dropped order during a slow save and refresh, blocks another mov
   await act(async () => {
     complete(true);
   });
-  const canonical = [items[1], items[0], items[2]].map((item, index) => ({
-    ...item,
-    position: index + 1,
-  }));
+  const canonical = [items[1], items[0], items[2]];
   view.rerender(pane({ onReorder, items: canonical }));
   await act(async () => {
     await vi.advanceTimersByTimeAsync(32);

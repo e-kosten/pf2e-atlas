@@ -1,3 +1,4 @@
+import { refreshOpenEncounter } from "./encounterQueries";
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { searchableSelectProps } from "../../shared/ui/pickers/searchableSelectProps";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
@@ -429,10 +430,7 @@ function AdjustmentEditor({
         );
       } catch (error) {
         if (isEncounterConflict(error)) {
-          await queryClient.invalidateQueries({
-            queryKey: ["encounter", encounterRef],
-            exact: true,
-          });
+          await refreshOpenEncounter(queryClient, encounterRef);
         }
         throw error;
       }

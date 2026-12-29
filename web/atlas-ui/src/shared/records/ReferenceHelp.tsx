@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { createContext, useContext, Fragment, type ReactNode } from "react";
 import { AtlasLink } from "../../app/AtlasLink";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -83,7 +83,7 @@ export function useReferenceRecordNavigation() {
 }
 
 export function useReferenceHelpNavigation() {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const host = useContext(HelpContext);
   return (
     help: ReferenceHelpView,

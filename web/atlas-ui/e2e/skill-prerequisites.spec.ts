@@ -492,7 +492,7 @@ test("keeps skill choices usable while contextual counts refresh", async ({ page
   await page.route("**/api/filters/values", async (route) => {
     const data = route.request().postDataJSON();
     if (
-      data?.kind === "contextual" &&
+      data?.kind === "picker" &&
       data.field_id === "feat.skill_prerequisites[].skill"
     ) {
       requests += 1;

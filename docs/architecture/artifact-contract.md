@@ -52,6 +52,20 @@ catalog have separate version identities. `artifact_context` contains the typed,
 hashed active build context. SQLite `user_version` instead tracks the shared
 physical migration ledger composed by runtime.
 The source artifact format is not the workspace schema version.
+
+Opening a reference checks that the executable catalog initializes and that
+its version and fingerprint match the publication. Listing fields explicitly
+exports the catalog. Routine opens can use the version and fingerprint without
+constructing a public copy of every field.
+
+Source reuse authenticates and decodes the stored context once per read session.
+Classification and passage layout checks in that session share the result.
+Each new batch checks workspace identity, reference revision and the actual
+stored JSON digest before comparing the canonical build context. Formatting
+alone can change the stored digest while leaving the canonical identity intact.
+Layout reads also check physical profile storage. A fresh reference repair
+starts without reuse.
+
 Workspace migration 11 expands encounter boundary claims to admit receipt-only
 persistent-damage/recovery preparation. It copies every existing claim into the
 replacement constrained table. Reference rows, saved conditions, HP and prior

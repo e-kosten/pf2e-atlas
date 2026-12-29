@@ -2,7 +2,7 @@ import { AtlasTooltip } from "../shared/ui/AtlasTooltip";
 import { isPrimaryActivation } from "./navigation";
 import { rememberReturnOrigin, returnToOrigin } from "./contextualBack";
 import { Alert, Button } from "antd";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { useRouter, Link, useRouterState } from "@tanstack/react-router";
 import {
   Activity,
   ArrowDownToLine,
@@ -20,7 +20,6 @@ import { LoadingStatus } from "../shared/ui/LoadingStatus";
 import { useDesktopTab } from "./DesktopTabContext";
 import { usePageTitle } from "../shared/browser/usePageTitle";
 import { LinkNotFound } from "./InvalidUrl";
-import { useAtlasRouter } from "./router";
 import { DesktopUpdateSection, DesktopUpdateShortcut } from "./DesktopUpdate";
 import { DesktopSearchData, DesktopTerminal } from "./DesktopMaintenance";
 import {
@@ -167,7 +166,7 @@ function SettingsRow({
   label: string;
   value?: string;
 }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   return (
     <Link
       className="desktop-settings__row"
@@ -207,7 +206,7 @@ export function DesktopSettings() {
   return <SettingsPage key={attachment.token} pane={pane} windows={windows} />;
 }
 function SettingsPage({ pane, windows }: { pane: Pane; windows: boolean }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const attachment = useDesktopAttachment()!;
   const main = useRef<HTMLElement>(null);
   const previousPane = useRef<Pane>(pane);

@@ -1,14 +1,8 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { recordDetailRequest } from "./recordDetailQuery";
 import type { ReactNode } from "react";
 import { retireReferenceQueries } from "../queries/referenceQueries";
-import {
-  act,
-  fireEvent,
-  render,
-  renderHook,
-  screen,
-  waitFor,
-} from "@testing-library/react";
+import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import { detailFixture } from "../../test/fixtures";
@@ -143,7 +137,6 @@ describe("address-safe detail refresh", () => {
         await screen.findByRole("heading", { name: "Next selection" }),
       ).toBeVisible();
       expect(api.getRecordDetail.mock.calls[1]).toEqual([
-        nextKey,
         recordDetailRequest(nextSelection),
         expect.any(AbortSignal),
       ]);

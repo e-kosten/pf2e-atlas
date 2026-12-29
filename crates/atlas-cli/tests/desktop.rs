@@ -3,10 +3,28 @@
 use std::process::Command;
 
 #[cfg(any(target_os = "macos", feature = "web"))]
+fn probe(command: &mut Command, intent: serde_json::Value) -> std::process::Output {
+    use std::io::Write;
+    use std::process::Stdio;
+    let mut child = command
+        .arg("desktop-probe")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    writeln!(
+        child.stdin.take().unwrap(),
+        "{}",
+        serde_json::json!({"protocol":2,"intent":intent})
+    )
+    .unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[cfg(any(target_os = "macos", feature = "web"))]
 #[test]
 fn app_selection_is_the_cli_default_and_explicit_paths_bypass_it() {
     use atlas_desktop_protocol::workspace_selection::{Config, Role, SelectionSnapshot};
-    use std::{io::Write, process::Stdio};
     let home = tempfile::tempdir().unwrap();
     let command = || {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_atlas"));
@@ -14,10 +32,7 @@ fn app_selection_is_the_cli_default_and_explicit_paths_bypass_it() {
             .env("LOCALAPPDATA", home.path());
         cmd
     };
-    let output = command()
-        .args(["desktop-probe", "--workspace-selection", "get"])
-        .output()
-        .unwrap();
+    let output = probe(&mut command(), serde_json::json!({"operation":"inventory"}));
     assert!(output.status.success());
     let envelope: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     let state: SelectionSnapshot = serde_json::from_value(envelope["data"].clone()).unwrap();
@@ -38,17 +53,10 @@ fn app_selection_is_the_cli_default_and_explicit_paths_bypass_it() {
     atlas_runtime::initialize_workspace(&original).unwrap();
     atlas_runtime::initialize_workspace(&separate).unwrap();
     let save = |config: &Config| {
-        let mut child = command()
-            .args(["desktop-probe", "--workspace-selection", "save"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()
-            .unwrap();
-        let mut pipe = child.stdin.take().unwrap();
-        serde_json::to_writer(&mut pipe, config).unwrap();
-        pipe.write_all(b"\n").unwrap();
-        drop(pipe);
-        child.wait_with_output().unwrap()
+        probe(
+            &mut command(),
+            serde_json::json!({"operation":"save","config":config}),
+        )
     };
     let mut selection = state.config;
     selection.active = Role::Separate;
@@ -56,9 +64,9 @@ fn app_selection_is_the_cli_default_and_explicit_paths_bypass_it() {
     // A stale desktop cannot redirect subsequent commands back to the original.
     selection.active = Role::Original;
     assert!(!save(&selection).status.success());
-    let probe = command().arg("desktop-probe").output().unwrap();
-    assert!(probe.status.success());
-    let report: serde_json::Value = serde_json::from_slice(&probe.stdout).unwrap();
+    let result = probe(&mut command(), serde_json::json!({"operation":"readiness"}));
+    assert!(result.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
     assert_eq!(
         report["data"]["workspace"],
         separate.canonicalize().unwrap().to_str().unwrap()
@@ -66,7 +74,7 @@ fn app_selection_is_the_cli_default_and_explicit_paths_bypass_it() {
     assert!(original.is_file());
 
     std::fs::remove_file(&separate).unwrap();
-    let missing = command().arg("desktop-probe").output().unwrap();
+    let missing = probe(&mut command(), serde_json::json!({"operation":"readiness"}));
     assert!(!missing.status.success());
     let report: serde_json::Value = serde_json::from_slice(&missing.stdout).unwrap();
     assert!(
@@ -80,18 +88,14 @@ fn app_selection_is_the_cli_default_and_explicit_paths_bypass_it() {
     let config_path = original.with_file_name("workspace-selection.json");
     std::fs::write(&config_path, "invalid selection").unwrap();
     assert!(
-        !command()
-            .arg("desktop-probe")
-            .output()
-            .unwrap()
+        !probe(&mut command(), serde_json::json!({"operation":"readiness"}))
             .status
             .success()
     );
-    let explicit = command()
-        .args(["desktop-probe", "--index"])
-        .arg(&original)
-        .output()
-        .unwrap();
+    let explicit = probe(
+        &mut command(),
+        serde_json::json!({"operation":"readiness","index":original}),
+    );
     assert!(explicit.status.success());
     let report: serde_json::Value = serde_json::from_slice(&explicit.stdout).unwrap();
     assert_eq!(
@@ -117,16 +121,15 @@ fn app_selection_is_the_cli_default_and_explicit_paths_bypass_it() {
 fn probe_missing_workspace_is_read_only() {
     let home = tempfile::tempdir().unwrap();
     let index = home.path().join("missing").join("workspace.sqlite");
-    let result = Command::new(env!("CARGO_BIN_EXE_atlas"))
-        .args(["desktop-probe", "--index"])
-        .arg(&index)
-        .env("HOME", home.path())
-        .env("LOCALAPPDATA", home.path())
-        .output()
-        .unwrap();
+    let result = probe(
+        Command::new(env!("CARGO_BIN_EXE_atlas"))
+            .env("HOME", home.path())
+            .env("LOCALAPPDATA", home.path()),
+        serde_json::json!({"operation":"readiness","index":index}),
+    );
     assert!(result.status.success(), "{result:?}");
     let report: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
-    assert_eq!(report["data"]["version"], 1);
+    assert_eq!(report["data"]["version"], 2);
     assert_eq!(report["data"]["status"], "needs_setup");
     assert!(!index.parent().unwrap().exists());
 }
@@ -140,12 +143,7 @@ fn transition_reservation_answers_one_json_line_before_stdin_closes() {
     };
     let home = tempfile::tempdir().unwrap();
     let mut child = Command::new(env!("CARGO_BIN_EXE_atlas"))
-        .args([
-            "desktop-probe",
-            "--transition-workspace",
-            "original",
-            "--reserve-transition",
-        ])
+        .arg("desktop-probe")
         .env("HOME", home.path())
         .env("LOCALAPPDATA", home.path())
         .stdin(Stdio::piped())
@@ -155,7 +153,7 @@ fn transition_reservation_answers_one_json_line_before_stdin_closes() {
     let mut pipe = child.stdin.take().unwrap();
     serde_json::to_writer(
         &mut pipe,
-        &serde_json::json!({"ledger": atlas_runtime::desktop_migration_ledger()}),
+        &serde_json::json!({"protocol":2,"intent":{"operation":"transition","role":"original","action":{"kind":"reserve"},"ledger": atlas_runtime::desktop_migration_ledger()}}),
     )
     .unwrap();
     pipe.write_all(b"\n").unwrap();
@@ -188,10 +186,7 @@ fn transition_failures_are_one_line_and_preserve_the_failure_kind() {
     command
         .env("HOME", home.path())
         .env("LOCALAPPDATA", home.path());
-    let snapshot = command
-        .args(["desktop-probe", "--workspace-selection", "get"])
-        .output()
-        .unwrap();
+    let snapshot = probe(&mut command, serde_json::json!({"operation":"inventory"}));
     let state: serde_json::Value = serde_json::from_slice(&snapshot.stdout).unwrap();
     let path = std::path::PathBuf::from(state["data"]["workspaces"][0]["path"].as_str().unwrap());
     atlas_runtime::initialize_workspace(&path).unwrap();
@@ -200,12 +195,7 @@ fn transition_failures_are_one_line_and_preserve_the_failure_kind() {
     let ledger = atlas_runtime::desktop_migration_ledger();
     let check = |expected| {
         let mut child = Command::new(env!("CARGO_BIN_EXE_atlas"))
-            .args([
-                "desktop-probe",
-                "--transition-workspace",
-                "original",
-                "--reserve-transition",
-            ])
+            .arg("desktop-probe")
             .env("HOME", home.path())
             .env("LOCALAPPDATA", home.path())
             .stdin(Stdio::piped())
@@ -213,7 +203,7 @@ fn transition_failures_are_one_line_and_preserve_the_failure_kind() {
             .spawn()
             .unwrap();
         let mut pipe = child.stdin.take().unwrap();
-        writeln!(pipe, "{}", serde_json::json!({"ledger": ledger})).unwrap();
+        writeln!(pipe, "{}", serde_json::json!({"protocol":2,"intent":{"operation":"transition","role":"original","action":{"kind":"reserve"},"ledger": ledger}})).unwrap();
         pipe.flush().unwrap();
         let mut reader = BufReader::new(child.stdout.take().unwrap());
         let mut line = String::new();
@@ -282,7 +272,13 @@ fn open_rejects_a_non_atlas_url_before_asking_macos_to_open_it() {
 fn setup_stream_reports_progress_without_changing_json_result() {
     let home = tempfile::tempdir().unwrap();
     let result = Command::new(env!("CARGO_BIN_EXE_atlas"))
-        .args(["setup", "--check", "--json", "--desktop-progress"])
+        .args([
+            "setup",
+            "--check",
+            "--json",
+            "--desktop-request",
+            r#"{"protocol":2,"intent":{"operation":"check"}}"#,
+        ])
         .env("HOME", home.path())
         .env("LOCALAPPDATA", home.path())
         .output()
@@ -315,10 +311,7 @@ fn recovery_setup_refuses_stale_selection_and_a_removed_workspace() {
             .current_dir(home.path());
         command
     };
-    let snapshot = command()
-        .args(["desktop-probe", "--workspace-selection", "get"])
-        .output()
-        .unwrap();
+    let snapshot = probe(&mut command(), serde_json::json!({"operation":"inventory"}));
     assert!(snapshot.status.success(), "{snapshot:?}");
     let envelope: serde_json::Value = serde_json::from_slice(&snapshot.stdout).unwrap();
     let state: SelectionSnapshot = serde_json::from_value(envelope["data"].clone()).unwrap();
@@ -372,4 +365,78 @@ fn recovery_setup_refuses_stale_selection_and_a_removed_workspace() {
     let missing = setup(config.revision);
     assert!(!missing.status.success(), "{missing:?}");
     assert!(!path.exists(), "setup recreated the selected workspace");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn active_selection_is_read_only_and_ignores_a_broken_inactive_alias() {
+    let home = tempfile::tempdir().unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_atlas"));
+    command.env("HOME", home.path());
+    let active = || {
+        let result = probe(
+            Command::new(env!("CARGO_BIN_EXE_atlas")).env("HOME", home.path()),
+            serde_json::json!({"operation":"active"}),
+        );
+        assert!(result.status.success(), "{result:?}");
+        serde_json::from_slice::<serde_json::Value>(&result.stdout).unwrap()["data"].clone()
+    };
+    let first = active();
+    let path = std::path::PathBuf::from(first["path"].as_str().unwrap());
+    assert_eq!(first["committed"], false);
+    assert!(!path.parent().unwrap().exists());
+    atlas_runtime::initialize_workspace(&path).unwrap();
+    std::os::unix::fs::symlink(
+        home.path().join("missing"),
+        path.with_file_name("separate-workspace.sqlite"),
+    )
+    .unwrap();
+    assert_eq!(
+        active()["path"],
+        serde_json::json!(path.canonicalize().unwrap())
+    );
+    assert!(
+        !probe(&mut command, serde_json::json!({"operation":"inventory"}))
+            .status
+            .success()
+    );
+}
+
+#[cfg(any(target_os = "macos", feature = "web"))]
+#[test]
+fn incompatible_or_mixed_private_requests_fail_without_writing_selection() {
+    use std::io::Write;
+    use std::process::Stdio;
+    let home = tempfile::tempdir().unwrap();
+    for request in [
+        serde_json::json!({"protocol":1,"intent":{"operation":"save","config":atlas_desktop_protocol::workspace_selection::Config::default()}}),
+        serde_json::json!({"protocol":2,"intent":{"operation":"recover_original"}}),
+        serde_json::json!({"protocol":2,"intent":{"operation":"descriptor","index":"unrelated"}}),
+        serde_json::json!({"protocol":2,"intent":{"operation":"transition","role":"original","ledger":atlas_runtime::desktop_migration_ledger(),"action":{"kind":"reserve","key":"invalid"}}}),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_atlas"))
+            .env("HOME", home.path())
+            .env("LOCALAPPDATA", home.path())
+            .arg("desktop-probe")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        writeln!(child.stdin.take().unwrap(), "{request}").unwrap();
+        let result = child.wait_with_output().unwrap();
+        assert_eq!(result.status.code(), Some(2), "{request} {result:?}");
+        assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
+    }
+    let mut command = Command::new(env!("CARGO_BIN_EXE_atlas"));
+    command
+        .env("HOME", home.path())
+        .env("LOCALAPPDATA", home.path());
+    let output = probe(&mut command, serde_json::json!({"operation":"descriptor"}));
+    let data = serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()["data"].clone();
+    assert_eq!(data.as_object().unwrap().len(), 4);
+    assert!(data["migrationLedger"].is_object());
+    assert!(data["workspaceSchema"].is_number());
+    assert!(data["foundryCommit"].is_string());
+    assert!(data["foundryVersion"].is_string());
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
 }

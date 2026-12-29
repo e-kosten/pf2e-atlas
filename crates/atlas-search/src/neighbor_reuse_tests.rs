@@ -27,7 +27,8 @@ fn open(
         text,
         vector,
     );
-    let service = AtlasRetrievalService::from_index(index, profile, Some(prepared)).unwrap();
+    let mut service = AtlasRetrievalService::from_index(index, profile);
+    service.bind_query(prepared).unwrap();
     match store {
         Some(store) => service.with_native_neighbor_reuse(Arc::clone(store)),
         None => service,

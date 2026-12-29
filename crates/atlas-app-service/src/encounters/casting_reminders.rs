@@ -290,15 +290,7 @@ mod tests {
             .encounter_key;
         fixture
             .worker
-            .add_encounter_manual_participant(
-                &encounter,
-                AddEncounterManualParticipantRequest {
-                    display_name: "Caster".into(),
-                    max_hp: Some(40),
-                    current_hp: Some(40),
-                    initiative: None,
-                },
-            )
+            .seed_linked_pc(&encounter, "Caster", Some(40), Some(40), None)
             .unwrap();
         fixture
             .worker

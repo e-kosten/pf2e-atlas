@@ -15,7 +15,6 @@ import { RenameParty, SetPartyLevels } from "./PartyEditors";
 
 const api = vi.hoisted(() => ({
   getParty: vi.fn(),
-  renameParty: vi.fn(),
   updateParty: vi.fn(),
 }));
 vi.mock("../../api/atlasApi", async (original) => ({
@@ -80,7 +79,7 @@ it("closes a reverted rename directly, including whitespace-only differences", a
   fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
   expect(screen.queryByText("Discard this draft?")).toBeNull();
-  expect(api.renameParty).not.toHaveBeenCalled();
+  expect(api.updateParty).not.toHaveBeenCalled();
 });
 
 it.each(["pristine", "same level", "cleared target", "empty selection"])(
@@ -128,12 +127,11 @@ it("updates only effective changes when the selected characters have different l
   await waitFor(() =>
     expect(api.updateParty).toHaveBeenCalledWith("p", {
       expected_revision: 3,
-      name: "Campaign",
-      members: [
-        { character_key: "a", expected_character_revision: 2 },
-        { character_key: "b", expected_character_revision: 5 },
-      ],
-      level_updates: [{ character_key: "b", expected_character_revision: 5, level: 7 }],
+      reviewed: [{ character_key: "a", expected_character_revision: 2 }],
+      edit: {
+        kind: "set_levels",
+        updates: [{ character_key: "b", expected_character_revision: 5, level: 7 }],
+      },
     }),
   );
 });

@@ -243,7 +243,11 @@ pub struct ResolveDrainedConsequenceRequest {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PendingConditionConsequenceView {
-    pub condition_ref: String,
+    /// Place an unambiguous pending loss next to the live Drained row.
+    /// Historical events only identify their participant, not a condition ID.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub display_condition_id: Option<i64>,
     pub consequence_key: String,
     pub participant_key: String,
     pub magnitude_increase: i64,

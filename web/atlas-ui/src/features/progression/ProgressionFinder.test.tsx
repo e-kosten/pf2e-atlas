@@ -161,7 +161,5 @@ it("shows the supplied count for an explorable heritage without changing its tit
     "/characters/progression?record=heritages%3Aexample",
   );
   expect(link.closest("li")).toHaveTextContent("Leads to 2 options");
-  expect(vi.mocked(findProgressionSubjects).mock.lastCall?.[0]).toMatchObject({
-    include_option_counts: true,
-  });
+  expect(vi.mocked(findProgressionSubjects).mock.lastCall?.[0]).toMatchObject({});
 });

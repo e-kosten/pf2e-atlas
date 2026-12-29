@@ -9,8 +9,7 @@ fn open_native(
 ) -> AtlasRetrievalService {
     // Baseline Similar reads persisted seed vectors; it needs no query embedding.
     let index = atlas_index::test_support::open_reader(path).unwrap();
-    let service =
-        AtlasRetrievalService::from_index(index, SearchProfileId::new(profile), None).unwrap();
+    let service = AtlasRetrievalService::from_index(index, SearchProfileId::new(profile));
     match store {
         Some(store) => service.with_native_neighbor_reuse(Arc::clone(store)),
         None => service,

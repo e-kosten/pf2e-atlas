@@ -169,9 +169,11 @@ fn real_producer_judged_retrieval_and_witness_evidence() {
             let mut service = AtlasRetrievalService::from_index(
                 atlas_index::test_support::open_reader(&output).unwrap(),
                 profile.clone(),
-                prepared,
-            )
-            .unwrap();
+            );
+            if let Some(query) = prepared {
+                service.bind_query(query).unwrap();
+            }
+
             let result = service
                 .search_text(TextSearchRequest {
                     lexical: Default::default(),

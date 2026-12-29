@@ -1,6 +1,4 @@
-use atlas_domain::RecordKey;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -74,6 +72,7 @@ pub struct CharacterRevision {
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CharacterLevelUpdate {
     pub character_key: String,
     pub expected_character_revision: i64,
@@ -83,16 +82,15 @@ pub struct CharacterLevelUpdate {
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AddEncounterCharacterRequest {
     pub request_id: String,
     pub expected_encounter_revision: i64,
     pub source: EncounterCharacterSource,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub party: Option<CharacterPartyTarget>,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum EncounterCharacterSource {
     Existing {
         character_key: String,
@@ -107,12 +105,6 @@ pub enum EncounterCharacterSource {
         #[serde(default)]
         initiative: Option<i64>,
     },
-    Pathbuilder {
-        json: String,
-        expected_artifact_generation: String,
-        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-        rule_links: BTreeMap<String, RecordKey>,
-    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -122,4 +114,30 @@ pub struct EncounterCharacterMutationView {
     pub character_key: String,
     pub participant_key: String,
     pub available: bool,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{from_value, json};
+
+    #[test]
+    fn encounter_character_add_accepts_only_current_source_fields() {
+        let base = json!({"request_id":"join","expected_encounter_revision":0,
+            "source":{"kind":"manual","name":"Scout"}});
+        assert!(from_value::<AddEncounterCharacterRequest>(base.clone()).is_ok());
+        let mut with_party = base.clone();
+        with_party["party"] = serde_json::Value::Null;
+        assert!(from_value::<AddEncounterCharacterRequest>(with_party).is_err());
+        for source in [
+            json!({"kind":"pathbuilder","json":"{}","expected_artifact_generation":"old"}),
+            json!({"kind":"manual","name":"Scout","current_hp":9}),
+            json!({"kind":"existing","character_key":"pc","expected_character_revision":0,"name":"ignored"}),
+            json!({"kind":"existing","character_key":"pc"}),
+        ] {
+            let mut request = base.clone();
+            request["source"] = source;
+            assert!(from_value::<AddEncounterCharacterRequest>(request).is_err());
+        }
+    }
 }

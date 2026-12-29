@@ -351,7 +351,6 @@ export function editorFixture(
               : definition.field_type === "set"
                 ? "set"
                 : "text",
-          placement: "initially_visible",
           applicable: true,
           unit_fields: [],
           short_choices:

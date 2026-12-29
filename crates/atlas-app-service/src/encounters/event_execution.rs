@@ -16,8 +16,6 @@ pub(super) fn receipt_request(
     value
 }
 
-/// Resolve a slug just once. A concurrent retry can commit while this attempt
-/// prepares against a later snapshot, so preparation errors need a fresh lookup.
 pub(super) fn execute(
     service: &AtlasAppService,
     encounter_ref: &str,
@@ -25,6 +23,21 @@ pub(super) fn execute(
     intent: &serde_json::Value,
     attempt: impl FnOnce(Target<'_>) -> AppServiceResult<EncounterEventReceipt>,
 ) -> AppServiceResult<atlas_app_model::EncounterMutationView> {
+    execute_receipt(service, encounter_ref, request_id, intent, |key| {
+        attempt(Target::Key(key))
+    })
+    .map(mutation)
+}
+
+/// Resolve a slug just once. A concurrent retry can commit while this attempt
+/// prepares against a later snapshot, so preparation errors need a fresh lookup.
+pub(super) fn execute_receipt(
+    service: &AtlasAppService,
+    encounter_ref: &str,
+    request_id: &str,
+    intent: &serde_json::Value,
+    attempt: impl FnOnce(&str) -> AppServiceResult<EncounterEventReceipt>,
+) -> AppServiceResult<EncounterEventReceipt> {
     let (key, receipt) = service.with_state(|session| {
         let store = session.local_state()?.encounters();
         let encounter = store
@@ -34,22 +47,22 @@ pub(super) fn execute(
             store.condition_event_receipt(&encounter.encounter_key, request_id, intent)?;
         Ok((encounter.encounter_key, receipt))
     })?;
-    let receipt = if let Some(receipt) = receipt {
-        receipt
-    } else {
-        match attempt(Target::Key(&key)) {
-            Ok(receipt) => receipt,
-            Err(error) => service
-                .with_state(|session| {
-                    Ok(session
-                        .local_state()?
-                        .encounters()
-                        .condition_event_receipt(&key, request_id, intent)?)
-                })?
-                .ok_or(error)?,
-        }
-    };
-    Ok(mutation(receipt))
+    if let Some(receipt) = receipt {
+        return Ok(receipt);
+    }
+    #[cfg(test)]
+    after_miss();
+    match attempt(&key) {
+        Ok(receipt) => Ok(receipt),
+        Err(error) => service
+            .with_state(|session| {
+                Ok(session
+                    .local_state()?
+                    .encounters()
+                    .condition_event_receipt(&key, request_id, intent)?)
+            })?
+            .ok_or(error),
+    }
 }
 
 pub(super) enum Target<'a> {
@@ -75,8 +88,17 @@ impl Target<'_> {
         service: &AtlasAppService,
         expected: i64,
     ) -> AppServiceResult<EncounterWithParticipants> {
-        let snapshot =
-            service.with_state(|session| self.roster(&session.local_state()?.encounters()))?;
+        service.with_state(|session| {
+            self.checked_roster(&session.local_state()?.encounters(), expected)
+        })
+    }
+
+    pub(super) fn checked_roster(
+        self,
+        store: &atlas_local_state::EncountersRead<'_>,
+        expected: i64,
+    ) -> AppServiceResult<EncounterWithParticipants> {
+        let snapshot = self.roster(store)?;
         if snapshot.encounter.revision != expected {
             return Err(atlas_local_state::LocalStateError::StaleEncounterRevision {
                 encounter_key: snapshot.encounter.encounter_key,
@@ -352,4 +374,40 @@ mod tests {
         );
         assert_eq!(evaluations.get(), 1);
     }
+}
+
+// A real competing transaction must commit after the initial snapshot is gone.
+// A thread-local pause isolates the delayed caller from all other fixture workers.
+#[cfg(test)]
+thread_local! {
+    static MISS: std::cell::RefCell<Option<(std::sync::mpsc::Sender<()>,std::sync::mpsc::Receiver<()>)>> = const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+fn after_miss() {
+    if let Some((ready, resume)) = MISS.take() {
+        ready.send(()).unwrap();
+        resume.recv().unwrap();
+    }
+}
+
+#[cfg(test)]
+pub(super) fn during_miss<T: Send, U>(
+    delayed: impl FnOnce() -> T + Send,
+    concurrent: impl FnOnce() -> U,
+) -> (T, U) {
+    std::thread::scope(|scope| {
+        let (ready, missed) = std::sync::mpsc::channel();
+        let (release, resume) = std::sync::mpsc::channel();
+        let caller = scope.spawn(move || {
+            MISS.replace(Some((ready, resume)));
+            delayed()
+        });
+        missed
+            .recv()
+            .expect("delayed command must reach its first receipt miss");
+        let result = concurrent();
+        release.send(()).unwrap();
+        (caller.join().unwrap(), result)
+    })
 }

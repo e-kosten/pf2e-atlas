@@ -265,8 +265,9 @@ fn web(checkout: &Path, store: &Path, candidate: &Candidate) -> Result<ExitCode>
             "Candidate requires setup; run just dev-status for the explicit command".into(),
         );
     }
-    let args = web_arguments(&index, &manifest, candidate.port);
+    let mut args = web_arguments(&index, &manifest, candidate.port);
     let selection = if candidate.binary.is_some() {
+        args.extend(["--preview".into(), "direct".into()]);
         "selected candidate"
     } else {
         "frozen baseline"

@@ -1,3 +1,5 @@
+import { addReviewedRecord } from "../reviewedAddition";
+import { addEncounterPc } from "../encounterPc";
 import { renderedContrast } from "../renderedContrast";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow, sentinel } from "./reading";
@@ -19,7 +21,7 @@ test("allowing a restricted reaction retains keyboard focus without spending it"
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Restricted reaction hero",
             initiative: 20,
@@ -123,7 +125,7 @@ for (const outcome of [
       ] as const) {
         expect(
           (
-            await page.request.post(`${path}/participants/manual`, {
+            await addEncounterPc(page, path, {
               data: {
                 display_name,
                 ...(initiative === null ? {} : { initiative }),
@@ -421,7 +423,7 @@ test("phone turn paging keeps Back and Next visible through successive taps", as
   const { encounter } = await response.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const creature = await page.request.post(`${path}/participants/record`, {
+    const creature = await addReviewedRecord(page.request, path, {
       data: {
         request_id: crypto.randomUUID(),
         record_ref: sentinel,
@@ -430,7 +432,7 @@ test("phone turn paging keeps Back and Next visible through successive taps", as
       },
     });
     expect(creature.ok()).toBe(true);
-    const hero = await page.request.post(`${path}/participants/manual`, {
+    const hero = await addEncounterPc(page, path, {
       data: { display_name: "Scout", max_hp: 20, initiative: 12 },
     });
     expect(hero.ok()).toBe(true);
@@ -481,7 +483,7 @@ test("missing initiative explains how to start a turn from the roster", async ({
     await expect(start).toBeDisabled();
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Unassigned hero",
             current_hp: 20,
@@ -531,7 +533,7 @@ test("single source exposes edit and remove without disclosure or phone overflow
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Single source hero",
             current_hp: 20,
@@ -647,7 +649,7 @@ test("expired condition removal reports failure and retries without an uncaught 
     ] as const) {
       expect(
         (
-          await page.request.post(`${path}/participants/manual`, {
+          await addEncounterPc(page, path, {
             data: {
               display_name,
               initiative,
@@ -758,7 +760,7 @@ test("real turn counts retain explanations and guard an explicit action", async 
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/record`, {
+        await addReviewedRecord(page.request, path, {
           data: {
             request_id: crypto.randomUUID(),
             record_ref: "browser-actors:sentinel00000001",
@@ -770,7 +772,7 @@ test("real turn counts retain explanations and guard an explicit action", async 
     ).toBeTruthy();
     expect(
       (
-        await page.request.post(`${path}/participants/record`, {
+        await addReviewedRecord(page.request, path, {
           data: {
             request_id: crypto.randomUUID(),
             record_ref: "browser-hazards:hazard0000000001",
@@ -902,7 +904,7 @@ for (const recovery of ["Reset encounter", "Rest overnight"] as const) {
         ["Outgoing hero", 20],
         ["Incoming hero", 10],
       ] as const) {
-        const added = await page.request.post(`${path}/participants/manual`, {
+        const added = await addEncounterPc(page, path, {
           data: {
             display_name,
             initiative,
@@ -1035,7 +1037,7 @@ test("manual trackers persist minute countdowns and restart after elapsing", asy
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/manual`, {
+        await addEncounterPc(page, path, {
           data: {
             display_name: "Tracker dragon",
             initiative: 20,
@@ -1177,7 +1179,7 @@ for (const boundary of ["start", "end"] as const) {
     try {
       expect(
         (
-          await page.request.post(`${path}/participants/manual`, {
+          await addEncounterPc(page, path, {
             data: {
               display_name: "Tracker owner",
               initiative: 20,
@@ -1274,7 +1276,7 @@ test("end and start reminders use their own actors and background sheets", async
     ] as const) {
       expect(
         (
-          await page.request.post(`${path}/participants/manual`, {
+          await addEncounterPc(page, path, {
             data: {
               display_name,
               initiative,

@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -27,15 +28,6 @@ const request: UpdateEncounterParticipantEdit = {
   expected_revision: 3,
   display_name: "PC",
 };
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
 function mount() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
@@ -78,7 +70,10 @@ it("guards same-tick duplicates and remains pending until canonical receipt refr
   await waitFor(() => expect(result.current.pending).toBe(true));
   await act(async () => write.resolve({ encounter_key: "encounter-key" }));
   await waitFor(() =>
-    expect(api.getEncounter).toHaveBeenCalledExactlyOnceWith("encounter-key"),
+    expect(api.getEncounter).toHaveBeenCalledExactlyOnceWith(
+      "encounter-key",
+      expect.any(AbortSignal),
+    ),
   );
   await waitFor(() => expect(result.current.pending).toBe(true));
   const view = { encounter: { encounter_key: "encounter-key", slug: "renamed-slug" } };
@@ -128,7 +123,10 @@ it.each([false, true])(
       ).rejects.toBe(conflict);
     });
     expect(result.current.errorMessage).toMatch(/Encounter changed/);
-    expect(api.getEncounter).toHaveBeenCalledExactlyOnceWith("encounter-key");
+    expect(api.getEncounter).toHaveBeenCalledExactlyOnceWith(
+      "encounter-key",
+      expect.any(AbortSignal),
+    );
     expect(api.updateEncounterParticipant).toHaveBeenCalledOnce();
     if (readFailure) {
       expect(result.current.refreshMessage).toMatch(/^Participant changed/);
@@ -388,4 +386,59 @@ it("never resubmits a committed party addition when its refresh fails", async ()
     command.request,
   );
   expect(api.getEncounter).toHaveBeenCalledTimes(2);
+});
+
+it("starts canonical refresh ahead of ancillary reads and never fetches HP for the previous revision", async () => {
+  const { result, client } = mount();
+  const { QueryObserver } = await import("@tanstack/react-query");
+  const held = deferred<unknown>();
+  const sibling = deferred<unknown>();
+  const pending = deferred<unknown>();
+  const before = { revision: 1, encounter: { encounter_key: "encounter-key" } };
+  client.setQueryData(["encounter", "encounter-key"], before);
+  api.getEncounter.mockReturnValueOnce(held.promise);
+  const hp = vi.fn(() => pending.promise);
+  const directory = vi.fn(() => sibling.promise);
+  const settings = vi.fn(() => sibling.promise);
+  const watch = (queryKey: string[], queryFn: () => Promise<unknown>) => {
+    client.setQueryData(queryKey, before);
+    return new QueryObserver(client, {
+      queryKey,
+      queryFn,
+      staleTime: Infinity,
+    }).subscribe(() => {});
+  };
+  const watchers = [
+    watch(["hp-lifecycle", "encounter-key", "1"], hp),
+    watch(["encounters"], directory),
+    watch(["encounter-settings", "encounter-key"], settings),
+  ];
+  let saving!: ReturnType<typeof result.current.run>;
+  await act(async () => {
+    saving = result.current.run({ kind: "participant", participantKey: "pc", request });
+  });
+  await waitFor(() => expect(api.getEncounter).toHaveBeenCalledOnce());
+  expect(directory).toHaveBeenCalledOnce();
+  expect(settings).toHaveBeenCalledOnce();
+  expect(hp).not.toHaveBeenCalled();
+  expect(api.getEncounter.mock.invocationCallOrder[0]).toBeLessThan(
+    directory.mock.invocationCallOrder[0],
+  );
+  await act(async () => {
+    held.resolve({ ...before, revision: 2 });
+    await expect(saving).resolves.toMatchObject({
+      refreshed: true,
+      view: { revision: 2 },
+    });
+  });
+  expect(hp).not.toHaveBeenCalled();
+  expect(
+    client.getQueryState(["hp-lifecycle", "encounter-key", "1"])?.isInvalidated,
+  ).toBe(true);
+  await act(async () => {
+    sibling.reject(new Error("Directory failed"));
+    pending.resolve([]);
+  });
+  expect(result.current.refreshError).toBeNull();
+  for (const stop of watchers) stop();
 });

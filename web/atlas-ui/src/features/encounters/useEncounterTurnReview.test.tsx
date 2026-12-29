@@ -427,6 +427,7 @@ it("loads the new boundary's dependent models before revealing reminders and nev
           resolve({
             encounter_revision: 8,
             round_number: 1,
+            damage_types: [],
             damage_groups: [],
             episodes: [],
             damage_applied: false,
@@ -478,12 +479,16 @@ it("loads the new boundary's dependent models before revealing reminders and nev
       "encounter",
       "actor",
       "new",
+      expect.any(AbortSignal),
+      { expected_revision: 8, expected_artifact_generation: undefined },
     ),
   );
   expect(getEncounterConditionLifecycleActions).toHaveBeenCalledWith(
     "encounter",
     "actor",
     "new",
+    expect.any(AbortSignal),
+    { expected_revision: 8, expected_artifact_generation: undefined },
   );
   expect(result.current.preparing).toBe(true);
   expect(result.current.open).toBe(false);
@@ -533,6 +538,7 @@ it("opens a retryable dependent-read failure without turning it into a turn-adva
       "actor",
       "8",
       "failed-read",
+      null,
     ])?.error?.message,
   ).toBe("Read unavailable");
   expect(advance).toHaveBeenCalledOnce();

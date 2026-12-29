@@ -1,9 +1,5 @@
-import {
-  notifyManager,
-  useQuery,
-  type QueryClient,
-  type Query,
-} from "@tanstack/react-query";
+import { invalidateSavedReads } from "../../shared/queries/savedQueries";
+import { useQuery, type QueryClient, type Query } from "@tanstack/react-query";
 import type {
   SavedListDetailView,
   SavedListIndexView,
@@ -48,16 +44,10 @@ export function invalidateSavedListQueries(
       refs.has(scope)
     );
   };
-  return notifyManager.batch(() => {
-    // Invalidation alone reuses first reads and lets inactive refetches
-    // become fresh. Cancel both before publishing the confirmed mutation.
-    void client.cancelQueries({ predicate: affected });
-    publish?.();
-    return client.invalidateQueries({ predicate: affected });
-  });
+  return invalidateSavedReads(client, affected, publish);
 }
 
-function savedListsKey(includeArchived: boolean) {
+export function savedListsKey(includeArchived: boolean) {
   return includeArchived ? ["saved-lists", "all"] : ["saved-lists"];
 }
 

@@ -68,10 +68,12 @@ function setup(action: ConditionLifecycleOptionView, removes = false) {
       encounterParticipant({ conditions: [condition] }),
     );
     const [revision, setRevision] = useState(4);
+    const [generation, setGeneration] = useState<string | null>(null);
     return (
       <EncounterConditionRecovery
         encounterRef="encounter"
         revision={revision}
+        generation={generation}
         participant={actor}
         disabled={false}
         onApply={async (request) => {
@@ -87,6 +89,7 @@ function setup(action: ConditionLifecycleOptionView, removes = false) {
           return result;
         }}
       >
+        <button onClick={() => setGeneration("changed")}>Change source</button>
         <Rows actor={actor} />
       </EncounterConditionRecovery>
     );
@@ -121,6 +124,23 @@ it("shows recovery guidance without forms, another clear button, or writes", asy
   expect(within(popup).getByText(/Treat Wounds/)).toBeVisible();
   expect(within(popup).queryByRole("button")).toBeNull();
   expect(within(popup).queryByRole("spinbutton")).toBeNull();
+  expect(onApply).not.toHaveBeenCalled();
+});
+it("requires new recovery choices after the reference generation changes at the same revision", async () => {
+  const onApply = setup(
+    option({ kind: "dying_recovery", check: { dc: 12, modifier: 0 } }),
+  );
+  await open();
+  api.getEncounterConditionLifecycleActions.mockResolvedValue({
+    encounter_revision: 4,
+    actions: [option({ kind: "dying_recovery", check: { dc: 14, modifier: 0 } })],
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Change source" }));
+  const reload = await screen.findByRole("button", { name: "Reload recovery" });
+  await waitFor(() => expect(reload).toBeEnabled());
+  expect(screen.getByRole("button", { name: "Roll · DC 12" })).toBeDisabled();
+  fireEvent.click(reload);
+  expect(await screen.findByRole("button", { name: "Roll · DC 14" })).toBeEnabled();
   expect(onApply).not.toHaveBeenCalled();
 });
 it("uses a direct table outcome for Dying without a result-entry form", async () => {
@@ -417,6 +437,7 @@ it("retains the pending reduction control until the owner's canonical refresh fi
         "actor",
         "5",
         "outgoing",
+        null,
       ]),
     ).toEqual({ encounter_revision: 5, actions: [] }),
   );

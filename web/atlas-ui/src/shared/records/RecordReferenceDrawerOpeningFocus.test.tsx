@@ -1,4 +1,5 @@
-import { act, render, screen } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { act, screen } from "@testing-library/react";
 import { Button, type DrawerProps } from "antd";
 import { detailFixture } from "../../test/fixtures";
 import { RecordReferenceDrawer } from "./RecordReferenceDrawer";

@@ -147,7 +147,6 @@
         "hidden": false,
         "hp_origin": "explicit",
         "initiative": 15,
-        "initiative_order": 1,
         "knockout_options": [
           {
             "context": {
@@ -228,12 +227,10 @@
           }
         ],
         "mortality": "alive",
-        "note_hint": null,
         "participant_key": "fixture-manual",
         "participant_kind": "pc",
         "participant_variant": "normal",
         "persistent_damage_groups": [],
-        "position": 1,
         "presentation": {
           "body": {
             "kind": "creature",
@@ -424,7 +421,7 @@
             "traits": []
           }
         },
-        "revision": 5,
+        "revision": 6,
         "side": "pc",
         "status": "manual",
         "temporary_hp": 0,
@@ -505,7 +502,6 @@
         "hidden": false,
         "hp_origin": "explicit",
         "initiative": -1,
-        "initiative_order": 1,
         "knockout_options": [
           {
             "context": {
@@ -556,12 +552,10 @@
         "manual_trackers": [],
         "max_hp": 20,
         "mortality": "alive",
-        "note_hint": null,
         "participant_key": "fixture-zero",
         "participant_kind": "pc",
         "participant_variant": "normal",
         "persistent_damage_groups": [],
-        "position": 2,
         "presentation": {
           "body": {
             "kind": "creature",
@@ -746,7 +740,7 @@
             "traits": []
           }
         },
-        "revision": 0,
+        "revision": 1,
         "side": "pc",
         "status": "manual",
         "temporary_hp": 0,
@@ -795,7 +789,7 @@
         "variant_origin": "explicit"
       }
     ],
-    "revision": 9
+    "revision": 11
   },
   "flat_check_serialization_control": {
     "dc": 11,
@@ -1432,7 +1426,7 @@
     "can_apply": true,
     "changes": ["End the current turn and clear turn reminders."],
     "encounter_key": "fixture-encounter",
-    "encounter_revision": 9,
+    "encounter_revision": 11,
     "participants": [
       {
         "changes": ["Expire Slowed", "Breath ready ready"],
@@ -1519,7 +1513,7 @@
   "turn_review": {
     "current_participant_key": "fixture-manual",
     "encounter_key": "fixture-encounter",
-    "expected_revision": 9,
+    "expected_revision": 11,
     "incoming": {
       "boundary_key": "fixture-turn",
       "damage_applied": false,
@@ -1539,7 +1533,7 @@
         }
       ],
       "round_number": 1,
-      "source_revision": 7
+      "source_revision": 9
     },
     "next_participant_key": "fixture-zero",
     "next_turn_unavailable_reason": null,
@@ -1549,7 +1543,7 @@
   "turn_review_removed": {
     "current_participant_key": "fixture-manual",
     "encounter_key": "fixture-encounter",
-    "expected_revision": 10,
+    "expected_revision": 12,
     "incoming": {
       "boundary_key": "fixture-turn",
       "damage_applied": false,
@@ -1570,7 +1564,7 @@
         }
       ],
       "round_number": 1,
-      "source_revision": 7
+      "source_revision": 9
     },
     "next_participant_key": "fixture-zero",
     "next_turn_unavailable_reason": null,

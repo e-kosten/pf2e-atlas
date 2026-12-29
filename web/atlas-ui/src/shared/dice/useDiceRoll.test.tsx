@@ -1,19 +1,18 @@
-import {
-  AtlasConnectionError,
-  clearAvailabilityFailure,
-  getAvailabilityFailure,
-} from "../../api/availability";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { PropsWithChildren } from "react";
+import { AtlasConnectionError, availabilityFor } from "../../api/availability";
 import { act, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AtlasApiError } from "../../api/atlasApi";
 import { useDiceRoll } from "./useDiceRoll";
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((complete) => {
-    resolve = complete;
-  });
-  return { promise, resolve };
+import { deferred } from "../../test/deferred";
+let client: QueryClient;
+beforeEach(() => {
+  client = new QueryClient();
+});
+function wrapper({ children }: PropsWithChildren) {
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 function reducedMotion() {
   vi.spyOn(window, "matchMedia").mockReturnValue({ matches: true } as MediaQueryList);
@@ -28,7 +27,7 @@ describe("useDiceRoll", () => {
     vi.useFakeTimers();
     const response = deferred<number>();
     const action = vi.fn(() => response.promise);
-    const { result } = renderHook(() => useDiceRoll<number>());
+    const { result } = renderHook(() => useDiceRoll<number>(), { wrapper });
     let completion!: Promise<void>;
     act(() => {
       completion = result.current.run(action);
@@ -56,7 +55,7 @@ describe("useDiceRoll", () => {
 
   it("settles immediately with reduced motion", async () => {
     reducedMotion();
-    const { result } = renderHook(() => useDiceRoll<number>());
+    const { result } = renderHook(() => useDiceRoll<number>(), { wrapper });
     await act(async () => {
       await result.current.run(async () => 12);
     });
@@ -67,7 +66,7 @@ describe("useDiceRoll", () => {
 
   it("removes the previous outcome after failure and uses reviewed error copy", async () => {
     reducedMotion();
-    const { result } = renderHook(() => useDiceRoll<number>());
+    const { result } = renderHook(() => useDiceRoll<number>(), { wrapper });
     await act(async () => {
       await result.current.run(async () => 12);
     });
@@ -88,8 +87,9 @@ describe("useDiceRoll", () => {
 
   it("can retain a previous confirmed outcome without treating a failed roll as success", async () => {
     reducedMotion();
-    const { result } = renderHook(() =>
-      useDiceRoll<number>({ retainResultOnError: true }),
+    const { result } = renderHook(
+      () => useDiceRoll<number>({ retainResultOnError: true }),
+      { wrapper },
     );
     await act(async () => {
       await result.current.run(async () => 12);
@@ -116,7 +116,7 @@ describe("useDiceRoll", () => {
     const action = vi.fn(async () => {
       throw new AtlasApiError(500, "private server details");
     });
-    const { result } = renderHook(() => useDiceRoll<number>());
+    const { result } = renderHook(() => useDiceRoll<number>(), { wrapper });
     await act(async () => {
       await result.current.run(action);
     });
@@ -128,7 +128,7 @@ describe("useDiceRoll", () => {
     vi.useFakeTimers();
     const response = deferred<number>();
     const action = vi.fn(() => response.promise);
-    const { result, unmount } = renderHook(() => useDiceRoll<number>());
+    const { result, unmount } = renderHook(() => useDiceRoll<number>(), { wrapper });
     let completion!: Promise<void>;
     act(() => {
       completion = result.current.run(action);
@@ -143,16 +143,15 @@ describe("useDiceRoll", () => {
 
 it("reports an imperative roll transport failure once while preserving its unknown outcome locally", async () => {
   reducedMotion();
-  clearAvailabilityFailure();
   const cause = new AtlasConnectionError(true, new Error("private transport detail"));
-  const { result } = renderHook(() => useDiceRoll<number>());
+  const { result } = renderHook(() => useDiceRoll<number>(), { wrapper });
   await act(async () => {
     await result.current.run(async () => {
       throw cause;
     });
   });
-  expect(getAvailabilityFailure()).toBe(cause);
+  expect(availabilityFor(client).visible()).toBe(cause);
+  expect(availabilityFor(new QueryClient()).visible()).toBeNull();
   expect(result.current.error).toBe("Couldn’t confirm the roll.");
   expect(result.current.result).toBeUndefined();
-  clearAvailabilityFailure();
 });

@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { fireEvent, screen, within } from "@testing-library/react";
 import { detailFixture, summaryFixture } from "../../test/fixtures";
 import { RecordPresentation } from "./RecordPresentation";
 

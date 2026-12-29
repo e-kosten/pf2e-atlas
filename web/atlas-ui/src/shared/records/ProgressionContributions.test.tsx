@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { loadProgression } from "./recordExploreQueries";
 import { workspaceRoot } from "./ProgressionWorkspace";
@@ -92,6 +93,7 @@ function member(
   return {
     neighbor,
     contribution: {
+      decision_field: "/consumer",
       decision_id: "decision",
       group_id: source.label,
       provider,
@@ -232,6 +234,7 @@ describe("contributed choices", () => {
               ...response,
               result: {
                 kind: "overview",
+                family: { kind: "other" },
                 ...header,
                 required_by: { entries: [] },
                 ancestry_feat_pools: [],
@@ -250,7 +253,7 @@ describe("contributed choices", () => {
               ...link,
               contribution: {
                 ...link.contribution!,
-                decision_id: provider.label + ":" + focus.decision,
+                decision_id: "opaque-v2",
               },
             }));
           if (!links.some((link) => link.neighbor.label === read.target))
@@ -297,7 +300,7 @@ describe("contributed choices", () => {
   );
   it("opens a focused choice before the ordinary page and coalesces the full decision without drawing it", async () => {
     const focused = member(result);
-    const decision = provider.label + ":/consumer";
+    const decision = "opaque-v2";
     focused.contribution!.decision_id = decision;
     const full = options.map((link) => ({
       ...link,
@@ -886,6 +889,127 @@ describe("contributed choices", () => {
         "Mind chosen at Psychic Dedication",
       );
       expect(progressionConnectorsAreClear(layout)).toBe(true);
+    },
+  );
+});
+
+describe("focused progression admission", () => {
+  const generation = "focus-epoch";
+  const focus = {
+    provider: provider.label,
+    contributor: input.label,
+    role: "offers",
+    decision: "/consumer",
+    target: result.label,
+  } as const;
+  const root = () =>
+    ({
+      artifact_generation: generation,
+      record: { navigation: rootNavigation(provider.label), title: provider.label },
+      result: {
+        kind: "graph_root",
+        prerequisites: [],
+        workspace_header: { has_progression: true },
+      },
+    }) as const;
+  const group = (links: ProgressionGraphLinkView[]) => ({
+    ...root(),
+    result: {
+      kind: "graph",
+      direction: "outgoing",
+      scope: "outcomes",
+      offset: 0,
+      subject: provider.subject,
+      page: { links, dependents: [] },
+    },
+  });
+  const open = (client: QueryClient) =>
+    workspaceRoot(client, generation, provider.subject, "graph", focus);
+  beforeEach(() => {
+    getProgression.mockReset();
+  });
+
+  it("starts both reads together, tracks shared ownership and reuses the admitted pages", async () => {
+    const client = new QueryClient();
+    const header = deferred<ReturnType<typeof root>>();
+    const answer = deferred<ReturnType<typeof group>>();
+    const signals: AbortSignal[] = [];
+    getProgression.mockImplementation(({ read }, signal) => {
+      signals.push(signal);
+      return read.kind === "graph_root" ? header.promise : answer.promise;
+    });
+    const first = open(client);
+    const second = workspaceRoot(client, generation, provider.subject, "graph", {
+      ...focus,
+      target: "Shield",
+    });
+    const canceled = client.fetchQuery(first).catch(() => undefined);
+    const current = client.fetchQuery(second);
+    expect(signals).toHaveLength(3);
+    await client.cancelQueries({ queryKey: first.queryKey, exact: true });
+    expect(signals.map((signal) => signal.aborted)).toEqual([false, true, false]);
+    header.resolve(root());
+    answer.resolve(group(options));
+    await canceled;
+    await expect(current).resolves.toMatchObject({ focus: { target: "Shield" } });
+    client.removeQueries({ queryKey: second.queryKey, exact: true });
+    await expect(client.fetchQuery(second)).resolves.toMatchObject({
+      focus: { target: "Shield" },
+    });
+    expect(getProgression).toHaveBeenCalledTimes(3);
+    client.clear();
+  });
+
+  it("rejects invalid input locally and preserves root failure precedence", async () => {
+    const client = new QueryClient();
+    for (const invalid of [
+      { ...focus, provider: "Other" },
+      { ...focus, target: focus.contributor },
+      { ...focus, decision: "" },
+    ]) {
+      await expect(
+        client.fetchQuery(
+          workspaceRoot(client, generation, provider.subject, "graph", invalid),
+        ),
+      ).rejects.toThrow("Invalid progression route");
+    }
+    expect(getProgression).not.toHaveBeenCalled();
+    const header = deferred<never>();
+    getProgression.mockImplementation(({ read }) =>
+      read.kind === "graph_root"
+        ? header.promise
+        : Promise.reject(new Error("No matching option")),
+    );
+    const request = client.fetchQuery(open(client));
+    expect(getProgression).toHaveBeenCalledTimes(2);
+    header.reject(new Error("Provider unavailable"));
+    await expect(request).rejects.toThrow("Provider unavailable");
+    client.clear();
+  });
+
+  it.each(["group", "decision", "field", "provider", "member", "generation"])(
+    "rejects a mismatched focused %s",
+    async (cause) => {
+      const client = new QueryClient();
+      const links = structuredClone(options);
+      const first = links[0]!;
+      const c = first.contribution!;
+      if (cause === "group") c.group_id = "other";
+      if (cause === "decision") c.decision_id = "other";
+      if (cause === "field") c.decision_field = "/other";
+      if (cause === "provider") c.provider = subject("different");
+      if (cause === "member") first.neighbor = subject("different");
+      const answer = {
+        ...group(links),
+        artifact_generation: cause === "generation" ? "stale" : generation,
+      };
+      getProgression.mockImplementation(async ({ read }) =>
+        read.kind === "graph_root" ? root() : answer,
+      );
+      await expect(client.fetchQuery(open(client))).rejects.toBeInstanceOf(
+        AtlasApiError,
+      );
+      client.clear();
     },
   );
 });

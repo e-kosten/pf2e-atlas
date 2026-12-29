@@ -15,15 +15,7 @@ fn fixture() -> (FixtureWorker, String, String, String) {
         .encounter_key;
     for (name, initiative) in [("A", 20), ("B", 10)] {
         f.worker
-            .add_encounter_manual_participant(
-                &key,
-                AddEncounterManualParticipantRequest {
-                    display_name: name.into(),
-                    max_hp: Some(20),
-                    current_hp: Some(20),
-                    initiative: Some(initiative),
-                },
-            )
+            .seed_linked_pc(&key, name, Some(20), Some(20), Some(initiative))
             .unwrap();
     }
     let detail = f.worker.encounter(&key).unwrap();
@@ -144,15 +136,7 @@ fn turn_preparation_cannot_retarget_a_reassigned_slug() {
         )
         .unwrap();
     f.worker
-        .add_encounter_manual_participant(
-            &b.encounter_key,
-            AddEncounterManualParticipantRequest {
-                display_name: "Other PC".into(),
-                max_hp: Some(20),
-                current_hp: Some(20),
-                initiative: Some(10),
-            },
-        )
+        .seed_linked_pc(&b.encounter_key, "Other PC", Some(20), Some(20), Some(10))
         .unwrap();
     let rename = |encounter: &EncounterSummaryView, slug: &str| {
         f.worker
@@ -1141,15 +1125,7 @@ fn current_action_calculation_retains_regain_facts_until_turn_end() {
         "system":{"slug":"slowed","value":{"isValued":true,"value":1}}
     }]));
     f.worker
-        .add_encounter_manual_participant(
-            &key,
-            AddEncounterManualParticipantRequest {
-                display_name: "Other participant".into(),
-                max_hp: Some(20),
-                current_hp: Some(20),
-                initiative: Some(10),
-            },
-        )
+        .seed_linked_pc(&key, "Other participant", Some(20), Some(20), Some(10))
         .unwrap();
     add(&f, &p, "Stunned", Some(1));
     next(&f, &key, "calculation-start");

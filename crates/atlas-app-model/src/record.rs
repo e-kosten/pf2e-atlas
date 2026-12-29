@@ -200,6 +200,12 @@ pub struct RecordSelection {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct RecordDetailRequest {
+    /// Include a published pregen sheet on eligible whole-record reads.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_character_sheet: bool,
+    /// Request the verified Core family for Related, without enumerating parts.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub include_similarity_family: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub include_build_choices: bool,
     /// Include section-annotated HTML for selecting Similar source passages.
@@ -254,6 +260,8 @@ pub struct NamedCreatureLinksView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RecordDetailView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub similarity_family: Option<atlas_domain::CoreSectionFamily>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub character_sheet: Option<crate::CharacterSheetView>,

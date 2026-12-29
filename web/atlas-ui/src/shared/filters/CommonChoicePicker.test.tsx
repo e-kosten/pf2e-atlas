@@ -164,32 +164,25 @@ describe("compact common choice picker", () => {
       },
     });
     vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true });
-    api.discoverFilterValues.mockImplementation(async (request) =>
-      request.kind === "contextual"
-        ? {
-            kind: "contextual",
-            search_profile: "bge-base",
-            artifact_generation: "generation-a",
-            outcome: { status: "unavailable", reason: "non_conjunctive_context" },
-          }
-        : {
-            kind: "vocabulary",
-            artifact_generation: "generation-a",
-            scope: request.scope,
-            values: {
-              field: request.field_id,
-              selected_values: request.selected_values ?? [],
-              total_values: 90,
-              options: request.offset
-                ? [{ value: "second-page", label: "Second-page" }]
-                : [
-                    { value: "fire", label: "Fire" },
-                    { value: "cold", label: "Cold" },
-                  ],
-              basis: "product_key_scope",
-            },
-          },
-    );
+    api.discoverFilterValues.mockImplementation(async (request) => ({
+      search_profile: "bge-base",
+      kind: "vocabulary",
+      artifact_generation: "generation-a",
+      scope: request.kind === "vocabulary" ? request.scope : { kind: "artifact" },
+      values: {
+        field: request.field_id,
+        selected_values:
+          "selected_values" in request ? (request.selected_values ?? []) : [],
+        total_values: 90,
+        options: request.offset
+          ? [{ value: "second-page", label: "Second-page" }]
+          : [
+              { value: "fire", label: "Fire" },
+              { value: "cold", label: "Cold" },
+            ],
+        basis: "product_key_scope",
+      },
+    }));
   });
   afterEach(() => vi.restoreAllMocks());
   it("loads counts only for the open picker and permits selecting zero-match choices", async () => {
@@ -747,7 +740,7 @@ describe("compact common choice picker", () => {
   it("restarts vocabulary without reusing a stale connected parent", async () => {
     const respond = api.discoverFilterValues.getMockImplementation()!;
     api.discoverFilterValues.mockImplementation(async (request) => {
-      if (request.kind === "contextual") {
+      if (request.kind === "picker") {
         expect(
           request.context.connection_scope?.parent.expected_artifact_generation,
         ).toBe("prior");
@@ -776,7 +769,7 @@ describe("compact common choice picker", () => {
       name: "Traits: Second-page, neutral; activate to include",
     });
     expect(api.discoverFilterValues.mock.calls.map(([req]) => req.kind)).toEqual([
-      "contextual",
+      "picker",
       "vocabulary",
       "vocabulary",
     ]);

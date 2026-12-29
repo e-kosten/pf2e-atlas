@@ -52,4 +52,14 @@ pub(crate) struct WebArgs {
     /// Use stdout for the versioned ready event and stdin for the owning pipe.
     #[arg(long, hide = true, conflicts_with = "open")]
     pub(crate) desktop_launcher: bool,
+    /// Private paired development checks and foreground launch modes.
+    #[arg(long, hide = true, value_enum, conflicts_with_all=["desktop_launcher","open"],requires="index")]
+    pub(crate) preview: Option<Preview>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+pub(crate) enum Preview {
+    Check,
+    Managed,
+    Direct,
 }

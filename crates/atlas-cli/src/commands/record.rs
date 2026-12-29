@@ -48,6 +48,8 @@ pub(crate) fn run_record_get(o: RecordGetOptions) -> Result<ExitCode, String> {
         let mut request = match &o.navigation {
             Some(locator) => locator.request(),
             None => RecordDetailRequest {
+                include_character_sheet: false,
+                include_similarity_family: false,
                 include_build_choices: false,
                 include_section_rendering: false,
                 expected_artifact_generation: None,
@@ -259,16 +261,22 @@ pub(crate) fn run_record_resolve(o: RecordResolveOptions) -> Result<ExitCode, St
         Ok(service) => service,
         Err(error) => return report_app_error(error, o.json),
     };
-    let filter = match resolve_filter(&o.filter_options, &s, None) {
+    let resolved = match resolve_filter(&o.filter_options, &s, None) {
         Ok(filter) => filter,
         Err(error) => return report_app_error(error, o.json),
     };
-    if let Err(error) = s.get_records(Vec::new()) {
+    if resolved.generation.is_none()
+        && let Err(error) = s.get_records(Vec::new())
+    {
         return report_app_error(error.into_app_error(), o.json);
     }
     let batch = batch::Batch::run(o.queries, |query| {
         let (generation, matches) = s
-            .resolve_record_with_generation(query.to_owned(), filter.clone())
+            .resolve_record_with_generation(
+                query.to_owned(),
+                resolved.predicate.clone(),
+                resolved.generation.clone(),
+            )
             .map_err(|e| e.into_app_error())?;
         let candidate = unique_match(matches, o.alternatives)?;
         let address =
@@ -450,6 +458,8 @@ fn render_selected_record(
             }
             let child = service
                 .record_detail_at(RecordDetailRequest {
+                    include_character_sheet: false,
+                    include_similarity_family: false,
                     include_build_choices: false,
                     include_section_rendering: false,
                     expected_artifact_generation: Some(record.artifact_generation.clone()),

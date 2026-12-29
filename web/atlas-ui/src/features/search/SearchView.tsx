@@ -1,7 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { useAtlasRouter } from "../../app/router";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
-import { type HistoryState } from "@tanstack/react-router";
+import { useRouter, type HistoryState } from "@tanstack/react-router";
 import {
   FILTER_URL_RESET_NOTICE,
   useFilterUrlRecovery,
@@ -52,7 +51,7 @@ export function SearchView({
     "atlasSearchReset" | "atlasFilterResetNotice" | "atlasComparisonControl"
   >;
 }) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const selected = workspace.reading.detail?.record;
   const tabTitle =
     selected?.record_key === workspace.selectedRecordKey ? selected?.title : undefined;

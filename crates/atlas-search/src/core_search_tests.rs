@@ -659,13 +659,14 @@ fn ordinary_core_vector_and_hybrid_search_use_eligible_root_maxima_for_both_prof
         let mut service = AtlasRetrievalService::from_index(
             atlas_index::test_support::open_reader(artifact.path()).unwrap(),
             profile.clone(),
-            Some(PreparedQueryEmbedding::for_fixture(
+        );
+        service
+            .bind_query(PreparedQueryEmbedding::for_fixture(
                 model,
                 "Ember",
                 query_vector,
-            )),
-        )
-        .unwrap();
+            ))
+            .unwrap();
         for mode in [RetrievalMode::Vector, RetrievalMode::Hybrid] {
             for ranking in [
                 atlas_domain::SearchRanking::Score,

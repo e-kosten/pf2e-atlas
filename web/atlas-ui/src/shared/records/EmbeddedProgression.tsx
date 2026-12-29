@@ -10,9 +10,8 @@ import { rootNavigation } from "./useReferenceReading";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { isCancelledError, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouterState } from "@tanstack/react-router";
+import { useRouter, useRouterState } from "@tanstack/react-router";
 import { progressionDestination } from "../../app/destinations";
-import { useAtlasRouter } from "../../app/router";
 import type { ProgressionMode } from "../../app/progressionLocation";
 import type { RecordNavigationView } from "../../generated/atlas";
 import { canFocusTabElement } from "../../app/DesktopTabContext";
@@ -95,7 +94,7 @@ export function useProgressionTab(
   detail: ProgressionRecordRoot,
   host: React.RefObject<HTMLElement | null>,
 ) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const client = useQueryClient();
   const { visit, contextual, initial, readingVisit } = useEmbeddedVisit(detail);
   const { tab, mode, setTab } = useRecordExploreLocation();
@@ -248,7 +247,7 @@ function ReaderSubject({
   onReload?: () => void;
   reloadLabel?: string;
 }) {
-  const router = useAtlasRouter();
+  const router = useRouter();
   const client = useQueryClient();
   const { visit, owner, initial, contextual, location } = useEmbeddedVisit(detail);
   const { selected, artifact_generation: generation } = detail;

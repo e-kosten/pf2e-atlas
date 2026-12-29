@@ -36,20 +36,25 @@ pub(crate) fn validate_connection_scope(
     retrieval: &atlas_search::AtlasRetrievalService,
     context: &SearchConnectionScope,
 ) -> AppServiceResult<()> {
-    let mut current = Some(context);
-    let mut depth = 0;
-    while let Some(scope) = current {
-        depth += 1;
-        if depth > 4 {
+    // A stale ancestor invalidates the whole picker. Check all generations
+    // before interpreting any filters against a replacement catalog.
+    let generation = retrieval.artifact_generation()?;
+    let chain = std::iter::successors(Some(context), |scope| {
+        scope.parent.connection_scope.as_deref()
+    });
+    for (depth, scope) in chain.clone().enumerate() {
+        if depth >= 4 {
             return Err(AppServiceError::invalid_request(
                 "Link pickers may be nested at most four levels",
             ));
         }
-        let parent = &scope.parent;
         check_generation(
-            parent.expected_artifact_generation.as_deref(),
-            &retrieval.artifact_generation()?,
+            scope.parent.expected_artifact_generation.as_deref(),
+            &generation,
         )?;
+    }
+    for scope in chain {
+        let parent = &scope.parent;
         if let Some(filter) = &parent.filter {
             retrieval.validate_filter(filter)?;
         }
@@ -73,7 +78,6 @@ pub(crate) fn validate_connection_scope(
                 ));
             }
         }
-        current = parent.connection_scope.as_deref();
     }
     Ok(())
 }

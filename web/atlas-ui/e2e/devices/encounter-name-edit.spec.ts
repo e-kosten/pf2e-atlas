@@ -1,3 +1,4 @@
+import { addReviewedRecord } from "../reviewedAddition";
 import { expect, test } from "./fixtures";
 import { expectControlGaps } from "./controlGeometry";
 import type { AddEncounterRecordParticipantRequest } from "../../src/generated/atlas";
@@ -28,7 +29,7 @@ for (const width of [1440, 390, 320]) {
     try {
       expect(
         (
-          await page.request.post(`${path}/participants/record`, {
+          await addReviewedRecord(page.request, path, {
             data: {
               request_id: crypto.randomUUID(),
               record_ref: record.record_key,

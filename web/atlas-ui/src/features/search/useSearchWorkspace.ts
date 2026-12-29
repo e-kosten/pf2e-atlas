@@ -1,6 +1,6 @@
 import { prepareSearchSubmission, urlCriteria } from "./searchSubmission";
 import { usePendingSearchDefault } from "./usePendingSearchDefault";
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import {
   userErrorMessage,
   isSharedFailure,
@@ -259,7 +259,7 @@ export function useSearchWorkspace({
   includeSearchProfileInUrl = true,
   searchPreferences = DEFAULT_SEARCH_PREFERENCES,
 }: UseAtlasWorkspaceOptions): SearchWorkspaceState {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   // Unresolved metadata is distinct from deliberate single-profile URL omission.
   // This literal comes from the existing selection owner and never enables reads.
   const urlProfile =
@@ -426,7 +426,14 @@ export function useSearchWorkspace({
     retrieval.epoch,
     undefined,
     undefined,
-    true,
+    {
+      includeCharacterSheet: true,
+      relatedProfile: {
+        id: searchProfile,
+        storedVectors: searchProfileStored,
+        preferences: searchPreferences,
+      },
+    },
   );
   const inspectReading = reading.select;
   const positions = useBrowsePositions();

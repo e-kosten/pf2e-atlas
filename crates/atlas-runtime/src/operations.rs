@@ -1,7 +1,7 @@
 //! Bounded typed workspace operations. No database session survives a request.
 use crate::{AtlasRuntime, RuntimeError, WORKSPACE_SCHEMA_VERSION};
 use atlas_local_state::{LocalStateRead, LocalStateWrite};
-use atlas_search::{AtlasRetrievalService, PreparedQueryEmbedding};
+use atlas_search::AtlasRetrievalService;
 use atlas_storage::{ReadSession, Workspace, WriteSession};
 
 pub struct WorkspaceRead {
@@ -75,14 +75,12 @@ impl<'a> ExactRecordRead<'a> {
         Ok(records)
     }
 
-    pub fn creature_display(
+    pub fn creature_displays(
         &self,
-        summary: &atlas_domain::SourceRecordSummary,
-    ) -> Option<atlas_search::CreatureDisplay> {
-        atlas_search::creature_display(summary, || {
-            let source =
-                atlas_index::read_product_source_record(self.connection, &summary.key).ok()??;
-            atlas_search::creature_token_name(source.source())
+        summaries: &[atlas_domain::SourceRecordSummary],
+    ) -> Vec<Option<atlas_search::CreatureDisplay>> {
+        atlas_search::creature_displays(summaries, |keys| {
+            atlas_index::read_product_source_records(self.connection, keys)
         })
     }
 }
@@ -138,21 +136,14 @@ impl WorkspaceWrite {
     }
 }
 impl AtlasRuntime {
-    pub fn read_workspace(
-        &self,
-        prepared: Option<PreparedQueryEmbedding>,
-    ) -> Result<WorkspaceRead, RuntimeError> {
-        self.reference_read(self.read_state()?, prepared)
+    pub fn read_workspace(&self) -> Result<WorkspaceRead, RuntimeError> {
+        self.reference_read(self.read_state()?)
     }
 
     /// Attach reference capabilities to the saved-state snapshot already admitted.
-    pub fn reference_read(
-        &self,
-        state: StateRead,
-        prepared: Option<PreparedQueryEmbedding>,
-    ) -> Result<WorkspaceRead, RuntimeError> {
+    pub fn reference_read(&self, state: StateRead) -> Result<WorkspaceRead, RuntimeError> {
         let index = atlas_index::SqliteIndexReader::from_session(state.session)?;
-        self.retrieval_read(index, prepared)
+        self.retrieval_read(index)
     }
 
     pub fn record_detail_read(&self, state: StateRead) -> Result<WorkspaceRead, RuntimeError> {
@@ -163,19 +154,17 @@ impl AtlasRuntime {
                 atlas_domain::SearchProfileId::new(
                     atlas_embedding_contract::DEFAULT_SEARCH_PROFILE,
                 ),
-                None,
-            )?,
+            ),
         })
     }
 
     fn retrieval_read(
         &self,
         index: atlas_index::SqliteIndexReader,
-        prepared: Option<PreparedQueryEmbedding>,
     ) -> Result<WorkspaceRead, RuntimeError> {
         let default_profile = self.resolve_default_search_profile(&index)?;
         Ok(WorkspaceRead {
-            retrieval: AtlasRetrievalService::from_index(index, default_profile, prepared)?
+            retrieval: AtlasRetrievalService::from_index(index, default_profile)
                 .with_native_neighbor_reuse(std::sync::Arc::clone(&self.native_neighbor_reuse)),
         })
     }

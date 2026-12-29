@@ -503,7 +503,7 @@ fn failed_rebuild_preserves_prior_artifact_and_product_reads_need_no_source() {
     .unwrap();
     let runtime =
         runtime.with_query_inference(|root| atlas_embedding::SharedQueryInference::new(root));
-    let service = runtime.read_workspace(None).unwrap();
+    let service = runtime.read_workspace().unwrap();
     let result = service
         .retrieval()
         .list_records(atlas_search::ListRecordsRequest::new(
@@ -516,7 +516,7 @@ fn failed_rebuild_preserves_prior_artifact_and_product_reads_need_no_source() {
         runtime.check_index_report(ReferenceTarget::Full),
         Err(atlas_runtime::IndexDiagnosticError::MissingVectors)
     ));
-    assert!(runtime.prepare_query(None, "test query").is_err());
+    assert!(service.retrieval().query_profile(None).is_err());
 }
 #[test]
 fn stale_progression_recipe_blocks_reference_reads_until_setup_can_retry() {
@@ -655,7 +655,15 @@ fn missing_native_assets_and_unstored_profile_have_distinct_errors() {
         runtime.with_query_inference(|root| atlas_embedding::SharedQueryInference::new(root));
     assert_eq!(
         runtime
-            .prepare_query(None, "test query")
+            .prepare_query(
+                runtime
+                    .read_workspace()
+                    .unwrap()
+                    .retrieval()
+                    .query_profile(None)
+                    .unwrap(),
+                "test query"
+            )
             .err()
             .expect("missing model assets must prevent query inference")
             .kind(),
@@ -673,7 +681,7 @@ fn missing_native_assets_and_unstored_profile_have_distinct_errors() {
     .unwrap();
     let stale_override = stale_override
         .with_query_inference(|root| atlas_embedding::SharedQueryInference::new(root));
-    assert!(stale_override.read_workspace(None).is_ok());
+    assert!(stale_override.read_workspace().is_ok());
     assert_eq!(
         stale_override
             .warm_default_search_profile()
@@ -866,8 +874,17 @@ fn actual_gemma_only_implicit_default_retains_query_usability_after_disk_assets_
     .unwrap();
     let runtime =
         runtime.with_query_inference(|root| atlas_embedding::SharedQueryInference::new(root));
-    let prepared = runtime.prepare_query(None, "forest guardian").unwrap();
-    let operation = runtime.read_workspace(Some(prepared)).unwrap();
+    let profile = runtime
+        .read_workspace()
+        .unwrap()
+        .retrieval()
+        .query_profile(None)
+        .unwrap();
+    let prepared = runtime
+        .prepare_query(profile.clone(), "forest guardian")
+        .unwrap();
+    let mut operation = runtime.read_workspace().unwrap();
+    operation.retrieval_mut().bind_query(prepared).unwrap();
     let retrieval = operation.retrieval();
     assert_eq!(
         retrieval.default_search_profile().as_str(),
@@ -885,8 +902,13 @@ fn actual_gemma_only_implicit_default_retains_query_usability_after_disk_assets_
     );
     // Preparation validates the native vector against the admitted dimensions.
     assert_eq!(input.context.search_profiles[0].dimensions, 768);
-    let retained_query = runtime.prepare_query(None, "forest guardian").unwrap();
-    runtime.read_workspace(Some(retained_query)).unwrap();
+    let retained_query = runtime.prepare_query(profile, "forest guardian").unwrap();
+    runtime
+        .read_workspace()
+        .unwrap()
+        .retrieval_mut()
+        .bind_query(retained_query)
+        .unwrap();
     assert!(
         !atlas_embedding_contract::EmbeddingRuntimeConfig::new(
             EmbeddingModelId::BgeBaseEnV15,
@@ -1241,4 +1263,74 @@ fn setup_uses_bundled_supplement_without_creating_or_reading_a_disk_cache() {
         assert!(report.ready && report.build.is_none(), "{report:?}");
         assert_eq!(fs::read(&cache).unwrap(), b"unrelated old cache contents");
     }
+}
+
+#[test]
+fn failed_managed_acquisition_preserves_valid_intent_and_an_older_readable_publication() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut paths = paths(dir.path());
+    source(&paths);
+    assert!(crate::setup::ensure_setup(&paths, options(false)).ready);
+    let original = paths.source_root.clone();
+    let before = open_reader(&paths.index_path)
+        .unwrap()
+        .artifact_instance()
+        .generation();
+    // Prevent acquisition before network access while retaining a valid requested path.
+    let blocked = dir.path().join("blocked-cache");
+    fs::write(&blocked, "unavailable directory").unwrap();
+    paths.managed_source_root =
+        blocked.join(atlas_foundry_model::generated::REFERENCE_SOURCE_COMMIT);
+    paths.source_root.clone_from(&paths.managed_source_root);
+    let failed = crate::setup::ensure_setup(
+        &paths,
+        SetupOptions {
+            offline: false,
+            ..options(false)
+        },
+    );
+    assert!(!failed.ready);
+    assert!(
+        failed
+            .actions
+            .iter()
+            .any(|action| action.kind == SetupActionKind::FetchSource
+                && action.status == SetupActionStatus::Failed)
+    );
+    let reader = open_reader(&paths.index_path).unwrap();
+    assert_eq!(reader.artifact_instance().generation(), before);
+    let request = atlas_index::read_requested_reference_config(reader.workspace_session())
+        .unwrap()
+        .unwrap();
+    assert_eq!(request.source_root, paths.managed_source_root);
+    assert!(crate::source_acquisition::validate(&request.source_root).is_err());
+    drop(reader);
+    paths.source_root = original;
+    let missing = crate::setup::ensure_setup(
+        &paths,
+        SetupOptions {
+            locale: Some("fr".into()),
+            ..options(false)
+        },
+    );
+    assert!(!missing.ready);
+    let reader = open_reader(&paths.index_path).unwrap();
+    assert_eq!(reader.artifact_instance().generation(), before);
+    assert_eq!(
+        atlas_index::read_requested_reference_config(reader.workspace_session())
+            .unwrap()
+            .unwrap()
+            .indexing_locale,
+        "fr"
+    );
+    drop(reader);
+    fs::write(paths.source_root.join("static/lang/fr.json"), "{}").unwrap();
+    assert!(crate::setup::ensure_setup(&paths, options(false)).ready);
+    assert_eq!(
+        open_reader(&paths.index_path)
+            .unwrap()
+            .context()
+            .indexing_locale,
+        "fr"
+    );
 }

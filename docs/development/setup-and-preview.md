@@ -288,24 +288,21 @@ reuse that bundle; UI/contract changes or tampered assets rebuild it. Cargo reus
 the checkout's warm target. This explicit build workflow requires Node and Cargo;
 plain `dev-web`, status and workspace initialization remain build-free.
 
-The Rust baseline owner retains the live child and a frozen executable for
-fallback; a PID receipt never authorizes killing another process. Refresh reuses
-the active port, private database and source/model selection, serializes requests,
-checks the candidate's index contract, then verifies served readiness for every
-stored profile and the expected UI bytes. Web startup authenticates the migration
-ledger. Initial startup checks the actual server; an unchanged executable/UI
-refresh checks the existing live child without starting another web process. A changed
-candidate first starts on a private probe port. The probe is stopped and reaped
-before replacing the current server at its stable URL. Probe diagnostics live in
-`.atlas/dev-preview/probe.log`; rejection leaves the current server log intact.
+Refresh keeps the same URL, private workspace and source/model selection.
+The supervisor freezes the candidate executable and asks it to check the index
+contract, migration ledger, published search profiles and embedded UI without
+starting a second server. A failed check leaves the current launcher running.
+An unchanged build reuses the live worker after checking its identity and health.
 
-Index checks and each startup have bounded 20-second budgets. The control request
-budget includes one index check, probe, replacement and fallback startup, plus
-shutdown margin. Cancellation continues to poll during checks and startup.
-Compilation, index or probe failure preserves the current server; replacement
-failure attempts to restore the previous frozen executable and reports failure.
-Incompatible data requires deliberate normal setup, never an automatic
-migration/reset, baseline republication or corpus copy.
+For a changed build the supervisor releases its launcher lease and waits up to
+eight seconds for the workspace service to drain. A second launcher can keep the
+service alive. In that case close the competing session and retry the refresh.
+The supervisor leaves that process alone. It accepts a replacement only after
+checking the running worker instance, executable and UI digests, API contract
+and health at the original URL. A failed start triggers a bounded attempt to
+restore the previous frozen build. Check `just dev-status --json` to see whether
+that succeeded. Candidate checks and each startup have a 20-second limit.
+If the workspace is incompatible, use the deliberate setup command from status.
 
 Preview admission checks whether the published workspace can be served. Full
 `setup --check` separately checks requested setup intent and source freshness;

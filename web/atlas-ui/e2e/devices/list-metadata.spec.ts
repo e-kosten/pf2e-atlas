@@ -3,6 +3,7 @@ import {
   pressMarkdownShortcut,
   replaceMarkdown,
 } from "./markdownEditor";
+import type { SavedListSummaryView } from "../../src/generated/http";
 import { expect, test } from "./fixtures";
 import { expectControlGaps } from "./controlGeometry";
 import {
@@ -123,7 +124,7 @@ test("saved-list controls stay local and retain search while clearing structured
   const { list } = await created.json();
   try {
     for (const record_ref of [sentinel, offGuard]) {
-      const added = await page.request.post(`/api/lists/${slug}/items`, {
+      const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
         data: { record_ref },
       });
       expect(added.ok()).toBeTruthy();
@@ -672,10 +673,13 @@ test("directory row actions stay reachable at phone width and retain focus after
             excerpt.evaluate((element) => element.scrollWidth > element.clientWidth),
           )
           .toBe(true);
+        const header = await page.request.get(`/api/lists/${list.list_key}/header`);
+        expect(header.ok()).toBe(true);
+        const summary = (await header.json()) as SavedListSummaryView;
         const date = await page.evaluate(
           (stamp) =>
             new Date(stamp).toLocaleDateString(undefined, { dateStyle: "short" }),
-          list.updated_at,
+          summary.updated_at,
         );
         await expect(updated).toHaveText(`Updated ${date}`);
         await expect(row.getByRole("link")).toHaveCount(1);
@@ -834,7 +838,7 @@ test(
     const { list } = await created.json();
     const release = Promise.withResolvers<void>();
     try {
-      const added = await page.request.post(`/api/lists/${slug}/items`, {
+      const added = await page.request.post(`/api/lists/${list.list_key}/items`, {
         data: { record_ref: offGuard },
       });
       expect(added.ok()).toBeTruthy();

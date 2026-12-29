@@ -14,9 +14,9 @@ async function createList(page: Page, slug: string) {
   return (await created.json()).list.list_key as string;
 }
 
-async function addItems(page: Page, slug: string) {
+async function addItems(page: Page, key: string) {
   for (const record of [first, second]) {
-    const added = await page.request.post(`/api/lists/${slug}/items`, {
+    const added = await page.request.post(`/api/lists/${key}/items`, {
       data: {
         record_ref: record,
         ...(record === first ? { note: original } : {}),
@@ -43,7 +43,7 @@ test("two tabs saving the same note finish without review", async ({
   const other = await context.newPage();
   const key = await createList(page, slug);
   try {
-    await addItems(page, slug);
+    await addItems(page, key);
     const left = await openNote(page, slug);
     const right = await openNote(other, slug);
     const text = "Both tabs made the same edit";
@@ -84,7 +84,7 @@ test("reorder in the same list view preserves an open note draft and both saves"
   const slug = `note-reorder-${Date.now()}`;
   const key = await createList(page, slug);
   try {
-    await addItems(page, slug);
+    await addItems(page, key);
     const { region, draft } = await openNote(page, slug);
     await replaceMarkdown(draft, "Edited after opening");
     const handle = page.locator(".list-member__drag-handle").first();
@@ -100,7 +100,9 @@ test("reorder in the same list view preserves an open note draft and both saves"
     await page.keyboard.press("Space");
     await expect
       .poll(async () => {
-        const response = await page.request.get(`/api/lists/${slug}`);
+        const response = await page.request.post(`/api/lists/${slug}/filter`, {
+          data: {},
+        });
         expect(response.ok()).toBeTruthy();
         return (await response.json()).items.map(
           (item: { record_key: string }) => item.record_key,
@@ -112,7 +114,7 @@ test("reorder in the same list view preserves an open note draft and both saves"
     await expect(
       region.getByText("Edited after opening", { exact: true }),
     ).toBeVisible();
-    const saved = await page.request.get(`/api/lists/${slug}`);
+    const saved = await page.request.post(`/api/lists/${slug}/filter`, { data: {} });
     expect(
       (await saved.json()).items.map((item: { record_key: string; note?: string }) => [
         item.record_key,
@@ -137,7 +139,7 @@ test("same-note saves from two tabs require explicit conflict resolution", async
   const other = await context.newPage();
   const key = await createList(page, slug);
   try {
-    await addItems(page, slug);
+    await addItems(page, key);
     const left = await openNote(page, slug);
     const right = await openNote(other, slug);
     const draftText = "My draft\n" + "More draft details\n".repeat(25) + "End of draft";
@@ -206,7 +208,7 @@ test("same-note saves from two tabs require explicit conflict resolution", async
     await expect(review.getByRole("button", { name: /Use saved/ })).toBeInViewport();
     const overwrite = review.getByRole("button", { name: "Overwrite" });
     await expect(overwrite).toBeInViewport();
-    const notePath = `/api/lists/${slug}/items/${first}/note`;
+    const notePath = `/api/lists/${key}/items/${first}/note`;
     const newerNote = "Saved while the conflict was open";
     const changed = await other.request.patch(notePath, {
       data: {

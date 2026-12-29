@@ -1,3 +1,5 @@
+export { prepareProgressionGraph } from "./progressionGraphSession";
+import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import type { ListTarget } from "./ProgressionListLayout";
 import { useProgressionGraphInspector } from "./useProgressionGraphInspector";
 import { ProgressionPoolLevel } from "./ProgressionLevelPicker";
@@ -14,8 +16,8 @@ import {
 } from "./progressionScroller";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { GraphPathChooser } from "./GraphPathChooser";
-import { Button, Empty, Segmented, type TooltipProps } from "antd";
-import { ArrowDown, ArrowRight, Check, Maximize2, RotateCw, Undo2 } from "lucide-react";
+import { Button, Empty, Segmented } from "antd";
+
 import {
   useContext,
   useEffect,
@@ -24,7 +26,6 @@ import {
   useRef,
   useState,
   type MouseEvent,
-  type ReactNode,
   type RefObject,
 } from "react";
 import { AtlasLink } from "../../app/AtlasLink";
@@ -39,7 +40,6 @@ import {
   loadingFeedbackDelay,
   useDelayedLoading,
 } from "../ui/LoadingStatus";
-import { PaneIconButton } from "../ui/actions/PaneAction";
 import { AtlasModal } from "../ui/overlays/AtlasModal";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
@@ -66,7 +66,6 @@ import {
   type GraphScope,
   type GraphBookmark,
   type GraphVisitSnapshot,
-  type ProgressionGraphRoot,
 } from "./progressionGraphSession";
 import { SpellListBrowse } from "./ProgressionOutcomes";
 import { contributionGroupKey } from "./progressionContributionGroups";
@@ -86,7 +85,6 @@ import {
 import { ProgressionConnectionDetails } from "./ProgressionConnectionDetails";
 import type { GraphViewport } from "./progressionGraphCamera";
 import type { GraphOrientation } from "./progressionGraphOrientation";
-import { edgeStyle } from "./progressionGraphLayout";
 import {
   connectionStyles,
   connectionTreatment,
@@ -115,21 +113,12 @@ import {
 } from "./ProgressionGraphInspector";
 import { useGraphCanvasCommands } from "./useGraphCanvasCommands";
 import "./progressionGraph.css";
-
-export { prepareProgressionGraph } from "./progressionGraphSession";
-
-const layoutTooltipTrigger: TooltipProps["trigger"] = ["hover", "focus"];
-const layoutOptions = (
-  [
-    { value: "left-to-right", name: "Left to right", Icon: ArrowRight },
-    { value: "top-down", name: "Top down", Icon: ArrowDown },
-  ] as const
-).map(({ value, name, Icon }) => ({
-  value,
-  label: <span className="sr-only">{name}</span>,
-  icon: <Icon size={16} aria-hidden="true" />,
-  tooltip: { title: name, trigger: layoutTooltipTrigger },
-}));
+import {
+  layoutOptions,
+  GraphPathButton,
+  LegendItem,
+  GraphToolbar,
+} from "./ProgressionGraphControls";
 
 type GraphProps = {
   listTarget?: ListTarget;
@@ -306,10 +295,9 @@ function GraphWorkspace({
     upstream,
     downstream,
     collection,
-    awaitingFamily,
     retryInspection,
     inspectorFor,
-  } = useProgressionGraphInspector(graph, generation);
+  } = useProgressionGraphInspector(graph);
   const relationshipKey = relationship?.id;
   const layoutPending = layoutRequest?.status === "pending";
   const preparationError =
@@ -474,8 +462,7 @@ function GraphWorkspace({
       !panel ||
       (!choice &&
         !target.focus &&
-        [...graph.inspection.values()].some((branch) => branch.pending)) ||
-      awaitingFamily
+        [...graph.inspection.values()].some((branch) => branch.pending))
     )
       return;
     const pane = progressionScrollOwner(panel);
@@ -1179,57 +1166,18 @@ function GraphWorkspace({
       consumeExpansion={consumeExpansion}
       layoutControl={layoutChoice}
       toolbar={
-        <>
-          <div className="progression-graph__feedback">
-            {/* Keep the drawable viewport stable as feedback appears. */}
-            <span aria-hidden="true" className="progression-graph__feedback-measure">
-              Switching layout…
-            </span>
-            <span aria-hidden="true" className="progression-graph__feedback-measure">
-              Arranging graph…
-            </span>
-            <span aria-hidden="true" className="progression-graph__feedback-measure">
-              Layout failed. Retry
-            </span>
-            <span aria-hidden="true" className="progression-graph__feedback-measure">
-              More entries off screen
-            </span>
-            <span role="status">{layoutFeedback}</span>
-          </div>
-          <div className="progression-graph__toolbar-actions">
-            <Button
-              ref={inspectorButton}
-              type="link"
-              className="progression-graph__inspector-jump"
-              onClick={() => showInspector()}
-            >
-              Jump to details
-            </Button>
-            <PaneIconButton
-              label="Undo graph change"
-              icon={<Undo2 size={16} />}
-              disabled={!graph.undo}
-              onClick={() => graph.undo?.()}
-            />
-            <PaneIconButton
-              ref={relayoutButton}
-              label="Re-layout"
-              icon={<RotateCw size={16} aria-hidden="true" />}
-              aria-disabled={layoutPending}
-              onClick={() => {
-                if (!layoutPending) requestLayout();
-              }}
-            />
-            {!placement.fullscreen && (
-              <PaneIconButton
-                ref={fullscreenButton}
-                label="Open fullscreen graph"
-                icon={<Maximize2 size={16} />}
-                onClick={() => transfer(true)}
-              />
-            )}
-          </div>
-        </>
+        <GraphToolbar
+          layoutFeedback={layoutFeedback}
+          inspectorButton={inspectorButton}
+          showInspector={showInspector}
+          undo={graph.undo}
+          relayoutButton={relayoutButton}
+          layoutPending={layoutPending}
+          requestLayout={requestLayout}
+          fullscreen={placement.fullscreen}
+          fullscreenButton={fullscreenButton}
+          openFullscreen={() => transfer(true)}
+        />
       }
       ref={canvasActions}
       selected={selected}
@@ -1731,49 +1679,4 @@ function focusInspectorSection(
   if (reveal && pane === scroller) section.scrollIntoView({ block: "nearest" });
   section.focus({ preventScroll: true });
   return true;
-}
-
-// Only request a member proof when its title is opened. A shared pool can
-// use one representative read for display, never for a scoped destination.
-function GraphPathButton({
-  selected,
-  onClick,
-  children,
-}: {
-  selected: boolean;
-  onClick: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Button
-      size="small"
-      aria-pressed={selected}
-      icon={selected ? <Check size={15} aria-hidden /> : undefined}
-      color={selected ? "primary" : "default"}
-      variant="outlined"
-      onClick={onClick}
-    >
-      {children}
-    </Button>
-  );
-}
-
-function LegendItem({ kind }: { kind: ConnectionTreatment }) {
-  const { label, dash } = connectionStyles[kind];
-  return (
-    <span>
-      <svg width="23" height="8" aria-hidden="true">
-        <line
-          x1="0"
-          y1="4"
-          x2="23"
-          y2="4"
-          stroke="currentColor"
-          strokeWidth={edgeStyle.strokeWidth}
-          strokeDasharray={dash}
-        />
-      </svg>
-      {label}
-    </span>
-  );
 }

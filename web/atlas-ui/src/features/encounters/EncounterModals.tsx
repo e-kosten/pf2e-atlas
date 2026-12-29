@@ -1,3 +1,4 @@
+import { refreshOpenEncounter } from "./encounterQueries";
 import { SavedTagField } from "../saved-tags/SavedTagField";
 import { normalizeTags } from "../../shared/savedTags";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
@@ -52,7 +53,7 @@ export function CreateEncounterModal({
     mutationFn: (values: CreateEncounterForm) =>
       createEncounter({ name: values.name, tags: normalizeTags(values.tags) }),
     onSuccess: async (view) => {
-      await queryClient.invalidateQueries({ queryKey: ["encounters"] });
+      await refreshOpenEncounter(queryClient, view.encounter.encounter_key);
       form.resetFields();
       onCreated(view.encounter.slug);
     },

@@ -1,4 +1,5 @@
 import type { APIRequestContext, Locator, Page, TestInfo } from "@playwright/test";
+import type { UpdatePartyRequest } from "../../src/generated/http";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
 import type {
@@ -822,15 +823,17 @@ test("Pathbuilder character rules stay shared between parties and encounters", a
     ).json()) as PcReferenceView;
     const joined = await page.request.patch(`/api/parties/${second.party_key}`, {
       data: {
-        name: second.name,
         expected_revision: second.revision,
-        members: [
-          {
-            character_key: characterKey,
-            expected_character_revision: saved.character_revision,
-          },
-        ],
-      },
+        edit: {
+          kind: "append",
+          members: [
+            {
+              character_key: characterKey,
+              expected_character_revision: saved.character_revision,
+            },
+          ],
+        },
+      } satisfies UpdatePartyRequest,
     });
     expect(joined.ok()).toBe(true);
     await page.goto(`/parties/${second.party_key}`);
@@ -1200,7 +1203,7 @@ test("a published character uses the shared checks and finds each owned occurren
     const url = new URL(response.url());
     return (
       url.pathname === "/api/records/detail" &&
-      url.searchParams.get("include_character_sheet") === "true" &&
+      response.request().postDataJSON()?.include_character_sheet === true &&
       response.request().postDataJSON()?.record_key === recordKey
     );
   });
@@ -1489,7 +1492,10 @@ test("party edit tasks preserve keyboard drafts and update shared characters exp
     expect(
       (
         await page.request.patch(`/api/parties/${first.party_key}`, {
-          data: { name, expected_revision: first.revision, members, level_updates: [] },
+          data: {
+            expected_revision: first.revision,
+            edit: { kind: "append", members },
+          },
         })
       ).ok(),
     ).toBe(true);
@@ -1497,10 +1503,8 @@ test("party edit tasks preserve keyboard drafts and update shared characters exp
       (
         await page.request.patch(`/api/parties/${second.party_key}`, {
           data: {
-            name: second.name,
             expected_revision: second.revision,
-            members: [members[0]],
-            level_updates: [],
+            edit: { kind: "append", members: [members[0]] },
           },
         })
       ).ok(),
@@ -1792,38 +1796,37 @@ test("Pathbuilder rule progression stays with the draft and follows Back and For
         },
       },
       result:
-        request.read.kind === "family"
-          ? { kind: "family", details: { kind: "other" }, feat_pools: [] }
-          : request.read.kind === "graph"
-            ? {
-                ...request.read,
-                subject: { kind: "record", record_key: request.record_key },
-                page: { links: [], dependents: [] },
-              }
-            : {
-                kind: "overview",
-                workspace_header: { has_progression: true },
-                access_pools: [],
-                ancestry_feat_pools: [],
-                available_through: {
-                  access_providers: { entries: [] },
-                  ancestry_routes: { entries: [] },
-                },
-                prerequisites: [
-                  {
-                    body: {
-                      kind: "proficiency",
-                      minimum: "trained",
-                      rank_label: "Trained",
-                      subject: { kind: "skill", name: "Medicine" },
-                    },
-                    subject_key: "medicine-fixture",
-                    path: "/medicine",
-                    label: "Trained in Medicine",
-                  },
-                ],
-                required_by: { entries: [] },
+        request.read.kind === "graph"
+          ? {
+              ...request.read,
+              subject: { kind: "record", record_key: request.record_key },
+              page: { links: [], dependents: [] },
+            }
+          : {
+              kind: "overview",
+              family: { kind: "other" },
+              workspace_header: { has_progression: true },
+              access_pools: [],
+              ancestry_feat_pools: [],
+              available_through: {
+                access_providers: { entries: [] },
+                ancestry_routes: { entries: [] },
               },
+              prerequisites: [
+                {
+                  body: {
+                    kind: "proficiency",
+                    minimum: "trained",
+                    rank_label: "Trained",
+                    subject: { kind: "skill", name: "Medicine" },
+                  },
+                  subject_key: "medicine-fixture",
+                  path: "/medicine",
+                  label: "Trained in Medicine",
+                },
+              ],
+              required_by: { entries: [] },
+            },
     };
     await route.fulfill({ headers, json: result });
   });

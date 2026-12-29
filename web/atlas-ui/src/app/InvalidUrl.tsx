@@ -30,6 +30,7 @@ function RecoveryLink({ href, children }: { href: string; children: React.ReactN
 }
 
 export function InvalidUrl({ error }: { error: unknown }) {
+  const atlasRouter = useRouter();
   const location = useRouterState({ select: (state) => state.location });
   const match = useRouterState({
     select: (state) =>
@@ -63,6 +64,7 @@ export function InvalidUrl({ error }: { error: unknown }) {
           searchDestination({
             query: stringifySearchParams(canonicalRouteSearch("search", search)),
           }),
+          atlasRouter,
         );
       else if (match && "slug" in match.params)
         resultsHref = destinationHref(
@@ -71,6 +73,7 @@ export function InvalidUrl({ error }: { error: unknown }) {
             selectedRecordKey: null,
             query: stringifySearchParams(canonicalRouteSearch("list", search)),
           }),
+          atlasRouter,
         );
     } catch {
       // Independent invalid criteria cannot be presented as a restored results view.
@@ -98,7 +101,10 @@ export function InvalidUrl({ error }: { error: unknown }) {
                 {!linkProblem && <Button onClick={reloadFrontend}>Reload page</Button>}
                 {recordKey && (
                   <RecoveryLink
-                    href={destinationHref(recordDestination({ recordKey }))}
+                    href={destinationHref(
+                      recordDestination({ recordKey }),
+                      atlasRouter,
+                    )}
                   >
                     Open record
                   </RecoveryLink>
@@ -106,7 +112,7 @@ export function InvalidUrl({ error }: { error: unknown }) {
                 {resultsHref && (
                   <RecoveryLink href={resultsHref}>Return to results</RecoveryLink>
                 )}
-                <RecoveryLink href={destinationHref(searchDestination())}>
+                <RecoveryLink href={destinationHref(searchDestination(), atlasRouter)}>
                   Open Search
                 </RecoveryLink>
               </Space>
@@ -119,6 +125,7 @@ export function InvalidUrl({ error }: { error: unknown }) {
 }
 
 export function LinkNotFound() {
+  const atlasRouter = useRouter();
   usePageTitle("Link not found");
   return (
     <main className="record-view">
@@ -128,7 +135,7 @@ export function LinkNotFound() {
           showIcon
           title="Link not found"
           action={
-            <RecoveryLink href={destinationHref(searchDestination())}>
+            <RecoveryLink href={destinationHref(searchDestination(), atlasRouter)}>
               Open Search
             </RecoveryLink>
           }

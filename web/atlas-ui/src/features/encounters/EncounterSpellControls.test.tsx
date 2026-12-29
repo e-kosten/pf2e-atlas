@@ -255,8 +255,6 @@ function resourceParticipant() {
     mortality: "alive",
     base_death_threshold: 4,
     participant_key: "caster",
-    position: 1,
-    initiative_order: 1,
     display_name: "Caster",
     hp_origin: "derived",
     variant_origin: "default_unadjusted",
@@ -270,7 +268,6 @@ function resourceParticipant() {
     hazard_disabled: false,
     cast_unavailable_reason: null,
     hidden: false,
-    note_hint: "",
     conditions: [],
     spellcasting: {
       spells: [],

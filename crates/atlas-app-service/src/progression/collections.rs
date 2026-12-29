@@ -7,7 +7,7 @@ pub(crate) mod slots;
 pub(super) use offers::{RecordOffers, member_origin};
 pub(in crate::progression) mod spells;
 #[cfg(test)]
-mod tests;
+pub(super) mod tests;
 use super::paths::offers::Inputs;
 
 use super::{
@@ -683,7 +683,6 @@ pub(super) fn read(
     use ProgressionSubjectResult as Result;
     let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
     let visit = Visit::bind(reader, &key, &pools, request.visit_scope.as_deref())?;
-    let counts = request.include_option_counts;
     Ok(match request.read {
         ProgressionSubjectRead::ChoiceOverview {} => {
             let active = visit.chosen_source(reader)?;
@@ -722,11 +721,11 @@ pub(super) fn read(
                     facts: vec![],
                     qualifications,
                     spell_search: None,
-                    option_count: visit.count().filter(|_| counts),
+                    option_count: visit.count(),
                 }),
                 active,
                 sources: visit.sources(reader, 0, false)?,
-                options: Some(visit.options(reader, 0, counts)?),
+                options: Some(visit.options(reader, 0, true)?),
             }
         }
         ProgressionSubjectRead::ChoiceSources { offset } if choices::valid_offset(offset) => {
@@ -742,13 +741,13 @@ pub(super) fn read(
             visit.filtered = Some(choices::selected_members(members, visit.domain())?);
             Result::ChoiceMembers {
                 members: members.clone(),
-                page: visit.options(reader, 0, counts)?,
+                page: visit.options(reader, 0, true)?,
             }
         }
         ProgressionSubjectRead::ChoiceOptions { offset } if choices::valid_offset(offset) => {
             Result::ChoiceOptions {
                 offset,
-                page: visit.options(reader, offset, counts)?,
+                page: visit.options(reader, offset, true)?,
             }
         }
         _ => return Err(invalid()),
@@ -905,7 +904,7 @@ pub(super) fn spell_subject(
             ..
         } => {
             node.visit_scope.clone_from(&request.visit_scope);
-            node.option_count = visit.count().filter(|_| request.include_option_counts);
+            node.option_count = visit.count();
             **incoming = Default::default();
             **outgoing = Default::default();
         }

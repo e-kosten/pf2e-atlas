@@ -1,3 +1,4 @@
+import { readEncounterReview, reviewGuards } from "./reviewSnapshot";
 import { AtlasTooltip } from "../../shared/ui/AtlasTooltip";
 import { referenceQueryMeta } from "../../shared/queries/referenceQueries";
 import { userErrorMessage } from "../../shared/feedback/errorMessages";
@@ -17,6 +18,7 @@ import { EncounterKnockout } from "./EncounterKnockout";
 
 export function EncounterLifeStatus({
   encounterRef,
+  generation = null,
   revision,
   participant,
   participants,
@@ -27,6 +29,7 @@ export function EncounterLifeStatus({
   onResolve,
 }: {
   encounterRef: string;
+  generation?: string | null;
   revision: number;
   participant: EncounterParticipantView;
   participants: EncounterParticipantView[];
@@ -48,10 +51,21 @@ export function EncounterLifeStatus({
   const seen = useRef<Set<string> | undefined>(undefined);
   const query = useQuery({
     meta: referenceQueryMeta,
-    queryKey: ["hp-lifecycle", encounterRef, revision.toString()],
-    queryFn: () => getEncounterHpLifecycle(encounterRef),
+    queryKey: ["hp-lifecycle", encounterRef, revision.toString(), generation],
+    retry: false,
+    queryFn: ({ signal, client }) =>
+      readEncounterReview(client, encounterRef, revision, generation, () =>
+        getEncounterHpLifecycle(
+          encounterRef,
+          signal,
+          reviewGuards(revision, generation),
+        ),
+      ),
     placeholderData: (previous, previousQuery) =>
-      previousQuery?.queryKey[1] === encounterRef ? previous : undefined,
+      previousQuery?.queryKey[1] === encounterRef &&
+      previousQuery.queryKey[3] === generation
+        ? previous
+        : undefined,
   });
   const rows =
     query.data?.filter((row) => row.participant_key === participant.participant_key) ??
@@ -161,7 +175,12 @@ export function EncounterLifeStatus({
                 currentTurnKey={currentTurnKey}
                 initialContext={row.context}
                 initiativeOnly={row.initiative_only}
-                disabled={disabled || query.isFetching || !!query.error}
+                disabled={
+                  disabled ||
+                  query.isFetching ||
+                  query.isPlaceholderData ||
+                  !!query.error
+                }
                 onApply={(context) => resolve(row, context)}
               />
             ) : opened === "tracking" ? (

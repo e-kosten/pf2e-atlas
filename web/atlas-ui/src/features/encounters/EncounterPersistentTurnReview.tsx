@@ -17,7 +17,6 @@ export function EncounterPersistentTurnReview({
   encounterRevision,
   boundaryKey = null,
   generation,
-  damageTypes,
   disabled,
   pending,
   onApply,
@@ -29,7 +28,6 @@ export function EncounterPersistentTurnReview({
   encounterRevision: number;
   boundaryKey?: string | null;
   generation: string | null;
-  damageTypes: Array<{ value: string; label: string }>;
   disabled: boolean;
   pending: boolean;
   onApply: (
@@ -44,9 +42,12 @@ export function EncounterPersistentTurnReview({
     participant.participant_key,
     encounterRevision,
     boundaryKey,
+    generation,
   );
   const review = query.data;
-  const blocked = disabled || query.isFetching || !!query.error;
+  const damageTypes = review?.damage_types ?? [];
+  const blocked =
+    disabled || query.isFetching || query.isPlaceholderData || !!query.error;
   return (
     <section className="encounter-turn-reminder">
       <h3>Persistent damage</h3>

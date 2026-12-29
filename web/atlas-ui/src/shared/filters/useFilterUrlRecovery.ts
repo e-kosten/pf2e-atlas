@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { DEFAULT_SEARCH_STATE, type SearchFormState } from "./searchState";
 
@@ -10,7 +10,7 @@ export function useFilterUrlRecovery(
   search: SearchFormState,
   onRecovered?: (search: SearchFormState) => void,
 ) {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const handled = useRef(false);
   useEffect(() => {
     if (!search.filterWasReset) {

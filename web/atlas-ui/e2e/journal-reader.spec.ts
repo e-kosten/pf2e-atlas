@@ -1,3 +1,4 @@
+import { addReviewedRecord } from "./reviewedAddition";
 import { expect, test } from "@playwright/test";
 import { readUrl } from "./readingUrl";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
@@ -318,7 +319,7 @@ test("closing the GM Screen returns to the selected encounter participant", asyn
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const added = await page.request.post(`${path}/participants/record`, {
+    const added = await addReviewedRecord(page.request, path, {
       data: {
         request_id: crypto.randomUUID(),
         record_ref: "pathfinder-bestiary:LHHgGSs0ELCR4CYK",

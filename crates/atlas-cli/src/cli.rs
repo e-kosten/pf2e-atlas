@@ -75,7 +75,7 @@ pub(crate) enum Command {
     Open(commands::desktop::OpenArgs),
     #[cfg(any(target_os = "macos", all(windows, feature = "web")))]
     #[command(hide = true)]
-    DesktopProbe(commands::desktop::ProbeArgs),
+    DesktopProbe,
     #[command(about = "Discover filter fields and values")]
     Filters(FiltersArgs),
     #[command(about = "Create and edit durable local saved lists", alias = "list")]
@@ -107,19 +107,13 @@ pub(crate) fn main() -> ExitCode {
             return ExitCode::from(error.exit_code() as u8);
         }
     };
-    if matches!(&cli.command, Command::Setup(args) if args.desktop_progress) {
-        atlas_cli_support::init_desktop_progress(1);
+    if matches!(&cli.command, Command::Setup(args) if args.desktop_request.is_some()) {
+        atlas_cli_support::init_desktop_progress(atlas_desktop_protocol::PROGRESS_VERSION);
     } else {
         init_tracing(ProgressOptions {
             mode: cli.progress.into(),
             json: cli.command.uses_json(),
             setup_timing: cli.command.uses_setup_timing(),
-        });
-    }
-    if matches!(&cli.command, Command::Setup(args) if args.desktop_cancel_on_eof) {
-        std::thread::spawn(|| {
-            let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
-            std::process::exit(130);
         });
     }
     #[cfg(feature = "web")]
@@ -183,7 +177,7 @@ impl Command {
             #[cfg(target_os = "macos")]
             Self::Open(_) => false,
             #[cfg(any(target_os = "macos", all(windows, feature = "web")))]
-            Self::DesktopProbe(_) => true,
+            Self::DesktopProbe => true,
             Self::Filters(filters) => match &filters.command {
                 FiltersCommand::Fields(options) => options.json,
                 FiltersCommand::Values(options) => options.json,
@@ -218,7 +212,7 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         #[cfg(target_os = "macos")]
         Command::Open(args) => commands::desktop::open(args),
         #[cfg(any(target_os = "macos", all(windows, feature = "web")))]
-        Command::DesktopProbe(args) => commands::desktop::probe(args),
+        Command::DesktopProbe => commands::desktop::probe(),
         Command::BuildInfo(args) => commands::build_info::run(args),
         Command::Roll(args) => commands::roll::run_roll(args),
         Command::Setup(args) => commands::setup::run_setup(args),

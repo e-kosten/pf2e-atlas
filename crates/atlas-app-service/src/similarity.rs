@@ -69,7 +69,6 @@ impl AtlasAppService {
                 })
                 .collect();
             Ok(SimilarityPartsView {
-                supports_corresponding_parts: true,
                 source,
                 artifact_generation: generation,
                 search_profile: profile,
@@ -146,7 +145,11 @@ pub(crate) fn configured_results(
         .configurable_similar(request)?
         .ok_or_else(missing_source)?;
     execution.check()?;
-    let parent = crate::projection::localized_summary_view(&result.seed, retrieval);
+    let parent = crate::projection::localized_summary_view_with_display(
+        &result.seed,
+        retrieval,
+        retrieval.creature_display(&result.seed, result.embedded_source.as_ref()),
+    );
     let source = result
         .embedded_source
         .as_ref()

@@ -12,11 +12,7 @@ impl AtlasAppService {
         self.with_retrieval(&crate::ReadExecutionContext::uncancellable(), move |r| {
             let result = r.list_records(ListRecordsRequest::new(filter.as_ref(), page))?;
             Ok(atlas_app_model::RecordListView {
-                records: result
-                    .records
-                    .iter()
-                    .map(|s| crate::projection::localized_summary_view(s, r))
-                    .collect(),
+                records: crate::projection::localized_summaries(&result.records, r),
                 page: crate::projection::search_page_view(result.page),
             })
         })
@@ -130,11 +126,7 @@ pub(crate) fn project_variant_outcome(
             content: atlas_app_model::VariantGroupView {
                 seed: crate::projection::localized_summary_view(&g.seed, r),
                 base_name: g.base_name,
-                variants: g
-                    .variants
-                    .iter()
-                    .map(|s| crate::projection::localized_summary_view(s, r))
-                    .collect(),
+                variants: crate::projection::localized_summaries(&g.variants, r),
                 evidence: g
                     .evidence
                     .into_iter()

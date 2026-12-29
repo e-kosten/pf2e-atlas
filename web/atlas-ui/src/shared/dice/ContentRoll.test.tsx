@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { renderWithAtlas as render } from "../../test/render";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { ContentRoll } from "./ContentRoll";
 import { rollContent } from "../../api/atlasApi";

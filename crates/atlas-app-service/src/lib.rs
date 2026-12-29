@@ -22,7 +22,6 @@ mod encounters;
 mod equipment_family;
 mod error;
 mod executor;
-mod filter;
 mod filters;
 mod flat_check;
 mod inline_content;
@@ -75,15 +74,15 @@ pub use completions::{
     complete_saved_list_keys, complete_saved_list_slugs,
 };
 pub use discovery::{filter_group_fields, filter_group_names};
-pub use encounters::EncounterReadDetail;
 pub use encounters::portability::EncounterImportReport;
+pub use encounters::{EncounterReadDetail, EncounterReviewGuard};
 pub use error::{AppServiceError, AppServiceResult};
 pub use filters::{
     CliFilterValues, CliFilterValuesRequest, discover_filter_fields, filter_field_definition,
 };
 pub use progression::ProgressionRecordInput;
 pub use read_execution::ReadExecutionContext;
-pub use records::{RecordReadDetail, RecordReadSection};
+pub use records::{RecordReadDetail, RecordReadSection, ResolvedRecordRefs};
 pub use service::{AppServiceRetrievalMode, AtlasAppService, AtlasAppServiceOptions};
 pub use table_roll::RolledTable;
 

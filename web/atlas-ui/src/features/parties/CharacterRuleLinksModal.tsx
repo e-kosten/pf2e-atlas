@@ -1,9 +1,9 @@
+import { useRouter } from "@tanstack/react-router";
 import { literalInputProps } from "../../shared/ui/forms/literalInputProps";
 import { useContextualBack } from "../../app/contextualBack";
 import type { CharacterAbilityView } from "../../app/routeSearch";
 import { readingView, type RecordExploreTab } from "../../app/urlState";
 import { Button, Dropdown, Input, List, Space, Typography } from "antd";
-import { useRouter } from "@tanstack/react-router";
 import { Ellipsis } from "lucide-react";
 import {
   useEffect,

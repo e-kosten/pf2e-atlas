@@ -698,6 +698,14 @@ Foundry title. Set `omit_axis_qualifiers = true` on families whose member names
 already describe all their coordinates. Axes still drive the grouped views
 where available and the sibling links within each creature member.
 
+A Search page looks up only creature keys in the reviewed catalog. A key
+must still have the expected name and kind. A scenario member with no reviewed
+label uses its token name when available and otherwise the indexed title.
+When checking display changes, include repeated keys and creatures without
+tokens. The page should read missing labels in batches and preserve row order.
+The focused test `page_projection_skips_non_creatures_and_batches_only_missing_labels`
+counts membership lookups, SQL reads and source decodes.
+
 1. Run the [creature audit](developer-commands.md#review-creature-families) against
    the Foundry revision under review. Compare by exact actor key. A shared token
    name within a publication, a shared descriptive blurb within a source

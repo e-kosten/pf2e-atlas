@@ -10,7 +10,7 @@ use tauri::{AppHandle, Manager};
 use crate::{Desktop, display, lock, process};
 
 pub(crate) use atlas_desktop_protocol::workspace_selection::{
-    Admission, Build, Config, ReturnChoice, Role, Transition, Waiting,
+    Admission, Build, Config, Observation, ReturnChoice, Role, Transition, Waiting,
 };
 
 pub(crate) fn new_transition(
@@ -42,6 +42,7 @@ struct RecoveryLaunch {
 }
 
 struct RouteState {
+    review: Option<(String, Observation)>,
     index: Result<Option<PathBuf>, String>,
     recovery: Option<RecoveryLaunch>,
 }
@@ -51,6 +52,7 @@ pub(crate) struct Route(Mutex<RouteState>);
 impl Default for Route {
     fn default() -> Self {
         Self(Mutex::new(RouteState {
+            review: None,
             index: Ok(None),
             recovery: None,
         }))
@@ -75,8 +77,50 @@ impl Route {
             .transpose()
     }
 
+    /// Only a failed route may be re-admitted. Never replace a running
+    /// session's pinned path with a newer selection during inspection.
+    fn retry_selection(
+        &self,
+        observe: impl Fn() -> Result<Observation, String>,
+        admit: impl FnOnce() -> Result<Option<PathBuf>, String>,
+    ) -> (Option<String>, Option<String>) {
+        let before = observe().ok();
+        let index = admit();
+        let error = index.as_ref().err().cloned();
+        if error.is_none() {
+            self.set_index(index);
+            return (None, None);
+        }
+        let stable = before.filter(|prior| observe().as_ref() == Ok(prior));
+        let mut route = lock(&self.0);
+        route.index = index;
+        if stable.as_ref() != route.review.as_ref().map(|(_, observation)| observation) {
+            route.review = None
+        }
+        let token = stable.and_then(|observation| Self::review_original(&mut route, observation));
+        (error, token)
+    }
+
+    fn review_original(route: &mut RouteState, observation: Observation) -> Option<String> {
+        if matches!(&observation, Observation::Valid {config} if config.pending.is_some() || config.returning.is_some())
+        {
+            return None;
+        }
+        if let Some((token, reviewed)) = &route.review
+            && reviewed == &observation
+        {
+            return Some(token.clone());
+        }
+        let mut id = [0u8; 16];
+        getrandom::fill(&mut id).ok()?;
+        let token = format!("{:032x}", u128::from_be_bytes(id));
+        route.review = Some((token.clone(), observation));
+        Some(token)
+    }
+
     fn set_index(&self, index: Result<Option<PathBuf>, String>) {
         *lock(&self.0) = RouteState {
+            review: None,
             index,
             recovery: None,
         };
@@ -124,13 +168,19 @@ pub(crate) fn load_current(app: &AppHandle) -> Result<Config, String> {
 }
 
 fn startup(app: &AppHandle, installed: Option<&Build>) -> Result<Option<PathBuf>, String> {
-    let mut config = load(app)?;
+    let selection = process::active_selection();
+    let mut config = match &selection {
+        Ok(active) => active.config.clone(),
+        // A pending target can still be admitted if the previous copy disappeared.
+        Err(_) => load(app)?,
+    };
     if config.pending.is_none()
         && config.returning.is_some()
         && installed.is_some_and(|build| build.tag.starts_with("release/"))
     {
         config.returning = None;
         save(app, &mut config)?;
+        return Ok(Some(process::active_selection()?.path));
     }
     if let Some(mut pending) = config.pending.clone() {
         if installed == Some(&pending.target) {
@@ -161,17 +211,7 @@ fn startup(app: &AppHandle, installed: Option<&Build>) -> Result<Option<PathBuf>
             return Err("A channel switch is still pending. Close the installer before resuming your previous workspace.".into());
         }
     }
-    process::probe_default()?;
-    let selection = process::workspace_selection_snapshot()?;
-    if selection.config != config {
-        return Err(CHANGED_WORKSPACE.into());
-    }
-    selection
-        .workspaces
-        .into_iter()
-        .find(|workspace| workspace.role == config.active)
-        .map(|workspace| Some(workspace.path))
-        .ok_or_else(|| "The selected managed workspace is unavailable.".into())
+    Ok(Some(selection?.path))
 }
 
 pub(crate) struct PendingLaunch {
@@ -268,6 +308,26 @@ pub(crate) fn recovery_info(app: &AppHandle) -> Option<RecoveryInfo> {
     })
 }
 
+pub(crate) fn inspect_selection(
+    app: &AppHandle,
+) -> Result<(Option<String>, Option<String>), String> {
+    let desktop = app.state::<Desktop>();
+    let route = &desktop.workspace_route;
+    if route.index().is_ok() {
+        return Ok((None, None));
+    }
+    let _operation = desktop
+        .operation
+        .try_lock()
+        .map_err(|_| "Atlas is already working.")?;
+    if route.index().is_ok() {
+        return Ok((None, None));
+    }
+    Ok(route.retry_selection(process::observe_selection, || {
+        startup(app, crate::updates::installed_build().as_ref())
+    }))
+}
+
 pub(crate) fn initialize(app: &AppHandle, installed: Option<&Build>) {
     app.state::<Desktop>()
         .workspace_route
@@ -277,9 +337,16 @@ pub(crate) fn initialize(app: &AppHandle, installed: Option<&Build>) {
 #[derive(Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub(crate) enum RecoveryAction {
-    ResumePrevious { revision: String },
-    OpenSelected { revision: String },
-    OpenOriginal { revision: Option<String> },
+    ResumePrevious {
+        revision: String,
+    },
+    OpenSelected {
+        revision: String,
+    },
+    OpenOriginal {
+        revision: Option<String>,
+        review: Option<String>,
+    },
 }
 
 fn reserve_recovery(role: Role) -> Result<process::TransitionReservation, String> {
@@ -304,7 +371,7 @@ pub(crate) fn recover(app: &AppHandle, action: RecoveryAction) -> Result<(), Str
         RecoveryAction::ResumePrevious { revision } | RecoveryAction::OpenSelected { revision } => {
             Some(revision)
         }
-        RecoveryAction::OpenOriginal { revision } => revision.as_ref(),
+        RecoveryAction::OpenOriginal { revision, .. } => revision.as_ref(),
     };
     if let Some(revision) = revision {
         let mut config = load(app)?;
@@ -343,6 +410,7 @@ pub(crate) fn recover(app: &AppHandle, action: RecoveryAction) -> Result<(), Str
             )
         })?;
         *lock(&route.0) = RouteState {
+            review: None,
             index: Ok(Some(reservation.admission.workspace.clone())),
             recovery: Some(RecoveryLaunch {
                 config,
@@ -353,12 +421,21 @@ pub(crate) fn recover(app: &AppHandle, action: RecoveryAction) -> Result<(), Str
         return Ok(());
     }
 
-    if load(app).is_ok_and(|config| config.pending.is_some()) {
-        return Err("Review the pending Atlas installation before choosing a workspace.".into());
-    }
-    let ledger = process::migration_ledger()?;
-    let reservation = process::reserve_transition(Role::Original, &ledger)?;
-    process::recover_original_workspace_selection()?;
+    let RecoveryAction::OpenOriginal {
+        review: Some(token),
+        ..
+    } = action
+    else {
+        return Err(CHANGED_WORKSPACE.into());
+    };
+    let reviewed = lock(&route.0)
+        .review
+        .take()
+        .filter(|(expected, _)| expected == &token)
+        .map(|(_, observation)| observation)
+        .ok_or(CHANGED_WORKSPACE)?;
+    let reservation = reserve_recovery(Role::Original)?;
+    process::recover_original_workspace_selection(reviewed)?;
     route.set_index(Ok(Some(reservation.admission.workspace.clone())));
     crate::updates::refresh(app);
     Ok(())
@@ -369,6 +446,40 @@ mod tests {
     use super::*;
     use atlas_desktop_protocol::workspace_selection::{ManagedWorkspaceInfo, SelectionSnapshot};
 
+    #[test]
+    fn retry_binds_only_a_stable_failure_and_accepts_a_repaired_selection() {
+        let route = Route::default();
+        let failed = || Err("Missing".to_string());
+        route.set_index(failed());
+        let observation = || {
+            Ok(Observation::Valid {
+                config: Box::new(Config {
+                    active: Role::Separate,
+                    ..Config::default()
+                }),
+            })
+        };
+        let (_, token) = route.retry_selection(observation, failed);
+        assert!(token.is_some());
+        let before = std::cell::Cell::new(true);
+        let (_, token) = route.retry_selection(
+            || {
+                if before.replace(false) {
+                    Ok(Observation::Missing)
+                } else {
+                    observation()
+                }
+            },
+            failed,
+        );
+        assert!(token.is_none());
+        assert!(lock(&route.0).review.is_none());
+        let path = PathBuf::from("/Atlas/separate-workspace.sqlite");
+        let outcome = route.retry_selection(observation, || Ok(Some(path.clone())));
+        assert_eq!(outcome, (None, None));
+        assert_eq!(route.index().unwrap(), Some(path));
+        assert!(lock(&route.0).review.is_none());
+    }
     #[test]
     fn running_workspace_is_pinned_when_another_app_changes_the_default() {
         let original = PathBuf::from("/Atlas/workspace.sqlite");

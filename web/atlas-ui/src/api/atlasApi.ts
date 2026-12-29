@@ -3,7 +3,6 @@ import type {
   SavedListItemNoteView,
   UpdateSavedListItemNoteRequest,
   AddEncounterInitiativeEntryRequest,
-  AddEncounterManualParticipantRequest,
   AddEncounterParticipantConditionRequest,
   AddEncounterRecordParticipantRequest,
   AddSavedListItemRequest,
@@ -26,6 +25,8 @@ import type {
   SearchRecoveryRequest,
   SearchRecoveryView,
   FilterEditorView,
+  FilterApplicabilityRequest,
+  FilterApplicabilityView,
   FilterSavedListRequest,
   FilterValueListView,
   SearchResultsRequest,
@@ -87,10 +88,26 @@ export async function discoverFilterEditor(
   request: DiscoverFilterEditorRequest,
   signal?: AbortSignal,
 ): Promise<FilterEditorView> {
-  return http.discoverFilterEditor(checkRequest(request), {
+  const response = await http.discoverFilterEditor(checkRequest(request), {
     intent: "read",
     signal,
   });
+  if ("excluded_field_ids" in response)
+    throw new AtlasApiError(200, "Unexpected applicability response");
+  return response;
+}
+
+export async function discoverFilterApplicability(
+  request: FilterApplicabilityRequest,
+  signal?: AbortSignal,
+): Promise<FilterApplicabilityView> {
+  const response = await http.discoverFilterEditor(checkRequest(request), {
+    intent: "read",
+    signal,
+  });
+  if (!("excluded_field_ids" in response))
+    throw new AtlasApiError(200, "Unexpected editor response");
+  return response;
 }
 
 export async function discoverFilterValues(
@@ -164,19 +181,10 @@ export async function getRelationshipOccurrences(
 }
 
 export async function getRecordDetail(
-  recordKey: string,
-  selection?: RecordDetailRequest,
+  request: RecordDetailRequest,
   signal?: AbortSignal,
-  includeCharacterSheet = false,
 ): Promise<RecordDetailView> {
-  const detail = await (selection
-    ? http.recordDetailAt(
-        checkRequest(selection),
-        includeCharacterSheet ? { include_character_sheet: true } : undefined,
-        { intent: "read", signal },
-      )
-    : http.getRecordDetail(recordKey, { signal }));
-  return detail;
+  return http.recordDetailAt(checkRequest(request), { intent: "read", signal });
 }
 export async function getEmbeddedReading(
   request: EmbeddedReadingRequest,
@@ -215,26 +223,47 @@ export async function getEncounterReference(
   });
 }
 
-export async function getEncounters(): Promise<EncounterIndexView> {
-  return checkEncounterResponse(await http.encounters());
+export async function getEncounters(signal?: AbortSignal): Promise<EncounterIndexView> {
+  return checkEncounterResponse(await http.encounters({ signal }));
 }
 
 export async function getEncounterConditionDefinitions(
   encounterRef: string,
   participantKey: string,
+  signal?: AbortSignal,
+  guards?: http.ParticipantEncounterConditionDefinitionsParams,
 ): Promise<EncounterConditionCatalogView> {
   return checkEncounterResponse(
-    await http.participantEncounterConditionDefinitions(encounterRef, participantKey),
+    await http.participantEncounterConditionDefinitions(
+      encounterRef,
+      participantKey,
+      guards,
+      { signal },
+    ),
   );
 }
 
-export const getEncounterSettings = http.encounterSettings;
-export const getEncounterRevision = http.encounterRevision;
-export const getEncounterAdditionContext = http.encounterAdditionContext;
+export const getEncounterSettings = (key: string, signal?: AbortSignal) =>
+  http.encounterSettings(key, { signal });
+export const getEncounterRevision = (key: string, signal?: AbortSignal) =>
+  http.encounterRevision(key, { signal });
+export function compareEncounterAddition(
+  key: string,
+  request: http.CompareEncounterAdditionRequest,
+  signal: AbortSignal,
+) {
+  return http.compareEncounterAddition(key, checkRequest(request), {
+    intent: "read",
+    signal,
+  });
+}
 export const getCreatureAdditionContext = http.creatureAdditionContext;
 
-export async function getEncounter(encounterRef: string): Promise<EncounterDetailView> {
-  return checkEncounterDetail(await http.encounter(encounterRef));
+export async function getEncounter(
+  encounterRef: string,
+  signal?: AbortSignal,
+): Promise<EncounterDetailView> {
+  return checkEncounterDetail(await http.encounter(encounterRef, { signal }));
 }
 
 export function previewDraftEncounterAddition(
@@ -301,15 +330,6 @@ export async function addEncounterInitiativeEntry(
   });
 }
 
-export async function addEncounterManualParticipant(
-  encounterRef: string,
-  request: AddEncounterManualParticipantRequest,
-): Promise<EncounterMutationView> {
-  return http.addEncounterManualParticipant(encounterRef, checkRequest(request), {
-    intent: "action",
-  });
-}
-
 export async function applyEncounterHpAction(
   encounterRef: string,
   participantKey: string,
@@ -367,10 +387,26 @@ export async function removeEncounterParticipant(
   });
 }
 
+function requireCurrentReview(matches: boolean) {
+  if (!matches) {
+    const message = "This encounter changed. Reload the current review.";
+    throw new AtlasApiError(409, message, { code: "encounter_turn_conflict", message });
+  }
+}
+
 export async function getEncounterTurnReview(
   encounterRef: string,
+  signal?: AbortSignal,
+  revision?: number,
 ): Promise<import("../generated/atlas").EncounterTurnReviewView> {
-  return checkTurnReview(await http.encounterTurnReview(encounterRef));
+  const view = checkTurnReview(
+    await http.encounterTurnReview(encounterRef, { signal }),
+  );
+  if (revision !== undefined)
+    requireCurrentReview(
+      view.encounter_key === encounterRef && view.expected_revision === revision,
+    );
+  return view;
 }
 
 export async function advanceEncounterTurn(
@@ -491,8 +527,10 @@ export async function previewEncounterDrainedConsequence(
 
 export async function getEncounterConditionConsequences(
   encounterRef: string,
+  signal?: AbortSignal,
+  guards?: http.PendingEncounterConditionConsequencesParams,
 ): Promise<import("../generated/atlas").PendingConditionConsequenceView[]> {
-  return http.pendingEncounterConditionConsequences(encounterRef);
+  return http.pendingEncounterConditionConsequences(encounterRef, guards, { signal });
 }
 
 export async function resolveEncounterDrainedConsequence(
@@ -508,11 +546,20 @@ export async function getEncounterPersistentReview(
   encounterRef: string,
   participantKey: string,
   boundaryKey: string | null = null,
+  signal?: AbortSignal,
+  guards?: http.ParticipantEncounterConditionDefinitionsParams,
 ): Promise<import("../generated/atlas").PersistentReviewView> {
-  const result = await http.persistentDamageReview(encounterRef, {
-    participant_key: participantKey,
-    boundary_key: boundaryKey || undefined,
-  });
+  const result = await http.persistentDamageReview(
+    encounterRef,
+    {
+      ...guards,
+      participant_key: participantKey,
+      boundary_key: boundaryKey || undefined,
+    },
+    { signal },
+  );
+  if (guards?.expected_revision !== undefined)
+    requireCurrentReview(result.encounter_revision === guards.expected_revision);
   result.damage_groups.forEach(checkPersistentGroup);
   return result;
 }
@@ -556,11 +603,25 @@ export async function getEncounterConditionLifecycleActions(
   encounterRef: string,
   participantKey: string,
   boundaryKey: string | null = null,
+  signal?: AbortSignal,
+  guards?: http.ParticipantEncounterConditionDefinitionsParams,
 ): Promise<import("../generated/atlas").ConditionLifecycleActionsView> {
-  return http.conditionLifecycleActions(encounterRef, {
-    participant_key: participantKey,
-    boundary_key: boundaryKey || undefined,
-  });
+  const review = await http.conditionLifecycleActions(
+    encounterRef,
+    {
+      ...guards,
+      participant_key: participantKey,
+      boundary_key: boundaryKey || undefined,
+    },
+    { signal },
+  );
+  if (guards?.expected_revision !== undefined)
+    requireCurrentReview(
+      review.encounter_key === encounterRef &&
+        review.participant_key === participantKey &&
+        review.encounter_revision === guards.expected_revision,
+    );
+  return review;
 }
 export async function applyEncounterConditionLifecycle(
   encounterRef: string,
@@ -573,16 +634,10 @@ export async function applyEncounterConditionLifecycle(
 
 export async function getEncounterHpLifecycle(
   encounterRef: string,
+  signal?: AbortSignal,
+  guards?: http.ParticipantEncounterConditionDefinitionsParams,
 ): Promise<import("../generated/atlas").PendingHpLifecycleView[]> {
-  return http.pendingEncounterHpLifecycle(encounterRef);
-}
-export async function previewEncounterHpLifecycle(
-  encounterRef: string,
-  request: import("../generated/atlas").ResolveEncounterHpLifecycleRequest,
-): Promise<import("../generated/atlas").PendingHpLifecycleView> {
-  return http.previewEncounterHpLifecycle(encounterRef, checkRequest(request), {
-    intent: "read",
-  });
+  return http.pendingEncounterHpLifecycle(encounterRef, guards, { signal });
 }
 export async function resolveEncounterHpLifecycle(
   encounterRef: string,
@@ -629,10 +684,6 @@ export async function getSavedLists(
   return http.savedLists(includeArchived ? { include_archived: true } : undefined);
 }
 
-export async function getSavedList(listRef: string): Promise<SavedListDetailView> {
-  return checkedSavedListDetail(await http.savedList(listRef));
-}
-
 export async function getSavedListHeader(listRef: string, signal?: AbortSignal) {
   return http.savedListHeader(listRef, { signal, intent: "read" });
 }
@@ -652,7 +703,7 @@ export async function filterSavedList(
 
 export async function createSavedList(
   request: CreateSavedListRequest,
-): Promise<SavedListMutationView> {
+): Promise<import("../generated/atlas").SavedListCreationView> {
   return http.createSavedList(checkRequest(request), { intent: "action" });
 }
 
@@ -714,14 +765,7 @@ export async function getProgression(
   request: import("../generated/atlas").ProgressionRequest,
   signal?: AbortSignal,
 ): Promise<import("../generated/atlas").ProgressionView> {
-  return http.recordProgression(
-    checkRequest({
-      ...request,
-      omit_companion_acquisition: true,
-      browse_selections: true,
-    }),
-    { intent: "read", signal },
-  );
+  return http.recordProgression(checkRequest(request), { intent: "read", signal });
 }
 
 export async function findProgressionSubjects(
@@ -787,22 +831,16 @@ export async function rollFlatCheck(
 ): Promise<import("../generated/atlas").FlatCheckRollView> {
   return http.rollFlatCheck(checkRequest(request), { intent: "action" });
 }
-export async function getParties(): Promise<
-  import("../generated/atlas").PartyDirectoryView
-> {
-  return http.parties();
+export async function getParties(
+  signal?: AbortSignal,
+): Promise<import("../generated/atlas").PartyDirectoryView> {
+  return http.parties({ signal });
 }
-export async function getPartyRosters() {
-  return http.partyRosters();
+export async function getPartyRosters(signal?: AbortSignal) {
+  return http.partyRosters({ signal });
 }
 export async function getParty(key: string, signal?: AbortSignal) {
   return http.partyRoster(key, { signal, intent: "read" });
-}
-export async function renameParty(
-  key: string,
-  request: import("../generated/atlas").RenamePartyRequest,
-) {
-  return http.renameParty(key, checkRequest(request), { intent: "action" });
 }
 export async function createParty(
   request: import("../generated/atlas").CreatePartyRequest,
@@ -862,18 +900,6 @@ export async function getDefinitionDetail(
   return result;
 }
 
-export async function getTraitDetail(
-  request: import("../generated/atlas").TraitDetailRequest,
-  signal?: AbortSignal,
-): Promise<import("../generated/atlas").TraitDetailView> {
-  const result = await http.traitDefinition(checkRequest(request), {
-    intent: "read",
-    signal,
-  });
-  if (result.trait_key !== request.trait_key)
-    throw new Error("The trait response does not match this request. Retry.");
-  return result;
-}
 export async function getTraitRecords(
   request: import("../generated/atlas").TraitRecordsRequest,
   signal?: AbortSignal,

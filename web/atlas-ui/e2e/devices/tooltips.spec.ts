@@ -1,3 +1,4 @@
+import { addReviewedRecord } from "../reviewedAddition";
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow, sentinel } from "./reading";
@@ -74,7 +75,7 @@ test("initiative roll options clear their caption as the menu opens", async ({
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
-    const participant = await page.request.post(`${path}/participants/record`, {
+    const participant = await addReviewedRecord(page.request, path, {
       data: { request_id: crypto.randomUUID(), record_ref: sentinel, quantity: 1 },
     });
     expect(participant.ok()).toBeTruthy();

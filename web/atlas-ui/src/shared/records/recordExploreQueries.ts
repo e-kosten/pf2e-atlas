@@ -23,12 +23,11 @@ import type {
   ProgressionAccessEntryView,
   ProgressionConnectionScope,
   ProgressionFamilyDetails,
-  ProgressionFamilyView,
   ProgressionGraphPageView,
   ProgressionPoolId,
   ProgressionPathDirection,
   ProgressionSubjectResult,
-  ProgressionRead as ServiceRead,
+  ProgressionRead,
   ProgressionView,
   RecordDetailView,
   RecordNavigationView,
@@ -40,8 +39,6 @@ import {
 } from "../queries/referenceQueries";
 import type { SectionKind } from "./progressionSections";
 
-// The CLI retains legacy group reads. Finder only requests the named destination.
-type ProgressionRead = Exclude<ServiceRead, { kind: "feat_groups" }>;
 type ProgressionReadKind = ProgressionRead["kind"];
 
 type ProgressionResponse<Kind extends ProgressionReadKind> = ProgressionView & {
@@ -135,8 +132,10 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       return false;
     const { links } = result.page;
     const group = links[0]?.contribution?.group_id;
+    const decision = links[0]?.contribution?.decision_id;
     return (
-      !!group &&
+      !!group?.trim() &&
+      !!decision?.trim() &&
       links.some(
         (l) =>
           l.neighbor.subject.kind === "record" &&
@@ -146,7 +145,9 @@ function matchesProgressionRead<Read extends ProgressionRead>(
         ({ contribution: c, route, neighbor }) =>
           c?.group_id === group &&
           c.role === read.role &&
-          c.decision_id === provider + ":" + read.decision &&
+          c.decision_id === decision &&
+          c.decision_field === read.decision &&
+          !!route.id &&
           c.provider.subject.kind === "record" &&
           c.provider.subject.record_key === provider &&
           c.input.subject.kind === "record" &&
@@ -269,10 +270,6 @@ function matchesProgressionRead<Read extends ProgressionRead>(
         read.kind === "pool" && samePool(read.pool, result.pool) && matches(result.page)
       );
   }
-  if (read.kind === "family" && view.result.kind === "family")
-    return view.result.feat_pools.every(
-      ({ selections }) => selections[0]?.kind === "any",
-    );
   if (read.kind === "graph" && view.result.kind === "graph") {
     const { decisions } = view.result.page;
     if (
@@ -318,17 +315,13 @@ export async function loadProgression<Read extends ProgressionRead>(
   visitScope?: string,
   initialProvider?: string,
 ) {
-  const includeChoices = read.kind !== "search_matches" || !!visitScope;
   const view = await getProgression(
     {
       record_key: recordKey,
       artifact_generation: generation,
       read,
-      ...(listPage && read.kind !== "family" ? { list_page: true } : {}),
-      include_build_choices: includeChoices,
+      ...(listPage ? { list_page: true } : {}),
       ...(visitScope ? { visit_scope: visitScope } : {}),
-      include_option_counts: includeChoices,
-      ...(read.kind === "graph_root" ? { include_prerequisite_branches: true } : {}),
     },
     signal,
   );
@@ -336,6 +329,7 @@ export async function loadProgression<Read extends ProgressionRead>(
   if (
     view.record.navigation.record_key !== recordKey ||
     view.visit_scope !== visitScope ||
+    (view.result.kind === "overview" && listPage !== !!view.result.family) ||
     !matchesProgressionRead(view, read, initialProvider)
   ) {
     throw invalidProgressionResponse();
@@ -359,7 +353,6 @@ export function progressionQuery<Read extends ProgressionRead>(
       recordKey,
       read,
       ...(listPage ? ["list", visitScope] : visitScope ? ["scope", visitScope] : []),
-      ...(read.kind === "graph_root" ? ["branches"] : []),
       ...(initialProvider ? ["initial", initialProvider] : []),
     ],
     queryFn: ({ signal }) =>
@@ -552,26 +545,6 @@ function progressionConnectionSections(family?: ProgressionFamilyDetails) {
   };
 }
 
-export function progressionListQueries(
-  recordKey: string,
-  generation: string,
-  visitScope?: string,
-): {
-  overview: ReturnType<typeof progressionOverviewQuery>;
-  family: ReturnType<typeof progressionQuery<{ kind: "family" }>>;
-} {
-  return {
-    overview: progressionOverviewQuery(recordKey, generation, visitScope),
-    family: progressionQuery(
-      recordKey,
-      generation,
-      { kind: "family" },
-      true,
-      visitScope,
-    ),
-  };
-}
-
 export function progressionAccessQuery(
   recordKey: string,
   generation: string,
@@ -633,11 +606,10 @@ export type RecordListSection =
     };
 
 export function progressionListSelection(
-  view: ProgressionFamilyView | undefined,
   overview: ProgressionOverview["result"] | undefined,
 ) {
   const sections: RecordListSection[] = [];
-  const family = view?.details;
+  const family = overview?.family;
   const connections = progressionConnectionSections(overview && family);
   if (!overview || !family) return { sections, connections };
 
@@ -715,7 +687,7 @@ export async function prepareProgressionList(
   visitScope?: string,
   stageOptions = false,
 ) {
-  const queries = progressionListQueries(recordKey, generation, visitScope);
+  const query = progressionOverviewQuery(recordKey, generation, visitScope);
   const cache = client.getQueryCache();
   const critical = new Set<ReturnType<typeof cache.find>>();
   function track(key: readonly unknown[]) {
@@ -727,15 +699,11 @@ export async function prepareProgressionList(
     for (const query of critical)
       if (!query || cache.get(query.queryHash) !== query) throw new CancelledError();
   }
-  const core = Promise.all([
-    client.fetchQuery(queries.family),
-    client.fetchQuery(queries.overview),
-  ]);
-  track(queries.family.queryKey);
-  track(queries.overview.queryKey);
-  const [familyView, overview] = await core;
+  const core = client.fetchQuery(query);
+  track(query.queryKey);
+  const overview = await core;
   validate();
-  const selection = progressionListSelection(familyView.result, overview.result);
+  const selection = progressionListSelection(overview.result);
   const required: Promise<unknown>[] = [];
   for (const section of selection.sections) {
     if (stageOptions && section.kind === "access-pool") {
@@ -793,8 +761,6 @@ export async function readSubject(
       key,
       artifact_generation: generation,
       read,
-      include_build_choices: true,
-      include_option_counts: true,
       ...(context?.scope ? { visit_scope: context.scope } : {}),
     },
     signal,

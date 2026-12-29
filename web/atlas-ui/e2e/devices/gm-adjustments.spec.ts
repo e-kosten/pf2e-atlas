@@ -1,3 +1,4 @@
+import { addReviewedRecord } from "../reviewedAddition";
 import { expect, test } from "./fixtures";
 import { activate, noPageOverflow } from "./reading";
 
@@ -13,7 +14,7 @@ test("GM adjustments preview and change multiple stats through the participant i
   try {
     expect(
       (
-        await page.request.post(`${path}/participants/record`, {
+        await addReviewedRecord(page.request, path, {
           data: {
             request_id: crypto.randomUUID(),
             record_ref: "browser-actors:sentinel00000001",

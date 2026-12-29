@@ -10,6 +10,7 @@ rust-version.workspace = true
 test-support = ["atlas-index/test-support"]
 
 [dependencies]
+sha2.workspace = true
 atlas-domain.workspace = true
 atlas-desktop-protocol.workspace = true
 atlas-foundry-model.workspace = true
@@ -28,7 +29,6 @@ serde_json = { workspace = true, features = ["raw_value"] }
 winapi-util = "0.1"
 
 [dev-dependencies]
-sha2.workspace = true
 flate2 = "1.1"
 atlas-record.workspace = true
 rusqlite.workspace = true

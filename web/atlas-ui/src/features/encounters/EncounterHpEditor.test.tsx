@@ -12,8 +12,6 @@ const current: EncounterParticipantView = {
   mortality: "alive",
   base_death_threshold: 4,
   participant_key: "a",
-  position: 1,
-  initiative_order: 1,
   display_name: "Mage",
   hp_origin: "explicit",
   variant_origin: "explicit",
@@ -28,7 +26,6 @@ const current: EncounterParticipantView = {
   hazard_disabled: false,
   cast_unavailable_reason: null,
   hidden: false,
-  note_hint: null,
   conditions: [],
 };
 it("sends one atomic raw correction for all edited fields and Cancel does not write", async () => {

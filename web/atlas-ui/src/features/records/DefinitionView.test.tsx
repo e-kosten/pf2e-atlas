@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider } from "antd";
 import { render, screen, waitFor } from "@testing-library/react";
 import { getDefinitionDetail, searchPage } from "../../api/atlasApi";
-import { atlasRouter } from "../../app/router";
+import { atlasRouter } from "../../test/router";
 import type { DefinitionDetailView } from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
 import { SearchProfileProvider } from "../../test/SearchProfileProvider";

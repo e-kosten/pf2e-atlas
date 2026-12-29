@@ -1,5 +1,5 @@
 //! Terminal and JSON encounter reads over the shared encounter projection.
-use super::{Detail, PartyReference, review::Commands};
+use super::{PartyReference, review::Commands};
 use crate::commands::followup::shell_command;
 use crate::commands::saved_workspace::write_text;
 use atlas_app_model::{
@@ -238,15 +238,10 @@ pub(super) fn comparison(
 pub(super) fn show(
     view: EncounterDetailView,
     party: PartyReference,
-    detail: Detail,
-    selected: Option<&str>,
+    expanded: bool,
     json: bool,
 ) -> Result<(), String> {
-    let participants = view
-        .participants
-        .iter()
-        .filter(|p| selected.is_none_or(|key| p.participant_key == key));
-    let expanded = detail == Detail::Full || selected.is_some();
+    let participants = view.participants.iter();
     let difficulty = Difficulty::new(view.difficulty, party);
     if json {
         let rows = participants
@@ -325,7 +320,7 @@ fn compact(p: &EncounterParticipantView) -> Value {
     json!({
         "participant_key": p.participant_key, "display_name": p.display_name, "revision": p.revision,
         "record_key": p.record_key, "participant_kind": p.participant_kind, "participant_variant": p.participant_variant,
-        "side": p.side, "status": p.status, "initiative": p.initiative, "initiative_order": p.initiative_order,
+        "side": p.side, "status": p.status, "initiative": p.initiative,
         "current_hp": p.current_hp, "max_hp": p.max_hp, "effective_max_hp": p.effective_max_hp,
         "temporary_hp": p.temporary_hp, "conditions": conditions, "inherent_conditions": inherent,
         "mortality": p.mortality, "defeated": p.defeated, "hidden": p.hidden, "hazard_disabled": p.hazard_disabled,

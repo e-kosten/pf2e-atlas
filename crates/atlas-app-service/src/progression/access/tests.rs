@@ -219,9 +219,7 @@ fn reverse_provider_fixture(
     let reader = AtlasRetrievalService::from_index(
         runtime.open_index().unwrap(),
         atlas_domain::SearchProfileId::new("bge-base"),
-        None,
-    )
-    .unwrap();
+    );
     (reader, fixture, offers)
 }
 
@@ -702,10 +700,10 @@ fn grouped_offers_keep_each_listing_witness_and_the_separate_selector_source() {
         .unwrap()
         .records
         .remove(0);
-    let list = archetype_feat_page(
+    let list = from_pool(
         &mut Projection::new(&reader, true, Default::default()),
         &summary,
-        FeatLevelSelection::Level(Some(4)),
+        Pool::ArchetypeFeats,
         0,
         PAGE_SIZE,
     )
@@ -778,59 +776,42 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
     })
     .collect();
     let (reader, _fixture, _) = reverse_provider_fixture(routes);
-    let owner = reader
-        .get_records(GetRecordsRequest {
-            record_keys: &[owner],
-        })
-        .unwrap()
-        .records
-        .pop()
-        .unwrap();
-    let read = |selection, offset| {
-        feat_groups(
-            &mut Projection::new(&reader, true, Default::default()),
-            &owner,
-            ProgressionFeatGroupPool::Archetype {},
-            selection,
-            offset,
-            1,
+    let read = |level| {
+        super::super::collections::tests::level_page(
+            &reader,
+            atlas_search::PoolKey::Archetype(owner.clone()),
+            level,
         )
-        .unwrap()
     };
-
-    reader.reset_read_metrics();
-    let all = feat_groups(
-        &mut Projection::new(&reader, true, Default::default()),
-        &owner,
-        ProgressionFeatGroupPool::Archetype {},
-        ProgressionFeatGroupSelection::Any {},
-        0,
-        2,
-    )
-    .unwrap();
-    let together = reader.read_metrics();
-    assert_eq!(
-        all.groups[0].entries[0].requirements,
-        all.groups[1].entries[0].requirements
-    );
-    reader.reset_read_metrics();
-    let first = read(ProgressionFeatGroupSelection::Any {}, 0);
-    assert_eq!(first.next_offset, Some(1));
-    assert_eq!(
-        together.sql_statements,
-        reader.read_metrics().sql_statements,
-        "a repeated target must not trigger an extra hydration query"
-    );
-    assert_eq!(first.groups[0].level, Some(4));
-    let [entry] = first.groups[0].entries.as_slice() else {
-        panic!("expected one occurrence")
+    let all = read(None);
+    let [entry] = all.entries.as_slice() else {
+        panic!("expected grouped target")
     };
     assert_eq!(entry.level, Some(4));
-    let [first_route, second_route] = entry.routes.as_slice() else {
+    assert_eq!(
+        entry.routes.iter().map(|r| r.level()).collect::<Vec<_>>(),
+        [Some(4), Some(4), Some(6)]
+    );
+    let first = read(Some(Some(4)));
+    let second = read(Some(Some(6)));
+    for page in [&first, &second] {
+        assert_eq!(page.entries.len(), 1);
+        assert_eq!(page.entries[0].navigation, entry.navigation);
+        assert_eq!(page.entries[0].level, Some(4));
+        assert_eq!(page.entries[0].requirements, entry.requirements);
+    }
+    let early = entry
+        .routes
+        .iter()
+        .filter(|r| r.level() == Some(4))
+        .collect::<Vec<_>>();
+    let later = entry.routes.iter().find(|r| r.level() == Some(6)).unwrap();
+    assert_eq!(later.notes, ["later"]);
+    let [first_route, second_route] = early.as_slice() else {
         panic!("expected two offers")
     };
     assert_ne!(first_route.id, second_route.id);
-    for route in &entry.routes {
+    for route in early {
         let note = route.evidence[0].occurrence.as_deref().unwrap();
         assert_eq!(route.notes, [note]);
         assert!(route.evidence[0].navigation.is_some());
@@ -844,83 +825,36 @@ fn grouped_archetype_pages_keep_same_level_offerings_and_repeat_across_levels() 
             }
         );
     }
-    assert_eq!(
-        first.groups,
-        read(ProgressionFeatGroupSelection::Level { level: 4 }, 0).groups
-    );
-
-    let second = read(ProgressionFeatGroupSelection::Any {}, 1);
-    assert_eq!(second.next_offset, None);
-    assert_eq!(second.groups[0].level, Some(6));
-    let later = &second.groups[0].entries[0];
-    assert_eq!(later.navigation, entry.navigation);
-    assert_ne!(later.id, entry.id);
-    assert_eq!(later.level, Some(4));
-    assert_eq!(later.routes[0].level(), Some(6));
-    assert_eq!(later.routes[0].notes, ["later"]);
-    assert_eq!(
-        second.groups,
-        read(ProgressionFeatGroupSelection::Level { level: 6 }, 0).groups
-    );
 }
 
 #[test]
-fn grouped_class_pages_equal_exact_partitions_and_keep_unlisted_last() {
+fn class_collection_matches_exact_partitions_and_keeps_unlisted_last() {
     let (reader, _fixture, _) = reverse_provider_fixture(Vec::new());
     let bard = CLASSES.iter().find(|class| class.slug == "bard").unwrap();
-    let owner = reader
-        .get_records(GetRecordsRequest {
-            record_keys: &[key(&format!("classes:{}", bard.id))],
-        })
-        .unwrap()
-        .records
-        .pop()
-        .unwrap();
-    let read = |selection, offset, limit| {
-        feat_groups(
-            &mut Projection::new(&reader, true, Default::default()),
-            &owner,
-            ProgressionFeatGroupPool::Class {},
-            selection,
-            offset,
-            limit,
+    let class = key(&format!("classes:{}", bard.id));
+    let read = |level| {
+        super::super::collections::tests::level_page(
+            &reader,
+            atlas_search::PoolKey::Class(class.clone()),
+            level,
         )
-        .unwrap()
-    };
-
-    let first = read(ProgressionFeatGroupSelection::Any {}, 0, 3);
-    assert_eq!(first.next_offset, Some(3));
-    let second = read(ProgressionFeatGroupSelection::Any {}, 3, 3);
-    assert_eq!(second.next_offset, None);
-    assert_eq!(
-        first
-            .groups
-            .iter()
-            .map(|group| group.level)
-            .collect::<Vec<_>>(),
-        [Some(4), Some(6), None]
-    );
-    assert_eq!(second.groups[0].level, None);
-    let [level_four, level_six, unlisted] = first.groups.as_slice() else {
-        panic!("expected three groups")
-    };
-    assert_eq!(
-        level_four.entries,
-        read(ProgressionFeatGroupSelection::Level { level: 4 }, 0, 4).groups[0].entries
-    );
-    assert_eq!(
-        level_six.entries,
-        read(ProgressionFeatGroupSelection::Level { level: 6 }, 0, 4).groups[0].entries
-    );
-    let combined = unlisted
         .entries
-        .iter()
-        .chain(&second.groups[0].entries)
-        .cloned()
-        .collect::<Vec<_>>();
+    };
+    let all = read(None);
+    let four = read(Some(Some(4)));
+    let six = read(Some(Some(6)));
+    let combined = read(Some(None));
+    assert_eq!(four.len(), 1);
+    assert_eq!(six.len(), 1);
+    assert_eq!(four[0].level, Some(4));
+    assert_eq!(six[0].level, Some(6));
     assert_eq!(
-        combined,
-        read(ProgressionFeatGroupSelection::Unlisted {}, 0, 4).groups[0].entries
+        all.iter().map(|e| &e.navigation).collect::<Vec<_>>(),
+        four.iter()
+            .chain(&six)
+            .chain(&combined)
+            .map(|e| &e.navigation)
+            .collect::<Vec<_>>()
     );
     assert_eq!(
         combined
@@ -1014,17 +948,28 @@ fn exact_class_level_choice_retains_the_selected_class_feats_prerequisites() {
         .unwrap()
         .records
         .remove(0);
-    let page = class_list_feat_page(
+    let page = from_pool(
         &mut Projection::new(&reader, true, Default::default()),
         &owner,
-        FeatLevelSelection::Level(Some(1)),
+        Pool::ClassFeats,
         0,
         PAGE_SIZE,
     )
     .unwrap();
-    let [entry] = page.entries.as_slice() else {
+    let exact = super::super::collections::tests::level_page(
+        &reader,
+        atlas_search::PoolKey::Class(owner.key.clone()),
+        Some(Some(1)),
+    );
+    let [first] = exact.entries.as_slice() else {
         panic!("expected exactly one first-level Swashbuckler feat");
     };
+    assert_eq!(first.title, "One for All");
+    let entry = page
+        .entries
+        .iter()
+        .find(|entry| entry.navigation == first.navigation)
+        .unwrap();
     assert_eq!(entry.title, "One for All");
     let qualification = entry.routes[0].qualification.as_deref().unwrap();
     assert!(qualification.normal_entry.is_none());
@@ -1203,15 +1148,24 @@ fn native_ancestry_citation_does_not_satisfy_a_required_heritage() {
         .unwrap()
         .records
         .remove(0);
-    let page = native_ancestry_feat_page(
-        &mut Projection::new(&reader, false, Default::default()),
-        &owner,
-        FeatLevelSelection::Any,
+    let page = super::super::graph::record_paths(
+        &reader,
+        &owner.key,
+        ProgressionPathDirection::Outgoing,
         0,
+        None,
         PAGE_SIZE,
+        Default::default(),
     )
     .unwrap();
-    let route = &page.entries[0].routes[0];
+    let route = page
+        .links
+        .iter()
+        .find_map(|link| match &link.route {
+            ProgressionPathAccessView::Access(offer) => Some(offer),
+            _ => None,
+        })
+        .unwrap();
     assert_eq!(route.provider, ancestry.to_string());
     assert_eq!(route.target, feat.to_string());
     assert_eq!(route.evidence[0].location.record, heritage);

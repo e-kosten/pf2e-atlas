@@ -1,7 +1,7 @@
 //! Small checked-source fixture; no query model assets or native inference.
 use atlas_app_model::{
-    AddEncounterManualParticipantRequest, AddSavedListItemRequest, CreateEncounterRequest,
-    CreateSavedListRequest,
+    AddEncounterCharacterRequest, AddSavedListItemRequest, ApplyEncounterHpActionRequest,
+    CreateEncounterRequest, CreateSavedListRequest, EncounterCharacterSource, EncounterHpAction,
 };
 use atlas_app_service::{AppServiceRetrievalMode, AtlasAppService, AtlasAppServiceOptions};
 use atlas_domain::{SearchProfileId, TraitKey};
@@ -23,7 +23,7 @@ pub(super) struct Fixture {
     pub service: AtlasAppService,
     pub source_fingerprint: String,
     // Keep the database and isolated source/model paths alive after every handle.
-    _directory: tempfile::TempDir,
+    pub(super) _directory: tempfile::TempDir,
 }
 
 impl Fixture {
@@ -356,21 +356,59 @@ impl Fixture {
             .unwrap()
             .encounter
             .encounter_key;
-        service
-            .add_encounter_manual_participant(
-                &encounter_key,
-                AddEncounterManualParticipantRequest {
-                    display_name: "Kyra".into(),
-                    max_hp: Some(24),
-                    current_hp: Some(20),
-                    initiative: Some(15),
+        let participant_key = self.seed_pc(&encounter_key, "Kyra", 24, 20, 15);
+        (encounter_key, participant_key)
+    }
+
+    pub(super) fn seed_pc(
+        &self,
+        key: &str,
+        name: &str,
+        max_hp: i64,
+        current_hp: i64,
+        initiative: i64,
+    ) -> String {
+        let pc = self
+            .service
+            .add_encounter_character(
+                key,
+                AddEncounterCharacterRequest {
+                    request_id: format!("seed-{name}").replace(' ', "-"),
+                    expected_encounter_revision: self
+                        .service
+                        .encounter_revision(key)
+                        .unwrap()
+                        .revision,
+                    source: EncounterCharacterSource::Manual {
+                        name: name.into(),
+                        level: None,
+                        max_hp: Some(max_hp),
+                        initiative: Some(initiative),
+                    },
                 },
             )
             .unwrap();
-        let participant_key = service.encounter(&encounter_key).unwrap().participants[0]
-            .participant_key
-            .clone();
-        (encounter_key, participant_key)
+        let detail = self.service.encounter(&pc.encounter_key).unwrap();
+        let actor = detail
+            .participants
+            .iter()
+            .find(|p| p.participant_key == pc.participant_key)
+            .unwrap();
+        self.service
+            .apply_encounter_hp_action(
+                &pc.encounter_key,
+                &pc.participant_key,
+                ApplyEncounterHpActionRequest {
+                    request_id: format!("seed-hp-{name}").replace(' ', "-"),
+                    expected_revision: actor.revision,
+                    context: None,
+                    action: EncounterHpAction::SetCurrent {
+                        input: Some(current_hp.to_string()),
+                    },
+                },
+            )
+            .unwrap();
+        pc.participant_key
     }
 
     pub(super) fn seed_signed_positions(&self, list_key: &str) {
@@ -390,6 +428,7 @@ impl Fixture {
         let service = &self.service;
         let list_key = service
             .create_saved_list(CreateSavedListRequest {
+                first_item: None,
                 slug: Some("research".into()),
                 name: "Research".into(),
                 description: None,
@@ -416,6 +455,28 @@ impl Fixture {
     pub fn router(&self) -> axum::Router {
         crate::router(self.service.clone())
     }
+    pub(super) async fn review_addition(
+        &self,
+        reference: &str,
+        addition: serde_json::Value,
+    ) -> (String, serde_json::Value) {
+        let (status, body) = self
+            .json(
+                super::Method::POST,
+                &format!("/api/encounters/{reference}/addition-context"),
+                Some(json!({"addition":addition})),
+            )
+            .await;
+        assert_eq!(status, super::StatusCode::OK, "{body}");
+        let reviewed: atlas_app_model::EncounterDifficultyComparison =
+            serde_json::from_value(body.clone()).unwrap();
+        let path = format!(
+            "/api/encounters/{}/participants/record?expected_revision={}&expected_artifact_generation={}",
+            reviewed.encounter_key, reviewed.revision, reviewed.artifact_generation
+        );
+        (path, body)
+    }
+
     pub async fn json(
         &self,
         method: axum::http::Method,

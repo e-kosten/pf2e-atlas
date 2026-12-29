@@ -3,7 +3,13 @@ import { readListState } from "./progressionPathVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import type { ProviderDisclosures } from "./progressionAccessGroups";
 
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
+import {
+  QueryObserver,
+  queryOptions,
+  type QueryKey,
+  type FetchQueryOptions,
+  type QueryClient,
+} from "@tanstack/react-query";
 import { AtlasApiError } from "../../api/atlasApi";
 import type {
   ProgressionTarget,
@@ -106,6 +112,25 @@ export async function preparePath(
   return context;
 }
 
+// Subscribe for this visit while the child query runs. The last observer to
+// leave cancels the transport, while a second visit may keep sharing the read.
+async function visitRead<T, Key extends QueryKey>(
+  client: QueryClient,
+  options: FetchQueryOptions<T, Error, T, Key>,
+  signal: AbortSignal,
+) {
+  signal.throwIfAborted();
+  const observer = new QueryObserver(client, { ...options, enabled: false });
+  const release = observer.subscribe(() => {});
+  signal.addEventListener("abort", release, { once: true });
+  try {
+    return await client.fetchQuery(options);
+  } finally {
+    signal.removeEventListener("abort", release);
+    release();
+  }
+}
+
 export function workspaceRoot(
   client: QueryClient,
   generation?: string,
@@ -192,65 +217,95 @@ export function workspaceRoot(
         signal.throwIfAborted();
         return { kind: "requirement", overview, subject, generation };
       }
-      let record: WorkspaceRoot | undefined;
-      if (mode === "graph") {
-        const graph = await client.fetchQuery(
-          progressionGraphRootQuery(
-            subject.record_key,
-            generation,
-            subject.visit_scope,
-          ),
-        );
-        signal.throwIfAborted();
-        record = recordWorkspaceRoot(graph, subject);
-      }
-      if (mode === "list") {
-        const list = await client.fetchQuery(
-          progressionOverviewQuery(subject.record_key, generation, subject.visit_scope),
-        );
-        signal.throwIfAborted();
-        record = recordWorkspaceRoot(list, subject);
-      }
-      if (!record)
-        throw new AtlasApiError(404, "This record has no progression to explore.");
-      if (focus) {
-        const { provider, contributor, decision, target, role } = focus;
-        if (provider !== subject.record_key)
-          throw new AtlasApiError(400, "Invalid choice provider");
-        const focused = await client.fetchQuery(
-          progressionQuery(
-            provider,
-            generation,
-            {
-              kind: "contribution",
-              contributor,
-              decision,
-              target,
-              role,
+      if (
+        focus &&
+        (focus.provider !== subject.record_key ||
+          !focus.contributor ||
+          !focus.target ||
+          new Set([focus.provider, focus.target, focus.contributor]).size !== 3 ||
+          !/^\/[A-Za-z0-9_/-]+$/.test(focus.decision) ||
+          (focus.role !== "offers" && focus.role !== "conditional_grants"))
+      )
+        throw new AtlasApiError(400, "Invalid progression route");
+      const controller = new AbortController();
+      const owner = AbortSignal.any([signal, controller.signal]);
+      try {
+        const root =
+          mode === "graph"
+            ? visitRead(
+                client,
+                progressionGraphRootQuery(
+                  subject.record_key,
+                  generation,
+                  subject.visit_scope,
+                ),
+                owner,
+              )
+            : visitRead(
+                client,
+                progressionOverviewQuery(
+                  subject.record_key,
+                  generation,
+                  subject.visit_scope,
+                ),
+                owner,
+              );
+        // Observe both failures immediately. The admitted root determines which
+        // error is surfaced when both the provider and the focused route fail.
+        const contribution =
+          focus &&
+          visitRead(
+            client,
+            progressionQuery(
+              focus.provider,
+              generation,
+              {
+                kind: "contribution",
+                contributor: focus.contributor,
+                decision: focus.decision,
+                target: focus.target,
+                role: focus.role,
+              },
+              false,
+              subject.visit_scope,
+            ),
+            owner,
+          ).then(
+            (view) => ({ view }),
+            (error: unknown) => ({ error }),
+          );
+        const view = await root;
+        owner.throwIfAborted();
+        const record = recordWorkspaceRoot(view, subject);
+        if (!record)
+          throw new AtlasApiError(404, "This record has no progression to explore.");
+        if (focus && contribution) {
+          const outcome = await contribution;
+          owner.throwIfAborted();
+          if ("error" in outcome) throw outcome.error;
+          const focused = outcome.view;
+          const { target } = focus;
+          const link = focused.result.page.links.find(
+            (l) =>
+              l.neighbor.subject.kind === "record" &&
+              l.neighbor.subject.record_key === target,
+          );
+          if (!link?.contribution)
+            throw new AtlasApiError(404, "This progression route is unavailable.");
+          record.focus = focus;
+          record.group = {
+            initialContribution: focused,
+            initialFocus: {
+              decision: link.contribution.decision_id,
+              group: link.contribution.group_id,
+              member: link.route.id,
             },
-            false,
-            subject.visit_scope,
-          ),
-        );
-        signal.throwIfAborted();
-        const link = focused.result.page.links.find(
-          (l) =>
-            l.neighbor.subject.kind === "record" &&
-            l.neighbor.subject.record_key === target,
-        );
-        if (!link?.contribution)
-          throw new AtlasApiError(404, "This progression route is unavailable.");
-        record.focus = focus;
-        record.group = {
-          initialContribution: focused,
-          initialFocus: {
-            decision: link.contribution.decision_id,
-            group: link.contribution.group_id,
-            member: link.route.id,
-          },
-        };
+          };
+        }
+        return record;
+      } finally {
+        controller.abort();
       }
-      return record;
     },
   });
 }

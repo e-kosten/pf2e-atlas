@@ -1,13 +1,11 @@
 import { useRouter, useRouterState } from "@tanstack/react-router";
 import { Select, Space } from "antd";
-import { atlasRouter } from "../../app/router";
 import { recordDestination } from "../../app/destinations";
 import { AtlasLink } from "../../app/AtlasLink";
 import type { RecordDetailView } from "../../generated/atlas";
 
 export function useCreatureScenario(recordKey: string | undefined) {
-  const contextRouter = useRouter({ warn: false });
-  const router = contextRouter ?? atlasRouter;
+  const router = useRouter();
   const useId = useRouterState({
     router,
     select: ({ location }) => {

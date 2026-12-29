@@ -142,6 +142,8 @@ fn inline_content_preserves_checked_embed_landing_in_body_and_section_sidecar() 
         },
     };
     let mut request = RecordDetailRequest {
+        include_character_sheet: false,
+        include_similarity_family: false,
         include_build_choices: false,
         include_section_rendering: true,
         expected_artifact_generation: None,

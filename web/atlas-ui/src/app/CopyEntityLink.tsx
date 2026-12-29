@@ -16,7 +16,6 @@ import {
   traitDestination,
 } from "./destinations";
 import { destinationHref } from "./navigation";
-import { atlasRouter } from "./router";
 import { encodeReadingAddress } from "./readingUrl";
 import type { RecordNavigationView } from "../generated/atlas";
 
@@ -69,7 +68,7 @@ type CopyEntityLinkProps = {
 
 export function CopyEntityLink(props: CopyEntityLinkProps) {
   const href = useRouterState({
-    router: useRouter({ warn: false }) ?? atlasRouter,
+    router: useRouter(),
     select: (state) => state.location.href,
   });
   return (
@@ -90,6 +89,7 @@ function EntityCopyAction({
   actions,
   href,
 }: CopyEntityLinkProps & { href: string }) {
+  const atlasRouter = useRouter();
   const tab = useDesktopTab();
   const active = tab?.active ?? true;
   const tabId = tab?.id;
@@ -104,7 +104,8 @@ function EntityCopyAction({
   const destination = page
     ? recordDestination({ recordKey: identity, selection: page })
     : destinations[kind](identity);
-  const url = new URL(destinationHref(destination), window.location.origin).href;
+  const url = new URL(destinationHref(destination, atlasRouter), window.location.origin)
+    .href;
 
   useEffect(() => {
     if (!attachment || !primary || !active) return;

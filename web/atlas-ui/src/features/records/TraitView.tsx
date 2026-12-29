@@ -12,7 +12,7 @@ import { Button } from "antd";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { getTraitRecords } from "../../api/atlasApi";
 import type {
-  TraitDetailView,
+  DefinitionDetailView,
   TraitRecordsRequest,
   TraitRecordsPage,
 } from "../../generated/atlas";
@@ -22,7 +22,7 @@ import { ExploreSearchAction } from "../../shared/records/ExploreSearchAction";
 import { ReferenceHelpHost } from "../../shared/records/ReferenceHelpHost";
 import { DocumentPagePane } from "../../shared/records/DocumentPagePane";
 import { DocumentIdentityHeader } from "../../shared/records/DocumentIdentityHeader";
-import { useTraitDetail } from "../../shared/records/useTraitDetail";
+import { useDefinitionDetail } from "../../shared/records/useDefinitionDetail";
 import { TraitDefinition } from "../../shared/records/TraitDefinition";
 import { useSearchProfile } from "../../shared/search/SearchProfileContext";
 import {
@@ -42,9 +42,10 @@ export function TraitView({ route }: { route: TraitPageInput }) {
 }
 
 function TraitViewContent({ route }: { route: TraitPageInput }) {
-  const query = useTraitDetail(route.traitKey);
+  const traitKey = route.traitKey.startsWith("trait:") ? route.traitKey : null;
+  const query = useDefinitionDetail(traitKey);
   const onReference = useReferenceRecordNavigation()!;
-  const unavailable = query.data?.content === null;
+  const unavailable = !traitKey || query.data?.content === null;
   usePageTitle(unavailable ? "Link not found" : (query.data?.label ?? "Trait"));
   const client = useQueryClient();
   const reload = async () => {
@@ -92,7 +93,7 @@ function TraitViewContent({ route }: { route: TraitPageInput }) {
                       <CopyEntityLink
                         primary
                         kind="trait"
-                        identity={query.data.trait_key}
+                        identity={query.data.definition_key}
                         title={query.data.label}
                       />
                     }
@@ -101,7 +102,7 @@ function TraitViewContent({ route }: { route: TraitPageInput }) {
                   <TraitDefinition detail={query.data} onReference={onReference} />
                   <TraitMembers
                     key={JSON.stringify([
-                      query.data.trait_key,
+                      query.data.definition_key,
                       query.data.artifact_generation,
                     ])}
                     detail={query.data}
@@ -126,13 +127,13 @@ function TraitMembers({
   onReload,
   onReference,
 }: {
-  detail: TraitDetailView;
+  detail: DefinitionDetailView;
   onReload: () => void;
   onReference: RecordReferenceHandler;
 }) {
   const profile = useSearchProfile();
   const request: TraitRecordsRequest = {
-    trait_key: detail.trait_key,
+    trait_key: detail.definition_key,
     page: { number: 1, size: 5 },
     expected_artifact_generation: detail.artifact_generation,
   };
@@ -148,20 +149,18 @@ function TraitMembers({
   if (query.isPending) return <LoadingStatus label="Loading records…" />;
   if (data?.rows.length === 0) return null;
 
-  const memberSearch = searchDestination({
-    query: searchStateQueryString(
-      {
-        ...DEFAULT_SEARCH_STATE,
-        filter: {
-          kind: "set_match",
-          field: "traits",
-          op: "includes_any",
-          values: [detail.trait_key.slice("trait:".length)],
+  const [association] = detail.related_filters;
+  const memberSearch =
+    association &&
+    searchDestination({
+      query: searchStateQueryString(
+        {
+          ...DEFAULT_SEARCH_STATE,
+          filter: association.predicate,
         },
-      },
-      profile.id,
-    ),
-  });
+        profile.id,
+      ),
+    });
   return (
     <section
       className="record-explore record-explore__task"
@@ -169,16 +168,18 @@ function TraitMembers({
       aria-busy={query.isFetching}
     >
       <h3>With this trait</h3>
-      <ExploreSearchAction
-        route={memberSearch}
-        summary={
-          data
-            ? `${data.rows.length} of ${data.page.total.toString()} ${data.page.total === 1 ? "entry" : "entries"}`
-            : undefined
-        }
-      >
-        Search records with this trait
-      </ExploreSearchAction>
+      {memberSearch && (
+        <ExploreSearchAction
+          route={memberSearch}
+          summary={
+            data
+              ? `${data.rows.length} of ${data.page.total.toString()} ${data.page.total === 1 ? "entry" : "entries"}`
+              : undefined
+          }
+        >
+          Search records with this trait
+        </ExploreSearchAction>
+      )}
       {query.error && (
         <ErrorNotice
           error={query.error}

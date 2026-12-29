@@ -1,3 +1,9 @@
+import {
+  ActorActivities,
+  hasActorActivities,
+  hasCastingActivities,
+} from "./ActorActivities";
+import { useRouter } from "@tanstack/react-router";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import { AtlasLink } from "../../app/AtlasLink";
@@ -13,11 +19,8 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import {
-  ActorActivities,
   ActorDefenses,
   hasActorDefenses,
-  hasActorActivities,
-  hasCastingActivities,
   ActorSkills,
   ActorAwareness,
   ActorMovement,
@@ -60,6 +63,7 @@ export function CreatureReference({
   castingAnnotations?: CastingAnnotations;
   sectionLanding?: string;
 }) {
+  const atlasRouter = useRouter();
   const container = useRef<HTMLDivElement>(null);
   const prefix = `creature-${encounterContent?.participantKey ?? recordKey}`;
   const id = (name: string) => `${prefix}-${name}`;
@@ -160,6 +164,7 @@ export function CreatureReference({
             recordDestination({
               recordKey,
             }),
+            atlasRouter,
           )
     }#${encodeURIComponent(id(name))}`;
   return (
@@ -319,6 +324,7 @@ function CreatureConditions({
   conditions: ActorEmbeddedConditionView[];
   onReference: RecordReferenceHandler;
 }) {
+  const atlasRouter = useRouter();
   return (
     <FactRow label="Conditions">
       {conditions.map((condition, index) => {
@@ -339,6 +345,7 @@ function CreatureConditions({
                   recordKey: navigation.record_key,
                   selection: navigation,
                 }),
+                atlasRouter,
               )}
               onClick={(event) => {
                 if (!isPrimaryActivation(event)) return;

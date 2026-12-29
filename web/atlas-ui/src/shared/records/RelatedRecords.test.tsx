@@ -531,7 +531,7 @@ it("uses the current tab's Search URL for Similar previews and their Search hand
   ).toBe("core");
 });
 
-function renderCorePreview() {
+function renderCorePreview(verified = false) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const reload = vi.fn();
   const content = (key: string) => (
@@ -544,7 +544,11 @@ function renderCorePreview() {
           }}
         >
           <RelatedRecords
-            detail={detailFixture(key, key)}
+            detail={
+              verified
+                ? { ...detailFixture(key, key), similarity_family: "hazard" }
+                : detailFixture(key, key)
+            }
             onReference={vi.fn()}
             onReload={reload}
           />
@@ -555,6 +559,27 @@ function renderCorePreview() {
   const view = render(content("hazards:b"));
   return { client, reload, selectRecord: (key: string) => view.rerender(content(key)) };
 }
+
+it("uses a verified record family for Core and its Search link without loading parts", async () => {
+  renderCorePreview(true);
+  await selectTab("Similar");
+  await screen.findByText("No similar records found.");
+  expect(api.getSimilarityParts).not.toHaveBeenCalled();
+  expect(
+    api.searchPage.mock.calls.find(([r]) => r.criteria.kind === "similar_records")?.[0],
+  ).toMatchObject({
+    criteria: { source_sections: "core" },
+  });
+  const href = screen
+    .getByRole("link", { name: "Search similar records" })
+    .getAttribute("href")!;
+  expect(
+    decodeSearchStateFromParams(new URL(href, location.origin).searchParams),
+  ).toMatchObject({
+    similarSeed: "hazards:b",
+    sourceSections: "core",
+  });
+});
 
 function requestedInventory(request: SimilarityPartsRequest): SimilarityPartsView {
   return {
@@ -742,13 +767,14 @@ it("renders Versions with shared result cards and compares complete records with
       },
     },
   });
-  api.getRecordDetail.mockImplementation((key: string) =>
-    Promise.resolve(
-      detailFixture(
-        key,
-        key === "actors:seed" ? "Viewed creature" : "Greater creature",
+  api.getRecordDetail.mockImplementation(
+    ({ record_key: key }: { record_key: string }) =>
+      Promise.resolve(
+        detailFixture(
+          key,
+          key === "actors:seed" ? "Viewed creature" : "Greater creature",
+        ),
       ),
-    ),
   );
   const onReference = renderRelated();
   openRelated();
@@ -933,28 +959,30 @@ it("compares a logical relationship's available root without duplicating its nam
     ...relatedFixture(),
     show_versions: true,
   });
-  api.getRecordDetail.mockImplementation(async (key: string) => {
-    const isLegacy = key === "actors:seed";
-    const detail = detailFixture(
-      key,
-      isLegacy ? "Viewed creature" : "Modern creature",
-      "rules:nested",
-    );
-    const body = detail.presentation.content[0].body;
-    if (body.kind === "html")
-      body.html = `<p>${isLegacy ? "Legacy comparison rules." : "Modern comparison rules."}</p>${body.html}`;
-    const reciprocal = remasterInformationFixture();
-    reciprocal.relationships[0].label = "Reciprocal edition banner";
-    reciprocal.relationships[0].parts = [
-      {
-        kind: "reference",
-        label: isLegacy ? "Modern creature" : "Viewed creature",
-        navigation: navigation(isLegacy ? "actors:modern" : "actors:seed"),
-      },
-    ];
-    detail.remaster_relationships = { kind: "content", content: reciprocal };
-    return detail;
-  });
+  api.getRecordDetail.mockImplementation(
+    async ({ record_key: key }: { record_key: string }) => {
+      const isLegacy = key === "actors:seed";
+      const detail = detailFixture(
+        key,
+        isLegacy ? "Viewed creature" : "Modern creature",
+        "rules:nested",
+      );
+      const body = detail.presentation.content[0].body;
+      if (body.kind === "html")
+        body.html = `<p>${isLegacy ? "Legacy comparison rules." : "Modern comparison rules."}</p>${body.html}`;
+      const reciprocal = remasterInformationFixture();
+      reciprocal.relationships[0].label = "Reciprocal edition banner";
+      reciprocal.relationships[0].parts = [
+        {
+          kind: "reference",
+          label: isLegacy ? "Modern creature" : "Viewed creature",
+          navigation: navigation(isLegacy ? "actors:modern" : "actors:seed"),
+        },
+      ];
+      detail.remaster_relationships = { kind: "content", content: reciprocal };
+      return detail;
+    },
+  );
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
@@ -1000,8 +1028,8 @@ it("compares a logical relationship's available root without duplicating its nam
   expect(within(dialog).getByText("Modern comparison rules.")).toBeVisible();
   for (const key of ["actors:seed", "actors:modern"]) {
     expect(api.getRecordDetail).toHaveBeenCalledWith(
-      key,
       expect.objectContaining({
+        record_key: key,
         expected_artifact_generation: original.artifact_generation,
       }),
       expect.any(AbortSignal),
@@ -1381,15 +1409,16 @@ it("names multiple root comparison actions and keeps them below the relationship
     ...relatedFixture(),
     show_versions: true,
   });
-  api.getRecordDetail.mockImplementation(async (key: string) =>
-    detailFixture(
-      key,
-      key === "actors:seed"
-        ? "Viewed creature"
-        : key === "actors:first"
-          ? "First alternative"
-          : "Second alternative",
-    ),
+  api.getRecordDetail.mockImplementation(
+    async ({ record_key: key }: { record_key: string }) =>
+      detailFixture(
+        key,
+        key === "actors:seed"
+          ? "Viewed creature"
+          : key === "actors:first"
+            ? "First alternative"
+            : "Second alternative",
+      ),
   );
   const original = detailFixture("actors:seed", "Viewed creature");
   original.remaster_relationships = { kind: "content", content };

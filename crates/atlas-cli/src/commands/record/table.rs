@@ -136,7 +136,7 @@ fn select(
         )
     } else {
         let (generation, rows) = service
-            .resolve_record_with_generation(reference.to_string(), None)
+            .resolve_record_with_generation(reference.to_string(), None, None)
             .map_err(|e| e.into_app_error())?;
         (generation, unique_match(rows, 5)?.record)
     };

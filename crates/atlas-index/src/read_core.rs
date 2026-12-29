@@ -109,12 +109,22 @@ impl SqliteIndexReader {
             .collect()
     }
 
-    /// Core selectors are exact existing sections plus the native identity component.
-    pub fn core_selection(
+    /// Verify root coverage and recipe without loading identity or passage selectors.
+    pub fn core_family(&self, record: &RecordKey) -> Result<CoreSectionFamily, IndexError> {
+        Ok(self.core_metadata(record)?.0)
+    }
+
+    fn core_metadata(
         &self,
         record: &RecordKey,
-        profile: Option<&SearchProfileId>,
-    ) -> Result<CoreSectionSelection, IndexError> {
+    ) -> Result<
+        (
+            CoreSectionFamily,
+            Option<atlas_domain::CoreFallbackReason>,
+            String,
+        ),
+        IndexError,
+    > {
         self.count_statement();
         let c = self.native()?;
         let row:Option<(String,Option<String>,String)>=c.query_row("SELECT cr.family,cr.fallback_reason,cr.recipe FROM core_roots cr JOIN records r USING(record_id) WHERE r.key=?",[record.to_string()],|row|Ok((row.get(0)?,row.get(1)?,row.get(2)?))).optional()?;
@@ -130,6 +140,17 @@ impl SqliteIndexReader {
         let fallback_reason = fallback_reason
             .map(|value| serde_json::from_value(serde_json::Value::String(value)))
             .transpose()?;
+        Ok((family, fallback_reason, recipe))
+    }
+
+    /// Core selectors are exact existing sections plus the native identity component.
+    pub fn core_selection(
+        &self,
+        record: &RecordKey,
+        profile: Option<&SearchProfileId>,
+    ) -> Result<CoreSectionSelection, IndexError> {
+        let (family, fallback_reason, recipe) = self.core_metadata(record)?;
+        let c = self.native()?;
         self.count_statement();
         let mut selectors=c.prepare("SELECT ss.selector FROM core_parts cp JOIN selected_sections ss USING(section_id) JOIN records r ON r.record_id=cp.record_id WHERE r.key=? ORDER BY ss.selector")?.query_map([record.to_string()],|row|Ok(SimilarityPartSelector(row.get(0)?)))?.collect::<Result<Vec<_>,_>>()?;
         let representation = if selectors.is_empty() {

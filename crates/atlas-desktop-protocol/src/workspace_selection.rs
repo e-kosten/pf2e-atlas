@@ -138,3 +138,20 @@ impl Default for Config {
         }
     }
 }
+
+/// A missing selection is distinct from any saved revision. Malformed bytes
+/// are repairable only after review of this exact bounded observation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum Observation {
+    Missing,
+    Valid { config: Box<Config> },
+    Malformed { sha256: String },
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ActiveSelection {
+    pub config: Config,
+    pub committed: bool,
+    pub path: PathBuf,
+}

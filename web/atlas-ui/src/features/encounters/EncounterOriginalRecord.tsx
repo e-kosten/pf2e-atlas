@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
 import { Button } from "antd";
@@ -18,6 +19,7 @@ export function EncounterOriginalRecord({
   text?: string;
   generation?: string | null;
 }) {
+  const atlasRouter = useRouter();
   const preview = useRecordPreview(undefined, generation);
   return (
     <>
@@ -28,6 +30,7 @@ export function EncounterOriginalRecord({
           icon={<BookOpen size={16} aria-hidden="true" />}
           href={destinationHref(
             recordDestination({ recordKey, selection: navigation }),
+            atlasRouter,
           )}
           onClick={(event) => {
             if (!isPrimaryActivation(event)) return;
@@ -44,6 +47,7 @@ export function EncounterOriginalRecord({
           icon={<BookOpen size={16} aria-hidden="true" />}
           href={destinationHref(
             recordDestination({ recordKey, selection: navigation }),
+            atlasRouter,
           )}
           onClick={(event) => {
             if (!isPrimaryActivation(event)) return;

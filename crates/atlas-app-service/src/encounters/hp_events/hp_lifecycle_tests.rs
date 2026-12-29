@@ -12,15 +12,7 @@ fn fixture() -> (AtlasAppService, String, String) {
         .unwrap()
         .encounter;
     worker
-        .add_encounter_manual_participant(
-            &encounter.encounter_key,
-            AddEncounterManualParticipantRequest {
-                display_name: "PC".into(),
-                max_hp: Some(10),
-                current_hp: Some(10),
-                initiative: None,
-            },
-        )
+        .seed_linked_pc(&encounter.encounter_key, "PC", Some(10), Some(10), None)
         .unwrap();
     let participant = worker
         .encounter(&encounter.encounter_key)
@@ -123,7 +115,9 @@ fn unknown_knockout_facts_apply_hp_once_then_resume_lifecycle_without_damage() {
     let detail = worker.encounter(&key).unwrap();
     assert_eq!(detail.participants[0].current_hp, Some(0));
     assert!(!detail.participants[0].defeated);
-    let pending = worker.pending_encounter_hp_lifecycle(&key).unwrap();
+    let pending = worker
+        .pending_encounter_hp_lifecycle(&key, Default::default())
+        .unwrap();
     assert_eq!(pending.len(), 1);
     let resolve = ResolveEncounterHpLifecycleRequest {
         resolution: HpLifecycleResolutionView::Apply,
@@ -159,7 +153,7 @@ fn unknown_knockout_facts_apply_hp_once_then_resume_lifecycle_without_damage() {
     );
     assert!(
         worker
-            .pending_encounter_hp_lifecycle(&key)
+            .pending_encounter_hp_lifecycle(&key, Default::default())
             .unwrap()
             .is_empty()
     );
@@ -447,12 +441,25 @@ fn confused_damage_recovery_consumes_the_opportunity_for_either_table_outcome() 
                 ..Default::default()
             },
         );
-        let pending = worker.pending_condition_recoveries(&key).unwrap();
-        let PendingConditionRecoveryView::ConfusedDamage {
-            consequence_key,
-            condition_ids,
-            ..
-        } = &pending[0];
+        let offers = || {
+            worker
+                .condition_lifecycle_actions(&key, &participant, None, Default::default())
+                .unwrap()
+                .actions
+                .into_iter()
+                .filter_map(|offer| match offer.action {
+                    ConditionRecoveryOfferView::ConfusedDamageRecovery {
+                        consequence_key,
+                        source_condition_ids,
+                        ..
+                    } => Some((consequence_key, source_condition_ids)),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        };
+        let actions = offers();
+        assert_eq!(actions.len(), 1);
+        let (consequence_key, condition_ids) = &actions[0];
         assert_eq!(condition_ids.len(), 2);
         lifecycle(
             &worker,
@@ -464,12 +471,7 @@ fn confused_damage_recovery_consumes_the_opportunity_for_either_table_outcome() 
                 check: Some(LifecycleCheckInputView::TableDegree { degree }),
             },
         );
-        assert!(
-            worker
-                .pending_condition_recoveries(&key)
-                .unwrap()
-                .is_empty()
-        );
+        assert!(offers().is_empty());
         let detail = worker.encounter(&key).unwrap();
         assert_eq!(detail.participants[0].conditions.len(), remaining);
     }
@@ -865,7 +867,7 @@ fn healing_retires_pending_knockout_without_inventing_dying() {
         Default::default(),
     );
     let old = worker
-        .pending_encounter_hp_lifecycle(&key)
+        .pending_encounter_hp_lifecycle(&key, Default::default())
         .unwrap()
         .remove(0)
         .consequence_key;
@@ -879,7 +881,7 @@ fn healing_retires_pending_knockout_without_inventing_dying() {
     );
     assert!(
         worker
-            .pending_encounter_hp_lifecycle(&key)
+            .pending_encounter_hp_lifecycle(&key, Default::default())
             .unwrap()
             .is_empty()
     );
@@ -894,7 +896,9 @@ fn healing_retires_pending_knockout_without_inventing_dying() {
         HpEventInput::ResolvedDamage { amount: 2 },
         Default::default(),
     );
-    let pending = worker.pending_encounter_hp_lifecycle(&key).unwrap();
+    let pending = worker
+        .pending_encounter_hp_lifecycle(&key, Default::default())
+        .unwrap();
     assert_eq!(pending.len(), 1);
     assert_ne!(pending[0].consequence_key, old);
 }
@@ -945,7 +949,7 @@ fn exact_hp_correction_retires_old_knockout_permanently_but_temp_hp_does_not() {
             .unwrap();
         assert_eq!(
             !worker
-                .pending_encounter_hp_lifecycle(&key)
+                .pending_encounter_hp_lifecycle(&key, Default::default())
                 .unwrap()
                 .is_empty(),
             should_remain
@@ -980,7 +984,7 @@ fn dying_wounded_and_doomed_edits_retire_the_old_knockout() {
         );
         assert!(
             worker
-                .pending_encounter_hp_lifecycle(&key)
+                .pending_encounter_hp_lifecycle(&key, Default::default())
                 .unwrap()
                 .is_empty()
         );
@@ -1032,7 +1036,7 @@ fn legacy_stale_knockout_is_hidden_on_read_and_retired_by_the_next_write() {
         .unwrap();
     assert!(
         worker
-            .pending_encounter_hp_lifecycle(&key)
+            .pending_encounter_hp_lifecycle(&key, Default::default())
             .unwrap()
             .is_empty()
     );
@@ -1199,7 +1203,7 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
         },
     );
     let pending = worker
-        .pending_encounter_hp_lifecycle(&key)
+        .pending_encounter_hp_lifecycle(&key, Default::default())
         .unwrap()
         .remove(0);
     let request = |id: &str, context| ResolveEncounterHpLifecycleRequest {
@@ -1215,11 +1219,6 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
             lethality: Some(DamageLethalityView::Nonlethal),
             ..Default::default()
         },
-    );
-    assert!(
-        worker
-            .preview_encounter_hp_lifecycle(&key, contradiction.clone())
-            .is_err()
     );
     assert!(
         worker
@@ -1287,9 +1286,12 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
         },
     );
     let preview = worker
-        .preview_encounter_hp_lifecycle(&key, omitted.clone())
+        .pending_encounter_hp_lifecycle(&key, Default::default())
+        .unwrap()
+        .into_iter()
+        .find(|p| p.consequence_key == omitted.consequence_key)
         .unwrap();
-    assert!(preview.required_facts.is_empty());
+    assert!(!preview.required_facts.is_empty());
     assert_eq!(
         preview.context.responsible_participant_key,
         Some(participant.clone())
@@ -1319,7 +1321,7 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
     }));
     assert!(
         worker
-            .pending_encounter_hp_lifecycle(&key)
+            .pending_encounter_hp_lifecycle(&key, Default::default())
             .unwrap()
             .is_empty()
     );
@@ -1341,7 +1343,7 @@ fn initiative_choice_can_be_edited_without_replaying_hp() {
         },
     );
     let pending = worker
-        .pending_encounter_hp_lifecycle(&key)
+        .pending_encounter_hp_lifecycle(&key, Default::default())
         .unwrap()
         .remove(0);
     assert!(pending.initiative_only);
@@ -1355,17 +1357,12 @@ fn initiative_choice_can_be_edited_without_replaying_hp() {
             ..Default::default()
         },
     };
-    assert!(
-        worker
-            .preview_encounter_hp_lifecycle(&key, request.clone())
-            .is_ok()
-    );
     worker
         .resolve_encounter_hp_lifecycle(&key, request)
         .unwrap();
     assert!(
         worker
-            .pending_encounter_hp_lifecycle(&key)
+            .pending_encounter_hp_lifecycle(&key, Default::default())
             .unwrap()
             .is_empty()
     );

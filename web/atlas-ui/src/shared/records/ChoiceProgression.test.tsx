@@ -287,8 +287,6 @@ it("isolates requirement reads across scopes and keeps the typed continuation of
   expect(calls).toHaveLength(5);
   for (const i of [0, 2])
     expect(calls[i]).toMatchObject({
-      include_build_choices: true,
-      include_option_counts: true,
       visit_scope: "one",
     });
   for (const i of [1, 3])
@@ -296,8 +294,6 @@ it("isolates requirement reads across scopes and keeps the typed continuation of
       artifact_generation: generation,
       key,
       read: calls[i].read,
-      include_build_choices: true,
-      include_option_counts: true,
     });
   expect(calls[2].read).toEqual({
     kind: "connections",
@@ -306,8 +302,6 @@ it("isolates requirement reads across scopes and keeps the typed continuation of
   });
   expect(calls[4]).toMatchObject({
     visit_scope: "one",
-    include_option_counts: true,
-    include_build_choices: true,
   });
 });
 
@@ -398,8 +392,6 @@ it("keeps a later active source available once and pages candidates only for tha
         key: subject.key,
         artifact_generation: generation,
         visit_scope: "one",
-        include_build_choices: true,
-        include_option_counts: true,
         read: { kind, offset: 72 },
       })),
     ),
@@ -500,8 +492,6 @@ it("keeps the scoped fact overview across Graph and List", async () => {
     {
       key: fact.key,
       visit_scope: "Torag",
-      include_build_choices: true,
-      include_option_counts: true,
     },
   ]);
   expect(router.state.location.href).toEqual(
@@ -533,6 +523,7 @@ function mockScopedRecord() {
           ...base,
           result: {
             kind: "overview",
+            family: { kind: "other" },
             prerequisites: [],
             required_by: { entries: [] },
             ancestry_feat_pools: [],
@@ -544,11 +535,6 @@ function mockScopedRecord() {
             workspace_header: { has_progression: true },
             qualifications: ["Through Cleric"],
           },
-        };
-      case "family":
-        return {
-          ...base,
-          result: { kind: "family", details: { kind: "other" }, feat_pools: [] },
         };
       case "graph":
         return {
@@ -622,6 +608,7 @@ it.each(["overview", "graph"] as const)(
               }
             : {
                 kind,
+                family: { kind: "other" },
                 prerequisites: [],
                 required_by: { entries: [] },
                 ancestry_feat_pools: [],

@@ -47,7 +47,7 @@ fn party_members_cannot_be_read_or_replaced_through_another_owner() {
         Err(LocalStateError::PartyNotFound(_))
     ));
     assert!(matches!(
-        second.update(&other.party_key, other.revision, "Changed", &[]),
+        second.rename(&other.party_key, other.revision, "Changed"),
         Err(LocalStateError::PartyNotFound(_))
     ));
     assert!(matches!(
@@ -55,7 +55,7 @@ fn party_members_cannot_be_read_or_replaced_through_another_owner() {
         Err(LocalStateError::PartyNotFound(_))
     ));
     assert!(matches!(
-        second.update(&own.party_key, own.revision, "Changed", &[foreign_member]),
+        second.append_members(&own.party_key, own.revision, &[foreign_member]),
         Err(LocalStateError::CharacterNotFound(_))
     ));
     assert!(matches!(
@@ -99,12 +99,7 @@ fn failed_roster_save_rolls_back_its_action_even_if_the_caller_commits() {
     tx.execute_batch("CREATE TRIGGER reject_member BEFORE INSERT ON party_character_memberships WHEN (SELECT name FROM characters WHERE character_key=NEW.character_key)='Reject' BEGIN SELECT RAISE(ABORT,'test member failure'); END;").unwrap();
     assert!(
         parties
-            .update(
-                &original.party_key,
-                original.revision,
-                "Changed",
-                &replacement
-            )
+            .append_members(&original.party_key, original.revision, &replacement)
             .is_err()
     );
     assert!(parties.create("Failed new party", &replacement).is_err());
@@ -125,15 +120,10 @@ fn stale_edits_and_deletions_preserve_newer_party_names_and_members() {
         .create("Original", std::slice::from_ref(&original_member))
         .unwrap();
     let latest = parties
-        .update(
-            &party.party_key,
-            party.revision,
-            "Latest",
-            &[original_member],
-        )
+        .rename(&party.party_key, party.revision, "Latest")
         .unwrap();
     assert!(matches!(
-        parties.update(&party.party_key, party.revision, "Stale", &[]),
+        parties.rename(&party.party_key, party.revision, "Stale"),
         Err(LocalStateError::PartyConflict)
     ));
     assert!(matches!(
@@ -174,10 +164,9 @@ fn memberships_use_live_character_levels_and_preserve_distinct_same_names() {
         .update(&second.character_key, 0, "Same", Some(20), None)
         .unwrap();
     let changed = parties
-        .update(
+        .reorder_members(
             &party.party_key,
             party.revision,
-            "Mixed",
             &[second.clone(), first.clone()],
         )
         .unwrap();
@@ -188,10 +177,9 @@ fn memberships_use_live_character_levels_and_preserve_distinct_same_names() {
     );
     assert!(
         parties
-            .update(
+            .reorder_members(
                 &party.party_key,
                 changed.revision,
-                "Duplicate",
                 &[second.clone(), second]
             )
             .is_err()
@@ -367,4 +355,35 @@ fn append_rejects_a_fifty_member_roster_without_advancing_its_revision() {
         ))
     ));
     assert_eq!(parties.get(&party.party_key).unwrap(), full);
+}
+
+#[test]
+fn edits_only_touch_affected_party_members() {
+    let mut conn = connection();
+    let db = conn.transaction().unwrap();
+    let parties = PartiesWrite::from_connection(&db, 1);
+    let a = member(&db, 1, "A", None);
+    let b = member(&db, 1, "B", None);
+    let c = member(&db, 1, "C", None);
+    let party = parties.create("Team", std::slice::from_ref(&a)).unwrap();
+    let key = &party.party_key;
+    db.execute_batch("CREATE TRIGGER keep_first BEFORE DELETE ON party_character_memberships WHEN OLD.position=0 BEGIN SELECT RAISE(ABORT,'unexpected rewrite'); END;").unwrap();
+    parties
+        .append_members(key, party.revision, &[b.clone(), c.clone()])
+        .unwrap();
+    let next = parties
+        .reorder_members(key, party.revision + 1, &[a, c.clone(), b.clone()])
+        .unwrap();
+    assert_eq!(next.revision, party.revision + 2);
+    assert_eq!(next.members[1].character_key, c.character_key);
+    let after = parties
+        .remove_members(key, next.revision, &[b.character_key])
+        .unwrap();
+    assert_eq!(after.members.len(), 2);
+    assert!(
+        parties
+            .remove_members(key, after.revision, &["missing".into()])
+            .is_err()
+    );
+    assert_eq!(parties.get(key).unwrap(), after);
 }

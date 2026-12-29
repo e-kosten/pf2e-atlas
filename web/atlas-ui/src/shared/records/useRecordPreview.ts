@@ -1,7 +1,7 @@
 import { isEncounterReadingStale } from "./encounterReading";
 import type { RecordReferenceOrigin } from "./PreparedContent";
 import { referenceOpening } from "../../app/referenceOpening";
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { useContextualBack } from "../../app/contextualBack";
 import { useDismissOnReadingNavigation } from "../ui/overlays/useDismissOnReadingNavigation";
 import { RecordContextError } from "./recordContextError";
@@ -111,7 +111,7 @@ export function useRecordPreview(
   surface: "drawer" | "inline" = "drawer",
 ) {
   const queryClient = useQueryClient();
-  const router = useAtlasRouter();
+  const router = useRouter();
   const [frame, setFrame] = useState<ReadingFrame | null>(null);
   const [pending, setPending] = useState<PendingReference | null>(null);
   const [openingOwner, setOpeningOwner] = useState<string | null>(null);

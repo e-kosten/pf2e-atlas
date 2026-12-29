@@ -1,3 +1,9 @@
+import {
+  encounterDetailQuery,
+  encounterSettingsQuery,
+  forgetEncounter,
+  refreshEncounter,
+} from "./encounterQueries";
 import { isArchiveConflict } from "../directory/archiveAction";
 import { setEncounterArchived } from "./encounterSummary";
 import {
@@ -27,14 +33,11 @@ import {
   applyEncounterSpellAction,
   advanceEncounterTurn,
   addEncounterInitiativeEntry,
-  addEncounterManualParticipant,
   addEncounterParty,
   addEncounterParticipantCondition,
   addEncounterRecordParticipant,
   AtlasApiError,
   deleteEncounter,
-  getEncounter,
-  getEncounterSettings,
   removeEncounterParticipant,
   removeEncounterParticipantCondition,
   reorderEncounterParticipant,
@@ -54,9 +57,7 @@ import type {
   ApplyEncounterHpActionRequest,
   EncounterSettingsView,
   AddEncounterInitiativeEntryRequest,
-  AddEncounterManualParticipantRequest,
   AddEncounterParticipantConditionRequest,
-  AddEncounterRecordParticipantRequest,
   ReorderEncounterParticipantRequest,
   UpdateEncounterParticipantConditionRequest,
   UpdateEncounterParticipantEdit,
@@ -142,13 +143,12 @@ export type EncounterMutationCommand =
   | {
       kind: "add-record";
       encounterKey: string;
-      request: AddEncounterRecordParticipantRequest;
+      request: Parameters<typeof addEncounterRecordParticipant>[1];
     }
   | {
       kind: "add-party";
       request: import("../../generated/atlas").AddEncounterPartyRequest;
     }
-  | { kind: "add-manual"; request: AddEncounterManualParticipantRequest }
   | {
       kind: "add-initiative-entry";
       request: Omit<AddEncounterInitiativeEntryRequest, "request_id">;
@@ -214,25 +214,16 @@ export function isEncounterConflict(error: unknown): boolean {
 }
 
 export function useEncounterMutations(encounterRef: string, encounterKey?: string) {
-  return useEncounterMutationState(
-    encounterKey ?? encounterRef,
-    "encounter",
-    getEncounter,
-  );
+  return useEncounterMutationState(encounterKey ?? encounterRef, encounterDetailQuery);
 }
 
 export function useEncounterSettingsMutations(encounterKey: string) {
-  return useEncounterMutationState(
-    encounterKey,
-    "encounter-settings",
-    getEncounterSettings,
-  );
+  return useEncounterMutationState(encounterKey, encounterSettingsQuery);
 }
 
 function useEncounterMutationState<View extends EncounterSettingsView>(
   currentRef: string,
-  cache: "encounter" | "encounter-settings",
-  read: (key: string) => Promise<View>,
+  options: (key: string) => Parameters<typeof refreshEncounter<View>>[2],
 ) {
   const queryClient = useQueryClient();
   const inFlight = useRef(false);
@@ -294,16 +285,7 @@ function useEncounterMutationState<View extends EncounterSettingsView>(
   const refreshKey = useRef<string | undefined>(undefined);
   const refreshedView = useRef<View | undefined>(undefined);
   const refresh = async (key = refreshKey.current ?? currentRef) => {
-    await queryClient.invalidateQueries({ queryKey: ["encounters"] });
-    const siblingCache = cache === "encounter" ? "encounter-settings" : "encounter";
-    await queryClient.invalidateQueries({ queryKey: [siblingCache, key], exact: true });
-    await queryClient.cancelQueries({ queryKey: [cache, key], exact: true });
-    const view = await queryClient.fetchQuery({
-      queryKey: [cache, key],
-      queryFn: () => read(key),
-      staleTime: 0,
-      retry: false,
-    });
+    const view = await refreshEncounter(queryClient, key, options(key));
     setRefreshError(null);
     return view;
   };
@@ -389,8 +371,6 @@ function useEncounterMutationState<View extends EncounterSettingsView>(
             ...command.request,
             request_id: eventRequestId(command),
           });
-        case "add-manual":
-          return addEncounterManualParticipant(currentRef, command.request);
         case "reorder":
           return reorderEncounterParticipant(currentRef, command.request);
         case "remove":
@@ -467,24 +447,12 @@ function useEncounterMutationState<View extends EncounterSettingsView>(
         commandIdentity(command)
       )
         eventRequests.current.delete(requestSlot(command));
-      if (["persistent-damage", "persistent-recovery"].includes(command.kind))
-        await queryClient.invalidateQueries({
-          queryKey: ["persistent-review", currentRef],
-        });
-      await queryClient.invalidateQueries({ queryKey: ["hp-lifecycle", currentRef] });
       refreshKey.current = receipt.encounter_key;
       setRefreshOrigin("saved");
       refreshSucceeded.current = true;
       if (command.kind === "delete") {
-        queryClient.removeQueries({
-          queryKey: ["encounter-settings", receipt.encounter_key],
-          exact: true,
-        });
-        queryClient.removeQueries({
-          queryKey: ["encounter", receipt.encounter_key],
-          exact: true,
-        });
-        await queryClient.invalidateQueries({ queryKey: ["encounters"] });
+        refreshedView.current = undefined;
+        await forgetEncounter(queryClient, receipt.encounter_key);
       } else {
         await attemptRefresh(receipt.encounter_key);
       }
@@ -503,7 +471,8 @@ function useEncounterMutationState<View extends EncounterSettingsView>(
       const conflict =
         (command.kind === "archive" && isArchiveConflict(error)) ||
         isEncounterConflict(error) ||
-        (command.kind === "gm-adjustment" && isArtifactGenerationChanged(error));
+        ((command.kind === "gm-adjustment" || command.kind === "add-record") &&
+          isArtifactGenerationChanged(error));
       const uncertain =
         (command.kind === "archive" ||
           command.kind === "initiative" ||

@@ -38,19 +38,13 @@ pub struct PartySummaryView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct RenamePartyRequest {
-    pub expected_revision: i64,
-    pub name: String,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PartyIndexView {
     pub parties: Vec<PartyView>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct PartyMemberInput {
     pub character_key: String,
     pub expected_character_revision: i64,
@@ -65,12 +59,34 @@ pub struct CreatePartyRequest {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct UpdatePartyRequest {
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub level_updates: Vec<crate::CharacterLevelUpdate>,
     pub expected_revision: i64,
-    pub name: String,
-    pub members: Vec<PartyMemberInput>,
+    pub edit: PartyEdit,
+    /// Revisions of unchanged members that were part of the browser review.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewed: Vec<PartyMemberInput>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PartyEdit {
+    Rename {
+        name: String,
+    },
+    Append {
+        members: Vec<PartyMemberInput>,
+    },
+    Remove {
+        character_keys: Vec<String>,
+    },
+    Reorder {
+        members: Vec<PartyMemberInput>,
+    },
+    SetLevels {
+        updates: Vec<crate::CharacterLevelUpdate>,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

@@ -18,7 +18,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { ActorActivity } from "./ActorReference";
-import { ContentFields } from "./RecordPresentation";
+import { ContentFields } from "./ContentFields";
 import type { RecordReferenceHandler } from "./PreparedContent";
 import { activityAnchor, immediateActivityAddress } from "./embeddedNavigation";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";

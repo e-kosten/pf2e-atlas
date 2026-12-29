@@ -1,19 +1,18 @@
+import { renderWithAtlas as render } from "../../test/render";
 import { App, ConfigProvider } from "antd";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import type { SavedListItemView } from "../../generated/atlas";
 import { summaryFixture } from "../../test/fixtures";
 import { ListItemsPane } from "./ListItemsPane";
 
 const active = (index: number): SavedListItemView => ({
   record_key: `rules:record-${index}`,
-  position: index,
   status: "active",
   snapshot: { title: `Saved record ${index}`, kind: "rule" },
   record: summaryFixture(`rules:record-${index}`, `Saved record ${index}`),
 });
 const unresolved: SavedListItemView = {
   record_key: "rules:unavailable",
-  position: 120,
   status: "unresolved",
   snapshot: { title: "Retained unavailable record", kind: "rule" },
 };

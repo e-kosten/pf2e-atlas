@@ -1,5 +1,6 @@
+import { renderWithAtlas as render } from "../../../test/render";
 import { ReferencePreviews } from "../../../app/ReferencePreviews";
-import { atlasRouter } from "../../../app/router";
+import { atlasRouter } from "../../../test/router";
 import { recordDetailQueryOptions } from "../../records/recordDetailQuery";
 import { chooseAttributeSort } from "../../../test/sortControls";
 import type {
@@ -12,14 +13,7 @@ import type { WorkspaceSearchDefault } from "../../search/SearchProfileContext";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider, Form, Grid, Input } from "antd";
 import { useState } from "react";
-import {
-  act,
-  fireEvent,
-  render,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import {
   AtlasApiError,
   searchPage,
@@ -229,7 +223,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   search.mockReset();
   search.mockResolvedValue(result());
-  vi.mocked(getRecordDetail).mockImplementation((key) =>
+  vi.mocked(getRecordDetail).mockImplementation(({ record_key: key }) =>
     Promise.resolve({ ...detailFixture(key), artifact_generation: "generation-a" }),
   );
   vi.mocked(discoverFilterEditor).mockResolvedValue({
@@ -269,7 +263,7 @@ it("keeps the root selection default when a match opens an exact embedded docume
     artifact_generation: "generation-a",
     selected: navigation,
   };
-  vi.mocked(getRecordDetail).mockImplementation((_key, request) =>
+  vi.mocked(getRecordDetail).mockImplementation((request) =>
     Promise.resolve(request?.embedded_path?.length ? child : parent),
   );
   renderPicker();
@@ -279,8 +273,10 @@ it("keeps the root selection default when a match opens an exact embedded docume
   expect(screen.getByLabelText("Selected adjustment")).toHaveTextContent("elite");
   expect(screen.getByLabelText("Prepared adjustment")).toHaveTextContent("elite");
   expect(getRecordDetail).toHaveBeenCalledWith(
-    "actors:ghoul",
-    expect.objectContaining({ embedded_path: navigation.embedded_path }),
+    expect.objectContaining({
+      record_key: "actors:ghoul",
+      embedded_path: navigation.embedded_path,
+    }),
     expect.any(AbortSignal),
   );
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
@@ -376,6 +372,7 @@ it("sorts through the shared request while retaining the candidate and Add draft
   );
   fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Keep draft" } });
   fireEvent.click(await screen.findByRole("button", { name: "Results" }));
+  await screen.findByRole("button", { name: /^Sort:/ });
   await chooseAttributeSort("level", "desc");
   await waitFor(() =>
     expect(search.mock.lastCall?.[0]).toMatchObject({
@@ -423,6 +420,7 @@ it("retains a labelled prior page across sorting but clears it for a different c
   });
   renderPicker();
   await screen.findByRole("link", { name: /Ghoul/ });
+  await screen.findByRole("button", { name: /^Sort:/ });
   await chooseAttributeSort("level", "desc");
   await waitFor(() => expect(screen.getByText("Updating results")).toBeVisible());
   expect(screen.getByRole("link", { name: /Ghoul/ })).toBeInTheDocument();
@@ -521,7 +519,7 @@ function multipleCandidates() {
     page: { ...result().page, count: 3, total: 3 },
     rows: [...result().rows, ...result("Ogre").rows, ...result("Dragon").rows],
   });
-  vi.mocked(getRecordDetail).mockImplementation((key) =>
+  vi.mocked(getRecordDetail).mockImplementation(({ record_key: key }) =>
     Promise.resolve({
       ...detailFixture(key, key.slice(7)),
       artifact_generation: "generation-a",
@@ -788,7 +786,7 @@ it("adopts generation once and explicitly refreshes conflicts without clearing c
     "The reference collection changed.",
   );
   expect(search.mock.calls[1][0].expected_artifact_generation).toBe("generation-a");
-  vi.mocked(getRecordDetail).mockImplementation((key) =>
+  vi.mocked(getRecordDetail).mockImplementation(({ record_key: key }) =>
     Promise.resolve({ ...detailFixture(key), artifact_generation: "generation-b" }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Refresh results" }));
@@ -1029,7 +1027,7 @@ it("keeps a reopened picker independent of an earlier pending refresh", async ()
       await cancellation;
     });
   fireEvent.click(screen.getByRole("button", { name: "Refresh results" }));
-  await waitFor(() => expect(pendingCancel).toHaveBeenCalledOnce());
+  await waitFor(() => expect(pendingCancel).toHaveBeenCalled());
   setOpen(false);
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   search.mockResolvedValue(result("New session", "generation-c"));

@@ -1,5 +1,5 @@
-import { atlasRouter } from "../../app/router";
-import { createBrowserHistory } from "@tanstack/react-router";
+import { atlasRouter } from "../../test/router";
+import { createBrowserHistory, RouterContextProvider } from "@tanstack/react-router";
 import { StrictMode, useState } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import {
@@ -108,7 +108,15 @@ it.each(["/search/records/items:chosen", "/lists/my-list/records/items:chosen"])
         useFilterUrlRecovery(search, setSearch);
         return search;
       },
-      { wrapper: StrictMode },
+      {
+        wrapper: ({ children }) => (
+          <StrictMode>
+            <RouterContextProvider router={atlasRouter}>
+              {children}
+            </RouterContextProvider>
+          </StrictMode>
+        ),
+      },
     );
     await waitFor(() => expect(result.current).toEqual(DEFAULT_SEARCH_STATE));
     expect(location.pathname).toBe("/search");
@@ -135,7 +143,11 @@ it("never clears a decoded backend or validation error", () => {
     filterError: "Record unavailable",
   };
   const recover = vi.fn();
-  renderHook(() => useFilterUrlRecovery(search, recover));
+  renderHook(() => useFilterUrlRecovery(search, recover), {
+    wrapper: ({ children }) => (
+      <RouterContextProvider router={atlasRouter}>{children}</RouterContextProvider>
+    ),
+  });
   expect(recover).not.toHaveBeenCalled();
   expect(location.search).toBe("?" + params);
 });

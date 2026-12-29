@@ -10,6 +10,7 @@ import {
   knownFact,
 } from "../../test/fixtures";
 import { retireReferenceQueries } from "../queries/referenceQueries";
+import { DEFAULT_SEARCH_PREFERENCES } from "../search/searchPreferences";
 import { usePreparedReferenceSelection } from "./usePreparedReferenceSelection";
 import { useRecordDetail } from "./useRecordDetail";
 import { rootNavigation, useReferenceReading } from "./useReferenceReading";
@@ -38,7 +39,6 @@ it("sends an explicit zero rank to the detail service", async () => {
   });
   await waitFor(() => expect(result.current.detail?.selected.spell_rank).toBe(0));
   expect(api).toHaveBeenCalledWith(
-    "spells:cantrip",
     {
       record_key: "spells:cantrip",
       embedded_path: [],
@@ -72,7 +72,6 @@ it("reopens a returned multi-field projection in its generation without loading 
     expect(result.current.detail?.selected_fields).toEqual(detail.selected_fields),
   );
   expect(api).toHaveBeenCalledWith(
-    detail.record.record_key,
     {
       ...recordDetailRequest(detail.selected),
       fields: detail.selected_fields,
@@ -112,7 +111,6 @@ it("requests the specified generation for retained roots, and selector markup on
   );
   await waitFor(() =>
     expect(api).toHaveBeenLastCalledWith(
-      "actors:ghoul",
       {
         ...recordDetailRequest(
           rootNavigation("actors:ghoul"),
@@ -128,7 +126,6 @@ it("requests the specified generation for retained roots, and selector markup on
   act(() => result.current.inspect({ navigation: rootNavigation("items:linked") }));
   await waitFor(() =>
     expect(api).toHaveBeenLastCalledWith(
-      "items:linked",
       {
         ...recordDetailRequest(
           rootNavigation("items:linked"),
@@ -163,7 +160,6 @@ it.each([null, "/system/description/value"])(
     await waitFor(() => expect(result.current.error).toBe(changed));
     expect(result.current.detail).toBeUndefined();
     expect(api).toHaveBeenLastCalledWith(
-      navigation.record_key,
       {
         ...recordDetailRequest(navigation, undefined, published.artifact_generation),
         ...(field === null ? { include_build_choices: true } : {}),
@@ -208,7 +204,6 @@ it("reads an exact field address even when its owner is a parent activity", asyn
   );
   await waitFor(() => expect(result.current.detail?.selected).toEqual(match));
   expect(api).toHaveBeenLastCalledWith(
-    "actors:ghoul",
     recordDetailRequest(match, undefined, "test-generation"),
     expect.any(AbortSignal),
   );
@@ -236,7 +231,7 @@ it("does not start an addressed child read after an abandoned parent finishes la
   await waitFor(() =>
     expect(result.current.detail?.record.record_key).toBe("spells:heal"),
   );
-  expect(api.mock.calls[0][2]?.aborted).toBe(true);
+  expect(api.mock.calls[0][1]?.aborted).toBe(true);
   await act(async () => finish(detailFixture("actors:ghoul")));
   expect(api).toHaveBeenCalledTimes(2);
   expect(result.current.detail?.record.record_key).toBe("spells:heal");
@@ -291,7 +286,6 @@ it("changes a matched spell's rank without re-reading its old match or adding hi
   expect(result.current.detail).toEqual(selected);
   expect(result.current.canGoBack).toBe(false);
   expect(api).toHaveBeenLastCalledWith(
-    "actors:caster",
     recordDetailRequest(ranked, undefined, selected.artifact_generation),
     expect.any(AbortSignal),
   );
@@ -328,14 +322,12 @@ it("reloads a ranked document against the current collection after its own guard
   await waitFor(() => expect(result.current.error).toBeInstanceOf(AtlasApiError));
   expect(result.current.detail).toBeUndefined();
   expect(api).toHaveBeenLastCalledWith(
-    key,
     recordDetailRequest(ranked, undefined, initial.artifact_generation),
     expect.any(AbortSignal),
   );
   act(() => result.current.retry());
   await waitFor(() => expect(result.current.detail).toEqual(replacement));
   expect(api).toHaveBeenLastCalledWith(
-    key,
     recordDetailRequest(ranked),
     expect.any(AbortSignal),
   );
@@ -566,6 +558,51 @@ it("does not lend a retired document after Activity suspension misses the remova
     expect(result.current.error?.message).toBe("New reference offline"),
   );
   expect(result.current.detail).toBeUndefined();
+});
+
+it("prepares the exact Related query used by the committed reader", async () => {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
+  });
+  const parent = detailFixture("actors:ghoul");
+  api.mockResolvedValue(parent);
+  const { result } = renderHook(
+    () => {
+      const reading = useReferenceReading(null, true, 0, undefined, undefined, {
+        relatedProfile: {
+          id: "bge-base",
+          storedVectors: true,
+          preferences: {
+            ...DEFAULT_SEARCH_PREFERENCES,
+            sourceSectionsByFamily: { npc: "core" },
+          },
+        },
+      });
+      return {
+        reading,
+        selection: usePreparedReferenceSelection(reading, true, "research", null),
+      };
+    },
+    {
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>{children}</QueryClientProvider>
+      ),
+    },
+  );
+  await act(async () =>
+    result.current.selection.select({
+      request: { navigation: rootNavigation("actors:ghoul") },
+      name: "Ghoul",
+      generation: null,
+      commit: vi.fn(),
+    }),
+  );
+  expect(result.current.reading.detail).toEqual(parent);
+  expect(api).toHaveBeenCalledWith(
+    expect.objectContaining({ include_similarity_family: true }),
+    expect.any(AbortSignal),
+  );
+  expect(api).toHaveBeenCalledOnce();
 });
 
 it("prepares an unpinned selection and its generation-bound fallback before committing", async () => {

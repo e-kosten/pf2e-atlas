@@ -124,7 +124,6 @@ fn single_add(
     AddEncounterCharacterRequest {
         request_id: format!("add-single-{}", next_id()),
         expected_encounter_revision: service.encounter(encounter).unwrap().revision,
-        party: None,
         source: EncounterCharacterSource::Existing {
             character_key: character.character_key.clone(),
             expected_character_revision: character.character_revision,
@@ -173,14 +172,13 @@ fn shared_characters_keep_identity_when_memberships_and_parties_change() {
         Some(7)
     );
     service
-        .update_party(
+        .edit_party(
             &full.party_key,
-            UpdatePartyRequest {
-                expected_revision: full.revision,
-                name: full.name.clone(),
-                members: vec![],
-                level_updates: vec![],
+            full.revision,
+            PartyEdit::Remove {
+                character_keys: vec![first.character_key.clone()],
             },
+            None,
         )
         .unwrap();
     service
@@ -251,14 +249,13 @@ fn stale_character_or_party_inputs_preserve_the_reviewed_roster() {
     let membership = member(&current);
     assert!(
         service
-            .update_party(
+            .edit_party(
                 &full.party_key,
-                UpdatePartyRequest {
-                    expected_revision: full.revision,
-                    name: "Invalid".into(),
-                    members: vec![membership.clone(), membership],
-                    level_updates: vec![]
-                }
+                full.revision,
+                PartyEdit::Reorder {
+                    members: vec![membership.clone(), membership]
+                },
+                None
             )
             .is_err()
     );
@@ -305,10 +302,6 @@ fn manual_creation_retry_and_encounter_addition_are_atomic_and_owner_scoped() {
     let manual = AddEncounterCharacterRequest {
         request_id: "encounter-manual".into(),
         expected_encounter_revision: service.encounter(&key).unwrap().revision,
-        party: Some(CharacterPartyTarget {
-            party_key: "missing".into(),
-            expected_revision: 0,
-        }),
         source: EncounterCharacterSource::Manual {
             name: "New PC".into(),
             level: None,
@@ -316,16 +309,12 @@ fn manual_creation_retry_and_encounter_addition_are_atomic_and_owner_scoped() {
             initiative: Some(12),
         },
     };
-    assert!(
-        service
-            .add_encounter_character(&key, manual.clone())
-            .is_err()
-    );
-    assert!(service.characters().unwrap().characters.is_empty());
-    let manual = AddEncounterCharacterRequest {
-        party: None,
-        ..manual
+    let stale = AddEncounterCharacterRequest {
+        expected_encounter_revision: manual.expected_encounter_revision + 1,
+        ..manual.clone()
     };
+    assert!(service.add_encounter_character(&key, stale).is_err());
+    assert!(service.characters().unwrap().characters.is_empty());
     service
         .add_encounter_character(&key, manual.clone())
         .unwrap();
@@ -675,64 +664,49 @@ fn draft_rule_links_are_read_only_and_bound_to_the_reviewed_revision() {
 }
 
 #[test]
-fn encounter_import_recovers_a_matching_commit_when_reference_preparation_fails() {
-    let (_directory, service) = pathbuilder_service();
+fn replay_keeps_the_original_keys_after_detachment_reassignment_and_readdition() {
+    let (_directory, service) = service();
+    let first = character(&service, "First", None);
+    let second = character(&service, "Second", None);
     let key = encounter(&service);
-    let current = service.encounter(&key).unwrap();
-    let json = pathbuilder_export(7);
-    let draft = service.preview_pathbuilder_pc(&json, None, None).unwrap();
-    let request = AddEncounterCharacterRequest {
-        request_id: "concurrent-pathbuilder-addition".into(),
-        expected_encounter_revision: current.revision,
-        party: None,
-        source: EncounterCharacterSource::Pathbuilder {
-            json,
-            expected_artifact_generation: draft.artifact_generation,
-            rule_links: Default::default(),
-        },
-    };
-    let mut committed = None;
-    let recovered = service
-        .add_encounter_character_impl(&current.encounter.slug, request.clone(), || {
-            committed = Some(
-                service
-                    .add_encounter_character(&key, request.clone())
-                    .unwrap(),
-            );
-            let workspace = atlas_runtime::initialize_workspace(service.workspace_path()).unwrap();
-            workspace
-                .update_owner()
-                .unwrap()
-                .publish::<_, atlas_runtime::StorageError>(
-                    atlas_runtime::WORKSPACE_SCHEMA_VERSION,
-                    |_| Ok(()),
-                )
-                .unwrap();
-        })
+    let request = single_add(&service, &key, &first);
+    let mut original = service
+        .add_encounter_character(&key, request.clone())
         .unwrap();
-    assert_eq!(recovered, committed.unwrap());
-    assert!(recovered.available);
-    assert_eq!(service.characters().unwrap().characters.len(), 1);
-    assert_eq!(service.encounter(&key).unwrap().participants.len(), 1);
-
-    let error = service
-        .add_encounter_character(
-            &key,
-            AddEncounterCharacterRequest {
-                request_id: "uncommitted-after-publication".into(),
-                ..request
-            },
-        )
-        .unwrap_err();
+    assert!(original.available);
+    original.available = false;
+    for target in [None, Some(second.character_key.as_str())] {
+        let revision = service.encounter_revision(&key).unwrap().revision;
+        service
+            .with_write(|session| {
+                session
+                    .local_state()?
+                    .characters()
+                    .set_encounter_character(&key, &original.participant_key, revision, target)?;
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(
+            service
+                .add_encounter_character(&key, request.clone())
+                .unwrap(),
+            original
+        );
+        assert_eq!(service.encounter(&key).unwrap().participants.len(), 1);
+    }
+    let another = service
+        .add_encounter_character(&key, single_add(&service, &key, &first))
+        .unwrap();
+    assert_ne!(another.participant_key, original.participant_key);
     assert_eq!(
-        error.app_error().code,
-        AppErrorCode::ArtifactGenerationChanged
+        service.add_encounter_character(&key, request).unwrap(),
+        original
     );
-    assert_eq!(service.encounter(&key).unwrap().participants.len(), 1);
+    assert_eq!(service.encounter(&key).unwrap().participants.len(), 2);
 }
 
 #[test]
-fn encounter_import_rejects_unavailable_links_and_commits_valid_choices_once() {
+fn import_rejects_unavailable_links_and_existing_addition_uses_valid_choices_once() {
     let (_directory, service) = pathbuilder_service();
     let key = encounter(&service);
     let json = pathbuilder_export(7);
@@ -740,31 +714,30 @@ fn encounter_import_rejects_unavailable_links_and_commits_valid_choices_once() {
     let ability_key = ability_by_label(&draft.sections, "Counterspell")
         .ability_key
         .clone();
-    let mut request = AddEncounterCharacterRequest {
+    let mut save = SavePathbuilderPcRequest {
         request_id: "encounter-import-with-links".into(),
-        expected_encounter_revision: service.encounter(&key).unwrap().revision,
+        json,
+        expected_artifact_generation: draft.artifact_generation,
+        character_key: None,
+        expected_character_revision: None,
         party: None,
-        source: EncounterCharacterSource::Pathbuilder {
-            json,
-            expected_artifact_generation: draft.artifact_generation,
-            rule_links: [(
-                ability_key.clone(),
-                "feats:missing000000001".parse().unwrap(),
-            )]
-            .into(),
-        },
+        rule_links: [(
+            ability_key.clone(),
+            "feats:missing000000001".parse().unwrap(),
+        )]
+        .into(),
     };
-    assert!(
-        service
-            .add_encounter_character(&key, request.clone())
-            .is_err()
-    );
+    assert!(service.save_pathbuilder_pc(save.clone()).is_err());
     assert!(service.characters().unwrap().characters.is_empty());
     assert!(service.encounter(&key).unwrap().participants.is_empty());
-
-    if let EncounterCharacterSource::Pathbuilder { rule_links, .. } = &mut request.source {
-        rule_links.insert(ability_key, "feats:testfeat00000001".parse().unwrap());
-    }
+    save.rule_links
+        .insert(ability_key, "feats:testfeat00000001".parse().unwrap());
+    let imported = service.save_pathbuilder_pc(save).unwrap();
+    let request = single_add(
+        &service,
+        &key,
+        &service.character(&imported.character_key).unwrap(),
+    );
     let saved = service
         .add_encounter_character(&key, request.clone())
         .unwrap();
@@ -838,37 +811,43 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
     );
     let view = service.character(&saved.character_key).unwrap();
     let direct_encounter = encounter(&service);
-    let direct_request = AddEncounterCharacterRequest {
+    let direct_request = SavePathbuilderPcRequest {
         request_id: "direct-import".into(),
-        expected_encounter_revision: service.encounter(&direct_encounter).unwrap().revision,
-        source: EncounterCharacterSource::Pathbuilder {
-            json: export(7),
-            expected_artifact_generation: draft.artifact_generation.clone(),
-            rule_links: Default::default(),
-        },
+        json: export(7),
+        expected_artifact_generation: draft.artifact_generation.clone(),
+        character_key: None,
+        expected_character_revision: None,
         party: None,
+        rule_links: Default::default(),
     };
+    let imported = service.save_pathbuilder_pc(direct_request.clone()).unwrap();
+    let mut equivalent_request = direct_request.clone();
+    equivalent_request.json = serde_json::to_string_pretty(
+        &serde_json::from_str::<serde_json::Value>(&direct_request.json).unwrap(),
+    )
+    .unwrap();
+    assert!(service.save_pathbuilder_pc(equivalent_request).is_err());
+    let mut changed_request = direct_request;
+    let mut changed: serde_json::Value = serde_json::from_str(&changed_request.json).unwrap();
+    changed["build"]["equipment"] = json!([["Newly purchased rope", 1, "Not Invested"]]);
+    changed_request.json = changed.to_string();
+    assert!(service.save_pathbuilder_pc(changed_request).is_err());
+    let direct_add = single_add(
+        &service,
+        &direct_encounter,
+        &service.character(&imported.character_key).unwrap(),
+    );
     let direct = service
-        .add_encounter_character(&direct_encounter, direct_request.clone())
+        .add_encounter_character(&direct_encounter, direct_add.clone())
         .unwrap();
     assert!(direct.available);
     assert_ne!(direct.character_key, saved.character_key);
-    let mut equivalent_request = direct_request.clone();
-    if let EncounterCharacterSource::Pathbuilder { json, .. } = &mut equivalent_request.source {
-        *json =
-            serde_json::to_string_pretty(&serde_json::from_str::<serde_json::Value>(json).unwrap())
-                .unwrap();
-    }
-    assert!(
+    assert_eq!(
         service
-            .add_encounter_character(&direct_encounter, equivalent_request)
-            .is_err()
+            .add_encounter_character(&direct_encounter, direct_add)
+            .unwrap(),
+        direct
     );
-    let replay = service
-        .add_encounter_character(&direct_encounter, direct_request.clone())
-        .unwrap();
-    assert_eq!(replay.character_key, direct.character_key);
-    assert_eq!(replay.participant_key, direct.participant_key);
     assert_eq!(
         service
             .encounter(&direct_encounter)
@@ -876,17 +855,6 @@ fn imported_references_refresh_once_across_shared_parties_encounters_and_recover
             .participants
             .len(),
         1
-    );
-    let mut changed_request = direct_request;
-    if let EncounterCharacterSource::Pathbuilder { json, .. } = &mut changed_request.source {
-        let mut changed: serde_json::Value = serde_json::from_str(json).unwrap();
-        changed["build"]["equipment"] = json!([["Newly purchased rope", 1, "Not Invested"]]);
-        *json = changed.to_string();
-    }
-    assert!(
-        service
-            .add_encounter_character(&direct_encounter, changed_request)
-            .is_err()
     );
     let full = party(&service, "Full", &[&view]);
     let active = party(&service, "Active", &[&view]);
@@ -1126,6 +1094,44 @@ fn deleted_character_creation_history_round_trips_without_recreating_it() {
 }
 
 #[test]
+fn historical_unlinked_pc_restores_independent_initial_hp_and_selection() {
+    let (directory, service) = service();
+    let key = encounter(&service);
+    service.seed_historical_pc(&key, Some(20), 12);
+    let target = directory.path().join("historical-participant.sqlite");
+    restore_archive(&target, &capture_archive(service.workspace_path()));
+    let restored = service_at(&target);
+    let participant = &restored.encounter(&key).unwrap().participants[0];
+    assert_eq!(
+        (participant.max_hp, participant.current_hp),
+        (Some(20), Some(12))
+    );
+    let baseline = restored
+        .with_state(|state| {
+            Ok(state
+                .local_state()?
+                .encounters()
+                .participant_baseline(&participant.participant_key)?
+                .unwrap())
+        })
+        .unwrap();
+    assert_eq!((baseline.max_hp, baseline.current_hp), (Some(20), Some(12)));
+    assert!(restored.characters().unwrap().characters.is_empty());
+    assert_eq!(
+        restored
+            .encounter_projected(
+                &key,
+                Default::default(),
+                crate::EncounterReadDetail::Participant("missing".into())
+            )
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterParticipantNotFound
+    );
+}
+
+#[test]
 fn historical_encounter_addition_replays_without_recreation() {
     let (directory, service) = service();
     let encounter_key = encounter(&service);
@@ -1138,7 +1144,6 @@ fn historical_encounter_addition_replays_without_recreation() {
             max_hp: Some(42),
             initiative: Some(12),
         },
-        party: None,
     };
     let created = service
         .add_encounter_character(&encounter_key, request.clone())
@@ -1158,6 +1163,11 @@ fn historical_encounter_addition_replays_without_recreation() {
     assert!(pc_history.get("characters").is_none());
     assert!(pc_history.get("creation_receipts").is_none());
     assert_eq!(pc_history["addition_receipts"].as_array().unwrap().len(), 1);
+    // Historical manual intent includes the null party slot.
+    assert_eq!(
+        pc_history["addition_receipts"][0]["intent_json"],
+        r#"{"digest":"5c28f93e1fd5c1d3967e70240aa3736c86f743315bc45fc0960f0eac637fa56d"}"#
+    );
     let mut invalid = archive.clone();
     let receipt_json =
         &mut invalid["saved"]["owners"][0]["pc"]["addition_receipts"][0]["receipt_json"];
@@ -1431,7 +1441,14 @@ fn character_rename_observes_absence_and_explicit_level_edits_in_rosters() {
         );
     }
     let renamed = service
-        .edit_party_name(&group.party_key, group.revision, "New party".into())
+        .edit_party(
+            &group.party_key,
+            group.revision,
+            PartyEdit::Rename {
+                name: "New party".into(),
+            },
+            None,
+        )
         .unwrap();
     assert_eq!(renamed.members[0].level, Some(9));
 }
@@ -1546,17 +1563,19 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
         rule_links: Default::default(),
     };
     let encounter = encounter(&service);
-    let mut add = AddEncounterCharacterRequest {
-        request_id: "old-add".into(),
-        expected_encounter_revision: service.encounter(&encounter).unwrap().revision,
-        source: EncounterCharacterSource::Pathbuilder {
-            json: json.clone(),
-            expected_artifact_generation: generation.clone(),
-            rule_links: Default::default(),
-        },
-        party: None,
-    };
     let original_create = service.save_pathbuilder_pc(create.clone()).unwrap();
+    let imported = service
+        .save_pathbuilder_pc(SavePathbuilderPcRequest {
+            request_id: "separate-import".into(),
+            ..create.clone()
+        })
+        .unwrap();
+    let mut add = single_add(
+        &service,
+        &encounter,
+        &service.character(&imported.character_key).unwrap(),
+    );
+    add.request_id = "old-add".into();
     let original_add = service
         .add_encounter_character(&encounter, add.clone())
         .unwrap();
@@ -1567,15 +1586,6 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
         r#"{"digest":"12a62b797b6ee0eeddb96a75fef3a963120e5d43eb75e0ef0216b60cda3e7475"}"#;
     let legacy_generation = "recorded-schema-47-generation";
     create.expected_artifact_generation = legacy_generation.into();
-    add.expected_encounter_revision = 6;
-    let EncounterCharacterSource::Pathbuilder {
-        expected_artifact_generation,
-        ..
-    } = &mut add.source
-    else {
-        panic!("Pathbuilder source missing");
-    };
-    *expected_artifact_generation = legacy_generation.into();
     let workspace = atlas_runtime::initialize_workspace(service.workspace_path()).unwrap();
     let write = workspace
         .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
@@ -1596,6 +1606,21 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
     let bytes = capture_archive(service.workspace_path());
     let archive: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(archive["version"], "7.0");
+    // Schema 48 bound the original export to a versioned encounter intent.
+    let mut versioned = archive.clone();
+    let full_intent = r#"{"digest":"2624be888f85b1b94681811f10e348cba6d389463c2d503f063d998d6092a27e","pathbuilder_source_version":2}"#;
+    versioned["saved"]["owners"][0]["pc"]["addition_receipts"][0]["intent_json"] =
+        full_intent.into();
+    let full_path = directory.path().join("restored-versioned.sqlite");
+    restore_archive(&full_path, versioned.to_string().as_bytes());
+    let exported: serde_json::Value = serde_json::from_slice(&capture_archive(&full_path)).unwrap();
+    assert_eq!(
+        exported["saved"]["owners"][0]["pc"]["addition_receipts"][0]["intent_json"],
+        full_intent
+    );
+    versioned["saved"]["owners"][0]["pc"]["addition_receipts"][0]["intent_json"] =
+        full_intent.replace(":2}", ":3}").into();
+    assert!(WorkspaceArchive::read(versioned.to_string().as_bytes()).is_err());
     let restored_path = directory.path().join("restored-legacy.sqlite");
     restore_archive(&restored_path, &bytes);
     let restored = service_at(&restored_path);
@@ -1613,16 +1638,9 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
     ])
     .to_string();
     create.json.clone_from(&legacy_json);
-    let EncounterCharacterSource::Pathbuilder { json, .. } = &mut add.source else {
-        panic!("Pathbuilder source missing");
-    };
-    *json = legacy_json;
-
     // The older tuple-shaped export can replay a matching legacy receipt only.
     let mut new_create = create.clone();
     new_create.request_id = "new-tuple-create".into();
-    let mut new_add = add.clone();
-    new_add.request_id = "new-tuple-add".into();
     assert!(
         restored
             .preview_pathbuilder_pc(&create.json, None, None)
@@ -1637,20 +1655,26 @@ fn legacy_pathbuilder_receipts_replay_without_replacing_the_saved_character() {
         AppErrorCode::InvalidRequest
     );
     assert_eq!(
-        restored
-            .add_encounter_character(&encounter, new_add)
-            .unwrap_err()
-            .into_app_error()
-            .code,
-        AppErrorCode::InvalidRequest
-    );
-    assert_eq!(
         restored.save_pathbuilder_pc(create).unwrap().character_key,
         original_create.character_key
     );
-    let replay = restored.add_encounter_character(&encounter, add).unwrap();
-    assert_eq!(replay.participant_key, original_add.participant_key);
-    assert_eq!(replay.character_key, original_add.character_key);
+    // Retired addition intents remain readable, but cannot be submitted by new clients.
+    assert!(restored.add_encounter_character(&encounter, add).is_err());
+    let intent = serde_json::from_str(add_intent).unwrap();
+    let replay = restored
+        .with_state(|session| {
+            Ok(session
+                .local_state()?
+                .encounters()
+                .pc_addition_receipt(&encounter, "old-add", &[Some(&intent)])?
+                .unwrap())
+        })
+        .unwrap();
+    assert_eq!(replay.participants, [original_add.participant_key]);
+    assert_eq!(
+        replay.characters,
+        std::slice::from_ref(&original_add.character_key)
+    );
     for key in [original_create.character_key, original_add.character_key] {
         assert!(
             restored
@@ -1685,7 +1709,7 @@ fn admitted_feats_without_integer_acquisition_remain_linkable_and_keep_raw_level
         })
         .unwrap();
     let current = service.character_sheet(&saved.character_key).unwrap();
-    let sheet = current.sheet.unwrap();
+    let sheet = current.sheet;
     let progression = &sheet
         .sections
         .iter()
@@ -1825,7 +1849,7 @@ fn character_sheet_review_preserves_occurrences_and_detects_same_count_changes()
         })
         .unwrap();
     let current = service.character_sheet(&saved.character_key).unwrap();
-    let sheet = current.sheet.unwrap();
+    let sheet = current.sheet;
     let rows = |kind| {
         sheet
             .sections

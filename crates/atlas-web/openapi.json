@@ -680,20 +680,11 @@
         "type": "object"
       },
       "AddEncounterCharacterRequest": {
+        "additionalProperties": false,
         "properties": {
           "expected_encounter_revision": {
             "format": "int64",
             "type": "integer"
-          },
-          "party": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/CharacterPartyTarget"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "request_id": {
             "type": "string"
@@ -738,39 +729,6 @@
           "expected_revision",
           "display_name",
           "initiative"
-        ],
-        "type": "object"
-      },
-      "AddEncounterManualParticipantRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "current_hp": {
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "display_name": {
-            "type": "string"
-          },
-          "initiative": {
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
-          },
-          "max_hp": {
-            "format": "int64",
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "display_name"
         ],
         "type": "object"
       },
@@ -3279,6 +3237,7 @@
         "type": "object"
       },
       "CharacterLevelUpdate": {
+        "additionalProperties": false,
         "properties": {
           "character_key": {
             "type": "string"
@@ -3573,7 +3532,8 @@
         },
         "required": [
           "character_key",
-          "character_revision"
+          "character_revision",
+          "sheet"
         ],
         "type": "object"
       },
@@ -4558,6 +4518,31 @@
           "special",
           "steps",
           "terminal"
+        ],
+        "type": "object"
+      },
+      "CompareEncounterAdditionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "addition": {
+            "$ref": "#/components/schemas/EncounterDifficultyAddition"
+          },
+          "expected_artifact_generation": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "expected_revision": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "addition"
         ],
         "type": "object"
       },
@@ -7115,11 +7100,22 @@
         "type": "object"
       },
       "CreateSavedListRequest": {
+        "additionalProperties": false,
         "properties": {
           "description": {
             "type": [
               "string",
               "null"
+            ]
+          },
+          "first_item": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AddSavedListItemRequest"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "name": {
@@ -7152,6 +7148,26 @@
         "required": [
           "encounter_key",
           "available"
+        ],
+        "type": "object"
+      },
+      "CreatedListView": {
+        "description": "Creation commits before an optional attachment is attempted.",
+        "properties": {
+          "list_key": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "list_key",
+          "slug",
+          "name"
         ],
         "type": "object"
       },
@@ -7492,11 +7508,6 @@
               "string",
               "null"
             ]
-          },
-          "include_section_rendering": {
-            "default": false,
-            "description": "Include section-annotated HTML for selecting Similar source passages.",
-            "type": "boolean"
           }
         },
         "required": [
@@ -7791,18 +7802,62 @@
           },
           "include_search_toolbar": {
             "type": "boolean"
-          },
-          "selected_field_ids": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
           }
         },
         "type": "object"
       },
       "DiscoverFilterValuesRequest": {
         "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "clause_id": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "context": {
+                "$ref": "#/components/schemas/FilterDiscoveryContext"
+              },
+              "field_id": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "picker"
+                ],
+                "type": "string"
+              },
+              "limit": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              },
+              "selected_values": {
+                "items": {
+                  "$ref": "#/components/schemas/QueryLiteral"
+                },
+                "type": "array"
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "context",
+              "field_id",
+              "limit",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "additionalProperties": false,
             "properties": {
@@ -8948,29 +9003,6 @@
         ],
         "type": "object"
       },
-      "EncounterAdditionContextView": {
-        "properties": {
-          "artifact_generation": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "difficulty": {
-            "$ref": "#/components/schemas/EncounterDifficultyView"
-          },
-          "revision": {
-            "format": "int64",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "revision",
-          "artifact_generation",
-          "difficulty"
-        ],
-        "type": "object"
-      },
       "EncounterAdjustmentAction": {
         "oneOf": [
           {
@@ -9335,6 +9367,7 @@
       "EncounterCharacterSource": {
         "oneOf": [
           {
+            "additionalProperties": false,
             "properties": {
               "character_key": {
                 "type": "string"
@@ -9358,6 +9391,7 @@
             "type": "object"
           },
           {
+            "additionalProperties": false,
             "properties": {
               "initiative": {
                 "format": "int64",
@@ -9392,37 +9426,6 @@
             },
             "required": [
               "name",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "expected_artifact_generation": {
-                "type": "string"
-              },
-              "json": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "pathbuilder"
-                ],
-                "type": "string"
-              },
-              "rule_links": {
-                "additionalProperties": {
-                  "$ref": "#/components/schemas/RecordKey"
-                },
-                "propertyNames": {
-                  "type": "string"
-                },
-                "type": "object"
-              }
-            },
-            "required": [
-              "json",
-              "expected_artifact_generation",
               "kind"
             ],
             "type": "object"
@@ -9685,6 +9688,7 @@
         "type": "object"
       },
       "EncounterDifficultyAddition": {
+        "additionalProperties": false,
         "properties": {
           "creature_scenario": {
             "oneOf": [
@@ -9735,6 +9739,39 @@
         "required": [
           "label",
           "xp"
+        ],
+        "type": "object"
+      },
+      "EncounterDifficultyComparison": {
+        "description": "Current and prospective XP, calculated from the same saved roster and reference generation.",
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "current": {
+            "$ref": "#/components/schemas/EncounterDifficultyView"
+          },
+          "encounter_key": {
+            "type": "string"
+          },
+          "projected": {
+            "$ref": "#/components/schemas/EncounterDifficultyView"
+          },
+          "record_key": {
+            "type": "string"
+          },
+          "revision": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "record_key",
+          "encounter_key",
+          "revision",
+          "artifact_generation",
+          "current",
+          "projected"
         ],
         "type": "object"
       },
@@ -9851,10 +9888,6 @@
       },
       "EncounterDifficultyView": {
         "properties": {
-          "addition_generation": {
-            "description": "Reference generation used to preview a record addition to a saved encounter.",
-            "type": "string"
-          },
           "award_note": {
             "type": [
               "string",
@@ -10505,10 +10538,6 @@
             "format": "int64",
             "type": "integer"
           },
-          "initiative_order": {
-            "format": "int64",
-            "type": "integer"
-          },
           "knockout_options": {
             "items": {
               "$ref": "#/components/schemas/KnockoutOptionView"
@@ -10538,12 +10567,6 @@
           "note": {
             "type": "string"
           },
-          "note_hint": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
           "participant_key": {
             "type": "string"
           },
@@ -10558,10 +10581,6 @@
               "$ref": "#/components/schemas/PersistentDamageGroupView"
             },
             "type": "array"
-          },
-          "position": {
-            "format": "int64",
-            "type": "integer"
           },
           "presentation": {
             "$ref": "#/components/schemas/RecordPresentationView"
@@ -10615,15 +10634,12 @@
           "participant_kind",
           "participant_variant",
           "status",
-          "position",
           "display_name",
           "side",
-          "initiative_order",
           "temporary_hp",
           "defeated",
           "hazard_disabled",
           "hidden",
-          "note_hint",
           "conditions"
         ],
         "type": "object"
@@ -14443,6 +14459,73 @@
         ],
         "type": "object"
       },
+      "FilterActorMetric": {
+        "properties": {
+          "entity": {
+            "type": "string"
+          },
+          "entity_label": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FilterMetricKind"
+          },
+          "measure": {
+            "$ref": "#/components/schemas/FilterMetricMeasure"
+          }
+        },
+        "required": [
+          "kind",
+          "entity",
+          "entity_label",
+          "measure"
+        ],
+        "type": "object"
+      },
+      "FilterApplicabilityRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "expected_artifact_generation": {
+            "type": "string"
+          },
+          "expression": {
+            "$ref": "#/components/schemas/QueryPredicateInputSchema"
+          },
+          "fallback_kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QueryPredicateInputSchema"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "expected_artifact_generation",
+          "expression"
+        ],
+        "type": "object"
+      },
+      "FilterApplicabilityView": {
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "excluded_field_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "excluded_field_ids"
+        ],
+        "type": "object"
+      },
       "FilterChoiceView": {
         "properties": {
           "help": {
@@ -14488,6 +14571,21 @@
         "required": [
           "category_field_id",
           "amount_field_id"
+        ],
+        "type": "object"
+      },
+      "FilterContextualLabel": {
+        "properties": {
+          "menu": {
+            "type": "string"
+          },
+          "row": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "menu",
+          "row"
         ],
         "type": "object"
       },
@@ -14664,6 +14762,9 @@
       },
       "FilterEditorFieldView": {
         "properties": {
+          "actor_metric": {
+            "$ref": "#/components/schemas/FilterActorMetric"
+          },
           "allow_custom_values": {
             "type": "boolean"
           },
@@ -14679,11 +14780,17 @@
           "collection_control": {
             "$ref": "#/components/schemas/FilterCollectionControlView"
           },
+          "contextual_label": {
+            "$ref": "#/components/schemas/FilterContextualLabel"
+          },
           "control": {
             "$ref": "#/components/schemas/FilterControlView"
           },
           "definition": {
             "$ref": "#/components/schemas/QueryFieldDefinition"
+          },
+          "existing_only": {
+            "type": "boolean"
           },
           "help": {
             "type": [
@@ -14700,9 +14807,6 @@
             },
             "type": "array"
           },
-          "placement": {
-            "$ref": "#/components/schemas/FilterFieldPlacement"
-          },
           "short_choices": {
             "type": "boolean"
           },
@@ -14716,7 +14820,6 @@
         "required": [
           "definition",
           "control",
-          "placement",
           "label",
           "help",
           "choices",
@@ -14748,6 +14851,26 @@
           "fields"
         ],
         "type": "object"
+      },
+      "FilterEditorIntent": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/FilterApplicabilityRequest"
+          },
+          {
+            "$ref": "#/components/schemas/DiscoverFilterEditorRequest"
+          }
+        ]
+      },
+      "FilterEditorResponse": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/FilterApplicabilityView"
+          },
+          {
+            "$ref": "#/components/schemas/FilterEditorView"
+          }
+        ]
       },
       "FilterEditorView": {
         "properties": {
@@ -14806,10 +14929,17 @@
         ],
         "type": "object"
       },
-      "FilterFieldPlacement": {
+      "FilterMetricKind": {
         "enum": [
-          "initially_visible",
-          "addable"
+          "ability",
+          "skill"
+        ],
+        "type": "string"
+      },
+      "FilterMetricMeasure": {
+        "enum": [
+          "modifier",
+          "rank"
         ],
         "type": "string"
       },
@@ -14890,31 +15020,6 @@
         ],
         "type": "object"
       },
-      "FilterValidationResult": {
-        "properties": {
-          "errors": {
-            "items": {
-              "$ref": "#/components/schemas/QueryError"
-            },
-            "type": "array"
-          },
-          "predicate": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/QueryPredicate"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "predicate",
-          "errors"
-        ],
-        "type": "object"
-      },
       "FilterValueListView": {
         "oneOf": [
           {
@@ -14956,6 +15061,9 @@
               },
               "scope": {
                 "$ref": "#/components/schemas/FilterVocabularyScope"
+              },
+              "search_profile": {
+                "$ref": "#/components/schemas/SearchProfileId"
               },
               "values": {
                 "$ref": "#/components/schemas/FilterVocabularyView"
@@ -16595,6 +16703,56 @@
         ],
         "type": "object"
       },
+      "ListAttachmentView": {
+        "oneOf": [
+          {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "added"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "outcome": {
+                "enum": [
+                  "already_present"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "outcome"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "error": {
+                "$ref": "#/components/schemas/AppError"
+              },
+              "outcome": {
+                "enum": [
+                  "failed"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "error",
+              "outcome"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "Literal": {
         "properties": {
           "eligibility": {
@@ -17045,6 +17203,117 @@
         ],
         "type": "object"
       },
+      "PartyEdit": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rename"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "append"
+                ],
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/PartyMemberInput"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "members",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "character_keys": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "character_keys",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "reorder"
+                ],
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/PartyMemberInput"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "members",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "set_levels"
+                ],
+                "type": "string"
+              },
+              "updates": {
+                "items": {
+                  "$ref": "#/components/schemas/CharacterLevelUpdate"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "updates",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "PartyIndexView": {
         "properties": {
           "parties": {
@@ -17060,6 +17329,7 @@
         "type": "object"
       },
       "PartyMemberInput": {
+        "additionalProperties": false,
         "properties": {
           "character_key": {
             "type": "string"
@@ -17413,11 +17683,13 @@
       },
       "PendingConditionConsequenceView": {
         "properties": {
-          "condition_ref": {
-            "type": "string"
-          },
           "consequence_key": {
             "type": "string"
+          },
+          "display_condition_id": {
+            "description": "Place an unambiguous pending loss next to the live Drained row.\nHistorical events only identify their participant, not a condition ID.",
+            "format": "int64",
+            "type": "integer"
           },
           "magnitude_increase": {
             "format": "int64",
@@ -17428,53 +17700,11 @@
           }
         },
         "required": [
-          "condition_ref",
           "consequence_key",
           "participant_key",
           "magnitude_increase"
         ],
         "type": "object"
-      },
-      "PendingConditionRecoveryView": {
-        "oneOf": [
-          {
-            "properties": {
-              "condition_ids": {
-                "items": {
-                  "format": "int64",
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              "consequence_key": {
-                "type": "string"
-              },
-              "kind": {
-                "enum": [
-                  "confused_damage"
-                ],
-                "type": "string"
-              },
-              "participant_key": {
-                "type": "string"
-              },
-              "qualifying_damage": {
-                "type": [
-                  "boolean",
-                  "null"
-                ]
-              }
-            },
-            "required": [
-              "consequence_key",
-              "participant_key",
-              "condition_ids",
-              "qualifying_damage",
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
       },
       "PendingHpLifecycleView": {
         "properties": {
@@ -18298,6 +18528,12 @@
               }
             ]
           },
+          "damage_types": {
+            "items": {
+              "$ref": "#/components/schemas/EncounterDamageTypeView"
+            },
+            "type": "array"
+          },
           "encounter_revision": {
             "format": "int64",
             "type": "integer"
@@ -18320,6 +18556,7 @@
           }
         },
         "required": [
+          "damage_types",
           "encounter_revision",
           "damage_groups",
           "round_number",
@@ -18896,17 +19133,8 @@
         ]
       },
       "PreviewEncounterDifficultyRequest": {
+        "additionalProperties": false,
         "properties": {
-          "addition": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/EncounterDifficultyAddition"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
@@ -19627,31 +19855,6 @@
         ],
         "type": "object"
       },
-      "ProgressionAccessEvidenceView": {
-        "properties": {
-          "location": {
-            "$ref": "#/components/schemas/ContentLocationView"
-          },
-          "navigation": {
-            "$ref": "#/components/schemas/RecordNavigationView"
-          },
-          "occurrence": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "role": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "role",
-          "location",
-          "navigation"
-        ],
-        "type": "object"
-      },
       "ProgressionAccessMechanismView": {
         "oneOf": [
           {
@@ -19902,6 +20105,10 @@
           "route_level": {
             "$ref": "#/components/schemas/ProgressionRouteLevelView",
             "description": "The level used by this route. Selectors carry their own level and limits."
+          },
+          "section_heading": {
+            "description": "A source-specific heading on an outgoing Graph route.",
+            "type": "string"
           },
           "target": {
             "type": "string"
@@ -20155,6 +20362,10 @@
       },
       "ProgressionContributionView": {
         "properties": {
+          "decision_field": {
+            "description": "The provider's source field for replaying the focused contribution request.",
+            "type": "string"
+          },
           "decision_id": {
             "type": "string"
           },
@@ -20203,6 +20414,7 @@
           }
         },
         "required": [
+          "decision_field",
           "role",
           "decision_id",
           "group_id",
@@ -20482,12 +20694,6 @@
           },
           {
             "properties": {
-              "choices": {
-                "items": {
-                  "$ref": "#/components/schemas/ProgressionSubjectView"
-                },
-                "type": "array"
-              },
               "kind": {
                 "enum": [
                   "ancestry"
@@ -20496,7 +20702,6 @@
               }
             },
             "required": [
-              "choices",
               "kind"
             ],
             "type": "object"
@@ -20559,218 +20764,6 @@
           }
         ]
       },
-      "ProgressionFamilyView": {
-        "properties": {
-          "details": {
-            "$ref": "#/components/schemas/ProgressionFamilyDetails"
-          },
-          "feat_pools": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionFeatPoolView"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "details",
-          "feat_pools"
-        ],
-        "type": "object"
-      },
-      "ProgressionFeatGroupPageView": {
-        "properties": {
-          "groups": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionFeatGroupView"
-            },
-            "type": "array"
-          },
-          "next_offset": {
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "groups"
-        ],
-        "type": "object"
-      },
-      "ProgressionFeatGroupPool": {
-        "oneOf": [
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "class"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "ancestry"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "archetype"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "heritage"
-                ],
-                "type": "string"
-              },
-              "trait_key": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "trait_key",
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "ProgressionFeatGroupSelection": {
-        "oneOf": [
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "any"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "level"
-                ],
-                "type": "string"
-              },
-              "level": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              }
-            },
-            "required": [
-              "level",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "unlisted"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          }
-        ]
-      },
-      "ProgressionFeatGroupView": {
-        "properties": {
-          "entries": {
-            "items": {
-              "$ref": "#/components/schemas/ProgressionAccessEntryView"
-            },
-            "type": "array"
-          },
-          "level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": [
-              "integer",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "level",
-          "entries"
-        ],
-        "type": "object"
-      },
-      "ProgressionFeatPoolView": {
-        "properties": {
-          "label": {
-            "type": "string"
-          },
-          "level_kind": {
-            "$ref": "#/components/schemas/ProgressionPoolLevelKind"
-          },
-          "pool": {
-            "$ref": "#/components/schemas/ProgressionFeatGroupPool"
-          },
-          "selections": {
-            "description": "Any comes first, then ascending levels and Unlisted when present.",
-            "items": {
-              "$ref": "#/components/schemas/ProgressionFeatGroupSelection"
-            },
-            "type": "array"
-          },
-          "source": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ProgressionAccessEvidenceView"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          }
-        },
-        "required": [
-          "pool",
-          "label",
-          "level_kind",
-          "selections"
-        ],
-        "type": "object"
-      },
       "ProgressionFinderInput": {
         "oneOf": [
           {
@@ -20816,9 +20809,6 @@
         "properties": {
           "artifact_generation": {
             "type": "string"
-          },
-          "include_option_counts": {
-            "type": "boolean"
           },
           "input": {
             "$ref": "#/components/schemas/ProgressionFinderInput"
@@ -21592,6 +21582,10 @@
             },
             "type": "array"
           },
+          "family": {
+            "$ref": "#/components/schemas/ProgressionFamilyDetails",
+            "description": "Class schedule, heritage parent or family classification for a List visit."
+          },
           "incoming": {
             "oneOf": [
               {
@@ -21901,13 +21895,6 @@
           }
         ]
       },
-      "ProgressionPoolLevelKind": {
-        "enum": [
-          "printed",
-          "offered"
-        ],
-        "type": "string"
-      },
       "ProgressionPoolPageView": {
         "properties": {
           "page": {
@@ -22008,20 +21995,6 @@
             "properties": {
               "kind": {
                 "enum": [
-                  "family"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
                   "prerequisites"
                 ],
                 "type": "string"
@@ -22103,9 +22076,6 @@
           },
           {
             "properties": {
-              "exclude_archetype_offers": {
-                "type": "boolean"
-              },
               "kind": {
                 "enum": [
                   "required_by"
@@ -22252,37 +22222,6 @@
               "kind"
             ],
             "type": "object"
-          },
-          {
-            "properties": {
-              "include_entry_requirements": {
-                "description": "Include the displayed access records' ordinary prerequisites and matching evidence.",
-                "type": "boolean"
-              },
-              "kind": {
-                "enum": [
-                  "feat_groups"
-                ],
-                "type": "string"
-              },
-              "offset": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "pool": {
-                "$ref": "#/components/schemas/ProgressionFeatGroupPool"
-              },
-              "selection": {
-                "$ref": "#/components/schemas/ProgressionFeatGroupSelection"
-              }
-            },
-            "required": [
-              "pool",
-              "selection",
-              "offset",
-              "kind"
-            ],
-            "type": "object"
           }
         ]
       },
@@ -22399,25 +22338,7 @@
           "artifact_generation": {
             "type": "string"
           },
-          "browse_selections": {
-            "description": "Browse the provider's actual selection before expanding its possible results.",
-            "type": "boolean"
-          },
-          "include_build_choices": {
-            "type": "boolean"
-          },
-          "include_option_counts": {
-            "type": "boolean"
-          },
-          "include_prerequisite_branches": {
-            "description": "Include one level of prerequisite evidence for an overview, graph root or focused tree.",
-            "type": "boolean"
-          },
           "list_page": {
-            "type": "boolean"
-          },
-          "omit_companion_acquisition": {
-            "description": "Skip the separate provider directory when the caller follows typed subjects.",
             "type": "boolean"
           },
           "read": {
@@ -22960,27 +22881,6 @@
             ]
           },
           {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/ProgressionFamilyView"
-              },
-              {
-                "properties": {
-                  "kind": {
-                    "enum": [
-                      "family"
-                    ],
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          {
             "properties": {
               "kind": {
                 "enum": [
@@ -23162,37 +23062,6 @@
                 "type": "object"
               }
             ]
-          },
-          {
-            "properties": {
-              "kind": {
-                "enum": [
-                  "feat_groups"
-                ],
-                "type": "string"
-              },
-              "offset": {
-                "minimum": 0,
-                "type": "integer"
-              },
-              "page": {
-                "$ref": "#/components/schemas/ProgressionFeatGroupPageView"
-              },
-              "pool": {
-                "$ref": "#/components/schemas/ProgressionFeatGroupPool"
-              },
-              "selection": {
-                "$ref": "#/components/schemas/ProgressionFeatGroupSelection"
-              }
-            },
-            "required": [
-              "pool",
-              "selection",
-              "offset",
-              "page",
-              "kind"
-            ],
-            "type": "object"
           }
         ]
       },
@@ -23886,12 +23755,6 @@
         "properties": {
           "artifact_generation": {
             "type": "string"
-          },
-          "include_build_choices": {
-            "type": "boolean"
-          },
-          "include_option_counts": {
-            "type": "boolean"
           },
           "key": {
             "type": "string"
@@ -24611,53 +24474,6 @@
           "gte"
         ],
         "type": "string"
-      },
-      "QueryError": {
-        "properties": {
-          "clause_id": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "code": {
-            "type": "string"
-          },
-          "field": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "message": {
-            "type": "string"
-          },
-          "source_span": {
-            "items": false,
-            "prefixItems": [
-              {
-                "minimum": 0,
-                "type": "integer"
-              },
-              {
-                "minimum": 0,
-                "type": "integer"
-              }
-            ],
-            "type": [
-              "array",
-              "null"
-            ]
-          }
-        },
-        "required": [
-          "code",
-          "message",
-          "field",
-          "clause_id",
-          "source_span"
-        ],
-        "type": "object"
       },
       "QueryExpression": {
         "oneOf": [
@@ -26333,9 +26149,17 @@
           "include_build_choices": {
             "type": "boolean"
           },
+          "include_character_sheet": {
+            "description": "Include a published pregen sheet on eligible whole-record reads.",
+            "type": "boolean"
+          },
           "include_section_rendering": {
             "default": false,
             "description": "Include section-annotated HTML for selecting Similar source passages.",
+            "type": "boolean"
+          },
+          "include_similarity_family": {
+            "description": "Request the verified Core family for Related, without enumerating parts.",
             "type": "boolean"
           },
           "passage": {
@@ -26440,6 +26264,16 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "similarity_family": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CoreSectionFamily"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "source_remaster_context": {
             "$ref": "#/components/schemas/RelatedCategoryView_RemasterSourceContextView"
@@ -27979,22 +27813,6 @@
         ],
         "type": "object"
       },
-      "RenamePartyRequest": {
-        "properties": {
-          "expected_revision": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "expected_revision",
-          "name"
-        ],
-        "type": "object"
-      },
       "ReorderEncounterParticipantRequest": {
         "properties": {
           "participant_key": {
@@ -28782,6 +28600,27 @@
         ],
         "type": "object"
       },
+      "SavedListCreationView": {
+        "properties": {
+          "attachment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ListAttachmentView"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "list": {
+            "$ref": "#/components/schemas/CreatedListView"
+          }
+        },
+        "required": [
+          "list"
+        ],
+        "type": "object"
+      },
       "SavedListDetailView": {
         "properties": {
           "items": {
@@ -28914,10 +28753,6 @@
           "note": {
             "type": "string"
           },
-          "position": {
-            "format": "int64",
-            "type": "integer"
-          },
           "record": {
             "$ref": "#/components/schemas/RecordSummaryView"
           },
@@ -28933,7 +28768,6 @@
         },
         "required": [
           "record_key",
-          "position",
           "status",
           "snapshot"
         ],
@@ -31802,9 +31636,6 @@
           },
           "source": {
             "$ref": "#/components/schemas/SimilaritySourceDescriptor"
-          },
-          "supports_corresponding_parts": {
-            "type": "boolean"
           }
         },
         "required": [
@@ -31813,8 +31644,7 @@
           "seed",
           "parts",
           "core",
-          "role_recipe",
-          "supports_corresponding_parts"
+          "role_recipe"
         ],
         "type": "object"
       },
@@ -33747,80 +33577,6 @@
         ],
         "type": "string"
       },
-      "TraitDetailRequest": {
-        "additionalProperties": false,
-        "properties": {
-          "expected_artifact_generation": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "include_section_rendering": {
-            "default": false,
-            "description": "Include section-annotated HTML for selecting Similar source passages.",
-            "type": "boolean"
-          },
-          "trait_key": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "trait_key"
-        ],
-        "type": "object"
-      },
-      "TraitDetailView": {
-        "properties": {
-          "artifact_generation": {
-            "type": "string"
-          },
-          "catalogs": {
-            "items": {
-              "type": "string"
-            },
-            "type": "array"
-          },
-          "content": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/ReferenceContentView"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "indexing_locale": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "label": {
-            "type": "string"
-          },
-          "source_revision": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "trait_key": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "artifact_generation",
-          "trait_key",
-          "label",
-          "content",
-          "catalogs",
-          "source_revision",
-          "indexing_locale"
-        ],
-        "type": "object"
-      },
       "TraitKey": {
         "description": "A vocabulary identity, separate from a Foundry document's pack and ID.",
         "type": "string"
@@ -34460,31 +34216,26 @@
         "type": "object"
       },
       "UpdatePartyRequest": {
+        "additionalProperties": false,
         "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/PartyEdit"
+          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
           },
-          "level_updates": {
-            "items": {
-              "$ref": "#/components/schemas/CharacterLevelUpdate"
-            },
-            "type": "array"
-          },
-          "members": {
+          "reviewed": {
+            "description": "Revisions of unchanged members that were part of the browser review.",
             "items": {
               "$ref": "#/components/schemas/PartyMemberInput"
             },
             "type": "array"
-          },
-          "name": {
-            "type": "string"
           }
         },
         "required": [
           "expected_revision",
-          "name",
-          "members"
+          "edit"
         ],
         "type": "object"
       },
@@ -35612,43 +35363,6 @@
         }
       }
     },
-    "/api/encounters/condition-definitions": {
-      "get": {
-        "operationId": "encounterConditionDefinitions",
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EncounterConditionCatalogView"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
     "/api/encounters/{encounter_ref}": {
       "delete": {
         "operationId": "deleteEncounter",
@@ -35746,7 +35460,7 @@
         "operationId": "updateEncounter",
         "parameters": [
           {
-            "description": "Stable key returned by GET. Fetch by slug first if needed.",
+            "description": "Stable key from the list header or filtered results.",
             "in": "path",
             "name": "encounter_ref",
             "required": true,
@@ -35800,8 +35514,8 @@
       }
     },
     "/api/encounters/{encounter_ref}/addition-context": {
-      "get": {
-        "operationId": "encounterAdditionContext",
+      "post": {
+        "operationId": "compareEncounterAddition",
         "parameters": [
           {
             "description": "Stable key or current slug.",
@@ -35813,12 +35527,22 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompareEncounterAdditionRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/EncounterAdditionContextView"
+                  "$ref": "#/components/schemas/EncounterDifficultyComparison"
                 }
               }
             },
@@ -35971,6 +35695,15 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
             }
           }
         ],
@@ -36209,50 +35942,20 @@
             "schema": {
               "type": "string"
             }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConditionLifecycleActionsView"
-                }
-              }
-            },
-            "description": "Successful response"
           },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
-    "/api/encounters/{encounter_ref}/condition-recoveries": {
-      "get": {
-        "operationId": "pendingConditionRecoveries",
-        "parameters": [
           {
-            "in": "path",
-            "name": "encounter_ref",
-            "required": true,
+            "in": "query",
+            "name": "expected_revision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_artifact_generation",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -36263,10 +35966,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "items": {
-                    "$ref": "#/components/schemas/PendingConditionRecoveryView"
-                  },
-                  "type": "array"
+                  "$ref": "#/components/schemas/ConditionLifecycleActionsView"
                 }
               }
             },
@@ -36420,6 +36120,23 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_artifact_generation",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -36431,63 +36148,6 @@
                     "$ref": "#/components/schemas/PendingHpLifecycleView"
                   },
                   "type": "array"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
-    "/api/encounters/{encounter_ref}/hp-lifecycle/preview": {
-      "post": {
-        "operationId": "previewEncounterHpLifecycle",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "encounter_ref",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ResolveEncounterHpLifecycleRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PendingHpLifecycleView"
                 }
               }
             },
@@ -36789,63 +36449,6 @@
         }
       }
     },
-    "/api/encounters/{encounter_ref}/participants/manual": {
-      "post": {
-        "operationId": "addEncounterManualParticipant",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "encounter_ref",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AddEncounterManualParticipantRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/EncounterMutationView"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
     "/api/encounters/{encounter_ref}/participants/party": {
       "post": {
         "operationId": "addEncounterParty",
@@ -36919,7 +36522,7 @@
             "description": "Encounter revision used for the reviewed addition.",
             "in": "query",
             "name": "expected_revision",
-            "required": false,
+            "required": true,
             "schema": {
               "format": "int64",
               "type": "integer"
@@ -36929,7 +36532,7 @@
             "description": "Reference generation returned by the addition preview.",
             "in": "query",
             "name": "expected_artifact_generation",
-            "required": false,
+            "required": true,
             "schema": {
               "type": "string"
             }
@@ -37365,6 +36968,23 @@
             "in": "path",
             "name": "participant_key",
             "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_artifact_generation",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -38528,6 +38148,23 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "expected_revision",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "expected_artifact_generation",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -39204,7 +38841,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/DiscoverFilterEditorRequest"
+                "$ref": "#/components/schemas/FilterEditorIntent"
               }
             }
           },
@@ -39215,54 +38852,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FilterEditorView"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
-    "/api/filters/validate": {
-      "post": {
-        "operationId": "validateFilter",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/QueryPredicateInputSchema"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FilterValidationResult"
+                  "$ref": "#/components/schemas/FilterEditorResponse"
                 }
               }
             },
@@ -39402,7 +38992,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SavedListMutationView"
+                  "$ref": "#/components/schemas/SavedListCreationView"
                 }
               }
             },
@@ -39478,57 +39068,11 @@
           }
         }
       },
-      "get": {
-        "operationId": "savedList",
-        "parameters": [
-          {
-            "description": "Stable key or current slug.",
-            "in": "path",
-            "name": "list_ref",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SavedListDetailView"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      },
       "patch": {
         "operationId": "updateSavedList",
         "parameters": [
           {
-            "description": "Stable key returned by GET. Fetch by slug first if needed.",
+            "description": "Stable key from the list header or filtered results.",
             "in": "path",
             "name": "list_ref",
             "required": true,
@@ -40250,64 +39794,6 @@
         }
       }
     },
-    "/api/parties/{party_key}/name": {
-      "patch": {
-        "operationId": "renameParty",
-        "parameters": [
-          {
-            "description": "Stable party key",
-            "in": "path",
-            "name": "party_key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RenamePartyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PartyView"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
     "/api/progression/find": {
       "post": {
         "operationId": "findProgressionSubjects",
@@ -40442,17 +39928,6 @@
     "/api/records/detail": {
       "post": {
         "operationId": "recordDetailAt",
-        "parameters": [
-          {
-            "description": "Include the read-only character sheet for a full built-in pregen read.",
-            "in": "query",
-            "name": "include_character_sheet",
-            "required": false,
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ],
         "requestBody": {
           "content": {
             "application/json": {
@@ -40567,53 +40042,6 @@
               }
             },
             "description": "Prerequisites and related progression options"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
-    "/api/records/{record_key}": {
-      "get": {
-        "operationId": "getRecordDetail",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "record_key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/RecordDetailView"
-                }
-              }
-            },
-            "description": "Record detail"
           },
           "409": {
             "content": {
@@ -41179,53 +40607,6 @@
               }
             },
             "description": "Table facts for the supplied record keys and generation"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
-    "/api/traits/detail": {
-      "post": {
-        "operationId": "traitDefinition",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TraitDetailRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/TraitDetailView"
-                }
-              }
-            },
-            "description": "Successful response"
           },
           "409": {
             "content": {

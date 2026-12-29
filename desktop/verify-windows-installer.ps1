@@ -37,8 +37,8 @@ if ((Get-FileHash -LiteralPath $ExpectedCli).Hash -ne (Get-FileHash -LiteralPath
 $previousLocalAppData = $env:LOCALAPPDATA
 try {
     $env:LOCALAPPDATA = Join-Path $installDir 'probe-workspace'
-    $probe = & $cli desktop-probe | ConvertFrom-Json
-    if ($LASTEXITCODE -ne 0 -or $probe.data.version -ne 1 -or $probe.data.status -ne 'needs_setup') {
+    $probe = '{"protocol":2,"intent":{"operation":"readiness"}}' | & $cli desktop-probe | ConvertFrom-Json
+    if ($LASTEXITCODE -ne 0 -or $probe.data.version -ne 2 -or $probe.data.status -ne 'needs_setup') {
         throw 'The bundled command did not recognize the empty workspace.'
     }
 }

@@ -1,3 +1,4 @@
+import { useRouter } from "@tanstack/react-router";
 import {
   Activity,
   useCallback,
@@ -18,7 +19,6 @@ import { BookOpen, Compass } from "lucide-react";
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordProgressionDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
-import { useAtlasRouter } from "../../app/router";
 import { readingView, type RecordExploreTab } from "../../app/urlState";
 import type { RecordDetailView } from "../../generated/atlas";
 import { ErrorNotice } from "../feedback/ErrorNotice";
@@ -57,7 +57,7 @@ export function RecordReadingWorkspace({
   retireProgressionRef?: Ref<() => void>;
 }) {
   const { mode, setMode, contextual } = useRecordExploreLocation();
-  const router = useAtlasRouter();
+  const router = useRouter();
   const visit = useRecordReadingVisit();
   const client = useContext(QueryClientContext);
   const [explored, setExplored] = useState(mode === "explore");

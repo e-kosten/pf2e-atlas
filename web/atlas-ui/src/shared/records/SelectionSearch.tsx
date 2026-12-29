@@ -1,4 +1,4 @@
-import { useAtlasRouter } from "../../app/router";
+import { useRouter } from "@tanstack/react-router";
 import { Button, Popover } from "antd";
 import { Search } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -80,7 +80,7 @@ function selectedText(): SelectedText | null {
 
 /** One selection action across full records, preview drawers and encounters. */
 export function SelectionSearch() {
-  const atlasRouter = useAtlasRouter();
+  const atlasRouter = useRouter();
   const [selected, setSelected] = useState<SelectedText | null>(null);
   const current = useRef(selected);
   const popup = useRef<HTMLDivElement>(null);
@@ -233,7 +233,7 @@ export function SelectionSearch() {
           <Button
             type="text"
             icon={<Search size={16} aria-hidden="true" />}
-            href={destinationHref(destination)}
+            href={destinationHref(destination, atlasRouter)}
             onMouseDown={(event) => {
               if (isPrimaryActivation(event)) event.preventDefault();
             }}

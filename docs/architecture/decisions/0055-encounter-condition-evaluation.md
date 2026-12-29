@@ -297,6 +297,11 @@ effective cap unknown; a known baseline is never treated as an unlimited healing
 cap. Direct current/temp edits are exact corrections and do not replay damage or
 healing consequences. Drained arrival previews stay anchored to the changed row;
 missing level is supplied once there and remains a saved participant fact.
+Pending Drained losses have their own durable keys, independent of pending HP
+decisions. Show a loss beside a condition only when the participant has one
+Drained row and one pending loss. With repeated causes or a missing condition,
+show each outstanding loss on the participant. The optional display association
+never identifies the consequence to resolve.
 Track Dying and mortality are distinct from Defeated/Disabled participation markers.
 The Dead/Defeated status entry can start dying tracking at0HP through the same
 knockout planner, preserving HP and atomically applying the chosen outcome. An
