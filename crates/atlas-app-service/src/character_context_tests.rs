@@ -616,14 +616,24 @@ fn discovery_rejects_duplicate_names_and_stale_roster_edits_preserve_state() {
     );
     let party = party(&service, "Party", &[&first, &second]);
     let changed = service
-        .edit_party_name(&party.party_key, party.revision, "Renamed".into())
+        .edit_party(
+            &party.party_key,
+            party.revision,
+            PartyEdit::Rename {
+                name: "Renamed".into(),
+            },
+            None,
+        )
         .unwrap();
     assert!(
         service
-            .remove_party_members(
+            .edit_party(
                 &party.party_key,
                 party.revision,
-                vec![first.character_key.clone()]
+                PartyEdit::Remove {
+                    character_keys: vec![first.character_key.clone()]
+                },
+                None
             )
             .is_err()
     );
@@ -631,11 +641,20 @@ fn discovery_rejects_duplicate_names_and_stale_roster_edits_preserve_state() {
     stale.expected_character_revision += 1;
     assert!(
         service
-            .set_party_character_levels(
+            .edit_party(
                 &party.party_key,
                 changed.revision,
-                vec![member(&first), stale],
-                Some(9)
+                PartyEdit::SetLevels {
+                    updates: vec![member(&first), stale]
+                        .into_iter()
+                        .map(|m| CharacterLevelUpdate {
+                            character_key: m.character_key,
+                            expected_character_revision: m.expected_character_revision,
+                            level: Some(9)
+                        })
+                        .collect()
+                },
+                None
             )
             .is_err()
     );

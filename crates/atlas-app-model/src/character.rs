@@ -74,6 +74,7 @@ pub struct CharacterRevision {
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct CharacterLevelUpdate {
     pub character_key: String,
     pub expected_character_revision: i64,

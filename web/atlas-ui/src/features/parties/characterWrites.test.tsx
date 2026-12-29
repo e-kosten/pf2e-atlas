@@ -309,12 +309,12 @@ it("keeps the party picker open and reviews a lost membership response without r
   fireEvent.click(screen.getByRole("button", { name: /^Add Bram/ }));
   await screen.findByText("Bram added to Campaign.");
   expect(api.updateParty).toHaveBeenLastCalledWith("p", {
-    name: "Campaign",
     expected_revision: 5,
-    members: [
-      { character_key: "c", expected_character_revision: 3 },
-      { character_key: "d", expected_character_revision: 8 },
-    ],
+    reviewed: [{ character_key: "c", expected_character_revision: 3 }],
+    edit: {
+      kind: "append",
+      members: [{ character_key: "d", expected_character_revision: 8 }],
+    },
   });
   expect(closed).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Done" })).toBeEnabled();

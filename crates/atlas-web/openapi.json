@@ -3279,6 +3279,7 @@
         "type": "object"
       },
       "CharacterLevelUpdate": {
+        "additionalProperties": false,
         "properties": {
           "character_key": {
             "type": "string"
@@ -17045,6 +17046,117 @@
         ],
         "type": "object"
       },
+      "PartyEdit": {
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "rename"
+                ],
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "name",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "append"
+                ],
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/PartyMemberInput"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "members",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "character_keys": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "kind": {
+                "enum": [
+                  "remove"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "character_keys",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "reorder"
+                ],
+                "type": "string"
+              },
+              "members": {
+                "items": {
+                  "$ref": "#/components/schemas/PartyMemberInput"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "members",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "kind": {
+                "enum": [
+                  "set_levels"
+                ],
+                "type": "string"
+              },
+              "updates": {
+                "items": {
+                  "$ref": "#/components/schemas/CharacterLevelUpdate"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "updates",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
       "PartyIndexView": {
         "properties": {
           "parties": {
@@ -17060,6 +17172,7 @@
         "type": "object"
       },
       "PartyMemberInput": {
+        "additionalProperties": false,
         "properties": {
           "character_key": {
             "type": "string"
@@ -27979,22 +28092,6 @@
         ],
         "type": "object"
       },
-      "RenamePartyRequest": {
-        "properties": {
-          "expected_revision": {
-            "format": "int64",
-            "type": "integer"
-          },
-          "name": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "expected_revision",
-          "name"
-        ],
-        "type": "object"
-      },
       "ReorderEncounterParticipantRequest": {
         "properties": {
           "participant_key": {
@@ -34460,31 +34557,26 @@
         "type": "object"
       },
       "UpdatePartyRequest": {
+        "additionalProperties": false,
         "properties": {
+          "edit": {
+            "$ref": "#/components/schemas/PartyEdit"
+          },
           "expected_revision": {
             "format": "int64",
             "type": "integer"
           },
-          "level_updates": {
-            "items": {
-              "$ref": "#/components/schemas/CharacterLevelUpdate"
-            },
-            "type": "array"
-          },
-          "members": {
+          "reviewed": {
+            "description": "Revisions of unchanged members that were part of the browser review.",
             "items": {
               "$ref": "#/components/schemas/PartyMemberInput"
             },
             "type": "array"
-          },
-          "name": {
-            "type": "string"
           }
         },
         "required": [
           "expected_revision",
-          "name",
-          "members"
+          "edit"
         ],
         "type": "object"
       },
@@ -40211,64 +40303,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/UpdatePartyRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PartyView"
-                }
-              }
-            },
-            "description": "Successful response"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ConflictResponse"
-                }
-              }
-            },
-            "description": "Application or browser contract conflict"
-          },
-          "default": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AppError"
-                }
-              }
-            },
-            "description": "Atlas error"
-          }
-        }
-      }
-    },
-    "/api/parties/{party_key}/name": {
-      "patch": {
-        "operationId": "renameParty",
-        "parameters": [
-          {
-            "description": "Stable party key",
-            "in": "path",
-            "name": "party_key",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RenamePartyRequest"
               }
             }
           },

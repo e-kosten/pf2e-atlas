@@ -173,14 +173,13 @@ fn shared_characters_keep_identity_when_memberships_and_parties_change() {
         Some(7)
     );
     service
-        .update_party(
+        .edit_party(
             &full.party_key,
-            UpdatePartyRequest {
-                expected_revision: full.revision,
-                name: full.name.clone(),
-                members: vec![],
-                level_updates: vec![],
+            full.revision,
+            PartyEdit::Remove {
+                character_keys: vec![first.character_key.clone()],
             },
+            None,
         )
         .unwrap();
     service
@@ -251,14 +250,13 @@ fn stale_character_or_party_inputs_preserve_the_reviewed_roster() {
     let membership = member(&current);
     assert!(
         service
-            .update_party(
+            .edit_party(
                 &full.party_key,
-                UpdatePartyRequest {
-                    expected_revision: full.revision,
-                    name: "Invalid".into(),
-                    members: vec![membership.clone(), membership],
-                    level_updates: vec![]
-                }
+                full.revision,
+                PartyEdit::Reorder {
+                    members: vec![membership.clone(), membership]
+                },
+                None
             )
             .is_err()
     );
@@ -1431,7 +1429,14 @@ fn character_rename_observes_absence_and_explicit_level_edits_in_rosters() {
         );
     }
     let renamed = service
-        .edit_party_name(&group.party_key, group.revision, "New party".into())
+        .edit_party(
+            &group.party_key,
+            group.revision,
+            PartyEdit::Rename {
+                name: "New party".into(),
+            },
+            None,
+        )
         .unwrap();
     assert_eq!(renamed.members[0].level, Some(9));
 }

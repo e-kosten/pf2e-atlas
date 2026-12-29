@@ -3,12 +3,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Checkbox, Form, Input, InputNumber } from "antd";
 import type { InputRef } from "antd";
 import { useId, useRef, useState, type ReactNode } from "react";
-import { AtlasApiError, getParty, renameParty, updateParty } from "../../api/atlasApi";
-import type {
-  PartyView,
-  RenamePartyRequest,
-  UpdatePartyRequest,
-} from "../../generated/atlas";
+import { AtlasApiError, getParty, updateParty } from "../../api/atlasApi";
+import type { PartyView, UpdatePartyRequest } from "../../generated/atlas";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useSavedWritesPaused } from "../../shared/feedback/SavedWritesPaused";
 import { AtlasModal } from "../../shared/ui/overlays/AtlasModal";
@@ -31,10 +27,7 @@ function usePartyEdit(
   const paused = useSavedWritesPaused();
   const save = useMutation({
     retry: false,
-    mutationFn: (request: UpdatePartyRequest | RenamePartyRequest) =>
-      "members" in request
-        ? updateParty(party.party_key, request)
-        : renameParty(party.party_key, request),
+    mutationFn: (request: UpdatePartyRequest) => updateParty(party.party_key, request),
     onSuccess: async () => {
       await refreshCharacters(client);
       setClosing(true);
@@ -173,7 +166,7 @@ export function RenameParty({
         onFinish={({ name: nextName }) => {
           if (canSave)
             edit.save.mutate({
-              name: nextName,
+              edit: { kind: "rename", name: nextName },
               expected_revision: edit.party.revision,
             });
         }}
@@ -231,14 +224,18 @@ export function SetPartyLevels({
   const submit = () => {
     if (canSave)
       edit.save.mutate({
-        name: edit.party.name,
         expected_revision: edit.party.revision,
-        members: partyMemberships(edit.party),
-        level_updates: changes.map((member) => ({
-          character_key: member.character_key,
-          expected_character_revision: member.character_revision,
-          level,
-        })),
+        reviewed: partyMemberships(edit.party).filter(
+          (m) => !changes.some((c) => c.character_key === m.character_key),
+        ),
+        edit: {
+          kind: "set_levels",
+          updates: changes.map((member) => ({
+            character_key: member.character_key,
+            expected_character_revision: member.character_revision,
+            level,
+          })),
+        },
       });
   };
   return (

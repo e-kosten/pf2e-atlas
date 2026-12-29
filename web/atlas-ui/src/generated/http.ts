@@ -7609,6 +7609,23 @@ export interface PartyDirectoryView {
   parties: PartySummaryView[];
 }
 
+export type PartyEdit = {
+  kind: 'rename';
+  name: string;
+} | {
+  kind: 'append';
+  members: PartyMemberInput[];
+} | {
+  character_keys: string[];
+  kind: 'remove';
+} | {
+  kind: 'reorder';
+  members: PartyMemberInput[];
+} | {
+  kind: 'set_levels';
+  updates: CharacterLevelUpdate[];
+};
+
 export interface PartyMemberView {
   character_key: string;
   character_revision: number;
@@ -9096,11 +9113,6 @@ export interface RemoveSavedListItemRequest {
   record_ref: string;
 }
 
-export interface RenamePartyRequest {
-  expected_revision: number;
-  name: string;
-}
-
 /**
  * Position relative to a target in an ordered collection.
  */
@@ -9976,10 +9988,10 @@ export interface UpdateEncounterRequest {
 }
 
 export interface UpdatePartyRequest {
+  edit: PartyEdit;
   expected_revision: number;
-  level_updates?: CharacterLevelUpdate[];
-  members: PartyMemberInput[];
-  name: string;
+  /** Revisions of unchanged members that were part of the browser review. */
+  reviewed?: PartyMemberInput[];
 }
 
 export interface UpdateSavedListItemNoteRequest {
@@ -13229,42 +13241,6 @@ return fetchGenerated<PartyView>(getUpdatePartyUrl(partyKey),
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(updatePartyRequest)
-  }
-);}
-
-
-
-export const getRenamePartyUrl = (partyKey: string,) => {
-
-
-
-
-  return `/api/parties/${encodeURIComponent(String(partyKey))}/name`
-}
-
-export const renameParty = async (partyKey: string,
-    renamePartyRequest: RenamePartyRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<PartyView> => {
-
-    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
-    if (!h) return {};
-    if (h instanceof Headers) return Object.fromEntries(h.entries());
-    if (Symbol.iterator in h) {
-      return Object.fromEntries(
-        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
-      );
-    }
-    const headers: Record<string, string | readonly string[]> = {};
-    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
-      if (value !== undefined) headers[name] = value;
-    }
-    return headers;
-  };
-return fetchGenerated<PartyView>(getRenamePartyUrl(partyKey),
-  {
-    ...options,
-    method: 'PATCH',
-    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
-    body: JSON.stringify(renamePartyRequest)
   }
 );}
 

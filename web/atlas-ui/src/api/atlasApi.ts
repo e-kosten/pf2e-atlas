@@ -798,12 +798,6 @@ export async function getPartyRosters() {
 export async function getParty(key: string, signal?: AbortSignal) {
   return http.partyRoster(key, { signal, intent: "read" });
 }
-export async function renameParty(
-  key: string,
-  request: import("../generated/atlas").RenamePartyRequest,
-) {
-  return http.renameParty(key, checkRequest(request), { intent: "action" });
-}
 export async function createParty(
   request: import("../generated/atlas").CreatePartyRequest,
 ): Promise<import("../generated/atlas").PartyView> {

@@ -184,18 +184,20 @@ export function CharacterPicker({
         character,
         partyKey: reviewedParty.party_key,
         request: {
-          name: reviewedParty.name,
           expected_revision: reviewedParty.revision,
-          members: [
-            ...reviewedParty.members.map((member) => ({
-              character_key: member.character_key,
-              expected_character_revision: member.character_revision,
-            })),
-            {
-              character_key: characterKey,
-              expected_character_revision: character.revision,
-            },
-          ],
+          reviewed: reviewedParty.members.map((member) => ({
+            character_key: member.character_key,
+            expected_character_revision: member.character_revision,
+          })),
+          edit: {
+            kind: "append",
+            members: [
+              {
+                character_key: characterKey,
+                expected_character_revision: character.revision,
+              },
+            ],
+          },
         },
       });
     }

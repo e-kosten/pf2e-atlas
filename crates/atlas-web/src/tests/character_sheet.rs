@@ -38,8 +38,8 @@ async fn party_directory_roster_and_list_header_match_their_readers() {
     let (status, renamed) = fixture
         .json(
             Method::PATCH,
-            &format!("/api/parties/{key}/name"),
-            Some(json!({"expected_revision":party["revision"],"name":"New team"})),
+            &format!("/api/parties/{key}"),
+            Some(json!({"expected_revision":party["revision"],"edit":{"kind":"rename","name":"New team"}})),
         )
         .await;
     assert_eq!(status, StatusCode::OK);
@@ -97,7 +97,17 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
     assert_eq!(ok, StatusCode::OK, "{party}");
     let path = format!("/api/parties/{}", party["party_key"].as_str().unwrap());
     let mut request =
-        json!({"name":"Team","members":members,"expected_revision":party["revision"]});
+        json!({"expected_revision":party["revision"],"edit":{"kind":"reorder","members":members}});
+    for bad in [
+        json!({"expected_revision":party["revision"],"name":"obsolete","members":members}),
+        json!({"expected_revision":party["revision"],"edit":{"kind":"rename","name":"mixed","members":members}}),
+    ] {
+        assert_eq!(
+            fixture.json(Method::PATCH, &path, Some(bad)).await.0,
+            StatusCode::BAD_REQUEST
+        );
+        assert_eq!(fixture.json(Method::GET, &path, None).await.1, party);
+    }
     let (ok, unchanged) = fixture
         .json(Method::PATCH, &path, Some(request.clone()))
         .await;
@@ -105,6 +115,7 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
     assert_eq!(unchanged["members"], party["members"]);
 
     request["expected_revision"] = unchanged["revision"].clone();
+    request["edit"] = json!({"kind":"set_levels"});
     let first_key = &members[0]["character_key"];
     let second_key = &members[1]["character_key"];
     let edit = |key: &Value, revision, level: Value| json!({"character_key":key, "expected_character_revision":revision,"level":level});
@@ -112,7 +123,7 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
         (members[1].clone(), StatusCode::BAD_REQUEST),
         (edit(second_key, 1, json!(null)), StatusCode::CONFLICT),
     ] {
-        request["level_updates"] = json!([edit(first_key, 0, json!(9)), invalid]);
+        request["edit"]["updates"] = json!([edit(first_key, 0, json!(9)), invalid]);
         assert_eq!(
             fixture
                 .json(Method::PATCH, &path, Some(request.clone()))
@@ -133,7 +144,7 @@ async fn bulk_party_levels_require_an_explicit_value_and_reject_partial_writes()
             assert_eq!(pc["character_revision"], 0);
         }
     }
-    request["level_updates"] = json!([
+    request["edit"]["updates"] = json!([
         edit(first_key, 0, json!(9)),
         edit(second_key, 0, json!(null))
     ]);

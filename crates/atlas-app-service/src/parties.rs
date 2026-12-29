@@ -1,7 +1,7 @@
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::{
-    CreatePartyRequest, DeletePartyRequest, PartyIndexView, PartyMemberView, PartyMutationView,
-    PartyView, UpdatePartyRequest,
+    CreatePartyRequest, DeletePartyRequest, PartyEdit, PartyIndexView, PartyMemberInput,
+    PartyMemberView, PartyMutationView, PartyView,
 };
 
 impl AtlasAppService {
@@ -42,45 +42,104 @@ impl AtlasAppService {
             Ok(party_view(state.parties().create(&request.name, &members)?))
         })
     }
-    pub fn update_party(
+    /// Browser edits carry the rest of the reviewed roster. CLI edits guard only
+    /// explicitly named characters, with membership checked in this transaction.
+    pub fn edit_party(
         &self,
         key: &str,
-        request: UpdatePartyRequest,
+        revision: i64,
+        edit: PartyEdit,
+        reviewed: Option<Vec<PartyMemberInput>>,
     ) -> AppServiceResult<PartyView> {
         self.with_write(|session| {
             let state = session.local_state()?;
-            state
-                .parties()
-                .get_at_revision(key, request.expected_revision)?;
-            let members = member_inputs(&state.characters(), request.members)?;
-            let mut changed = std::collections::HashSet::new();
-            for update in request.level_updates {
-                if !changed.insert(update.character_key.clone()) {
-                    return Err(AppServiceError::invalid_request(
-                        "Character level was supplied twice.",
-                    ));
-                }
-                if !members
-                    .iter()
-                    .any(|m| m.character_key == update.character_key)
-                {
-                    return Err(AppServiceError::invalid_request(
-                        "The level update must belong to this party.",
-                    ));
-                }
-                state.characters().update_metadata(
-                    &update.character_key,
-                    update.expected_character_revision,
-                    None,
-                    Some(update.level),
-                )?;
+            let parties = state.parties();
+            if matches!(edit, PartyEdit::Rename { .. })
+                && reviewed.as_ref().is_some_and(|v| !v.is_empty())
+            {
+                return Err(AppServiceError::invalid_request(
+                    "Renaming a party does not edit its members.",
+                ));
             }
-            Ok(party_view(state.parties().update(
-                key,
-                request.expected_revision,
-                &request.name,
-                &members,
-            )?))
+            if let PartyEdit::Rename { name } = edit {
+                return Ok(party_view(parties.rename(key, revision, &name)?));
+            }
+            let current = parties.get_at_revision(key, revision)?;
+            let mut guards: std::collections::HashMap<_, _> = current
+                .members
+                .iter()
+                .map(|m| (m.character_key.as_str(), m.revision))
+                .collect();
+            let mut check = |character: &str, expected: i64| -> AppServiceResult<()> {
+                let actual = guards.remove(character).ok_or_else(|| {
+                    AppServiceError::invalid_request("Choose distinct characters from this party.")
+                })?;
+                if actual != expected {
+                    return Err(atlas_local_state::LocalStateError::CharacterConflict.into());
+                }
+                Ok(())
+            };
+            match &edit {
+                PartyEdit::Reorder { members } => {
+                    for member in members {
+                        check(&member.character_key, member.expected_character_revision)?;
+                    }
+                }
+                PartyEdit::SetLevels { updates } => {
+                    for item in updates {
+                        check(&item.character_key, item.expected_character_revision)?;
+                    }
+                }
+                _ => {}
+            }
+            if let Some(others) = reviewed {
+                for member in others {
+                    check(&member.character_key, member.expected_character_revision)?;
+                }
+                if !guards.is_empty() {
+                    return Err(AppServiceError::invalid_request(
+                        "Review the current party members before saving.",
+                    ));
+                }
+            }
+            let saved = match edit {
+                PartyEdit::Rename { .. } => unreachable!(),
+                PartyEdit::Append { members } => {
+                    let inputs = member_inputs(&state.characters(), members)?;
+                    parties.append_members(key, revision, &inputs)?;
+                    parties.get(key)?
+                }
+                PartyEdit::Remove { character_keys } => {
+                    parties.remove_members(key, revision, &character_keys)?
+                }
+                PartyEdit::Reorder { members } => {
+                    let inputs = members
+                        .into_iter()
+                        .map(|m| atlas_local_state::PartyMemberInput {
+                            character_key: m.character_key,
+                        })
+                        .collect::<Vec<_>>();
+                    parties.reorder_members(key, revision, &inputs)?
+                }
+                PartyEdit::SetLevels { updates } => {
+                    if updates.is_empty() {
+                        return Err(AppServiceError::invalid_request(
+                            "Choose at least one character whose level should change.",
+                        ));
+                    }
+                    for item in updates {
+                        state.characters().update_metadata(
+                            &item.character_key,
+                            item.expected_character_revision,
+                            None,
+                            Some(item.level),
+                        )?;
+                    }
+                    parties.bump(key, revision)?;
+                    parties.get(key)?
+                }
+            };
+            Ok(party_view(saved))
         })
     }
     pub fn delete_party(

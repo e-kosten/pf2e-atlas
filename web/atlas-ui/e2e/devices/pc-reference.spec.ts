@@ -1489,7 +1489,10 @@ test("party edit tasks preserve keyboard drafts and update shared characters exp
     expect(
       (
         await page.request.patch(`/api/parties/${first.party_key}`, {
-          data: { name, expected_revision: first.revision, members, level_updates: [] },
+          data: {
+            expected_revision: first.revision,
+            edit: { kind: "append", members },
+          },
         })
       ).ok(),
     ).toBe(true);
@@ -1497,10 +1500,8 @@ test("party edit tasks preserve keyboard drafts and update shared characters exp
       (
         await page.request.patch(`/api/parties/${second.party_key}`, {
           data: {
-            name: second.name,
             expected_revision: second.revision,
-            members: [members[0]],
-            level_updates: [],
+            edit: { kind: "append", members: [members[0]] },
           },
         })
       ).ok(),

@@ -137,7 +137,6 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
             crate::parties::update_party
         ))
         .routes(routes!(crate::parties::party_rosters))
-        .routes(routes!(crate::parties::rename_party))
         .routes(routes!(crate::pc_reference::preview_pathbuilder_pc))
         .routes(routes!(crate::pc_reference::save_pathbuilder_pc))
         .routes(routes!(crate::characters::characters))
@@ -181,6 +180,7 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
 // Utoipa applies Serde's deny_unknown_fields to structs but leaves tagged
 // enum branches open. QueryExpression is closed at its flattened wrapper.
 pub(crate) const CLOSED_TAGGED_SCHEMAS: &[&str] = &[
+    "PartyEdit",
     "RecordReferenceDestinationView",
     "DiscoverFilterValuesRequest",
     "EmbeddedReadingSelection",

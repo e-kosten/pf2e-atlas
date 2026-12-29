@@ -37,20 +37,6 @@ pub(crate) async fn party_roster(
         call_service(state, move |service| service.party_roster(&key)).await?,
     ))
 }
-#[utoipa::path(patch, path = "/api/parties/{party_key}/name", operation_id = "renameParty", params(("party_key" = String, Path, description = "Stable party key")), request_body = atlas_app_model::RenamePartyRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::PartyView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
-pub(crate) async fn rename_party(
-    State(state): State<AtlasWebState>,
-    Path(key): Path<String>,
-    payload: Result<Json<atlas_app_model::RenamePartyRequest>, JsonRejection>,
-) -> Result<impl IntoResponse, WebError> {
-    let Json(request) = payload.map_err(WebError::invalid_request)?;
-    Ok(Json(
-        call_service(state, move |service| {
-            service.edit_party_name(&key, request.expected_revision, request.name)
-        })
-        .await?,
-    ))
-}
 #[utoipa::path(post, path = "/api/parties", operation_id = "createParty", request_body = CreatePartyRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::PartyView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn create_party(
     State(state): State<AtlasWebState>,
@@ -69,7 +55,15 @@ pub(crate) async fn update_party(
 ) -> Result<impl IntoResponse, WebError> {
     let Json(request) = payload.map_err(WebError::invalid_request)?;
     Ok(Json(
-        call_service(state, move |service| service.update_party(&key, request)).await?,
+        call_service(state, move |service| {
+            service.edit_party(
+                &key,
+                request.expected_revision,
+                request.edit,
+                Some(request.reviewed),
+            )
+        })
+        .await?,
     ))
 }
 #[utoipa::path(delete, path = "/api/parties/{party_key}", operation_id = "deleteParty", params(("party_key" = String, Path)), request_body = DeletePartyRequest, responses((status = 200, description = "Successful response", body = atlas_app_model::PartyMutationView), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]

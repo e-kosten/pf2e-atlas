@@ -184,8 +184,8 @@ pub use pc_reference::{
 mod party;
 pub use party::{
     AddEncounterPartyRequest, CreatePartyRequest, DeletePartyRequest, PartyDirectoryView,
-    PartyIndexView, PartyMemberInput, PartyMemberView, PartyMutationView, PartySummaryView,
-    PartyView, RenamePartyRequest, UpdatePartyRequest,
+    PartyEdit, PartyIndexView, PartyMemberInput, PartyMemberView, PartyMutationView,
+    PartySummaryView, PartyView, UpdatePartyRequest,
 };
 mod prepared_content;
 mod presentation;
