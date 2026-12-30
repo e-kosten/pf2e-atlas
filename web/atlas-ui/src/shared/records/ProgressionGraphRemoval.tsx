@@ -152,7 +152,11 @@ export function GraphRemovalCheck({ id, label }: { id: string; label: string }) 
         disabled={mode.pending}
         aria-label={"Select " + label + " for removal"}
         onClick={(event) => event.stopPropagation()}
-        onChange={(event) => mode.check(id, event.target.checked)}
+        onChange={(event) => {
+          // WebKit leaves pointer focus on the canvas. Resize keeps the focused card in view.
+          event.currentTarget.focus({ preventScroll: true });
+          mode.check(id, event.currentTarget.checked);
+        }}
       />
     </span>
   );

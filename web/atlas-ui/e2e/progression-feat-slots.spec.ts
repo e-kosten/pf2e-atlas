@@ -1400,6 +1400,7 @@ test("fullscreen removal keeps the checklist above a usable graph", async ({
     name: "Select Dueling Parry for removal",
   });
   await check.check();
+  await expect(check).toBeFocused();
   await expect(panel).toContainText("1 selected");
   await page.setViewportSize({ width: 834, height: 1103 });
   await checkLayout();

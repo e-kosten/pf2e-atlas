@@ -23,6 +23,11 @@ it("keeps a deep inspector bookmark until the matching rows can be restored", ()
           ref={(element) => {
             bookmark.scroller.current = element;
             if (element) {
+              // JSDOM returns no layout boxes even for this visible inspector.
+              Object.defineProperty(element, "getClientRects", {
+                configurable: true,
+                value: () => [element.getBoundingClientRect()],
+              });
               Object.defineProperty(element, "clientHeight", {
                 configurable: true,
                 value: 150,
