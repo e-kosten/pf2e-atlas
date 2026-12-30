@@ -417,6 +417,9 @@ function QuickChoices({
     if (list.current) list.current.scrollTop = 0;
   };
   const handoff = target && quickDestination(sections, target);
+  // A focused result can arrive before the ordinary pages. Keep it in view
+  // as groups fill in above it, until the user moves focus or scrolls.
+  const handoffAnchor = useRef<HTMLElement | null>(null);
   const restore = useEffectEvent(() => {
     const panel = list.current;
     if (!panel) return;
@@ -432,7 +435,19 @@ function QuickChoices({
       destination.focus({ preventScroll: true });
       panel.scrollTop +=
         destination.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+      positionRef.current.top = panel.scrollTop;
+      handoffAnchor.current = destination;
     } else if (!target) {
+      const focused = handoffAnchor.current;
+      if (focused && focused === document.activeElement && panel.contains(focused)) {
+        const row = focused.getBoundingClientRect();
+        const bounds = panel.getBoundingClientRect();
+        if (row.top < bounds.top || row.bottom > bounds.bottom)
+          panel.scrollTop += row.top - bounds.top;
+        positionRef.current.top = panel.scrollTop;
+        return;
+      }
+      handoffAnchor.current = null;
       if (positionRef.current.top && panel.scrollHeight > panel.clientHeight)
         panel.scrollTop = positionRef.current.top;
       if (positionRef.current.focus && document.activeElement === document.body)
@@ -444,7 +459,7 @@ function QuickChoices({
   useLayoutEffect(() => {
     input.current?.focus({ preventScroll: true });
   }, [positionRef]);
-  useLayoutEffect(() => restore(), [sections, target]);
+  useLayoutEffect(() => restore(), [sections, target, loading]);
   const reader = request.reader;
   useLayoutEffect(() => {
     if (!list.current) return;
@@ -684,6 +699,8 @@ function QuickChoices({
           className="progression-graph__next-list"
           ref={list}
           onScroll={(event) => {
+            if (event.currentTarget.scrollTop !== positionRef.current.top)
+              handoffAnchor.current = null;
             positionRef.current = {
               ...positionRef.current,
               top: event.currentTarget.scrollTop,

@@ -640,9 +640,12 @@ test("Psi Development and the contributing mind share one editable Search condit
     return { missing, observer };
   });
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
-  await expect(
-    page.getByRole("button", { name: "Draw Imaginary Weapon in graph" }),
-  ).toBeFocused();
+  const choice = page
+    .getByRole("dialog", { name: "Add connections for Psi Development" })
+    .getByRole("region", { name: "Psi Development with The Tangible Dream" })
+    .getByRole("button", { name: /^Imaginary Weapon\b/ });
+  await expect(choice).toBeFocused();
+  await expect(choice).toBeInViewport();
   await page.getByRole("radio", { name: "List", exact: true }).press("Space");
   await expect(selected).toBeVisible();
   expect(

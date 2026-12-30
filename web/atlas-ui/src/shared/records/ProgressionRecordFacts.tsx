@@ -8,7 +8,7 @@ import type {
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
-import { sameSelection } from "../filters/linkPredicates";
+import { matchesReadingSelection } from "./readingUrlNavigation";
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { ActionCost } from "./ActionCost";
 import {
@@ -66,7 +66,7 @@ export function ProgressionRecordFacts({
           !state.isInvalidated &&
           record?.artifact_generation === generation &&
           !record.selected_fields?.length &&
-          sameSelection(navigation, record.selected)
+          matchesReadingSelection(navigation, record)
         );
       })?.state;
   const tab = useDesktopTab();

@@ -38,6 +38,15 @@ function entryKey(location: Entry) {
   return location.state.__TSR_key ?? location.href;
 }
 
+// A direct graph link can use literal colons in its record key. Router
+// re-encodes the query when pushing the drawer's same-page history step.
+function sameGraphAddress(a: string, b: string) {
+  if (a === b) return true;
+  const query = (href: string) =>
+    href.replace(/\?[^#]*/, (part) => "?" + new URLSearchParams(part).toString());
+  return query(a) === query(b);
+}
+
 function matchesGraphBase(location: Entry, graph: GraphOrigin) {
   return (
     location.href === graph.href &&
@@ -67,7 +76,7 @@ function liveGraphEntry(router: AtlasRouter, location: Entry) {
     step.graph.href !== graph.href ||
     known.step.index !== step.index ||
     step.index !== location.state.__TSR_index ||
-    graph.href !== location.href ||
+    !sameGraphAddress(graph.href, location.href) ||
     known.key !== entryKey(location) ||
     entries?.get(graph.root)?.step.owner !== step.owner
   )
@@ -262,7 +271,8 @@ export function useContextualBack<Frame>(
         accepted?.key === undefined &&
         accepted?.step.owner === owner &&
         accepted.step.index === location.state.__TSR_index &&
-        accepted.step.graph?.href === location.href
+        accepted.step.graph &&
+        sameGraphAddress(accepted.step.graph.href, location.href)
       )
         accepted.key = entryKey(location);
       updateDepth(location);
@@ -436,7 +446,7 @@ export function useContextualBack<Frame>(
       return Boolean(
         step &&
         frames.current.has(step.id) &&
-        from.href === to.href &&
+        (step.graph ? sameGraphAddress(from.href, to.href) : from.href === to.href) &&
         Math.abs(from.state.__TSR_index - to.state.__TSR_index) === 1 &&
         ((left && right) ||
           step.index - 1 === Math.min(from.state.__TSR_index, to.state.__TSR_index)),
@@ -457,7 +467,9 @@ export function useContextualBack<Frame>(
         step.owner !== owner ||
         step.index !== child.state.__TSR_index ||
         base.state.__TSR_index + 1 !== step.index ||
-        base.href !== child.href
+        (step.graph
+          ? !sameGraphAddress(base.href, child.href)
+          : base.href !== child.href)
       )
         return false;
       const frame =

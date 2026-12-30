@@ -45,3 +45,76 @@ export async function drawGraph(page: Page, name: string, owner?: string) {
   // Setup steps that return to the canvas explicitly finish quick-add.
   if (await panel.isVisible()) await closeQuick(panel);
 }
+
+export const detailsPanel = (page: Page) =>
+  page.getByRole("complementary", { name: "Selected graph connection" });
+export const confirmation = (page: Page) =>
+  page.getByRole("alertdialog", { name: "Remove from graph" });
+
+export async function quickEntry(page: Page, name: string) {
+  const panel = await openQuick(page);
+  await panel.getByRole("textbox").fill(name);
+  return panel
+    .locator(".progression-graph__quick-row")
+    .filter({ has: page.getByText(name, { exact: true }) });
+}
+
+export async function closePicker(page: Page) {
+  const close = page.getByRole("button", { name: "Close connections", exact: true });
+  if (await close.isVisible()) {
+    await close.click();
+    await expect(close).toBeHidden();
+  }
+}
+
+export async function connections(page: Page) {
+  await closePicker(page);
+  if (await detailsPanel(page).isVisible())
+    await page
+      .getByRole("button", { name: "Back to graph entry", exact: true })
+      .click();
+  const list = page.getByRole("dialog", { name: "Connections", exact: true });
+  if (!(await list.isVisible()))
+    await page
+      .getByRole("button", { name: "Inspect connections", exact: true })
+      .click();
+  await expect(list).toBeVisible();
+  return list;
+}
+
+export async function followPeer(page: Page, name: string) {
+  const list = await connections(page);
+  await list
+    .getByRole("button", { name: "Follow " + name + " in graph", exact: true })
+    .click();
+  await expect(list).toBeHidden();
+}
+
+export async function expectPeer(page: Page, name: string) {
+  const list = await connections(page);
+  await expect(
+    list.getByRole("button", { name: "Follow " + name + " in graph", exact: true }),
+  ).toBeVisible();
+  await list.press("Escape");
+  await expect(list).toBeHidden();
+}
+
+export async function removePeer(page: Page, name: string) {
+  const list = await connections(page);
+  await list.getByRole("button", { name: "Details for " + name, exact: true }).click();
+  const details = detailsPanel(page);
+  await expect(list).toBeHidden();
+  await details.getByRole("button", { name: /^Remove connection / }).click();
+  // The anchored panel mounts after Ant positions it. Wait for the
+  // immediate cut or its wider-effects preview, not a single frame.
+  await expect
+    .poll(
+      async () => (await details.isHidden()) || (await confirmation(page).isVisible()),
+    )
+    .toBe(true);
+  if (await confirmation(page).isVisible())
+    await confirmation(page)
+      .getByRole("button", { name: /^Remove/ })
+      .click();
+  await expect(details).toBeHidden();
+}

@@ -2,10 +2,20 @@ import { expect, test, type Locator } from "@playwright/test";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 import { decodeSearchStateFromParams } from "../src/shared/filters/searchState";
 
-import { openQuick } from "./progressionGraph";
+import {
+  closeQuick,
+  confirmation,
+  drawGraph,
+  expectPeer,
+  followPeer,
+  graphCard,
+  openQuick,
+  quickEntry,
+} from "./progressionGraph";
 
 const dream = "classfeatures:8dAm3ULUqaK4N5a7";
 const parallel = "feats-srd:KgD26HpSrKyciB8f";
+const imaginaryWeapon = "spells-srd:sUr5KCpeE6AXfvPp";
 const progression = (key: string, view = "list") =>
   "/characters/progression?record=" + encodeURIComponent(key) + "&view=" + view;
 
@@ -173,19 +183,25 @@ test("a scoped spell list retains its path, provider and alternatives in Graph",
   await expect(page.getByText(rule, { exact: true })).toBeVisible();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const inspector = page.getByLabel("Selected graph entry");
+  await expect(inspector).toContainText("Through Wizard Dedication");
   await expect(
-    inspector.getByText("Through Wizard Dedication", { exact: true }),
+    inspector.getByRole("link", { name: "Wizard Dedication", exact: true }),
   ).toBeVisible();
   await expect(inspector.getByText(rule, { exact: true })).toBeVisible();
   await expect(
-    inspector.getByRole("button", { name: /^Draw Basic Wizard Spellcasting/ }).first(),
+    inspector
+      .getByRole("region", { name: "Compare paths" })
+      .getByRole("button", {
+        name: /^Compare Basic Wizard Spellcasting and Arcane spells/,
+      })
+      .first(),
   ).toBeVisible();
-  await inspector
-    .getByRole("button", { name: "Draw Wizard Dedication in graph", exact: true })
-    .click();
-  await expect(
-    page.locator("[data-graph-node]").filter({ hasText: "Wizard Dedication" }),
-  ).toContainText("Leads to 68 options");
+  const provider = await quickEntry(page, "Wizard Dedication");
+  await expect(provider).toContainText(rule);
+  await drawGraph(page, "Wizard Dedication");
+  await expect(graphCard(page, "Wizard Dedication")).toContainText(
+    "Leads to 68 options",
+  );
 });
 
 test("a spell list is one drawable capability, even when reached from two sources", async ({
@@ -193,19 +209,18 @@ test("a spell list is one drawable capability, even when reached from two source
 }) => {
   await page.goto(progression(druidCasting, "graph"));
   const nodes = page.locator("[data-graph-node]");
-  const list = nodes.filter({ hasText: /^Primal spells/ });
-  const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Draw Primal spells in graph").click();
+  const list = graphCard(page, "Primal spells");
+  await drawGraph(page, "Primal spells");
   await expect(list).toHaveCount(1);
   await list.click();
   const inspector = page.getByLabel("Selected graph entry");
   await expect(
     inspector.getByRole("link", { name: "Browse primal spells" }),
   ).toBeVisible();
-  await expect(inspector).toContainText(
+  await expect(await quickEntry(page, "Sorcerer Spellcasting")).toContainText(
     "If your bloodline gives you the primal tradition.",
   );
-  await button("Draw Sorcerer Spellcasting in graph").click();
+  await drawGraph(page, "Sorcerer Spellcasting");
   await expect(nodes.filter({ hasText: "Sorcerer Spellcasting" })).toHaveCount(1);
   await expect(nodes.filter({ hasText: "Druid Spellcasting" })).toHaveCount(1);
   await expect(list).toHaveCount(1);
@@ -315,9 +330,11 @@ test("Explore keeps the Dragon Spit rule with its cantrips in both views", async
   await expect(options).toContainText("Electric Arc");
   await expect(rule).toHaveCount(1);
   await page.getByText("Graph", { exact: true }).click();
-  await expect(page.getByLabel("Selected graph entry")).toBeVisible();
-  await expect(options.locator(rule)).toBeVisible();
-  await expect(options).toContainText("Electric Arc");
+  await expect(page.getByLabel("Selected graph entry").locator(rule)).toBeVisible();
+  const cantrip = await quickEntry(page, "Electric Arc");
+  await expect(
+    cantrip.getByRole("button", { name: "Electric Arc", exact: true }),
+  ).toBeVisible();
   await expect(rule).toHaveCount(1);
 });
 
@@ -334,7 +351,6 @@ test("a dedication mind keeps both cantrip decisions without the class spell gra
   await expect(member).toHaveAttribute("href", /scope=/);
   await member.click();
   const check = async (area: Locator) => {
-    await expect(area).toContainText("Through Psychic Dedication");
     await expect(area).toContainText("Psi Development");
     await expect(area).toContainText("Imaginary Weapon");
     await expect(area).toContainText("Figment");
@@ -343,14 +359,41 @@ test("a dedication mind keeps both cantrip decisions without the class spell gra
     await expect(area).not.toContainText("Psychic class spells");
     await expect(area).not.toContainText("Astral Rain");
   };
+  await expect(page.locator("body")).toContainText("Through Psychic Dedication");
   await check(page.locator("body"));
   await page.getByText("Graph", { exact: true }).click();
-  const inspector = page.locator(".progression-graph__inspector");
-  await check(inspector);
+  const inspector = page.getByLabel("Selected graph entry");
+  await expect(inspector.getByRole("group", { name: "Current path" })).toContainText(
+    "Through Psychic Dedication",
+  );
+  const picker = await openQuick(page, "The Tangible Dream");
+  await check(picker);
+  const first = picker.getByRole("region", {
+    name: "Psychic Dedication with The Tangible Dream",
+  });
+  const second = picker.getByRole("region", {
+    name: "Psi Development with The Tangible Dream",
+  });
+  for (const section of [first, second]) {
+    await expect(section.getByText("Figment", { exact: true })).toBeVisible();
+    await expect(section.getByText("Shield", { exact: true })).toBeVisible();
+  }
+  await expect(first.getByText("Imaginary Weapon", { exact: true })).toHaveCount(0);
+  await expect(second.getByText("Imaginary Weapon", { exact: true })).toBeVisible();
+  await closeQuick(picker);
   await link("View general progression").click();
-  await expect(inspector).toContainText("Psychic class spells");
-  await expect(inspector).toContainText("Astral Rain");
-  await expect(inspector).toContainText("Parallel Breakthrough");
+  await expect(link("View general progression")).toBeHidden();
+  const general = await openQuick(page, "The Tangible Dream");
+  await general.getByRole("textbox").fill("Astral Rain");
+  await expect(
+    general.getByRole("region", { name: "Psychic class spells" }),
+  ).toContainText("Astral Rain");
+  await general.getByRole("textbox").fill("Imaginary Weapon");
+  await expect(
+    general.getByRole("region", {
+      name: "Parallel Breakthrough with The Tangible Dream",
+    }),
+  ).toContainText("Imaginary Weapon");
 });
 
 test("a contribution source covers the picker and returns to the initiating link", async ({
@@ -378,37 +421,81 @@ test("a contribution source covers the picker and returns to the initiating link
 test("the two feat choices and the class grant to Imaginary Weapon stay independent", async ({
   page,
 }) => {
-  await page.goto(progression("spells-srd:sUr5KCpeE6AXfvPp", "graph"));
+  test.setTimeout(60_000);
+  await page.goto(progression(imaginaryWeapon, "graph"));
   const nodes = page.locator("[data-graph-node]");
-  const spell = nodes.filter({ hasText: /^Imaginary Weapon/ });
-  const mind = nodes.filter({ hasText: /^The Tangible Dream/ });
-  const providers = ["Parallel Breakthrough", "Psi Development"];
-  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const spell = graphCard(page, "Imaginary Weapon");
+  const mind = graphCard(page, "The Tangible Dream");
+  const providers = [
+    ["Parallel Breakthrough", "Psi cantrip"],
+    ["Psi Development", "Second psi cantrip"],
+  ];
   await expect(spell).toHaveAccessibleName("Imaginary Weapon, Rank 1");
   await expect(mind).toHaveCount(1);
-  for (const provider of providers) {
-    await button("Draw " + provider + " in graph").click();
-    await expect(nodes.filter({ hasText: provider })).toContainText(
-      "Leads to 18 options",
-    );
+  for (const [provider, decision] of providers) {
+    await drawGraph(page, provider, "Imaginary Weapon");
+    await expect(graphCard(page, provider)).toContainText("Leads to 18 options");
+    await expect(graphCard(page, decision)).toContainText("With The Tangible Dream");
     await spell.click();
-    await expect(button("Follow " + provider + " in graph")).toBeVisible();
+    await followPeer(page, decision);
+    await expectPeer(page, provider);
+    await followPeer(page, "Imaginary Weapon");
   }
-  for (const provider of providers) {
-    await button(
-      "Remove from graph for " + provider + " with The Tangible Dream",
-    ).click();
-    await expect(nodes.filter({ hasText: provider })).toHaveCount(0);
+  for (const [provider, decision] of providers) {
+    await graphCard(page, provider).press("Delete");
+    const prompt = confirmation(page);
+    await expect(prompt).toContainText(provider);
+    await expect(prompt).toContainText(decision);
+    await expect(prompt).toContainText(/Keeps .*Imaginary Weapon/);
+    await prompt.getByRole("button", { name: "Remove 2", exact: true }).click();
+    await expect(graphCard(page, provider)).toHaveCount(0);
+    await expect(graphCard(page, decision)).toHaveCount(0);
     await expect(spell).toHaveAccessibleName("Imaginary Weapon, Rank 1");
     await expect(mind).toHaveCount(1);
-    await expect(button("Follow The Tangible Dream in graph")).toBeVisible();
+    await expectPeer(page, "The Tangible Dream");
   }
   await expect(nodes).toHaveCount(2);
-  await page.goto(progression(dream, "graph"));
-  for (const source of ["Psychic class spells", ...providers]) {
-    const target = "Imaginary Weapon via " + source;
-    await expect(button("Draw " + target + " in graph")).toBeVisible();
-    await expect(button("Details for " + target)).toBeVisible();
+});
+
+test("Imaginary Weapon previews the exact class or feat route and returns to its book", async ({
+  page,
+}) => {
+  // A link pasted with a literal colon must still return to the original drawing.
+  const origin = "/characters/progression?record=" + dream + "&view=graph";
+  await page.goto(origin);
+  const picker = await openQuick(page, "The Tangible Dream");
+  await picker.getByRole("textbox").fill("Imaginary Weapon");
+  for (const [source, evidence] of [
+    ["Psychic class spells", "Grants at level 1"],
+    ["Parallel Breakthrough with The Tangible Dream", "Different conscious mind"],
+    ["Psi Development with The Tangible Dream", "Mind chosen at Psychic Dedication"],
+  ]) {
+    const section = picker.getByRole("region", { name: source, exact: true });
+    await expect(
+      section.getByRole("button", { name: /^Imaginary Weapon\b/ }),
+    ).toBeVisible();
+    const book = section.getByRole("link", {
+      name: "Preview Imaginary Weapon",
+      exact: true,
+    });
+    await expect(book).toHaveAttribute("href", "/records/" + imaginaryWeapon);
+    await book.click();
+    const drawer = page.getByRole("dialog", { name: "Imaginary Weapon", exact: true });
+    await expect(
+      drawer.getByRole("button", { name: "Cantrip 1: Change rank" }),
+    ).toBeVisible();
+    const rule = drawer.getByRole("region", { name: "Connection rule" });
+    await expect(rule).toContainText(evidence);
+    if (source !== "Psychic class spells")
+      await expect(rule).toContainText("Level 6 · Rank 1");
+    await expect(
+      drawer.getByRole("link", { name: "Explore from Imaginary Weapon" }),
+    ).toHaveAttribute("href", progression(imaginaryWeapon, "graph"));
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(origin);
+    await expect(book).toBeFocused();
+    await expect(picker.getByRole("textbox")).toHaveValue("Imaginary Weapon");
+    await expect(graphCard(page, "Imaginary Weapon")).toHaveCount(0);
   }
 });
 

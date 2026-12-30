@@ -2212,8 +2212,6 @@ export function useProgressionGraph(
         owner.retries.set(JSON.stringify(read.queryKey), { subject: selected, read });
       refreshCache((n) => n + 1);
     },
-    quickOperation: (id: string, c: GraphChoice) =>
-      operations.get(choiceOperationKey(id, c)),
     propose: (id: string, action: GraphAction, scope?: GraphScope) =>
       frame &&
       prune(
@@ -2225,10 +2223,6 @@ export function useProgressionGraph(
     choiceOperation: (choice: GraphChoice) =>
       operations.get(choiceOperationKey(selected, choice)),
     pruning,
-    operation: (action: GraphAction, scope?: GraphScope) =>
-      operations.get(actionKey(selected, action, scope)),
-    canCollapse: (action: GraphAction, scope: GraphScope) =>
-      !!frame && !!prune(frame, selected, action, scope),
     disclosures: saved.disclosures,
     setDisclosure: (group: string, open: boolean) =>
       client.setQueryData<GraphVisitSnapshot>(

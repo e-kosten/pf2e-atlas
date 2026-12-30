@@ -1,5 +1,15 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import type { ProgressionSubjectRequest } from "../src/generated/atlas";
+import {
+  closePicker,
+  connections,
+  detailsPanel,
+  drawGraph,
+  followPeer,
+  graphCard,
+  openQuick,
+  quickEntry,
+} from "./progressionGraph";
 
 const paragon = "feats-srd:m7KjpkAAh9PptJsY";
 const ambition = "feats-srd:PodajLVxqYSAqVox";
@@ -840,52 +850,92 @@ test("reverse catalog links pair each offer with its own level, source and condi
   }
 });
 
+const housePool = "Chelaxian Scion archetype feats";
+const houseFeat = "Knowledge is Power";
+const graphEntry = (page: Page) =>
+  page.getByRole("complementary", { name: "Selected graph entry" });
+
+async function expectHouseOffers(area: Locator, level: 4 | 8 | "any") {
+  const offers = area.getByRole("listitem");
+  await expect(offers).toHaveCount(level === "any" ? 2 : 1);
+  for (const [at, house] of [
+    [4, "Leroung"],
+    [8, "Charthagnion"],
+  ] as const) {
+    if (level === "any" || level === at) {
+      const offer = offers.filter({ hasText: house });
+      await expect(offer).toContainText("Offers at level " + at);
+      await expect(offer).toContainText("Printed level 6");
+    } else {
+      await expect(area).not.toContainText(house);
+    }
+  }
+}
+
+async function previewHouseFeat(page: Page, level: 4 | 8 | "any") {
+  const row = await quickEntry(page, houseFeat);
+  await expect(row).toHaveCount(1);
+  const group = page.getByRole("region", {
+    name: "Offers · Level " + (level === "any" ? 6 : level),
+    exact: true,
+  });
+  await expect(
+    group.getByRole("button", { name: /^Knowledge is Power\b/ }),
+  ).toBeVisible();
+  const book = row.getByRole("link", { name: "Preview " + houseFeat });
+  await book.click();
+  const drawer = page.getByRole("dialog", { name: houseFeat, exact: true });
+  await expectHouseOffers(
+    drawer.getByRole("region", { name: "Connection rule" }),
+    level,
+  );
+  const explore = drawer.getByRole("link", { name: "Explore from " + houseFeat });
+  await expect(explore).toHaveAttribute("href", /scope=.+&view=graph/);
+  const href = await explore.getAttribute("href");
+  await page.keyboard.press("Escape");
+  await expect(book).toBeFocused();
+  return href!;
+}
+
+async function houseDetails(page: Page) {
+  const menu = await connections(page);
+  await menu.getByRole("button", { name: "Details for " + houseFeat }).click();
+  await expect(menu).toBeHidden();
+  return detailsPanel(page);
+}
+
 test("a shared archetype member shows both offers with one action in Graph", async ({
   page,
 }) => {
   await page.goto(list("feats-srd:ZOr1FUlpJj1q6q3H"));
-  await link(page, "Chelaxian Scion archetype feats").click();
+  await link(page, housePool).click();
   const options = page.getByRole("region", { name: "Options", exact: true });
-  const member = options.getByRole("link", { name: "Knowledge is Power", exact: true });
+  const member = options.getByRole("link", { name: houseFeat, exact: true });
   await expect(member).toHaveCount(1);
   await expect(
     options.getByRole("heading", { name: "Options", exact: true }),
   ).toHaveText("Options (30)");
   await page.getByText("Graph", { exact: true }).click();
-  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-  await expect(
-    inspector.getByRole("heading", { name: "Options (30)", exact: true }),
-  ).toBeVisible();
-  const six = inspector.getByRole("button", { name: "Options, Level 6", exact: true });
-  await expect(six).toBeVisible();
-  if ((await six.getAttribute("aria-expanded")) === "false") await six.click();
-  const row = inspector
-    .getByRole("link", { name: "Knowledge is Power", exact: true })
-    .locator("xpath=ancestor::li[1]");
-  await expect(row).toHaveCount(1);
-  await expect(row).toContainText("Offered level 4 · Leroung");
-  await expect(row).toContainText("Offered level 8 · Charthagnion");
-  const card = page
-    .locator("[data-graph-node]")
-    .filter({ hasText: "Knowledge is Power" });
-  const edge = page
-    .locator("[data-graph-connection]")
-    .filter({ hasText: "Knowledge is Power" });
-  const draw = row.getByRole("button", { name: "Draw Knowledge is Power in graph" });
-  const remove = row.getByRole("button", {
-    name: "Remove Knowledge is Power from graph",
-  });
-  await draw.click();
+  await expect(graphCard(page, housePool)).toContainText("Leads to 30 options");
+  await previewHouseFeat(page, "any");
+  const card = graphCard(page, houseFeat);
+  const edge = page.locator("[data-graph-connection]").filter({ hasText: houseFeat });
+  await drawGraph(page, houseFeat);
   await expect(card).toHaveCount(1);
   await expect(edge).toHaveCount(1);
-  await remove.click();
-  await expect(draw).toBeVisible();
+  await card.press("Delete");
   await expect(edge).toHaveCount(0);
   await expect(card).toHaveCount(0);
+  await expect(await quickEntry(page, houseFeat)).toBeVisible();
+  await closePicker(page);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(edge).toHaveCount(1);
   await expect(card).toHaveCount(1);
-  await expect(remove).toBeVisible();
+  const details = await houseDetails(page);
+  await expectHouseOffers(details, "any");
+  await expect(
+    details.getByRole("button", { name: /^Remove connection / }),
+  ).toHaveCount(2);
 });
 
 test("filtered offers keep their own connections as the level changes", async ({
@@ -893,69 +943,64 @@ test("filtered offers keep their own connections as the level changes", async ({
 }) => {
   test.setTimeout(60_000);
   await page.goto(list("feats-srd:ZOr1FUlpJj1q6q3H"));
-  await link(page, "Chelaxian Scion archetype feats").click();
+  await link(page, housePool).click();
   await expect(page.getByRole("combobox", { name: "Feat level" })).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
-  const panel = page.getByRole("complementary", { name: "Selected graph entry" });
-  const filter = async (name: string, terms: string[]) => {
+  const panel = graphEntry(page);
+  const filter = async (name: string) => {
     await panel.getByRole("combobox", { name: "Feat level" }).click();
     await options(page).getByRole("option", { name, exact: true }).click();
-    const row = panel
-      .getByRole("link", { name: "Knowledge is Power", exact: true })
-      .locator("xpath=ancestor::li[1]");
-    for (const term of terms) await expect(row).toContainText(term);
-    if (terms.length === 1)
-      await expect(row).not.toContainText(
-        terms[0] === "Leroung" ? "Charthagnion" : "Leroung",
-      );
+    await expect(panel.getByTitle(name, { exact: true })).toBeVisible();
   };
-  const card = page
-    .locator("[data-graph-node]")
-    .filter({ hasText: "Knowledge is Power" });
-  const draw = panel.getByRole("button", { name: "Draw Knowledge is Power in graph" });
-  const remove = panel.getByRole("button", {
-    name: "Remove Knowledge is Power from graph",
-  });
-  await filter("At level 4", ["Leroung"]);
-  await draw.click();
-  await expect(remove).toBeVisible();
-  await filter("At level 8", ["Charthagnion"]);
-  await expect(draw).toBeVisible();
-  await draw.click();
+  const card = graphCard(page, houseFeat);
+  const explore = panel.getByRole("link", { name: "Explore from here" });
+  const all = await previewHouseFeat(page, "any");
+  await closePicker(page);
+  await filter("At level 4");
+  const four = await previewHouseFeat(page, 4);
+  await drawGraph(page, houseFeat);
+  const details = await houseDetails(page);
+  await expectHouseOffers(details, 4);
+  await expect(
+    details.getByRole("button", { name: /^Remove connection / }),
+  ).toBeVisible();
+  await details.getByRole("button", { name: "Back to graph entry" }).click();
+  await filter("At level 8");
+  const eight = await previewHouseFeat(page, 8);
+  expect(new Set([all, four, eight]).size).toBe(3);
+  await drawGraph(page, houseFeat);
   await expect(card).toHaveCount(1);
-  await panel
-    .getByRole("button", { name: "Follow Knowledge is Power in graph" })
-    .click();
+  await followPeer(page, houseFeat);
+  await expect(explore).toHaveAttribute("href", eight);
+  await page.getByText("List", { exact: true }).click();
+  await expect(page).toHaveURL(eight.replace("view=graph", "view=list"));
   const origin = page.getByRole("region", { name: "Available through", exact: true });
   await expect(origin).toContainText("Charthagnion");
   await expect(origin).not.toContainText("Leroung");
-  await page.getByText("List", { exact: true }).click();
-  await expect(page).toHaveURL(/view=list/);
-  await expect(origin).toContainText("Charthagnion");
-  await expect(origin).not.toContainText("Leroung");
   await page.getByText("Graph", { exact: true }).click();
-  await panel
-    .getByRole("button", { name: "Follow Chelaxian Scion archetype feats in graph" })
-    .click();
+  await followPeer(page, housePool);
   await expect(panel).toContainText("At level 8");
-  const returnToPool = panel.getByRole("button", {
-    name: "Follow Chelaxian Scion archetype feats in graph",
-  });
   await card.click();
-  await expect(origin).toContainText("Charthagnion");
-  await expect(origin).not.toContainText("Leroung");
-  await returnToPool.click();
-  await filter("Any level", ["Leroung", "Charthagnion"]);
+  await expect(explore).toHaveAttribute("href", eight);
+  await followPeer(page, housePool);
+  await filter("Any level");
   await card.click();
-  await expect(origin).toContainText("Offered level 4 · Leroung");
-  await expect(origin).toContainText("Offered level 8 · Charthagnion");
-  await returnToPool.click();
-  await filter("At level 8", ["Charthagnion"]);
-  await remove.click();
-  await expect(draw).toBeVisible();
+  await expect(explore).toHaveAttribute("href", all);
+  await followPeer(page, housePool);
+  await filter("At level 8");
+  await expectHouseOffers(await houseDetails(page), "any");
+  await details
+    .getByRole("button", {
+      name: "Remove connection Offers at level 8 · Chelaxian Scion Dedication",
+    })
+    .click();
+  await expect(details).toBeHidden();
   await expect(card).toHaveCount(1);
-  await filter("Any level", ["Leroung", "Charthagnion"]);
-  await remove.click();
+  await previewHouseFeat(page, 8);
+  await closePicker(page);
+  await filter("Any level");
+  await expectHouseOffers(await houseDetails(page), 4);
+  await details.getByRole("button", { name: /^Remove connection / }).click();
   await expect(card).toHaveCount(0);
 });
 
@@ -963,7 +1008,7 @@ test("exact levels select the matching house for the same archetype feat", async
   page,
 }) => {
   await page.goto(list("feats-srd:ZOr1FUlpJj1q6q3H"));
-  await link(page, "Chelaxian Scion archetype feats").click();
+  await link(page, housePool).click();
   const members = page.getByRole("region", { name: "Options", exact: true });
   for (const [level, house, other] of [
     [4, "Leroung", "Charthagnion"],
@@ -983,15 +1028,8 @@ test("exact levels select the matching house for the same archetype feat", async
     await expect(feat).toContainText("Printed level 6");
   }
   await page.getByText("Graph", { exact: true }).click();
-  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-  const filtered = inspector.getByRole("region", { name: "Options", exact: true });
-  await expect(filtered).toContainText("At level 8");
-  const feat = filtered
-    .getByRole("link", { name: "Knowledge is Power", exact: true })
-    .locator("xpath=ancestor::li[1]");
-  await expect(feat).toContainText("Charthagnion");
-  await expect(feat).toContainText("Printed level 6");
-  await expect(feat).not.toContainText("Leroung");
+  await expect(graphEntry(page)).toContainText("At level 8");
+  await previewHouseFeat(page, 8);
 });
 
 test("Shadow Illusion uses its offered level in each archetype collection while retaining its printed level", async ({
@@ -1061,11 +1099,12 @@ test("Ancient Elf explains the class restriction without an inventory question",
   await expect(link(page, "Wizard Dedication")).toBeVisible();
   await expect(picker(page, "Your class")).toHaveCount(0);
   await page.getByText("Graph", { exact: true }).click();
+  await expect(graphEntry(page).locator(rule)).toBeVisible();
+  const wizard = await quickEntry(page, "Wizard Dedication");
   await expect(
-    page.getByRole("button", { name: "Draw Wizard Dedication in graph" }),
+    wizard.getByRole("button", { name: /^Wizard Dedication\b/ }),
   ).toBeVisible();
   await expect(rule).toHaveCount(1);
-  await expect(options.locator(rule)).toBeVisible();
   await expect(picker(page, "Your class")).toHaveCount(0);
 });
 
@@ -1115,8 +1154,17 @@ test("Implement benefits retain their requirements without asking for inventory"
     for (const name of ["Amulet", "Bell"])
       await expect(link(page, "Adept Benefit (" + name + ")")).toBeVisible();
     await page.getByText("Graph", { exact: true }).click();
-    const panel = page.getByRole("complementary", { name: "Selected graph entry" });
-    await expect(panel.getByText(requirement, { exact: true })).toBeVisible();
+    const panel = await openQuick(page);
+    for (const name of ["Amulet", "Bell"]) {
+      await panel.getByRole("textbox").fill(name);
+      const option = panel.getByRole("region", {
+        name: new RegExp(" with " + name + "$"),
+      });
+      await expect(option.getByText(requirement, { exact: true })).toBeVisible();
+      await expect(
+        option.getByText("Adept Benefit (" + name + ")", { exact: true }),
+      ).toBeVisible();
+    }
     await expect(controls(page)).toHaveCount(0);
   }
 });

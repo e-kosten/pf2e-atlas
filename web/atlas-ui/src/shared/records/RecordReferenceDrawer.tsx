@@ -6,7 +6,6 @@ import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
 import { ConfigProvider, Spin } from "antd";
 import { GitFork, ListTree } from "lucide-react";
-import { sameSelection } from "../filters/linkPredicates";
 import type { GraphQuickRead } from "./PreparedContent";
 import {
   progressionDestination,
@@ -32,7 +31,11 @@ import { RecordPresentationIdentity } from "./RecordPresentation";
 import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
 import { DocumentIdentityHeader } from "./DocumentIdentityHeader";
-import { journalPageNavigation, readingNavigationForUrl } from "./readingUrlNavigation";
+import {
+  journalPageNavigation,
+  matchesReadingSelection,
+  readingNavigationForUrl,
+} from "./readingUrlNavigation";
 import {
   isArtifactGenerationChanged,
   useRejectedReferenceGeneration,
@@ -126,7 +129,7 @@ export function RecordReferenceDrawer({
     destination.kind === "record" &&
     !error &&
     detail.artifact_generation === origin.quickRead.generation &&
-    sameSelection(origin.quickRead.navigation, detail.selected)
+    matchesReadingSelection(origin.quickRead.navigation, detail)
       ? origin.quickRead
       : undefined;
   const compact = quickRead?.preview;
