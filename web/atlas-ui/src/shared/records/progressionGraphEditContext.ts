@@ -9,6 +9,7 @@ type Edits = {
   picker: ReturnType<typeof useQuickPicker>;
   graph: ReturnType<typeof useProgressionGraph>;
   operate: ReturnType<typeof useGraphCanvasCommands>["operate"];
+  focusEndpoint: (id: string) => void;
   inspect: (id: string) => void;
 };
 export const GraphEdits = createContext<Edits | null>(null);

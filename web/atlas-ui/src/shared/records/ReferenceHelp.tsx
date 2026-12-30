@@ -23,6 +23,8 @@ export type ReferenceHelpHandoff = (
   anchor: HTMLElement,
   start: (finish: ReferenceHelpReturn) => void,
 ) => void;
+// A history visit can reopen a drawer after the original opener is gone.
+export const ReferenceDrawerVisible = createContext(false);
 const HelpContext = createContext<{
   onHelp?: ReferenceHelpHandler;
   onReference?: RecordReferenceHandler;

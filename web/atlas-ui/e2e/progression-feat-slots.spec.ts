@@ -810,6 +810,56 @@ test("quick-add lets a second book replace a pending read and keeps the original
   }
 });
 
+for (const exit of ["Escape", "Close"]) {
+  test(
+    "exhausting both directions returns focus to Fast Recovery on " + exit,
+    async ({ page }) => {
+      await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+      await scheduled(page, "General", 7);
+      await page.getByText("Graph", { exact: true }).click();
+      await draw(page, "Fast Recovery", "Fighter · General feat · Level 7");
+      const picker = await openQuick(page, "Fast Recovery");
+      await picker.getByRole("button", { name: /^Constitution \+2/ }).click();
+      await picker.getByRole("button", { name: "Add 2 for Declared grants" }).click();
+      await expect(picker).toContainText("All connections shown");
+      if (exit === "Escape") await picker.getByRole("textbox").press("Escape");
+      else await closeQuick(picker);
+      await expect(card(page, "Fast Recovery")).toBeFocused();
+      await expect(
+        page.getByRole("button", { name: "Add connections for Fast Recovery" }),
+      ).toHaveCount(0);
+    },
+  );
+}
+
+test("an older book reopened by Forward covers the current picker without replacing its search", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const slot = "Fighter · General feat · Level 7";
+  const picker = await openQuick(page, slot);
+  const search = picker.getByRole("textbox");
+  await search.fill("Natural Medicine");
+  const book = picker.getByRole("link", { name: "Preview Natural Medicine" });
+  await book.click();
+  const drawer = page.getByRole("dialog", { name: "Natural Medicine", exact: true });
+  await expect(drawer).toBeVisible();
+  await page.goBack();
+  await expect(book).toBeFocused();
+  await closeQuick(picker);
+  await openQuick(page, slot);
+  await search.fill("Numb to Death");
+  await page.goForward();
+  await expect(drawer).toBeVisible();
+  await expect(picker).toHaveJSProperty("inert", true);
+  await page.keyboard.press("Escape");
+  await expect(picker).toHaveJSProperty("inert", false);
+  await expect(search).toHaveValue("Numb to Death");
+});
+
 test("adding while a book is pending retires the old preview and keeps the picker usable", async ({
   page,
 }) => {

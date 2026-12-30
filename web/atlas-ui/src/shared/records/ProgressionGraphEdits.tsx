@@ -24,6 +24,8 @@ import { isPrimaryActivation } from "../../app/navigation";
 import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { InlineIconButton } from "../ui/actions/InlineAction";
 import { previewTicket, QuickRuleView } from "./ProgressionQuickPreview";
+import { ReferenceHelpProvider } from "./ReferenceHelp";
+import type { RecordReferenceHandler } from "./PreparedContent";
 import { ProgressionReadLink } from "./ProgressionRelationship";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { ErrorNotice } from "../feedback/ErrorNotice";
@@ -164,24 +166,21 @@ export function CardMenu({
 }
 
 export function QuickAdd({ id, label }: { id: string; label: string }) {
-  const { graph, picker } = useGraphEdits();
+  const { graph, picker, focusEndpoint } = useGraphEdits();
   const descriptionId = useId();
   const removal = useGraphRemoval();
   const button = useRef<HTMLButtonElement>(null);
   const request = picker.request?.id === id ? picker.request : undefined;
   const states = graph.branches.get(id);
-  if (
-    removal?.active ||
-    (!request &&
-      states?.size &&
-      [...states.values()].every((s) => s.status === "exhausted"))
-  )
-    return null;
+  const exhausted =
+    states?.size && [...states.values()].every((s) => s.status === "exhausted");
+  if (removal?.active || (!request && exhausted)) return null;
   const directions = graphAddDirections(graph, id);
   const description = graphAddDescription(directions);
   const close = () => {
     picker.dismiss();
-    button.current?.focus({ preventScroll: true });
+    if (exhausted) focusEndpoint(id);
+    else button.current?.focus({ preventScroll: true });
   };
   return (
     <>
@@ -355,12 +354,34 @@ function QuickChoices({
   const [revealed, setRevealed] = useState(!!request.commit);
   const reveal = revealed || !loading || delayed || !!target;
   if (reveal && !revealed) setRevealed(true);
-  const sections = reveal && source ? graph.quickCatalog : [];
+  const sections = useMemo(
+    () => (reveal && source ? graph.quickCatalog : []),
+    [reveal, source, graph.quickCatalog],
+  );
   const entries = sections.flatMap((s) => s.entries);
   const rule = request.rule;
   const ruleEntry = rule && entries.find((entry) => entry.key === rule.key);
   const returnBook = useRef<string | undefined>(undefined);
-  const ruleLink = useRef<HTMLElement | undefined>(undefined);
+  const sourceLink = useRef<HTMLElement | undefined>(undefined);
+  const readSource: RecordReferenceHandler | undefined =
+    readChoice &&
+    ((record, trigger, navigation, landing) => {
+      if (!navigation || graph.batchPending) return;
+      sourceLink.current = trigger;
+      const key = rule?.key ?? JSON.stringify(["source", navigation, landing]);
+      remember();
+      readChoice(record, trigger, navigation, landing, {
+        kind: "progression-graph",
+        linkKey: key,
+        rememberHandoff: remember,
+        quickRead: {
+          navigation,
+          generation: graph.generation,
+          label: ruleEntry?.title ?? label,
+          update: picker.read(key),
+        },
+      });
+    });
   const back = () => {
     if (!rule) return;
     returnBook.current = rule.key;
@@ -427,11 +448,14 @@ function QuickChoices({
   const reader = request.reader;
   useLayoutEffect(() => {
     if (!list.current) return;
-    if (rule) {
-      if (reader?.state === "return" && ruleLink.current?.isConnected)
-        ruleLink.current.focus({ preventScroll: true });
+    if (reader?.state === "return" && !reader.book && sourceLink.current) {
+      const trigger = sourceLink.current;
+      sourceLink.current = undefined;
+      if (!rule) list.current.scrollTop = positionRef.current.top;
+      (trigger.isConnected ? trigger : input.current)?.focus({ preventScroll: true });
       return;
     }
+    if (rule) return;
     const key =
       returnBook.current ??
       (reader?.state === "return" && reader.book ? reader.key : undefined);
@@ -548,15 +572,31 @@ function QuickChoices({
       className="progression-graph__quick-panel"
       data-waiting={!reveal || undefined}
       data-picker={id}
-      inert={reader?.state === "presented"}
+      inert={picker.covered || reader?.state === "presented"}
       role="dialog"
       aria-label={"Add connections for " + label}
       onKeyDownCapture={(event) => {
-        if (
-          event.key === "Escape" &&
-          reader?.state !== "pending" &&
-          event.currentTarget.contains(event.target as Node)
-        ) {
+        if (!event.currentTarget.contains(event.target as Node)) return;
+        if (event.key === "Tab" && rule) {
+          const controls = [
+            ...event.currentTarget.querySelectorAll<HTMLElement>(
+              "a[href],button,input,select,textarea,[tabindex]",
+            ),
+          ].filter(
+            (el) =>
+              el.tabIndex >= 0 &&
+              !el.matches(":disabled") &&
+              el.getClientRects().length > 0,
+          );
+          if (
+            event.target ===
+            (event.shiftKey ? controls[0] : controls[controls.length - 1])
+          ) {
+            event.preventDefault();
+            (event.shiftKey ? controls[controls.length - 1] : controls[0])?.focus();
+          }
+        }
+        if (event.key === "Escape" && reader?.state !== "pending") {
           event.preventDefault();
           event.stopPropagation();
           if (rule) back();
@@ -575,25 +615,7 @@ function QuickChoices({
           }
           back={back}
           close={close}
-          onReference={
-            readChoice &&
-            ((record, trigger, navigation, landing) => {
-              if (!navigation) return;
-              ruleLink.current = trigger;
-              remember();
-              readChoice(record, trigger, navigation, landing, {
-                kind: "progression-graph",
-                linkKey: rule.key,
-                rememberHandoff: remember,
-                quickRead: {
-                  navigation,
-                  generation: graph.generation,
-                  label: ruleEntry.title,
-                  update: picker.read(rule.key),
-                },
-              });
-            })
-          }
+          onReference={readSource}
         />
       )}
       <div
@@ -675,15 +697,17 @@ function QuickChoices({
             };
           }}
         >
-          {visible.map((section) => (
-            <ConnectionSection
-              key={section.key}
-              section={section}
-              actions={actions}
-              collapsible={collapse}
-              reveal={handoff?.parent.key === section.key ? handoff : undefined}
-            />
-          ))}
+          <ReferenceHelpProvider onReference={readSource}>
+            {visible.map((section) => (
+              <ConnectionSection
+                key={section.key}
+                section={section}
+                actions={actions}
+                collapsible={collapse}
+                reveal={handoff?.parent.key === section.key ? handoff : undefined}
+              />
+            ))}
+          </ReferenceHelpProvider>
           {source?.ambiguous ? (
             <Button
               type="link"

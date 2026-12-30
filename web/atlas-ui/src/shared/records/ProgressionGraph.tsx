@@ -1424,6 +1424,7 @@ function GraphWorkspace({
             picker,
             operate,
             readChoice: onReference,
+            focusEndpoint,
             inspect: (id) => {
               setHidden(false);
               select(id);

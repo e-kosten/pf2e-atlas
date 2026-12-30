@@ -2,6 +2,8 @@ import { expect, test, type Locator } from "@playwright/test";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 import { decodeSearchStateFromParams } from "../src/shared/filters/searchState";
 
+import { openQuick } from "./progressionGraph";
+
 const dream = "classfeatures:8dAm3ULUqaK4N5a7";
 const parallel = "feats-srd:KgD26HpSrKyciB8f";
 const progression = (key: string, view = "list") =>
@@ -349,6 +351,28 @@ test("a dedication mind keeps both cantrip decisions without the class spell gra
   await expect(inspector).toContainText("Psychic class spells");
   await expect(inspector).toContainText("Astral Rain");
   await expect(inspector).toContainText("Parallel Breakthrough");
+});
+
+test("a contribution source covers the picker and returns to the initiating link", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(progression(dream, "graph"));
+  const picker = await openQuick(page, "The Tangible Dream");
+  const search = picker.getByRole("textbox");
+  await search.fill("Imaginary Weapon");
+  const source = picker.getByRole("link", {
+    name: "Read Psi Development",
+    exact: true,
+  });
+  await source.press("Enter");
+  const drawer = page.getByRole("dialog", { name: /^Psi Development/ });
+  await expect(drawer).toBeVisible();
+  await expect(picker).toHaveJSProperty("inert", true);
+  await page.keyboard.press("Escape");
+  await expect(source).toBeFocused();
+  await expect(search).toHaveValue("Imaginary Weapon");
+  await expect(picker).toHaveJSProperty("inert", false);
 });
 
 test("the two feat choices and the class grant to Imaginary Weapon stay independent", async ({

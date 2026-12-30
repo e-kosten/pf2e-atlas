@@ -1301,6 +1301,14 @@ test("can read a specific offer before drawing it and returns focus to that offe
   const details = providers.getByRole("region", {
     name: "Preview Wrestler archetype feats",
   });
+  const back = providers.getByRole("button", { name: "Back", exact: true });
+  await expect(back).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(
+    details.getByRole("link", { name: "Explore from Wrestler archetype feats" }),
+  ).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(back).toBeFocused();
   await expect(details.getByText("Offers at level 4", { exact: true })).toBeVisible();
   await expect(details.getByText("Printed level 2", { exact: true })).toBeVisible();
   await expect(canvas.locator(".x6-edge")).toHaveCount(0);

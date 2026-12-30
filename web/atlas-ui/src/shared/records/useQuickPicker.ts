@@ -1,7 +1,15 @@
-import { useMemo, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import {
+  useContext,
+  useMemo,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type RefObject,
+} from "react";
 import type { useProgressionGraph } from "./progressionGraphSession";
 import type { ListTarget } from "./ProgressionListLayout";
 import type { PreviewTicket } from "./ProgressionQuickPreview";
+import { ReferenceDrawerVisible } from "./ReferenceHelp";
 import type { GraphQuickRead } from "./PreparedContent";
 
 type Graph = ReturnType<typeof useProgressionGraph>;
@@ -38,6 +46,7 @@ export type PickerRequest = PickerDraft & {
 export function useQuickPicker(graph: Graph) {
   const { frame, bookmark, setDemand, staleError } = graph;
   const visit = graph.visitKey;
+  const covered = useContext(ReferenceDrawerVisible);
   const [request, setRequest] = useState<PickerRequest>();
   // Only the submitter may carry an open picker over a change of model.
   // The query cache can publish the new frame after the local state update.
@@ -150,6 +159,7 @@ export function useQuickPicker(graph: Graph) {
     read,
     show,
     request: active,
+    covered,
     added: (version: symbol, feedback: string) => {
       if (!active) return;
       setRequest((old) =>
@@ -181,7 +191,10 @@ export function useQuickPicker(graph: Graph) {
       );
     },
     dismiss: (outside = false) => {
-      if (outside && (transferring.current || active?.reader?.state === "presented"))
+      if (
+        outside &&
+        (transferring.current || covered || active?.reader?.state === "presented")
+      )
         return;
       active?.reader?.cancel?.();
       setRequest((old) => (old?.ticket === active?.ticket ? undefined : old));
