@@ -860,6 +860,14 @@ test("a sparse archetype starts on acquisition without assigning a class level",
   await page.goto(progression("feats-srd:SHUfHzElHZPXJFiP", "list"));
   const section = page.locator(".spell-offer").first();
   await expect(section).toContainText("When you gain a rank-1 slot on acquisition.");
+  await expect(
+    section.getByText(/Each time you gain a spell slot of a new rank/),
+  ).toHaveCount(1);
+  await expect(
+    section.getByRole("link", { name: "Read Basic Wizard Spellcasting" }),
+  ).toHaveCount(1);
+  for (const rank of [1, 2, 3])
+    await expect(section).toContainText("1 rank-" + rank + " spell slot.");
   await expect(section.getByRole("button", { name: "Previous level" })).toBeDisabled();
   const next = section.getByRole("button", { name: "Next level" });
   await next.click();
@@ -964,16 +972,118 @@ test("a delayed tradition read keeps sources in place and shows complete named p
   expect(called).toBe(2);
 });
 
+for (const host of ["standalone", "embedded"]) {
+  test(
+    host +
+      " Wizard keeps one independent learning link and returns to the inspected level",
+    async ({ page }) => {
+      const wizard = "classfeatures:S6WW4Yyg4XonXGHD";
+      await page.goto(
+        host === "standalone"
+          ? progression(wizard)
+          : "/records/" + wizard + "?record_view=explore&record_tab=progression",
+      );
+      const action = page.getByRole("link", { name: "Learn a Spell", exact: true });
+      await expect(action).toHaveCount(1);
+      await expect(action).toHaveAttribute(
+        "href",
+        /records\/actionspf2e(:|%3A)Q5iIYCFdqJFM31GW/,
+      );
+      const row = page
+        .getByRole("button", { name: "Inspect level 5", exact: true })
+        .first();
+      await row.click();
+      await expect(action).toHaveCount(1);
+      await expect(
+        page.getByText(/On a successful check, you can add an arcane spell/),
+      ).toBeVisible();
+      await expect(
+        page.getByText(
+          /Spellcasting rules|Cantrips automatically heighten|Prepare spells from your book in available slots/,
+        ),
+      ).toHaveCount(0);
+      await expect(
+        page
+          .getByRole("group", { name: "Spell details" })
+          .getByRole("link", { name: "Learn a Spell" }),
+      ).toHaveCount(0);
+      await action.click();
+      await expect(page.getByRole("dialog")).toContainText("Critical Failure");
+      await page.keyboard.press("Escape");
+      await expect(action).toBeFocused();
+      await expect(row).toHaveAttribute("aria-pressed", "true");
+    },
+  );
+}
+test("reference-only effects leave a readable source without empty headings", async ({
+  page,
+}) => {
+  await page.route("**/api/records/progression", async (route) => {
+    const request = route.request().postDataJSON();
+    if (!request.list_page || request.read.scope !== "outcomes")
+      return route.continue();
+    const response = await route.fetch();
+    const json = await response.json();
+    for (const { route: link } of json.result.page.links)
+      link.outcome.presentation.spell_placement = { kind: "reference_only" };
+    await route.fulfill({ response, json });
+  });
+  await page.goto(progression("actionspf2e:Q5iIYCFdqJFM31GW"));
+  const body = page.locator(".record-progression").first();
+  await expect(body).toContainText("No linked progression is available");
+  await expect(body.getByRole("heading", { name: "Spellcasting" })).toHaveCount(0);
+  await body.getByRole("link", { name: "Read Learn a Spell", exact: true }).click();
+  await expect(page.getByRole("dialog")).toContainText("Critical Failure");
+});
+
+test("learning requires instruction, and a successful check uses a previous source", async ({
+  page,
+}) => {
+  await page.goto(progression("actionspf2e:Q5iIYCFdqJFM31GW"));
+  await expect(
+    page.getByText(
+      /Requires the appropriate tradition and skill, instruction or writing/,
+    ),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/Success allows learning under your casting source/),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator(".spell-changes")
+      .getByRole("link", { name: "Learn a Spell", exact: true }),
+  ).toHaveCount(0);
+});
+test("a school keeps its extra preparations and initial pool, and substitution keeps its condition", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:E4GZDMn4DYk6qSEV"));
+  await expect(page.getByText(/Prepare 1 additional curriculum cantrip/)).toBeVisible();
+  await expect(
+    page.getByText(/1 additional curriculum spell per available rank through rank 9/),
+  ).toBeVisible();
+  await expect(page.getByText(/1 Focus Point.*up to 3 points/)).toBeVisible();
+  await expect(page.getByText(/Focus spells heighten to half/)).toHaveCount(0);
+  await page.goto(progression("classfeatures:QzWXMCSGNfvvpYgF"));
+  await expect(
+    page.getByText(/Spend 10 minutes to replace 1 prepared spell/),
+  ).toContainText("Interruption leaves the original prepared");
+});
 test("Bard keeps one source and the Occult list distinguishes additional and alternative requirements", async ({
   page,
 }) => {
   await page.goto(progression("classfeatures:fEOj0eOBe34qYdAa"));
-  const rules = page.locator(".spell-list-rules");
-  await expect(rules.locator("li")).toHaveCount(4);
-  await expect(rules.getByRole("link")).toHaveCount(1);
   await expect(
-    rules.getByRole("link", { name: "Read Bard Spellcasting" }),
+    page.getByText(/Learn a heightened version at its own rank/),
   ).toBeVisible();
+  const swaps = page.getByText(/When gaining a level and learning spells/);
+  await expect(swaps).toContainText("same rank, including a cantrip");
+  await expect(swaps).toContainText("during downtime");
+  await expect(page.getByText("Spellcasting rules", { exact: true })).toHaveCount(0);
+  await expect(page.getByText(/Cantrips automatically heighten/)).toHaveCount(0);
+  await expect(
+    page.getByRole("link", { name: "Read Bard Spellcasting", exact: true }),
+  ).toHaveCount(1);
   await page.getByRole("link", { name: "Occult spells", exact: true }).click();
   await expect(
     page
@@ -1004,7 +1114,7 @@ test("school rules share identical searches and retain different rank and focus 
   page,
 }) => {
   await page.goto(progression("classfeatures:5rFzX6JK6CXLFxUP"));
-  const rules = page.locator(".spell-list-rules");
+  const rules = page.locator(".spell-changes");
   await expect(
     rules.getByRole("link", { name: /Search all six elements/ }),
   ).toHaveCount(1);

@@ -2234,8 +2234,12 @@ In both List hosts, show all named spells and targets with the remaining
 requirements. Keep the outline independent of the active result height.
 Use the confirmed unscoped list for tradition-wide links. Keep its access
 sources and Search link usable during prerequisite loading and recovery.
-Present rules on the source feature or feat. Share a read action only
-for identical landings within the same rule group. For casting conditions
+Use the outgoing List's `spell_placement` to keep independent acquisition
+and changes beside their benefits, outside the live level detail and before
+prerequisite paths. Keep reference-only instructions in Read. Preserve
+explicit evidence visits and any continuation or retry even when no visible
+effect remains. Share a read action only for identical landings in the
+same context. For casting conditions
 use the service’s matched path before separating additional requirements.
 Keep alternatives and qualified requirements intact. Graph keeps its
 separate inspector controls.

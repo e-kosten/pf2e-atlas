@@ -507,6 +507,9 @@ fn record_page(
     } else {
         choices::attach_spell_offers(retrieval, &key, &mut result)?;
     }
+    if options.list_page {
+        outcomes::spells::place(retrieval, &key, &mut result)?;
+    }
     let mut prerequisite_branches = options
         .include_prerequisite_branches
         .then(|| prerequisite_branches::project(retrieval, &key, &mut result))

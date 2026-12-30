@@ -218,7 +218,7 @@ export function RequirementProgression({
           ) : overview.spellcasting_index ? (
             <p role="status">
               This spellcasting overview has been removed. Find a class feature or feat
-              to see its spellcasting rules.
+              to see what it grants or changes.
             </p>
           ) : (
             <RequirementListVisit

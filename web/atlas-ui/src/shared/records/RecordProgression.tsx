@@ -14,6 +14,7 @@ import {
 import { optionInstructions, section as describeSection } from "./progressionSections";
 import { lazy, Suspense, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
+import { ReadRecord } from "./ProgressionRelationship";
 import type { RecordNavigationView } from "../../generated/atlas";
 import {
   isArtifactGenerationChanged,
@@ -404,11 +405,28 @@ function ProgressionList({
       ),
     });
   }
+  const parts = [...fixed, ...connections.parts];
+  const empty =
+    !connections.pending &&
+    !connections.providersPending &&
+    !qualifications?.length &&
+    parts.every((part) => !part.body) &&
+    path.isSuccess &&
+    !path.data.controls?.length &&
+    !path.data.exits?.length &&
+    !path.data.label &&
+    !path.data.empty_reason;
   return (
     <div className="record-progression">
+      {empty && (
+        <p>
+          No linked progression is available for this record.{" "}
+          <ReadRecord navigation={selection} label={"Read " + data.record.title} />
+        </p>
+      )}
       <ProgressionPathSections
         generation={context.generation}
-        parts={[...fixed, ...connections.parts]}
+        parts={parts}
         target={target}
         context={path.data}
       >

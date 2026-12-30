@@ -21743,6 +21743,10 @@
           },
           "reverse_heading": {
             "$ref": "#/components/schemas/ProgressionOutcomeSection"
+          },
+          "spell_placement": {
+            "$ref": "#/components/schemas/SpellPlacement",
+            "description": "Normal outgoing List placement only. The original effect and evidence\nremain available for addressed visits and other consumers."
           }
         },
         "required": [
@@ -34454,6 +34458,133 @@
             },
             "required": [
               "rank",
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SpellPlacement": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "reference_only"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "acquisition"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "selection_term"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "replacement"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "capacity"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "change"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "initial_pool"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "activity": {
+                "$ref": "#/components/schemas/ProgressionRecordView"
+              },
+              "kind": {
+                "enum": [
+                  "independent_learning"
+                ],
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "text",
               "kind"
             ],
             "type": "object"

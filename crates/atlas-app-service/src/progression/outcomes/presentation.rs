@@ -89,6 +89,7 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
         group_id: id.into(),
         order: path.ordinal,
         layout: Layout::Single,
+        spell_placement: None,
     };
     match &path.outcome {
         Effect::Proficiency(_) => {

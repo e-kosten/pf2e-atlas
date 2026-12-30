@@ -369,9 +369,11 @@ Dispel**, which requires the spell in your repertoire. That link also
 appears for a qualifying bard repertoire choice. A wizard spellbook
 choice can include Dispel Magic in Search without showing this link.
 
-Read **Spellcasting rules** on the feature or feat that supplies them.
-For example, **Bard Spellcasting** explains repertoire changes. Use the
-book icon to open the source. If an older link opens a removed overview,
+On **Wizard Spellcasting**, follow **Learn a Spell** below the schedule
+to read how to add a spell between levels. On **Bard Spellcasting**,
+look below the repertoire choices for when you can swap or retrain a
+spell. Use the book icon to read the full feature, including how to
+prepare or cast spells. If an older link opens a removed overview,
 choose **Find subject** and search for the feature or feat.
 
 Use the **Search** link beside an allowance to see all its potential

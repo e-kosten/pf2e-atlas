@@ -250,6 +250,7 @@ export function ProgressionCasting({
   compact = false,
   onReference,
   detail,
+  changes,
   paths,
   reverse = false,
 }: {
@@ -259,6 +260,7 @@ export function ProgressionCasting({
   compact?: boolean;
   onReference?: RecordReferenceHandler;
   detail?: Detail;
+  changes?: ReactNode;
   paths?: Detail;
   reverse?: boolean;
 }) {
@@ -468,6 +470,7 @@ export function ProgressionCasting({
           </div>
         )}
       </div>
+      {changes}
       {!compact && selected && paths?.(selected, current, change)}
     </div>
   );

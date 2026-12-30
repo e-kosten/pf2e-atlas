@@ -1000,6 +1000,7 @@ pub(super) fn diagnostic(
 }
 
 mod presentation;
+pub(super) mod spells;
 pub(super) use presentation::{presentation, section};
 mod grants;
 pub(super) use grants::{RankBlock, grant_view};

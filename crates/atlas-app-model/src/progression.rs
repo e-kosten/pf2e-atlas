@@ -855,6 +855,32 @@ pub struct ProgressionOutcomePresentation {
     pub group_id: String,
     pub order: usize,
     pub layout: ProgressionOutcomeLayout,
+    /// Normal outgoing List placement only. The original effect and evidence
+    /// remain available for addressed visits and other consumers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_placement: Option<SpellPlacement>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SpellPlacement {
+    ReferenceOnly,
+    Acquisition,
+    SelectionTerm,
+    Replacement,
+    Capacity,
+    Change,
+    InitialPool {
+        text: String,
+    },
+    IndependentLearning {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        activity: Option<Box<ProgressionRecordView>>,
+        text: String,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]

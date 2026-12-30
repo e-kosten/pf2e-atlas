@@ -1,0 +1,308 @@
+//! Place prepared spell effects in the outgoing List. Classification here must
+//! never remove a route or change a grant, a receipt or its qualifications.
+use super::super::{display_level, navigation, record_identity, record_summaries};
+use crate::AppServiceResult;
+use atlas_app_model::{
+    ProgressionPathAccessKind, ProgressionPathAccessView, ProgressionPathDirection,
+    ProgressionRecordView, ProgressionResult, SpellPlacement as Place,
+};
+use atlas_domain::{
+    Advancement, CastingMode, Effect, RecordKey, SpellAdvancement,
+    SpellAdvancementEffect as Benefit, SpellAmount as Amount, SpellChange as Change,
+    SpellDuration as Duration, SpellLimit as Limit, SpellOrigin, SpellPool as Pool,
+    SpellRank as Rank, SpellRecipient, SpellRule, SpellTrigger as Trigger,
+};
+use atlas_search::AtlasRetrievalService;
+
+pub(in crate::progression) fn place(
+    retrieval: &AtlasRetrievalService,
+    provider: &RecordKey,
+    result: &mut ProgressionResult,
+) -> AppServiceResult<()> {
+    let page = match result {
+        ProgressionResult::Graph {
+            direction: ProgressionPathDirection::Outgoing,
+            page,
+            ..
+        } => page,
+        ProgressionResult::Overview(view) => {
+            let Some(page) = view.outgoing.as_mut() else {
+                return Ok(());
+            };
+            page
+        }
+        _ => return Ok(()),
+    };
+    let mut learning = None;
+    for link in &mut page.links {
+        let ProgressionPathAccessView::Relation(route) = &mut link.route else {
+            continue;
+        };
+        let ProgressionPathAccessKind::Effect { outcome } = &mut route.kind else {
+            continue;
+        };
+        let Some(spell) = spell_effect(&outcome.effect) else {
+            continue;
+        };
+        let mut placement = classify(spell);
+        if let Place::IndependentLearning { activity, .. } = &mut placement {
+            let reference = match &learning {
+                Some(loaded) => loaded,
+                None => learning.insert(learning_activity(retrieval, provider)?),
+            };
+            activity.clone_from(reference);
+        }
+        outcome.presentation.spell_placement = Some(placement);
+    }
+    Ok(())
+}
+
+fn spell_effect(effect: &Effect) -> Option<&SpellAdvancement> {
+    let Effect::Advancement(change) = effect else {
+        return None;
+    };
+    let Advancement::Spell(spell) = change.as_ref() else {
+        return None;
+    };
+    Some(spell)
+}
+
+fn classify(spell: &SpellAdvancement) -> Place {
+    match spell.effect {
+        Benefit::Rule { rule } => classify_rule(spell, rule),
+        Benefit::SpellbookCantrips { .. }
+        | Benefit::RepertoireCantrips { .. }
+        | Benefit::InnateCantrip { .. }
+        | Benefit::RepertoireAdditions { .. }
+        | Benefit::SpellbookAdditions { .. }
+        | Benefit::SignatureSpell { .. } => Place::Acquisition,
+        Benefit::SpellSlot { .. }
+        | Benefit::SlotCapacity { .. }
+        | Benefit::PrepareCantrips { .. } => Place::Capacity,
+        Benefit::UnresolvedSchedule => Place::Change,
+    }
+}
+
+// Only suppress the complete ordinary instruction. A different recipient,
+// amount, timing, duration or limit can make the same change a new benefit.
+fn classify_rule(spell: &SpellAdvancement, rule: SpellRule) -> Place {
+    if matches!(rule.origin, SpellOrigin::Class { .. })
+        && spell.tradition == rule.tradition()
+        && spell.level.is_none()
+        && spell.archetype.is_none()
+        && spell.journal.is_none()
+    {
+        let ordinary = SpellRule {
+            origin: rule.origin,
+            recipient: SpellRecipient::Caster,
+            change: rule.change,
+            trigger: Trigger::Acquisition,
+            duration: Duration::Lasting,
+            pool: Pool::None,
+            amount: Amount::Permission,
+            limit: Limit::None,
+            listed_rank: Rank::Unspecified,
+            learned_rank: Rank::Unspecified,
+            cast_rank: Rank::Unspecified,
+            slot_rank: Rank::Unspecified,
+        };
+        match rule.change {
+            Change::Heighten if rule == (SpellRule {
+                learned_rank: Rank::Cantrip, cast_rank: Rank::HalfLevelUp, ..ordinary
+            }) => return Place::ReferenceOnly,
+            Change::Casting if rule == (SpellRule {
+                trigger: Trigger::Cast, limit: Limit::FocusCost { points: 1 },
+                cast_rank: Rank::HalfLevelUp, ..ordinary
+            }) => return Place::ReferenceOnly,
+            Change::FocusPool if rule == (SpellRule {
+                trigger: Trigger::Recovery, amount: Amount::Add { count: 1 },
+                limit: Limit::Refocus, ..ordinary
+            }) => return Place::ReferenceOnly,
+            Change::Preparation if spell.mode == Some(CastingMode::Prepared) && rule == (SpellRule {
+                trigger: Trigger::DailyPreparations, pool: Pool::Known,
+                duration: Duration::UntilPreparation, learned_rank: Rank::Printed,
+                slot_rank: Rank::EachAvailable, ..ordinary
+            }) => return Place::ReferenceOnly,
+            Change::FocusPool if rule == (SpellRule {
+                trigger: Trigger::FirstFocus, amount: Amount::Minimum { count: 1 },
+                limit: Limit::FocusCap { maximum: 3 }, ..ordinary
+            }) => return Place::InitialPool {
+                text: "Your first focus spell starts a shared pool with 1 Focus Point. The pool can hold up to 3 points.".into(),
+            },
+            Change::Learned if spell.mode == Some(CastingMode::Prepared)
+                && spell.tradition == Some(atlas_domain::SpellTradition::Arcane)
+                && rule == (SpellRule {
+                    trigger: Trigger::LearningSuccess, pool: Pool::ChosenSource,
+                    limit: Limit::SuccessfulCheckAndInstruction, ..ordinary
+                }) => return Place::IndependentLearning {
+                    activity: None,
+                    text: "On a successful check, you can add an arcane spell to your spellbook without gaining a level.".into(),
+                },
+            _ => {}
+        }
+    }
+    match rule.change {
+        Change::Heighten if rule.limit == Limit::SignatureVersions => Place::SelectionTerm,
+        Change::Swap | Change::Substitution => Place::Replacement,
+        Change::Capacity | Change::FocusPool | Change::Exchange => Place::Capacity,
+        Change::LearnPermission
+        | Change::Learned
+        | Change::Book
+        | Change::Repertoire
+        | Change::Familiar
+        | Change::Dirge
+        | Change::Signature
+        | Change::Focus
+        | Change::Innate => Place::Acquisition,
+        Change::List
+        | Change::Preparation
+        | Change::Casting
+        | Change::Heighten
+        | Change::Recall
+        | Change::Restriction
+        | Change::Withdrawal
+        | Change::Unknown => Place::Change,
+    }
+}
+
+const LEARN: &str = "actionspf2e:Q5iIYCFdqJFM31GW";
+
+// The link is optional. Check both steps on the published activity itself,
+// without inferring a receipt or consulting declarations at read time.
+fn learning_activity(
+    retrieval: &AtlasRetrievalService,
+    provider: &RecordKey,
+) -> AppServiceResult<Option<Box<ProgressionRecordView>>> {
+    let key = RecordKey::parse(LEARN).expect("valid Learn a Spell identity");
+    if provider == &key {
+        return Ok(None);
+    }
+    let Some(record) = record_summaries(retrieval, [&key])?.remove(&key) else {
+        return Ok(None);
+    };
+    let Some(title) = record.name.as_value() else {
+        return Ok(None);
+    };
+    let page = retrieval.read_outcome_paths(Some(&key), None, 0, 2)?;
+    if page.has_more || !verified_learning(&key, &page.entries) {
+        return Ok(None);
+    }
+    Ok(Some(Box::new(ProgressionRecordView {
+        identity: Some(record_identity(&record)),
+        navigation: navigation(&key, retrieval),
+        title: title.clone(),
+        level: display_level(&record),
+    })))
+}
+
+fn verified_learning(key: &RecordKey, entries: &[atlas_search::OutcomePath]) -> bool {
+    let [a, b] = entries else { return false };
+    if a.address == b.address {
+        return false;
+    }
+    let mut permission = false;
+    let mut success = false;
+    for path in entries {
+        if &path.record != key || path.condition.is_some() {
+            return false;
+        }
+        let Some(spell) = spell_effect(&path.outcome) else {
+            return false;
+        };
+        let Benefit::Rule { rule } = spell.effect else {
+            return false;
+        };
+        if rule.origin != SpellOrigin::PreviousCastingSource
+            || rule.recipient != SpellRecipient::Caster
+            || rule.pool != Pool::ChosenSource
+            || rule.amount != Amount::Permission
+            || rule.limit != Limit::SuccessfulCheckAndInstruction
+            || rule.duration != Duration::Lasting
+        {
+            return false;
+        }
+        match (rule.change, rule.trigger) {
+            (Change::LearnPermission, Trigger::Acquisition) => permission = true,
+            (Change::Learned, Trigger::LearningSuccess) => success = true,
+            _ => return false,
+        }
+    }
+    permission && success
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::progression::qualification_audit::audit_reader;
+
+    #[test]
+    #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+    fn only_verified_learning_and_exact_ordinary_terms_are_condensed() {
+        let reader = audit_reader(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into());
+        let activity = RecordKey::parse(LEARN).unwrap();
+        let book = RecordKey::parse("classfeatures:S6WW4Yyg4XonXGHD").unwrap();
+        assert!(learning_activity(&reader, &activity).unwrap().is_none());
+        assert_eq!(
+            learning_activity(&reader, &book).unwrap().unwrap().title,
+            "Learn a Spell"
+        );
+        let mut paths = reader
+            .read_outcome_paths(Some(&activity), None, 0, 2)
+            .unwrap()
+            .entries;
+        assert!(verified_learning(&activity, &paths));
+        assert!(!verified_learning(&book, &paths));
+        assert!(!verified_learning(&activity, &paths[..1]));
+        let original = paths[1].address;
+        paths[1].address = paths[0].address;
+        assert!(!verified_learning(&activity, &paths));
+        paths[1].address = original;
+        let Effect::Advancement(a) = &mut paths[0].outcome else {
+            panic!()
+        };
+        let Advancement::Spell(spell) = a.as_mut() else {
+            panic!()
+        };
+        let Benefit::Rule { rule } = &mut spell.effect else {
+            panic!()
+        };
+        rule.trigger = Trigger::Retraining;
+        assert!(!verified_learning(&activity, &paths));
+
+        let entries = reader
+            .read_outcome_paths(Some(&book), None, 0, 72)
+            .unwrap()
+            .entries;
+        let mut hidden = 0;
+        for stage in entries.iter().filter_map(|p| spell_effect(&p.outcome)) {
+            if classify(stage) != Place::ReferenceOnly {
+                continue;
+            }
+            hidden += 1;
+            let Benefit::Rule { rule } = stage.effect else {
+                panic!()
+            };
+            for changed in [
+                SpellRule {
+                    recipient: SpellRecipient::Familiar,
+                    ..rule
+                },
+                SpellRule {
+                    duration: Duration::WhileAttuned,
+                    ..rule
+                },
+                SpellRule {
+                    limit: Limit::PriorSelection,
+                    ..rule
+                },
+                SpellRule {
+                    amount: Amount::Add { count: 2 },
+                    ..rule
+                },
+            ] {
+                assert_ne!(classify_rule(stage, changed), Place::ReferenceOnly);
+            }
+        }
+        assert_eq!(hidden, 2);
+    }
+}

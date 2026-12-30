@@ -34,6 +34,62 @@ fn graph(
         .unwrap_or_default()
 }
 
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn only_list_reads_place_spell_effects_and_link_the_verified_activity() {
+    let atlas = Atlas::open();
+    let read = |list_page| {
+        let result = atlas
+            .app
+            .record_progression(
+                ProgressionRequest {
+                    record_key: "classfeatures:S6WW4Yyg4XonXGHD".into(),
+                    artifact_generation: atlas.generation.clone(),
+                    visit_scope: None,
+                    list_page,
+                    read: ProgressionRead::Graph {
+                        direction: Outgoing,
+                        offset: 0,
+                        scope: Some(atlas_app_model::ProgressionConnectionScope::Outcomes),
+                    },
+                },
+                &ReadExecutionContext::uncancellable(),
+            )
+            .unwrap()
+            .result;
+        serde_json::to_value(result).unwrap()
+    };
+    let mut list = read(true);
+    let graph = read(false);
+    let mut references = 0;
+    let mut activities = 0;
+    for link in list["page"]["links"].as_array_mut().unwrap() {
+        let outcome = &mut link["route"]["outcome"];
+        let spell = outcome.get("spell_address").is_some();
+        let placement = outcome["presentation"]
+            .as_object_mut()
+            .unwrap()
+            .remove("spell_placement");
+        assert_eq!(placement.is_some(), spell);
+        if let Some(value) = placement {
+            match value["kind"].as_str().unwrap() {
+                "reference_only" => references += 1,
+                "independent_learning" => {
+                    assert_eq!(
+                        value["activity"]["navigation"]["record_key"],
+                        "actionspf2e:Q5iIYCFdqJFM31GW"
+                    );
+                    activities += 1;
+                }
+                "acquisition" => (),
+                other => panic!("unexpected placement {other}"),
+            }
+        }
+    }
+    assert_eq!((references, activities), (2, 1));
+    assert_eq!(list, graph);
+}
+
 fn reverse(atlas: &Atlas, entry: &ProgressionAccessEntryView, provider: &str, notes: &[String]) {
     let key = &entry.navigation.record_key;
     let incoming = graph(atlas, key, Incoming);

@@ -82,7 +82,7 @@
 }
 .spell-offer a,
 .spell-list-search a.ant-typography,
-.spell-list-rules a.ant-typography,
+.spell-changes a.ant-typography,
 .spell-search-source a,
 .spell-search-note a {
   text-decoration: underline;
@@ -438,7 +438,21 @@
   font-size: 0.875rem;
   color: var(--muted);
 }
-.spell-list-rules > div > strong,
+.spell-changes {
+  margin-block: var(--space-group);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.spell-changes > p {
+  line-height: 1.5;
+  margin: 0;
+}
+.spell-changes > p + p {
+  margin-block-start: var(--space-control);
+}
+.spell-changes > p > a.ant-typography {
+  font: inherit;
+}
 .spell-provider-links a.ant-typography,
 .spell-use strong a.ant-typography {
   font-size: var(--reading-body-size, 1rem);

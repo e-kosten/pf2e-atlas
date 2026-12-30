@@ -8576,6 +8576,27 @@ export type ProgressionOutcomeLayout = {
   stage: string;
 };
 
+export type SpellPlacement = {
+  kind: 'reference_only';
+} | {
+  kind: 'acquisition';
+} | {
+  kind: 'selection_term';
+} | {
+  kind: 'replacement';
+} | {
+  kind: 'capacity';
+} | {
+  kind: 'change';
+} | {
+  kind: 'initial_pool';
+  text: string;
+} | {
+  activity?: ProgressionRecordView;
+  kind: 'independent_learning';
+  text: string;
+};
+
 export interface ProgressionOutcomePresentation {
   group_id: string;
   heading: ProgressionOutcomeSection;
@@ -8583,6 +8604,11 @@ export interface ProgressionOutcomePresentation {
   /** @minimum 0 */
   order: number;
   reverse_heading: ProgressionOutcomeSection;
+  /**
+     * Normal outgoing List placement only. The original effect and evidence
+     * remain available for addressed visits and other consumers.
+     */
+  spell_placement?: SpellPlacement;
 }
 
 /**

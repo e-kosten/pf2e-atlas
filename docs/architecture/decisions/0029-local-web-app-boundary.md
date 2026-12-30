@@ -420,6 +420,15 @@ existing Graph routes and provides recovery for old List links. The
 List-only `spell_index` comparison metadata is removed. Source effects,
 scoped spell choices, spell lists and casting requirements stay distinct.
 
+Outgoing record List reads can include `presentation.spell_placement`
+on spell advancements. The service classifies prepared facts for display
+without changing the effect, its address or its evidence. A reference-only
+instruction remains available for explicit visits. Independent learning can
+link to the published activity only when the current generation confirms
+both permission and success on that activity. Missing proof omits the
+optional link. No declaration lookup or acquisition edge is needed at
+read time. Graph and CLI retain the underlying effects without placement.
+
 Scoped `spell_paths` requests with `list_order` and the unscoped
 `tradition_spell_paths` read order cantrips before ranked spells.
 The service can identify a plain casting leaf by `casting_path` in the

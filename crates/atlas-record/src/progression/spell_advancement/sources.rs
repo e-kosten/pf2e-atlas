@@ -351,6 +351,28 @@ mod tests {
     }
 
     #[test]
+    fn learning_activity_is_uniquely_declared_and_source_bound() {
+        let activities = CATALOG
+            .as_ref()
+            .unwrap()
+            .iter()
+            .filter(|(_, row)| row.kind == Kind::Learn)
+            .map(|(key, _)| key)
+            .collect::<Vec<_>>();
+        let activity = key("actionspf2e:Q5iIYCFdqJFM31GW");
+        assert_eq!(activities, [&activity]);
+        assert!(check(&activity, "wrong").is_err());
+        assert!(
+            check(
+                &activity,
+                "a476d93aedc5f9ce3f94234265685eaa05670a1a343c8bbaa74bcabfe723e6e5"
+            )
+            .unwrap()
+            .is_some()
+        );
+    }
+
+    #[test]
     fn each_extension_uses_the_parent_budget_and_cannot_invent_extra_picks() {
         let mut extensions = 0;
         let mut named = 0;
