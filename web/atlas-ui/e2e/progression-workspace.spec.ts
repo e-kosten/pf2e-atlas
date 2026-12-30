@@ -1390,7 +1390,10 @@ test("shows real class grants and keeps a long exact level together", async ({
 
   await page.getByRole("link", { name: "Back to results", exact: true }).click();
   await page.getByRole("link", { name: "Wizard", exact: true }).click();
-  const training = page.getByRole("region", { name: "Proficiencies" });
+  const training = page.getByRole("region", {
+    name: "Starting proficiencies",
+    exact: true,
+  });
   await expect(
     training.getByRole("link", { name: "Trained in Arcana", exact: true }),
   ).toBeVisible();
@@ -2291,14 +2294,14 @@ test("groups fixed proficiencies by family and rank and skips ancestry witness l
 }) => {
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
   const training = page.getByRole("region", {
-    name: "Proficiencies",
+    name: "Starting proficiencies",
     exact: true,
   });
   await expect(training.getByRole("link")).toHaveText([
     "Perception",
     "Fortitude",
-    "Will",
     "Reflex",
+    "Will",
     "Simple weapons",
     "All martial weapons",
     "Unarmed attacks",
@@ -2315,9 +2318,19 @@ test("groups fixed proficiencies by family and rank and skips ancestry witness l
     name: "Expert in Perception",
     exact: true,
   });
-  const perceptionRow = training.getByRole("listitem").filter({ has: perception });
-  await expect(perceptionRow.getByText("Expert", { exact: true })).toBeVisible();
-  await expect(perceptionRow.getByRole("link")).toHaveText(["Perception"]);
+  const startingChecks = training.getByRole("listitem").first();
+  await expect(startingChecks.getByRole("link")).toHaveText([
+    "Perception",
+    "Fortitude",
+    "Reflex",
+    "Will",
+  ]);
+  await expect(startingChecks.locator(".progression-grant__pair")).toHaveText([
+    "PerceptionExpert",
+    "FortitudeExpert",
+    "ReflexTrained",
+    "WillExpert",
+  ]);
   await perception.press("Enter");
   await expect(
     page.getByRole("heading", { name: "Expert in Perception", level: 1 }),
@@ -2329,9 +2342,6 @@ test("groups fixed proficiencies by family and rank and skips ancestry witness l
     training.getByRole("listitem").filter({
       has: page.getByText(heading, { exact: true }),
     });
-  const savesByRank = family("Saving throws").locator(".progression-grant__rank");
-  await expect(savesByRank.nth(0)).toHaveText("ExpertFortitudeWill");
-  await expect(savesByRank.nth(1)).toHaveText("TrainedReflex");
   await expect(family("Weapons").getByRole("link")).toHaveText([
     "Simple weapons",
     "All martial weapons",
@@ -2367,7 +2377,10 @@ test("groups fixed proficiencies by family and rank and skips ancestry witness l
     name: "Trained in Dreamlands Lore",
     exact: true,
   });
-  const backgroundGrants = training.getByRole("listitem").filter({ has: lore });
+  const backgroundGrants = page
+    .getByRole("region", { name: "Proficiencies", exact: true })
+    .getByRole("listitem")
+    .filter({ has: lore });
   await expect(backgroundGrants.getByRole("link")).toHaveText([
     "Dreamlands Lore",
     "Diplomacy",
@@ -2393,7 +2406,7 @@ test("keeps leveled and conditional proficiency grants on their own rows", async
     const view: ProgressionView = await response.json();
     if (view.result.kind !== "graph") return request.fulfill({ response });
 
-    const { links } = view.result.page;
+    const { links, grants } = view.result.page;
     for (const { neighbor, route } of links) {
       if (route.kind !== "effect" || route.outcome.effect.kind !== "proficiency")
         continue;
@@ -2401,32 +2414,55 @@ test("keeps leveled and conditional proficiency grants on their own rows", async
         route.level = 3;
         route.outcome.effect.value.level = 3;
         route.outcome.timing = { trigger: "level", earliest_level: 3 };
+        const grant = grants?.find(({ id }) => id === route.outcome.grant_id);
+        for (const step of grant?.grant.steps ?? []) {
+          step.timing = route.outcome.timing;
+          for (const effect of step.effects) {
+            if (effect.kind === "proficiency") effect.value.level = 3;
+          }
+        }
       }
       if (
         neighbor.label === "Trained in Occultism" ||
-        neighbor.label === "Trained in light armor"
+        neighbor.label === "Trained in light armor" ||
+        neighbor.label === "Trained in Reflex saves"
       ) {
         route.outcome.condition = {
           kind: "test",
-          value: { kind: "level", comparison: "at_least", level: 5 },
+          value: { kind: "option", family: "feature", value: "example-feature" },
         };
       }
     }
     return request.fulfill({ response, json: view });
   });
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
-  const training = page.getByRole("region", { name: "Proficiencies", exact: true });
+  const training = page.getByRole("region", {
+    name: "Starting proficiencies",
+    exact: true,
+  });
   const rowFor = (name: string) =>
     training.getByRole("listitem").filter({
       has: page.getByRole("link", { name: "Trained in " + name, exact: true }),
     });
   await expect(rowFor("Arcana").getByRole("link")).toHaveText(["Arcana", "Religion"]);
-  await expect(rowFor("Nature").getByRole("link")).toHaveText(["Trained in Nature"]);
+  const later = page.getByRole("region", { name: "Proficiencies", exact: true });
+  await expect(later.getByRole("link")).toHaveText(["Trained in Nature"]);
+  await expect(training.getByRole("link", { name: "Trained in Nature" })).toHaveCount(
+    0,
+  );
   await expect(rowFor("Occultism").getByRole("link")).toHaveText([
     "Trained in Occultism",
   ]);
   await expect(rowFor("light armor").getByRole("link")).toHaveText([
     "Trained in light armor",
+  ]);
+  await expect(rowFor("Reflex saves").getByRole("link")).toHaveText([
+    "Trained in Reflex saves",
+  ]);
+  await expect(training.getByRole("listitem").first().getByRole("link")).toHaveText([
+    "Perception",
+    "Fortitude",
+    "Will",
   ]);
   await expect(rowFor("unarmored defense").getByRole("link")).toHaveText([
     "Unarmored defense",
@@ -2769,13 +2805,13 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   const outline = page.getByRole("navigation", { name: "On this page", exact: true });
   const trigger = outline.getByRole("button", { name: "On this page", exact: true });
   await trigger.press("Enter");
-  // Proficiencies arrives with the outcome page, after the class outline.
+  // Starting proficiencies arrives with the outcome page, after the class outline.
   await expect(
-    outline.getByRole("button", { name: "Proficiencies", exact: true }),
+    outline.getByRole("button", { name: "Starting proficiencies", exact: true }),
   ).toBeVisible();
   for (const name of [
     "Advancement by level",
-    "Proficiencies",
+    "Starting proficiencies",
     "Choices",
     "Class archetypes",
   ]) {

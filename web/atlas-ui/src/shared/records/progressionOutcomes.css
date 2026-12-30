@@ -27,17 +27,28 @@
   flex-wrap: wrap;
   gap: var(--space-control) var(--space-group);
 }
+.progression-grant__pairs {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--space-micro) var(--space-group);
+}
+.progression-grant__pair {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-micro);
+}
 .progression-grant__family,
 .progression-grant__rank {
   display: grid;
   align-items: baseline;
-  gap: var(--space-micro) var(--space-group);
+  gap: var(--space-micro) var(--space-control);
 }
 .progression-grant__family {
-  grid-template-columns: minmax(7rem, 22%) minmax(0, 1fr);
+  grid-template-columns: 6.25rem minmax(0, 1fr);
 }
 .progression-grant__rank {
-  grid-template-columns: 4.7em minmax(0, 1fr);
+  grid-template-columns: max-content minmax(0, 1fr);
 }
 .progression-grant__rank + .progression-grant__rank {
   margin-block-start: var(--space-micro);
@@ -45,6 +56,14 @@
 .progression-grant__rank-label {
   color: var(--muted);
   font-weight: 400;
+}
+.progression-grant__qualified {
+  margin-block-start: var(--space-control);
+  border-block-start: 1px solid var(--line);
+  font-weight: 400;
+}
+.progression-grant__qualified .progression-grant:last-child {
+  padding-block-end: 0;
 }
 .progression-grant__destinations {
   display: flex;
