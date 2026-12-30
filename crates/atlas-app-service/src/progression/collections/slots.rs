@@ -325,55 +325,92 @@ impl Selection {
     }
 }
 
-pub(in crate::progression) fn member_origin(
-    reader: &mut ChoiceProjection<'_>,
-    owner: &RecordKey,
-    raw: &str,
-) -> AppServiceResult<Option<Box<ProgressionChoiceSourceView>>> {
-    let Some(text) = raw.strip_prefix(MEMBER) else {
-        return Ok(None);
-    };
-    if raw.len() > MAX_BYTES {
-        return Err(invalid());
+// This cache lives for one admitted read. The canonical slot binds the
+// schedule, class, kind and position. The browse key binds its filters.
+type OriginKey = (String, Option<String>, Option<RecordKey>);
+struct PreparedOrigin {
+    selection: Selection,
+    browse: Browse,
+    state: State,
+    source: ProgressionChoiceSourceView,
+}
+#[derive(Default)]
+pub(in crate::progression) struct Origins {
+    entries: BTreeMap<OriginKey, PreparedOrigin>,
+}
+
+impl Origins {
+    pub(in crate::progression) fn resolve(
+        &mut self,
+        reader: &mut ChoiceProjection<'_>,
+        owner: &RecordKey,
+        raw: &str,
+    ) -> AppServiceResult<Option<Box<ProgressionChoiceSourceView>>> {
+        let Some(text) = raw.strip_prefix(MEMBER) else {
+            return Ok(None);
+        };
+        if raw.len() > MAX_BYTES {
+            return Err(invalid());
+        }
+        let (witness, key, scope, member): (String, String, Option<String>, RecordKey) =
+            serde_json::from_str(text).map_err(|_| invalid())?;
+        if &member != owner || encode(MEMBER, &(&witness, &key, &scope, &member))? != raw {
+            return Err(invalid());
+        }
+        let browse = Browse::parse(&key, scope.as_deref())?;
+        // Positive-only filtering uses the focused reader's candidate domain.
+        let restricted = browse.positive.then(|| owner.clone());
+        let entry = self.entries.entry((key, scope, restricted));
+        let PreparedOrigin {
+            selection,
+            browse,
+            state,
+            source,
+        } = match entry {
+            std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+            std::collections::btree_map::Entry::Vacant(e) => {
+                let selection = Selection::load(reader, &e.key().0)?;
+                let state = selection.choices(reader, &browse)?;
+                let source = selection.source(&browse, &state)?;
+                e.insert(PreparedOrigin {
+                    selection,
+                    browse,
+                    state,
+                    source,
+                })
+            }
+        };
+        let mut source = source.clone();
+        if !state.keys.contains(owner) || source.choice.witness != witness {
+            return Err(invalid());
+        }
+        if let PoolKey::Archetype(provider) = &state.pool {
+            let title = node(reader, provider)?.label;
+            let levels = selection.pools.pools[&state.pool]
+                .offers
+                .iter()
+                .filter_map(|offer| offer.witnesses.get(owner))
+                .flatten()
+                .map(|a| a.fact.mechanism.level())
+                .filter(|level| browse.matches_level(*level))
+                .collect::<BTreeSet<_>>();
+            let label = levels
+                .iter()
+                .map(u8::to_string)
+                .collect::<Vec<_>>()
+                .join(" or ");
+            source
+                .choice
+                .title
+                .push_str(&format!(" · {title} · Offered at level {label}"));
+            source
+                .choice
+                .qualifications
+                .push(format!("Through {title} at level {label}"));
+        }
+        reader.skill_choice = selection.skill_choice(owner, browse.answer(STYLE));
+        Ok(Some(Box::new(source)))
     }
-    let (witness, key, scope, member): (String, String, Option<String>, RecordKey) =
-        serde_json::from_str(text).map_err(|_| invalid())?;
-    if &member != owner || encode(MEMBER, &(&witness, &key, &scope, &member))? != raw {
-        return Err(invalid());
-    }
-    let selection = Selection::load(reader, &key)?;
-    let browse = Browse::parse(&key, scope.as_deref())?;
-    let state = selection.choices(reader, &browse)?;
-    let mut source = selection.source(&browse, &state)?;
-    if !state.keys.contains(owner) || source.choice.witness != witness {
-        return Err(invalid());
-    }
-    if let PoolKey::Archetype(provider) = &state.pool {
-        let title = node(reader, provider)?.label;
-        let levels = selection.pools.pools[&state.pool]
-            .offers
-            .iter()
-            .filter_map(|offer| offer.witnesses.get(owner))
-            .flatten()
-            .map(|a| a.fact.mechanism.level())
-            .filter(|level| browse.matches_level(*level))
-            .collect::<BTreeSet<_>>();
-        let label = levels
-            .iter()
-            .map(u8::to_string)
-            .collect::<Vec<_>>()
-            .join(" or ");
-        source
-            .choice
-            .title
-            .push_str(&format!(" · {title} · Offered at level {label}"));
-        source
-            .choice
-            .qualifications
-            .push(format!("Through {title} at level {label}"));
-    }
-    reader.skill_choice = selection.skill_choice(owner, browse.answer(STYLE));
-    Ok(Some(Box::new(source)))
 }
 
 pub(in crate::progression) fn read(

@@ -52,7 +52,7 @@ export type ProgressionOverview = ProgressionResponse<"overview">;
 export type ProgressionContributionRead = ProgressionResponse<"contribution">;
 export type ProgressionGraphRootRead = ProgressionResponse<"graph_root">;
 
-function changedGeneration() {
+export function changedGeneration() {
   return new AtlasApiError(409, "Reference data changed", {
     code: "artifact_generation_changed",
     message: "Reference data changed.",
@@ -67,7 +67,7 @@ export function progressionNeedsReload(error: unknown) {
   );
 }
 
-function validContinuation(page: { next_offset?: number | null }, offset = 0) {
+export function validContinuation(page: { next_offset?: number | null }, offset = 0) {
   const next = page.next_offset;
   return next == null || (Number.isSafeInteger(next) && next > offset);
 }
@@ -188,37 +188,6 @@ function matchesProgressionRead<Read extends ProgressionRead>(
     !validContinuation(result.page, "offset" in read ? read.offset : 0)
   )
     return false;
-  function validDecisions(
-    decisions: NonNullable<
-      Extract<ProgressionView["result"], { kind: "graph" }>["page"]["decisions"]
-    >,
-    selectedProvider?: string,
-  ) {
-    const { choices, direct_options } = decisions;
-    return (
-      !choices?.some(
-        (link) =>
-          !validDestination(link, view.record.navigation.record_key, selectedProvider),
-      ) &&
-      (!direct_options || validRecordOptions(view, direct_options, 0, selectedProvider))
-    );
-  }
-  function validSources(links?: ProgressionLinkView[]) {
-    return !links?.some((link) => {
-      if (link.subject.kind === "record")
-        return link.role !== "provider" || !link.subject.record_key;
-      return (
-        !validDestination(link) ||
-        link.step?.member_routes?.some(
-          (route) =>
-            !route.id ||
-            route.kind !== "offer" ||
-            route.provider !== link.step?.provider ||
-            route.target !== view.record.navigation.record_key,
-        )
-      );
-    });
-  }
   switch (result.kind) {
     case "overview":
     case "available_through": {
@@ -226,7 +195,7 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       if (
         !validContinuation(available.access_providers) ||
         !validContinuation(available.ancestry_routes) ||
-        !validSources(available.choices) ||
+        !validRecordSources(view.record.navigation.record_key, available.choices) ||
         (result.kind === "overview" && !validContinuation(result.required_by))
       )
         return false;
@@ -245,7 +214,15 @@ function matchesProgressionRead<Read extends ProgressionRead>(
             ))
         )
           return false;
-        if (!validDecisions(result, provider)) return false;
+        if (
+          !validDecisions(
+            view.record.navigation.record_key,
+            view.visit_scope,
+            result,
+            provider,
+          )
+        )
+          return false;
       }
       if (!matches(available.access_providers) || !matches(available.ancestry_routes))
         return false;
@@ -260,7 +237,13 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       return (
         read.kind === "direct_options" &&
         result.offset === read.offset &&
-        validRecordOptions(view, result.page, read.offset, initialProvider)
+        validRecordOptions(
+          view.record.navigation.record_key,
+          view.visit_scope,
+          result.page,
+          read.offset,
+          initialProvider,
+        )
       );
     case "access_providers":
     case "ancestry_routes":
@@ -277,8 +260,14 @@ function matchesProgressionRead<Read extends ProgressionRead>(
       (read.offset !== 0 ||
         read.scope != null ||
         (read.direction === "outgoing"
-          ? !validDecisions(decisions, initialProvider)
-          : decisions.direct_options || !validSources(decisions.choices)))
+          ? !validDecisions(
+              view.record.navigation.record_key,
+              view.visit_scope,
+              decisions,
+              initialProvider,
+            )
+          : decisions.direct_options ||
+            !validRecordSources(view.record.navigation.record_key, decisions.choices)))
     )
       return false;
     const received = view.result.subject;
@@ -909,18 +898,50 @@ function validPage(
   );
 }
 
+export function validDecisions(
+  record: string,
+  scope: string | undefined,
+  decisions: NonNullable<
+    Extract<ProgressionView["result"], { kind: "graph" }>["page"]["decisions"]
+  >,
+  selectedProvider?: string,
+) {
+  const { choices, direct_options } = decisions;
+  return (
+    !choices?.some((link) => !validDestination(link, record, selectedProvider)) &&
+    (!direct_options ||
+      validRecordOptions(record, scope, direct_options, 0, selectedProvider))
+  );
+}
+export function validRecordSources(record: string, links?: ProgressionLinkView[]) {
+  return !links?.some((link) => {
+    if (link.subject.kind === "record")
+      return link.role !== "provider" || !link.subject.record_key;
+    return (
+      !validDestination(link) ||
+      link.step?.member_routes?.some(
+        (route) =>
+          !route.id ||
+          route.kind !== "offer" ||
+          route.provider !== link.step?.provider ||
+          route.target !== record,
+      )
+    );
+  });
+}
+
 function validRecordOptions(
-  view: ProgressionView,
+  record: string,
+  scope: string | undefined,
   page: ProgressionAccessPageView,
   offset: number,
   initialProvider?: string,
 ) {
   // Order Explorer, for example, supplies a first-level pick on Leaf
   // Order. Only the verified path can authorize a nonlocal provider.
-  const record = view.record.navigation.record_key;
   const provider = page.entries[0]?.routes[0]?.provider ?? record;
   return (
-    (provider === record || (!!view.visit_scope && provider === initialProvider)) &&
+    (provider === record || (!!scope && provider === initialProvider)) &&
     validOptions(page, offset, provider)
   );
 }

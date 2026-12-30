@@ -33,7 +33,7 @@ pub(super) fn bind(
         let Some(key) = selected(route, answers) else {
             continue;
         };
-        route.candidates.retain(|k| {
+        std::sync::Arc::make_mut(route).candidates.retain(|k| {
             if answers[key].contains(&k.to_string()) {
                 true
             } else {

@@ -20475,6 +20475,146 @@
         ],
         "type": "string"
       },
+      "ProgressionDirectionEvidence": {
+        "description": "An omitted family needs its first page. A present family covers the whole\nfirst page, including empty results. Each independent next_offset indicates\nfurther pages only for that stream, including nested direct options.",
+        "properties": {
+          "incoming": {
+            "$ref": "#/components/schemas/ProgressionDirectionGraph"
+          },
+          "outgoing": {
+            "$ref": "#/components/schemas/ProgressionDirectionGraph"
+          },
+          "prerequisites": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRequirementView"
+            },
+            "type": "array"
+          },
+          "required_by": {
+            "$ref": "#/components/schemas/ProgressionPageView"
+          }
+        },
+        "type": "object"
+      },
+      "ProgressionDirectionGraph": {
+        "description": "Only the witnesses consumed by the graph's occurrence resolver. No outcome\npanels, prompts, grants, source notes, section headings or casting details.",
+        "properties": {
+          "contributions": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionGraphLinkView"
+            },
+            "type": "array"
+          },
+          "decisions": {
+            "$ref": "#/components/schemas/ProgressionDecisionsView"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionGraphLinkView"
+            },
+            "type": "array"
+          },
+          "next_offset": {
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "record_routes": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionEntryView"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "links",
+          "contributions",
+          "facts",
+          "record_routes"
+        ],
+        "type": "object"
+      },
+      "ProgressionDirectionRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionDirectionTarget"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "visits"
+        ],
+        "type": "object"
+      },
+      "ProgressionDirectionResponse": {
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "visits": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionDirectionVisit"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "visits"
+        ],
+        "type": "object"
+      },
+      "ProgressionDirectionTarget": {
+        "additionalProperties": false,
+        "properties": {
+          "record_key": {
+            "type": "string"
+          },
+          "visit_scope": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "record_key"
+        ],
+        "type": "object"
+      },
+      "ProgressionDirectionVisit": {
+        "properties": {
+          "evidence": {
+            "$ref": "#/components/schemas/ProgressionDirectionEvidence",
+            "description": "Absent for a missing record or rejected binding. Never broaden its scope."
+          },
+          "record_key": {
+            "type": "string"
+          },
+          "visit_scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key"
+        ],
+        "type": "object"
+      },
       "ProgressionDirectoryEntryView": {
         "properties": {
           "detail": {
@@ -39827,6 +39967,53 @@
               }
             },
             "description": "Reference generation or browser contract conflict"
+          },
+          "default": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppError"
+                }
+              }
+            },
+            "description": "Atlas error"
+          }
+        }
+      }
+    },
+    "/api/progression/graph-directions": {
+      "post": {
+        "operationId": "progressionGraphDirections",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressionDirectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProgressionDirectionResponse"
+                }
+              }
+            },
+            "description": "First-page connection evidence for visible graph records"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConflictResponse"
+                }
+              }
+            },
+            "description": "Application or browser contract conflict"
           },
           "default": {
             "content": {

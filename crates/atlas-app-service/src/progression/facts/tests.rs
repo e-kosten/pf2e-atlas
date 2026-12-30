@@ -118,16 +118,22 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
     let (_, _, unverified) = overview(&projection, &general);
     assert_eq!(unverified.dependents.len(), 1);
     assert_eq!(unverified.dependents[0].title, "General");
-    projection.catalog.routes.push(BuildRoute {
-        provider: owner,
-        decision: decision(None, Terms::Individual),
-        candidates: Default::default(),
-    });
-    projection.catalog.routes.push(BuildRoute {
-        provider: source,
-        decision: decision(Some(BuildChoice::Deity), Terms::Patron),
-        candidates: [torag.clone(), pantheon.clone()].into(),
-    });
+    projection.catalog.routes.push(
+        BuildRoute {
+            provider: owner,
+            decision: decision(None, Terms::Individual),
+            candidates: Default::default(),
+        }
+        .into(),
+    );
+    projection.catalog.routes.push(
+        BuildRoute {
+            provider: source,
+            decision: decision(Some(BuildChoice::Deity), Terms::Patron),
+            candidates: [torag.clone(), pantheon.clone()].into(),
+        }
+        .into(),
+    );
     for (member, kind) in [
         (torag.clone(), FaithKind::Deity),
         (pantheon.clone(), FaithKind::Pantheon),

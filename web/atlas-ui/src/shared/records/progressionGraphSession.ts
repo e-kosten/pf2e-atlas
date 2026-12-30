@@ -1,3 +1,4 @@
+import { DirectionDemand, loadDirections } from "./progressionDirections";
 export type { GraphBookmark, GraphVisitSnapshot } from "./progressionGraphTransition";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
@@ -181,6 +182,9 @@ type Attachment = {
   queue: Promise<void>;
   requests: Map<string, { token: symbol; expanding: boolean }>;
   probing: Set<string>;
+  passive?: Promise<void>;
+  failedDirections: Set<string>;
+  repaired: Set<string>;
   retries: Map<
     string,
     { subject: string; relationship?: GraphRelationship; read: BranchRead }
@@ -968,6 +972,8 @@ export function useProgressionGraph(
       queue: Promise.resolve(),
       requests: new Map(),
       probing: new Set(),
+      failedDirections: new Set(),
+      repaired: new Set(),
       retries: new Map(),
       stale: !!client.getQueryData<GraphVisitSnapshot>(key)?.staleError,
     };
@@ -1093,6 +1099,7 @@ export function useProgressionGraph(
   const branchState = useMemo(() => {
     const branches = new Map<string, Map<GraphDirection, BranchStatus>>();
     const reads = new Map<string, BranchRead>();
+    const passive = new DirectionDemand(client, generation);
     const inspection = new Map<GraphDirection, BranchInspection>();
     const directionChoices = new Map<string, GraphChoice[]>();
     const quick = new Map<string, QuickSource>();
@@ -1100,6 +1107,7 @@ export function useProgressionGraph(
     const result = {
       branches,
       reads,
+      passive,
       inspection,
       directionChoices,
       quick,
@@ -1167,6 +1175,7 @@ export function useProgressionGraph(
               (direction === "up" ||
                 selection?.kind === "choice" ||
                 (!!initialPage && id === rootId))),
+          inspect || source ? undefined : passive,
         );
         if (inspect && context.isPending) scan.pending = true;
         if (inspect && context.error) scan.error ??= context.error;
@@ -1198,35 +1207,33 @@ export function useProgressionGraph(
             if (!scan.choices.has(choice.id)) scan.choices.set(choice.id, choice);
           }
         }
-        if (
-          inspect ||
-          [...scan.choices.values()].some(
-            (choice) => choice.kind === "access" && choice.contribution,
+        const operation = operations.get(actionKey(id, direction));
+        const resolveRows = (choices: Map<string, GraphChoice>) => {
+          if (
+            inspect ||
+            [...choices.values()].some(
+              (choice) => choice.kind === "access" && choice.contribution,
+            )
           )
-        )
-          retainContributions(
-            frame.canvas,
+            retainContributions(frame.canvas, id, direction, choices, subjectId(owner));
+          if (inspect && direction === "down")
+            retainFocusedGrants(frame.canvas, id, choices);
+
+          return resolveChoices(
             id,
             direction,
-            scan.choices,
-            subjectId(owner),
+            [...choices.values()]
+              .map((candidate) => placedPrerequisite(frame.graph, candidate))
+              .map((choice) => ({
+                choice,
+                connector: frame.graph.excluded?.has(choice.id)
+                  ? undefined
+                  : choiceConnector(painted, choice),
+                via: frame.canvas.indirect?.get(choice.id),
+              })),
           );
-        if (inspect && direction === "down")
-          retainFocusedGrants(frame.canvas, id, scan.choices);
-        const operation = operations.get(actionKey(id, direction));
-        const rows = resolveChoices(
-          id,
-          direction,
-          [...scan.choices.values()]
-            .map((candidate) => placedPrerequisite(frame.graph, candidate))
-            .map((choice) => ({
-              choice,
-              connector: frame.graph.excluded?.has(choice.id)
-                ? undefined
-                : choiceConnector(painted, choice),
-              via: frame.canvas.indirect?.get(choice.id),
-            })),
-        );
+        };
+        const rows = resolveRows(scan.choices);
         if (source) {
           const options = rows.filter((row) => !isComparison(row.choice));
           // Use the inspector's section order without fetching another catalog
@@ -1272,12 +1279,44 @@ export function useProgressionGraph(
           source.error ??= scan.error;
           source.retry.push(...scan.retries);
         }
-        const expandable = rows
-          .filter(
-            ({ connector, represented, via, choice }) =>
-              !connector && !represented && !via && !isComparison(choice),
-          )
-          .map(({ choice }) => choice);
+        const additional = (row: (typeof rows)[number]) =>
+          !row.connector && !row.represented && !row.via && !isComparison(row.choice);
+        const expandable = rows.filter(additional).map(({ choice }) => choice);
+        // Retain proven cues as the picker or inspector adopts a card.
+        // Only full reads above supply editable rows and directional actions.
+        let available = expandable.some(
+          (choice) =>
+            !(scan.pending || scan.error) ||
+            choice.kind !== "access" ||
+            choice.route.kind !== "offer",
+        );
+        if (
+          !available &&
+          (inspect || source) &&
+          owner.kind === "record" &&
+          (scan.pending || scan.error)
+        ) {
+          const cached = scanVisits(
+            client,
+            root,
+            item,
+            direction,
+            false,
+            owner,
+            undefined,
+            inspect ? !!ambiguous : source?.ambiguous,
+            inspect ? visits.active?.offer : undefined,
+            false,
+            new DirectionDemand(client, generation),
+          );
+          available = resolveRows(cached.choices).some(
+            (row) =>
+              additional(row) &&
+              (!cached.pending ||
+                row.choice.kind !== "access" ||
+                row.choice.route.kind !== "offer"),
+          );
+        }
         if (inspect) {
           inspection.set(direction, {
             rows,
@@ -1303,7 +1342,7 @@ export function useProgressionGraph(
         else if (operation?.status === "failed")
           statuses.set(direction, { ...operation, confirmed: true });
         else if (readyToDraw) statuses.set(direction, { status: "ready" });
-        else if (expandable.length) statuses.set(direction, { status: "inspect" });
+        else if (available) statuses.set(direction, { status: "inspect" });
         else
           statuses.set(direction, {
             status: scan.pending || scan.error ? "checking" : "exhausted",
@@ -1313,6 +1352,7 @@ export function useProgressionGraph(
     return result;
   }, [
     cacheVersion,
+    generation,
     client,
     frame,
     operations,
@@ -1341,7 +1381,8 @@ export function useProgressionGraph(
     if (owner && context.error) invalidate(owner, context.error);
   }, [context.error, invalidate]);
 
-  const { branches, reads, inspection, directionChoices, retries } = branchState;
+  const { branches, reads, passive, inspection, directionChoices, retries } =
+    branchState;
   const selectedInspection =
     selection?.kind === "choice" ? inspection.get(selection.direction) : undefined;
   const currentRow = useMemo(
@@ -1448,10 +1489,35 @@ export function useProgressionGraph(
             refreshCache((value) => value + 1);
         });
     }
+    if (owner.probing.size || owner.passive || owner.layoutToken) return;
+    const live = () => attachment.current === owner && !owner.stale;
+    const request = passive.next(owner.failedDirections);
+    let job: Promise<unknown> | undefined;
+    if (request.visits.length) {
+      job = loadDirections(client, request, live, owner.failedDirections);
+    } else {
+      for (const [id, read] of passive.repairs) {
+        if (owner.repaired.has(id)) continue;
+        owner.repaired.add(id);
+        job = read.fetch(client, false);
+        break;
+      }
+    }
+    if (!job) return;
+    owner.passive = job
+      .then(
+        () => {},
+        (error: unknown) => invalidate(owner, error),
+      )
+      .finally(() => {
+        owner.passive = undefined;
+        if (live()) refreshCache((value) => value + 1);
+      });
   }, [
     active,
     client,
     invalidate,
+    passive,
     reads,
     relationship,
     relationshipState.reads,

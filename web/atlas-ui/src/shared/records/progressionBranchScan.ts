@@ -1,3 +1,4 @@
+import type { DirectionDemand } from "./progressionDirections";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import {
   type QueryClient,
@@ -385,6 +386,7 @@ export function scanBranch(
   arrival?: Arrival,
   traversal?: "drawn_consequences",
   followPages = true,
+  passive?: DirectionDemand,
 ) {
   let prerequisites: readonly ProgressionRequirementView[] | undefined;
   const choices = new Map<string, GraphChoice>();
@@ -401,7 +403,7 @@ export function scanBranch(
   let qualifications: string[] | undefined;
   const complete = new Set<BranchFamily>();
   let waiting = false;
-  function cached(read: BranchRead, offset: number) {
+  function cached(read: BranchRead, offset: number, family?: BranchFamily) {
     const query = client.getQueryState<CachedBranch, Error>(read.queryKey);
     if (isArtifactGenerationChanged(query?.error)) {
       waiting = pending = true;
@@ -409,6 +411,19 @@ export function scanBranch(
       return;
     }
     if (query?.data) return query.data;
+    if (passive && family && subject.kind === "record" && offset === 0) {
+      const result = passive.page(
+        subject,
+        family,
+        direction,
+        read,
+        (arrival ?? item.initial)?.step.provider,
+        query?.fetchStatus !== "fetching" && query?.status !== "error",
+      );
+      if (result) return { result };
+      waiting = pending = true;
+      return;
+    }
     // A closed picker can reuse a verified later page for a direction hint.
     // Only an active reader or picker requests the next missing page.
     if (offset > 0 && !followPages) {
@@ -461,7 +476,9 @@ export function scanBranch(
       if (source.kind === "overview") page = source.page;
       else {
         const value =
-          source.kind === "decision" ? source.overview : cached(source.read, offset);
+          source.kind === "decision"
+            ? source.overview
+            : cached(source.read, offset, family);
         if (!value) break;
         if ("result" in value) page = value.result;
         else if ("kind" in value && value.kind === "overview") {
@@ -653,6 +670,7 @@ export function scanVisits(
   ambiguous = false,
   activeOffer?: string,
   followPages = true,
+  passive?: DirectionDemand,
 ) {
   const arrivals = item.arrivals ?? [];
   const current =
@@ -670,6 +688,7 @@ export function scanVisits(
     current,
     undefined,
     followPages,
+    passive,
   );
   const compareMembers =
     ambiguous &&
@@ -700,6 +719,7 @@ export function scanVisits(
       arrival,
       undefined,
       followPages,
+      passive,
     );
     scan.waiting ||= peer.waiting;
     scan.graphComplete &&= peer.graphComplete;

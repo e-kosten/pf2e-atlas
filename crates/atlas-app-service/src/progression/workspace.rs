@@ -216,7 +216,10 @@ pub(super) fn subject_result(
     Ok(result)
 }
 
-fn check_generation(retrieval: &AtlasRetrievalService, expected: &str) -> AppServiceResult<String> {
+pub(super) fn check_generation(
+    retrieval: &AtlasRetrievalService,
+    expected: &str,
+) -> AppServiceResult<String> {
     let generation = retrieval.artifact_generation()?;
     if expected != generation {
         return Err(AppServiceError::artifact_generation_changed(

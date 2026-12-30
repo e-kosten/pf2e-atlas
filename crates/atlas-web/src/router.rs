@@ -154,6 +154,7 @@ fn documented_routes() -> OpenApiRouter<AtlasWebState> {
         .routes(routes!(crate::handlers::record_progression))
         .routes(routes!(crate::handlers::find_progression_subjects))
         .routes(routes!(crate::handlers::progression_subject))
+        .routes(routes!(crate::handlers::progression_graph_directions))
         .routes(routes!(crate::handlers::equipment_family))
         .routes(routes!(crate::handlers::creature_family))
         .routes(routes!(crate::handlers::roll_content))

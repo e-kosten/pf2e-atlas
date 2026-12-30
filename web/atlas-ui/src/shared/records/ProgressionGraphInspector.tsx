@@ -7,7 +7,6 @@ import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { ProgressionError } from "./ProgressionError";
 import { GraphClearanceError } from "./progressionGraphSession";
 import { useGraphRemoval } from "./ProgressionGraphRemoval";
-import type { DrawnGroup } from "./progressionGraphDisplay";
 import { useGraphEdits } from "./progressionGraphEditContext";
 import { ProgressionGrants } from "./ProgressionOutcomes";
 import { ProgressionCasting } from "./ProgressionCasting";
@@ -428,16 +427,18 @@ function ConnectionRows({
 // A schedule can replace the provider visually. Cut the original occurrences
 // from this shared line, including members outside the current viewport.
 export function RemoveGroupConnections({
-  group,
+  target,
   heading = false,
 }: {
-  group: DrawnGroup;
+  target: string;
   heading?: boolean;
 }) {
   const { graph, operate } = useGraphEdits();
   const removal = useGraphRemoval();
   const { frame } = graph;
-  const edge = frame?.layout.edges.find((e) => e.group === group);
+  const edge = frame?.layout.edges.find((e) => e.target === target && e.group);
+  const group = edge?.group;
+  if (!group) return null;
   const source = group.members[0]?.relation.source;
   const provider = source && frame?.canvas.items.get(source);
   if (!frame || !edge || !source || !provider) return null;
@@ -558,7 +559,7 @@ export function SharedConnections({
               >
                 From {provider.label}
               </Button>
-              {!query && <RemoveGroupConnections group={group} />}
+              {!query && <RemoveGroupConnections target={line.edge.target} />}
             </div>
             {group.members.length > 6 && (
               <Input

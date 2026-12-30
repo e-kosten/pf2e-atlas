@@ -751,6 +751,20 @@ pub(crate) async fn record_progression(
     ))
 }
 
+#[utoipa::path(post, path = "/api/progression/graph-directions", operation_id = "progressionGraphDirections", request_body = atlas_app_model::ProgressionDirectionRequest, responses((status = 200, description = "First-page connection evidence for visible graph records", body = atlas_app_model::ProgressionDirectionResponse), (status = 409, description = "Application or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
+pub(crate) async fn progression_graph_directions(
+    State(state): State<AtlasWebState>,
+    payload: Result<Json<atlas_app_model::ProgressionDirectionRequest>, JsonRejection>,
+) -> Result<impl IntoResponse, WebError> {
+    let Json(request) = payload.map_err(WebError::invalid_request)?;
+    Ok(Json(
+        call_read_service(state, move |service, execution| {
+            service.progression_graph_directions(request, &execution)
+        })
+        .await?,
+    ))
+}
+
 #[utoipa::path(post, path = "/api/progression/find", operation_id = "findProgressionSubjects", request_body = atlas_app_model::ProgressionFinderRequest, responses((status = 200, description = "Progression finder entries", body = atlas_app_model::ProgressionFinderView), (status = 409, description = "Reference generation or browser contract conflict", body = crate::error::ConflictResponse), (status = "default", description = "Atlas error", body = atlas_app_model::AppError)))]
 pub(crate) async fn find_progression_subjects(
     State(state): State<AtlasWebState>,

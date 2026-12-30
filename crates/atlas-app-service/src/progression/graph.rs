@@ -136,6 +136,7 @@ pub(super) struct Options<'a> {
     pub input: Option<Input>,
     pub browse_selections: bool,
     pub native_pools: bool,
+    pub witnesses_only: bool,
 }
 
 pub(super) fn record_paths(
@@ -351,7 +352,7 @@ pub(super) fn record_paths(
         let incoming = direction == ProgressionPathDirection::Incoming;
         // The scoped class List already receives its totals via ClassAdvancement.
         // Unscoped Graph and CLI visits use this page, as do casting features.
-        if benefits && !incoming && offset == 0 {
+        if benefits && !incoming && offset == 0 && !options.witnesses_only {
             response.casting = crate::presentation::class_reader::casting::for_record(
                 retrieval,
                 key,
@@ -380,6 +381,11 @@ pub(super) fn record_paths(
         )?;
         if !benefits {
             page = Default::default();
+        }
+        if options.witnesses_only {
+            page.diagnostics.clear();
+            page.unresolved.clear();
+            page.grants.clear();
         }
         for diagnostic in page.diagnostics {
             let Some(text) = super::outcomes::diagnostic(diagnostic.reason) else {
@@ -497,7 +503,7 @@ pub(super) fn record_paths(
                 }
             }
         }
-        if !incoming {
+        if !incoming && !options.witnesses_only {
             use atlas_domain::{CapabilityGuard, Condition, GuardTest};
             for path in &entries {
                 if let Some(Condition::Test(GuardTest::Capability {

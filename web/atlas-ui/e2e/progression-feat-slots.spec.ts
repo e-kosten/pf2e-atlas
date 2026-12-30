@@ -601,6 +601,24 @@ test("Fighter quick-add adds eight remaining slots without changing an existing 
   await expect(drawn).toHaveCount(3);
   for (const level of [2, 8, 10]) await expect(button(pick(level))).toHaveCount(1);
   await expect(card(page, "Dueling Parry")).toBeVisible();
+  // A compact schedule keeps the connected slot. Show the extra loss before cutting.
+  const again = await openQuick(page, "Fighter");
+  await again.getByRole("button", { name: "Add 8 for Class feat slots" }).click();
+  await closeQuick(again);
+  const remove = page
+    .locator(".progression-graph__schedule-heading")
+    .getByRole("button", { name: /^Remove 11 connections/ });
+  await remove.press("Enter");
+  const prompt = page.getByRole("alertdialog", { name: "Remove from graph" });
+  await expect(prompt).toContainText("11 connections · 12 cards removed");
+  await expect(prompt).toContainText("Dueling Parry");
+  await prompt.getByRole("button", { name: "Remove 12" }).click();
+  await expect(drawn).toHaveCount(0);
+  await expect(card(page, "Dueling Parry")).toHaveCount(0);
+  await expect(card(page, "Fighter")).toBeFocused();
+  await button("Undo graph change").click();
+  await expect(drawn).toHaveCount(11);
+  await expect(card(page, "Dueling Parry")).toBeVisible();
 });
 
 test("a stacked card opens its own removal menu by keyboard and pointer", async ({
@@ -643,9 +661,30 @@ test("pans a full level of general feats and adds the prerequisite for Dubious K
   const slot = "Fighter · General feat · Level 7";
   const choices = await openQuick(page, slot);
   await choices.getByRole("button", { name: /^Offers\b/ }).click();
+  const batches: string[][] = [];
+  const rich: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().endsWith("/api/progression/graph-directions")) {
+      batches.push(
+        request.postDataJSON().visits.map((v: { record_key: string }) => v.record_key),
+      );
+    } else if (request.url().endsWith("/api/records/progression")) {
+      rich.push(request.postDataJSON().record_key);
+    }
+  });
   await choices.getByRole("button", { name: "Add 103 for Offers · Level 1" }).click();
   await expect(stackedCards(page, 1)).toHaveCount(103);
   await closeQuick(choices);
+
+  const stack = page.getByRole("group", { name: "Level 1 choices", exact: true });
+  await expect(stack.locator("[data-direction-hint=up]")).toHaveCount(20);
+  await expect(stack.locator("[data-direction-hint=down]")).toHaveCount(9);
+  await expect(
+    stack.getByRole("button", { name: "Add connections for Incredible Initiative" }),
+  ).toHaveCount(0);
+  expect(batches).toHaveLength(1);
+  expect(new Set(batches[0]).size).toBe(21);
+  expect(rich).toEqual([]);
 
   // Most of the viewport can be occupied by buttons. A drag over a
   // card must move the camera without activating the button on release.

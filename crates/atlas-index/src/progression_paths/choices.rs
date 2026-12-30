@@ -29,21 +29,37 @@ pub struct BuildRoute {
     pub candidates: BTreeSet<RecordKey>,
 }
 
+fn wide(d: &Decision) -> bool {
+    d.choice.is_none()
+        && !matches!(
+            d.mode,
+            Terms::Armor
+                | Terms::Individual
+                | Terms::Languages
+                | Terms::Specialization
+                | Terms::Literal
+                | Terms::Surki
+                | Terms::GoblinHeritage
+        )
+}
+
 #[derive(Default)]
 pub struct BuildCatalog {
     pub training: BTreeMap<RecordKey, Vec<atlas_record::progression::facts::training::Training>>,
-    pub routes: Vec<BuildRoute>,
+    pub routes: Vec<Arc<BuildRoute>>,
     /// Skill and receipt from the very same checked grant step.
     pub paired: BTreeMap<RecordKey, BTreeMap<RecordKey, String>>,
     /// Providers whose wide domains were not requested by the anchor.
     /// Finish only those present in an actual displayed batch.
     pub deferred: BTreeSet<RecordKey>,
     pub members: Arc<BTreeMap<RecordKey, Member>>,
-    pub native: BTreeMap<RecordKey, BTreeSet<RecordKey>>,
+    pub native: Arc<BTreeMap<RecordKey, BTreeSet<RecordKey>>>,
     pub native_traits: BTreeMap<RecordKey, String>,
     pub first_level: BTreeMap<RecordKey, usize>,
     selector_order: Arc<OrderingData>,
     order: OrderingData,
+    reverse_order: BTreeSet<RecordKey>,
+    pub(super) providers: Option<(RecordKey, BTreeSet<PoolKey>)>,
 }
 
 impl BuildCatalog {
@@ -89,7 +105,10 @@ impl BuildCatalog {
         result
     }
     pub fn from_provider<'a>(&'a self, key: &'a RecordKey) -> impl Iterator<Item = &'a BuildRoute> {
-        self.routes.iter().filter(move |r| &r.provider == key)
+        self.routes
+            .iter()
+            .map(AsRef::as_ref)
+            .filter(move |r| &r.provider == key)
     }
 }
 
@@ -162,6 +181,95 @@ impl SqliteIndexReader {
         reverse: Option<&RecordKey>,
         ancestry: bool,
     ) -> Result<BuildCatalog, IndexError> {
+        self.prepare_catalog(
+            providers,
+            reverse.map(std::slice::from_ref).unwrap_or_default(),
+            ancestry,
+        )
+    }
+
+    /// A reverse lookup contributes only the current record's trait matches.
+    /// Load these in one query and split them before exposing any catalog.
+    /// A provider needing a full decision domain gets its normal wide read.
+    pub fn direction_catalogs(
+        &self,
+        keys: &[RecordKey],
+        ancestry: bool,
+    ) -> Result<BTreeMap<RecordKey, BuildCatalog>, IndexError> {
+        let selectors = self.selector_catalog()?;
+        let mut focused = BTreeSet::new();
+        let mut result = BTreeMap::new();
+        for key in keys {
+            if selectors.decisions.iter().any(|(provider, d)| {
+                provider == key && (wide(d) || !ancestry && d.choice == Some(BuildChoice::Ancestry))
+            }) {
+                result.insert(
+                    key.clone(),
+                    self.build_catalog(Some(&BTreeSet::from([key.clone()])), Some(key), ancestry)?,
+                );
+            } else {
+                focused.insert(key.clone());
+            }
+        }
+        if focused.is_empty() {
+            return Ok(result);
+        }
+        let roots = focused.iter().cloned().collect::<Vec<_>>();
+        let common = self.prepare_catalog(Some(&focused), &roots, ancestry)?;
+        let probe = self.probe_pools(&common, &focused)?;
+        for key in roots {
+            let mut catalog = BuildCatalog {
+                members: Arc::clone(&common.members),
+                selector_order: Arc::clone(&common.selector_order),
+                native: Arc::clone(&common.native),
+                native_traits: common.native_traits.clone(),
+                first_level: common.first_level.clone(),
+                paired: common.paired.clone(),
+                order: common
+                    .order
+                    .iter()
+                    .filter(|(k, _)| **k == key || !common.reverse_order.contains(*k))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+                providers: Some((
+                    key.clone(),
+                    probe
+                        .from_provider(&key)
+                        .map(|(pool, _)| pool.clone())
+                        .collect(),
+                )),
+                deferred: common.deferred.clone(),
+                routes: common
+                    .routes
+                    .iter()
+                    .map(|route| {
+                        if !wide(&route.decision) {
+                            return route.clone();
+                        }
+                        Arc::new(BuildRoute {
+                            provider: route.provider.clone(),
+                            decision: route.decision.clone(),
+                            candidates: route.candidates.get(&key).cloned().into_iter().collect(),
+                        })
+                    })
+                    .collect(),
+                ..Default::default()
+            };
+            if !common.training.is_empty() {
+                catalog.training =
+                    self.member_training(&catalog, Some(&BTreeSet::from([key.clone()])))?;
+            }
+            result.insert(key, catalog);
+        }
+        Ok(result)
+    }
+
+    fn prepare_catalog(
+        &self,
+        providers: Option<&BTreeSet<RecordKey>>,
+        reverse: &[RecordKey],
+        ancestry: bool,
+    ) -> Result<BuildCatalog, IndexError> {
         let base = self.selector_catalog()?;
         let Some(packs) = &base.packs else {
             return Ok(BuildCatalog::default());
@@ -203,8 +311,7 @@ impl SqliteIndexReader {
                         row.get::<_, bool>(6)?,
                     ),
                 );
-                if catalog
-                    .native
+                if Arc::make_mut(&mut catalog.native)
                     .entry(key.clone())
                     .or_default()
                     .insert(target)
@@ -217,19 +324,6 @@ impl SqliteIndexReader {
         // Only expand trait-defined feat lists for participating providers.
         // A reverse lookup probes the one candidate's traits. Other local
         // selections (literal references and heritage keys) use small joins.
-        let wide = |d: &Decision| {
-            d.choice.is_none()
-                && !matches!(
-                    d.mode,
-                    Terms::Armor
-                        | Terms::Individual
-                        | Terms::Languages
-                        | Terms::Specialization
-                        | Terms::Literal
-                        | Terms::Surki
-                        | Terms::GoblinHeritage
-                )
-        };
         let expand = decisions.iter().any(|(key, d)| requested(key) && wide(d));
         let local = self.local_candidates(packs, &mut catalog, decisions, expand, reverse)?;
         for (key, d) in decisions {
@@ -294,11 +388,11 @@ impl SqliteIndexReader {
                     .unwrap_or_default(),
             };
             candidates.remove(&provider);
-            catalog.routes.push(BuildRoute {
+            catalog.routes.push(Arc::new(BuildRoute {
                 provider,
                 decision,
                 candidates,
-            });
+            }));
         }
         catalog.training = self.member_training(&catalog, providers)?;
         Ok(catalog)
@@ -310,7 +404,7 @@ impl SqliteIndexReader {
         catalog: &mut BuildCatalog,
         decisions: &[(RecordKey, Decision)],
         expand: bool,
-        reverse: Option<&RecordKey>,
+        reverse: &[RecordKey],
     ) -> Result<BTreeMap<String, BTreeSet<RecordKey>>, IndexError> {
         let mut result: BTreeMap<String, BTreeSet<_>> = BTreeMap::new();
         let policy = admitted_pack("r", "?1");
@@ -355,27 +449,58 @@ impl SqliteIndexReader {
         // Draconic Arrogance. The pinned source audit binds its record key.
         let focus = if expand {
             ""
-        } else if reverse.is_some() {
-            "AND t.record_key=?2"
+        } else if !reverse.is_empty() {
+            "AND t.record_key IN (SELECT value FROM json_each(?2))"
         } else {
             "AND 0"
         };
         let sql = local_domains_sql(focus, false);
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&sql)?;
-        let target = reverse.filter(|_| !expand).map(ToString::to_string);
+        let target = (!expand && !reverse.is_empty())
+            .then(|| serde_json::to_string(reverse))
+            .transpose()?;
         let mut rows = stmt.query(params_from_iter(
             std::iter::once(packs).chain(target.as_deref()),
         ))?;
         while let Some(row) = rows.next()? {
             let key = indexed_key(row.get(0)?)?;
-            catalog
+            let family: String = row.get(3)?;
+            let previous = catalog
                 .order
                 .insert(key.clone(), (row.get(2)?, row.get(1)?));
-            result.entry(row.get(3)?).or_default().insert(key);
+            if reverse.len() > 1 && !expand {
+                if matches!(family.as_str(), "surki" | "goblin_heritage") {
+                    catalog.reverse_order.remove(&key);
+                } else if previous.is_none() {
+                    catalog.reverse_order.insert(key.clone());
+                }
+            }
+            result.entry(family).or_default().insert(key);
         }
         Ok(result)
     }
+}
+
+// A scheduled general or skill pick only consumes role-based families.
+// Keep their predicates shared with complete catalog reads, but avoid the
+// unrelated trait aggregation and heritage definitions for that projection.
+const ROLE_FAMILIES: &str = "
+            iif(role='multiclass','multiclass',NULL),
+            iif(role IN ('multiclass','dedication'),'dedication',NULL),
+            iif(role IN ('general','skill') AND level=1,'general',NULL),
+            iif(role IN ('general','skill') AND level BETWEEN 1 AND 7,'advanced_general',NULL),
+            iif(role IN ('skill','archetype_skill'),'skill',NULL), iif(role IN ('general','skill'),'officer',NULL)";
+
+pub(super) fn slot_roles_sql() -> String {
+    let policy = admitted_pack("r", "?1");
+    format!("WITH feats AS (
+        SELECT r.key,r.name_lookup_key,r.level,json_extract(h.membership_json,'$.feat') role
+        FROM records r JOIN record_progression h ON h.record_id=r.record_id AND h.part=0
+        JOIN ability_projection a ON a.root_record_id=r.record_id
+        WHERE r.source_type='feat' AND json_extract(h.membership_json,'$.feat') IS NOT NULL AND {policy}
+    ) SELECT feats.key,feats.name_lookup_key,feats.level,mode.value
+      FROM feats JOIN json_each(json_array({ROLE_FAMILIES})) mode WHERE mode.value IS NOT NULL")
 }
 
 // Only this relation defines local category membership. The unqualified
@@ -411,11 +536,7 @@ pub(super) fn local_domains_sql(focus: &str, include_domains: bool) -> String {
            JOIN ability_projection a ON a.root_record_id=r.record_id WHERE r.source_type='feat' AND (t.record_key IS NOT NULL OR json_extract(h.membership_json,'$.feat') IS NOT NULL) {root_focus}
         ), candidates AS (
           SELECT feats.id,mode.value family FROM feats JOIN json_each(json_array({domains}
-            iif(role='multiclass','multiclass',NULL),
-            iif(role IN ('multiclass','dedication'),'dedication',NULL),
-            iif(role IN ('general','skill') AND level=1,'general',NULL),
-            iif(role IN ('general','skill') AND level BETWEEN 1 AND 7,'advanced_general',NULL),
-            iif(role IN ('skill','archetype_skill'),'skill',NULL), iif(role IN ('general','skill'),'officer',NULL),
+            {ROLE_FAMILIES},
             iif(t->>'lineage' AND t->>'nephilim','lineage',NULL),
             iif(c='ancestry' AND t->>'kashrishi' AND level=1,'kashrishi',NULL),
             iif(({spellshape}) AND level=1,'spellshape',NULL),

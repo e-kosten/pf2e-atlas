@@ -268,6 +268,11 @@ pub(super) fn restrict(
         .iter_mut()
         .filter(|route| route.provider == *owner && route.decision.choice.is_none())
     {
-        local::restrict(route, questions, answers, excluded);
+        local::restrict(
+            std::sync::Arc::make_mut(route),
+            questions,
+            answers,
+            excluded,
+        );
     }
 }

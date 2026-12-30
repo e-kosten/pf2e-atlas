@@ -854,7 +854,7 @@ export function ProgressionGraphCanvas({
               >
                 <div className="progression-graph__choice-heading">
                   <strong>{node.data.label}</strong>
-                  <RemoveGroupConnections group={node.data} heading />
+                  <RemoveGroupConnections target={node.id} heading />
                 </div>
                 {node.data.members.map(({ item, relation }) => {
                   const id = relation.target;
@@ -957,7 +957,7 @@ function ProgressionSchedule({
       <div className="progression-graph__schedule-heading">
         {group.label}
         <span className="progression-graph__by-level">By level</span>
-        <RemoveGroupConnections group={group} heading />
+        <RemoveGroupConnections target={id} heading />
       </div>
       <div className="progression-graph__slots">
         {group.members.map(({ item, relation }) => {

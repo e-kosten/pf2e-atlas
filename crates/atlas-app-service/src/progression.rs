@@ -3,6 +3,7 @@ mod access;
 pub(crate) mod choices;
 mod collections;
 pub(crate) use collections::slots::scheduled_link;
+mod directions;
 mod directory;
 mod facts;
 mod graph;
@@ -260,6 +261,7 @@ impl<'a> ResolvedVisit<'a> {
             input: binding.and_then(choices::RecordBinding::input),
             browse_selections: options.browse_selections,
             native_pools: options.native_pools,
+            witnesses_only: options.witnesses_only,
         }
     }
     fn choices<'b>(

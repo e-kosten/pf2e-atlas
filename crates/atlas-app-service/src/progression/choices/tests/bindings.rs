@@ -181,7 +181,7 @@ impl Walk {
                 let i = catalog
                     .routes
                     .iter()
-                    .position(|r| std::ptr::eq(r, active))
+                    .position(|r| std::ptr::eq(r.as_ref(), active))
                     .unwrap();
                 assert!(expected.remove(&i), "extra or duplicate {i} for {token}");
                 // The provider and actual filter determine the candidate set.

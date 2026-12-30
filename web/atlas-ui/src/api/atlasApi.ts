@@ -768,6 +768,16 @@ export async function getProgression(
   return http.recordProgression(checkRequest(request), { intent: "read", signal });
 }
 
+export async function getProgressionDirections(
+  request: import("../generated/atlas").ProgressionDirectionRequest,
+  signal?: AbortSignal,
+): Promise<import("../generated/atlas").ProgressionDirectionResponse> {
+  return http.progressionGraphDirections(checkRequest(request), {
+    intent: "read",
+    signal,
+  });
+}
+
 export async function findProgressionSubjects(
   request: import("../generated/atlas").ProgressionFinderRequest,
   signal?: AbortSignal,

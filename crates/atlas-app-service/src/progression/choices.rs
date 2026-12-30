@@ -37,7 +37,10 @@ impl<'a> ChoiceProjection<'a> {
             retrieval.build_catalog(None, None, true)?,
         ))
     }
-    fn with_catalog(retrieval: &'a AtlasRetrievalService, catalog: BuildCatalog) -> Self {
+    pub(super) fn with_catalog(
+        retrieval: &'a AtlasRetrievalService,
+        catalog: BuildCatalog,
+    ) -> Self {
         Self {
             retrieval,
             answers: Default::default(),
@@ -204,6 +207,7 @@ impl ChoiceScope {
         catalog
             .routes
             .iter()
+            .map(AsRef::as_ref)
             .filter(|route| {
                 route.decision.choice == Some(self.choice)
                     && (self.provider.as_ref() == Some(&route.provider)

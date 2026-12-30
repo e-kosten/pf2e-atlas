@@ -279,7 +279,7 @@ impl<'a> Builder<'a> {
         if b.scope.has(|k| matches!(k, PoolKey::Archetype(_))) {
             b.archetypes()?;
         }
-        b.facets()?;
+        b.facets(false)?;
         b.decisions()?;
         b.selectors()?;
         if b.scope.has(|k| matches!(k, PoolKey::Spells(_))) {
@@ -353,7 +353,7 @@ impl SqliteIndexReader {
         if matches!(base, PoolKey::Class(_)) {
             b.classes()?;
         }
-        b.facets()?;
+        b.facets(matches!(base, PoolKey::General | PoolKey::Skill))?;
         if !matches!(base, PoolKey::General) {
             b.scope.pools = None;
             b.archetypes()?;
@@ -410,6 +410,27 @@ impl SqliteIndexReader {
         }
         Ok(result)
     }
+    // A probe establishes which pools have an offer from each provider.
+    // Their full member lists still use the individual provider's catalog.
+    pub(super) fn probe_pools(
+        &self,
+        catalog: &BuildCatalog,
+        records: &BTreeSet<RecordKey>,
+    ) -> Result<PoolCatalog, IndexError> {
+        let Some(packs) = self.family_pack_policy()? else {
+            return Ok(PoolCatalog::default());
+        };
+        Builder::read(
+            self,
+            catalog,
+            &packs,
+            Scope {
+                pools: None,
+                records: Some(records),
+            },
+        )
+    }
+
     pub fn progression_pools(
         &self,
         catalog: &BuildCatalog,
@@ -418,10 +439,16 @@ impl SqliteIndexReader {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(PoolCatalog::default());
         };
-        let wanted = match query {
-            PoolQuery::All => None,
-            PoolQuery::Pool(key) => Some(BTreeSet::from([key.clone()])),
-            PoolQuery::Record(record) | PoolQuery::Provider(record) => {
+        let wanted = match (query, &catalog.providers) {
+            (PoolQuery::All, _) => None,
+            (PoolQuery::Pool(key), _) => Some(BTreeSet::from([key.clone()])),
+            (PoolQuery::Provider(record), Some((owner, pools))) if owner == record => {
+                if pools.is_empty() {
+                    return Ok(PoolCatalog::default());
+                }
+                Some(pools.clone())
+            }
+            (PoolQuery::Record(record) | PoolQuery::Provider(record), _) => {
                 let roots = BTreeSet::from([record.clone()]);
                 let probe = Builder::read(
                     self,
