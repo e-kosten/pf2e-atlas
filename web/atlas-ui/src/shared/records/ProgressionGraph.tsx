@@ -27,9 +27,11 @@ import {
   type MouseEvent,
   type RefObject,
 } from "react";
-import { AtlasLink } from "../../app/AtlasLink";
+import { useRouter } from "@tanstack/react-router";
+import { BookOpen } from "lucide-react";
+import { PaneIconLink } from "../ui/actions/PaneAction";
 import { recordDestination } from "../../app/destinations";
-import { isPrimaryActivation } from "../../app/navigation";
+import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import type {
   ProgressionGraphPageView,
   RecordNavigationView,
@@ -279,6 +281,7 @@ function GraphWorkspace({
   retryIncoming?: () => Promise<ProgressionGraphPageView | undefined>;
 }) {
   const activation = useContext(ProgressionActivation);
+  const router = useRouter();
   const readerSelection = activation?.readerSelection;
   const inheritedReference = useReferenceRecordNavigation();
   const onReference = readerReference ?? inheritedReference;
@@ -1021,10 +1024,12 @@ function GraphWorkspace({
     </div>
   );
 
+  const pathSource = !optionSource && through ? through : undefined;
   const controls = activeTarget && !graph.ambiguous && (
     <ProgressionControls
       key="path-controls"
       graph
+      source={pathSource}
       target={activeTarget}
       generation={generation}
     />
@@ -1158,6 +1163,29 @@ function GraphWorkspace({
           {!explanation && graph.preview && (
             <QuickAdd id={selected} label={item.label} />
           )}
+          <ConnectionChooser
+            key={selected}
+            follow={follow}
+            openConnection={(id, trigger) => {
+              rememberConnectionOrigin(trigger);
+              enterConnection.current = "entry";
+              graph.selectConnector(id);
+            }}
+          />
+          {!connector && navigation && !alreadyReading && (
+            <PaneIconLink
+              label="Read record"
+              icon={<BookOpen size={16} aria-hidden />}
+              href={destinationHref(
+                recordDestination({
+                  recordKey: navigation.record_key,
+                  selection: navigation,
+                }),
+                router,
+              )}
+              onClick={(event) => showReference(event, navigation)}
+            />
+          )}
           <CardMenu id={selected} extra={branchActions} />
         </div>
         {!explanation && (item.identity || item.level != null || item.rank != null) && (
@@ -1176,15 +1204,6 @@ function GraphWorkspace({
           </div>
         )}
         <div className="progression-graph__identity-actions">
-          <ConnectionChooser
-            key={selected}
-            follow={follow}
-            openConnection={(id, trigger) => {
-              rememberConnectionOrigin(trigger);
-              enterConnection.current = "entry";
-              graph.selectConnector(id);
-            }}
-          />
           {!explanation && <SpellListBrowse action={item.spellSearch} />}
           {item.decision && (
             <Button
@@ -1225,18 +1244,6 @@ function GraphWorkspace({
                 Explore from here
               </ProgressionSubjectLink>
             ))}
-          {!connector && navigation && !alreadyReading && (
-            <AtlasLink
-              className="progression-graph__read-record"
-              {...recordDestination({
-                recordKey: navigation.record_key,
-                selection: navigation,
-              })}
-              onClick={(event) => showReference(event, navigation)}
-            >
-              Read record
-            </AtlasLink>
-          )}
           <Button
             ref={backToGraphButton}
             type="text"
@@ -1283,9 +1290,9 @@ function GraphWorkspace({
                   />
                 </section>
               )}
-            {through && !optionSource && (
+            {pathSource && !controls && (
               <div className="progression-graph__meta progression-graph__requirements">
-                {through}
+                {pathSource}
               </div>
             )}
             {(graph.ambiguous || countsDiffer) && (

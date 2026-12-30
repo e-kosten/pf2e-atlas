@@ -78,8 +78,10 @@
 .progression-graph__title {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: var(--space-control);
+  gap: 2px;
+}
+.progression-graph__title h4 {
+  margin-inline-end: var(--space-micro);
 }
 .progression-graph__identity-actions > a {
   color: var(--link, var(--text));
@@ -89,7 +91,30 @@
   text-decoration: underline;
 }
 .progression-graph__identity-actions {
+  row-gap: var(--space-micro);
+}
+.progression-graph__identity-actions > :not(.progression-graph__inspector-jump) {
   margin-block-start: var(--space-micro);
+}
+.progression-graph__inspector .progression-path .progression-path__label {
+  flex-basis: 100%;
+  font-size: 0.8125rem;
+  column-gap: var(--space-control);
+}
+.progression-graph__inspector .progression-path__label .progression-path__exits {
+  flex: 0 1 auto;
+  margin-inline-start: auto;
+}
+.progression-graph__sections:has(> .progression-path:first-child:not([data-editable])) {
+  border-block-start: none;
+}
+.progression-graph__sections > .progression-path:first-child:not([data-editable]) {
+  padding-block-start: 0;
+  border-block-end: 1px solid var(--line);
+}
+.progression-graph__inspector .progression-path__exits a {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 .progression-graph__title h4 {

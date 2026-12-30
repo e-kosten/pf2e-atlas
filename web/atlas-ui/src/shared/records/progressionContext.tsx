@@ -355,7 +355,8 @@ export function ProgressionControls({
   target,
   generation,
   graph,
-}: Props & { graph?: boolean }) {
+  source,
+}: Props & { graph?: boolean; source?: string }) {
   const activation = useContext(ProgressionActivation);
   const id = useId();
   const result = useQuery(progressionContextQuery(target, generation));
@@ -380,7 +381,8 @@ export function ProgressionControls({
   const label =
     (result.data.label !== selected ? result.data.label : undefined) ??
     (graph && selected ? "Current path" : undefined);
-  if (!label && !controls?.length && !exits?.length && !empty_reason) return null;
+  if (!label && !source && !controls?.length && !exits?.length && !empty_reason)
+    return null;
   const recovery =
     activation?.pending?.recovery?.sourceId === id
       ? activation.pending.recovery.link
@@ -393,6 +395,13 @@ export function ProgressionControls({
     (target.kind === "choice" && !controls?.length && !label)
       ? undefined
       : optionSummary(option_count);
+  const links = exits?.length ? (
+    <div className="progression-path__exits">
+      {exits.map((link) => (
+        <ListLink key={link.witness} link={link} />
+      ))}
+    </div>
+  ) : null;
   return (
     <div
       className="progression-path"
@@ -432,10 +441,14 @@ export function ProgressionControls({
           }
         />
       ))}
-      {(label || count) && (
+      {(source || label || count || (graph && links)) && (
         <div className="progression-path__label">
+          {source && source !== label && (
+            <span className="record-progression__meta">{source}</span>
+          )}
           {label && <span className="record-progression__meta">{label}</span>}
           {count && <span>{count}</span>}
+          {graph && links}
         </div>
       )}
       {empty_reason && (
@@ -453,13 +466,7 @@ export function ProgressionControls({
         </div>
       )}
       <PathEditError sourceId={id} />
-      {exits?.length ? (
-        <div className="progression-path__exits">
-          {exits.map((link) => (
-            <ListLink key={link.witness} link={link} />
-          ))}
-        </div>
-      ) : null}
+      {!graph && links}
     </div>
   );
 }

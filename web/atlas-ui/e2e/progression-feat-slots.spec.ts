@@ -649,6 +649,32 @@ test("a stacked card opens its own removal menu by keyboard and pointer", async 
   await expect(stackedCards(page, 2).and(feat)).toHaveCount(1);
 });
 
+test("the graph inspector keeps read and connection icons beside the title and links beside their source", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1500, height: 1040 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  await draw(page, "Numb to Death", "Fighter · General feat · Level 7");
+  await card(page, "Numb to Death").click();
+  const title = inspector(page).locator(".progression-graph__title");
+  const read = title.getByRole("link", { name: "Read record" });
+  await expect(read).toHaveAttribute("href", /records/);
+  const connections = title.getByRole("button", { name: "Inspect connections" });
+  await connections.hover();
+  await expect(page.getByRole("tooltip", { name: "Connections" })).toBeVisible();
+  await connections.press("Enter");
+  const menu = page.getByRole("dialog", { name: "Connections", exact: true });
+  await expect(menu).toBeVisible();
+  await menu.getByRole("button").first().press("Escape");
+  await expect(connections).toBeFocused();
+  const path = inspector(page).getByRole("group", { name: "Current path" });
+  await expect(path).toContainText("Through Fighter");
+  await expect(path.getByRole("link", { name: "View all sources" })).toBeVisible();
+  await expect(title).not.toContainText("Read record");
+});
+
 test("the starting slot stays while a choice pool and its unsupported branch can be removed", async ({
   page,
 }) => {

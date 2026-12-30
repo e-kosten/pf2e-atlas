@@ -1,6 +1,7 @@
 import { Button, Input, Popover } from "antd";
 import { literalInputProps } from "../ui/forms/literalInputProps";
 import type { ProgressionEdge } from "./progressionGraphLayout";
+import { PaneIconButton } from "../ui/actions/PaneAction";
 import { Cable, Minus } from "lucide-react";
 import { useRef, useState, type ComponentProps } from "react";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
@@ -692,17 +693,15 @@ export function ConnectionChooser({
         </div>
       }
     >
-      <Button
-        type="text"
-        size="small"
-        aria-label="Inspect connections"
-        icon={<Cable size={15} />}
+      <PaneIconButton
+        label="Inspect connections"
+        title="Connections"
+        icon={<Cable size={16} aria-hidden />}
         aria-expanded={open}
         aria-haspopup="dialog"
         ref={trigger}
-      >
-        Connections
-      </Button>
+        onClick={() => setOpen(!open)}
+      />
     </Popover>
   );
 }
