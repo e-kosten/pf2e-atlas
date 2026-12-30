@@ -993,22 +993,32 @@ test("removing a general Enigma branch preserves the drawn Bard Dedication refer
   ).toBeVisible();
   await expect(enigma).toHaveCount(2);
   await drawGraph(page, "Ritual Researcher");
-  const linked = await connections(page);
-  await linked
-    .getByRole("button", { name: "Details for Enigma muse", exact: true })
-    .click();
-  await detailsPanel(page)
-    .getByRole("button", {
-      name: "Remove connection for Ritual Researcher",
-      exact: true,
-    })
-    .click();
-  await expect(detailsPanel(page)).toBeHidden();
-  await expect(await quickEntry(page, "Ritual Researcher")).toBeVisible();
-  await expect(enigma).toHaveCount(2);
-  await expect(
-    page.locator(".progression-graph__card").filter({ hasText: "Ritual Researcher" }),
-  ).toHaveCount(1);
+  const remove = detailsPanel(page).getByRole("button", {
+    name: "Remove connection for Ritual Researcher",
+    exact: true,
+  });
+  for (const peer of ["Enigma muse", "Enigma"]) {
+    if (peer === "Enigma") await followPeer(page, "Enigma muse");
+    const linked = await connections(page);
+    await linked
+      .getByRole("button", { name: "Details for " + peer, exact: true })
+      .first()
+      .click();
+    await remove.click();
+    // Bardic Lore can still use this connector after the exact clause is cut.
+    await expect(remove).toBeHidden();
+    if (peer === "Enigma muse") {
+      await expect(detailsPanel(page)).toBeHidden();
+      await expect(await quickEntry(page, "Ritual Researcher")).toBeVisible();
+      await closePicker(page);
+    }
+    await expect(enigma).toHaveCount(2);
+    await expect(
+      page.locator(".progression-graph__card").filter({ hasText: "Ritual Researcher" }),
+    ).toHaveCount(1);
+    await page.getByRole("button", { name: "Undo graph change" }).click();
+    await expect(remove).toBeVisible();
+  }
 });
 
 test("one deity selection has one chain and ordinary references stay navigable", async ({

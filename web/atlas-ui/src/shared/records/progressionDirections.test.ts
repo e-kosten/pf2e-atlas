@@ -129,6 +129,29 @@ it("discards detached replies and rejects stale or mismatched visits without aut
 
 it.each([
   { outgoing: { ...page, links: undefined } },
+  {
+    incoming: {
+      ...page,
+      links: [
+        {
+          neighbor: { label: "Fast Recovery" },
+          route: { kind: "reference", id: "one", label: "Link" },
+        },
+      ],
+    },
+  },
+  {
+    incoming: {
+      ...page,
+      contributions: [
+        {
+          neighbor: { subject: { kind: "record" } },
+          route: { kind: "reference", id: "two", label: "Link" },
+        },
+      ],
+    },
+  },
+  { outgoing: { ...page, facts: [{ subject: { kind: "choice" }, witness: "three" }] } },
   { incoming: { ...page, record_routes: null } },
   { outgoing: { ...page, decisions: { direct_options: {} } } },
   { prerequisites: [{}] },

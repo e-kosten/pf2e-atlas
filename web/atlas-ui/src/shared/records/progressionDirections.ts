@@ -2,6 +2,9 @@ import type { QueryClient } from "@tanstack/react-query";
 import { getProgressionDirections } from "../../api/atlasApi";
 import type {
   ProgressionDirectionGraph,
+  ProgressionLinkView,
+  ProgressionPathAccessView,
+  ProgressionSubject,
   ProgressionEntryView,
   ProgressionRequirementView,
   ProgressionDirectionVisit,
@@ -107,6 +110,45 @@ export class DirectionDemand {
 
 // An omitted family needs a repair. A malformed family cannot establish
 // coverage and must never reach the synchronous graph traversal.
+function validKey(key: string) {
+  return typeof key === "string" && key.length > 0;
+}
+
+function validSubject(subject: ProgressionSubject) {
+  switch (subject?.kind) {
+    case "record":
+      return validKey(subject.record_key);
+    case "requirement":
+    case "choice":
+    case "pool":
+      return validKey(subject.key);
+    default:
+      return false;
+  }
+}
+
+function validRoute(route: ProgressionPathAccessView) {
+  return (
+    validKey(route?.id) &&
+    validKey(route.kind) &&
+    (route.notes === undefined || Array.isArray(route.notes))
+  );
+}
+
+function validLink(link: ProgressionLinkView) {
+  const routes = link?.step?.member_routes;
+  return (
+    validSubject(link?.subject) &&
+    validKey(link.witness) &&
+    (link.qualifications === undefined || Array.isArray(link.qualifications)) &&
+    (routes === undefined || (Array.isArray(routes) && routes.every(validRoute)))
+  );
+}
+
+function validLinks(links?: ProgressionLinkView[]) {
+  return links === undefined || (Array.isArray(links) && links.every(validLink));
+}
+
 function validTree(tree: ProgressionRequirementView[]): boolean {
   return (
     Array.isArray(tree) &&
@@ -114,6 +156,7 @@ function validTree(tree: ProgressionRequirementView[]): boolean {
       (entry) =>
         typeof entry?.path === "string" &&
         typeof entry.body?.kind === "string" &&
+        (entry.destination === undefined || validLink(entry.destination)) &&
         validTree(requirementChildren(entry)),
     )
   );
@@ -124,12 +167,14 @@ function validEntries(entries: ProgressionEntryView[]) {
     Array.isArray(entries) &&
     entries.every(
       (entry) =>
-        !!entry?.navigation?.record_key &&
+        validKey(entry?.navigation?.record_key) &&
         validTree(entry.requirements) &&
         Array.isArray(entry.witnesses) &&
-        [entry.actions, entry.facts, entry.routes].every(
-          (field) => field === undefined || Array.isArray(field),
-        ),
+        entry.witnesses.every((w) => typeof w?.path === "string") &&
+        validLinks(entry.actions) &&
+        validLinks(entry.facts) &&
+        (entry.routes === undefined ||
+          (Array.isArray(entry.routes) && entry.routes.every(validRoute))),
     )
   );
 }
@@ -140,9 +185,18 @@ function validGraphFamily(page: ProgressionDirectionGraph) {
     !validContinuation(page) ||
     ![page.links, page.contributions].every(
       (links) =>
-        Array.isArray(links) && links.every((link) => link?.neighbor && link.route),
+        Array.isArray(links) &&
+        links.every(
+          (link) =>
+            validSubject(link?.neighbor?.subject) &&
+            validRoute(link.route) &&
+            (link.contribution === undefined ||
+              (validSubject(link.contribution?.input?.subject) &&
+                validSubject(link.contribution?.provider?.subject))),
+        ),
     ) ||
     !Array.isArray(page.facts) ||
+    !page.facts.every(validLink) ||
     !validEntries(page.record_routes)
   )
     return false;
@@ -151,20 +205,21 @@ function validGraphFamily(page: ProgressionDirectionGraph) {
   if (!d || typeof d !== "object" || Array.isArray(d)) return false;
   const options = d.direct_options;
   return (
-    [d.choices, d.facts, ...Object.values(d.scheduled ?? {})].every(
-      (links) =>
-        links === undefined ||
-        (Array.isArray(links) && links.every((link) => link?.subject)),
-    ) &&
+    [d.choices, d.facts, ...Object.values(d.scheduled ?? {})].every(validLinks) &&
     (options === undefined ||
       (!!options &&
         validContinuation(options) &&
         Array.isArray(options.entries) &&
         options.entries.every(
           (entry) =>
-            entry?.navigation?.record_key &&
+            validKey(entry?.navigation?.record_key) &&
+            validLinks(entry.actions) &&
+            validLinks(entry.facts) &&
             Array.isArray(entry.routes) &&
-            entry.requirements,
+            entry.routes.every(validRoute) &&
+            (entry.requirements?.kind === "omitted" ||
+              (entry.requirements?.kind === "included" &&
+                validTree(entry.requirements.tree))),
         )))
   );
 }

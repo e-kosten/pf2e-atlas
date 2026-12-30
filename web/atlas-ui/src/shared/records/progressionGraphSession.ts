@@ -2011,7 +2011,10 @@ export function useProgressionGraph(
         const address = candidate ?? (item && graphSubject(item));
         return !!address && sameTarget(address, scope.owner);
       }
-      if (action === "remove") return true;
+      // A shared reference is cut at its source even when the inspector
+      // was opened from the target. The frame pins the exact clause.
+      if (action === "remove" || (action === "collapse-down" && scope?.version))
+        return true;
       if (
         !scope &&
         !choices?.some((choice) => choice.kind === "access" && choice.route.path)
