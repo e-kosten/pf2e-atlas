@@ -15,6 +15,27 @@ import {
 import { renderedContrast } from "./renderedContrast";
 import type { ProgressionSubjectRequest } from "../src/generated/atlas";
 
+test("a prerequisite drawn between two archetype members also counts from the reverse side", async ({
+  page,
+}) => {
+  const dedication = "Aldori Duelist Dedication";
+  const pool = "Aldori Duelist archetype feats";
+  await page.goto(
+    "/characters/progression?record=feats-srd%3ApI97a5xSg4LbBY1g&view=graph",
+  );
+  await drawGraph(page, pool, dedication);
+  await drawGraph(page, "Aldori Parry", pool);
+  await drawGraph(page, "Aldori Riposte", pool);
+  await drawGraph(page, "Aldori Parry", "Aldori Riposte");
+  const picker = await openQuick(page, "Aldori Parry");
+  await expect(picker.getByText(dedication, { exact: true })).toBeVisible();
+  await expect(picker.getByText("Aldori Riposte", { exact: true })).toHaveCount(0);
+  await closeQuick(page);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  const restored = await openQuick(page, "Aldori Parry");
+  await expect(restored.getByText("Aldori Riposte", { exact: true })).toBeVisible();
+});
+
 const ambition = "feats-srd:PodajLVxqYSAqVox";
 const psychic = "feats-srd:OW3W2vMARiojda7e";
 const adopted = "feats-srd:ihN8gkHSdPG9Trte";

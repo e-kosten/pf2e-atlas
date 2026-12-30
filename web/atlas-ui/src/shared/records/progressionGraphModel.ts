@@ -998,7 +998,9 @@ function* dependentChoices(
   if (selected?.visit_scope) {
     tree = structuredClone(tree);
     for (const leaf of walkProgressionRequirements(tree)) {
-      if (!paths.has(leaf.path)) continue;
+      // A pool visit can use the ordinary record card. Bind only when
+      // the input changes, so both ends identify the same prerequisite.
+      if (!paths.has(leaf.path) || requirementSubject(leaf) === source) continue;
       if (
         (selected.kind === "record" &&
           leaf.body.kind === "record" &&

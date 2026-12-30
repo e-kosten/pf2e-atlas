@@ -2240,6 +2240,39 @@ describe("qualified graph visits", () => {
     expect(choiceConnector(choiceConnectors(drawn), reverse)).toBeTruthy();
   });
 
+  it("uses the same authored prerequisite in both directions for a shared pool member card", () => {
+    const leaf = requirement("parry", "/parry");
+    const model = startGraph(navigation("riposte"), [leaf], "Riposte");
+    const contents = graphContents(model);
+    const parry = {
+      ...contents.items.get("record:parry")!,
+      displayKey: "record:parry",
+      target: { kind: "record" as const, record_key: "parry", visit_scope: "duelist" },
+    };
+    const [dependent] = branchChoices(parry, {
+      kind: "required_by",
+      page: {
+        entries: [
+          {
+            navigation: navigation("riposte"),
+            title: "Riposte",
+            requirements: [leaf],
+            witnesses: [{ path: leaf.path, alternative: false }],
+          },
+        ],
+      },
+    });
+    expect(choiceConnector(choiceConnectors(contents), dependent)).toBeDefined();
+    const reverse = addGraphChoices(startGraphForItem(parry), parry, [dependent])!;
+    const [prerequisite] = branchChoices(model.nodes.get(model.anchor)!, {
+      kind: "prerequisites",
+      prerequisites: [leaf],
+    });
+    expect(
+      choiceConnector(choiceConnectors(graphContents(reverse)), prerequisite),
+    ).toBeDefined();
+  });
+
   it.each([
     [false, false],
     [true, false],

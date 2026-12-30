@@ -19,6 +19,10 @@
 
 .progression-graph__quick-panel[data-picker] .progression-graph__next-list {
   min-height: min(5rem, 30dvh);
+  &[data-empty] {
+    min-height: 0;
+    color: var(--muted);
+  }
   max-height: none;
   overflow-anchor: none;
   /* Classic scrollbars take layout space, overlay scrollbars do not. */

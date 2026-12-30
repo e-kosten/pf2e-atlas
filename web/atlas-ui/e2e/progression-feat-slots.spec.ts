@@ -822,7 +822,14 @@ for (const exit of ["Escape", "Close"]) {
       await picker.getByRole("button", { name: /^Constitution \+2/ }).click();
       await picker.getByRole("button", { name: "Add 2 for Declared grants" }).click();
       await expect(picker).toContainText("All connections shown");
-      if (exit === "Escape") await picker.getByRole("textbox").press("Escape");
+      await expect(picker.getByRole("textbox")).toHaveCount(0);
+      await expect(picker.getByRole("button", { name: "Select multiple" })).toHaveCount(
+        0,
+      );
+      await expect(
+        picker.getByRole("button", { name: "Close connections" }),
+      ).toBeFocused();
+      if (exit === "Escape") await page.keyboard.press("Escape");
       else await closeQuick(picker);
       await expect(card(page, "Fast Recovery")).toBeFocused();
       await expect(

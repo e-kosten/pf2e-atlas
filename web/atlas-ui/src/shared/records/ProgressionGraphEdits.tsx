@@ -405,6 +405,9 @@ function QuickChoices({
   const countChecked = checked?.size ?? 0;
   const invalid = countChecked > selectedEntries.length;
   const querying = !!filter.trim() || leadsOnly || !!showingChecked;
+  const empty = !loading && !partial && !visible.length;
+  const complete = empty && !querying && !checked;
+  const closeButton = useRef<HTMLButtonElement>(null);
   // Shrinking from thirteen remaining choices to twelve must not expand
   // unrelated sections or move their controls out from under the pointer.
   const [foldSections, setFoldSections] = useState(false);
@@ -457,8 +460,9 @@ function QuickChoices({
     }
   });
   useLayoutEffect(() => {
-    input.current?.focus({ preventScroll: true });
-  }, [positionRef]);
+    const control = complete ? closeButton.current : input.current;
+    control?.focus({ preventScroll: true });
+  }, [positionRef, complete]);
   useLayoutEffect(() => restore(), [sections, target, loading]);
   const reader = request.reader;
   useLayoutEffect(() => {
@@ -643,60 +647,66 @@ function QuickChoices({
         </span>
         <div className="progression-graph__picker-title">
           <strong>{label}</strong>
+          {!complete && (
+            <PaneIconButton
+              icon={<ListChecks size={17} aria-hidden />}
+              label="Select multiple"
+              aria-pressed={!!checked}
+              disabled={pending}
+              onClick={() => (checked ? cancel() : change({ checked: new Set() }))}
+            />
+          )}
           <PaneIconButton
-            icon={<ListChecks size={17} aria-hidden />}
-            label="Select multiple"
-            aria-pressed={!!checked}
-            disabled={pending}
-            onClick={() => (checked ? cancel() : change({ checked: new Set() }))}
-          />
-          <PaneIconButton
+            ref={closeButton}
             icon={<X size={16} aria-hidden />}
             label="Close connections"
             onClick={close}
           />
         </div>
-        <div className="progression-graph__quick-filter">
-          <Input
-            {...literalInputProps}
-            aria-label="Filter connections"
-            placeholder="Filter connections"
-            value={filter}
-            ref={(el) => {
-              input.current = el?.input ?? null;
-            }}
-            allowClear
-            onChange={(event) => {
-              goTop();
-              change({
-                filter: event.target.value,
-                target: undefined,
-                showingChecked: false,
-              });
-            }}
-          />
-          {(leadsOnly || entries.some((entry) => entry.leadsTo)) && (
-            <AtlasTooltip title="Leads to options" placement="right">
-              <Button
-                aria-label="Filter connections that lead to options"
-                color={leadsOnly ? "primary" : "default"}
-                variant="outlined"
-                aria-pressed={leadsOnly}
-                icon={<Split size={16} aria-hidden />}
-                onClick={() => {
-                  goTop();
-                  change({
-                    leadsOnly: !leadsOnly,
-                    target: undefined,
-                    showingChecked: false,
-                  });
-                }}
-              />
-            </AtlasTooltip>
-          )}
-        </div>
+        {!complete && (
+          <div className="progression-graph__quick-filter">
+            <Input
+              {...literalInputProps}
+              aria-label="Filter connections"
+              placeholder="Filter connections"
+              value={filter}
+              ref={(el) => {
+                input.current = el?.input ?? null;
+              }}
+              allowClear
+              onChange={(event) => {
+                goTop();
+                change({
+                  filter: event.target.value,
+                  target: undefined,
+                  showingChecked: false,
+                });
+              }}
+            />
+            {(leadsOnly || entries.some((entry) => entry.leadsTo)) && (
+              <AtlasTooltip title="Leads to options" placement="right">
+                <Button
+                  aria-label="Filter connections that lead to options"
+                  color={leadsOnly ? "primary" : "default"}
+                  variant="outlined"
+                  aria-pressed={leadsOnly}
+                  icon={<Split size={16} aria-hidden />}
+                  onClick={() => {
+                    goTop();
+                    change({
+                      leadsOnly: !leadsOnly,
+                      target: undefined,
+                      showingChecked: false,
+                    });
+                  }}
+                />
+              </AtlasTooltip>
+            )}
+          </div>
+        )}
         <div
           className="progression-graph__next-list"
+          data-empty={empty || undefined}
           ref={list}
           onScroll={(event) => {
             if (event.currentTarget.scrollTop !== positionRef.current.top)
@@ -749,7 +759,7 @@ function QuickChoices({
           ) : null}
           {loading && !visible.length && committed && <div>{committed.feedback}</div>}
           {loading && <LoadingStatus label="Checking connections…" />}
-          {!loading && !visible.length && !partial && (
+          {empty && (
             <div role="status">
               {showingChecked
                 ? "No selected connections available"
