@@ -185,7 +185,10 @@ impl Batch<'_> {
             let result = ProgressionResult::Prerequisites { prerequisites };
             let ProgressionResult::Prerequisites { prerequisites } = annotated(owner, key, result)?
             else {
-                unreachable!()
+                return Err(graph::invalid_artifact(
+                    "direction annotation changed prerequisites result kind",
+                )
+                .into());
             };
             Ok(prerequisites)
         })?;
@@ -207,7 +210,10 @@ impl Batch<'_> {
             let ProgressionResult::RequiredBy { mut page } =
                 annotated(owner, key, ProgressionResult::RequiredBy { page })?
             else {
-                unreachable!()
+                return Err(graph::invalid_artifact(
+                    "direction annotation changed dependents result kind",
+                )
+                .into());
             };
             page.prompts.clear();
             Ok(page)
@@ -278,7 +284,9 @@ fn graph_page(
         page,
     };
     let ProgressionResult::Graph { mut page, .. } = annotated(visit, key, result)? else {
-        unreachable!()
+        return Err(
+            graph::invalid_artifact("direction annotation changed graph page result kind").into(),
+        );
     };
     if let Some(decisions) = page.decisions.as_mut() {
         decisions.qualifications.clear();
