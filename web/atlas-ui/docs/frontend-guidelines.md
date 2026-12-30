@@ -2271,12 +2271,14 @@ order and available width. Show the active subject on a pivot, another
 inspector selection or in fullscreen. Avoid repeating the reader title
 when it already identifies the subject.
 
-On List comparison rows and Graph quick-add rows, show the service’s positive
-`option_count` alongside the level as **Leads to 1 option** or **Leads to 5
-options**. Keep the forward count independent of how the card was reached
-and separate from section progress. A full card shows its own count.
-Compact cards can omit this line. Keep the count in the accessible
-description and the title in the accessible name.
+Show the service’s positive `option_count` as **Leads to 1 option** or
+**Leads to 5 options**. Keep it beside the level in List. In Graph quick-add,
+give it its own line below the metadata and above **Also adds**, including
+in checklist mode. Keep that text searchable. Omit the line for zero or
+absent counts. The count is independent of section progress and the path
+to the card. A full card shows its own count. Compact cards can omit this
+line. Keep the count in the accessible description and the title in the
+accessible name.
 
 Preserve `visit_scope` across links, view switches, history, loading and
 pagination in both hosts. A choice can have different candidates or benefits
@@ -2383,6 +2385,17 @@ card moves. Preserve the filter, scroll and keyboard position. Load further
 pages automatically and show partial results after the feedback delay
 or on error. Preserve visible rows and allow retry.
 
+After the camera settles, batch visible record visits through the
+[direction read](../../../docs/architecture/decisions/0029-local-web-app-boundary.md#browserbackend-compatibility).
+Resolve those witnesses against the latest drawing with the same branch
+and occurrence logic as quick-add. Cache facts by generation and exact
+visit. Recompute the cues when a connection changes or Undo restores it.
+Give explicit reads priority and publish each batch together. A verified
+full page takes precedence. Only an incomplete first page can trigger a
+background repair, one at a time. Leave continuations to active exploration.
+Keep the plus usable while availability is uncertain. Hide it only when
+both directions are exhausted.
+
 Use the shared feat browser for all four feat families. Start a new visit at
 Any level, keep the exact and unlisted selections distinct, and restore the
 displayed selection and page when returning to an opener. Show group labels
@@ -2426,9 +2439,16 @@ visible branch information when it ends. When a member leaves a stack, frame
 its new connection without counting an existing offer as a new addition.
 
 Share a stroke only for matching relationships from one provider. Activating
-it opens the connections on that stroke. Removing a connection cuts its
-exact use and preserves independently supported cards. **Remove from graph**
-on a card removes the card and detached branches. Select individual cards
+it opens the connections on that stroke. The unfiltered chooser and the
+stack or schedule heading share one **Remove N** command. Resolve the
+current shared edge and its original member connections, including rows
+outside the viewport. An extracted card is outside the stack. A slot with
+an outgoing branch can still belong to a schedule. In that case distinguish
+the connection count from the cards that will disappear, and keep the
+confirmation by its trigger. One Undo restores the whole change.
+
+Removing a connection preserves independently supported cards.
+**Remove from graph** on a card removes the card and detached branches. Select individual cards
 or slots with the graph checklist. Explain wider effects beside the action
 before committing. Keep authored prerequisites intact.
 

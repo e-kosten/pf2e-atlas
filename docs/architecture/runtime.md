@@ -277,6 +277,16 @@ retains the catalog across reads. Unscoped Search evidence can go straight
 to the witness query. A scoped read must still validate the visit. Measure
 full selector scans separately from targeted slot queries.
 
+A [graph direction batch](decisions/0029-local-web-app-boundary.md#browserbackend-compatibility)
+shares one admitted read. Query reverse candidates, provider pools and
+prerequisite dependents for the requested records together. Project each
+record's own matches and apply per-owner page limits. Wide providers still
+need their full domains. Share immutable routes until a visit restricts
+its candidates. Reuse a scheduled selection only for the same class, slot
+occurrence and browse settings. Positive-only filtering also depends on
+the focused record. Check each member's witness and eligibility before
+returning evidence, even when its siblings came from the same slot.
+
 The record layer classifies each declared Hag Magic and Merge with the
 Source alternative, including unrestricted spells. It also identifies the
 implement slot on a checked decision. A specialization offer belongs to

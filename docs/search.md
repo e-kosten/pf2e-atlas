@@ -542,12 +542,14 @@ all seven for the dedication.
 When a named choice is the only decision, the count includes its candidates.
 On **Adopted Ancestry**, open **Choose an ancestry** to see them.
 
-In Graph, compare the counts in the side panel before drawing a connection.
-Cards with known next choices show the same positive count. **2 of 6 on graph** tells you
-how many of that group's connections you have drawn. Drawing or removing
-connections leaves the option counts unchanged. For a limited feat offer, the
-card shows its original maximum level. The side panel shows the source and
-lets you change the level for browsing.
+In Graph, use the plus on a card to browse connections. The arrows beside
+it show which directions have more to draw. **Leads to** appears on its
+own line under a choice. Drawing or removing connections leaves this count
+unchanged. **2 of 6 on graph** means you have drawn two connections in that
+group. **Add 4** draws the remaining four. Use the checklist to pick a
+smaller set. For a limited feat offer, the card shows its original maximum
+level. The details panel shows the source and lets you change the level
+for browsing.
 
 Open **Choose a class feat** on **Natural Ambition**. Leave **Your class**
 open to see the possible
@@ -581,8 +583,8 @@ The book opens the ancestry rules. This path grants access to the feats
 only. Under **Available through**, open **Elf** to see the other options
 available to an elf.
 
-In Graph, the downstream arrow on **Improved Flexibility** draws **Ultimate
-Flexibility** and both daily feat choices. Follow **First daily feat** or **Second daily
+In Graph, use the plus on **Improved Flexibility** to add **Ultimate
+Flexibility** and the two daily feat choices. Follow **First daily feat** or **Second daily
 feat** to **Fighter class feats**. The maximum starts at 8 for the first
 and 14 for the second. Lower it to compare feats up to a particular level.
 Choose **At level** to see only feats of the selected level. Switch back to
@@ -641,10 +643,16 @@ feat that lets you make a choice. Check the choice’s own level limit too.
 Medic’s graph starts with **Trained in Medicine → Battle Medicine → Medic
 Dedication**. Select Medic to see both of its direct prerequisites. Choose
 **Draw direct line** on the training row to show that connection separately.
-In a larger collection, expand a level under **Options** to browse
-its members. Draw individual options or choose **Draw remaining** to add the
-rest. Folding the level leaves the drawing intact. **Remove from graph**
-removes that group’s connections while keeping paths used elsewhere.
+
+From **Fighter**, add **Class feat · Level 2**. Use the plus on that slot
+and choose **Add 14** beside the level 2 offers. The cards share a stack.
+Add **Dueling Riposte** from **Dueling Parry** and the pair moves onto a
+separate path. **Remove 13** in the stack heading removes the remaining
+connections and keeps that path.
+
+You can also remove a whole set of feat slots from its heading. Check the
+confirmation for any other cards that would disappear with those slots.
+**Undo graph change** restores the entire removal.
 
 In Explore, **Read document** returns to the original record. After you
 choose another record as your subject, use **Read record** to open it in a

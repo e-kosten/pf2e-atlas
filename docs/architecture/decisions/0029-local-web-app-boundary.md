@@ -354,6 +354,22 @@ heading. A focused contribution identifies its provider and decision field
 directly. Decision and group IDs are opaque. The browser may start the
 focused read alongside a known root and must admit the root first.
 
+For visible graph cards, `POST /api/progression/graph-directions` accepts
+`artifact_generation` and up to 32 distinct `visits`. Each visit identifies
+a `record_key` and its optional opaque `visit_scope`. Echo these addresses in
+request order. The [shared read](../runtime.md) verifies each binding. The
+browser compares the returned occurrences with the current drawing because
+the same visit can have different connections left to draw.
+
+A missing record or rejected binding omits `evidence` for that visit.
+Malformed requests and duplicate addresses fail the batch. Within verified evidence, an
+omitted family means its first page was incomplete. A present family covers
+the first page, including an empty one. Graph connections and nested
+`direct_options` have independent `next_offset` values. Omit entire families
+when the batch reaches its work or byte limit. A stale generation or a
+cancelled read fails the batch. Keep these results separate from full
+record pages, which own inspection and edits.
+
 Use `list_page` for List reads that support it, including continuations.
 Respect the returned `next_offset` and keep optional connection failures
 local. List requests later pages automatically for the active selection.
