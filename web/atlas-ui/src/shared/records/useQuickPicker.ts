@@ -7,6 +7,7 @@ type Graph = ReturnType<typeof useProgressionGraph>;
 
 type PickerDraft = {
   filter: string;
+  leadsOnly: boolean;
   expanded: ReadonlySet<string>;
   checked?: ReadonlySet<string>;
   showingChecked?: boolean;
@@ -96,6 +97,7 @@ export function useQuickPicker(graph: Graph) {
       version: frame.version,
       target,
       filter: saved?.filter ?? "",
+      leadsOnly: saved?.leadsOnly ?? false,
       expanded: new Set(saved?.expanded),
       placementRef: { current: undefined },
       positionRef: { current: { top: saved?.top ?? 0 } },
@@ -142,7 +144,8 @@ export function useQuickPicker(graph: Graph) {
               ...old,
               ...draft,
               commit:
-                draft.filter !== undefined && old.commit?.version === old.version
+                (draft.filter !== undefined || draft.leadsOnly !== undefined) &&
+                old.commit?.version === old.version
                   ? undefined
                   : old.commit,
             }

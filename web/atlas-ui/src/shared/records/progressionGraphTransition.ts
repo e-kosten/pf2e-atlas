@@ -34,6 +34,7 @@ export type GraphBookmark = {
   quick?: {
     id: string;
     filter: string;
+    leadsOnly: boolean;
     top: number;
     expanded: readonly string[];
   };

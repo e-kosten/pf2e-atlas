@@ -230,21 +230,24 @@ export function quickSections(
 
 export function filterQuickSections(
   sections: readonly QuickSection[],
-  filter: string,
-  checked?: ReadonlySet<string>,
+  criteria: { filter?: string; leadsOnly?: boolean; checked?: ReadonlySet<string> },
 ): QuickSection[] {
-  const query = filter.trim().toLocaleLowerCase();
-  if (!query && !checked) return [...sections];
+  const { filter, leadsOnly, checked } = criteria;
+  const query = filter?.trim().toLocaleLowerCase();
+  if (!query && !checked && !leadsOnly) return [...sections];
   return sections.flatMap((section) => {
-    const children = filterQuickSections(section.children, filter, checked);
-    const direct = section.direct.filter((entry) =>
-      checked
-        ? checked.has(entry.key)
-        : [section.label, entry.title, entry.details, entry.leadsTo]
-            .join(" ")
-            .toLocaleLowerCase()
-            .includes(query),
-    );
+    const children = filterQuickSections(section.children, criteria);
+    const direct = section.direct.filter((entry) => {
+      if (checked) return checked.has(entry.key);
+      if (leadsOnly && !entry.leadsTo) return false;
+      return (
+        !query ||
+        [section.label, entry.title, entry.details, entry.leadsTo]
+          .join(" ")
+          .toLocaleLowerCase()
+          .includes(query)
+      );
+    });
     const entries = direct.concat(children.flatMap((child) => child.entries));
     return entries.length ? [{ ...section, direct, entries, children }] : [];
   });

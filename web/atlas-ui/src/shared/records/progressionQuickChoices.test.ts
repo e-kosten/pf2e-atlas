@@ -96,7 +96,7 @@ it("preserves a partial level's identity and checked rows when more levels arriv
   expect(after.complete).toBe(true);
   expect(after.children[0].key).toBe(before.children[0].key);
   expect(after.children.map((part) => part.entries.length)).toEqual([72, 1]);
-  const [picked] = filterQuickSections([after], "", new Set([key]));
+  const [picked] = filterQuickSections([after], { checked: new Set([key]) });
   expect(picked.entries.map((entry) => entry.title)).toEqual(["Feat 0"]);
 });
 
@@ -116,18 +116,16 @@ it("keeps identically named choices on different owners distinct and omits drawn
   }
   const offers = filterQuickSections(
     [...sources].flatMap(([id, source]) => quickSections(id, source, items)),
-    "shared",
+    { filter: "shared" },
   );
   expect(offers.map((s) => s.drawn)).toEqual([1, 1]);
   expect(offers.flatMap((s) => s.entries.map((e) => e.addition.id))).toEqual([
     "first",
     "second",
   ]);
-  const [selected] = filterQuickSections(
-    offers,
-    "",
-    new Set([offers[1].entries[0].key]),
-  );
+  const [selected] = filterQuickSections(offers, {
+    checked: new Set([offers[1].entries[0].key]),
+  });
   expect(selected.entries[0].addition.owner).toEqual(owner("second"));
 });
 
@@ -152,6 +150,44 @@ it("keeps downstream counts separate, searchable and absent for terminal options
     expect(row.details).not.toContain("Leads to");
   }
   expect(
-    filterQuickSections(groups, "leads to 1")[0].entries.map((row) => row.title),
+    filterQuickSections(groups, { filter: "leads to 1" })[0].entries.map(
+      (row) => row.title,
+    ),
   ).toEqual(["Feat 0"]);
+});
+
+it("filters remaining downstream choices before counting or selecting a nested group", () => {
+  const items = new Map<string, GraphItem>([
+    ["slot", { kind: "record", label: "Slot", target: owner("slot") }],
+  ]);
+  const rows = [
+    member("Terrain Stalker"),
+    member("Terrain Expertise"),
+    member("Terrain Leads to 5 options"),
+    member("Other", 2),
+    member("Terrain already drawn", 2),
+  ];
+  rows[0].choice.item.optionCount = 1;
+  rows[1].choice.item.optionCount = 0;
+  rows[3].choice.item.optionCount = 3;
+  rows[4].choice.item.optionCount = 1;
+  rows[4].connector = "drawn";
+  const catalog = source("slot", rows, true);
+  const provider = member("Terrain provider");
+  provider.choice.item.optionCount = 3;
+  catalog.sections.set("up", [{ ...section("direct_options"), rows: [provider] }]);
+  const groups = quickSections("slot", catalog, items);
+  const matches = filterQuickSections(groups, { filter: "TErrain", leadsOnly: true });
+  expect(matches).toHaveLength(1);
+  expect(matches[0].complete).toBe(false);
+  expect(matches[0].children).toHaveLength(1);
+  expect(matches[0].entries.map((e) => e.title)).toEqual(["Terrain Stalker"]);
+  expect(matches[0].entries).toEqual(matches[0].children[0].entries);
+  expect(
+    filterQuickSections(groups, { leadsOnly: true })[0].entries.map((e) => e.title),
+  ).toEqual(["Terrain Stalker", "Other"]);
+  const checked = new Set(groups[0].entries.map((e) => e.key));
+  expect(filterQuickSections(groups, { checked })[0].entries).toEqual(
+    groups[0].entries,
+  );
 });

@@ -5,6 +5,7 @@ import {
   Ellipsis,
   Cable,
   ListChecks,
+  Split,
   Plus,
   X,
 } from "lucide-react";
@@ -20,6 +21,7 @@ import {
   type RefObject,
 } from "react";
 import { isPrimaryActivation } from "../../app/navigation";
+import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { InlineIconButton } from "../ui/actions/InlineAction";
 import { ProgressionReadLink } from "./ProgressionRelationship";
 import { PaneIconButton } from "../ui/actions/PaneAction";
@@ -319,8 +321,16 @@ function QuickChoices({
 }) {
   const { graph, operate, picker, inspect, readChoice } = useGraphEdits();
   const { frame, quick, selected, preview } = graph;
-  const { id, filter, checked, showingChecked, expanded, target, positionRef } =
-    request;
+  const {
+    id,
+    filter,
+    leadsOnly,
+    checked,
+    showingChecked,
+    expanded,
+    target,
+    positionRef,
+  } = request;
   const { change } = picker;
   const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
@@ -335,6 +345,7 @@ function QuickChoices({
       quick: {
         id,
         filter,
+        leadsOnly,
         top: positionRef.current.top,
         expanded: [...expanded],
       },
@@ -364,9 +375,9 @@ function QuickChoices({
     [frame, id, source, preview, selected, reveal],
   );
   const entries = sections.flatMap((s) => s.entries);
-  const matching = filterQuickSections(sections, filter);
+  const matching = filterQuickSections(sections, { filter, leadsOnly });
   const visible = showingChecked
-    ? filterQuickSections(sections, "", checked)
+    ? filterQuickSections(sections, { checked })
     : matching;
   const selectedEntries = entries.filter((e) => checked?.has(e.key));
   const matchingKeys = new Set(
@@ -377,7 +388,7 @@ function QuickChoices({
     : 0;
   const countChecked = checked?.size ?? 0;
   const invalid = countChecked > selectedEntries.length;
-  const querying = !!filter.trim() || !!showingChecked;
+  const querying = !!filter.trim() || leadsOnly || !!showingChecked;
   // Shrinking from thirteen remaining choices to twelve must not expand
   // unrelated sections or move their controls out from under the pointer.
   const [foldSections, setFoldSections] = useState(false);
@@ -553,24 +564,45 @@ function QuickChoices({
           onClick={close}
         />
       </div>
-      <Input
-        {...literalInputProps}
-        aria-label="Filter connections"
-        placeholder="Filter connections"
-        value={filter}
-        ref={(el) => {
-          input.current = el?.input ?? null;
-        }}
-        allowClear
-        onChange={(event) => {
-          goTop();
-          change({
-            filter: event.target.value,
-            target: undefined,
-            showingChecked: false,
-          });
-        }}
-      />
+      <div className="progression-graph__quick-filter">
+        <Input
+          {...literalInputProps}
+          aria-label="Filter connections"
+          placeholder="Filter connections"
+          value={filter}
+          ref={(el) => {
+            input.current = el?.input ?? null;
+          }}
+          allowClear
+          onChange={(event) => {
+            goTop();
+            change({
+              filter: event.target.value,
+              target: undefined,
+              showingChecked: false,
+            });
+          }}
+        />
+        {(leadsOnly || entries.some((entry) => entry.leadsTo)) && (
+          <AtlasTooltip title="Leads to options" placement="right">
+            <Button
+              aria-label="Filter connections that lead to options"
+              color={leadsOnly ? "primary" : "default"}
+              variant="outlined"
+              aria-pressed={leadsOnly}
+              icon={<Split size={16} aria-hidden />}
+              onClick={() => {
+                goTop();
+                change({
+                  leadsOnly: !leadsOnly,
+                  target: undefined,
+                  showingChecked: false,
+                });
+              }}
+            />
+          </AtlasTooltip>
+        )}
+      </div>
       <div
         className="progression-graph__next-list"
         ref={list}
@@ -627,7 +659,7 @@ function QuickChoices({
               ? "No selected connections available"
               : committed?.filter === filter && filter
                 ? committed.feedback
-                : filter
+                : querying
                   ? "No matching connections"
                   : "All connections shown"}
           </div>
@@ -712,7 +744,7 @@ function ConnectionSection({
   const { request, pending, toggle, expand, submit } = actions;
   const { expanded, checked, filter, showingChecked } = request;
   const { key, heading, label, direct, entries, children, drawn, complete } = section;
-  const filtered = !!filter.trim() && !showingChecked;
+  const filtered = (!!filter.trim() || request.leadsOnly) && !showingChecked;
   // New pages may cross the folding threshold. Leave any previously
   // exposed rows open, including a row with keyboard focus or a check.
   const [initiallyOpen, setInitiallyOpen] = useState(

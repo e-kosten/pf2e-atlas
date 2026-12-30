@@ -649,6 +649,57 @@ test("a stacked card opens its own removal menu by keyboard and pointer", async 
   await expect(stackedCards(page, 2).and(feat)).toHaveCount(1);
 });
 
+test("quick-add filters downstream matches locally and keeps explicit hidden checks", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const slot = "Fighter · General feat · Level 7";
+  const picker = await openQuick(page, slot);
+  const search = picker.getByRole("textbox");
+  const toggle = picker.getByRole("button", {
+    name: "Filter connections that lead to options",
+  });
+  await search.fill("Medicine");
+  await expect(
+    picker.getByRole("button", { name: "Add 4 matches for Offers", exact: true }),
+  ).toBeVisible();
+  await toggle.hover();
+  await expect(page.getByRole("tooltip", { name: "Leads to options" })).toBeVisible();
+  await picker.getByRole("button", { name: "Select multiple" }).click();
+  await picker.getByRole("checkbox", { name: /^Paragon Battle Medicine/ }).check();
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(picker).toContainText("1 selected · 1 hidden");
+  await picker.getByRole("button", { name: "Show selected" }).click();
+  await expect(
+    picker.getByRole("checkbox", { name: /^Paragon Battle Medicine/ }),
+  ).toBeChecked();
+  await picker.getByRole("button", { name: "Back to matches" }).click();
+  await picker.getByRole("button", { name: "Cancel" }).click();
+  await picker
+    .getByRole("button", { name: "Add 3 matches for Offers · Level 1", exact: true })
+    .click();
+  await expect(card(page, "Battle Medicine")).toHaveCount(1);
+  await expect(card(page, "Natural Medicine")).toHaveCount(1);
+  await expect(card(page, "Prepare Elemental Medicine")).toHaveCount(1);
+  await expect(card(page, "Paragon Battle Medicine")).toHaveCount(0);
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await closeQuick(picker);
+  await openQuick(page, slot);
+  await expect(search).toHaveValue("Medicine");
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await toggle.click();
+  await expect(
+    picker.getByRole("button", { name: /^Paragon Battle Medicine/ }),
+  ).toBeVisible();
+  await closeQuick(picker);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(card(page, "Battle Medicine")).toHaveCount(0);
+  await expect(card(page, "Natural Medicine")).toHaveCount(0);
+});
+
 test("a quick-add book retains the filtered list across delayed, nested and history reads", async ({
   page,
 }) => {

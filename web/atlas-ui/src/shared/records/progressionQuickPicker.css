@@ -27,6 +27,19 @@
   --quick-action-width: 5.5rem;
   --quick-icon-width: 2rem;
 }
+.progression-graph__quick-filter {
+  display: flex;
+  gap: var(--space-control);
+}
+.progression-graph__quick-filter .ant-input-affix-wrapper {
+  min-width: 0;
+}
+.progression-graph__quick-filter .ant-btn {
+  flex: none;
+}
+.progression-graph__quick-filter .ant-btn svg {
+  transform: rotate(90deg);
+}
 .progression-graph__picker-title,
 .progression-graph__scope,
 .progression-graph__selection-actions {
