@@ -345,6 +345,18 @@ the bloodline, patron or eidolon condition on the route. **Browse primal
 spells** opens the base list in Search. Individual spell awards have
 their own routes.
 
+In **Wizard Spellcasting**, follow **Browse options** for the five
+rank-1 spells added to the spellbook. Filter by name, trait or rarity.
+A later choice that spans several ranks also has a printed rank filter.
+The count shows candidates. Check the access note on uncommon spells.
+In Graph, inspect the options and draw individual connections as needed.
+
+**Open in Search** makes an editable search. It carries over the tradition,
+rank, trait and rarity filters where supported. The local name filter, pick
+count and source conditions stay in Progression. Use Back to return to
+the same offer. For a short named choice, open **School of Battle Magic**
+and follow **Fireball** to see both the level 5 choice and other sources.
+
 Open a class or its spellcasting feature and expand **Daily cantrips and
 spell slots** to compare levels. Each row gives the total for that level.
 For an animist, check the prepared and apparition tables separately.

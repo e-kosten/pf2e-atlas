@@ -90,13 +90,14 @@ static MAPPINGS: std::sync::LazyLock<Result<PrerequisiteMappings, String>> =
 
 /// Canonical inputs in reference fingerprint order. Preparation reads the
 /// same bytes lazily, without hashing TOML formatting or filesystem order.
-pub const REFERENCE_INPUTS: [&str; 6] = [
+pub const REFERENCE_INPUTS: [&str; 7] = [
     companions::CATALOG,
     MAPPING_INPUT,
     GRANT_EVIDENCE,
     GRANT_REVIEWS,
     decisions::DECLARATIONS,
     feat_slots::DECLARATIONS,
+    spell_advancement::DECLARATIONS,
 ];
 
 /// Identifies a reviewed mind for labeling an existing grant pool. Membership

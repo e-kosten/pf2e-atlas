@@ -55,6 +55,7 @@ pub(super) struct Row {
     subject: String,
     rank: Option<u8>,
     operation: String,
+    spell_benefit: Option<String>,
     address: Address,
     selection: String,
     duration: String,
@@ -122,7 +123,7 @@ const DEFERRED_GRANT: &str = "deferred_grant";
 macro_rules! effect_operations {
     (capabilities { $($change:pat => $cap:literal,)* }
      spells { $($spell:pat => $name:literal,)* }) => {
-        pub(crate) const EFFECT_OPERATIONS: &[&str] = &[$($cap,)* $($name,)* DEFERRED_GRANT];
+        pub(crate) const EFFECT_OPERATIONS: &[&str] = &[$($cap,)* $($name,)* DEFERRED_GRANT,"spell_receipt"];
         fn operation(effect: &Advancement) -> Option<&'static str> {
             Some(match effect {
                 Advancement::Capability(c) => match c.operation { $($change => $cap,)* },
@@ -156,9 +157,55 @@ effect_operations! {
         Spell::SlotCapacity { .. } => "slot_capacity",
         Spell::InnateCantrip { .. } => "innate_cantrip",
         Spell::SignatureSpell { .. } => "signature_spell",
+        Spell::Rule { .. } => "spell_rule",
     }
 }
 
+fn spell_role(a: &Advancement) -> Option<String> {
+    use atlas_domain::SpellChange::*;
+    let role = match a {
+        Advancement::Capability(c)
+            if matches!(c.target, atlas_domain::Capability::SpellList { .. }) =>
+        {
+            List
+        }
+        Advancement::Capability(_) => return None,
+        Advancement::Spell(s) => match s.effect {
+            Spell::Rule { rule } => rule.change,
+            Spell::SpellbookCantrips { .. } | Spell::SpellbookAdditions { .. } => Book,
+            Spell::RepertoireCantrips { .. } | Spell::RepertoireAdditions { .. } => Repertoire,
+            Spell::PrepareCantrips { .. } => Preparation,
+            Spell::SpellSlot { .. } | Spell::SlotCapacity { .. } => Capacity,
+            Spell::SignatureSpell { .. } => Signature,
+            Spell::InnateCantrip { .. } => Innate,
+            Spell::UnresolvedSchedule => return None,
+        },
+    };
+    role.name().map(str::to_owned)
+}
+fn receipt_role(r: &atlas_domain::Receipt) -> Option<String> {
+    use atlas_domain::{SpellBenefit as B, SpellChange::*};
+    if r.role == atlas_domain::ReceiptRole::DisplayOnly {
+        return None;
+    }
+    let change = match r.spell? {
+        B::Rule { rule } => rule.change,
+        B::ClericList { .. } => List,
+        B::Repertoire { .. } => Repertoire,
+        B::PsiCantrip { .. } | B::Devotion { .. } => Focus,
+        B::Ritual => Learned,
+        B::ArcaneInnateAtWill { .. } => Innate,
+    };
+    change.name().map(str::to_owned)
+}
+fn spell_duration(d: atlas_domain::SpellDuration) -> String {
+    use atlas_domain::SpellDuration::*;
+    duration(match d {
+        Lasting => OutcomeDuration::Permanent,
+        Unknown => OutcomeDuration::Unknown,
+        _ => OutcomeDuration::Temporary,
+    })
+}
 fn duration(term: OutcomeDuration) -> String {
     match term {
         OutcomeDuration::Permanent => "permanent",
@@ -218,6 +265,7 @@ impl Projection {
                                     subject: searchable_subject(&subject)?,
                                     target: skill_rank_subject_key(subject, g.rank)?,
                                     operation: proficiency_operation(g).into(),
+                                    spell_benefit: None,
                                     rank: Some(g.rank.value()),
                                     selection: selection_name(g.selection).into(),
                                     duration: duration(g.lifetime.duration()),
@@ -237,14 +285,18 @@ impl Projection {
                                 option: None,
                                 rank: None,
                                 operation: operation(a).ok_or_else(stale)?.into(),
+                                spell_benefit: spell_role(a),
                                 level: a.level(),
                                 timing,
                                 selection: selection_name(a.selection(step.condition.as_ref()))
                                     .into(),
-                                duration: duration(match a {
-                                    Advancement::Capability(c) => c.lifetime.duration(),
-                                    Advancement::Spell(_) => OutcomeDuration::Permanent,
-                                }),
+                                duration: match a {
+                                    Advancement::Capability(c) => duration(c.lifetime.duration()),
+                                    Advancement::Spell(s) => match s.effect {
+                                        Spell::Rule { rule } => spell_duration(rule.duration),
+                                        _ => duration(OutcomeDuration::Permanent),
+                                    },
+                                },
                                 subject: target.search_term(),
                                 target: progression::capability_key(target)?,
                                 address,
@@ -263,21 +315,37 @@ impl Projection {
                                 lane: award.lane.as_str().into(),
                                 address,
                             });
-                            if let Some(b) = &award.contributor {
+                            let benefit = receipt_role(award);
+                            let input = award.contributor.as_ref();
+                            if input.is_some() || benefit.is_some() {
                                 rows.push(Row {
                                     ordinal: rows.len(),
                                     field: award.field.clone(),
-                                    producer: b.selector,
+                                    producer: input.and_then(|b| b.selector),
                                     option: None,
                                     rank: None,
-                                    operation: DEFERRED_GRANT.into(),
+                                    operation: if input.is_some() {
+                                        DEFERRED_GRANT
+                                    } else {
+                                        "spell_receipt"
+                                    }
+                                    .into(),
+                                    spell_benefit: benefit,
                                     level: None,
                                     timing,
                                     selection: selection_name(
-                                        award.role.contributed_selection().ok_or_else(stale)?,
+                                        award
+                                            .role
+                                            .contributed_selection()
+                                            .unwrap_or(OutcomeSelection::Fixed),
                                     )
                                     .into(),
-                                    duration: "permanent".into(),
+                                    duration: match award.spell {
+                                        Some(atlas_domain::SpellBenefit::Rule { rule }) => {
+                                            spell_duration(rule.duration)
+                                        }
+                                        _ => "permanent".into(),
+                                    },
                                     subject: award.target.to_string(),
                                     target: award.target.to_string(),
                                     address,
@@ -294,7 +362,7 @@ impl Projection {
     pub fn matches(&self, c: &Connection, id: i64) -> Result<bool, IndexError> {
         let mut stmt = c.prepare_cached(
             "SELECT ordinal,field_path,producer,option_index,target_subject,subject,rank,selection,duration,level,operation,
-                    grant_part,step_index,effect_index,member_index,timing,earliest_level
+                    grant_part,step_index,effect_index,member_index,timing,earliest_level,spell_benefit
              FROM progression_outcomes WHERE owner_record_id=? ORDER BY ordinal")?;
         let mut rows = stmt.query([id])?;
         for expected in &self.rows {
@@ -313,6 +381,7 @@ impl Projection {
                 duration: r.get(8)?,
                 level: r.get(9)?,
                 operation: r.get(10)?,
+                spell_benefit: r.get(17)?,
                 address: Address::read(r, 11)?,
                 timing: read_timing(r, 15)?,
             };
@@ -367,8 +436,8 @@ impl Projection {
             "INSERT INTO progression_outcomes(
                 owner_record_id,ordinal,field_path,producer,option_index,target_subject,
                 operation,subject,rank,selection,duration,level,
-                grant_part,step_index,effect_index,member_index,timing,earliest_level)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                grant_part,step_index,effect_index,member_index,timing,earliest_level,spell_benefit)
+            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         )?;
         for r in &self.rows {
             let a = r.address;
@@ -390,7 +459,8 @@ impl Projection {
                 a.effect.2,
                 a.member.map_or(-1, |m| m as i64),
                 trigger_name(r.timing.trigger),
-                r.timing.earliest_level
+                r.timing.earliest_level,
+                r.spell_benefit
             ])?;
         }
         let mut stmt = c.prepare_cached(

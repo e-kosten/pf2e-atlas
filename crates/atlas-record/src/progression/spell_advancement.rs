@@ -15,6 +15,76 @@ use atlas_domain::{
 };
 use scraper::{Html, Selector};
 
+pub(super) mod sources;
+pub(super) const DECLARATIONS: &str = include_str!("spell_advancement/sources.json");
+mod benefits;
+impl SpellAdvancementPreparation {
+    /// The generic repertoire feature contains localization keys shared by
+    /// several classes. Only the four English Bard passages support this rule.
+    pub fn verify_repertoire<'a>(
+        mut lookup: impl FnMut(&str) -> Option<&'a str>,
+    ) -> Result<(), String> {
+        use sha2::{Digest, Sha256};
+        let mut digest = Sha256::new();
+        for part in ["PartOne", "PartTwo", "PartThree", "SpellSwapping"] {
+            let key = format!("PF2E.SpecificRule.ClassFeatures.SpellRepertoire.bard.{part}");
+            digest.update(
+                lookup(&key).ok_or_else(|| format!("Missing Bard repertoire evidence at {key}"))?,
+            );
+        }
+        if format!("{:x}", digest.finalize())
+            != "98bc678ad00d325e2a2e1167516c6c0ff05af646f5fac419efaa4902279fe655"
+        {
+            return Err("Bard repertoire wording changed. Review the spell declarations.".into());
+        }
+        Ok(())
+    }
+    pub fn selection(
+        key: &RecordKey,
+        receipt: &atlas_domain::Receipt,
+    ) -> Option<atlas_domain::SpellSelection> {
+        let atlas_domain::SpellBenefit::Rule { rule } = receipt.spell? else {
+            return None;
+        };
+        rule.picks()?;
+        let row = sources::source(key)?;
+        Some(atlas_domain::SpellSelection {
+            owner: row.parent.clone().unwrap_or_else(|| key.clone()),
+            extension: row.parent.as_ref().map(|_| key.clone()),
+            field: receipt.field.clone(),
+            pool: rule.pool,
+            rank: rule.listed_rank,
+            amount: rule.amount,
+        })
+    }
+    pub fn spell_class(key: &RecordKey) -> Option<&'static str> {
+        let rule = sources::source(key)?;
+        if rule.spells.is_empty() && rule.curriculum.is_empty() {
+            return None;
+        }
+        match rule.origin() {
+            atlas_domain::SpellOrigin::Class {
+                tradition: SpellTradition::Arcane,
+            } => Some("Wizard"),
+            atlas_domain::SpellOrigin::Class {
+                tradition: SpellTradition::Occult,
+            } => Some("Bard"),
+            _ => None,
+        }
+    }
+    pub fn named(
+        &self,
+        key: &RecordKey,
+        hash: &str,
+        links: &[super::ProficiencyLink],
+        receiver: impl Fn(&RecordKey, atlas_domain::SpellBenefit) -> bool,
+    ) -> Result<Vec<super::awards::Award>, String> {
+        match sources::check(key, hash)? {
+            None => Ok(vec![]),
+            Some(row) => row.awards(key, links, receiver),
+        }
+    }
+}
 const PAGE: &str = "DOc3Pf8wmVxanTIv";
 const JOURNAL_TEXT: &str = "/text/content";
 const WIZARD: &str = "oQ6EZRFXbHWCx08C";
@@ -62,20 +132,20 @@ fn prepared(
 
 #[derive(Clone, Copy)]
 enum Source {
-    Wizard,
-    Bard,
+    Prepared,
+    Repertoire,
     Innate,
 }
 
 impl Source {
     fn row(self, effect: Effect, written: &str) -> SpellAdvancement {
         let (id, tradition, mode) = match self {
-            Self::Wizard => (
+            Self::Prepared => (
                 Some(WIZARD),
                 SpellTradition::Arcane,
                 Some(CastingMode::Prepared),
             ),
-            Self::Bard => (
+            Self::Repertoire => (
                 Some(BARD),
                 SpellTradition::Occult,
                 Some(CastingMode::Repertoire),
@@ -86,7 +156,7 @@ impl Source {
             field: description().into(),
             archetype: id.and_then(|id| RecordKey::parse(&format!("feats-srd:{id}")).ok()),
             level: None,
-            tradition,
+            tradition: Some(tradition),
             mode,
             effect,
             journal: None,
@@ -115,12 +185,13 @@ impl SpellAdvancementPreparation {
         if record.key().pack().as_str() != "feats-srd" {
             return Default::default();
         }
-        let id = record.key().id().as_str();
+        let Some(reviewed) = sources::source(record.key()) else {
+            return Default::default();
+        };
         if let Some(review) = super::awards::spells::reviewed(record)
             && review.kind == super::outcomes::admission::SpellRule::PsychicExpansion
         {
-            // This shared feat has separate prepared and spontaneous branches.
-            // Only the psychic branch is verified as an occult repertoire pool.
+            // The psychic branch retains its reviewed conditional pool.
             let crate::source_record::SourceNodeView::Item(item) =
                 crate::source_record::SourceNodeView::from(record.source())
             else {
@@ -137,7 +208,7 @@ impl SpellAdvancementPreparation {
                 field: description().into(),
                 archetype: None,
                 level: None,
-                tradition: SpellTradition::Occult,
+                tradition: Some(SpellTradition::Occult),
                 mode: Some(CastingMode::Repertoire),
                 effect: Effect::RepertoireCantrips { count: 2 },
                 journal: None,
@@ -148,17 +219,13 @@ impl SpellAdvancementPreparation {
             grant.steps[0].condition = Some(super::awards::spells::psychic_class());
             return (vec![grant], vec![]);
         }
-        let (origin, level) = match id {
-            WIZARD => (Source::Wizard, 2),
-            BARD => (Source::Bard, 2),
-            "SHUfHzElHZPXJFiP" => (Source::Wizard, 4),
-            "hpCBELEKGA4ynYv4" => (Source::Wizard, 12),
-            "PMckhnGYMyiwUNiL" => (Source::Wizard, 18),
-            "NSyzjkDdQU2A75mX" => (Source::Bard, 4),
-            "0RB3f3J7gOEv3fni" => (Source::Bard, 12),
-            "eJNzP21lFPV3zWkm" => (Source::Bard, 18),
-            "DwU6CmK4KsH8A3hu" => (Source::Wizard, 8),
-            "Pat4H0VbmApblZxc" => (Source::Innate, 1),
+        let Some(level) = reviewed.threshold else {
+            return Default::default();
+        };
+        let origin = match reviewed.kind {
+            sources::Kind::PreparedArchetype => Source::Prepared,
+            sources::Kind::SpontaneousArchetype => Source::Repertoire,
+            sources::Kind::Otherworldly => Source::Innate,
             _ => return Default::default(),
         };
         if !feat_facts(record).is_some_and(|(n, _, _, _)| n == level) {
@@ -172,13 +239,13 @@ impl SpellAdvancementPreparation {
         let mut add = |effect, written: &str| {
             if content.text.contains(written) {
                 grants.push(schedule(
-                    None,
+                    Some(level),
                     vec![(Advancement::Spell(origin.row(effect, written)), None)],
                 ));
             }
         };
-        match id {
-            WIZARD => {
+        match (origin, level) {
+            (Source::Prepared, 2) => {
                 add(
                     Effect::SpellbookCantrips { count: 4 },
                     "gaining a spellbook with four common arcane cantrips of your choice",
@@ -188,18 +255,18 @@ impl SpellAdvancementPreparation {
                     "You can prepare two cantrips each day from your spellbook.",
                 );
             }
-            BARD => add(
+            (Source::Repertoire, 2) => add(
                 Effect::RepertoireCantrips { count: 2 },
                 "You gain a spell repertoire with two common cantrips from the occult spell list or any other occult cantrips you've learned or discovered.",
             ),
-            "DwU6CmK4KsH8A3hu" => add(
+            (Source::Prepared, 8) => add(
                 Effect::SlotCapacity {
                     increase: 1,
                     except_highest_ranks: 2,
                 },
                 "Increase the spell slots you gain from wizard archetype feats by 1 for each spell rank other than your two highest wizard spell slots.",
             ),
-            "Pat4H0VbmApblZxc" => add(
+            (Source::Innate, _) => add(
                 Effect::InnateCantrip {
                     count: 1,
                     at_will: true,
@@ -209,11 +276,11 @@ impl SpellAdvancementPreparation {
             _ => {
                 if level == 4 {
                     match origin {
-                        Source::Wizard => add(
+                        Source::Prepared => add(
                             Effect::SpellbookAdditions { count: 2 },
                             "Each time you gain a spell slot of a new rank from the wizard archetype, add two common spells of that rank to your spellbook.",
                         ),
-                        Source::Bard => add(
+                        Source::Repertoire => add(
                             Effect::RepertoireAdditions { count: 1 },
                             "Each time you gain a spell slot of a new rank from the bard archetype, add a common occult spell of the appropriate rank, or another appropriate occult spell you learned or discovered, to your repertoire.",
                         ),
@@ -265,13 +332,13 @@ impl SpellAdvancementPreparation {
         for &(level, rank) in slots {
             append(Effect::SpellSlot { rank, count: 1 }, level);
         }
-        if matches!(origin, Source::Bard) {
+        if matches!(origin, Source::Repertoire) {
             append(
                 Effect::SignatureSpell { ordinal: signature },
                 if level == 4 { Some(6) } else { None },
             );
         }
-        grants.push(schedule(None, stages));
+        grants.push(schedule(Some(level), stages));
     }
 
     fn section(
@@ -481,7 +548,7 @@ mod tests {
             for row in &dedication {
                 assert_eq!(row.archetype, expected_key);
                 assert_eq!(row.mode, Some(mode));
-                assert_eq!(row.tradition, tradition);
+                assert_eq!(row.tradition, Some(tradition));
             }
             if mode == CastingMode::Prepared {
                 assert_eq!(dedication[0].effect, Effect::SpellbookCantrips { count: 4 });
@@ -499,7 +566,7 @@ mod tests {
                 let stages = archetype(level, &format!("{tier}-{name}-spellcasting"));
                 for row in stages {
                     assert_eq!(row.mode, Some(mode));
-                    assert_eq!(row.tradition, tradition);
+                    assert_eq!(row.tradition, Some(tradition));
                     assert_eq!(row.archetype, expected_key);
                     match row.effect {
                         Effect::SpellSlot { rank, count: 1 } => {

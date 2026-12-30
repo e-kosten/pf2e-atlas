@@ -949,6 +949,7 @@ export function ProgressionWorkspace({
             : undefined) ??
           active?.overview.node.label ??
           "Progression"),
+    spellMatch: active?.spellMatch,
     spellSearch:
       active?.kind === "requirement" ? active.overview.node.spell_search : undefined,
     attribute: active?.kind === "requirement" ? active.overview.attribute : undefined,
@@ -986,6 +987,7 @@ export function ProgressionWorkspace({
   const renderSubject: WorkspaceProgressionLayout = (viewControl, body) =>
     subjectHeader && (
       <ProgressionSubjectFrame
+        entry={entry}
         header={subjectHeader}
         viewControl={
           <GraphPathChooser
@@ -1061,6 +1063,7 @@ export function ProgressionWorkspace({
       )}
       {!rejected && subjectHeader && !active && (
         <ProgressionSubjectFrame
+          entry={entry}
           header={subjectHeader}
           viewControl={<ProgressionModeControl mode={currentMode ?? "list"} disabled />}
           content={content}
@@ -1215,12 +1218,14 @@ function RecordProgressionWorkspace({
 }
 
 function ProgressionSubjectFrame({
+  entry,
   header,
   viewControl,
   body,
   content,
   viewSwitch,
 }: {
+  entry: string;
   header: Omit<
     ComponentProps<typeof ProgressionSubjectHeader>,
     "viewControl" | "listControls"
@@ -1248,7 +1253,17 @@ function ProgressionSubjectFrame({
       data-mode={header.mode ?? "list"}
     >
       {slot === null ? null : slot ? createPortal(controls, slot) : controls}
-      <div className="progression-page__main" ref={content}>
+      {/* Keep the router from copying a previous subject's offset into
+          a filtered visit when both scroll panes occupy the same DOM slot. */}
+      <div
+        className="progression-page__main"
+        ref={content}
+        data-scroll-restoration-id={
+          header.embedded
+            ? undefined
+            : "progression-" + encodeURIComponent(entry) + "-" + (header.mode ?? "list")
+        }
+      >
         <ProgressionListControls value={listControls}>{body}</ProgressionListControls>
       </div>
     </div>
@@ -1317,6 +1332,7 @@ function ProgressionSubjectHeader({
   resultsOrigin,
   name,
   spellSearch,
+  spellMatch,
   attribute,
   context,
   general,
@@ -1337,6 +1353,7 @@ function ProgressionSubjectHeader({
   onBreadcrumb: () => void;
   resultsOrigin?: ProgressionResultsOrigin;
   name: string;
+  spellMatch?: import("../../generated/atlas").ProgressionSearchAction;
   spellSearch?: RequirementOverview["node"]["spell_search"];
   attribute?: RequirementOverview["attribute"];
   context?: string;
@@ -1443,6 +1460,21 @@ function ProgressionSubjectHeader({
         >
           {preparing ? <span className="sr-only">{name}</span> : name}
         </Heading>
+        {spellMatch?.spell && (
+          <div role="note">
+            <ProgressionSubjectLink
+              subject={{ kind: "record", record_key: spellMatch.target }}
+              label={spellMatch.target_label}
+            >
+              {spellMatch.target_label}
+            </ProgressionSubjectLink>
+            {" · "}
+            {spellMatch.spell.label}
+            {spellMatch.spell.notes.map((note) => (
+              <div key={note}>{note}</div>
+            ))}
+          </div>
+        )}
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
         {mode !== "graph" && spellSearch && (

@@ -108,8 +108,47 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
                     && link.option_count == Some(count)
             })
             .collect::<Vec<_>>();
-        assert_eq!(direct.len(), 1, "{provider}");
-        let link = direct[0];
+        let link = if provider == EXPANSION {
+            // Both classes use the same occult list, with independent conditions.
+            assert_eq!(direct.len(), 2);
+            let mut original = direct.iter().copied().filter(|link| {
+                matches!(
+                    link.step
+                        .as_ref()
+                        .unwrap()
+                        .spell
+                        .as_ref()
+                        .unwrap()
+                        .source
+                        .effect,
+                    atlas_domain::SpellAdvancementEffect::RepertoireCantrips { .. }
+                )
+            });
+            let psychic = original.next().unwrap();
+            assert!(original.next().is_none());
+            assert_ne!(
+                direct[0]
+                    .step
+                    .as_ref()
+                    .unwrap()
+                    .spell
+                    .as_ref()
+                    .unwrap()
+                    .condition,
+                direct[1]
+                    .step
+                    .as_ref()
+                    .unwrap()
+                    .spell
+                    .as_ref()
+                    .unwrap()
+                    .condition
+            );
+            psychic
+        } else {
+            assert_eq!(direct.len(), 1, "{provider}");
+            direct[0]
+        };
         let ProgressionSubject::Requirement { key } = &link.subject else {
             unreachable!()
         };
@@ -235,6 +274,56 @@ fn finder_routes_use_the_actual_destination_in_both_directions() {
             o.choices
                 .iter()
                 .any(|l| l.role == ProgressionLinkRole::Pool)
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn book_filter_preserves_structural_offer_and_budget_even_for_empty_results() {
+    let atlas = Atlas::open();
+    let view = list(&atlas, "classfeatures:S6WW4Yyg4XonXGHD");
+    let pick = view.choices.iter().find(|link| {
+        let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) else { return false; };
+        matches!(spell.source.effect, atlas_domain::SpellAdvancementEffect::Rule {rule} if rule.picks() == Some(5))
+    }).unwrap();
+    assert_eq!(pick.option_count, Some(134));
+    let ProgressionSubject::Requirement { key } = &pick.subject else {
+        unreachable!()
+    };
+    for (query, expected) in [("fire", 1), ("nonexistentxyz", 0)] {
+        let filtered = atlas
+            .edit(
+                pick.subject.clone(),
+                pick.visit_scope.as_deref(),
+                Some(("spell_name", Set, query)),
+            )
+            .unwrap();
+        assert_eq!(filtered.option_count, Some(expected));
+        let anchor = filtered.anchor.as_ref().unwrap();
+        assert_eq!(anchor.option_count, Some(expected));
+        assert_eq!(anchor.title, "Arcane spells");
+        assert_eq!(anchor.qualifications, pick.qualifications);
+        let ProgressionSubjectResult::ChoiceOverview {
+            options,
+            active: Some(active),
+            ..
+        } = atlas
+            .subject(
+                key,
+                filtered.visit_scope.as_deref(),
+                ProgressionSubjectRead::ChoiceOverview {},
+            )
+            .unwrap()
+        else {
+            unreachable!()
+        };
+        if expected == 1 {
+            assert_eq!(options.unwrap().entries[0].title, "Breathe Fire");
+        }
+        assert_eq!(
+            active.choice.step.as_ref().unwrap().spell,
+            pick.step.as_ref().unwrap().spell
         );
     }
 }

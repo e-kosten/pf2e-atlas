@@ -191,6 +191,23 @@ export function ChoiceList({
     providers.every(
       (row) => JSON.stringify(row.choice.qualifications) === JSON.stringify(notes),
     );
+  const introduction = (
+    <>
+      {optionSource && (
+        <ChoiceSourceJump
+          source={optionSource}
+          onShow={(button) => {
+            const heading = button
+              .closest(".record-progression")
+              ?.querySelector<HTMLElement>('[data-list-section="providers"]');
+            if (heading) revealListSection(heading);
+          }}
+        />
+      )}
+      <Qualifications notes={terms} />
+    </>
+  );
+  const spellVisit = !!optionSource?.choice.step?.spell;
   const parts: ListPart[] = [...(additional ?? [])];
   if (providers.length || partial)
     parts.push({
@@ -265,22 +282,7 @@ export function ChoiceList({
           provider={active?.provider.navigation?.record_key}
           generation={generation}
           first={options}
-          introduction={
-            <>
-              {optionSource && (
-                <ChoiceSourceJump
-                  source={optionSource}
-                  onShow={(button) => {
-                    const heading = button
-                      .closest(".record-progression")
-                      ?.querySelector<HTMLElement>('[data-list-section="providers"]');
-                    if (heading) revealListSection(heading);
-                  }}
-                />
-              )}
-              <Qualifications notes={terms} />
-            </>
-          }
+          introduction={spellVisit ? null : introduction}
           onReload={onReload}
           reloadLabel={reloadLabel}
         />
@@ -295,6 +297,7 @@ export function ChoiceList({
         target={target}
         context={path.data}
       >
+        {spellVisit && introduction}
         {!options && <Qualifications notes={terms} />}
         <ListLinks links={node.related} />
       </ProgressionPathSections>

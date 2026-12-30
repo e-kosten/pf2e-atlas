@@ -30,6 +30,24 @@ pub(crate) fn progression_matches(
                     clause_id: proof.clause_id,
                     direction: proof.direction,
                     role: proof.role,
+                    spell: proof.spell.and_then(|path| {
+                        let atlas_domain::Effect::Receive(receipt) = path.outcome else {
+                            return None;
+                        };
+                        let (label, mut notes) = crate::progression::spell_summary(&receipt, None)?;
+                        notes.extend(
+                            path.condition
+                                .as_ref()
+                                .and_then(crate::progression::outcome_guard),
+                        );
+                        Some(atlas_app_model::SpellMatchView {
+                            address: proof.address?,
+                            receipt: *receipt,
+                            timing: path.timing,
+                            label,
+                            notes,
+                        })
+                    }),
                     decision: proof.decision,
                     provider: proof.provider,
                     contributor: proof.contributor,

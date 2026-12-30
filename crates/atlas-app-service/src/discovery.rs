@@ -419,6 +419,8 @@ pub(crate) fn field_choice_label(path: &str, value: &str) -> Option<String> {
         ("operation", "slot_capacity") => "Changes spell slot capacity",
         ("operation", "innate_cantrip") => "Grants an innate cantrip",
         ("operation", "signature_spell") => "Adds a signature spell",
+        ("operation", "spell_rule") => "Changes spellcasting",
+        ("operation", "spell_receipt") => "Names a spell benefit",
         ("operation", "deferred_grant") => "Grants after an earlier choice",
         ("timing", "acquisition") => "When acquired",
         ("timing", "level") => "At a later level",

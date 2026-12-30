@@ -265,6 +265,27 @@ fn unknown() -> OutcomeTiming {
 
 pub fn advancement(provider: Option<u8>, effect: &Advancement) -> OutcomeTiming {
     match effect {
+        Advancement::Spell(s)
+            if let atlas_domain::SpellAdvancementEffect::Rule { rule } = s.effect =>
+        {
+            use atlas_domain::SpellTrigger::*;
+            match rule.trigger {
+                DailyPreparations => opportunity(provider, s.level, Trigger::DailyPreparations),
+                NewRank if s.level.is_none() => opportunity(provider, None, Trigger::Event),
+                Retraining
+                | Substitution { .. }
+                | Cast
+                | Attunement
+                | LearningSuccess
+                | FirstFocus
+                | Recovery
+                | LevelWithLearning => opportunity(provider, s.level, Trigger::Event),
+                _ => direct(provider, s.level),
+            }
+        }
+        Advancement::Spell(s) if s.archetype.is_some() && provider.is_some() => {
+            direct(provider, s.level)
+        }
         Advancement::Spell(s) => OutcomeTiming {
             trigger: Trigger::Unknown,
             earliest_level: s.level,

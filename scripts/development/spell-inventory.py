@@ -28,6 +28,7 @@ import tomllib
 
 
 CATALOG = Path(__file__).resolve().parents[2] / "crates/atlas-record/src/progression/records"
+SPELL_SOURCES = json.loads((CATALOG.parent / "spell_advancement/sources.json").read_text())
 DESCRIPTION = "/system/description/value"
 MEDIC = "familiar-abilities:ReIgBsaM95BTvHpN"
 DREAM = "classfeatures:8dAm3ULUqaK4N5a7"
@@ -217,6 +218,17 @@ MEANINGS = {
 
 
 def expected(owner, review, minds, system, index):
+    if source := SPELL_SOURCES.get(owner):
+        kind = source["kind"]
+        for rank, choices in enumerate(source.get("curriculum", [])):
+            for target in choices:
+                yield dict(field=DESCRIPTION, target=target, proposed="book", listed=rank,
+                           picks=2 if rank == 1 else 1, level=max(1, 2 * rank - 1), conditions=kind)
+        for number, target in enumerate(source.get("spells", [])):
+            role = {"muse": "muse_repertoire", "innate": "innate"}.get(kind, "focus")
+            advanced = kind == "runelord" or (number and kind not in ("composition", "innate", "muse"))
+            yield dict(field=DESCRIPTION, target=target, proposed=role, conditions=kind,
+                       level=9 if kind == "innate" else 8 if advanced else 1)
     if owner.startswith("deities:"):
         for rank, uuid in sorted(system.get("spells", {}).items()):
             target = resolve(uuid, index)
@@ -268,6 +280,20 @@ def psychic_guard(condition):
 def compatible(event, receipt):
     kind = event["proposed"]
     benefit = receipt["benefit"] or {}
+    if kind in ("book", "muse_repertoire", "innate", "focus"):
+        rule = benefit.get("rule", {})
+        rank = rule.get("listed_rank", {})
+        if kind == "book" and (
+            rank != (dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip"))
+            or rule.get("amount") != dict(kind="choose", minimum=event["picks"],
+                                          maximum=event["picks"], distinct=True)
+        ):
+            return False
+        return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
+                and receipt["timing"]["earliest_level"] == event["level"]
+                and receipt["role"] == ("offer" if kind == "book" else "automatic")
+                and benefit.get("kind") == "rule"
+                and rule.get("change", {}).get("kind") == kind.removeprefix("muse_"))
     category = {"arcane_sense": "arcane_innate_at_will", "learn_ritual": "ritual",
                 "devotion_choice": "devotion"}.get(kind, kind)
     offered = kind in ("cleric_list", "devotion_choice") or "producer" in event
@@ -311,7 +337,8 @@ def reconcile(owner, events, receipts, ranks, structured, issues):
             event.update(review="unresolved", disposition="unresolved")
         elif len(matches) == 1 and matches[0] not in matched:
             matched.add(matches[0])
-            disposition = "list_access" if event["proposed"] == "cleric_list" else "supported_grant"
+            disposition = {"cleric_list": "list_access", "book": "curriculum_option"}.get(
+                event["proposed"], "supported_grant")
             event.update(review="reviewed", disposition=disposition)
         else:
             event.update(review="receipt_mismatch", disposition="unresolved")
@@ -409,6 +436,10 @@ def acceptance(report):
             counts[key] += 1
         elif item["proposed"] in ("psi_cantrip", "repertoire"):
             counts[item["proposed"]] += 1
+    named = Counter(item["proposed"] for _, item in rows if item["proposed"] in
+                    ("book", "muse_repertoire", "focus", "innate"))
+    if named != {"book": 550, "muse_repertoire": 6, "focus": 48, "innate": 2}:
+        problems.append(["spell_sources", dict(named)])
     expected_counts = {"lists": 1478, "list_differences": 12, "psi_cantrip": 30, "repertoire": 54,
                        DEDICATION: 12, DEVELOPMENT: 18, PARALLEL: 18}
     if counts != expected_counts:
@@ -450,6 +481,15 @@ def acceptance(report):
         (OTHERWORLDLY, "arcane", "innate_cantrip", 1),
     ]:
         pools = records.get(owner, {}).get("symbolic", [])
+        if owner == EXPANSION:
+            branches = {item["condition"]["value"]["value"]: item["grant"]["effect"]
+                        for item in pools if (item.get("condition") or {}).get("kind") == "test"
+                        and item["condition"]["value"].get("family") == "class"}
+            if (len(pools) != 3 or set(branches) != {"bard", "psychic", "wizard"}
+                    or branches["wizard"].get("rule", {}).get("change") != {"kind": "capacity"}
+                    or branches["bard"].get("rule", {}).get("change") != {"kind": "repertoire"}):
+                problems.append([owner, "cantrip_expansion_branches"])
+            pools = [item for item in pools if psychic_guard(item["condition"])]
         if len(pools) != 1 or pools[0]["grant"]["tradition"] != tradition or any(
             pools[0]["grant"]["effect"].get(k) != v for k, v in (("kind", kind), ("count", count))
         ):

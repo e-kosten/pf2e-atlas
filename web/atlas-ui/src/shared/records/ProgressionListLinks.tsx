@@ -30,7 +30,7 @@ export function ListLink({
   return (
     <ProgressionSubjectLink
       subject={link.subject}
-      openOptions={forward && opensOptions(link)}
+      openOptions={forward && !link.step?.spell && opensOptions(link)}
       label={link.title}
       visitScope={link.visit_scope}
       accessibleLabel={accessibleLabel}

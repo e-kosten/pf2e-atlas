@@ -418,12 +418,12 @@ fn all_checked_receipts_and_dependent_picks() {
         assert_eq!(prior.len(), 8);
         let matches: Vec<_> = prior
             .iter()
-            .filter(|(r, c)| c.is_none() && receipt.matches_prior_cantrip(r))
+            .filter(|(r, c)| c.is_none() && receipt.repeats_prior_spell(r))
             .collect();
         assert_eq!(matches.len(), usize::from(guard.is_some()));
         if let Some((earlier, _)) = matches.first() {
             matched += 1;
-            assert!(!earlier.matches_prior_cantrip(&receipt));
+            assert!(!earlier.repeats_prior_spell(&receipt));
             let mut changed = earlier.clone();
             changed
                 .contributor
@@ -434,7 +434,7 @@ fn all_checked_receipts_and_dependent_picks() {
                 .unwrap()
                 .field
                 .push_str("/1");
-            assert!(!receipt.matches_prior_cantrip(&changed));
+            assert!(!receipt.repeats_prior_spell(&changed));
             let mut changed = earlier.clone();
             changed
                 .contributor
@@ -442,7 +442,7 @@ fn all_checked_receipts_and_dependent_picks() {
                 .unwrap()
                 .producer_field
                 .push_str("/2");
-            assert!(!receipt.matches_prior_cantrip(&changed));
+            assert!(!receipt.repeats_prior_spell(&changed));
         }
     }
     assert_eq!(matched, 12);
@@ -638,6 +638,8 @@ fn spell_list_search_parity_and_trigger_witnesses() {
         crate::test_support::open_reader(std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap())
             .unwrap();
     let mut selections = 0;
+    let mut additions = BTreeMap::new();
+    let mut new_immediate = 0;
     let mut immediate = Vec::new();
     let mut ranks = BTreeMap::<_, Vec<_>>::new();
     let mut by_member = BTreeMap::new();
@@ -666,7 +668,12 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 assert_eq!(pool.members, offer.members);
                 continue;
             };
-            selections += 1;
+            if matches!(benefit.effect, Benefit::Rule { .. }) {
+                *additions.entry(offer.provider.clone()).or_insert(0usize) += 1;
+                new_immediate += usize::from(spelling.is_immediate());
+            } else {
+                selections += 1;
+            }
             // First and last members cover both directions, including
             // future-only offers which cannot be reached as present picks.
             if spelling.is_immediate() {
@@ -723,6 +730,33 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                     .entry(via.clone())
                     .or_default()
                     .push((rank, trigger.level));
+            } else if let Benefit::Rule { rule } = benefit.effect {
+                use atlas_domain::{SpellPool, SpellRank};
+                assert_eq!(spelling.is_immediate(), benefit.level.is_none());
+                assert!(rule.is_list_pick());
+                assert!(!offer.members.is_empty());
+                assert!(offer.conditional_members.is_subset(&offer.members));
+                let expected: BTreeSet<_> = pool
+                    .members
+                    .iter()
+                    .filter(|m| match rule.candidate_rank() {
+                        SpellRank::Cantrip => cantrips.contains(*m),
+                        SpellRank::Exact { rank } => {
+                            !cantrips.contains(*m) && pool.level(m) == Some(rank)
+                        }
+                        SpellRank::Through { maximum } => {
+                            !cantrips.contains(*m) && pool.level(m).is_some_and(|r| r <= maximum)
+                        }
+                        _ => panic!("unhandled candidate rank"),
+                    })
+                    .cloned()
+                    .collect();
+                if rule.pool == SpellPool::Common {
+                    assert!(offer.members.is_subset(&expected));
+                    assert!(offer.conditional_members.is_empty());
+                } else {
+                    assert_eq!(offer.members, expected);
+                }
             } else {
                 assert!(spelling.is_immediate());
                 let expected = if matches!(benefit.effect, Benefit::SpellbookCantrips { .. }) {
@@ -735,7 +769,11 @@ fn spell_list_search_parity_and_trigger_witnesses() {
         }
     }
     assert_eq!(selections, 20);
-    assert_eq!(immediate.len(), 10);
+    assert_eq!(immediate.len(), 10 + new_immediate);
+    assert_eq!(additions[&id("classfeatures:S6WW4Yyg4XonXGHD")], 21);
+    assert_eq!(additions[&id("classfeatures:fEOj0eOBe34qYdAa")], 19);
+    assert_eq!(additions.values().sum::<usize>(), 44);
+    assert_eq!(new_immediate, 8);
     let providers = immediate
         .iter()
         .map(|offer| offer.provider.clone())

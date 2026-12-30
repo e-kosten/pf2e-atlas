@@ -1075,8 +1075,8 @@ a failed download can be retried with the same settings. Adding a profile
 retains the others.
 
 Runtime composes reference and saved-domain SQL into the release checkpoint and
-one ordered migration ledger. Storage creates new workspaces at schema 60 and
-upgrades authenticated schema 42 through 58 workspaces after runtime captures saved
+one ordered migration ledger. Storage creates new workspaces at schema 61 and
+upgrades authenticated schema 42 through 60 workspaces after runtime captures saved
 state in a recovery archive. See
 [release schema and migration admission](decisions/0051-persistent-workspace.md#release-schema-and-migration-admission).
 Supported query-catalog changes rebuild typed projections from retained DTOs and

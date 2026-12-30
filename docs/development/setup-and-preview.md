@@ -209,7 +209,7 @@ compatible saved embeddings. `--binary` may point to `target/debug-full/atlas` f
 full debugger symbols or a release build for indexing/inference performance.
 
 Progression List and Graph use prepared choice data. When moving to
-`record-progression/v20`, refresh the task copy once with the matching
+schema 61 and `record-progression/v21`, refresh the task copy once with the matching
 backend and load its paired frontend. Setup keeps saved work. If you need
 to compare with an older binary, keep its compatible reference separately.
 An older binary cannot open the refreshed reference. See the

@@ -102,6 +102,16 @@ pub struct ClassPreparation {
     options: BTreeMap<String, Vec<String>>,
 }
 impl ClassPreparation {
+    pub fn spell_table(&self, feature: &RecordKey) -> Option<&super::ClassCasting> {
+        let owner = casting_class(feature)?;
+        let class = super::CLASSES
+            .iter()
+            .find(|c| c.id == owner.id().as_str())?;
+        self.verified_casting(class, self.slots.get(&owner)?)?;
+        self.casting
+            .table(class.slug)
+            .filter(|t| &t.feature == feature)
+    }
     pub fn observe(&mut self, rules: &crate::progression::RuleInputs<'_>, hash: &str) {
         let record = rules.record;
         self.feat_rules.observe(record.key(), hash);

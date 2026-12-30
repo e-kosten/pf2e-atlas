@@ -1,4 +1,5 @@
 //! CLI transport for focused, generation-bound progression reads.
+mod offers;
 use crate::{
     client::{ClientOptions, connect},
     commands::{
@@ -30,6 +31,20 @@ use std::{ffi::OsStr, ops::ControlFlow, path::PathBuf, process::ExitCode};
 pub(crate) struct ProgressionOptions {
     #[arg(add = clap_complete::ArgValueCompleter::new(crate::commands::completions::record_keys), help = "Canonical record key or an exact unambiguous name")]
     record: String,
+    #[arg(long,requires="artifact_generation", conflicts_with_all=["pool","access_section","include_entry_requirements"], help="Open a qualified spell visit returned in open_args")]
+    follow: Option<String>,
+    #[arg(long, requires = "follow", help = "Filter potential options by name")]
+    spell_name: Option<String>,
+    #[arg(
+        long,
+        requires = "follow",
+        help = "Filter potential options by printed rank"
+    )]
+    spell_rank: Option<String>,
+    #[arg(long, requires = "follow", help = "Filter potential options by trait")]
+    spell_trait: Option<String>,
+    #[arg(long, requires = "follow", help = "Filter potential options by rarity")]
+    spell_rarity: Option<String>,
     #[arg(
         long,
         value_enum,
@@ -165,12 +180,14 @@ impl ProgressionOptions {
         }
         let offset = self.offset.unwrap_or_default();
         Ok(match self.direction {
-            Direction::Overview if self.offset.is_none() => ProgressionRead::Overview {
-                include_entry_requirements,
-                include_first_pool: true,
-                include_ancestry_evidence: false,
-                include_workspace_header: false,
-            },
+            Direction::Overview if self.offset.is_none() || self.follow.is_some() => {
+                ProgressionRead::Overview {
+                    include_entry_requirements,
+                    include_first_pool: true,
+                    include_ancestry_evidence: false,
+                    include_workspace_header: false,
+                }
+            }
             Direction::Prerequisites if self.offset.is_none() => ProgressionRead::Prerequisites {},
             Direction::RequiredBy => ProgressionRead::RequiredBy { offset },
             Direction::AvailableThrough => match self.access_section {
@@ -213,7 +230,7 @@ impl ProgressionOptions {
     }
 
     fn subject(&self) -> Result<ProgressionRecordInput, String> {
-        if self.offset.is_some() {
+        if self.offset.is_some() || self.follow.is_some() {
             let key = atlas_domain::RecordKey::parse(&self.record).map_err(
                 |_| "Use the canonical record key from the original result with --offset.",
             )?;
@@ -241,7 +258,7 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
     let service = match connect(ClientOptions {
         search_profile: None,
         path_mode: crate::cli::runtime_path_mode(options.path_mode),
-        index: options.index,
+        index: options.index.clone(),
         embedding_cache: None,
         retrieval_mode: atlas_app_service::AppServiceRetrievalMode::OnDemandNoQueryInference,
     }) {
@@ -252,7 +269,7 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
         service.read_progression(
             subject,
             read,
-            options.artifact_generation,
+            options.artifact_generation.clone(),
             &ReadExecutionContext::uncancellable(),
         ),
         options.json,
@@ -267,17 +284,22 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
         json: options.json,
         include_entry_requirements: options.include_entry_requirements,
     };
+    if let Some(token) = &options.follow {
+        return offers::follow(&service, &view, &options, &followup, token);
+    }
     if options.json {
         let mut output = serde_json::to_value(&view).map_err(|error| error.to_string())?;
         remove_graph_metadata(&mut output);
         super::navigation::bind_nested(&mut output, &view.artifact_generation);
         followup.bind_json(&view.result, &mut output["result"]);
+        offers::present(&view.result, &followup, Some(&mut output["result"]));
         if let Err(reason) = workspace {
             output["followup_unavailable"] = json!(reason);
         }
         write_json_data(output)?;
     } else {
         print_view(&view, &followup);
+        offers::present(&view.result, &followup, None);
         if let Err(reason) = workspace {
             println!("{reason}");
         }

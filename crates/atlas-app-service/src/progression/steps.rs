@@ -82,6 +82,7 @@ fn project(
     Ok(Box::new(ProgressionStepView {
         member_routes: vec![],
         scheduled: None,
+        spell: None,
         purpose,
         pool,
         offer,
@@ -172,5 +173,17 @@ pub(super) fn collection(
         (pool, offer.source.identity(), inputs),
     )?;
     step.independent = independent;
+    if let Some(spell) = &offer.spell
+        && let atlas_domain::Advancement::Spell(source) = &spell.advancement
+    {
+        step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            source: source.clone(),
+            condition: spell.condition.clone(),
+            trigger: spell.trigger.clone(),
+            via: spell.via.clone(),
+            structural_count: domain.len(),
+            conditional_candidates: domain.intersection(&offer.conditional_members).count(),
+        }));
+    }
     Ok(step)
 }

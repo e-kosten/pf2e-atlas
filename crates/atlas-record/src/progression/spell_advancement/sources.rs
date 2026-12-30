@@ -1,0 +1,515 @@
+//! Source-bound rosters. Index zero in a curriculum is the cantrip row.
+//! Exact addresses are resolved against the current publication, never by title.
+use super::*;
+use crate::progression::{
+    ProficiencyLink,
+    awards::{Award, spell_award},
+};
+use atlas_domain::{
+    ActivationCondition, GrantOption, GuardTest, OutcomeTrigger, ReceiptRole,
+    SpellAmount as Amount, SpellBenefit, SpellChange as Change, SpellDuration, SpellLimit as Limit,
+    SpellOrigin, SpellPool as Pool, SpellRank as Rank, SpellRecipient, SpellRule,
+    SpellTrigger as Trigger,
+};
+use serde::Deserialize;
+use std::{collections::BTreeMap, sync::LazyLock};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(super) enum Kind {
+    School,
+    Trunk,
+    Branch,
+    Unified,
+    Runelord,
+    Sin,
+    Elemental,
+    Muse,
+    Innate,
+    Composition,
+    Wizard,
+    Bard,
+    Repertoire,
+    Signature,
+    Substitution,
+    Blending,
+    Staff,
+    Archwizard,
+    Magnum,
+    ArchwizardMight,
+    Encore,
+    Breadth,
+    Studious,
+    Learn,
+    Advanced,
+    Evidence,
+    PreparedArchetype,
+    SpontaneousArchetype,
+    Otherworldly,
+    Expansion,
+    Split,
+    Reprepare,
+    Potential,
+    Prodigy,
+    ExtraMuse,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct SourceRule {
+    pub name: String,
+    pub threshold: Option<u8>,
+    pub kind: Kind,
+    pub source_hash: String,
+    #[serde(default)]
+    pub curriculum: Vec<Vec<RecordKey>>,
+    #[serde(default)]
+    pub spells: Vec<RecordKey>,
+    #[serde(default)]
+    pub printed_ranks: Vec<u8>,
+    pub parent: Option<RecordKey>,
+    pub unresolved: Option<String>,
+}
+static CATALOG: LazyLock<Result<BTreeMap<RecordKey, SourceRule>, serde_json::Error>> =
+    LazyLock::new(|| serde_json::from_str(super::DECLARATIONS));
+pub(super) fn source(key: &RecordKey) -> Option<&'static SourceRule> {
+    CATALOG.as_ref().ok()?.get(key)
+}
+pub(super) fn check(key: &RecordKey, hash: &str) -> Result<Option<&'static SourceRule>, String> {
+    let Some(row) = CATALOG.as_ref().map_err(|e| e.to_string())?.get(key) else {
+        return Ok(None);
+    };
+    if row.spells.len() != row.printed_ranks.len()
+        || row.parent.as_ref().is_some_and(|p| source(p).is_none())
+        || (!row.curriculum.is_empty() && row.curriculum.len() != 10)
+    {
+        return Err(format!("Invalid curriculum on {key}"));
+    }
+    if row.source_hash != hash {
+        return Err(format!("Spell source changed for {} ({key})", row.name));
+    }
+    Ok(Some(row))
+}
+pub(super) fn choose(count: u8) -> Amount {
+    Amount::Choose {
+        minimum: count,
+        maximum: count,
+        distinct: true,
+    }
+}
+pub(super) fn rule(origin: SpellOrigin, change: Change) -> SpellRule {
+    SpellRule {
+        origin,
+        recipient: SpellRecipient::Caster,
+        change,
+        trigger: Trigger::Acquisition,
+        duration: SpellDuration::Lasting,
+        pool: Pool::None,
+        amount: Amount::Permission,
+        listed_rank: Rank::Unspecified,
+        learned_rank: Rank::Unspecified,
+        cast_rank: Rank::Unspecified,
+        slot_rank: Rank::Unspecified,
+        limit: Limit::None,
+    }
+}
+fn guard(family: GrantOption, value: &str) -> ActivationCondition {
+    ActivationCondition::Test(GuardTest::Option {
+        family,
+        value: value.into(),
+        producer: None,
+        label_token: None,
+    })
+}
+pub(super) fn class_guard(value: &str) -> ActivationCondition {
+    guard(GrantOption::Class, value)
+}
+impl SourceRule {
+    pub(super) fn origin(&self) -> SpellOrigin {
+        use Kind::*;
+        use SpellTradition::*;
+        match self.kind {
+            PreparedArchetype => SpellOrigin::Archetype { tradition: Arcane },
+            Innate | Studious | Otherworldly => SpellOrigin::Innate { tradition: Arcane },
+            Breadth | SpontaneousArchetype => SpellOrigin::Archetype { tradition: Occult },
+            Bard | ExtraMuse | Muse | Composition | Magnum | Encore | Repertoire => {
+                SpellOrigin::Class { tradition: Occult }
+            }
+            Learn | Signature => SpellOrigin::PreviousCastingSource,
+            _ => SpellOrigin::Class { tradition: Arcane },
+        }
+    }
+    pub(super) fn condition(&self, limit: Limit) -> Option<ActivationCondition> {
+        let SpellOrigin::Class { tradition } = self.origin() else {
+            return None;
+        };
+        let class = guard(
+            GrantOption::Class,
+            if tradition == SpellTradition::Arcane {
+                "wizard"
+            } else {
+                "bard"
+            },
+        );
+        let mut tests = vec![class];
+        if matches!(self.kind, Kind::Sin | Kind::Runelord) {
+            tests.push(guard(GrantOption::Feature, "runelord"))
+        }
+        if let Some(parent) = &self.parent
+            && let Some(row) = source(parent)
+        {
+            tests.push(guard(
+                GrantOption::Feature,
+                &crate::source_record::foundry_slug(&row.name),
+            ))
+        }
+        if self.kind != Kind::Advanced && limit == Limit::AdvancedSchool {
+            tests.push(guard(GrantOption::Feat, "advanced-school-spell"))
+        }
+        if tests.len() == 1 {
+            tests.pop()
+        } else {
+            Some(ActivationCondition::All(tests))
+        }
+    }
+    pub(super) fn pool(&self) -> Pool {
+        match self.kind {
+            Kind::Branch | Kind::Trunk => Pool::CurriculumAndBranch,
+            Kind::Sin | Kind::Runelord => Pool::CurriculumAndSin,
+            Kind::Elemental => Pool::ElementTrait,
+            _ => Pool::Curriculum,
+        }
+    }
+    fn member(&self, key: &RecordKey) -> Option<(SpellRule, u8)> {
+        if let Some(rank) = self.curriculum.iter().position(|r| r.contains(key)) {
+            let rank = u8::try_from(rank).ok()?;
+            let listed = if rank == 0 {
+                Rank::Cantrip
+            } else {
+                Rank::Exact { rank }
+            };
+            return Some((
+                SpellRule {
+                    listed_rank: listed,
+                    learned_rank: listed,
+                    pool: self.pool(),
+                    amount: choose(if rank == 1 { 2 } else { 1 }),
+                    trigger: if rank > 1 {
+                        Trigger::NewRank
+                    } else {
+                        Trigger::Acquisition
+                    },
+                    limit: if rank > 1 {
+                        Limit::NewCurriculumRank
+                    } else {
+                        Limit::None
+                    },
+                    ..rule(self.origin(), Change::Book)
+                },
+                (rank * 2).saturating_sub(1).max(1),
+            ));
+        }
+        let index = self.spells.iter().position(|s| s == key)?;
+        let mut terms = rule(self.origin(), Change::Focus);
+        terms.pool = Pool::Named;
+        terms.amount = Amount::Add { count: 1 };
+        terms.cast_rank = Rank::HalfLevelUp;
+        terms.limit = match self.kind {
+            Kind::Muse => {
+                terms.change = Change::Repertoire;
+                terms.learned_rank = Rank::Exact { rank: 1 };
+                terms.cast_rank = Rank::Unspecified;
+                Limit::Muse
+            }
+            Kind::Innate => {
+                terms.change = Change::Innate;
+                terms.cast_rank = Rank::Exact { rank: 2 };
+                Limit::OncePerDayEach
+            }
+            Kind::Composition if index == 0 => Limit::Composition,
+            Kind::Composition => {
+                terms.learned_rank = Rank::Cantrip;
+                Limit::ProtectedCantrip
+            }
+            Kind::Runelord => Limit::AdvancedSchool,
+            _ if index == 0 => Limit::InitialSchool,
+            _ => Limit::AdvancedSchool,
+        };
+        if terms.change == Change::Focus {
+            terms.listed_rank = if terms.limit == Limit::ProtectedCantrip {
+                Rank::Cantrip
+            } else {
+                Rank::Exact {
+                    rank: *self.printed_ranks.get(index)?,
+                }
+            };
+        }
+        Some((
+            terms,
+            match terms.limit {
+                Limit::AdvancedSchool => 8,
+                Limit::OncePerDayEach => 9,
+                _ => 1,
+            },
+        ))
+    }
+    pub(super) fn awards(
+        &self,
+        key: &RecordKey,
+        links: &[ProficiencyLink],
+        permits: impl Fn(&RecordKey, SpellBenefit) -> bool,
+    ) -> Result<Vec<Award>, String> {
+        let mut result = vec![];
+        for target in self.curriculum.iter().flatten().chain(&self.spells) {
+            let (rule, level) = self
+                .member(target)
+                .ok_or_else(|| format!("Invalid spell member on {key}"))?;
+            let benefit = SpellBenefit::Rule { rule };
+            let mut source = links.iter().filter(|l| {
+                l.field == description()
+                    && l.occurrence.is_some()
+                    && l.target.as_ref() == Some(target)
+            });
+            let (Some(link), None) = (source.next(), source.next()) else {
+                return Err(format!("Spell link changed on {key} to {target}"));
+            };
+            if !permits(target, benefit) {
+                return Err(format!("Spell target changed on {key} to {target}"));
+            }
+            let mut award = spell_award(key, target, benefit, level);
+            award.receipt.occurrence.clone_from(&link.occurrence);
+            award.condition = self.condition(rule.limit);
+            if rule.change == Change::Book {
+                award.receipt.role = ReceiptRole::Offer;
+                if level > 1 {
+                    award.timing.trigger = OutcomeTrigger::Level
+                }
+            }
+            result.push(award);
+        }
+        Ok(result)
+    }
+}
+pub(in crate::progression) fn valid(
+    key: &RecordKey,
+    receipt: &atlas_domain::Receipt,
+    grant: &Grant,
+    step: &atlas_domain::Step,
+) -> bool {
+    let Some(row) = source(key) else { return false };
+    let Some((rule, level)) = row.member(&receipt.target) else {
+        return false;
+    };
+    if receipt.spell != Some(SpellBenefit::Rule { rule })
+        || receipt.field != description()
+        || grant.key != receipt.field
+        || receipt.occurrence.is_none()
+        || receipt.lane != atlas_domain::ReceiptLane::Fixed
+        || receipt.declaration.is_some()
+        || step.condition != row.condition(rule.limit)
+        || step.timing.earliest_level != Some(level)
+    {
+        return false;
+    }
+    if let Some(count) = rule.picks() {
+        let Some(choice) = &grant.choice else {
+            return false;
+        };
+        let [option] = choice.options.as_slice() else {
+            return false;
+        };
+        let [slot] = option.slots.as_slice() else {
+            return false;
+        };
+        let atlas_domain::Domain::Records(keys) = &slot.domain else {
+            return false;
+        };
+        option.picks == count
+            && row.curriculum.contains(keys)
+            && step.slot == Some(0)
+            && step.option == Some(0)
+            && receipt.role == ReceiptRole::Offer
+            && step.timing.trigger
+                == if level > 1 {
+                    OutcomeTrigger::Level
+                } else {
+                    OutcomeTrigger::Acquisition
+                }
+    } else {
+        grant.choice.is_none()
+            && step.slot.is_none()
+            && step.option.is_none()
+            && receipt.role == ReceiptRole::Automatic
+            && step.timing.trigger == OutcomeTrigger::Acquisition
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn key(value: &str) -> RecordKey {
+        RecordKey::parse(value).unwrap()
+    }
+
+    #[test]
+    fn each_extension_uses_the_parent_budget_and_cannot_invent_extra_picks() {
+        let mut extensions = 0;
+        let mut named = 0;
+        for (owner, row) in CATALOG.as_ref().unwrap() {
+            assert!(check(owner, "wrong").is_err());
+            assert_eq!(row.spells.len(), row.printed_ranks.len());
+            let parent = row.parent.as_ref().map(|k| source(k).unwrap());
+            extensions += usize::from(parent.is_some());
+            let mut unique = std::collections::BTreeSet::new();
+            for (rank, roster) in row.curriculum.iter().enumerate() {
+                for target in roster {
+                    assert!(unique.insert(target), "{owner} repeats an option");
+                    let (terms, level) = row.member(target).unwrap();
+                    assert_eq!(level, ((rank * 2).saturating_sub(1)).max(1) as u8);
+                    let receipt =
+                        spell_award(owner, target, SpellBenefit::Rule { rule: terms }, level)
+                            .receipt;
+                    let pick = SpellAdvancementPreparation::selection(owner, &receipt).unwrap();
+                    if let Some(parent) = parent {
+                        let combined = parent.curriculum[rank]
+                            .iter()
+                            .chain(roster)
+                            .collect::<std::collections::BTreeSet<_>>();
+                        assert!(combined.len() >= usize::from(terms.picks().unwrap()));
+                        if let Some(first) = parent.curriculum[rank].first() {
+                            let (rule, level) = parent.member(first).unwrap();
+                            let root =
+                                spell_award(&pick.owner, first, SpellBenefit::Rule { rule }, level)
+                                    .receipt;
+                            assert!(
+                                pick.same_budget(
+                                    &SpellAdvancementPreparation::selection(&pick.owner, &root)
+                                        .unwrap()
+                                )
+                            )
+                        }
+                    }
+                    named += 1;
+                }
+            }
+        }
+        assert_eq!((extensions, named), (12, 550));
+        let shadow = source(&key("classfeatures:0QAFC61tpP63GUQa")).unwrap();
+        let (advanced, level) = shadow.member(&key("spells-srd:alzFVef99eoNmDVP")).unwrap();
+        assert_eq!(
+            (advanced.limit, advanced.listed_rank, level),
+            (Limit::AdvancedSchool, Rank::Exact { rank: 1 }, 8)
+        );
+    }
+
+    #[test]
+    #[ignore = "requires ATLAS_PF2E_SOURCE"]
+    fn delayed_knowledge_temporary_sources_and_converted_slots_are_distinct() {
+        use crate::progression::tests::fixture;
+        use atlas_domain::{SpellSelection, SpellTradition::*};
+        use serde_json::json;
+        let text = |path: &str| {
+            fixture(path)["system"]["description"]["value"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let mystery = text("class-features/flames");
+        assert!(mystery.contains("dust, fire, star, sun") && mystery.contains("Breathe Fire"));
+        let access = text("class-features/divine-access");
+        assert!(
+            access.contains("up to three cleric spells")
+                && access.contains("as soon as you can cast")
+        );
+        let deity = fixture("deities/archdevils/moloch");
+        assert!(
+            deity["system"]["domains"]["primary"]
+                .as_array()
+                .unwrap()
+                .contains(&json!("fire"))
+        );
+        assert!(
+            deity["system"]["spells"]["7"]
+                .as_str()
+                .unwrap()
+                .ends_with(".Fiery Body")
+        );
+        let pick = SpellSelection {
+            owner: key("classfeatures:iwAzV1IlQ2pMHQoB"),
+            extension: Some(key("deities:g1VxllMjs2YRIJAm")),
+            field: description().into(),
+            pool: Pool::ChosenSource,
+            amount: Amount::Choose {
+                minimum: 0,
+                maximum: 3,
+                distinct: true,
+            },
+            rank: Rank::EachAvailable,
+        };
+        let list = SpellRule {
+            listed_rank: Rank::Exact { rank: 7 },
+            pool: pick.pool,
+            amount: pick.amount,
+            ..rule(SpellOrigin::Class { tradition: Divine }, Change::List)
+        };
+        let known = SpellRule {
+            change: Change::Repertoire,
+            learned_rank: list.listed_rank,
+            trigger: Trigger::NewRank,
+            limit: Limit::PriorSelection,
+            amount: Amount::Add { count: 1 },
+            ..list
+        };
+        assert_eq!(known.picks(), None);
+        assert_ne!(known.trigger, list.trigger);
+        let attunement = text("class-features/apparition-attunement");
+        assert!(attunement.contains("removed from your apparition spell repertoire"));
+        let temporary = SpellRule {
+            trigger: Trigger::Attunement,
+            duration: SpellDuration::WhileAttuned,
+            limit: Limit::RequiresAttunement,
+            ..known
+        };
+        let mut contributions = vec![known, temporary];
+        contributions.retain(|rule| rule.duration != SpellDuration::WhileAttuned);
+        assert_eq!(contributions, [known]);
+        let master = text("feats/class/summoner/level-6/master-summoner");
+        let legendary = text("feats/class/summoner/level-20/legendary-summoner");
+        assert!(master.contains("two summoning slots of the same spell rank"));
+        assert!(legendary.contains("9th-rank") && legendary.contains("heightened to 10th rank"));
+        let converted = SpellRule {
+            trigger: Trigger::DailyPreparations,
+            amount: Amount::Exchange {
+                input: 1,
+                output: 2,
+            },
+            slot_rank: Rank::Exact { rank: 9 },
+            limit: Limit::SummonOrIncarnate,
+            duration: SpellDuration::UntilPreparation,
+            ..rule(SpellOrigin::SelectedTradition, Change::Exchange)
+        };
+        let cast = SpellRule {
+            change: Change::Casting,
+            trigger: Trigger::Cast,
+            amount: Amount::Permission,
+            cast_rank: Rank::Exact { rank: 10 },
+            ..converted
+        };
+        assert_eq!(cast.slot_rank, Rank::Exact { rank: 9 });
+        let uncertain = SpellRule {
+            change: Change::Unknown,
+            limit: Limit::Disputed,
+            ..list
+        };
+        assert!(uncertain.change.name().is_none());
+        for terms in [list, known, temporary, converted, cast, uncertain] {
+            assert_eq!(
+                serde_json::from_value::<SpellRule>(json!(terms)).unwrap(),
+                terms
+            );
+        }
+        println!(
+            "SPELL_FIXTURES {}",
+            json!({"test_only":true,"divine_access":{"mystery":"classfeatures:GTSvbFb36InvuH0w","domain":"fire","selection":pick,"target":"spells-srd:XS7Wyh5YC0NWeWyB","list":list,"repertoire_from_same_selection":known},"attunement":{"provider":"classfeatures:AHMjKkIx21AoMc9W","benefit":temporary,"remaining_after_dispersion":contributions},"summoner":{"conversion":converted,"cast":cast},"contested":uncertain})
+        );
+    }
+}

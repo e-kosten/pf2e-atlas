@@ -223,7 +223,7 @@ impl SqliteIndexReader {
              WHERE e.kind='prerequisite' AND e.source_subject IS NOT NULL {subject_source}
              UNION
              SELECT e.target_subject,NULL,NULL FROM progression_outcomes e
-             WHERE e.operation<>'deferred_grant' {grant_target}"
+             WHERE e.operation NOT IN ('deferred_grant','spell_receipt') {grant_target}"
         );
         self.count_statement();
         let mut statement = self.native()?.prepare_cached(&query)?;
@@ -290,7 +290,7 @@ impl SqliteIndexReader {
             .prepare_cached(
                 "SELECT 1 WHERE
              EXISTS(SELECT 1 FROM progression_edges WHERE source_subject=?1)
-             OR EXISTS(SELECT 1 FROM progression_outcomes WHERE target_subject=?1 AND operation<>'deferred_grant')",
+             OR EXISTS(SELECT 1 FROM progression_outcomes WHERE target_subject=?1 AND operation NOT IN ('deferred_grant','spell_receipt'))",
             )?
             .exists([subject])?)
     }
@@ -378,7 +378,7 @@ impl SqliteIndexReader {
         let (neighbor, filter, priority, join) = if forward {
             (
                 "e.target_subject",
-                "r.key=?1 AND e.rank IS NULL AND e.operation<>'deferred_grant'",
+                "r.key=?1 AND e.rank IS NULL AND e.operation NOT IN ('deferred_grant','spell_receipt')",
                 "0",
                 "e.target_subject=p.neighbor",
             )
@@ -392,7 +392,7 @@ impl SqliteIndexReader {
         };
         // A combined declaration belongs to the declared lane before counting
         // in either direction. The independent Search projection includes it.
-        let scope="(e.operation<>'deferred_grant' OR NOT EXISTS (
+        let scope="e.operation<>'spell_receipt' AND (e.operation<>'deferred_grant' OR NOT EXISTS (
             SELECT 1 FROM progression_edges a WHERE a.kind='award' AND a.owner_record_id=e.owner_record_id
              AND a.grant_part=e.grant_part AND a.step_index=e.step_index AND a.effect_index=e.effect_index
              AND a.member_index=e.member_index AND a.lane='declared'))";
@@ -406,7 +406,7 @@ impl SqliteIndexReader {
             ORDER BY broad_only,r.level IS NULL,r.level,r.name_lookup_key,stable_key LIMIT ?2 OFFSET ?3
         )
         SELECT r.key,e.ordinal,e.target_subject,e.operation,p.broad_only,e.timing,e.earliest_level,
-               e.grant_part,e.step_index,e.effect_index,e.member_index,e.field_path,e.producer,e.option_index,e.selection,c.key,a.role
+               e.grant_part,e.step_index,e.effect_index,e.member_index,e.field_path,e.producer,e.option_index,e.selection,c.key,a.role,e.spell_benefit
         FROM neighbors p JOIN progression_outcomes e ON {join} JOIN records r ON r.record_id=e.owner_record_id
         LEFT JOIN progression_edges a ON a.kind='award' AND a.owner_record_id=e.owner_record_id AND a.grant_part=e.grant_part
            AND a.step_index=e.step_index AND a.effect_index=e.effect_index AND a.member_index=e.member_index

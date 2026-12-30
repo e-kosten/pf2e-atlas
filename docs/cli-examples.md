@@ -479,6 +479,25 @@ atlas search --where 'progression_from("classfeatures:8dAm3ULUqaK4N5a7", ["grant
 atlas record progression classfeatures:iXwqJyBsjJNrKJae --direction outgoing-connections
 ```
 
+To see how Fireball gets into a spellbook, compare its sources with the
+school's choices. The last command looks up providers by matching both
+the benefit and the target on the same effect.
+
+```bash
+atlas record progression 'School of Battle Magic'
+atlas record progression Fireball --direction available-through --json
+atlas record progression 'Wizard Spellcasting' --json
+atlas search --detail full --where 'progression_effects.exists(e, e.spell_benefit == "book" && e.target == "spells-srd:sxQZ6yqTn0czJxVd")'
+```
+
+For an open spell choice, run its `open_args` command. Insert
+`--spell-name=fire`, `--spell-rank=1`, `--spell-trait=fire` or
+`--spell-rarity=common` before the final `--`. Continue with `next_args`.
+The `--follow` value belongs to that canonical record and generation.
+The offer's `step.spell` retains the source, timing, unfiltered count and
+conditions. A curriculum member's `award.spell_selection` identifies
+the shared rank budget, including a branch or sin when applicable.
+
 An offer can also add a spell to the cleric list. For Sarenrae, inspect
 the `cleric_list` benefit and its rank on each receipt. To browse a whole
 tradition, filter the spells themselves.

@@ -23,7 +23,8 @@ fn progression_from_walk_keeps_nearest_mode_and_only_named_edges() {
         include_str!("../progression_edges.sql"),
         include_str!("../progression_outcomes.sql"),
         include_str!("../prepared_progression.sql"),
-        include_str!("../progression_contributors.sql")
+        include_str!("../progression_contributors.sql"),
+        include_str!("../spell_benefits.sql")
     ))
     .unwrap();
     for id in 1..=12 {

@@ -453,3 +453,52 @@ pub(in crate::progression) fn level_page(
         .options(&reader, 0, false)
         .unwrap()
 }
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn wizard_book_pages_hydrate_only_the_current_visit() {
+    let retrieval = audit_reader(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into());
+    let reader = ChoiceProjection::new(&retrieval).unwrap();
+    let pools = reader
+        .progression_pools(&reader.catalog, PoolQuery::All)
+        .unwrap();
+    let (key, offer) = pools
+        .pools
+        .iter()
+        .find_map(|(key, pool)| {
+            pool.offers
+                .iter()
+                .find(|offer| {
+                    offer.provider.to_string() == "classfeatures:S6WW4Yyg4XonXGHD"
+                        && offer.members.len() == 134
+                })
+                .map(|offer| (key, offer))
+        })
+        .unwrap();
+    for (query, offset, expected) in [
+        ("", 0, 72),
+        ("", 72, 62),
+        ("fire", 0, 1),
+        ("nonexistentxyz", 0, 0),
+    ] {
+        let mut route = Route::offer(offer).unwrap();
+        if !query.is_empty() {
+            route.spells.insert("spell_name".into(), query.into());
+        }
+        let scope = route.scope(key).unwrap();
+        retrieval.reset_read_metrics();
+        let started = std::time::Instant::now();
+        let visit = Visit::bind(&reader, key, &pools, scope.as_deref()).unwrap();
+        let page = visit.options(&reader, offset, true).unwrap();
+        let elapsed = started.elapsed();
+        let metrics = retrieval.read_metrics();
+        let bytes = serde_json::to_vec(&page).unwrap().len();
+        eprintln!(
+            "wizard book query={query:?} offset={offset} rows={} bytes={bytes} elapsed={elapsed:?} {metrics:?}",
+            page.entries.len()
+        );
+        assert_eq!(page.entries.len(), expected);
+        assert_eq!(metrics.source_body_decodes, 0);
+        assert!(metrics.sql_statements < LIST_PAGE_SIZE);
+    }
+}

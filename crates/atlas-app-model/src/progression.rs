@@ -608,6 +608,13 @@ pub struct ProgressionEntryEvidenceView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionAwardView {
+    /// Common instruction for the whole set of alternatives on one provider.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_group: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_selection: Option<atlas_domain::SpellSelection>,
     pub receipt: atlas_domain::Receipt,
     /// The class whose levels govern this spell award, when applicable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1618,7 +1625,26 @@ pub struct ProgressionScheduledPickView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellOfferView {
+    pub source: atlas_domain::SpellAdvancement,
+    pub conditional_candidates: usize,
+    pub structural_count: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub condition: Option<atlas_domain::ActivationCondition>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub via: Option<atlas_domain::RecordKey>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub trigger: Option<atlas_domain::SpellAdvancement>,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionStepView {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell: Option<Box<SpellOfferView>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub scheduled: Option<ProgressionScheduledPickView>,

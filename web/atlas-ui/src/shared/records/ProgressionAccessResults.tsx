@@ -439,14 +439,16 @@ function AccessEntry({
     (kind === "fixed_grant" && route?.award?.receipt.spell)
       ? providerComparison(entry.routes, context.parent?.level)
       : undefined;
-  const sharedLevel = group?.level != null;
+  const groupedSpell = kind === "fixed_grant" && group?.key.startsWith("spell:");
+  const sharedLevel = group?.level != null || groupedSpell;
   const comparison = sharedLevel ? undefined : provider;
-  const detailsNotes = comparison
-    ? []
-    : (decision?.notes ??
-      (sharedLevel ? levelGroupFacts(route, provider) : undefined) ??
-      route?.notes ??
-      []);
+  const detailsNotes =
+    groupedSpell || comparison
+      ? []
+      : (decision?.notes ??
+        (sharedLevel ? levelGroupFacts(route, provider) : undefined) ??
+        route?.notes ??
+        []);
   const rowContext = { ...context, path: [...context.path, kind, entry.id] };
   const dedication = selector && group?.dedications?.get(selector.dedication);
   const owner =
@@ -652,7 +654,9 @@ export function AccessResults({
           pages={pagesKey}
           items={entries}
           state={
-            kind === "access_providers"
+            kind === "access_providers" ||
+            (kind === "fixed_grant" &&
+              entries.some((e) => e.routes.some((r) => r.award?.spell_group)))
               ? {
                   scope: pagesKey,
                   expanded: context.expandedBranches,

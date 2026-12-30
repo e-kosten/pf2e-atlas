@@ -1,11 +1,248 @@
 //! Conditions shared by spell-list selections and their incoming links.
 use super::*;
-pub(super) const LEARNED: &str = "Requires learning or discovery.";
+pub(super) fn restriction(offer: &PoolOffer) -> &'static str {
+    if matches!(offer.spell.as_ref().map(|s|&s.advancement),Some(Advancement::Spell(s)) if matches!(s.effect,Benefit::Rule {rule} if rule.pool==SpellPool::CommonOrAccess))
+    {
+        "Requires access to this spell."
+    } else {
+        "Requires learning or discovery."
+    }
+}
 
 pub(super) fn source_notes(offer: &PoolOffer, member: Option<&RecordKey>) -> Vec<String> {
     let mut notes = catalog::notes(offer);
     if member.is_some_and(|m| offer.conditional_members.contains(m)) {
-        notes.push(LEARNED.into());
+        notes.push(restriction(offer).into());
     }
     notes
+}
+
+use atlas_domain::{
+    Advancement, QueryCompare, QueryExpression, QueryLiteral, QueryPredicate, QuerySetMatch,
+    SpellAdvancementEffect as Benefit, SpellPool, SpellRank,
+};
+use std::collections::BTreeMap;
+
+pub(super) type Filters = BTreeMap<String, String>;
+const NAME: &str = "spell_name";
+const RANK: &str = "spell_rank";
+const TRAIT: &str = "spell_trait";
+const RARITY: &str = "spell_rarity";
+
+impl Visit<'_> {
+    pub(super) fn edit_spell(
+        &self,
+        edit: &ProgressionInputEdit,
+    ) -> AppServiceResult<Option<String>> {
+        let mut route = self.address();
+        route.member = None;
+        match (edit.operation, edit.value.as_ref()) {
+            (ProgressionInputOperation::Set, Some(text)) => {
+                route.spells.insert(edit.input.clone(), text.clone());
+            }
+            (ProgressionInputOperation::Clear, None)
+                if [NAME, RANK, TRAIT, RARITY].contains(&edit.input.as_str()) =>
+            {
+                route.spells.remove(&edit.input);
+            }
+            _ => return Err(invalid()),
+        }
+        route.scope(self.key)
+    }
+    pub(super) fn spell_filters(
+        &mut self,
+        reader: &ChoiceProjection<'_>,
+        ctx: Option<&mut ProgressionPathContextView>,
+    ) -> AppServiceResult<()> {
+        let filters = &self.route.spells;
+        if ctx.is_none() && filters.is_empty() {
+            return Ok(());
+        }
+        if !matches!(self.key, PoolKey::Spells(_)) || self.active.or(self.group).is_none() {
+            return if filters.is_empty() {
+                Ok(())
+            } else {
+                Err(invalid())
+            };
+        }
+        let facets = reader.spell_facets(self.domain())?;
+        let mut ranks = BTreeSet::new();
+        let mut rarities = BTreeSet::new();
+        let mut traits = BTreeSet::new();
+        let mut matched = BTreeSet::new();
+        let text = filters.get(NAME).map(|s| s.to_lowercase());
+        if filters.iter().any(|(k, v)| {
+            !matches!(k.as_str(), NAME | RANK | TRAIT | RARITY)
+                || v.trim() != v
+                || v.is_empty()
+                || v.len() > 128
+                || v.chars().any(char::is_control)
+        }) {
+            return Err(invalid());
+        }
+        for (key, (name, rank, rarity, tags)) in facets {
+            let rank = rank.to_string();
+            if text
+                .as_ref()
+                .is_none_or(|q| name.to_lowercase().contains(q))
+                && filters.get(RANK).is_none_or(|r| *r == rank)
+                && filters.get(RARITY).is_none_or(|r| *r == rarity)
+                && filters.get(TRAIT).is_none_or(|t| tags.contains(t))
+            {
+                matched.insert(key);
+            }
+            ranks.insert(rank);
+            if !rarity.is_empty() {
+                rarities.insert(rarity);
+            }
+            traits.extend(tags);
+        }
+        let mut ctx = ctx;
+        for (key, label, values) in [
+            (NAME, "Spell name", BTreeSet::new()),
+            (RANK, "Printed rank", ranks),
+            (TRAIT, "Trait", traits),
+            (RARITY, "Rarity", rarities),
+        ] {
+            let selected = filters.get(key);
+            if key != NAME && selected.is_some_and(|s| !values.contains(s)) {
+                return Err(invalid());
+            }
+            if let Some(c) = ctx.as_deref_mut()
+                && (key == NAME || values.len() > 1 || selected.is_some())
+            {
+                let value = |v: &String| ProgressionInputOptionView {
+                    key: v.clone(),
+                    title: if key == NAME {
+                        v.clone()
+                    } else {
+                        v.replace('-', " ")
+                    },
+                };
+                c.controls.push(ProgressionInputView {
+                    toggle: false,
+                    groups: false,
+                    key: key.into(),
+                    label: label.into(),
+                    placeholder: if key == NAME {
+                        "Filter by name".into()
+                    } else {
+                        "All".into()
+                    },
+                    multiple: false,
+                    max_selections: None,
+                    total: values.len(),
+                    options: values.iter().map(value).collect(),
+                    selected: selected.into_iter().map(value).collect(),
+                    origin: None,
+                    next_offset: None,
+                });
+            }
+        }
+        if !filters.is_empty() {
+            self.filtered = Some(matched);
+        }
+        Ok(())
+    }
+    pub(super) fn spell_summary(&self) -> String {
+        let omitted = if self.route.spells.contains_key(NAME) {
+            "the name filter, pick count and source conditions"
+        } else {
+            "the pick count and source conditions"
+        };
+        format!(
+            "Showing {} of {} candidates. Search omits {omitted}.",
+            self.members().len(),
+            self.domain().len()
+        )
+    }
+    pub(super) fn search(&self) -> Option<ReferenceFilterActionView> {
+        let PoolKey::Spells(tradition) = self.key else {
+            return None;
+        };
+        let spell = self.active.or(self.group)?.spell.as_ref()?;
+        let Advancement::Spell(source) = &spell.advancement else {
+            return None;
+        };
+        let (cantrip, common, rank) = match source.effect {
+            Benefit::Rule { rule } => {
+                let rank = rule.candidate_rank();
+                (
+                    rank == SpellRank::Cantrip,
+                    rule.pool == SpellPool::Common,
+                    rank,
+                )
+            }
+            Benefit::SpellbookAdditions { .. } | Benefit::RepertoireAdditions { .. } => {
+                let Benefit::SpellSlot { rank, .. } = spell.trigger.as_ref()?.effect else {
+                    return None;
+                };
+                (
+                    false,
+                    matches!(source.effect, Benefit::SpellbookAdditions { .. }),
+                    SpellRank::Exact { rank },
+                )
+            }
+            _ => (
+                true,
+                matches!(source.effect, Benefit::SpellbookCantrips { .. }),
+                SpellRank::Cantrip,
+            ),
+        };
+        let mut children = vec![atlas_record::progression::spell_list_predicate(
+            *tradition,
+            cantrip.then_some(common),
+        )];
+        let cmp = |field: &str, op, value| {
+            QueryPredicate::new(QueryExpression::Compare {
+                field: field.into(),
+                op,
+                value,
+            })
+        };
+        if !cantrip {
+            children.push(cmp(
+                "kind",
+                QueryCompare::Eq,
+                QueryLiteral::String("spell".into()),
+            ));
+            if common {
+                children.push(cmp(
+                    "rarity",
+                    QueryCompare::Eq,
+                    QueryLiteral::String("common".into()),
+                ))
+            }
+            let (op, n) = match rank {
+                SpellRank::Exact { rank } => (QueryCompare::Eq, rank),
+                SpellRank::Through { maximum } => (QueryCompare::Lte, maximum),
+                _ => return None,
+            };
+            children.push(cmp("spell.rank", op, QueryLiteral::Number(n.into())));
+        }
+        for (key, value) in &self.route.spells {
+            match key.as_str() {
+                RANK => children.push(cmp(
+                    "spell.rank",
+                    QueryCompare::Eq,
+                    QueryLiteral::Number(value.parse::<u8>().ok()?.into()),
+                )),
+                TRAIT => children.push(QueryPredicate::new(QueryExpression::SetMatch {
+                    field: "traits".into(),
+                    op: QuerySetMatch::IncludesAny,
+                    values: vec![value.clone()],
+                })),
+                RARITY => children.push(cmp(
+                    "rarity",
+                    QueryCompare::Eq,
+                    QueryLiteral::String(value.clone()),
+                )),
+                _ => {}
+            }
+        }
+        Some(ReferenceFilterActionView {
+            label: "Open in Search".into(),
+            predicate: QueryPredicate::new(QueryExpression::AllOf { children }),
+        })
+    }
 }

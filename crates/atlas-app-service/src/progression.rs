@@ -15,6 +15,7 @@ mod page_metrics;
 mod paths;
 mod prerequisite_branches;
 mod qualification;
+pub(crate) use qualification::{outcome_guard, spell_summary};
 #[cfg(test)]
 mod qualification_audit;
 mod requirement_facts;
@@ -130,12 +131,18 @@ impl AtlasAppService {
         expected_generation: Option<String>,
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionView> {
+        let read_kind = matches!(
+            read,
+            ProgressionRead::Overview { .. } | ProgressionRead::AvailableThrough { .. }
+        );
         self.read_progression_page(
             subject,
             read,
             expected_generation,
             PageOptions {
                 include_access_dependents: true,
+                include_build_choices: read_kind,
+                include_option_counts: read_kind,
                 ..Default::default()
             },
             execution,

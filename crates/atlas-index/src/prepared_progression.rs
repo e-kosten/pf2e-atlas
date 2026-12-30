@@ -188,7 +188,7 @@ impl Prepared<'_> {
         let supplement = creation.authored(rules, Some(&evidence.grants));
         facts.sections.creation = encode(supplement.as_ref())?;
         let start = creation.project(supplement.as_ref(), &evidence.grants);
-        let receipts = awards::prepare_receipts(
+        let mut receipts = awards::prepare_receipts(
             rules,
             &links,
             &substitutions,
@@ -196,6 +196,22 @@ impl Prepared<'_> {
             &evidence,
             schedule.as_ref(),
             |key| inputs.receivers.get(key),
+        );
+        receipts.extend(
+            inputs
+                .spells
+                .named(
+                    record.key(),
+                    &source.content_hash,
+                    &links,
+                    |key, benefit| {
+                        inputs
+                            .receivers
+                            .get(key)
+                            .is_some_and(|r| r.permits_spell(benefit))
+                    },
+                )
+                .map_err(IndexError::Invalid)?,
         );
         let header = &mut facts.sections;
         header.diagnostics = array(&evidence.diagnostics)?;
@@ -219,7 +235,13 @@ impl Prepared<'_> {
         if let Some(access) = inputs.classes.spell_list_grant(record) {
             facts.grants.push(GrantPart::from(access));
         }
-        let (spells, unresolved) = inputs.spells.grants(record);
+        let (mut spells, mut unresolved) = inputs.spells.grants(record);
+        inputs.spells.benefits(
+            record,
+            inputs.classes.spell_table(record.key()),
+            &mut spells,
+            &mut unresolved,
+        );
         facts.grants.extend(spells.into_iter().map(GrantPart::from));
         header.unresolved = array(&unresolved)?;
         let earlier = self

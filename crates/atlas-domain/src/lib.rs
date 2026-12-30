@@ -41,6 +41,11 @@ pub use progression::{
     ProficiencySubject, ProgressionRoutePrerequisitePolicy, SelectedClassOption, SkillGroup,
     TraditionSelector, TraditionSkillSource, UnarmedAttack, Werecreature,
 };
+mod spell_rule;
+pub use spell_rule::{
+    SpellAmount, SpellChange, SpellDuration, SpellLimit, SpellOrigin, SpellPool, SpellRank,
+    SpellRecipient, SpellRule, SpellSelection, SpellTrigger,
+};
 mod spell_advancement;
 pub use spell_advancement::{SpellAdvancement, SpellAdvancementEffect, SpellScheduleEvidence};
 mod casting;

@@ -11,7 +11,7 @@ use atlas_foundry_model::generated::*;
 use serde::de::{self, DeserializeOwned};
 use std::{fmt, sync::OnceLock};
 
-pub const QUERY_CAPABILITY_VERSION: u32 = 27;
+pub const QUERY_CAPABILITY_VERSION: u32 = 28;
 const ACTORS: &[&str] = &[
     "npc",
     "hazard",
@@ -1621,6 +1621,16 @@ fn build() -> Result<Vec<Descriptor>, String> {
         (PROFICIENCY_GRANTS, "earliest_level", Number, Vec::new()),
         (PROGRESSION_EFFECTS, "target", String, Vec::new()),
         (PROGRESSION_EFFECTS, "contributor", String, Vec::new()),
+        (
+            PROGRESSION_EFFECTS,
+            "spell_benefit",
+            String,
+            atlas_domain::SpellChange::NAMES
+                .iter()
+                .copied()
+                .map(str::to_owned)
+                .collect(),
+        ),
         (
             PROGRESSION_EFFECTS,
             "operation",

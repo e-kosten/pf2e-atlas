@@ -604,7 +604,9 @@ pub(super) fn context(
     } else {
         None
     };
-    let (input_edit, pool_edit) = if matches!(target, ProgressionSubject::Pool { .. }) {
+    let (input_edit, pool_edit) = if matches!(target, ProgressionSubject::Pool { .. })
+        || matches!(target,ProgressionSubject::Requirement{key} if matches!(collections::key(key)?,Some(PoolKey::Spells(_))))
+    {
         (None, edit)
     } else {
         (edit, None)

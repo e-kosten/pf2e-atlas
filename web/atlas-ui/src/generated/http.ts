@@ -1236,6 +1236,8 @@ export type Capability = {
   kind: 'class_feature';
   reference: string;
 } | {
+  kind: 'spellcasting_rule';
+} | {
   kind: 'spellcasting';
   tradition: SpellTradition;
 } | {
@@ -1264,7 +1266,307 @@ export interface CapabilityChange {
 
 export type RecordKey = string;
 
+export type SpellAmount = {
+  /** @minimum 0 */
+  count: number;
+  kind: 'add';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'total';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'minimum';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'within';
+} | {
+  distinct: boolean;
+  kind: 'choose';
+  /** @minimum 0 */
+  maximum: number;
+  /** @minimum 0 */
+  minimum: number;
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'replace';
+} | {
+  /** @minimum 0 */
+  input: number;
+  kind: 'exchange';
+  /** @minimum 0 */
+  output: number;
+} | {
+  kind: 'permission';
+};
+
+export type SpellRank = {
+  kind: 'cantrip';
+} | {
+  kind: 'exact';
+  /** @minimum 0 */
+  rank: number;
+} | {
+  kind: 'through';
+  /** @minimum 0 */
+  maximum: number;
+} | {
+  kind: 'each_available';
+} | {
+  kind: 'highest';
+  /** @minimum 0 */
+  offset: number;
+} | {
+  kind: 'half_level_up';
+} | {
+  kind: 'same_as_replaced';
+} | {
+  kind: 'slot_minus';
+  /** @minimum 0 */
+  ranks: number;
+} | {
+  kind: 'printed';
+} | {
+  kind: 'unspecified';
+};
+
+export type SpellChange = {
+  kind: 'list';
+} | {
+  kind: 'learn_permission';
+} | {
+  kind: 'learned';
+} | {
+  kind: 'book';
+} | {
+  kind: 'repertoire';
+} | {
+  kind: 'familiar';
+} | {
+  kind: 'dirge';
+} | {
+  kind: 'signature';
+} | {
+  kind: 'preparation';
+} | {
+  kind: 'capacity';
+} | {
+  kind: 'focus';
+} | {
+  kind: 'focus_pool';
+} | {
+  kind: 'innate';
+} | {
+  kind: 'casting';
+} | {
+  kind: 'substitution';
+} | {
+  kind: 'swap';
+} | {
+  kind: 'heighten';
+} | {
+  kind: 'recall';
+} | {
+  kind: 'exchange';
+} | {
+  kind: 'restriction';
+} | {
+  kind: 'withdrawal';
+} | {
+  kind: 'unknown';
+};
+
+export type SpellDuration = {
+  kind: 'lasting';
+} | {
+  kind: 'while_attuned';
+} | {
+  kind: 'until_preparation';
+} | {
+  kind: 'one_cast';
+} | {
+  kind: 'unknown';
+};
+
+export type SpellLimit = {
+  kind: 'none';
+} | {
+  kind: 'initial_school';
+} | {
+  kind: 'advanced_school';
+} | {
+  kind: 'curriculum_slot';
+} | {
+  kind: 'new_curriculum_rank';
+} | {
+  kind: 'muse';
+} | {
+  kind: 'composition';
+} | {
+  kind: 'protected_cantrip';
+} | {
+  kind: 'once_per_day_each';
+} | {
+  kind: 'at_will';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'exclude_highest';
+} | {
+  kind: 'rank_ten';
+} | {
+  kind: 'once_per_rank';
+} | {
+  kind: 'interrupted_retains_original';
+} | {
+  kind: 'same_rank_including_cantrip';
+} | {
+  kind: 'two_prepared_one_cast';
+} | {
+  kind: 'no_duration';
+} | {
+  kind: 'critical_failure_as_failure';
+} | {
+  kind: 'two_ranks_below';
+} | {
+  kind: 'qualification_only';
+} | {
+  kind: 'summon_or_incarnate';
+} | {
+  kind: 'no_cost';
+} | {
+  kind: 'refocus';
+} | {
+  kind: 'focus_cost';
+  /** @minimum 0 */
+  points: number;
+} | {
+  kind: 'successful_check_and_instruction';
+} | {
+  kind: 'prior_selection';
+} | {
+  kind: 'signature_versions';
+} | {
+  kind: 'same_rank_inputs';
+  /** @minimum 0 */
+  maximum_increase: number;
+} | {
+  kind: 'one_slot_only';
+} | {
+  kind: 'focus_cap';
+  /** @minimum 0 */
+  maximum: number;
+} | {
+  kind: 'requires_attunement';
+} | {
+  kind: 'disputed';
+};
+
+export type SpellOrigin = {
+  kind: 'class';
+  tradition: SpellTradition;
+} | {
+  kind: 'archetype';
+  tradition: SpellTradition;
+} | {
+  kind: 'innate';
+  tradition: SpellTradition;
+} | {
+  kind: 'previous_casting_source';
+} | {
+  kind: 'selected_tradition';
+} | {
+  kind: 'unknown';
+};
+
+export type SpellPool = {
+  kind: 'named';
+} | {
+  kind: 'curriculum';
+} | {
+  kind: 'curriculum_and_branch';
+} | {
+  kind: 'curriculum_and_sin';
+} | {
+  kind: 'element_trait';
+} | {
+  kind: 'common';
+} | {
+  kind: 'common_or_access';
+} | {
+  kind: 'common_or_learned';
+} | {
+  kind: 'known';
+} | {
+  kind: 'prepared';
+} | {
+  kind: 'available_slots';
+} | {
+  kind: 'chosen_source';
+} | {
+  kind: 'none';
+};
+
+export type SpellRecipient = {
+  kind: 'caster';
+} | {
+  kind: 'familiar';
+} | {
+  kind: 'eidolon';
+};
+
+export type SpellTrigger = {
+  kind: 'acquisition';
+} | {
+  kind: 'level';
+} | {
+  kind: 'new_rank';
+} | {
+  kind: 'ordinary_slot';
+} | {
+  kind: 'level_with_learning';
+} | {
+  kind: 'learning_success';
+} | {
+  kind: 'daily_preparations';
+} | {
+  kind: 'retraining';
+} | {
+  kind: 'attunement';
+} | {
+  kind: 'cast';
+} | {
+  kind: 'first_focus';
+} | {
+  kind: 'recovery';
+} | {
+  kind: 'substitution';
+  /** @minimum 0 */
+  minutes: number;
+};
+
+export interface SpellRule {
+  amount: SpellAmount;
+  cast_rank: SpellRank;
+  change: SpellChange;
+  duration: SpellDuration;
+  learned_rank: SpellRank;
+  limit: SpellLimit;
+  listed_rank: SpellRank;
+  origin: SpellOrigin;
+  pool: SpellPool;
+  recipient: SpellRecipient;
+  slot_rank: SpellRank;
+  trigger: SpellTrigger;
+}
+
 export type SpellAdvancementEffect = {
+  kind: 'rule';
+  rule: SpellRule;
+} | {
   /** @minimum 0 */
   count: number;
   kind: 'spellbook_cantrips';
@@ -1338,7 +1640,7 @@ export interface SpellAdvancement {
      */
   level: number | null;
   mode: CastingMode | null;
-  tradition: SpellTradition;
+  tradition: SpellTradition | null;
   /** The source passage that supports this effect or describes an unresolved schedule. */
   written: string;
 }
@@ -3292,6 +3594,9 @@ export const PsiCantripRole = {
  * spell slot nor a choice of one item from the deity's list.
  */
 export type SpellBenefit = {
+  kind: 'rule';
+  rule: SpellRule;
+} | {
   kind: 'psi_cantrip';
   role: PsiCantripRole;
 } | {
@@ -3341,6 +3646,20 @@ export interface Receipt {
   target: RecordKey;
 }
 
+/**
+ * Semantic reference to one decision. Members supplied by a selected branch
+ * or sin share the parent's budget, even though each has its own witness.
+ * A consumer binds the actual occurrence if the provider is taken twice.
+ */
+export interface SpellSelection {
+  amount: SpellAmount;
+  extension?: RecordKey;
+  field: string;
+  owner: RecordKey;
+  pool: SpellPool;
+  rank: SpellRank;
+}
+
 export interface OutcomeTiming {
   /**
      * @minimum 0
@@ -3356,6 +3675,9 @@ export interface ProgressionAwardView {
   receipt: Receipt;
   /** The class whose levels govern this spell award, when applicable. */
   spell_class?: string;
+  /** Common instruction for the whole set of alternatives on one provider. */
+  spell_group?: string;
+  spell_selection?: SpellSelection;
   timing: OutcomeTiming;
 }
 
@@ -3694,6 +4016,17 @@ export interface ProgressionScheduledPickView {
   archetype?: string;
 }
 
+export interface SpellOfferView {
+  condition?: Condition;
+  /** @minimum 0 */
+  conditional_candidates: number;
+  source: SpellAdvancement;
+  /** @minimum 0 */
+  structural_count: number;
+  trigger?: SpellAdvancement;
+  via?: RecordKey;
+}
+
 export interface ProgressionRecordView {
   identity?: ProgressionRecordIdentityView;
   /** @minimum 0 */
@@ -3717,6 +4050,7 @@ export interface ProgressionStepView {
   /** Equal only for the same choice role, independently of its suppliers. */
   purpose: string;
   scheduled?: ProgressionScheduledPickView;
+  spell?: SpellOfferView;
   /** An authored intermediate feature on a provider's outgoing choice. */
   via?: ProgressionRecordView;
 }
@@ -8518,15 +8852,24 @@ export interface ProgressionInputView {
   total: number;
 }
 
+export interface SpellMatchView {
+  address: string;
+  label: string;
+  notes: string[];
+  receipt: Receipt;
+  timing: OutcomeTiming;
+}
+
 export interface ProgressionSearchAction {
   clause_id: string;
-  contributor: RecordKey;
-  contributor_label: string;
+  contributor?: RecordKey;
+  contributor_label?: string;
   decision: string;
   direction: QueryRelationshipDirection;
   provider: RecordKey;
   provider_label: string;
-  role: ContributionRole;
+  role: ProgressionLinkType;
+  spell?: SpellMatchView;
   target: RecordKey;
   target_label: string;
 }

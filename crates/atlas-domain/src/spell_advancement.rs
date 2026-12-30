@@ -11,7 +11,8 @@ pub struct SpellAdvancement {
     /// A later level on a schedule. None means on acquisition or as specified by the effect.
     #[cfg_attr(feature = "openapi", schema(required))]
     pub level: Option<u8>,
-    pub tradition: SpellTradition,
+    #[cfg_attr(feature = "openapi", schema(required))]
+    pub tradition: Option<SpellTradition>,
     /// Scope the contribution to the reviewed source of these slots or spells.
     #[cfg_attr(feature = "openapi", schema(required))]
     pub archetype: Option<RecordKey>,
@@ -39,6 +40,9 @@ pub struct SpellScheduleEvidence {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpellAdvancementEffect {
+    Rule {
+        rule: crate::SpellRule,
+    },
     SpellbookCantrips {
         count: u8,
     },

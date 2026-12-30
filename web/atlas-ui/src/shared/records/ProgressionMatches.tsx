@@ -28,7 +28,7 @@ export function ProgressionMatches(props: Props) {
   return first.page.has_more ? (
     <PagedMatches {...props} />
   ) : (
-    <Paths actions={first.actions} />
+    <Paths actions={first.actions} generation={props.generation} />
   );
 }
 
@@ -103,7 +103,7 @@ function PagedMatches({ first, filter, generation, resultKey, onRefresh }: Props
           }
         />
       )}
-      <Paths actions={matches.actions} />
+      <Paths actions={matches.actions} generation={generation} />
       <EvidencePagination
         label="progression matches"
         page={matches.page}
@@ -115,28 +115,66 @@ function PagedMatches({ first, filter, generation, resultKey, onRefresh }: Props
   );
 }
 
-function Paths({ actions }: Pick<ProgressionMatchesView, "actions">) {
+function Paths({
+  actions,
+  generation,
+}: Pick<ProgressionMatchesView, "actions"> & { generation: string }) {
   return (
     <ul className="reader-match-context__sections">
       {actions.map((action) => {
         const { provider, contributor, target, decision, role } = action;
         const label =
           action.direction === "outgoing" ? action.provider_label : action.target_label;
-        const context = label + " with " + action.contributor_label;
-        const title = role === "offers" ? "View choice" : "View conditions";
+        const context = action.contributor_label
+          ? label + " with " + action.contributor_label
+          : label;
+        const spell = action.spell;
+        const focused =
+          contributor && (role === "offers" || role === "conditional_grants")
+            ? ({ provider, contributor, target, decision, role } as const)
+            : undefined;
+        const direct =
+          spell &&
+          (role === "grants" || role === "offers" || role === "conditional_grants")
+            ? ({
+                provider,
+                target,
+                role,
+                decision: "spell/" + generation + "/" + spell.address,
+              } as const)
+            : undefined;
+        const title = !focused
+          ? "View spell benefit"
+          : role === "offers"
+            ? "View choice"
+            : "View conditions";
         return (
-          <li key={JSON.stringify([provider, contributor, target, decision, role])}>
+          <li
+            key={JSON.stringify([
+              provider,
+              contributor,
+              target,
+              decision,
+              role,
+              spell?.address,
+              action.direction,
+            ])}
+          >
             <Flex wrap align="baseline" gap="small">
               <span>{context}</span>
+              {spell && <span>{spell.label}</span>}
               <ProgressionSubjectLink
                 subject={{ kind: "record", record_key: provider }}
                 label={action.provider_label}
                 accessibleLabel={title + " for " + context}
-                focus={{ provider, contributor, target, decision, role }}
+                focus={focused ?? direct}
               >
                 {title}
               </ProgressionSubjectLink>
             </Flex>
+            {spell?.notes.map((note) => (
+              <div key={note}>{note}</div>
+            ))}
           </li>
         );
       })}

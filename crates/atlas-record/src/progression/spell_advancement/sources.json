@@ -1,0 +1,1901 @@
+{
+  "actionspf2e:Q5iIYCFdqJFM31GW": {
+    "name": "Learn a Spell",
+    "source_hash": "a476d93aedc5f9ce3f94234265685eaa05670a1a343c8bbaa74bcabfe723e6e5",
+    "kind": "learn"
+  },
+  "classes:3gweRQ5gn7szIWAv": {
+    "name": "Bard",
+    "source_hash": "3ecc76d9ea64f4504142e1517aa84d37ea1412234188ea9532924e44971d2fbf",
+    "kind": "evidence"
+  },
+  "classes:RwjIZzIxzPpUglnK": {
+    "name": "Wizard",
+    "source_hash": "e3aa77c2325950e9a9325abdb2f16bb6795afe36074017b1e26e08500124c273",
+    "kind": "evidence"
+  },
+  "classfeatures:0QAFC61tpP63GUQa": {
+    "name": "School of Shadow Veils",
+    "source_hash": "9d5da144b3d59681cad76be541390e123d8546255858488bbcb539eddd601971",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:0zU8CPejjQFnhZFI",
+        "spells-srd:IxhGEKl63R4QBvkj"
+      ],
+      [
+        "spells-srd:PRrZ7anETWPm90YY",
+        "spells-srd:MiDbBU5uupWqjYzm",
+        "spells-srd:2oH5IufzdESuYxat"
+      ],
+      [
+        "spells-srd:4GE2ZdODgIQtg51c",
+        "spells-srd:f8SBoXiXQjlCKqly"
+      ],
+      [
+        "spells-srd:8cuqRFB3mWBOgy61",
+        "spells-srd:I0j56TNRmGcTyoqJ"
+      ],
+      [
+        "spells-srd:OM5NeD7a1CYNqy8S",
+        "spells-srd:HBJPsonQnWcC3qdX"
+      ],
+      [
+        "spells-srd:IqJ9URobmJ9L9UBG"
+      ],
+      [
+        "spells-srd:WPXzPl7YbMEIGWfi",
+        "spells-srd:0XP2XOxT9VSiXFDr"
+      ],
+      [
+        "spells-srd:O6VQC1Bs4aSYDa6R",
+        "spells-srd:4MoAAkdH7RV8BDy9"
+      ],
+      [
+        "spells-srd:wfleiawxsfhpRRwf"
+      ],
+      [
+        "spells-srd:MJx7DmjsWYzDZ3a4"
+      ]
+    ],
+    "unresolved": "Slither at rank 5 links to a feat. Check the intended spell before using it.",
+    "spells": [
+      "spells-srd:NIAHICPpNILGzTd0",
+      "spells-srd:alzFVef99eoNmDVP"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ]
+  },
+  "classfeatures:1RfnAiyQ5FR7vnuH": {
+    "name": "Spell Repertoire",
+    "source_hash": "62ae280d17f3ca31364c03a9aa75897aa7e5c5b590de6673182ae61f799b88e6",
+    "kind": "repertoire"
+  },
+  "classfeatures:4fmks2barqWlLtik": {
+    "name": "Cascade Bearers",
+    "source_hash": "e117e8e80308fb9f9918c078b062f8b38760af3836c3a197607cf11135320a64",
+    "kind": "branch",
+    "curriculum": [
+      [
+        "spells-srd:60sgbuMWN0268dB7"
+      ],
+      [
+        "spells-srd:gKKqvLohtrSJj3BM",
+        "spells-srd:aAbfKn8maGjJjk2W"
+      ],
+      [
+        "spells-srd:mrDi3v933gsmnw25"
+      ],
+      [
+        "spells-srd:fI20AVwOzJMHXRdo"
+      ],
+      [
+        "spells-srd:zR67Rt3UMHKC5evy"
+      ],
+      [
+        "spells-srd:tpLTLbJUrYcMWGld"
+      ],
+      [
+        "spells-srd:dN8QBNuTiaBHCKUe"
+      ],
+      [
+        "spells-srd:WG91Z5TiR6oO5FOw",
+        "spells-srd:0873MWM0qKDDv81O"
+      ],
+      [
+        "spells-srd:CeSh8QcVnqP5OlLj"
+      ],
+      [
+        "spells-srd:kUSShxXzY1sPtJA0"
+      ]
+    ],
+    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+  },
+  "classfeatures:4ripp6EfdVpS0d60": {
+    "name": "Enigma",
+    "source_hash": "3cdf90434c8795499feb91295464a706f195ca9ead4e4bf8aebc8f0de5c19b01",
+    "kind": "muse",
+    "spells": [
+      "spells-srd:Gb7SeieEvd0pL2Eh"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:5rFzX6JK6CXLFxUP": {
+    "name": "Elemental School",
+    "source_hash": "9048e8f72ab9f4154d410f94bacf34a9aebeaab393320243735656958605d9ec",
+    "kind": "elemental"
+  },
+  "classfeatures:647kka4fCkR1TwZL": {
+    "name": "School of Breathtaking Influence",
+    "source_hash": "088093513f3189e5163fb37f0eec937991756875b8f5f1e143650a44396deb3a",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:4gBIw4IDrSfFHik4",
+        "spells-srd:VACvA5VRbddjt5s9"
+      ],
+      [
+        "spells-srd:aIHY2DArKFweIrpf",
+        "spells-srd:4koZzrnMXhhosn0D",
+        "spells-srd:o4lRVTwSxnOOn5vl"
+      ],
+      [
+        "spells-srd:TaaMEYdZXQXF0Sks",
+        "spells-srd:WfINystwLv9ohYpS"
+      ],
+      [
+        "spells-srd:IihxWhRfpsBgQ5jS",
+        "spells-srd:fPlFRu4dp09qJs3K"
+      ],
+      [
+        "spells-srd:LiGbewa9pO0yjbsY",
+        "spells-srd:KSAEhNfZyXMO7Z7V"
+      ],
+      [
+        "spells-srd:GP3wewkQXEPrLxYj",
+        "spells-srd:GaRQlC9Yw1BGKHfN"
+      ],
+      [
+        "spells-srd:OsOhx3TGIZ7AhD0P",
+        "spells-srd:5BbU1V6wGSGbrmRD"
+      ],
+      [
+        "spells-srd:WG91Z5TiR6oO5FOw",
+        "spells-srd:mBYqtWpvOT4oBm4Q"
+      ],
+      [
+        "spells-srd:rwCh2qTYPA44KEoK",
+        "spells-srd:C2w3YfBKjIRS07DP"
+      ],
+      [
+        "spells-srd:ItZgGznUBhgWBwFG"
+      ]
+    ],
+    "unresolved": "The ordinary school selector omits this school. Its route needs confirmation.",
+    "spells": [
+      "spells-srd:YSLaCdfIQ2xXzvHd",
+      "spells-srd:nm9Tdyb9Z59m14ZF"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:7nbKDBGvwSx9T27G": {
+    "name": "Arcane School",
+    "kind": "evidence",
+    "source_hash": "0c721c741b8d192c67609bc2ae5f162d7d88e2022712348a64aeb6a8754ec662"
+  },
+  "classfeatures:COMhWWNBJOdaJqp7": {
+    "name": "Greed",
+    "source_hash": "1b563f50b0d7318fdb935db8cbe41b04ea871a86849b5066340ff437d3df22d4",
+    "kind": "sin",
+    "curriculum": [
+      [
+        "spells-srd:Vbj8bTQ1nwrOBbYF",
+        "spells-srd:OhD2Z6rIGGD5ocZA"
+      ],
+      [
+        "spells-srd:X9dkmh23lFwMjrYd",
+        "spells-srd:2tHYKoVc5YhSewDO"
+      ],
+      [
+        "spells-srd:wzctak6BxOW8xvFV",
+        "spells-srd:L0GoJpHxSD0wRY5k"
+      ],
+      [
+        "spells-srd:vh1RpbWfqdNC4L3P",
+        "spells-srd:kWh8sJH7yawidMyW"
+      ],
+      [
+        "spells-srd:NzXpEzcZAjuDTZjK",
+        "spells-srd:McnPlLFvKtQVXNcG"
+      ],
+      [
+        "spells-srd:1K6AYGisvo9gqdhs",
+        "spells-srd:oXeEbcUdgJGWHGEJ"
+      ],
+      [
+        "spells-srd:5c692cCcTDXjSEzk",
+        "spells-srd:znv4ECL7ZtuiagtA"
+      ],
+      [
+        "spells-srd:hvV6IruyW4MAr0Ub",
+        "spells-srd:HES5jvGiNZZnJycK"
+      ],
+      [
+        "spells-srd:8AMvNVOUEtxBCDvJ"
+      ],
+      [
+        "spells-srd:pswdik31kuHEvdno"
+      ]
+    ],
+    "parent": "classfeatures:aYWPtW5T4Lx07Occ",
+    "spells": [
+      "spells-srd:v14zLiiSc4sl9RrK"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:E4GZDMn4DYk6qSEV": {
+    "name": "School of Battle Magic",
+    "source_hash": "7de203511713ca83078d9e187fff38f047a16f781b8e5af57b2909b440ecac86",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:TVKNbcgTee19PXZR",
+        "spells-srd:60sgbuMWN0268dB7"
+      ],
+      [
+        "spells-srd:y6rAdMK6EFlV6U0t",
+        "spells-srd:gKKqvLohtrSJj3BM",
+        "spells-srd:aAbfKn8maGjJjk2W"
+      ],
+      [
+        "spells-srd:9XHmC2JgTUIQ1CCm",
+        "spells-srd:Fr58LDSrbndgld9n"
+      ],
+      [
+        "spells-srd:gPvtmKMRpg9I9D7H",
+        "spells-srd:sxQZ6yqTn0czJxVd"
+      ],
+      [
+        "spells-srd:IarZrgCeaiUqOuRu",
+        "spells-srd:8M03UxGXjYyDFAoy"
+      ],
+      [
+        "spells-srd:xxWhyl81w3ckslAU",
+        "spells-srd:oXeEbcUdgJGWHGEJ"
+      ],
+      [
+        "spells-srd:TDNlDWbYb58Y55Da",
+        "spells-srd:r7ihOgKv19eJQnik"
+      ],
+      [
+        "spells-srd:m2xFMNyQiUKQDRaj",
+        "spells-srd:AlbpWWN87yGegoAF"
+      ],
+      [
+        "spells-srd:C2GYCH3TtUFqPfdX",
+        "spells-srd:M0jQlpQYUr0pp2Sv"
+      ],
+      [
+        "spells-srd:jrBa9deU2ULFWvSl"
+      ]
+    ],
+    "spells": [
+      "spells-srd:Hu38hoAUSYeFpkVa",
+      "spells-srd:LoBjvguamA12iyW0"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:Eygg2xIAFtc4xZgQ": {
+    "name": "School of Nexian Spaces",
+    "source_hash": "af2599aca079455fd5802503004887917b8ae30c49c04a086f7653af4db7ab17",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:5gophZ4AOKW4VW27",
+        "spells-srd:sX2g6WFSQPNW9jzx"
+      ],
+      [
+        "spells-srd:4WAib3GichxLjp5p",
+        "spells-srd:F1nlmqOIucch3Cmt",
+        "spells-srd:qTr2oCgIXl703Whb"
+      ],
+      [
+        "spells-srd:PnZQsPSYFtTQFiU1",
+        "spells-srd:tvUfRH7q4NSvTFTx"
+      ],
+      [
+        "spells-srd:mwPfoYfVGSMAaUec",
+        "spells-srd:zLtu2ipfuJECS4gq"
+      ],
+      [
+        "spells-srd:zR67Rt3UMHKC5evy",
+        "spells-srd:OM5NeD7a1CYNqy8S"
+      ],
+      [
+        "spells-srd:bay4AfSu2iIozNNW",
+        "spells-srd:CVyAG7mXrs868UyB"
+      ],
+      [
+        "spells-srd:c3XygMbzrZMgV1y3",
+        "spells-srd:KESXD0D8XNDGzHBM"
+      ],
+      [
+        "spells-srd:5bTt2CvYHPvaR7QQ",
+        "spells-srd:vPWMEyVTreMOoFnm"
+      ],
+      [
+        "spells-srd:o4ew3prcQTQ8suoa",
+        "spells-srd:Oj1PJBMQD9vuwCv7"
+      ],
+      [
+        "spells-srd:KPDHmmjJiw7PhTYF"
+      ]
+    ],
+    "spells": [
+      "spells-srd:AfZ1dV4pcxYmaWnH",
+      "spells-srd:b4cst3WNzl4X7Bdr"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:Fh5Khtx5bgGpBeOu": {
+    "name": "Envy",
+    "source_hash": "2e8f7b40e7a4c751b2ab3a47e097914899dc72fc641f6c88e00bfede1ca8ad3a",
+    "kind": "sin",
+    "curriculum": [
+      [
+        "spells-srd:TVKNbcgTee19PXZR",
+        "spells-srd:uZK2BYzPnxUBnDjr"
+      ],
+      [
+        "spells-srd:8E97SA9KAWCNdXfO",
+        "spells-srd:J7Y7tl0bbdz7TcCc"
+      ],
+      [
+        "spells-srd:9HpwDN4MYQJnW0LG",
+        "spells-srd:CQb8HtQ1BPeZmu9h"
+      ],
+      [
+        "spells-srd:gPvtmKMRpg9I9D7H",
+        "spells-srd:uGi6t3cypb93mgyV"
+      ],
+      [
+        "spells-srd:qJQADktwD0x8kLAy",
+        "spells-srd:KSAEhNfZyXMO7Z7V"
+      ],
+      [
+        "spells-srd:bay4AfSu2iIozNNW",
+        "spells-srd:d9sBzPOXX3KT8uTu"
+      ],
+      [
+        "spells-srd:dN8QBNuTiaBHCKUe",
+        "spells-srd:8Umt1AzYfFbC4fui"
+      ],
+      [
+        "spells-srd:73rToy0v5Ra9NvL6",
+        "spells-srd:XZE4BawIlTf88Yl9"
+      ],
+      [
+        "spells-srd:Oj1PJBMQD9vuwCv7"
+      ],
+      [
+        "spells-srd:kUSShxXzY1sPtJA0"
+      ]
+    ],
+    "parent": "classfeatures:aYWPtW5T4Lx07Occ",
+    "spells": [
+      "spells-srd:mMyMOxYzMxADdO5M"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:GI09dKNZVCPdSGZC": {
+    "name": "Pride",
+    "source_hash": "17938ec5d110b7b7e8af8fa6d815e5d0bc76427585c826c8db83a3a78d58e558",
+    "kind": "sin",
+    "curriculum": [
+      [
+        "spells-srd:W02bHXylIpoXbO4e",
+        "spells-srd:0zU8CPejjQFnhZFI"
+      ],
+      [
+        "spells-srd:UKsIOWmMx4hSpafl",
+        "spells-srd:i35dpZFI7jZcRoBo"
+      ],
+      [
+        "spells-srd:f8SBoXiXQjlCKqly",
+        "spells-srd:XXqE1eY3w3z6xJCB"
+      ],
+      [
+        "spells-srd:VosLNn2M8S7JH67D",
+        "spells-srd:fI20AVwOzJMHXRdo"
+      ],
+      [
+        "spells-srd:HBJPsonQnWcC3qdX",
+        "spells-srd:Jmxru8zMdYMRuO5n"
+      ],
+      [
+        "spells-srd:TCk2MDwf5L5OYjFC"
+      ],
+      [
+        "spells-srd:0XP2XOxT9VSiXFDr"
+      ],
+      [
+        "spells-srd:O6VQC1Bs4aSYDa6R",
+        "spells-srd:0873MWM0qKDDv81O"
+      ],
+      [
+        "spells-srd:uEyfLoFQsRKBRIcB"
+      ],
+      [
+        "spells-srd:fkDeKktdmbeplYRY"
+      ]
+    ],
+    "parent": "classfeatures:aYWPtW5T4Lx07Occ",
+    "spells": [
+      "spells-srd:C8HWMMuB5tMhqJ5W"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:JhczMKRuy53BxqBi": {
+    "name": "Emerald Boughs",
+    "source_hash": "60e96543a8b2e7f55f7275c422b26038324f6af67c48e4ab31a85ffe8cd4558f",
+    "kind": "branch",
+    "curriculum": [
+      [
+        "spells-srd:yvs1zN5Pai5U4CJX"
+      ],
+      [
+        "spells-srd:vLA0q0WOK2YPuJs6",
+        "spells-srd:PRrZ7anETWPm90YY"
+      ],
+      [
+        "spells-srd:0qaqksrGGDj74HXE"
+      ],
+      [
+        "spells-srd:K2WpC3FFoHrqX9Q5"
+      ],
+      [
+        "spells-srd:LiGbewa9pO0yjbsY"
+      ],
+      [
+        "spells-srd:Ek5XI0aEdZhBgm21"
+      ],
+      [
+        "spells-srd:r784cIz17eWujtQj"
+      ],
+      [
+        "spells-srd:AlbpWWN87yGegoAF"
+      ],
+      [
+        "spells-srd:wfleiawxsfhpRRwf"
+      ],
+      [
+        "spells-srd:qsNeG9KZpODSACMq"
+      ]
+    ],
+    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+  },
+  "classfeatures:KGkWSv9rARpwWzXW": {
+    "name": "School of Rooted Wisdom",
+    "source_hash": "8951939fa94686437ef201dc59446397b72459268aa4a94e6f206270de832276",
+    "kind": "trunk",
+    "curriculum": [
+      [
+        "spells-srd:gpzpAAAJ1Lza2JVl"
+      ],
+      [
+        "spells-srd:4WAib3GichxLjp5p"
+      ],
+      [
+        "spells-srd:9HpwDN4MYQJnW0LG"
+      ],
+      [
+        "spells-srd:IFuEzfmmWyNwVbhY"
+      ],
+      [
+        "spells-srd:2BV2yYPfVJ5zirZt"
+      ],
+      [
+        "spells-srd:zfn5RqAdF63neqpP"
+      ],
+      [
+        "spells-srd:uqlxMQQeSGWEVjki"
+      ],
+      [
+        "spells-srd:m2xFMNyQiUKQDRaj"
+      ],
+      [
+        "spells-srd:Oj1PJBMQD9vuwCv7"
+      ],
+      []
+    ],
+    "spells": [
+      "spells-srd:IERHT6v4o5ISvuJG",
+      "spells-srd:REBo9wSxDDx7Qdcc"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:Klb35AwlkNrq1gpB": {
+    "name": "Staff Nexus",
+    "source_hash": "5432127f207aa1a1359de53498c1a51164d78c2254d104eaef0a723a4efe8856",
+    "kind": "staff"
+  },
+  "classfeatures:L5FiuXsfW6Sa31gO": {
+    "name": "School of Mentalism",
+    "source_hash": "aceb42cecca0e050b89809282eb21abae50533e300d585a85f98e7f21f69324b",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:4gBIw4IDrSfFHik4",
+        "spells-srd:0zU8CPejjQFnhZFI"
+      ],
+      [
+        "spells-srd:UKsIOWmMx4hSpafl",
+        "spells-srd:o4lRVTwSxnOOn5vl",
+        "spells-srd:Gb7SeieEvd0pL2Eh"
+      ],
+      [
+        "spells-srd:f8SBoXiXQjlCKqly",
+        "spells-srd:CQb8HtQ1BPeZmu9h"
+      ],
+      [
+        "spells-srd:yM3KTTSAIHhyuP14",
+        "spells-srd:KHnhPHL4x1AQHfbC"
+      ],
+      [
+        "spells-srd:Uqj344bezBq3ESdq",
+        "spells-srd:Jmxru8zMdYMRuO5n"
+      ],
+      [
+        "spells-srd:U58aQWJ47VrI36yP",
+        "spells-srd:Ucf8eynbZMfUucjE"
+      ],
+      [
+        "spells-srd:5BbU1V6wGSGbrmRD",
+        "spells-srd:0XP2XOxT9VSiXFDr"
+      ],
+      [
+        "spells-srd:0873MWM0qKDDv81O",
+        "spells-srd:8kJbiBEjMWG4VUjs"
+      ],
+      [
+        "spells-srd:wfleiawxsfhpRRwf",
+        "spells-srd:Jvyy6oVIQsD34MHB"
+      ],
+      [
+        "spells-srd:MJx7DmjsWYzDZ3a4"
+      ]
+    ],
+    "spells": [
+      "spells-srd:KMFRKzNCq7hVNH7H",
+      "spells-srd:Nun72GTmb31YqSKh"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:M8JLdBPl8jKGBzcI": {
+    "name": "Trickster",
+    "source_hash": "eb3a49d94bac38662889ba59935e6646c485ed133c9d10de334f3c2227e464fc",
+    "kind": "muse",
+    "spells": [
+      "spells-srd:yafsV0ni7rFgqJBj"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:MpZ0sdwMJ8fdZmtR": {
+    "name": "Lust",
+    "source_hash": "f7c78cd9c479170a8a04dc75b24c59d4136934d26ea2710933a95c93f4f3ecd5",
+    "kind": "sin",
+    "curriculum": [
+      [
+        "spells-srd:4gBIw4IDrSfFHik4",
+        "spells-srd:vLzFcIaSXs7YTIqJ"
+      ],
+      [
+        "spells-srd:vLA0q0WOK2YPuJs6",
+        "spells-srd:aIHY2DArKFweIrpf"
+      ],
+      [
+        "spells-srd:UirEIHILQgip87qv",
+        "spells-srd:CQb8HtQ1BPeZmu9h"
+      ],
+      [
+        "spells-srd:yM3KTTSAIHhyuP14",
+        "spells-srd:IihxWhRfpsBgQ5jS"
+      ],
+      [
+        "spells-srd:LiGbewa9pO0yjbsY",
+        "spells-srd:qwlh6aDgi86U3Q7H"
+      ],
+      [
+        "spells-srd:9BnhadUO8FMLmeZ3",
+        "spells-srd:GP3wewkQXEPrLxYj"
+      ],
+      [
+        "spells-srd:OsOhx3TGIZ7AhD0P",
+        "spells-srd:5BbU1V6wGSGbrmRD"
+      ],
+      [
+        "spells-srd:flKde7BHrZnRheMl",
+        "spells-srd:8kJbiBEjMWG4VUjs"
+      ],
+      [
+        "spells-srd:Jvyy6oVIQsD34MHB"
+      ],
+      [
+        "spells-srd:ItZgGznUBhgWBwFG"
+      ]
+    ],
+    "parent": "classfeatures:aYWPtW5T4Lx07Occ",
+    "spells": [
+      "spells-srd:1B8BLEQBQn9aEMoY"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:N03BtRvjX9TeHRa4": {
+    "name": "Warrior",
+    "source_hash": "9038ff508cdc20437120648deff78e4ebed3efec2d4be63ca3041e0c6bea406b",
+    "kind": "muse",
+    "spells": [
+      "spells-srd:4koZzrnMXhhosn0D"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:NjsOpWbbzUY2Hpk3": {
+    "name": "Magnum Opus",
+    "source_hash": "54816220e22a8c6905273aed2301606d47b0b919808e9b27e5747cd78f8ab626",
+    "kind": "magnum"
+  },
+  "classfeatures:OAcxS625AXSGrQIC": {
+    "name": "Spell Blending",
+    "source_hash": "d16a271cf873deb50cf9e0c6f317d90c175139b0ca574693b4b69eb30ee2721c",
+    "kind": "blending"
+  },
+  "classfeatures:Oa0ENh8Zh7BftViG": {
+    "name": "Rain-Scribes",
+    "source_hash": "f260148472751279586f300ddbf4489cfc5769a809acbee8336585d181e8c313",
+    "kind": "branch",
+    "curriculum": [
+      [
+        "spells-srd:WBmvzNDfpwka3qT4"
+      ],
+      [
+        "spells-srd:dINQzhqGmIsqGMUY",
+        "spells-srd:4YnON9JHYqtLzccu"
+      ],
+      [
+        "spells-srd:CXICME10TkEJxz0P"
+      ],
+      [
+        "spells-srd:mwPfoYfVGSMAaUec"
+      ],
+      [
+        "spells-srd:OM5NeD7a1CYNqy8S",
+        "spells-srd:aqRYNoSvxsVfqglH"
+      ],
+      [
+        "spells-srd:115Xp9E38CJENhNS",
+        "spells-srd:kghwmH3tQjMIhdH1"
+      ],
+      [
+        "spells-srd:TDNlDWbYb58Y55Da"
+      ],
+      [
+        "spells-srd:vPWMEyVTreMOoFnm"
+      ],
+      [
+        "spells-srd:x7SPrsRxGb2Vy2nu"
+      ],
+      [
+        "spells-srd:pswdik31kuHEvdno"
+      ]
+    ],
+    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+  },
+  "classfeatures:QzWXMCSGNfvvpYgF": {
+    "name": "Spell Substitution",
+    "source_hash": "f4430004bfdd44c69a9eca94ec863b2c52ffca4ce4ecdc7ab63b204211aaacee",
+    "kind": "substitution"
+  },
+  "classfeatures:S6WW4Yyg4XonXGHD": {
+    "name": "Wizard Spellcasting",
+    "source_hash": "0ff83eab74738cf4c52cbd4e77dbbc29cf1f03bcd9dd407c67e8ccc1b443270f",
+    "kind": "wizard"
+  },
+  "classfeatures:VKRjmXxBFLrJK01c": {
+    "name": "Signature Spells",
+    "source_hash": "77719ec4d101def9ca256c09d01344cd1fa8dd15b1098deebdb35cf0c18c82ce",
+    "kind": "signature"
+  },
+  "classfeatures:X8BINW8OLQpIPpys": {
+    "name": "School of Quantic Control",
+    "source_hash": "1236fdc90de8a083c71c75932bf7f2439adaefd6ddbd7143bdb2034931565e54",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:dDiOnjcsBFbAvP6t",
+        "spells-srd:zA0jNIBRgLsyTpbm"
+      ],
+      [
+        "spells-srd:nPb8DDs4rZpBLWIb",
+        "spells-srd:TTwOKGqmZeKSyNMH",
+        "spells-srd:Rn2LkoSq1XhLsODV"
+      ],
+      [
+        "spells-srd:jW2asKFchuoxniSH",
+        "spells-srd:gC3oEJ4WByq1LRO8"
+      ],
+      [
+        "spells-srd:ANtTpeXo9nw7BnEb",
+        "spells-srd:94IYF1lHbki390VN"
+      ],
+      [
+        "spells-srd:qJQADktwD0x8kLAy",
+        "spells-srd:ygZHabZRS1ypucaw"
+      ],
+      [
+        "spells-srd:zfn5RqAdF63neqpP",
+        "spells-srd:kOa055FIrO9Smnya"
+      ],
+      [
+        "spells-srd:yrZA4k2VAqEP8xx7",
+        "spells-srd:7Iela4GgVeO3LfAo"
+      ],
+      [
+        "spells-srd:29tJyuEfFP43lMcM",
+        "spells-srd:XZE4BawIlTf88Yl9"
+      ],
+      [
+        "spells-srd:C2GYCH3TtUFqPfdX",
+        "spells-srd:uZmUhjgqiX6d0Dv6"
+      ],
+      [
+        "spells-srd:4WS7HrFjwNvTn8T2"
+      ]
+    ],
+    "spells": [
+      "spells-srd:fwPNYmpOyzRehEY4",
+      "spells-srd:HGRutSvLpkgCAgvx"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:XXnGHBxNZvRsdkKM": {
+    "name": "School of Gates",
+    "source_hash": "cf512bf1b6c30865b624c6a5079e623a9d4bee8924ff764af02692734cd640f6",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:vLzFcIaSXs7YTIqJ",
+        "spells-srd:pwzdSlJgYqN7bs2w"
+      ],
+      [
+        "spells-srd:aEM2cttJ2eYcLssW",
+        "spells-srd:Azoh0BSoCASrA1lr",
+        "spells-srd:qTr2oCgIXl703Whb"
+      ],
+      [
+        "spells-srd:6Ot4N22t5tPD51BO",
+        "spells-srd:UtINSoEJ0u630ia4"
+      ],
+      [
+        "spells-srd:LpMeT0CW1OEKdaQL",
+        "spells-srd:rSpGzCyYrTMiWQoG"
+      ],
+      [
+        "spells-srd:zR67Rt3UMHKC5evy",
+        "spells-srd:VlNcjmYyu95vOUe8"
+      ],
+      [
+        "spells-srd:vM8oBYaEPgEXBimM",
+        "spells-srd:115Xp9E38CJENhNS"
+      ],
+      [
+        "spells-srd:c3XygMbzrZMgV1y3",
+        "spells-srd:69L70wKfGDY66Mk9"
+      ],
+      [
+        "spells-srd:5bTt2CvYHPvaR7QQ",
+        "spells-srd:XZE4BawIlTf88Yl9"
+      ],
+      [
+        "spells-srd:Oj1PJBMQD9vuwCv7",
+        "spells-srd:2DFtBRLyYMPrimp7"
+      ],
+      [
+        "spells-srd:oKC36WjFD1jgqUN5"
+      ]
+    ],
+    "spells": [
+      "spells-srd:cCFDnmFB1EGeQUeA",
+      "spells-srd:6sNjsNPipZvQ3BGe"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:YMBsi4bndRAk5CX4": {
+    "name": "Maestro",
+    "source_hash": "92a00861897ba20785484a07947460dc456121b7e5f33c321a64e20edf118977",
+    "kind": "muse",
+    "spells": [
+      "spells-srd:szIyEsvihc5e1w8n"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:YZ2XPmx1WHyWtM0g": {
+    "name": "School of Civic Wizardry",
+    "source_hash": "71cbd777e86ca6a051b54bcee408bff5cd0e07b9cac23933f36a63d3c2aad182",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:Qw3fnUlaUbnn7ipC",
+        "spells-srd:OhD2Z6rIGGD5ocZA"
+      ],
+      [
+        "spells-srd:jfVCuOpzC6mUrf6f",
+        "spells-srd:Rn2LkoSq1XhLsODV",
+        "spells-srd:lKcsmeOrgHtK4xQa"
+      ],
+      [
+        "spells-srd:0qaqksrGGDj74HXE",
+        "spells-srd:Seaah9amXg70RKw2"
+      ],
+      [
+        "spells-srd:mwPfoYfVGSMAaUec",
+        "spells-srd:IFuEzfmmWyNwVbhY"
+      ],
+      [
+        "spells-srd:TUj8eugNqAvB1vVR",
+        "spells-srd:aqRYNoSvxsVfqglH"
+      ],
+      [
+        "spells-srd:zfn5RqAdF63neqpP",
+        "spells-srd:kOa055FIrO9Smnya"
+      ],
+      [
+        "spells-srd:r7ihOgKv19eJQnik",
+        "spells-srd:7Iela4GgVeO3LfAo"
+      ],
+      [
+        "spells-srd:vPWMEyVTreMOoFnm",
+        "spells-srd:rsZ5c0AUyywe5yoK"
+      ],
+      [
+        "spells-srd:x7SPrsRxGb2Vy2nu",
+        "spells-srd:CeSh8QcVnqP5OlLj"
+      ],
+      [
+        "spells-srd:qsNeG9KZpODSACMq"
+      ]
+    ],
+    "spells": [
+      "spells-srd:ffz6wlSMzhaDpjg6",
+      "spells-srd:6RNymgUvS87lmQOj"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:ZBFICTkzUjE4BDGJ": {
+    "name": "School of Protean Form",
+    "source_hash": "cd5c489f69b59a87ceeb7204663b7cc76fcddebe840b50cc01e373295fa27f82",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:MPxbKoR54gkYkqLO",
+        "spells-srd:uZK2BYzPnxUBnDjr"
+      ],
+      [
+        "spells-srd:Q7QQ91vQtyi1Ux36",
+        "spells-srd:gfPjmG6Fe6D3MFjl",
+        "spells-srd:DYdvMZ8G2LiSLVWw"
+      ],
+      [
+        "spells-srd:wzctak6BxOW8xvFV",
+        "spells-srd:2qGqa33E4GPUCbMV"
+      ],
+      [
+        "spells-srd:RvBlSIJmxiqfCpR9",
+        "spells-srd:N1Z1oLPdBxaSgrEE"
+      ],
+      [
+        "spells-srd:2BV2yYPfVJ5zirZt",
+        "spells-srd:V8wXOsoejQhe6CyG"
+      ],
+      [
+        "spells-srd:1K6AYGisvo9gqdhs",
+        "spells-srd:MlpbeZ61Euhl0d60"
+      ],
+      [
+        "spells-srd:dN8QBNuTiaBHCKUe",
+        "spells-srd:znv4ECL7ZtuiagtA"
+      ],
+      [
+        "spells-srd:73rToy0v5Ra9NvL6",
+        "spells-srd:XS7Wyh5YC0NWeWyB"
+      ],
+      [
+        "spells-srd:M0jQlpQYUr0pp2Sv",
+        "spells-srd:8AMvNVOUEtxBCDvJ"
+      ],
+      [
+        "spells-srd:pswdik31kuHEvdno"
+      ]
+    ],
+    "spells": [
+      "spells-srd:XcMObj2p9nIBp53b",
+      "spells-srd:SDkIFrrO1PsE02Kd"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:ZjwJHmjPrSs6VDez": {
+    "name": "Archwizard's Spellcraft",
+    "source_hash": "c355ee884f2fb8b595848e4068e1b49257a0bee4a6ee3352a5394e35fcc6e61f",
+    "kind": "archwizard"
+  },
+  "classfeatures:ZpFCZnVzIfZLfNii": {
+    "name": "School of the Boundary",
+    "source_hash": "bcdb775dfa5437180f125ce7461c220650ed39522b5986139b50c50ab2729ff7",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:pwzdSlJgYqN7bs2w",
+        "spells-srd:mAMEt4FFbdqoRnkN"
+      ],
+      [
+        "spells-srd:k34hDOfIIMAxNL4a",
+        "spells-srd:xqmHD8JIjak15lRk",
+        "spells-srd:9WGeBwIIbbUuWKq0"
+      ],
+      [
+        "spells-srd:4GE2ZdODgIQtg51c",
+        "spells-srd:jwK43yKsHTkJQvQ9"
+      ],
+      [
+        "spells-srd:GUeRTriJkMlMlVrk",
+        "spells-srd:AMEu5zzLN7uCX645"
+      ],
+      [
+        "spells-srd:zR67Rt3UMHKC5evy",
+        "spells-srd:VlNcjmYyu95vOUe8"
+      ],
+      [
+        "spells-srd:bay4AfSu2iIozNNW",
+        "spells-srd:hghGRzOSzEl4UXdS"
+      ],
+      [
+        "spells-srd:69L70wKfGDY66Mk9",
+        "spells-srd:fd31tAHSSGXyOxW6"
+      ],
+      [
+        "spells-srd:0jadeyQIItIuRgeH",
+        "spells-srd:5bTt2CvYHPvaR7QQ"
+      ],
+      [
+        "spells-srd:Oj1PJBMQD9vuwCv7",
+        "spells-srd:y2cQYLr5mljDSu1G"
+      ],
+      [
+        "spells-srd:10VcmSYNBrvBphu1"
+      ]
+    ],
+    "spells": [
+      "spells-srd:tWzxuJdbXqvskdIo",
+      "spells-srd:KPGGkyBFbKse7KpK"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:a7yKDVnAYduaKIrL": {
+    "name": "School of Corentyn Armada",
+    "source_hash": "298c0890135c352d5097e0f2867650d0fce26de97f19d3d84c117e826ee75aa2",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:vLzFcIaSXs7YTIqJ",
+        "spells-srd:eSL5hVT9gXrnRLtd"
+      ],
+      [
+        "spells-srd:g8QqHpv2CWDwmIm1",
+        "spells-srd:jfVCuOpzC6mUrf6f",
+        "spells-srd:vUEkyqkjDwBDLMZZ"
+      ],
+      [
+        "spells-srd:MZGkMsPBztFN0pUO",
+        "spells-srd:Seaah9amXg70RKw2"
+      ],
+      [
+        "spells-srd:T4QKmtYPeCgYxVGe"
+      ],
+      [
+        "spells-srd:kHyjQbibRGPNCixx",
+        "spells-srd:HqTI6wRrck1YXp3F"
+      ],
+      [
+        "spells-srd:zfn5RqAdF63neqpP",
+        "spells-srd:QYWhY5q9zKTk10ru"
+      ],
+      [
+        "spells-srd:TDNlDWbYb58Y55Da",
+        "spells-srd:uqlxMQQeSGWEVjki"
+      ],
+      [
+        "spells-srd:m2xFMNyQiUKQDRaj",
+        "spells-srd:0873MWM0qKDDv81O"
+      ],
+      [
+        "spells-srd:C2GYCH3TtUFqPfdX",
+        "spells-srd:M0jQlpQYUr0pp2Sv"
+      ],
+      [
+        "spells-srd:yLJROsQtyrPIKcDx"
+      ]
+    ],
+    "unresolved": "Aquatic arsenal at rank 3 has no verified spell record.",
+    "spells": [
+      "spells-srd:dweKouFW8OdZ3LXZ",
+      "spells-srd:mJO9YLAjXB3B2UNo"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:aYWPtW5T4Lx07Occ": {
+    "name": "School of Thassilonian Rune Magic",
+    "source_hash": "05cd8abbf571cf2984fd487967732fb539e700e754a222de97c7efd44cabe4e5",
+    "kind": "runelord",
+    "curriculum": [
+      [
+        "spells-srd:gpzpAAAJ1Lza2JVl",
+        "spells-srd:AUctDF2fqPZN2w4W"
+      ],
+      [
+        "spells-srd:aAbfKn8maGjJjk2W",
+        "spells-srd:EE7Q5BHIrfWNCPtT",
+        "spells-srd:TFitdEOpQC4SzKQQ",
+        "spells-srd:Gb7SeieEvd0pL2Eh"
+      ],
+      [
+        "spells-srd:pZTqGY1MLRjgKasV",
+        "spells-srd:jwK43yKsHTkJQvQ9"
+      ],
+      [
+        "spells-srd:HXhWYJviWalN5tQ2",
+        "spells-srd:EoKBlgf6Smt8opaU"
+      ],
+      [
+        "spells-srd:zvKWclOZ7A53DObE",
+        "spells-srd:A2JfEKe6BZcTG1S8"
+      ],
+      [
+        "spells-srd:9BnhadUO8FMLmeZ3",
+        "spells-srd:R9xqCBblkS5KE4y7"
+      ],
+      [
+        "spells-srd:r784cIz17eWujtQj",
+        "spells-srd:uqlxMQQeSGWEVjki"
+      ],
+      [
+        "spells-srd:WG91Z5TiR6oO5FOw",
+        "spells-srd:9igi8LcrNQKwljK7"
+      ],
+      [
+        "spells-srd:y2cQYLr5mljDSu1G",
+        "spells-srd:C2w3YfBKjIRS07DP"
+      ],
+      [
+        "spells-srd:qsNeG9KZpODSACMq"
+      ]
+    ],
+    "spells": [
+      "spells-srd:N91EI7H1p7YXKX0o"
+    ],
+    "printed_ranks": [
+      4
+    ]
+  },
+  "classfeatures:au0lwQ1nAcNQwcGh": {
+    "name": "Arcane Bond",
+    "kind": "evidence",
+    "source_hash": "b782f446537b0d2a832d16821b56c1b10b1cb8c3102d8e12971d7f214bdd0816"
+  },
+  "classfeatures:bCj5dSlq9VpjWXkU": {
+    "name": "School of Keen Inquiry",
+    "source_hash": "b0868f3d87f1f62493cf35d72873f088df113eecc04576125ce8b9a47f92664d",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:gpzpAAAJ1Lza2JVl",
+        "spells-srd:AUctDF2fqPZN2w4W"
+      ],
+      [
+        "spells-srd:PRrZ7anETWPm90YY",
+        "spells-srd:i35dpZFI7jZcRoBo",
+        "spells-srd:D442XMADp01qJ7Cs"
+      ],
+      [
+        "spells-srd:6Ot4N22t5tPD51BO",
+        "spells-srd:jwK43yKsHTkJQvQ9"
+      ],
+      [
+        "spells-srd:HXhWYJviWalN5tQ2",
+        "spells-srd:LQzlKbYjZSMFQawP"
+      ],
+      [
+        "spells-srd:zvKWclOZ7A53DObE",
+        "spells-srd:AnWCohzPgK4L9GVl"
+      ],
+      [
+        "spells-srd:9BnhadUO8FMLmeZ3",
+        "spells-srd:Ek5XI0aEdZhBgm21"
+      ],
+      [
+        "spells-srd:r784cIz17eWujtQj",
+        "spells-srd:uqlxMQQeSGWEVjki"
+      ],
+      [
+        "spells-srd:rsZ5c0AUyywe5yoK",
+        "spells-srd:AlbpWWN87yGegoAF"
+      ],
+      [
+        "spells-srd:wfleiawxsfhpRRwf",
+        "spells-srd:CeSh8QcVnqP5OlLj"
+      ],
+      [
+        "spells-srd:qsNeG9KZpODSACMq"
+      ]
+    ],
+    "spells": [
+      "spells-srd:p8HnYqIi6sl8AJT2",
+      "spells-srd:5H4jsbHODdkGhJI7"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:bYooavyooaCqdhYJ": {
+    "name": "Tempest-Sun Mages",
+    "source_hash": "719d77f596a4c9b723ebd1d63257c891f709a1bd1576ddc093602e320477e0a6",
+    "kind": "branch",
+    "curriculum": [
+      [
+        "spells-srd:6DfLZBl8wKIV03Iq"
+      ],
+      [
+        "spells-srd:y6rAdMK6EFlV6U0t",
+        "spells-srd:aEM2cttJ2eYcLssW"
+      ],
+      [
+        "spells-srd:ZxHC7V7HtjUsB8zH"
+      ],
+      [
+        "spells-srd:sxQZ6yqTn0czJxVd"
+      ],
+      [
+        "spells-srd:A2JfEKe6BZcTG1S8"
+      ],
+      [
+        "spells-srd:1K6AYGisvo9gqdhs"
+      ],
+      [
+        "spells-srd:7Iela4GgVeO3LfAo"
+      ],
+      [
+        "spells-srd:XS7Wyh5YC0NWeWyB"
+      ],
+      [
+        "spells-srd:8AMvNVOUEtxBCDvJ"
+      ],
+      [
+        "spells-srd:4WS7HrFjwNvTn8T2"
+      ]
+    ],
+    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+  },
+  "classfeatures:cz9fwc6KSkqxD3Nn": {
+    "name": "Sloth",
+    "source_hash": "3b5dcf30c86a4cd6561c4a1c89a6d5e78c982d02d9b5f1a9dcbcf363bf301a05",
+    "kind": "sin",
+    "curriculum": [
+      [
+        "spells-srd:pwzdSlJgYqN7bs2w",
+        "spells-srd:60sgbuMWN0268dB7"
+      ],
+      [
+        "spells-srd:o4lRVTwSxnOOn5vl",
+        "spells-srd:J7Y7tl0bbdz7TcCc"
+      ],
+      [
+        "spells-srd:rthC6dGm3nNrt1xN",
+        "spells-srd:lpT6LotUaQPfinjj"
+      ],
+      [
+        "spells-srd:mwPfoYfVGSMAaUec",
+        "spells-srd:WsUwpfmhKrKwoIe3"
+      ],
+      [
+        "spells-srd:MLdMUOdwSKegOGlo",
+        "spells-srd:VlNcjmYyu95vOUe8"
+      ],
+      [
+        "spells-srd:kghwmH3tQjMIhdH1",
+        "spells-srd:tpLTLbJUrYcMWGld"
+      ],
+      [
+        "spells-srd:c3XygMbzrZMgV1y3"
+      ],
+      [
+        "spells-srd:xh6hPMDx2n4OaBU7",
+        "spells-srd:vPWMEyVTreMOoFnm"
+      ],
+      [
+        "spells-srd:Oj1PJBMQD9vuwCv7"
+      ],
+      [
+        "spells-srd:KPDHmmjJiw7PhTYF"
+      ]
+    ],
+    "parent": "classfeatures:aYWPtW5T4Lx07Occ",
+    "spells": [
+      "spells-srd:lsR3RLEdBG4rcSzd"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:dPAwM9IdabdH68mW": {
+    "name": "School of Magical Technologies",
+    "source_hash": "25a6db40d9b64f928b54e281ed75f7661fbfb42437c740f0f15b4d62c45c2a78",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:iYRDFxeVpJ5KIjmr",
+        "spells-srd:TVKNbcgTee19PXZR"
+      ],
+      [
+        "spells-srd:dINQzhqGmIsqGMUY",
+        "spells-srd:TFitdEOpQC4SzKQQ",
+        "spells-srd:lKcsmeOrgHtK4xQa"
+      ],
+      [
+        "spells-srd:WqPhJNzLa8vSjrH6",
+        "spells-srd:jW2asKFchuoxniSH"
+      ],
+      [
+        "spells-srd:kWh8sJH7yawidMyW",
+        "spells-srd:aUMmmtPmBdCdVDed"
+      ],
+      [
+        "spells-srd:TUj8eugNqAvB1vVR",
+        "spells-srd:8M03UxGXjYyDFAoy"
+      ],
+      [
+        "spells-srd:oXeEbcUdgJGWHGEJ",
+        "spells-srd:kOa055FIrO9Smnya"
+      ],
+      [
+        "spells-srd:MLYTWHfewOpI3Cz7",
+        "spells-srd:znv4ECL7ZtuiagtA"
+      ],
+      [
+        "spells-srd:dKWc83KKiXoIJkhp",
+        "spells-srd:HES5jvGiNZZnJycK"
+      ],
+      [
+        "spells-srd:89Hj5QuqvcwVXcqj",
+        "spells-srd:Oj1PJBMQD9vuwCv7"
+      ],
+      [
+        "spells-srd:KPDHmmjJiw7PhTYF"
+      ]
+    ],
+    "spells": [
+      "spells-srd:pSepsfCrrAKuwA0N",
+      "spells-srd:eob29LrDMH2IoeAj"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:fEOj0eOBe34qYdAa": {
+    "name": "Bard Spellcasting",
+    "source_hash": "ccac9bcdabe605d53cd617936a12d7e7d3c0e16ee48066f507a3bf6c279dba5e",
+    "kind": "bard"
+  },
+  "classfeatures:hzATJ1FV3lTPgeG9": {
+    "name": "Gluttony",
+    "source_hash": "b17d9870025ecdc77c07d1a283cdbc8cc5d62b3421ab89b4c82506cb4f264589",
+    "kind": "sin",
+    "curriculum": [
+      [
+        "spells-srd:thAHF1zxNplLCJPO",
+        "spells-srd:mAMEt4FFbdqoRnkN"
+      ],
+      [
+        "spells-srd:k34hDOfIIMAxNL4a",
+        "spells-srd:9WGeBwIIbbUuWKq0"
+      ],
+      [
+        "spells-srd:Mt6ZzkVX8Q4xigFq",
+        "spells-srd:JhRuR7Jj3ViShpq7"
+      ],
+      [
+        "spells-srd:0JWyMwVnLxX9CDYQ",
+        "spells-srd:N1Z1oLPdBxaSgrEE"
+      ],
+      [
+        "spells-srd:gfKhtVsXF3HKSdmY",
+        "spells-srd:07xYlmGX32XtHGEt"
+      ],
+      [
+        "spells-srd:BlfOg9Ceymgjstjm",
+        "spells-srd:xFp4EwVcYwSG336t"
+      ],
+      [
+        "spells-srd:r7ihOgKv19eJQnik",
+        "spells-srd:fd31tAHSSGXyOxW6"
+      ],
+      [
+        "spells-srd:EAuUxxnDV4v3KDAC",
+        "spells-srd:0jadeyQIItIuRgeH"
+      ],
+      [
+        "spells-srd:M0jQlpQYUr0pp2Sv"
+      ],
+      [
+        "spells-srd:10VcmSYNBrvBphu1"
+      ]
+    ],
+    "parent": "classfeatures:aYWPtW5T4Lx07Occ",
+    "spells": [
+      "spells-srd:wJi0lq4yA5Mlj0MY"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:ivtpFSNKYZGvApBe": {
+    "name": "Uzunjati",
+    "source_hash": "cc58397be1d013aa71323a45f428f219d0260fe4d0d9a91361aa28574e4081de",
+    "kind": "branch",
+    "curriculum": [
+      [
+        "spells-srd:4gBIw4IDrSfFHik4"
+      ],
+      [
+        "spells-srd:D442XMADp01qJ7Cs",
+        "spells-srd:yV7Ouzaoe7DHLESI"
+      ],
+      [
+        "spells-srd:yo1eB5Xz21AYfWCI"
+      ],
+      [
+        "spells-srd:P7AToTm0ulueRk63"
+      ],
+      [
+        "spells-srd:HqTI6wRrck1YXp3F"
+      ],
+      [
+        "spells-srd:9BnhadUO8FMLmeZ3",
+        "spells-srd:SwUiVavHKMWG7t5K"
+      ],
+      [
+        "spells-srd:WPXzPl7YbMEIGWfi"
+      ],
+      [
+        "spells-srd:rsZ5c0AUyywe5yoK"
+      ],
+      [
+        "spells-srd:C2w3YfBKjIRS07DP"
+      ],
+      [
+        "spells-srd:MJx7DmjsWYzDZ3a4"
+      ]
+    ],
+    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+  },
+  "classfeatures:jHOlcSnGyjCnwoPP": {
+    "name": "Zoophonia",
+    "source_hash": "77ccf506572ea5cc25b53f1774767e5a1fae45aaca3573447d2b1c44a34dffc9",
+    "kind": "muse",
+    "spells": [
+      "spells-srd:4YnON9JHYqtLzccu"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:jtAqb5rnhQblZuM8": {
+    "name": "School of Kalistrade",
+    "source_hash": "6bec5bbd7dd6491a65469092864891229388af1e5c291203e12c2f45b78c0cc1",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:Qw3fnUlaUbnn7ipC",
+        "spells-srd:OhD2Z6rIGGD5ocZA"
+      ],
+      [
+        "spells-srd:4WAib3GichxLjp5p",
+        "spells-srd:vLA0q0WOK2YPuJs6",
+        "spells-srd:4ZGte0i9YbLh4dRi"
+      ],
+      [
+        "spells-srd:rthC6dGm3nNrt1xN",
+        "spells-srd:XXqE1eY3w3z6xJCB"
+      ],
+      [
+        "spells-srd:HXhWYJviWalN5tQ2",
+        "spells-srd:EoKBlgf6Smt8opaU"
+      ],
+      [
+        "spells-srd:KSAEhNfZyXMO7Z7V",
+        "spells-srd:qwlh6aDgi86U3Q7H"
+      ],
+      [
+        "spells-srd:PERUlvKPtF7dMzN4",
+        "spells-srd:GP3wewkQXEPrLxYj"
+      ],
+      [
+        "spells-srd:yrZA4k2VAqEP8xx7",
+        "spells-srd:r784cIz17eWujtQj"
+      ],
+      [
+        "spells-srd:0873MWM0qKDDv81O",
+        "spells-srd:rsZ5c0AUyywe5yoK"
+      ],
+      [
+        "spells-srd:wfleiawxsfhpRRwf",
+        "spells-srd:C2w3YfBKjIRS07DP"
+      ],
+      [
+        "spells-srd:KPDHmmjJiw7PhTYF"
+      ]
+    ],
+    "spells": [
+      "spells-srd:KR8WgdazifDBjDkW",
+      "spells-srd:jXcsCpko8qNrWZ4x"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:n2LRzksKVSzOuzqN": {
+    "name": "School of the Reclamation",
+    "source_hash": "4918feeaf8b88dd45aecc08213e3a8d30f614a14e84162c7c01d4c331618075e",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:pwzdSlJgYqN7bs2w",
+        "spells-srd:60sgbuMWN0268dB7"
+      ],
+      [
+        "spells-srd:aEM2cttJ2eYcLssW",
+        "spells-srd:g8QqHpv2CWDwmIm1",
+        "spells-srd:dINQzhqGmIsqGMUY"
+      ],
+      [
+        "spells-srd:6Ot4N22t5tPD51BO",
+        "spells-srd:PEGECeEtEmXEzwBT"
+      ],
+      [
+        "spells-srd:LQzlKbYjZSMFQawP",
+        "spells-srd:LJHrndGJRmLdxgXD"
+      ],
+      [
+        "spells-srd:VUUWjeapcyLZabVA",
+        "spells-srd:McnPlLFvKtQVXNcG"
+      ],
+      [
+        "spells-srd:9BnhadUO8FMLmeZ3",
+        "spells-srd:Ek5XI0aEdZhBgm21"
+      ],
+      [
+        "spells-srd:uqlxMQQeSGWEVjki",
+        "spells-srd:7Iela4GgVeO3LfAo"
+      ],
+      [
+        "spells-srd:ljo9CEmnCMZXqfOQ",
+        "spells-srd:rsZ5c0AUyywe5yoK"
+      ],
+      [
+        "spells-srd:CeSh8QcVnqP5OlLj",
+        "spells-srd:y2cQYLr5mljDSu1G"
+      ],
+      [
+        "spells-srd:pswdik31kuHEvdno"
+      ]
+    ],
+    "spells": [
+      "spells-srd:cQgPIohUja0DUiRL",
+      "spells-srd:iAmHJbFN3lOoOkNG"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:s0VbbQJNlSgPocui": {
+    "name": "Composition Spells",
+    "source_hash": "56c9868e86b7ebf0c06de29aba761f4a4887e5fe3362714cc0ba0266d893bff2",
+    "kind": "composition",
+    "spells": [
+      "spells-srd:WILXkjU5Yq3yw10r",
+      "spells-srd:IAjvwqgiDr3qGYxY"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ]
+  },
+  "classfeatures:srcPBNjhq7FBSmi3": {
+    "name": "Red Mantis Magic School",
+    "source_hash": "9dcc3c856af5b2a812197d107eefb70dc2078456769a737dc59d9f2c1e8da24a",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:0zU8CPejjQFnhZFI",
+        "spells-srd:MPxbKoR54gkYkqLO"
+      ],
+      [
+        "spells-srd:aEM2cttJ2eYcLssW",
+        "spells-srd:i35dpZFI7jZcRoBo",
+        "spells-srd:Gb7SeieEvd0pL2Eh"
+      ],
+      [
+        "spells-srd:XXqE1eY3w3z6xJCB",
+        "spells-srd:9XHmC2JgTUIQ1CCm"
+      ],
+      [
+        "spells-srd:HXhWYJviWalN5tQ2",
+        "spells-srd:DCQHaLrYXMI37dvW"
+      ],
+      [
+        "spells-srd:zvKWclOZ7A53DObE",
+        "spells-srd:VlNcjmYyu95vOUe8"
+      ],
+      [
+        "spells-srd:U58aQWJ47VrI36yP",
+        "spells-srd:Ucf8eynbZMfUucjE"
+      ],
+      [
+        "spells-srd:WPXzPl7YbMEIGWfi",
+        "spells-srd:0XP2XOxT9VSiXFDr"
+      ],
+      [
+        "spells-srd:73rToy0v5Ra9NvL6",
+        "spells-srd:0873MWM0qKDDv81O"
+      ],
+      [
+        "spells-srd:wfleiawxsfhpRRwf",
+        "spells-srd:y2cQYLr5mljDSu1G"
+      ],
+      [
+        "spells-srd:MJx7DmjsWYzDZ3a4"
+      ]
+    ],
+    "spells": [
+      "spells-srd:AzTFMy9E9HQcLNRg",
+      "spells-srd:VVigI4uNdWr1XZgG"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:wObrT6PytPdS5aUi": {
+    "name": "School of Ars Grammatica",
+    "source_hash": "89da28037db723e77b8b13cd3fced9cc1de7a3cd16f1631454e5a56bbe0c10e5",
+    "kind": "school",
+    "curriculum": [
+      [
+        "spells-srd:vLzFcIaSXs7YTIqJ",
+        "spells-srd:AUctDF2fqPZN2w4W"
+      ],
+      [
+        "spells-srd:aIHY2DArKFweIrpf",
+        "spells-srd:PRrZ7anETWPm90YY",
+        "spells-srd:EE7Q5BHIrfWNCPtT",
+        "spells-srd:TFitdEOpQC4SzKQQ"
+      ],
+      [
+        "spells-srd:9HpwDN4MYQJnW0LG",
+        "spells-srd:vTQvfYu2llKQedmY"
+      ],
+      [
+        "spells-srd:IihxWhRfpsBgQ5jS",
+        "spells-srd:EoKBlgf6Smt8opaU"
+      ],
+      [
+        "spells-srd:JOdOpbPDl7nqvJUm",
+        "spells-srd:qwlh6aDgi86U3Q7H"
+      ],
+      [
+        "spells-srd:R9xqCBblkS5KE4y7",
+        "spells-srd:SwUiVavHKMWG7t5K"
+      ],
+      [
+        "spells-srd:yrZA4k2VAqEP8xx7",
+        "spells-srd:8Umt1AzYfFbC4fui"
+      ],
+      [
+        "spells-srd:WG91Z5TiR6oO5FOw",
+        "spells-srd:XZE4BawIlTf88Yl9"
+      ],
+      [
+        "spells-srd:Oj1PJBMQD9vuwCv7",
+        "spells-srd:y2cQYLr5mljDSu1G"
+      ],
+      [
+        "spells-srd:kUSShxXzY1sPtJA0"
+      ]
+    ],
+    "spells": [
+      "spells-srd:lY9fOk1qBDDhBT8s",
+      "spells-srd:4LSf04FFvDgMyDk6"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:wtPywk3wqEg3iYOP": {
+    "name": "Wrath",
+    "source_hash": "c4b1ca3aedc07966ce1860be1e63aa550a8409c4a2ce07947e2c9f33770c9c7c",
+    "kind": "sin",
+    "curriculum": [
+      [
+        "spells-srd:IxhGEKl63R4QBvkj",
+        "spells-srd:6DfLZBl8wKIV03Iq"
+      ],
+      [
+        "spells-srd:gKKqvLohtrSJj3BM",
+        "spells-srd:zDJS8E66UI0himqV"
+      ],
+      [
+        "spells-srd:hoR6w8BqX2F35Tdx",
+        "spells-srd:2ZdHjnpEQJuqOYSG"
+      ],
+      [
+        "spells-srd:sxQZ6yqTn0czJxVd",
+        "spells-srd:9AAkVUCwF6WVNNY2"
+      ],
+      [
+        "spells-srd:kHyjQbibRGPNCixx",
+        "spells-srd:IarZrgCeaiUqOuRu"
+      ],
+      [
+        "spells-srd:xxWhyl81w3ckslAU",
+        "spells-srd:R5FHRv7VqyRnxg2t"
+      ],
+      [
+        "spells-srd:NhGXgmI3AjkkwnPk",
+        "spells-srd:r7ihOgKv19eJQnik"
+      ],
+      [
+        "spells-srd:0jadeyQIItIuRgeH",
+        "spells-srd:XS7Wyh5YC0NWeWyB"
+      ],
+      [
+        "spells-srd:x7SPrsRxGb2Vy2nu"
+      ],
+      [
+        "spells-srd:jrBa9deU2ULFWvSl"
+      ]
+    ],
+    "parent": "classfeatures:aYWPtW5T4Lx07Occ",
+    "spells": [
+      "spells-srd:8uVMoiYDzhzWJEZ2"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "classfeatures:xYYhJtGhFSWNifcO": {
+    "name": "School of Unified Magical Theory",
+    "source_hash": "a05e926f40b770a3d70bf9ece4d9f775e0eaae0ac72d12ea2fb9a96b9bb6e507",
+    "kind": "unified",
+    "spells": [
+      "spells-srd:bSDTWUIvgXkBaEv8",
+      "spells-srd:sGenGMmE1ntkXCtN"
+    ],
+    "printed_ranks": [
+      1,
+      4
+    ]
+  },
+  "classfeatures:y0jGimYdMGDJWrEq": {
+    "name": "Polymath",
+    "source_hash": "dd36dad51f78aca6198879788e7e1e30e31db3f98e4b7d3b6ead25e089c6429f",
+    "kind": "muse",
+    "spells": [
+      "spells-srd:xqmHD8JIjak15lRk"
+    ],
+    "printed_ranks": [
+      1
+    ]
+  },
+  "feats-srd:0RB3f3J7gOEv3fni": {
+    "name": "Expert Bard Spellcasting",
+    "kind": "spontaneous_archetype",
+    "source_hash": "10753adec833e1dfc1712c0ce8dfba8cc9ebb8326ee504b5c82661852a2e103c",
+    "threshold": 12
+  },
+  "feats-srd:5hUj7glY8YnO5sBI": {
+    "name": "Advanced School Spell",
+    "source_hash": "2593f520fb867438b6f5e35e1b7c6a94bd4ffd2efea512ef085c8c6700f35f16",
+    "kind": "advanced"
+  },
+  "feats-srd:A7ofsoPva0UtjqrX": {
+    "name": "Cantrip Expansion",
+    "kind": "expansion",
+    "source_hash": "4372af8b88e737519a8a4177f547a9d6c8888b22c216731e403b62ee8364ebab",
+    "threshold": 2
+  },
+  "feats-srd:C2PmqTxQgWGTHluf": {
+    "name": "Studious Adept",
+    "source_hash": "f1de691417b11f443d064401b3e8480fbe3169813533c57f4379987bf33042a5",
+    "kind": "innate",
+    "spells": [
+      "spells-srd:2qGqa33E4GPUCbMV",
+      "spells-srd:j8vIoIEWElvpwkcI"
+    ],
+    "printed_ranks": [
+      2,
+      2
+    ]
+  },
+  "feats-srd:DwU6CmK4KsH8A3hu": {
+    "name": "Arcane Breadth",
+    "kind": "prepared_archetype",
+    "source_hash": "4d92cc4763c33e3addb22251f942239adf52c4512bb514239ebc428cad520bbd",
+    "threshold": 8
+  },
+  "feats-srd:FCzfh8QHMo7QJpAM": {
+    "name": "Spellbook Prodigy",
+    "kind": "prodigy",
+    "source_hash": "c73be611dcce63f7ec493f8bfafe0952e797d5e5b6b865f3c26fe6cf192971d0",
+    "threshold": 1
+  },
+  "feats-srd:LAHiW98iPJKplFyK": {
+    "name": "Infinite Possibilities",
+    "kind": "potential",
+    "source_hash": "a0bc3a11cac47fadbc2ba2cd9ccf83e59183069e9492ee6b4dc69387c89c6548",
+    "threshold": 18
+  },
+  "feats-srd:NSyzjkDdQU2A75mX": {
+    "name": "Basic Bard Spellcasting",
+    "kind": "spontaneous_archetype",
+    "source_hash": "e88c7699ffcc4286072ecf768588ac5f6c5ec7a75ef24b504597ef043b941ad4",
+    "threshold": 4
+  },
+  "feats-srd:PMckhnGYMyiwUNiL": {
+    "name": "Master Wizard Spellcasting",
+    "kind": "prepared_archetype",
+    "source_hash": "ee04a290b3a07922a98cad3608f9e18610372f294cce953e567b17a26bcf9b08",
+    "threshold": 18
+  },
+  "feats-srd:Pat4H0VbmApblZxc": {
+    "name": "Otherworldly Magic",
+    "kind": "otherworldly",
+    "source_hash": "8dbfc466ffeff63c50733aa15ed1e2f61213e5c1b7d651bd305379fdcc20ba8a",
+    "threshold": 1
+  },
+  "feats-srd:SHUfHzElHZPXJFiP": {
+    "name": "Basic Wizard Spellcasting",
+    "kind": "prepared_archetype",
+    "source_hash": "4109283b26a99d482313e49939acf2212ce0827cc4bdf811cfc2b4dbadbdea19",
+    "threshold": 4
+  },
+  "feats-srd:WAx7RABHDvVVcRI8": {
+    "name": "Split Slot",
+    "kind": "split",
+    "source_hash": "886f187b057c9b676307bc829406bf8ff1a5c32ad67b66c00d675124a522c233",
+    "threshold": 6
+  },
+  "feats-srd:Yvxr1Q2TslWiKqqi": {
+    "name": "Occult Breadth",
+    "source_hash": "4a300d905999ca5d491a9fd1516ae5dc94a4f8d7a5df3599353f38ba58fd90e9",
+    "kind": "breadth"
+  },
+  "feats-srd:a1TSGGsA6b5gjP3H": {
+    "name": "Reprepare Spell",
+    "kind": "reprepare",
+    "source_hash": "9ac4666731f60af7f21773d0789cd49757f540015c8419c4a13f8e675aa2c379",
+    "threshold": 18
+  },
+  "feats-srd:a898miJnjgD93ZsX": {
+    "name": "Multifarious Muse",
+    "kind": "extra_muse",
+    "source_hash": "4f5844194150a6a2bfb0940661702b683ad5443cae3a56fd8864b1dd92a94061",
+    "threshold": 2
+  },
+  "feats-srd:dIH771mt4PcVTyAs": {
+    "name": "Bard Dedication",
+    "kind": "spontaneous_archetype",
+    "source_hash": "6d8fd465c32ddfdcf96a7589a655cf673a186ada5e5536b449140b056c285f26",
+    "threshold": 2
+  },
+  "feats-srd:eJNzP21lFPV3zWkm": {
+    "name": "Master Bard Spellcasting",
+    "kind": "spontaneous_archetype",
+    "source_hash": "8e21e5697aae81baf80fc94bf08335b0f5cd66599c48e7347b805ec5a16e352f",
+    "threshold": 18
+  },
+  "feats-srd:hpCBELEKGA4ynYv4": {
+    "name": "Expert Wizard Spellcasting",
+    "kind": "prepared_archetype",
+    "source_hash": "213b890603dc5c3b87f9d54bf7119e84ed2fb6de45993728a9350ec0c667ebe3",
+    "threshold": 12
+  },
+  "feats-srd:jNDjLsqpq13RqzD4": {
+    "name": "Studious Magic",
+    "source_hash": "0c7ad5d488d63081bd3c49f2e636d3658636373c593bd33f340f981a6d743800",
+    "kind": "studious"
+  },
+  "feats-srd:oQ6EZRFXbHWCx08C": {
+    "name": "Wizard Dedication",
+    "kind": "prepared_archetype",
+    "source_hash": "efe489fe33c156fbc04f48365de66e6a8e7969852d9a0a516f4ec306968e184e",
+    "threshold": 2
+  },
+  "feats-srd:tP26mgaFPpr6df1i": {
+    "name": "Archwizard's Might",
+    "source_hash": "b5b9fe2efeb3a704ee2e500a94e672e744cf5d725729076454cd6bf0e67f1aad",
+    "kind": "archwizard_might"
+  },
+  "feats-srd:xhuXpOFOxDpJgngm": {
+    "name": "Perfect Encore",
+    "source_hash": "c25f7830d43c98bdf500f2703d37504819bfb663cc1d3c74560e5d400a9d0a2e",
+    "kind": "encore"
+  },
+  "journals:kzxu2dI7tFxv6Ix6": {
+    "name": "Classes",
+    "source_hash": "a42ff196847084a9ff29cb994363146e8c873e5b9dbb2d73efcde233dfced337",
+    "kind": "evidence"
+  }
+}

@@ -294,6 +294,7 @@ impl Visit<'_> {
                     return Ok(vec![]);
                 };
                 let picks = match change.effect {
+                    SpellAdvancementEffect::Rule { rule } => rule.picks().ok_or_else(invalid)?,
                     SpellAdvancementEffect::SpellbookCantrips { count }
                     | SpellAdvancementEffect::RepertoireCantrips { count }
                     | SpellAdvancementEffect::RepertoireAdditions { count }

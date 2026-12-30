@@ -229,7 +229,7 @@ pub fn attach_receipts(
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
     enum Group {
         Prompt(usize),
-        Written,
+        Written(Option<u8>),
         Contributed(atlas_domain::DeferredGrantScope, Option<usize>, bool),
     }
     let mut groups = BTreeMap::new();
@@ -276,6 +276,17 @@ pub fn attach_receipts(
             part.evidence.sort_by_key(|(s, e, _)| (*s, *e));
             continue;
         }
+        let curriculum = match receipt.spell {
+            Some(atlas_domain::SpellBenefit::Rule { rule }) if rule.picks().is_some() => Some((
+                match rule.listed_rank {
+                    atlas_domain::SpellRank::Cantrip => 0,
+                    atlas_domain::SpellRank::Exact { rank } => rank,
+                    _ => return Err("invalid curriculum rank"),
+                },
+                rule.picks().unwrap_or(1),
+            )),
+            _ => None,
+        };
         let written = receipt.role == ReceiptRole::Offer && proof.spell.is_some();
         let list = matches!(
             receipt.spell,
@@ -284,7 +295,9 @@ pub fn attach_receipts(
         let offer = if receipt.role == ReceiptRole::Offer && !list {
             Some(match (&receipt.contributor, &condition) {
                 (Some(b), _) => (b.selector, None),
-                (None, None) if written => (None, None),
+                (None, _) if written && (condition.is_none() || curriculum.is_some()) => {
+                    (None, None)
+                }
                 (
                     None,
                     Some(ActivationCondition::Test(GuardTest::Choice {
@@ -302,7 +315,7 @@ pub fn attach_receipts(
                 input.selector,
                 offer.is_some(),
             )),
-            None if written && !list => Some(Group::Written),
+            None if written && !list => Some(Group::Written(curriculum.map(|(rank, _)| rank))),
             None => offer.and_then(|(i, _)| i.map(Group::Prompt)),
         };
         let index = group.map_or(grants.len(), |disc| {
@@ -324,7 +337,11 @@ pub fn attach_receipts(
                         } else {
                             Domain::Records(vec![])
                         };
-                        Choice::record_slot(producer, domain)
+                        let mut choice = Choice::record_slot(producer, domain);
+                        if let Some((_, picks)) = curriculum {
+                            choice.options[0].picks = picks
+                        }
+                        choice
                     }),
                 }
                 .into(),

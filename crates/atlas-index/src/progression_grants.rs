@@ -19,7 +19,13 @@ pub struct ProgressionAward {
 
 impl ProgressionAward {
     pub fn public_id(&self) -> String {
-        format!("grant:{}", self.award.receipt.field)
+        let r = &self.award.receipt;
+        if r.spell.is_some()
+            && let Some(at) = &r.occurrence
+        {
+            return format!("grant:{}:{}:{at}:{}", self.owner, r.field, r.target);
+        }
+        format!("grant:{}", r.field)
     }
 
     pub fn neighbor(&self, direction: SourceRelationshipDirection) -> &RecordKey {

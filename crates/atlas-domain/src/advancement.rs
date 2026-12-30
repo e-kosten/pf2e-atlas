@@ -45,6 +45,7 @@ pub enum Capability {
     ClassFeature {
         reference: String,
     },
+    SpellcastingRule,
     Spellcasting {
         tradition: SpellTradition,
     },
@@ -146,9 +147,11 @@ impl Advancement {
     pub fn target(&self) -> Capability {
         match self {
             Self::Capability(c) => c.target.clone(),
-            Self::Spell(s) => Capability::Spellcasting {
-                tradition: s.tradition,
-            },
+            Self::Spell(s) => s
+                .tradition
+                .map_or(Capability::SpellcastingRule, |tradition| {
+                    Capability::Spellcasting { tradition }
+                }),
         }
     }
     pub fn field(&self) -> &str {
@@ -181,6 +184,7 @@ impl Capability {
             Self::ClassFeature { reference } => reference
                 .trim_start_matches("Compendium.pf2e.classfeatures.Item.")
                 .to_lowercase(),
+            Self::SpellcastingRule => "spellcasting rules".into(),
             Self::Spellcasting { tradition } => format!("{} spellcasting", tradition.as_str()),
             Self::SpellList { tradition } => format!("{} spells", tradition.as_str()),
         }
@@ -207,6 +211,7 @@ impl Advancement {
                 _ => Fixed,
             },
             Self::Spell(s) => match s.effect {
+                crate::SpellAdvancementEffect::Rule { rule } if rule.picks().is_none() => Fixed,
                 crate::SpellAdvancementEffect::SpellSlot { .. }
                 | crate::SpellAdvancementEffect::SlotCapacity { .. } => Fixed,
                 _ => Open,

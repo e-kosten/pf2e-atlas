@@ -260,14 +260,30 @@ pub struct ProgressionMatchesView {
 pub struct ProgressionSearchAction {
     pub clause_id: String,
     pub direction: atlas_domain::QueryRelationshipDirection,
-    pub role: atlas_domain::query::ContributionRole,
+    pub role: atlas_domain::query::ProgressionLinkType,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell: Option<SpellMatchView>,
     pub decision: String,
     pub provider: atlas_domain::RecordKey,
-    pub contributor: atlas_domain::RecordKey,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub contributor: Option<atlas_domain::RecordKey>,
     pub target: atlas_domain::RecordKey,
     pub provider_label: String,
-    pub contributor_label: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub contributor_label: Option<String>,
     pub target_label: String,
+}
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpellMatchView {
+    pub address: String,
+    pub receipt: atlas_domain::Receipt,
+    pub timing: atlas_domain::OutcomeTiming,
+    pub label: String,
+    pub notes: Vec<String>,
 }
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -22,6 +22,7 @@ pub(super) fn database() -> Connection {
         include_str!("../progression_outcomes.sql"),
         include_str!("../prepared_progression.sql"),
         include_str!("../progression_contributors.sql"),
+        include_str!("../spell_benefits.sql"),
     ))
     .unwrap();
     db.execute("INSERT INTO packs VALUES('test','Test')", [])
@@ -2219,7 +2220,7 @@ fn filtered_links_preserve_direction_scope_and_unknown_witnesses() {
 #[test]
 fn static_kind_catalog_declares_groups_dynamic_syntax_and_independent_embedded_choices() {
     let catalog = query_capabilities().unwrap();
-    assert_eq!(catalog.version, 27);
+    assert_eq!(catalog.version, 28);
     let kind = catalog
         .fields
         .iter()

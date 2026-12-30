@@ -65,6 +65,12 @@ function category({ route, identity }: AccessItem) {
         dedication: mechanism.selector.dedication,
       };
     case "fixed_grant":
+      if (route.award?.spell_group)
+        return {
+          key: "spell:" + route.award.spell_group,
+          title: route.award.spell_group,
+        };
+      if (route.award?.receipt.spell) return { key: "spells", title: "Spells" };
       return { key: "fixed", title: "Fixed grants" };
     case "build_choice":
       return { key: "choices", title: "Choices" };
@@ -145,9 +151,10 @@ export function accessGroups<T>(
 }
 
 export function groupLabel<T>(
-  { title, items, dedications, level }: AccessGroup<T>,
+  { key, title, items, dedications, level }: AccessGroup<T>,
   partial: boolean,
 ) {
+  if (key.startsWith("spell:")) return title;
   if (partial) return level != null ? `${title} · Offered at level ${level}` : title;
   const count = items.length;
   if (level != null) return `${title} (${count}) · Offered at level ${level}`;

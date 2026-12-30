@@ -3,8 +3,9 @@ mod normal;
 mod predicate;
 mod spells;
 pub(super) use predicate::{choice_labels::label as choice_label, label as option_label};
+pub(crate) use spells::summary as spell_summary;
 
-pub(super) fn outcome_guard(expr: &atlas_domain::ActivationCondition) -> Option<String> {
+pub(crate) fn outcome_guard(expr: &atlas_domain::ActivationCondition) -> Option<String> {
     predicate::text(&predicate::project(expr.clone()), Timing::OnGrant)
 }
 use super::{
@@ -297,7 +298,9 @@ fn annotate_selections(
 }
 
 pub(super) fn spell_class(provider: &RecordKey) -> Option<&'static str> {
-    atlas_record::progression::is_psychic_mind(provider).then_some("Psychic")
+    atlas_record::progression::is_psychic_mind(provider)
+        .then_some("Psychic")
+        .or_else(|| atlas_record::progression::SpellAdvancementPreparation::spell_class(provider))
 }
 
 fn award_view(
@@ -339,6 +342,10 @@ fn award_view(
             .and_then(|expr| predicate::description(expr, evaluation))
     };
     ProgressionAwardView {
+        spell_group: spells::group(receipt, award.timing),
+        spell_selection: atlas_record::progression::SpellAdvancementPreparation::selection(
+            provider, receipt,
+        ),
         spell_class: receipt
             .spell
             .and_then(|_| spell_class(provider))

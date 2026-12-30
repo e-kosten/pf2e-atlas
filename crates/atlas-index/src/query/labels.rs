@@ -12,6 +12,7 @@ pub(super) fn field_label(path: &str, scope: Option<&str>) -> Result<&'static st
         (_, PROGRESSION_EFFECTS) => "Progression effect",
         (Some(PROGRESSION_EFFECTS), "target") => "Target",
         (Some(PROGRESSION_EFFECTS), "contributor") => "Contributed by",
+        (Some(PROGRESSION_EFFECTS), "spell_benefit") => "Spell benefit",
         (Some(PROGRESSION_EFFECTS), "operation") => "Change",
         (_, PROFICIENCY_GRANTS) => "Grants proficiency",
         (Some(PROFICIENCY_GRANTS), "subject") => "Proficiency",

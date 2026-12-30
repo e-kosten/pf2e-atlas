@@ -941,6 +941,7 @@ pub(super) fn change_notes(
         }
         Advancement::Spell(s) => {
             let note = match s.effect {
+                Spell::Rule { .. } => s.written.clone(),
                 Spell::SpellbookCantrips { count } => {
                     format!("Add {count} common arcane cantrips of your choice to your spellbook.")
                 }

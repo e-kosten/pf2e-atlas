@@ -132,7 +132,7 @@ impl SqliteIndexReader {
         let sql=format!("SELECT r.key,o.grant_part,o.step_index,o.effect_index,o.operation
              FROM progression_outcomes o JOIN records r ON r.record_id=o.owner_record_id
              WHERE o.duration='permanent' AND (o.operation IN ('spellbook_cantrips','repertoire_cantrips','innate_cantrip',
-               'spellbook_additions','repertoire_additions','spell_slot')
+               'spellbook_additions','repertoire_additions','spell_slot','spell_rule')
                OR (o.operation='grant' AND json_extract(o.target_subject,'$.target.kind')='spell_list'))
              {filter} AND {policy} ORDER BY r.name_lookup_key,r.key,o.ordinal");
         self.count_statement();
@@ -176,6 +176,7 @@ impl SqliteIndexReader {
                         additions.push((provider, s));
                         continue;
                     }
+                    Benefit::Rule { rule } if rule.is_list_pick() => {}
                     Benefit::SpellSlot { .. }
                     | Benefit::InnateCantrip { .. }
                     | Benefit::RepertoireCantrips { .. }
@@ -265,6 +266,31 @@ impl List {
             offer.members.clone_from(&self.members);
             return Ok(());
         };
+        if let Benefit::Rule { rule } = benefit.effect {
+            use atlas_domain::{SpellPool, SpellRank};
+            let comparison = rule.candidate_rank();
+            let mut members = match comparison {
+                SpellRank::Cantrip => self.cantrips.clone(),
+                SpellRank::Exact { rank } => self.ranks.get(&rank).cloned().unwrap_or_default(),
+                SpellRank::Through { maximum } => self
+                    .ranks
+                    .iter()
+                    .filter(|(r, _)| **r <= maximum)
+                    .flat_map(|(_, m)| m.iter().cloned())
+                    .collect(),
+                _ => return Err(IndexError::Invalid("missing spell rank comparison".into())),
+            };
+            if rule.learned_rank != SpellRank::Cantrip {
+                members.retain(|k| !self.cantrips.contains(k));
+            }
+            if rule.pool == SpellPool::Common {
+                members.retain(|k| self.common.contains(k))
+            } else {
+                offer.conditional_members = members.difference(&self.common).cloned().collect()
+            }
+            offer.members = members;
+            return Ok(());
+        }
         let mut candidates = if let Some(trigger) = &spell.trigger
             && let Benefit::SpellSlot { rank, .. } = trigger.effect
         {
@@ -323,5 +349,33 @@ impl Builder<'_> {
             pool.offers = paths;
         }
         Ok(())
+    }
+}
+
+impl SqliteIndexReader {
+    /// Fetch only filter columns, scoped to the immutable candidate set.
+    pub fn spell_facets(
+        &self,
+        keys: &BTreeSet<RecordKey>,
+    ) -> Result<BTreeMap<RecordKey, (String, u8, String, BTreeSet<String>)>, IndexError> {
+        let mut result = BTreeMap::new();
+        self.count_statement();
+        let mut stmt=self.native()?.prepare_cached("SELECT r.key,r.name,s.rank,coalesce(r.rarity,''),t.value
+            FROM json_each(?1) k CROSS JOIN records r ON r.key=k.value
+            CROSS JOIN spell_projection s ON s.root_record_id=r.record_id
+            LEFT JOIN trait_members t ON t.record_key=r.key AND t.owners_json='[]' AND t.lookup_member=1")?;
+        let mut rows = stmt.query([serde_json::to_string(keys)?])?;
+        while let Some(row) = rows.next()? {
+            let entry = result.entry(indexed_key(row.get(0)?)?).or_insert((
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                BTreeSet::new(),
+            ));
+            if let Some(t) = row.get::<_, Option<String>>(4)? {
+                entry.3.insert(t);
+            }
+        }
+        Ok(result)
     }
 }

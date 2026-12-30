@@ -207,7 +207,7 @@ pub(super) fn questions(
             if guard.is_none()
                 && possible
                     .iter()
-                    .any(|(_, later)| later.matches_prior_cantrip(&earlier))
+                    .any(|(_, later)| later.repeats_prior_spell(&earlier))
             {
                 keys.insert(earlier.target);
             }

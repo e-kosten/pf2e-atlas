@@ -89,6 +89,12 @@ pub(super) struct CastingPreparation {
 }
 
 impl CastingPreparation {
+    pub(super) fn table(&self, slug: &str) -> Option<&ClassCasting> {
+        match self.chapters.get(slug)? {
+            ClassCastingEvidence::Table(table) => Some(table),
+            _ => None,
+        }
+    }
     pub(super) fn observe_rule(&mut self, key: &str, hash: &str) {
         for &(_, _, id, pin) in RULES {
             if key == id && hash == pin {

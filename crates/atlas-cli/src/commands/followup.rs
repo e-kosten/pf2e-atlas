@@ -133,13 +133,26 @@ impl OccurrenceArgs<'_> {
     pub fn print_progression(&self, record: &str, paths: &atlas_app_model::ProgressionMatchesView) {
         for path in &paths.actions {
             let verb = match path.role {
-                atlas_domain::query::ContributionRole::Offers => "offers",
-                atlas_domain::query::ContributionRole::ConditionalGrants => "conditionally grants",
+                atlas_domain::query::ProgressionLinkType::Offers => "offers",
+                atlas_domain::query::ProgressionLinkType::ConditionalGrants => {
+                    "conditionally grants"
+                }
+                _ => "grants",
             };
             println!(
-                "  {} with {} {verb} {}",
-                path.provider_label, path.contributor_label, path.target_label
+                "  {}{} {verb} {}",
+                path.provider_label,
+                path.contributor_label
+                    .as_ref()
+                    .map_or_else(String::new, |s| format!(" with {s}")),
+                path.target_label
             );
+            if let Some(spell) = &path.spell {
+                println!("    {}", spell.label);
+                for note in &spell.notes {
+                    println!("    {note}")
+                }
+            }
         }
         if let Some(args) = self.next_page(record, None, &paths.page) {
             println!("  More progression paths: {}", shell_command(&args));

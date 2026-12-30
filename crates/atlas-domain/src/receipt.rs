@@ -85,38 +85,72 @@ pub struct Receipt {
     pub declaration: Option<AwardDeclaration>,
 }
 
+/// The same spell offered by a different prompt or member is a separate
+/// answer. Compare the authored occurrence, independent of the local selector
+/// used by the consuming provider.
+#[derive(PartialEq, Eq)]
+struct SpellAnswer<'a> {
+    prompt: &'a crate::PriorPrompt,
+    member_field: &'a str,
+    option: &'a str,
+    target: &'a RecordKey,
+    benefit: SpellBenefit,
+}
+
+#[derive(PartialEq, Eq)]
+enum AnswerUse {
+    Offers,
+    Excludes,
+}
+
 impl Receipt {
-    /// Does this Psi Development option share its exact mind-hosted
-    /// member with the earlier standard cantrip offered at dedication?
-    pub fn matches_prior_cantrip(&self, earlier: &Receipt) -> bool {
+    fn spell_answer(&self) -> Option<(AnswerUse, SpellAnswer<'_>)> {
         use crate::{ContributionMember, DeferredGrantScope};
-        let (Some(next), Some(first)) = (&self.contributor, &earlier.contributor) else {
-            return false;
-        };
-        next.scope == DeferredGrantScope::PsychicDedication
-            && first.scope == DeferredGrantScope::PsychicFirstCantrip
-            && next.selector.is_some()
-            && first.selector.is_none()
-            && next.member == Some(ContributionMember::Standard)
-            && first.member == next.member
-            && next.producer == first.producer
-            && next.producer_field == first.producer_field
-            && next.option == first.option
-            && next
-                .prior
-                .as_ref()
-                .is_some_and(|prompt| prompt.owner == next.producer)
-            && next.prior == first.prior
-            && self.target == earlier.target
-            && self.role == ReceiptRole::Offer
-            && self.role == earlier.role
-            && self.lane == ReceiptLane::Outcome
-            && self.lane == earlier.lane
-            && self.spell
-                == Some(SpellBenefit::PsiCantrip {
+        let source = self.contributor.as_ref()?;
+        let prompt = source.prior.as_ref()?;
+        if self.role != ReceiptRole::Offer
+            || self.lane != ReceiptLane::Outcome
+            || prompt.owner != source.producer
+        {
+            return None;
+        }
+        // Admit only checked kinds with a defined earlier-answer relation.
+        // Surface cantrips have no earlier standard pick to exclude.
+        let benefit = self.spell?;
+        let usage = match (source.scope, source.selector, source.member, benefit) {
+            (
+                DeferredGrantScope::PsychicFirstCantrip,
+                None,
+                Some(ContributionMember::Standard),
+                SpellBenefit::PsiCantrip {
                     role: PsiCantripRole::Standard,
-                })
-            && self.spell == earlier.spell
+                },
+            ) => AnswerUse::Offers,
+            (
+                DeferredGrantScope::PsychicDedication,
+                Some(_),
+                Some(ContributionMember::Standard),
+                SpellBenefit::PsiCantrip {
+                    role: PsiCantripRole::Standard,
+                },
+            ) => AnswerUse::Excludes,
+            _ => return None,
+        };
+        Some((
+            usage,
+            SpellAnswer {
+                prompt,
+                member_field: &source.producer_field,
+                option: &source.option,
+                target: &self.target,
+                benefit,
+            },
+        ))
+    }
+
+    pub fn repeats_prior_spell(&self, earlier: &Receipt) -> bool {
+        matches!((self.spell_answer(), earlier.spell_answer()),
+            (Some((AnswerUse::Excludes, later)), Some((AnswerUse::Offers, first))) if later == first)
     }
 }
 
@@ -145,6 +179,9 @@ pub struct AwardDeclaration {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SpellBenefit {
+    Rule {
+        rule: crate::SpellRule,
+    },
     PsiCantrip {
         role: PsiCantripRole,
     },

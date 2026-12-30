@@ -65,3 +65,26 @@ without changing the base spells, granting slots or assuming a casting exception
 [features]: https://github.com/foundryvtt/pf2e/tree/52dfeee703b887237f5e454747bcae45b136f9af/packs/pf2e/class-features
 [journal]: https://github.com/foundryvtt/pf2e/blob/52dfeee703b887237f5e454747bcae45b136f9af/packs/pf2e/journals/classes.json
 [psychic]: https://2e.aonprd.com/Classes.aspx?ID=68
+
+## Wizard and Bard spell sources
+
+Use the [pinned class features](https://github.com/foundryvtt/pf2e/tree/52dfeee703b887237f5e454747bcae45b136f9af/packs/pf2e/class-features)
+with the class chapter and the four Bard passages in
+[the English catalog](https://github.com/foundryvtt/pf2e/blob/52dfeee703b887237f5e454747bcae45b136f9af/static/lang/re-en.json).
+A Wizard adds ten cantrips and five rank-1 spells to the book. The
+ordinary preparation totals are five and two. A school can add curriculum
+choices and restricted preparations. For Rooted Wisdom, combine the
+trunk and selected branch before counting picks. A dedication's
+qualification alone supplies no school or muse spell.
+
+Keep the advanced school requirement for Tenebrous Freedom even though
+the pinned spell prints rank 1. Shadow Veils links Slither to a feat and
+Corentyn Armada has no verified Aquatic Arsenal target. Leave those
+members unresolved. Breathtaking Influence has its own curriculum, but
+the ordinary school selector omits it. Keep the admission gap visible.
+
+For a Bard, only ordinary increases in the class schedule drive the
+ordinary repertoire additions. Magnum Opus gives two common rank-10
+spells and the table supplies one slot. A heightened version can have
+a lower printed rank. A signature designation changes which versions
+can be cast without another repertoire entry.

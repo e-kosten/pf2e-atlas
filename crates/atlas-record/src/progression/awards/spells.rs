@@ -81,6 +81,33 @@ impl SpellTarget {
             return benefit == SpellBenefit::Ritual;
         }
         match benefit {
+            SpellBenefit::Rule { rule } => match rule.change {
+                atlas_domain::SpellChange::Focus => {
+                    self.focus
+                        && match rule.listed_rank {
+                            atlas_domain::SpellRank::Cantrip => self.cantrip,
+                            atlas_domain::SpellRank::Exact { rank } => {
+                                !self.cantrip && self.rank == rank
+                            }
+                            _ => false,
+                        }
+                }
+                atlas_domain::SpellChange::Book => {
+                    !self.focus
+                        && match rule.listed_rank {
+                            atlas_domain::SpellRank::Cantrip => self.cantrip,
+                            atlas_domain::SpellRank::Exact { rank } => {
+                                !self.cantrip && self.rank == rank
+                            }
+                            _ => false,
+                        }
+                }
+                atlas_domain::SpellChange::Repertoire => {
+                    !self.focus && !self.cantrip && self.rank == 1
+                }
+                atlas_domain::SpellChange::Innate => !self.focus && !self.cantrip && self.rank == 2,
+                _ => false,
+            },
             SpellBenefit::Ritual => false,
             SpellBenefit::Devotion { .. } => self.focus && !self.cantrip && self.rank == 1,
             SpellBenefit::ArcaneInnateAtWill { rank, .. } => {
@@ -300,6 +327,14 @@ impl SpellProof {
             || r.substitution.is_some()
         {
             return false;
+        }
+        if matches!(r.spell, Some(SpellBenefit::Rule { .. })) {
+            return crate::progression::spell_advancement::sources::valid(
+                &self.owner,
+                r,
+                grant,
+                step,
+            );
         }
         let expected_trigger = match r.spell {
             Some(SpellBenefit::PsiCantrip { .. } | SpellBenefit::Repertoire { .. })

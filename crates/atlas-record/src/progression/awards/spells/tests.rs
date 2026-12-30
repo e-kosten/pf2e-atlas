@@ -228,7 +228,7 @@ fn pinned_cantrip_expansion_is_one_class_scoped_pool() {
     let Advancement::Spell(spell) = a.as_ref() else {
         panic!()
     };
-    assert_eq!(spell.tradition, SpellTradition::Occult);
+    assert_eq!(spell.tradition, Some(SpellTradition::Occult));
     assert_eq!(
         spell.effect,
         SpellAdvancementEffect::RepertoireCantrips { count: 2 }
