@@ -898,6 +898,48 @@ test("shared line removal confirms beside its trigger and leaves the drawing in 
   await expect(stack).toBeVisible();
 });
 
+test("fullscreen removal keeps the checklist above a usable graph", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1365, height: 1450 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const slot = "Class feat · Level 2";
+  await draw(page, slot);
+  await draw(page, "Dueling Parry", slot);
+  await page.getByRole("button", { name: "Open fullscreen graph" }).click();
+  const graph = page.locator(".progression-graph--fullscreen");
+  const canvas = graph.locator(".progression-graph__canvas");
+  const panel = graph.getByRole("region", { name: "Remove cards" });
+  const cancel = panel.getByRole("button", { name: "Cancel" });
+  const height = () => canvas.evaluate((node) => node.clientHeight);
+  await expect(card(page, "Dueling Parry")).toBeVisible();
+  const initial = await height();
+  await graph.getByRole("button", { name: "Select cards to remove" }).click();
+  await expect(cancel).toBeVisible();
+  const checkLayout = async () => {
+    const bar = (await panel.boundingBox())!;
+    const button = (await cancel.boundingBox())!;
+    const drawing = (await canvas.boundingBox())!;
+    expect(button.y).toBeGreaterThanOrEqual(bar.y);
+    expect(button.y + button.height).toBeLessThanOrEqual(bar.y + bar.height);
+    expect(drawing.y).toBeCloseTo(bar.y + bar.height, 0);
+  };
+  await checkLayout();
+  expect(await height()).toBeGreaterThan(initial * 0.85);
+  const check = graph.getByRole("checkbox", {
+    name: "Select Dueling Parry for removal",
+  });
+  await check.check();
+  await expect(panel).toContainText("1 selected");
+  await page.setViewportSize({ width: 834, height: 1103 });
+  await checkLayout();
+  await expect(check).toBeChecked();
+  await expect(check).toBeInViewport();
+  await cancel.click();
+  await expect(panel).toBeHidden();
+  await expect(card(page, "Dueling Parry")).toBeVisible();
+});
+
 test("remove the remaining stack from its heading without losing the expanded path", async ({
   page,
 }) => {

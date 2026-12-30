@@ -250,7 +250,7 @@
 }
 .progression-graph--fullscreen {
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr);
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr);
   block-size: 100%;
 }
 .progression-graph--fullscreen .progression-graph__legend {

@@ -71,7 +71,8 @@ vi.mock("./ProgressionGraphCanvas", () => ({
     </div>
   ),
 }));
-vi.mock("./progressionGraphCards", () => ({
+vi.mock("./progressionGraphCards", async (original) => ({
+  ...(await original<typeof import("./progressionGraphCards")>()),
   measureProgressionCards: async ({ items }: GraphContents) =>
     new Map([...items.keys()].map((id) => [id, { width: 185, height: 76 }])),
 }));

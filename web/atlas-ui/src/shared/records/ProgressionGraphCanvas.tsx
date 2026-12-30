@@ -52,7 +52,7 @@ import {
   type GraphViewport,
   type PaintedGraph,
 } from "./progressionGraphCamera";
-import { cardLabel, scheduleFlow } from "./progressionGraphCards";
+import { cardIdForControl, cardLabel, scheduleFlow } from "./progressionGraphCards";
 import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
 import { graphSubject } from "./progressionGraphModel";
 import { cardContext, connectionStyles } from "./progressionGraphPresentation";
@@ -120,7 +120,6 @@ export function ProgressionGraphCanvas({
   follow,
   getCamera,
   initialCenter,
-  keepCenterOnResize,
   onVisible,
   onSelect,
   onSelectConnector,
@@ -143,7 +142,6 @@ export function ProgressionGraphCanvas({
   connector?: ProgressionEdge;
   getCamera: () => GraphCamera | undefined;
   initialCenter?: GraphViewport;
-  keepCenterOnResize: boolean;
   onVisible: (ids: string[]) => void;
   onSelect: (id: string) => void;
   onSelectConnector: (id?: string, origin?: ConnectorSelectionOrigin) => void;
@@ -162,7 +160,6 @@ export function ProgressionGraphCanvas({
   const motionTimer = useRef<number>(undefined);
   const readCamera = useEffectEvent(getCamera);
   const transferCenter = useEffectEvent(() => initialCenter);
-  const preserveCenter = useEffectEvent(() => keepCenterOnResize);
   const renderedEdges = useRef(new Map<string, ProgressionEdge>());
   const styledConnectors = useRef(new Set<string>());
   const relationList = useRef<HTMLUListElement>(null);
@@ -442,7 +439,6 @@ export function ProgressionGraphCanvas({
         } else if (
           previousSize &&
           renderedGraph.current &&
-          preserveCenter() &&
           (previousSize.width !== size.width || previousSize.height !== size.height)
         ) {
           const view = currentView();
@@ -454,7 +450,7 @@ export function ProgressionGraphCanvas({
           const focused = document.activeElement;
           const id =
             focused instanceof HTMLElement && element.contains(focused)
-              ? focused.closest<HTMLElement>("[data-graph-node]")?.dataset.graphNode
+              ? cardIdForControl(focused)
               : undefined;
           const node = id && displayedCard(renderedGraph.current.layout, id);
           translate(view, node ? revealGraphCard(node, size, resized) : resized);

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { removalEffects } from "./progressionGraphProposal";
+import { cardIdForControl } from "./progressionGraphCards";
 import { displayedCard } from "./progressionGraphDisplay";
 import { restoreGraphCardFocus } from "./ProgressionGraphCanvas";
 import type { ListTarget } from "./ProgressionListLayout";
@@ -249,13 +250,10 @@ export function useGraphCanvasCommands({
               : undefined;
         if (!focused || !activeBody.current?.contains(focused)) return;
         const picker = focused.closest<HTMLElement>("[data-picker]")?.dataset.picker;
-        const card = focused
-          .closest<HTMLElement>("[data-slot], .progression-graph__node")
-          ?.querySelector<HTMLButtonElement>("[data-graph-node]");
         focusBeforeChange.current = {
           element: focused,
           picker,
-          card: picker || scope?.groupSize ? id : card?.dataset.graphNode,
+          card: picker || scope?.groupSize ? id : cardIdForControl(focused),
         };
       },
       choice,

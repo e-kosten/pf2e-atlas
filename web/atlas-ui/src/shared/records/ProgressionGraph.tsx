@@ -1090,7 +1090,6 @@ function GraphWorkspace({
       highlight={highlight}
       getCamera={graph.getCamera}
       initialCenter={placement.center}
-      keepCenterOnResize={!placement.fullscreen}
       onVisible={(ids) => {
         if (fullscreenActive.current === placement.fullscreen) graph.setVisible(ids);
       }}
@@ -1512,9 +1511,12 @@ function GraphWorkspace({
             >
               {placement.fullscreen && (
                 <div className="progression-graph progression-graph--fullscreen">
-                  {legend}
-                  <GraphRemovalPanel />
-                  {confirmPanel}
+                  {/* Keep the canvas in the flexible row as controls appear. */}
+                  <div>
+                    {legend}
+                    <GraphRemovalPanel />
+                    {confirmPanel}
+                  </div>
                   <div
                     className="progression-graph__body"
                     data-inspector-hidden={hidden || undefined}

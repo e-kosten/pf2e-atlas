@@ -5,6 +5,13 @@ import type { GraphOrientation } from "./progressionGraphOrientation";
 import type { Box, CardSize } from "./progressionGraphLayout";
 import { graphSubject, isJoin } from "./progressionGraphModel";
 
+// The removal checkbox and quick-add button are siblings of the card button.
+export function cardIdForControl(control: HTMLElement) {
+  return control
+    .closest("[data-slot], .progression-graph__node")
+    ?.querySelector<HTMLElement>("[data-graph-node]")?.dataset.graphNode;
+}
+
 export function cardLabel(item: DisplayItem) {
   if (item.kind === "all_of") return "ALL";
   if (item.kind === "any_of") return "ANY";
