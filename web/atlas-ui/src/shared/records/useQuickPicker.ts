@@ -96,8 +96,21 @@ export function useQuickPicker(graph: Graph) {
     return () => window.removeEventListener("pointerdown", track, true);
   }, [id]);
 
+  // The list is interactive while the drawer waits for its first record.
+  // A new picker action owns focus and supersedes that opening, even if
+  // the resulting edit has not published its new graph version yet.
+  function cancelPendingRead() {
+    const reader = active?.reader;
+    if (reader?.state !== "pending") return;
+    setRequest((old) =>
+      old?.reader?.token === reader.token ? { ...old, reader: undefined } : old,
+    );
+    reader.cancel?.();
+  }
+
   function show(id: string, target?: ListTarget) {
     if (!frame || staleError) return;
+    cancelPendingRead();
     const saved = !target && bookmark?.quick?.id === id ? bookmark.quick : undefined;
     transferring.current = false;
     setRequest({
@@ -146,8 +159,13 @@ export function useQuickPicker(graph: Graph) {
       );
     },
     active: !!active,
-    close: () => setRequest(undefined),
-    change: (draft: Partial<PickerDraft>) =>
+    cancelPendingRead,
+    close: () => {
+      cancelPendingRead();
+      setRequest(undefined);
+    },
+    change: (draft: Partial<PickerDraft>) => {
+      cancelPendingRead();
       setRequest((old) =>
         old && old.ticket === active?.ticket
           ? {
@@ -160,7 +178,8 @@ export function useQuickPicker(graph: Graph) {
                   : old.commit,
             }
           : old,
-      ),
+      );
+    },
     dismiss: (outside = false) => {
       if (outside && (transferring.current || active?.reader?.state === "presented"))
         return;

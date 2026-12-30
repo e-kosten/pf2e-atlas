@@ -810,6 +810,52 @@ test("quick-add lets a second book replace a pending read and keeps the original
   }
 });
 
+test("adding while a book is pending retires the old preview and keeps the picker usable", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const picker = await openQuick(page, "Fighter · General feat · Level 7");
+  const search = picker.getByRole("textbox");
+  await search.fill("Natural Medicine");
+  const book = picker.getByRole("link", { name: "Preview Natural Medicine" });
+  const add = picker.getByRole("button", { name: /^Natural Medicine Level/ });
+  await expect(add).toBeVisible();
+
+  const detail = "**/api/records/detail";
+  const release = Promise.withResolvers<void>();
+  await page.route(
+    detail,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const pending = page.waitForRequest(detail);
+    await book.press("Enter");
+    const request = await pending;
+    await add.click();
+    await expect(card(page, "Natural Medicine")).toHaveCount(1);
+    release.resolve();
+    await request.response();
+    await expect(search).toBeFocused();
+    await expect(search).toHaveValue("Natural Medicine");
+    await expect(picker).toHaveJSProperty("inert", false);
+    await expect(
+      page.getByRole("dialog", { name: "Natural Medicine", exact: true }),
+    ).toHaveCount(0);
+    await search.press("Escape");
+    await expect(picker).toBeHidden();
+    await page.getByRole("button", { name: "Undo graph change" }).click();
+    await expect(card(page, "Natural Medicine")).toHaveCount(0);
+  } finally {
+    release.resolve();
+  }
+});
+
 test("a narrow fullscreen picker restores scroll and focus after reading a choice", async ({
   page,
 }) => {

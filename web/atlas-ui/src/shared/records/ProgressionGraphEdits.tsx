@@ -511,6 +511,7 @@ function QuickChoices({
     },
     submit: (rows, trigger) => {
       if (!rows.length || pending) return;
+      picker.cancelPendingRead();
       // Save reading position before the session takes the one Undo snapshot.
       remember();
       const options = [
