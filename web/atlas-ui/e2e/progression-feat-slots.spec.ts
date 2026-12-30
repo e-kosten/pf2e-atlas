@@ -859,6 +859,46 @@ test("shared line removal confirms beside its trigger and leaves the drawing in 
   await expect(stack).toBeVisible();
 });
 
+test("remove the remaining stack from its heading without losing the expanded path", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const slot = "Class feat · Level 2";
+  await draw(page, slot);
+  const menu = await openQuick(page, slot);
+  await menu.getByRole("button", { name: "Add 14 for Offers · Level 2" }).click();
+  await closeQuick(menu);
+  const stack = page.getByRole("group", { name: "Level 2 choices", exact: true });
+  await expect(
+    stack.getByRole("button", { name: /^Remove 14 connections/ }),
+  ).toBeVisible();
+  const picker = await openQuick(page, "Dueling Parry");
+  await picker.getByRole("button", { name: "Select multiple" }).click();
+  const check = picker.getByRole("checkbox", { name: /^Dueling Riposte/ });
+  await expect(check).toHaveAccessibleName(/Level 8.*Leads to 3 options/);
+  await picker.getByRole("textbox").fill("leads to 3 options");
+  await expect(check).toBeVisible();
+  await closeQuick(picker);
+  await draw(page, "Dueling Riposte", "Dueling Parry");
+  const remove = stack.getByRole("button", { name: /^Remove 13 connections/ });
+  await remove.press("Enter");
+  const prompt = page.getByRole("alertdialog", { name: "Remove from graph" });
+  await expect(prompt).toContainText("13 connections");
+  await expect(prompt).not.toContainText("Dueling Parry");
+  await prompt.press("Escape");
+  await expect(remove).toBeFocused();
+  await remove.click();
+  await prompt.getByRole("button", { name: "Remove 13" }).click();
+  await expect(stack).toHaveCount(0);
+  await expect(card(page, slot)).toBeFocused();
+  await expect(
+    page.getByRole("button", { name: "Dueling Parry is required by Dueling Riposte" }),
+  ).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(stackedCards(page, 2)).toHaveCount(13);
+  await expect(card(page, "Dueling Riposte")).toHaveCount(1);
+});
+
 test("Fighter stacked quick-add preserves inspection, extracts automatically and supports removal undo", async ({
   page,
 }) => {
@@ -880,9 +920,14 @@ test("Fighter stacked quick-add preserves inspection, extracts automatically and
     name: "Add connections for Dueling Parry",
   });
   const addition = dialog.getByRole("button", { name: /^Dueling Riposte/ });
-  await expect(addition).toContainText("Level 8 · Leads to 3 options", {
-    timeout: 15000,
-  });
+  const metadata = addition.locator("small").first();
+  const leads = addition.getByText("Leads to 3 options", { exact: true });
+  await expect(leads).toBeVisible({ timeout: 15000 });
+  await expect(metadata).toContainText("Level 8");
+  const metaBox = (await metadata.boundingBox())!;
+  expect((await leads.boundingBox())!.y).toBeGreaterThanOrEqual(
+    metaBox.y + metaBox.height - 1,
+  );
   await expect(addition).not.toContainText("Shows separately");
   await filter.press("Escape");
   await expect(parryAdd).toBeFocused();
@@ -1004,9 +1049,9 @@ test("Fighter groups drawn options, extracts a branch and restores its exact sel
     .getByRole("button", { name: "Add connections for Dueling Parry" })
     .click();
   const quick = page.getByRole("dialog", { name: "Add connections for Dueling Parry" });
-  await expect(quick.getByRole("button", { name: /^Dueling Riposte/ })).toContainText(
-    "Level 8 · Leads to 3 options",
-  );
+  const entry = quick.getByRole("button", { name: /^Dueling Riposte/ });
+  await expect(entry.locator("small").first()).toContainText("Level 8");
+  await expect(entry.getByText("Leads to 3 options", { exact: true })).toBeVisible();
   await quick.getByRole("textbox").press("Escape");
   await expect(quick).toBeHidden();
   await expect(

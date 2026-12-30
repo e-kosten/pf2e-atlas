@@ -97,3 +97,28 @@ it("keeps identically named choices on different owners distinct and omits drawn
   );
   expect(selected.entries[0].addition.owner).toEqual(owner("second"));
 });
+
+it("keeps downstream counts separate, searchable and absent for terminal options", () => {
+  const items = new Map<string, GraphItem>([
+    ["slot", { kind: "record", label: "General feat", target: owner("slot") }],
+  ]);
+  const rows = [1, 3, 0, undefined].map((count, i) => {
+    const row = member("Feat " + i, 3);
+    row.choice.item.optionCount = count;
+    return row;
+  });
+  const groups = quickSections("slot", source("slot", rows), items);
+  expect(groups[0].entries.map((row) => row.leadsTo)).toEqual([
+    "Leads to 1 option",
+    "Leads to 3 options",
+    undefined,
+    undefined,
+  ]);
+  for (const row of groups[0].entries) {
+    expect(row.details).toContain("Level 3");
+    expect(row.details).not.toContain("Leads to");
+  }
+  expect(
+    filterQuickSections(groups, "leads to 1")[0].entries.map((row) => row.title),
+  ).toEqual(["Feat 0"]);
+});

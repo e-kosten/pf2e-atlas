@@ -893,6 +893,7 @@ function ConnectionRow({
     <span>
       <strong>{title}</strong>
       {details && <small>{details}</small>}
+      {entry.leadsTo && <small>{entry.leadsTo}</small>}
       {also && <small>{also}</small>}
     </span>
   );

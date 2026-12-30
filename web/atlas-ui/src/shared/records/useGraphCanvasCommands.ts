@@ -139,6 +139,7 @@ export function useGraphCanvasCommands({
   const [confirmation, setConfirmation] = useState<{
     version: symbol;
     effects: ReturnType<typeof removalEffects>;
+    groupSize?: number;
     run: () => void;
     trigger: HTMLElement;
   }>();
@@ -165,6 +166,7 @@ export function useGraphCanvasCommands({
       if (effects.wider && !scope?.nodes) {
         setConfirmation({
           effects,
+          groupSize: scope?.groupSize,
           version: frame.version,
           trigger,
           run: () => {
@@ -253,7 +255,7 @@ export function useGraphCanvasCommands({
         focusBeforeChange.current = {
           element: focused,
           picker,
-          card: picker ? id : card?.dataset.graphNode,
+          card: picker || scope?.groupSize ? id : card?.dataset.graphNode,
         };
       },
       choice,

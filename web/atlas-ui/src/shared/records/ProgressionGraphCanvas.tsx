@@ -22,7 +22,11 @@ import {
   type Ref,
 } from "react";
 import { createPortal } from "react-dom";
-import { SharedConnections, type FollowGraphEntry } from "./ProgressionGraphInspector";
+import {
+  RemoveGroupConnections,
+  SharedConnections,
+  type FollowGraphEntry,
+} from "./ProgressionGraphInspector";
 import {
   displayedCard,
   type DrawnGroup,
@@ -848,7 +852,10 @@ export function ProgressionGraphCanvas({
                 }
                 style={{ "--choice-columns": node.size.columns ?? 1 } as CSSProperties}
               >
-                <strong>{node.data.label}</strong>
+                <div className="progression-graph__choice-heading">
+                  <strong>{node.data.label}</strong>
+                  <RemoveGroupConnections group={node.data} heading />
+                </div>
                 {node.data.members.map(({ item, relation }) => {
                   const id = relation.target;
                   return (
@@ -949,7 +956,8 @@ function ProgressionSchedule({
     >
       <div className="progression-graph__schedule-heading">
         {group.label}
-        <span>By level</span>
+        <span className="progression-graph__by-level">By level</span>
+        <RemoveGroupConnections group={group} heading />
       </div>
       <div className="progression-graph__slots">
         {group.members.map(({ item, relation }) => {

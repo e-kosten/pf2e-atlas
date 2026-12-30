@@ -22,6 +22,7 @@ export type QuickEntry = {
   key: string;
   title: string;
   details: string;
+  leadsTo?: string;
   addition: GraphAddition;
 };
 
@@ -77,14 +78,13 @@ function choiceKey(row: InspectedChoice) {
 }
 
 function entryDetails(display: RowPresentation, choice: GraphChoice, caption?: string) {
-  const { facts, description, level, optionCount, comparison } = display;
+  const { facts, description, level, comparison } = display;
   const access = choice.kind === "access" ? choice : undefined;
   const supplier = access?.supplier?.choice;
   return [
     ...new Set(
       [
         level != null ? "Level " + level : undefined,
-        optionSummary(optionCount),
         caption,
         ...facts,
         comparison?.role,
@@ -190,6 +190,7 @@ export function quickSections(
         const direct = available.map(({ row, presentation }) => ({
           key: JSON.stringify([path, choiceKey(row)]),
           title: presentation.label,
+          leadsTo: optionSummary(presentation.optionCount),
           details: entryDetails(
             presentation,
             row.choice,
@@ -232,7 +233,7 @@ export function filterQuickSections(
     const direct = section.direct.filter((entry) =>
       checked
         ? checked.has(entry.key)
-        : [section.label, entry.title, entry.details]
+        : [section.label, entry.title, entry.details, entry.leadsTo]
             .join(" ")
             .toLocaleLowerCase()
             .includes(query),

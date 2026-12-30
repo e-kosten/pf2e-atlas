@@ -871,7 +871,11 @@
   border-radius: 9px;
   background: var(--panel-elevated);
 }
-.progression-graph__choices > strong {
+.progression-graph__choice-heading {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: space-between;
   grid-column: 1 / -1;
   font-size: 0.875rem;
   color: var(--text);

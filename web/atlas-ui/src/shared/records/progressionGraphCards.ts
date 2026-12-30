@@ -20,6 +20,15 @@ export function scheduleFlow(group: DrawnGroup, orientation: GraphOrientation) {
     : "horizontal";
 }
 
+function measureRemove(group: DrawnGroup) {
+  const button = document.createElement("button");
+  button.className = "progression-graph__remove-group";
+  const icon = document.createElement("span");
+  icon.style.width = "14px";
+  button.append(icon, "Remove " + group.members.length);
+  return button;
+}
+
 function measureSchedule(
   node: HTMLElement,
   group: DrawnGroup,
@@ -32,7 +41,8 @@ function measureSchedule(
   heading.textContent = group.label;
   const byLevel = document.createElement("span");
   byLevel.textContent = "By level";
-  heading.append(byLevel);
+  byLevel.className = "progression-graph__by-level";
+  heading.append(byLevel, measureRemove(group));
   node.append(heading);
   const picks = document.createElement("div");
   picks.className = "progression-graph__slots";
@@ -88,8 +98,11 @@ export async function measureProgressionCards(
     }
     if (item.kind === "group") {
       node.className = "progression-graph__choices";
-      const heading = document.createElement("strong");
-      heading.textContent = item.label;
+      const heading = document.createElement("div");
+      heading.className = "progression-graph__choice-heading";
+      const title = document.createElement("strong");
+      title.textContent = item.label;
+      heading.append(title, measureRemove(item));
       node.append(heading);
       for (const member of item.members) {
         const row = document.createElement("div");

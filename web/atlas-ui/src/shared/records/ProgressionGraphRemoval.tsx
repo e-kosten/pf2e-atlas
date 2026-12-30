@@ -217,7 +217,7 @@ export function GraphRemovalConfirmation({
   confirmation: NonNullable<ReturnType<typeof useGraphCanvasCommands>["confirmation"]>;
   cancel: () => void;
 }) {
-  const { trigger, effects, run } = confirmation;
+  const { trigger, effects, run, groupSize } = confirmation;
   const description = useId();
   const [placement, setPlacement] =
     useState<ReturnType<typeof removalPlacement>>("top");
@@ -265,6 +265,12 @@ export function GraphRemovalConfirmation({
           }}
         >
           <div id={description}>
+            {groupSize != null && (
+              <strong>
+                {groupSize} connections · {effects.removed.length}{" "}
+                {effects.removed.length === 1 ? "card" : "cards"} removed
+              </strong>
+            )}
             {effects.text.map((line) => (
               <div key={line}>{line}</div>
             ))}

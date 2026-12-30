@@ -149,6 +149,7 @@ export type GraphScope = {
   owner?: ProgressionTarget;
   version?: symbol;
   exact?: boolean;
+  groupSize?: number;
   nodes?: readonly string[];
   uses?: readonly string[];
   additions?: readonly GraphAddition[];

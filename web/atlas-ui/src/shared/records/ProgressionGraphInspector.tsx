@@ -6,6 +6,8 @@ import { useRef, useState, type ComponentProps } from "react";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
 import { ProgressionError } from "./ProgressionError";
 import { GraphClearanceError } from "./progressionGraphSession";
+import { useGraphRemoval } from "./ProgressionGraphRemoval";
+import type { DrawnGroup } from "./progressionGraphDisplay";
 import { useGraphEdits } from "./progressionGraphEditContext";
 import { ProgressionGrants } from "./ProgressionOutcomes";
 import { ProgressionCasting } from "./ProgressionCasting";
@@ -423,6 +425,55 @@ function ConnectionRows({
   });
 }
 
+// A schedule can replace the provider visually. Cut the original occurrences
+// from this shared line, including members outside the current viewport.
+export function RemoveGroupConnections({
+  group,
+  heading = false,
+}: {
+  group: DrawnGroup;
+  heading?: boolean;
+}) {
+  const { graph, operate } = useGraphEdits();
+  const removal = useGraphRemoval();
+  const { frame } = graph;
+  const edge = frame?.layout.edges.find((e) => e.group === group);
+  const source = group.members[0]?.relation.source;
+  const provider = source && frame?.canvas.items.get(source);
+  if (!frame || !edge || !source || !provider) return null;
+  const uses = new Set<string>();
+  for (const { relation } of group.members) {
+    if (relation.source !== source) return null;
+    const ids = relationUses(relation);
+    if (!ids.length) return null;
+    for (const id of ids) uses.add(id);
+  }
+  const count = group.members.length;
+  const name = "connections from " + provider.label + " to " + group.label;
+  return (
+    <Button
+      type="text"
+      size="small"
+      className={heading ? "progression-graph__remove-group" : undefined}
+      disabled={removal?.active || graph.batchPending || !!graph.staleError}
+      aria-label={heading ? "Remove " + count + " " + name : "Remove " + name}
+      icon={<Minus size={14} />}
+      onClick={(event) => {
+        operate(source, "remove", event.currentTarget, undefined, {
+          key: edge.id,
+          choices: [],
+          uses: [...uses],
+          exact: true,
+          groupSize: count,
+          version: frame.version,
+        });
+      }}
+    >
+      Remove {count}
+    </Button>
+  );
+}
+
 // A shared stroke can represent just one part of a provider's inventory.
 // Its endpoints and exact cuts come only from that stroke's current frame.
 export function SharedConnections({
@@ -438,7 +489,7 @@ export function SharedConnections({
   inspect: (id: string) => void;
   follow: FollowGraphEntry;
 }) {
-  const { graph, operate, inspect: inspectCard } = useGraphEdits();
+  const { graph, inspect: inspectCard } = useGraphEdits();
   const anchor = useRef<HTMLSpanElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const [search, setSearch] = useState("");
@@ -447,8 +498,6 @@ export function SharedConnections({
   const members = group?.members;
   const source = members?.[0]?.relation.source;
   const provider = source && frame?.canvas.items.get(source);
-  const edges = members?.map((m) => m.relation) ?? [];
-  const uses = edges.flatMap(relationUses);
   const query = search.trim().toLocaleLowerCase();
   const filtered =
     members
@@ -509,29 +558,9 @@ export function SharedConnections({
               >
                 From {provider.label}
               </Button>
-              {!!uses.length && !query && (
-                <Button
-                  type="text"
-                  size="small"
-                  icon={<Minus size={14} />}
-                  aria-label={
-                    "Remove connections from " + provider.label + " to " + group.label
-                  }
-                  onClick={(event) => {
-                    operate(source, "remove", event.currentTarget, undefined, {
-                      key: line.edge.id,
-                      choices: [],
-                      uses,
-                      exact: true,
-                      version: frame.version,
-                    });
-                  }}
-                >
-                  Remove {edges.length}
-                </Button>
-              )}
+              {!query && <RemoveGroupConnections group={group} />}
             </div>
-            {edges.length > 6 && (
+            {group.members.length > 6 && (
               <Input
                 {...literalInputProps}
                 aria-label="Filter connections"
