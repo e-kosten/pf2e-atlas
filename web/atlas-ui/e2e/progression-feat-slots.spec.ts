@@ -649,6 +649,83 @@ test("a stacked card opens its own removal menu by keyboard and pointer", async 
   await expect(stackedCards(page, 2).and(feat)).toHaveCount(1);
 });
 
+test("the starting slot stays while a choice pool and its unsupported branch can be removed", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1800, height: 1280 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const slot = "Fighter · General feat · Level 7";
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await draw(page, "Natural Medicine", slot);
+  await draw(page, "Herbalist Dedication", "Natural Medicine");
+  await draw(page, "Dedication feats", "Herbalist Dedication");
+  await draw(page, "Social Purview", "Dedication feats");
+  await button("Fit View").click();
+  await card(page, "Social Purview").click();
+  await button("Select cards to remove").click();
+  const panel = page.getByRole("region", { name: "Remove cards" });
+  await expect(panel).toContainText("The starting card stays");
+  const check = (name: string) =>
+    page.getByRole("checkbox", { name: "Select " + name + " for removal" });
+  await expect(check(slot)).toHaveCount(0);
+  await check("Dedication feats").check();
+  await expect(panel).toContainText("1 selected");
+  await expect(panel).toContainText("Social Purview");
+  await expect(panel).toContainText("Keeps Herbalist Dedication");
+  await panel.getByRole("button", { name: "Remove 2" }).click();
+  for (const name of ["Dedication feats", "Social Purview"])
+    await expect(card(page, name)).toHaveCount(0);
+  await expect(card(page, "Herbalist Dedication")).toBeVisible();
+  await button("Undo graph change").click();
+  for (const name of ["Dedication feats", "Social Purview"])
+    await expect(card(page, name)).toBeVisible();
+});
+
+test("a prerequisite without an add button fits the checklist and restores from the rules", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  await draw(page, "Fast Recovery", "Fighter · General feat · Level 7");
+  await draw(page, "Constitution +2", "Fast Recovery");
+  const requirement = card(page, "Constitution +2");
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await page.getByRole("button", { name: "Select cards to remove" }).click();
+  const checkbox = page.getByRole("checkbox", {
+    name: "Select Constitution +2 for removal",
+  });
+  await checkbox.check();
+  expect(
+    await checkbox.evaluate((e) => {
+      const parent = e.closest(".progression-graph__node")!;
+      const outer = parent.getBoundingClientRect();
+      const text = parent
+        .querySelector(".progression-graph__label")!
+        .getBoundingClientRect();
+      const check = e.getBoundingClientRect();
+      return (
+        check.left >= text.right &&
+        check.right <= outer.right &&
+        check.top >= outer.top &&
+        check.bottom <= outer.bottom
+      );
+    }),
+  ).toBe(true);
+  const panel = page.getByRole("region", { name: "Remove cards" });
+  await expect(panel).toContainText("Removes Constitution +2");
+  await expect(panel).not.toContainText("Hides input");
+  await panel.getByRole("button", { name: "Remove 1" }).click();
+  await expect(requirement).toHaveCount(0);
+  await card(page, "Fast Recovery").click();
+  await inspector(page)
+    .getByRole("button", { name: /Restore Constitution/ })
+    .click();
+  await expect(requirement).toBeVisible();
+});
+
 test("re-layout resumes direction checks for the entire visible stack before any card is selected", async ({
   page,
 }) => {

@@ -1911,19 +1911,7 @@ export function relationUses(edge: GraphRelation) {
 }
 
 export function removableNode(graph: GraphModel, id: string, item?: GraphItem) {
-  if (id === (graph.support ?? graph.anchor)) return false;
-  return (
-    item?.kind === "record" ||
-    (item?.target?.kind === "choice" &&
-      [...graph.access.values()].some(
-        (e) =>
-          e.target === id &&
-          e.routes.some(
-            (r) =>
-              !!r.scheduleGroup && r.kind === "build_link" && r.role === "decision",
-          ),
-      ))
-  );
+  return !!item && id !== (graph.support ?? graph.anchor) && !isJoin(item);
 }
 
 export function restoreGraphInput(graph: GraphModel, id: string) {
@@ -1965,7 +1953,9 @@ export function cutGraph(
     const drop =
       removing.has(source) ||
       removing.has(target) ||
-      (draw && removing.has(graphNodeId(draw.contribution.input)));
+      (draw &&
+        (removing.has(graphNodeId(draw.contribution.input)) ||
+          (draw.contribution.picks && removing.has(junctionId(draw.contribution)))));
     const retained = edge.routes.filter((r) => {
       const id = draw?.id ?? routeKey(edge, r);
       if (
@@ -1995,8 +1985,10 @@ export function cutGraph(
     if (
       removing.has(id) ||
       (id !== root && supplied(graph.access) && !supplied(access))
-    )
+    ) {
       roots.delete(id);
+      changed = true;
+    }
   }
   const links = new Map<string, Set<string>>();
   function link(a: string, b: string) {

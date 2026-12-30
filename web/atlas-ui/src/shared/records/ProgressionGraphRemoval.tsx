@@ -311,7 +311,7 @@ export function GraphRemovalPanel() {
             ))}
           </>
         ) : (
-          "Select cards or slots to remove."
+          "Select cards to remove. The starting card stays."
         )}
       </div>
       <Button size="small" disabled={pending} onClick={mode.cancel}>

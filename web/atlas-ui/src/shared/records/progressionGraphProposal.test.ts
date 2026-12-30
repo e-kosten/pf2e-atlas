@@ -130,7 +130,10 @@ it("removes a slot and every incident use while a minus cuts just the selected o
   const before = frame(full);
   expect(removableCard(before, "choice:slot")).toBe(true);
   expect(cutGraph(full, { nodes: [graph.anchor] })).toBeUndefined();
-  expect(cutGraph(full, { nodes: ["requirement:fact"] })).toBeUndefined();
+  expect(cutGraph(full, { nodes: ["choice:slot", "missing"] })).toBeUndefined();
+  const withoutFact = cutGraph(full, { nodes: ["requirement:fact"] })!;
+  expect(graphContents(withoutFact).items.has("requirement:fact")).toBe(false);
+  expect(graphContents(withoutFact).items.has("choice:slot")).toBe(true);
   const cut = cutGraph(full, { uses: [slot.id] })!;
   expect(graphContents(cut).items.has("choice:slot")).toBe(true);
   const removed = cutGraph(full, { nodes: ["choice:slot", "choice:slot"] })!;

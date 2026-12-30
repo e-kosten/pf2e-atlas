@@ -25,6 +25,7 @@ import {
   canvasProgression,
   choiceConnectors,
   collapseGraphBranch,
+  cutGraph,
   graphContents,
   graphNodeItem,
   graphSubject,
@@ -678,6 +679,8 @@ describe("contributed choices", () => {
         [key, ...[provider, input, result].map((s) => subjectId(s.subject))].sort(),
       );
       expect(graphSubject(canvas.items.get(key)!)).toBeUndefined();
+      const cut = cutGraph(graph, { node: key })!;
+      expect([...graphContents(cut).items.keys()]).toEqual([subjectId(start.subject)]);
       expect(canvas.items.get(subjectId(result.subject))?.rank).toBe(1);
       expect([...canvas.relations.values()].map(connectionTreatment)).toEqual([
         "decision",

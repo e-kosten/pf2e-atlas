@@ -1,5 +1,17 @@
 /* Keep HTML controls inside the measured SVG grid. Positioned HTML
    children can be painted outside a foreignObject in WebKit. */
+/* Measure the widest state once so entering the checklist needs no layout. */
+.progression-graph__measure
+  .progression-graph__node:not([data-directions], [data-kind="group"]),
+.progression-graph__node:not([data-directions]):has(
+    > .progression-graph__removal-check
+  ) {
+  grid-template-columns: minmax(0, 1fr) 30px;
+}
+.progression-graph__measure
+  .progression-graph__node:not([data-directions], [data-member], [data-kind="group"]) {
+  max-inline-size: 242px;
+}
 .progression-graph__node .progression-graph__removal-check {
   display: grid;
   place-content: center;

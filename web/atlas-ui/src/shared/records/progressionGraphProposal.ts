@@ -122,6 +122,17 @@ export function removalEffects(
   const next = canvasProgression(contents);
   const nodes = new Set<string>(),
     edges = new Set<string>();
+  const repeated = new Set<string>();
+  const labels = new Set<string>();
+  for (const item of frame.canvas.items.values()) {
+    if (labels.has(item.label)) repeated.add(item.label);
+    labels.add(item.label);
+  }
+  function label(key: string) {
+    const item = frame.canvas.items.get(key)!;
+    const context = repeated.has(item.label) && (item.distinction || item.visitLabel);
+    return context ? item.label + " · " + context : item.label;
+  }
   const removed: string[] = [],
     retained = new Set<string>();
   function lost(key: string) {
@@ -129,7 +140,7 @@ export function removalEffects(
     if (!item || isJoin(item)) return;
     if (!next.items.has(key)) {
       nodes.add(key);
-      removed.push(item.label);
+      removed.push(label(key));
     }
   }
   for (const key of frame.canvas.items.keys()) lost(key);
@@ -143,21 +154,33 @@ export function removalEffects(
     for (const key of [edge.source, edge.target]) {
       const item = next.items.get(key);
       if (item && key !== id && !isJoin(item) && !nodes.has(key))
-        retained.add(item.label);
+        retained.add(label(key));
     }
   }
-  const hidden = [...(graph.hidden ?? [])]
+  const inputs = [...(graph.hidden ?? [])]
     .filter(([key]) => !frame.graph.hidden?.has(key))
-    .map(([, v]) => v.label);
+    .map(([, v]) => v);
+  const hidden = new Map(
+    inputs.filter((v) => !nodes.has(v.source)).map((v) => [v.source, v.label]),
+  );
   const wider =
     removed.length > 1 ||
-    hidden.length > 0 ||
+    inputs.length > 0 ||
     edges.size > 1 ||
     (whole && !!frame.canvas.items.get(id)?.arrivals?.slice(1).length);
   const text = [
     removed.length ? "Removes " + removed.join(", ") : "Removes this connection",
-    hidden.length ? "Hides input · " + hidden.join(", ") : "",
+    hidden.size ? "Hides input · " + [...hidden.values()].join(", ") : "",
+    inputs.length ? "Prerequisite rules stay unchanged." : "",
     retained.size ? "Keeps " + [...retained].join(", ") : "",
   ].filter(Boolean);
-  return { wider, text, nodes, edges, removed, hidden, retained };
+  return {
+    wider,
+    text,
+    nodes,
+    edges,
+    removed,
+    hidden: inputs.map((v) => v.label),
+    retained,
+  };
 }

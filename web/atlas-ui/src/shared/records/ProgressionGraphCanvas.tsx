@@ -1066,7 +1066,7 @@ function ProgressionCard({
           )}
         </button>
       </CardMenu>
-      {hasDirections && <GraphRemovalCheck id={id} label={data.label} />}
+      <GraphRemovalCheck id={id} label={data.label} />
       {hasDirections && (
         <div className="progression-graph__directions">
           <QuickAdd id={id} label={data.label} />

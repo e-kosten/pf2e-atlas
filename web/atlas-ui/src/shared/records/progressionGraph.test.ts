@@ -187,6 +187,42 @@ function withDependents(view: GraphFixture) {
 }
 
 describe("Graph edit support", () => {
+  it("removes an isolated comparison without disturbing the protected root", () => {
+    const graph = startGraph(navigation("root"), [], "Root");
+    const peer = startGraph(navigation("other"), [], "Other");
+    const comparison = {
+      ...graph,
+      nodes: new Map([...graph.nodes, ...peer.nodes]),
+      comparisonRoots: new Set([graph.anchor, peer.anchor]),
+    };
+    const cut = cutGraph(comparison, { node: peer.anchor })!;
+    expect([...graphContents(cut).items.keys()]).toEqual([graph.anchor]);
+    expect(cut.comparisonRoots).toBeUndefined();
+  });
+
+  it("removes only the chosen text occurrence while protecting the collector", () => {
+    const text = {
+      body: { kind: "authored_text" },
+      label: "Animal Companion",
+    } as const;
+    const tree = group(
+      "any_of",
+      "/or",
+      { ...text, path: "/a" },
+      { ...text, path: "/b" },
+    );
+    const graph = startGraph(navigation("root"), [tree], "Root");
+    const item = (path: string) => JSON.stringify([graph.anchor, path]);
+    expect(cutGraph(graph, { nodes: [item("/or"), item("/a")] })).toBeUndefined();
+    const cut = cutGraph(graph, { node: item("/a") })!;
+    expect(graphContents(cut).items.has(item("/a"))).toBe(false);
+    expect(graphContents(cut).items.has(item("/b"))).toBe(true);
+    expect(cut.requirements.get(graph.anchor)).toEqual([tree]);
+    const restored = restoreGraphInput(cut, witnessId(graph.anchor, "/a"))!;
+    expect(graphContents(restored).items).toEqual(graphContents(graph).items);
+    expect(graphContents(restored).relations).toEqual(graphContents(graph).relations);
+  });
+
   it.each(["all_of", "any_of"] as const)(
     "preserves authored %s and restores just a hidden input",
     (kind) => {
@@ -1611,6 +1647,12 @@ describe("Progression graph relationships", () => {
     const first = witnessId("record:medic", trained.path);
     const second = witnessId("record:medic", battle.path);
     const third = witnessId("record:battle", child.path);
+    const singleUse = cutGraph(model, { uses: [third] })!;
+    expect(graphContents(singleUse).items.has(training)).toBe(true);
+    const withoutTraining = cutGraph(model, { node: training })!;
+    expect(graphContents(withoutTraining).items.has(training)).toBe(false);
+    expect(graphContents(withoutTraining).items.has("record:battle")).toBe(true);
+    expect(new Set(withoutTraining.hidden?.keys())).toEqual(new Set([first, third]));
     expect(connectors.has(first)).toBe(false);
     expect(canvas.indirect?.get(first)).toBe("battle");
     expect(canvas.relations.get(connectors.get(second)!)).toMatchObject({
