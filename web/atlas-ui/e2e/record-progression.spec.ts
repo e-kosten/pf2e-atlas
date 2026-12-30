@@ -391,6 +391,13 @@ test("distinguishes all connection treatments present in the War Mage graph", as
 
   await showGraphRoute(page, "War Mage archetype feats");
   await followGraphRoute(entry, "War Mage archetype feats");
+  await expect(
+    page.getByRole("dialog", { name: "Connections", exact: true }),
+  ).toBeHidden();
+  await expect(graphCard(page, "War Mage archetype feats")).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
   await showGraphRoute(page, "Shield Spell Reinforcement", { section: "Offers" });
 
   const strokes = new Set<string | null>();
