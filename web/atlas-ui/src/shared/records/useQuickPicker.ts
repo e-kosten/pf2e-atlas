@@ -1,6 +1,7 @@
 import { useMemo, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { useProgressionGraph } from "./progressionGraphSession";
 import type { ListTarget } from "./ProgressionListLayout";
+import type { GraphQuickRead } from "./PreparedContent";
 
 type Graph = ReturnType<typeof useProgressionGraph>;
 
@@ -15,6 +16,12 @@ type PickerDraft = {
 export type PickerRequest = PickerDraft & {
   id: string;
   ticket: symbol;
+  reader?: {
+    key: string;
+    token: symbol;
+    state: "pending" | "presented" | "return";
+    cancel?: () => void;
+  };
   visit: Graph["visitKey"];
   version: symbol;
   commit?: { version: symbol; feedback: string; filter: string };
@@ -94,7 +101,28 @@ export function useQuickPicker(graph: Graph) {
       positionRef: { current: { top: saved?.top ?? 0 } },
     });
   }
+  // A delayed first read may be replaced before its drawer appears. Only
+  // its own request can suspend or return focus to this live picker.
+  function read(key: string): GraphQuickRead["update"] {
+    const token = Symbol();
+    return (state, cancel) => {
+      setRequest((old) => {
+        if (
+          !old ||
+          old.ticket !== active?.ticket ||
+          old.version !== active.version ||
+          old.visit !== active.visit
+        )
+          return old;
+        if (state !== "pending" && old.reader?.token !== token) return old;
+        if (state === "navigate") return undefined;
+        if (old.reader?.state === state && old.reader.token === token) return old;
+        return { ...old, reader: { key, token, state, cancel } };
+      });
+    };
+  }
   return {
+    read,
     show,
     request: active,
     added: (version: symbol, feedback: string) => {
@@ -121,7 +149,9 @@ export function useQuickPicker(graph: Graph) {
           : old,
       ),
     dismiss: (outside = false) => {
-      if (outside && transferring.current) return;
+      if (outside && (transferring.current || active?.reader?.state === "presented"))
+        return;
+      active?.reader?.cancel?.();
       setRequest((old) => (old?.ticket === active?.ticket ? undefined : old));
     },
   };

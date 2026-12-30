@@ -1458,6 +1458,7 @@ function GraphWorkspace({
             graph,
             picker,
             operate,
+            readChoice: onReference,
             inspectChoice: (subject, direction, row, trigger) => {
               revealEntry();
               if (subject !== selected) select(subject);

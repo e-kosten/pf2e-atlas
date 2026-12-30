@@ -37,12 +37,22 @@ async function closeQuick(page: Page) {
 
 async function preview(page: Page, name: string) {
   const row = await quickEntry(page, name);
-  await row.getByRole("button", { name: "Details for " + name, exact: true }).click();
+  await row
+    .getByRole("button", { name: "Inspect connection for " + name, exact: true })
+    .click();
   await expect(detailsPanel(page)).toBeVisible();
   return detailsPanel(page).getByRole("link", {
     name: "Explore from " + name,
     exact: true,
   });
+}
+
+async function readChoice(page: Page, name: string) {
+  const row = await quickEntry(page, name);
+  await row.getByRole("link", { name: "Read " + name, exact: true }).click();
+  return page
+    .getByRole("dialog", { name, exact: true })
+    .getByRole("link", { name: "Explore from " + name, exact: true });
 }
 
 async function connections(page: Page) {
@@ -653,18 +663,21 @@ test("Explore draws the restricted Elf feats card as one adopted ancestry answer
   );
   await page.getByText("Graph", { exact: true }).click();
   const graph = inspector(page);
-  const elf = graph.getByRole("link", { name: "Explore from Elf", exact: true });
+  const elf = page.getByRole("link", { name: "Explore from Elf", exact: true });
   await drawGraph(page, "Choose an ancestry");
   await expect(elf).toHaveCount(0);
   await followPeer(page, "Choose an ancestry");
-  await preview(page, "Elf");
+  const book = (await quickEntry(page, "Elf")).getByRole("link", {
+    name: "Read Elf",
+    exact: true,
+  });
+  await expect(book).toHaveAttribute("href", /^\/records\/ancestries/);
+  await book.click();
   await expect(elf).toHaveAttribute("href", /[?&]pool=.+&scope=.+&view=graph/);
   const destination = await elf.getAttribute("href");
-  await expect(
-    graph.getByRole("link", { name: "Read Elf", exact: true }),
-  ).toHaveAttribute("href", /^\/records\/ancestries/);
+  await page.keyboard.press("Escape");
+  await expect(book).toBeFocused();
   const before = await page.locator("[data-graph-node]").count();
-  await action(page, "Back to graph entry").click();
   await drawGraph(page, "Elf");
   await expect(card(page, "Elf feats")).toHaveAccessibleDescription(
     "Leads to 50 options",
@@ -878,7 +891,7 @@ for (const ordered of [
         .getByRole("group", { name: "Drawn paths" })
         .getByRole("button", { name: "Vindicator", exact: true })
         .click();
-      const explore = await preview(page, "Aminara");
+      const explore = await readChoice(page, "Aminara");
       await expect(explore).toHaveAttribute("href", /scope=/);
       await explore.click();
       await expect(
@@ -968,12 +981,13 @@ async function sharedHumanFeats(page: Page, reverse = false) {
   await expectPeer(page, "Natural Ambition");
   if (reverse) await drawGraph(page, "Human");
   else {
-    await preview(page, "Adapted Cantrip");
-    await expect(detailsPanel(page)).toContainText("Adapted Cantrip");
-    await expect(detailsPanel(page)).not.toContainText(
-      "Available for the immediate pick.",
-    );
-    await action(page, "Back to graph entry").click();
+    const explore = await readChoice(page, "Adapted Cantrip");
+    await expect(explore).toHaveAttribute("href", /scope=/);
+    await expect(
+      page.getByRole("dialog", { name: "Adapted Cantrip", exact: true }),
+    ).not.toContainText("Available for the immediate pick.");
+    await page.keyboard.press("Escape");
+    await expect(explore).toBeHidden();
     await drawGraph(page, "Adapted Cantrip", "Human feats");
     await expect(card(page, "Adapted Cantrip")).toHaveCount(1);
   }
@@ -1134,7 +1148,7 @@ test("a cold scoped member returns through the same pool occurrence", async ({
   await drawGraph(page, "Elf feats");
   await followPeer(page, "Elf feats");
 
-  const title = await preview(page, "Elven Lore");
+  const title = await readChoice(page, "Elven Lore");
   const url = await title.getAttribute("href");
   expect(url).toContain("scope=");
   await page.goto(url!);

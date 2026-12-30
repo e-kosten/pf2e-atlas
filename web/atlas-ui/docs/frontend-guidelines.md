@@ -2284,9 +2284,9 @@ Preserve `visit_scope` across links, view switches, history, loading and
 pagination in both hosts. A choice can have different candidates or benefits
 under different sources. Keep the sources together under **Available
 through**. List names the destination and identifies the current path.
-Graph offers Draw and Follow beside each provider, with an explicit
-comparison action for a different pool. Keep its title and Read link
-separate. Preserve authored intermediate features.
+In Graph, add a provider from quick-add and follow an existing provider
+from Connections. Keep comparison actions for different pools explicit.
+Preserve authored intermediate features.
 
 Use the service's comparison keys to share a card while retaining each
 exact read and the steps that support its outcomes. Show a source on the
@@ -2376,7 +2376,10 @@ pending section is empty or show a final count before all contributors finish.
 
 Open embedded Progression at its final width so the toolbar, List anchors
 and Graph camera agree on the layout from the first frame. The inspector
-explains the selected entry or connection. Keep the full prerequisite
+explains the selected entry or connection. Place the Connections, Read
+and menu icons beside the wrapping title when available. Keep publication
+with type and level. Pair the current path with its supplied exits, such
+as **Through Fighter** and **View all sources**. Keep the full prerequisite
 expression visible, including alternatives that have yet to be drawn.
 Use the card’s plus to browse missing connections in either direction.
 Indicate available directions along the drawing axis. Keep quick-add in
@@ -2384,6 +2387,19 @@ place through compatible reads and successful additions, even when its
 card moves. Preserve the filter, scroll and keyboard position. Load further
 pages automatically and show partial results after the feedback delay
 or on error. Preserve visible rows and allow retry.
+
+The row and plus add a connection. The book opens the exact record in the
+[reference drawer](#in-place-reference-reading) without drawing it. Offer
+the cable icon for distinct relationship evidence, such as a conditional
+grant, and for choices with no readable record. Keep the picker mounted
+and inactive behind the drawer. Return focus to the original book with
+the same filter, expansion and scroll position. Escape during a pending
+read cancels that read first.
+
+Keep **Explore from** tied to the opening row’s exact progression destination.
+For example, reading Elf can lead to Elf feats for a particular ancestry
+choice. Show that action only on the matching record and rank. A nested
+reference has its own identity.
 
 After the camera settles, batch visible record visits through the
 [direction read](../../../docs/architecture/decisions/0029-local-web-app-boundary.md#browserbackend-compatibility).
@@ -2447,10 +2463,14 @@ an outgoing branch can still belong to a schedule. In that case distinguish
 the connection count from the cards that will disappear, and keep the
 confirmation by its trigger. One Undo restores the whole change.
 
-Removing a connection preserves independently supported cards.
-**Remove from graph** on a card removes the card and detached branches. Select individual cards
-or slots with the graph checklist. Explain wider effects beside the action
-before committing. Keep authored prerequisites intact.
+Removing a connection preserves independently supported cards. Removing
+a card cuts every drawn use of that card and any branches left without
+support. Protect the starting card even when another card is selected.
+Offer the same removal rule in the menu and checklist for records, slots,
+pools, named decisions and prerequisite conditions. ANY and ALL join
+related inputs and have no removal checkbox. Explain wider effects beside
+the action before committing. Keep authored prerequisites intact and let
+the reader restore hidden inputs from the surviving entry.
 
 Show **Also requires** for proven additional conditions on a direct
 relationship. Keep alternative and uncertain cases in full. Graph uses

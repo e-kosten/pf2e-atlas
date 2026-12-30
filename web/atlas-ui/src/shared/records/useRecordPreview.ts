@@ -239,11 +239,26 @@ export function useRecordPreview(
 
   const clearSession = useCallback(
     (reason: ReferenceHelpCloseReason, preserveHistory = false) => {
+      const quick = graphSession.current?.origin.quickRead;
       const returnOwner = returnToOwner.current ?? returnAfterClose.current;
       returnToOwner.current = undefined;
-      returnAfterClose.current = reason === "return" ? returnOwner : undefined;
+      returnAfterClose.current =
+        reason === "return"
+          ? quick
+            ? () => {
+                quick.update("return");
+                returnOwner?.("return");
+              }
+            : returnOwner
+          : undefined;
+      if (reason === "navigate") quick?.update(reason);
       graphReturnFocus.current = null;
-      if (!returnOwner && reason === "return" && opener.current?.isConnected) {
+      if (
+        !quick &&
+        !returnOwner &&
+        reason === "return" &&
+        opener.current?.isConnected
+      ) {
         if (graphSession.current) graphReturnFocus.current = opener.current;
         else opener.current.focus({ preventScroll: true });
       }
@@ -314,6 +329,14 @@ export function useRecordPreview(
       retireContext(false);
     }
   }, [generationChanged, retireContext]);
+
+  // Keep the opening picker covered throughout nested reference visits.
+  // Its normal return runs only after the closing frame is gone.
+  useLayoutEffect(() => {
+    const read = graphSession.current?.origin.quickRead;
+    if (generationChanged) read?.update("navigate");
+    else if (showDrawer) read?.update("presented");
+  }, [frame, generationChanged, showDrawer]);
 
   // The delayed drawer can be visible before the first document owns it.
   useLayoutEffect(() => {
@@ -573,7 +596,11 @@ export function useRecordPreview(
           (document.activeElement instanceof HTMLElement
             ? document.activeElement
             : null);
+        origin.quickRead?.update("pending", () => {
+          if (graphSession.current?.origin === origin) close();
+        });
         if (graph) {
+          if (!origin.quickRead) graph.origin.quickRead?.update("return");
           graph.origin = origin;
           graph.opener = graphOpener;
           replaceFrame(
@@ -651,6 +678,7 @@ export function useRecordPreview(
     },
     [
       activePending,
+      close,
       router,
       closing,
       commitFrame,

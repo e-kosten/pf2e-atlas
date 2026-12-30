@@ -1,6 +1,7 @@
 /* Fast reads open directly on results. Long reads show the normal delayed
    loading state in the same place as the results. */
-.progression-graph__quick-popover:has([data-waiting]) {
+.progression-graph__quick-popover:has([data-waiting]),
+.progression-graph__quick-popover:has([data-picker][inert]) {
   opacity: 0;
   pointer-events: none;
 }
@@ -89,7 +90,7 @@
   padding-inline: var(--space-control) 0;
   font-variant-numeric: tabular-nums;
 }
-/* Text actions have a fixed starting edge. Single actions sit beside Details. */
+/* Text actions have a fixed starting edge. Keep each row’s actions beside its add button. */
 .progression-graph__quick-row {
   display: flex;
   align-items: center;
@@ -106,7 +107,9 @@
 .progression-graph__quick-row button.progression-graph__next > svg {
   justify-self: center;
 }
-.progression-graph__quick-row .progression-graph__quick-info.ant-btn {
+.progression-graph__quick-row > :is([data-quick-read], .inline-icon-action) {
+  display: grid;
+  place-items: center;
   flex: 0 0 var(--quick-icon-width);
   color: var(--muted);
 }

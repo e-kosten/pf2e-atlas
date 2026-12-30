@@ -3,7 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Ellipsis,
-  Info,
+  Cable,
   ListChecks,
   Plus,
   X,
@@ -16,8 +16,12 @@ import {
   useRef,
   useState,
   type ReactNode,
+  type MouseEvent,
   type RefObject,
 } from "react";
+import { isPrimaryActivation } from "../../app/navigation";
+import { InlineIconButton } from "../ui/actions/InlineAction";
+import { ProgressionReadLink } from "./ProgressionRelationship";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import { LoadingStatus, useDelayedLoading } from "../ui/LoadingStatus";
@@ -241,6 +245,7 @@ type PickerActions = {
   expand: (key: string) => void;
   submit: (entries: readonly QuickEntry[], trigger: HTMLElement) => void;
   details: (entry: QuickEntry) => void;
+  read: (entry: QuickEntry, event: MouseEvent<HTMLElement>) => void;
 };
 
 // Ant handles dismissal and the portal. Position from the opening button
@@ -312,7 +317,7 @@ function QuickChoices({
   label: string;
   close: () => void;
 }) {
-  const { graph, operate, picker, inspect } = useGraphEdits();
+  const { graph, operate, picker, inspect, readChoice } = useGraphEdits();
   const { frame, quick, selected, preview } = graph;
   const { id, filter, checked, showingChecked, expanded, target, positionRef } =
     request;
@@ -413,6 +418,15 @@ function QuickChoices({
     input.current?.focus({ preventScroll: true });
   }, [positionRef]);
   useLayoutEffect(() => restore(), [sections, target]);
+  const reader = request.reader;
+  useLayoutEffect(() => {
+    if (reader?.state !== "return" || !list.current) return;
+    const book = list.current.querySelector<HTMLElement>(
+      '[data-quick-read="' + CSS.escape(reader.key) + '"] a',
+    );
+    list.current.scrollTop = positionRef.current.top;
+    (book ?? input.current ?? anchor.current)?.focus({ preventScroll: true });
+  }, [anchor, positionRef, reader]);
   const committed =
     request.commit?.version === request.version ? request.commit : undefined;
   useLayoutEffect(() => {
@@ -436,6 +450,20 @@ function QuickChoices({
   if (!frame) return null;
   const actions: PickerActions = {
     details,
+    read: ({ navigation, key, title, target }, event) => {
+      if (!readChoice || !navigation || !isPrimaryActivation(event)) return;
+      event.preventDefault();
+      if (pending) return;
+      const trigger = event.currentTarget;
+      trigger.focus({ preventScroll: true });
+      remember();
+      readChoice(navigation.record_key, trigger, navigation, undefined, {
+        kind: "progression-graph",
+        linkKey: key,
+        rememberHandoff: remember,
+        quickRead: { navigation, label: title, target, update: picker.read(key) },
+      });
+    },
     request,
     pending,
     toggle: (rows) => {
@@ -491,11 +519,13 @@ function QuickChoices({
       className="progression-graph__quick-panel"
       data-waiting={!reveal || undefined}
       data-picker={id}
+      inert={reader?.state === "presented"}
       role="dialog"
       aria-label={"Add connections for " + label}
       onKeyDownCapture={(event) => {
         if (
           event.key === "Escape" &&
+          reader?.state !== "pending" &&
           event.currentTarget.contains(event.target as Node)
         ) {
           event.preventDefault();
@@ -930,12 +960,19 @@ function ConnectionRow({
             <Plus size={15} aria-hidden />
           </button>
         )}
-        {!checked && (
-          <PaneIconButton
-            className="progression-graph__quick-info"
-            icon={<Info size={15} aria-hidden />}
-            label={"Details for " + title}
-            title="Inspect without adding"
+        {!checked && entry.navigation && (
+          <span data-quick-read={key}>
+            <ProgressionReadLink
+              navigation={entry.navigation}
+              label={"Read " + title}
+              onClick={(event) => actions.read(entry, event)}
+            />
+          </span>
+        )}
+        {!checked && entry.connection && (
+          <InlineIconButton
+            icon={<Cable size={15} aria-hidden />}
+            label={"Inspect connection for " + title}
             disabled={pending}
             onClick={() => actions.details(entry)}
           />

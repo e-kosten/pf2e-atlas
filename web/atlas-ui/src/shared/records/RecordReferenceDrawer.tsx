@@ -6,7 +6,12 @@ import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
 import { ConfigProvider, Spin } from "antd";
 import { GitFork, ListTree } from "lucide-react";
-import { recordProgressionDestination } from "../../app/destinations";
+import { sameSelection } from "../filters/linkPredicates";
+import type { GraphQuickRead } from "./PreparedContent";
+import {
+  progressionDestination,
+  recordProgressionDestination,
+} from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { PaneIconLink } from "../ui/actions/PaneAction";
 import { useId, useRef, useState } from "react";
@@ -237,6 +242,17 @@ export function RecordReferenceDrawer({
                   secondaryActions={
                     <>
                       {secondaryActions}
+                      {origin?.quickRead &&
+                        detail &&
+                        !unavailable &&
+                        onGraphHandoff &&
+                        sameSelection(origin.quickRead.navigation, detail.selected) && (
+                          <QuickExplore
+                            read={origin.quickRead}
+                            detail={detail}
+                            handoff={onGraphHandoff}
+                          />
+                        )}
                       {origin?.kind === "progression-list" &&
                         detail?.progression &&
                         detail.record.record_key !== visibleOwnerRecordKey && (
@@ -347,6 +363,38 @@ export function RecordReferenceDrawer({
         )}
       </section>
     </Drawer>
+  );
+}
+
+function QuickExplore({
+  read,
+  detail,
+  handoff,
+}: {
+  read: GraphQuickRead;
+  detail: RecordDetailView;
+  handoff: (navigate: () => void) => boolean;
+}) {
+  const router = useRouter();
+  const contextual = useContextualReader();
+  const rejected = useRejectedReferenceGeneration(detail.artifact_generation);
+  if (!read.target || rejected) return null;
+  const destination = progressionDestination(read.target, "graph");
+  return (
+    <PaneIconLink
+      outlined
+      size="middle"
+      label={"Explore from " + read.label}
+      icon={<GitFork size={16} aria-hidden />}
+      href={destinationHref(destination, router)}
+      target={contextual ? "_blank" : undefined}
+      rel={contextual ? "noopener" : undefined}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        if (handoff(() => void navigateDestination(destination, undefined, router)))
+          event.preventDefault();
+      }}
+    />
   );
 }
 

@@ -1286,7 +1286,7 @@ test("can read a specific offer before drawing it and returns focus to that offe
   const canvas = page.locator(".progression-graph__viewport");
   await expect(canvas.locator(".x6-edge")).toHaveCount(0);
   const offer = providers.getByRole("button", {
-    name: "Details for Wrestler archetype feats",
+    name: "Inspect connection for Wrestler archetype feats",
     exact: true,
   });
   const wrestler = providers
@@ -1469,10 +1469,13 @@ test("keeps a late target offer on its pool while a different card is selected",
       graphEntry(page).getByRole("heading", { name: "Battle Medicine" }),
     ).toBeVisible();
     await canvas.getByRole("button", { name: /^Doctor.s Visitation/ }).press("Enter");
-    await (
-      await openQuick(page)
-    )
-      .getByRole("button", { name: "Details for Medic archetype feats" })
+    await expect(
+      graphEntry(page).getByRole("heading", { name: "Doctor's Visitation" }),
+    ).toBeVisible();
+    const picker = await openQuick(page, "Doctor's Visitation");
+    await picker.getByRole("textbox").fill("Medic archetype feats");
+    await picker
+      .getByRole("button", { name: "Inspect connection for Medic archetype feats" })
       .press("Enter");
     await expect(details.getByText("Offers at level 6", { exact: true })).toBeVisible();
     await expect(details.getByText("Printed level 4", { exact: true })).toBeVisible();
@@ -1989,13 +1992,7 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   }
   await expect(edges).toHaveCount(edgeCount);
   expect(await height()).toBe(before);
-  await picker
-    .getByRole("button", { name: "Details for Field Medic", exact: true })
-    .click();
-  const details = page.getByRole("complementary", {
-    name: "Selected graph connection",
-  });
-  const fieldMedic = details.getByRole("link", {
+  const fieldMedic = picker.getByRole("link", {
     name: "Read Field Medic",
     exact: true,
   });

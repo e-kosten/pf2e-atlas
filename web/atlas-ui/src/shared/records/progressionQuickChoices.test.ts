@@ -44,6 +44,39 @@ function source(id: string, rows: InspectedChoice[], pending = false): QuickSour
   };
 }
 
+it("keeps the book address independent from the graph destination and preserves extra evidence", () => {
+  const items = new Map<string, GraphItem>([
+    ["slot", { kind: "record", label: "General feat", target: owner("slot") }],
+  ]);
+  const row = member("Elf");
+  const project = () =>
+    quickSections("slot", source("slot", [row]), items)[0].entries[0];
+  expect(project()).toMatchObject({ connection: true, navigation: undefined });
+  const { choice } = row;
+  if (choice.kind !== "access") throw new Error("Expected a member");
+  choice.read = {
+    record_key: "elf",
+    embedded_path: [],
+    field: null,
+    passage: null,
+    source_fingerprint: null,
+  };
+  choice.item.linkTarget = { kind: "pool", key: "elf-feats", visit_scope: "scoped" };
+  expect(project()).toMatchObject({
+    navigation: choice.read,
+    target: choice.item.linkTarget,
+    connection: false,
+  });
+  choice.route.notes = ["Only at this level"];
+  expect(project().connection).toBe(true);
+  delete choice.route.notes;
+  choice.memberLevel = 7;
+  expect(project().connection).toBe(true);
+  choice.memberLevel = 1;
+  row.occurrences = [choice, { ...choice, id: "other" }];
+  expect(project().connection).toBe(true);
+});
+
 it("preserves a partial level's identity and checked rows when more levels arrive", () => {
   const items = new Map<string, GraphItem>([
     ["slot", { kind: "record", label: "General feat", target: owner("slot") }],

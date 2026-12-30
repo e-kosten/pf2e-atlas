@@ -649,6 +649,138 @@ test("a stacked card opens its own removal menu by keyboard and pointer", async 
   await expect(stackedCards(page, 2).and(feat)).toHaveCount(1);
 });
 
+test("a quick-add book retains the filtered list across delayed, nested and history reads", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  const url = page.url();
+  // A fresh URL has no navigation state supplying a stable graph visit.
+  await page.goto(root);
+  await page.goto(url);
+  const panel = await openQuick(page, "Fighter · General feat · Level 7");
+  const filter = panel.getByRole("textbox");
+  const read = panel.getByRole("link", { name: "Read Numb to Death" });
+  await filter.fill("Numb");
+  await expect(read).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: /Inspect connection for Numb/ }),
+  ).toHaveCount(0);
+  const detail = "**/api/records/detail";
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route(detail, async (route) => {
+    await gate;
+    await route.continue();
+  });
+  const pending = page.waitForRequest(detail);
+  await read.press("Enter");
+  await pending;
+  await expect(read).toBeFocused();
+  await read.press("Escape");
+  release();
+  await expect(read).toBeFocused();
+  await page.unroute(detail);
+  await read.click();
+  const drawer = page.getByRole("dialog", { name: "Numb to Death", exact: true });
+  const explore = drawer.getByRole("link", { name: "Explore from Numb to Death" });
+  await expect(explore).toHaveAttribute("href", /scope=.*view=graph/);
+  await expect(panel).toHaveJSProperty("inert", true);
+  await drawer.getByRole("link", { name: "Diehard", exact: true }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Diehard", exact: true }),
+  ).toBeVisible();
+  await expect(explore).toHaveCount(0);
+  await page.goBack();
+  await expect(explore).toBeVisible();
+  await page.goBack();
+  await expect(read).toBeFocused();
+  await expect(filter).toHaveValue("Numb");
+  await page.goForward();
+  await expect(explore).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(read).toBeFocused();
+  await expect(card(page, "Numb to Death")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(panel).toBeHidden();
+});
+
+test("quick-add lets a second book replace a pending read and keeps the original graph", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const panel = await openQuick(page, "Fighter · General feat · Level 7");
+  await panel.getByRole("textbox").fill("Additional");
+  const first = panel.getByRole("link", { name: "Read Additional Lore" });
+  const second = panel.getByRole("link", { name: "Read Additional Circus Trick" });
+  await expect(first).toHaveAttribute("href", /records/);
+  await expect(second).toBeVisible();
+  const detail = "**/api/records/detail";
+  const blocked = Promise.withResolvers<void>();
+  await page.route(
+    detail,
+    async (route) => {
+      await blocked.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const pending = page.waitForRequest(detail);
+    await first.press("Enter");
+    await pending;
+    await second.press("Enter");
+    const drawer = page.getByRole("dialog", {
+      name: "Additional Circus Trick",
+      exact: true,
+    });
+    await expect(drawer).toBeVisible();
+    blocked.resolve();
+    await expect(
+      drawer.getByRole("link", { name: "Explore from Additional Circus Trick" }),
+    ).toHaveAttribute("href", /scope=/);
+    await page.keyboard.press("Escape");
+    await expect(second).toBeFocused();
+    await expect(card(page, "Additional Lore")).toHaveCount(0);
+    await expect(card(page, "Additional Circus Trick")).toHaveCount(0);
+  } finally {
+    blocked.resolve();
+  }
+});
+
+test("a narrow fullscreen picker restores scroll and focus after reading a choice", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  await page.getByRole("button", { name: "Open fullscreen graph" }).click();
+  const panel = await openQuick(page, "Fighter · General feat · Level 7");
+  await panel.getByRole("textbox").fill("a");
+  const list = panel.locator(".progression-graph__next-list");
+  const book = panel.getByRole("link", { name: "Read Natural Medicine", exact: true });
+  await book.scrollIntoViewIfNeeded();
+  await expect(book).toBeInViewport();
+  const top = await list.evaluate((el) => el.scrollTop);
+  expect(top).toBeGreaterThan(0);
+  await book.click();
+  const drawer = page.getByRole("dialog", { name: "Natural Medicine", exact: true });
+  await expect(drawer).toBeVisible();
+  await expect(panel).toHaveJSProperty("inert", true);
+  await page.keyboard.press("Escape");
+  await expect(book).toBeFocused();
+  await expect(list).toHaveJSProperty("scrollTop", top);
+  await expect(page.getByRole("dialog", { name: "Progression graph" })).toBeVisible();
+  await closeQuick(panel);
+});
+
 test("the graph inspector keeps read and connection icons beside the title and links beside their source", async ({
   page,
 }) => {
@@ -707,6 +839,32 @@ test("the starting slot stays while a choice pool and its unsupported branch can
   await button("Undo graph change").click();
   for (const name of ["Dedication feats", "Social Purview"])
     await expect(card(page, name)).toBeVisible();
+});
+
+test("the reverse path protects Social Purview and removes the unsupported branch in one edit", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1700, height: 1100 });
+  await openClass(page, "feats-srd:rNPeOwFZE5Ma18JJ", "graph");
+  await draw(page, "Dedication feats", "Social Purview");
+  await draw(page, "Herbalist Dedication", "Dedication feats");
+  await draw(page, "Natural Medicine", "Herbalist Dedication");
+  await page.getByRole("button", { name: "Fit View" }).click();
+  await card(page, "Natural Medicine").click();
+  await page.getByRole("button", { name: "Select cards to remove" }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Select Social Purview for removal" }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("checkbox", { name: "Select Dedication feats for removal" })
+    .check();
+  const panel = page.getByRole("region", { name: "Remove cards" });
+  await expect(panel).toContainText("Keeps Social Purview");
+  await panel.getByRole("button", { name: "Remove 3" }).click();
+  await expect(card(page, "Natural Medicine")).toHaveCount(0);
+  await expect(card(page, "Social Purview")).toBeVisible();
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(card(page, "Natural Medicine")).toBeVisible();
 });
 
 test("a prerequisite without an add button fits the checklist and restores from the rules", async ({

@@ -40,8 +40,19 @@ import {
   useSourceSectionSelection,
   type SourceContentLocation,
 } from "./SourceSectionSelectionContext";
-export type RecordReferenceOrigin = {
-  kind: "progression-list" | "progression-graph";
+export type GraphQuickRead = {
+  navigation: RecordNavigationView;
+  target?: import("../../app/progressionLocation").ProgressionTarget;
+  label: string;
+  update: (
+    state: "pending" | "presented" | "return" | "navigate",
+    cancel?: () => void,
+  ) => void;
+};
+export type RecordReferenceOrigin = (
+  | { kind: "progression-list"; quickRead?: never }
+  | { kind: "progression-graph"; quickRead?: GraphQuickRead }
+) & {
   linkKey: string;
   rememberHandoff: () => void;
 };

@@ -11,6 +11,7 @@ import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { appError } from "../../shared/feedback/errorMessages";
 import { getReadiness } from "../../api/atlasApi";
 import { canFocusTabElement, useDesktopTab } from "../../app/DesktopTabContext";
+import { contextualGraphVisit } from "../../app/contextualBack";
 import { AtlasLink } from "../../app/AtlasLink";
 import {
   progressionDestination,
@@ -66,7 +67,10 @@ export function ProgressionPage() {
   const route = useLocation();
   const location = progressionLocation(route.search);
   const entry = route.state.__TSR_key ?? route.href;
-  const visit = route.state.atlasProgressionVisit ?? entry;
+  // A book opened from a direct graph URL adds a same-address history
+  // entry. Keep the graph and its active picker mounted behind that reader.
+  const visit =
+    route.state.atlasProgressionVisit ?? contextualGraphVisit(router, route) ?? entry;
   const resultsOrigin = route.state.atlasProgressionResultsOrigin;
   const resultsVisit = route.state.atlasProgressionResultsVisit ?? entry;
   const results = (!location.invalid && location.results) || defaultResults;

@@ -4,8 +4,10 @@ import type { InspectedChoice } from "./progressionGraphInspection";
 import type { useProgressionGraph } from "./progressionGraphSession";
 import type { useGraphCanvasCommands } from "./useGraphCanvasCommands";
 import type { useQuickPicker } from "./useQuickPicker";
+import type { RecordReferenceHandler } from "./PreparedContent";
 
 type Edits = {
+  readChoice?: RecordReferenceHandler;
   picker: ReturnType<typeof useQuickPicker>;
   graph: ReturnType<typeof useProgressionGraph>;
   operate: ReturnType<typeof useGraphCanvasCommands>["operate"];

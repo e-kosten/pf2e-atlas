@@ -147,6 +147,52 @@ function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
   );
 }
 
+// A readable member or simple prerequisite has no separate relationship
+// to explain. Keep the inspector available whenever a route adds evidence.
+export function quickConnection(row: InspectedChoice) {
+  const { choice, relatedOffers, occurrences } = row;
+  if (
+    relatedOffers?.length ||
+    (occurrences?.length ?? 0) > 1 ||
+    (choice.variants?.length ?? 0) > 1 ||
+    choice.distinction
+  )
+    return true;
+  if (choice.kind !== "access")
+    return Boolean(
+      choice.group ||
+      choice.qualified ||
+      choice.alternative ||
+      !directRecord(choice.clause) ||
+      (choice.kind === "dependent" && choice.item.qualifications?.length),
+    );
+
+  const { route, action } = choice;
+  if (
+    choice.contribution ||
+    choice.supplier ||
+    choice.comparison ||
+    choice.alternate ||
+    choice.item.qualifications?.length ||
+    choice.item.rank != null ||
+    route.notes?.length ||
+    route.path?.via ||
+    action?.qualifications?.length ||
+    action?.step?.member_routes?.length ||
+    (choice.memberLevel != null && choice.memberLevel !== choice.item.level)
+  )
+    return true;
+  // A member's printed prerequisites are already in its book. An
+  // independent slot still uses the decision role for each ordinary answer.
+  if (
+    route.kind === "build_link" &&
+    choice.item.target?.kind === "record" &&
+    (route.role === "membership" || route.path?.evidence?.kind === "member")
+  )
+    return false;
+  return route.kind !== "reference" || !!choice.optionRequirements?.length;
+}
+
 function describeChoice(
   subject: GraphItem,
   direction: GraphDirection,

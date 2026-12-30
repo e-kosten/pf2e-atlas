@@ -1,3 +1,4 @@
+import { openQuick } from "./progressionGraph";
 import {
   catalogOffer,
   catalogOptions,
@@ -2972,8 +2973,13 @@ test("shows the declared specialization in List and Graph when the receiving fla
   await page.goto(clown + "&view=list");
   await expect(page.getByText("Comedy (preselected)", { exact: true })).toBeVisible();
   await page.goto(clown + "&view=graph");
-  await page
-    .getByRole("button", { name: "Details for Virtuosic Performer", exact: true })
+  const performer = await openQuick(page);
+  await performer.getByRole("textbox").fill("Virtuosic Performer");
+  await performer
+    .getByRole("button", {
+      name: "Inspect connection for Virtuosic Performer",
+      exact: true,
+    })
     .press("Enter");
   const details = page.getByRole("complementary", {
     name: "Selected graph connection",
@@ -2991,8 +2997,13 @@ test("keeps two evolution conditions distinct within one source section", async 
     await page.goto(
       "/characters/progression?record=heritages%3AWyw1tkO0e199Wm8o&view=graph",
     );
-    await page
-      .getByRole("button", { name: `Details for ${title}`, exact: true })
+    const picker = await openQuick(page);
+    await picker.getByRole("textbox").fill(title);
+    await expect(
+      picker.getByRole("link", { name: "Read " + title, exact: true }),
+    ).toBeVisible();
+    await picker
+      .getByRole("button", { name: `Inspect connection for ${title}`, exact: true })
       .click();
     const details = page.getByRole("complementary", {
       name: "Selected graph connection",

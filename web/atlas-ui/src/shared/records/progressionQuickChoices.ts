@@ -6,6 +6,7 @@ import { isComparison, subjectId } from "./progressionGraphModel";
 import {
   contributionSections,
   inspectorRowPresentation,
+  quickConnection,
   levelSections,
   sectionOptions,
   type InspectedChoice,
@@ -23,6 +24,9 @@ export type QuickEntry = {
   title: string;
   details: string;
   leadsTo?: string;
+  navigation?: RowPresentation["navigation"];
+  target?: RowPresentation["target"];
+  connection: boolean;
   addition: GraphAddition;
 };
 
@@ -190,6 +194,9 @@ export function quickSections(
         const direct = available.map(({ row, presentation }) => ({
           key: JSON.stringify([path, choiceKey(row)]),
           title: presentation.label,
+          navigation: presentation.navigation,
+          target: presentation.target,
+          connection: !presentation.navigation || quickConnection(row),
           leadsTo: optionSummary(presentation.optionCount),
           details: entryDetails(
             presentation,
