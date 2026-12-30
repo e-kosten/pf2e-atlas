@@ -24,6 +24,29 @@ const page = {
   record_routes: [],
   next_offset: null,
 };
+const direct = {
+  id: "answer",
+  title: "Answer",
+  context: [],
+  navigation: {
+    record_key: "answer",
+    embedded_path: [],
+    field: null,
+    passage: null,
+    source_fingerprint: null,
+  },
+  routes: [
+    {
+      kind: "offer",
+      id: "offer",
+      label: "Offer",
+      provider: target.record_key,
+      target: "answer",
+      mechanism: { kind: "build_choice", picks: 1 },
+    },
+  ],
+  requirements: { kind: "included", tree: [], witnesses: [] },
+} satisfies import("../../generated/atlas").ProgressionAccessEntryView;
 function setup() {
   const client = new QueryClient();
   const demand = new DirectionDemand(client, "g");
@@ -69,14 +92,17 @@ it("reuses a covered first page with an independent nested continuation and only
       evidence: {
         outgoing: {
           ...page,
-          decisions: { direct_options: { entries: [], next_offset: 12 } },
+          decisions: { direct_options: { entries: [direct], next_offset: 1 } },
         },
       },
     },
     { ...second, evidence: {} },
   );
   const next = new DirectionDemand(client, "g");
-  next.page(target, "graph", "down", read);
+  expect(next.page(target, "graph", "down", read)).toMatchObject({
+    kind: "graph",
+    page: { decisions: { direct_options: { entries: [direct], next_offset: 1 } } },
+  });
   expect(next.repairs.size).toBe(0);
   for (let i = 0; i < 2; i++) next.page(second, "graph", "down", read);
   expect([...next.repairs.values()]).toEqual([read]);
@@ -129,6 +155,40 @@ it("discards detached replies and rejects stale or mismatched visits without aut
 
 it.each([
   { outgoing: { ...page, links: undefined } },
+  {
+    outgoing: {
+      ...page,
+      decisions: { direct_options: { entries: [], next_offset: 12 } },
+    },
+  },
+  ...[
+    { qualifications: {} },
+    { qualifications: [null] },
+    { routes: [{ ...direct.routes[0], notes: [{}] }] },
+    ...[
+      undefined,
+      { kind: "selectable" },
+      { kind: "multiclass_feat" },
+      { kind: "unexpected" },
+    ].map((mechanism) => ({
+      routes: [{ ...direct.routes[0], mechanism }],
+    })),
+  ].map((change) => ({
+    outgoing: {
+      ...page,
+      decisions: {
+        direct_options: { entries: [{ ...direct, ...change }], next_offset: null },
+      },
+    },
+  })),
+  {
+    incoming: {
+      ...page,
+      record_routes: [
+        { ...direct, requirements: [], witnesses: [], qualifications: {} },
+      ],
+    },
+  },
   {
     incoming: {
       ...page,

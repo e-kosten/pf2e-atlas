@@ -604,6 +604,24 @@ test("Elf draws two genuine collections and the adopted ancestry trace has an in
   await expect(
     inspector(page).getByRole("link", { name: "Browse all Elf feats", exact: true }),
   ).toHaveCount(0);
+  const adopted = await quickEntry(page, "Adopted Ancestry");
+  const condition = /^Choose a common ancestry or one you have access to/;
+  await expect(adopted).toContainText("Through Choose an ancestry");
+  const book = adopted.getByRole("link", {
+    name: "Preview Adopted Ancestry",
+    exact: true,
+  });
+  await book.click();
+  const rule = page
+    .getByRole("dialog", { name: "Adopted Ancestry", exact: true })
+    .getByRole("region", { name: "Connection rule", exact: true });
+  await expect(
+    rule.getByText("Through Choose an ancestry", { exact: true }),
+  ).toBeVisible();
+  await expect(rule.getByText(condition)).toHaveCount(1);
+  await expect(rule).not.toContainText("Available through");
+  await page.keyboard.press("Escape");
+  await expect(book).toBeFocused();
   await drawGraph(page, "Adopted Ancestry");
   await expect(card(page, "Choose an ancestry")).toHaveCount(1);
   await expect(card(page, "Elf feats")).toHaveCount(1);

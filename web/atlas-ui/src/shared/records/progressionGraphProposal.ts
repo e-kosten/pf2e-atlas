@@ -1,5 +1,11 @@
 import {
   addGraphChoices,
+  collapseGraphBranch,
+  cutGraph,
+  hideOtherBranches,
+  restoreGraphInput,
+  expandGraphBranch,
+  type GraphBranchPage,
   choiceConnector,
   choiceConnectors,
   placedPrerequisite,
@@ -19,23 +25,106 @@ import type { GraphFrame } from "./progressionGraphTransition";
 import { inspectorRowNode, type InspectedChoice } from "./progressionGraphInspection";
 
 export type GraphAddition = {
-  id: string;
-  owner: ProgressionTarget;
-  preview?: GraphItem;
   direction: GraphDirection;
   row: InspectedChoice;
 };
+
+export type BranchEdit =
+  | { kind: "collapse-up" | "hide"; id: string }
+  | { kind: "collapse-down"; id: string; choices?: readonly GraphChoice[] };
+
+export type RemovalEdit =
+  | BranchEdit
+  | { kind: "remove-card"; id: string }
+  | { kind: "remove-selection"; id: string; nodes: readonly string[] }
+  | { kind: "remove-connection"; id: string; use: string }
+  | { kind: "remove-group"; id: string; uses: readonly string[]; groupSize: number }
+  | { kind: "remove-reference"; id: string; choice: GraphChoice };
+
+export type GraphEdit =
+  | RemovalEdit
+  | {
+      kind: "add" | "draw-line";
+      id: string;
+      direction: GraphDirection;
+      choice: GraphChoice;
+    }
+  | {
+      kind: "add-rows";
+      id: string;
+      owner: ProgressionTarget;
+      additions: readonly GraphAddition[];
+    }
+  | { kind: "incoming"; id: string; page: GraphBranchPage }
+  | { kind: "unpin" | "restore"; id: string; key: string };
+
+export function expansionDirection(edit: GraphEdit) {
+  switch (edit.kind) {
+    case "incoming":
+      return "up";
+    case "draw-line":
+    case "add":
+      return edit.direction;
+    case "add-rows":
+      return edit.additions.every((a) => a.direction === "up") ? "up" : "down";
+  }
+}
+
+export function editKey(edit: GraphEdit) {
+  const { kind, id } = edit;
+  switch (edit.kind) {
+    case "draw-line":
+    case "add":
+    case "remove-reference":
+      return JSON.stringify([kind, id, edit.choice.id]);
+    case "restore":
+    case "unpin":
+      return JSON.stringify([kind, id, edit.key]);
+    case "remove-group":
+      return JSON.stringify([kind, id, edit.uses]);
+    case "remove-selection":
+      return JSON.stringify([kind, id, edit.nodes]);
+    case "remove-connection":
+      return JSON.stringify([kind, id, edit.use]);
+    case "add-rows":
+      return JSON.stringify([
+        kind,
+        id,
+        edit.owner,
+        edit.additions.map((a) => [a.direction, a.row.choice.id]),
+      ]);
+    case "collapse-down":
+      return JSON.stringify([kind, id, edit.choices?.map((c) => c.id)]);
+    default:
+      return JSON.stringify([kind, id]);
+  }
+}
+
+// Layout-only changes keep the same logical frame version. All readers of
+// a given immutable canvas can share the same occurrence lookup.
+const indices = new WeakMap<
+  GraphFrame["canvas"],
+  ReturnType<typeof choiceConnectors>
+>();
+export function frameConnectors(frame: GraphFrame) {
+  let index = indices.get(frame.canvas);
+  if (!index) {
+    index = choiceConnectors(frame.canvas);
+    indices.set(frame.canvas, index);
+  }
+  return index;
+}
 
 export function removableCard(frame: GraphFrame, id: string) {
   return removableNode(frame.graph, id, frame.canvas.items.get(id));
 }
 
-export function proposedAddition(
+function proposedAddition(
   frame: GraphFrame,
   item: GraphItem,
   choices: readonly GraphChoice[],
 ) {
-  const painted = choiceConnectors(frame.canvas);
+  const painted = frameConnectors(frame);
   const missing = choices
     .map((c) => placedPrerequisite(frame.graph, c))
     .filter((c) => frame.graph.excluded?.has(c.id) || !choiceConnector(painted, c));
@@ -43,14 +132,15 @@ export function proposedAddition(
 }
 // Resolve every requested use against the same drawing. In particular a
 // newly supplied sibling must never become an independent origin by accident.
-export function proposedBatch(frame: GraphFrame, additions: readonly GraphAddition[]) {
-  const painted = choiceConnectors(frame.canvas);
-  const owners = new Map<string, Map<string, GraphChoice>>();
-  const items = new Map<string, GraphItem>();
-  for (const { id, row, preview } of additions) {
-    const item = frame.canvas.items.get(id) ?? preview;
-    if (!item || row.connector || row.via || row.represented) return;
-    items.set(id, item);
+export function proposedBatch(
+  frame: GraphFrame,
+  item: GraphItem,
+  additions: readonly GraphAddition[],
+) {
+  const painted = frameConnectors(frame);
+  const uses = new Map<string, GraphChoice>();
+  for (const { row } of additions) {
+    if (row.connector || row.via || row.represented) return;
     const resolved = (row.occurrences ?? [row.choice])
       .flatMap((c) => c.variants ?? [c])
       .map((c) => placedPrerequisite(frame.graph, c))
@@ -60,32 +150,104 @@ export function proposedBatch(frame: GraphFrame, additions: readonly GraphAdditi
           (frame.graph.excluded?.has(c.id) || !choiceConnector(painted, c)),
       );
     if (!resolved.length) return;
-    const uses = owners.get(id) ?? new Map<string, GraphChoice>();
     for (const c of resolved) uses.set(c.id, c);
-    owners.set(id, uses);
   }
-  let graph = frame.graph;
-  for (const id of [...owners.keys()].sort()) {
-    const uses = owners.get(id)!;
-    // The picker emits rows in service order even when checks were made in
-    // another order.
-    const choices = [...uses.values()];
-    graph = addGraphChoices(graph, items.get(id)!, choices, true, frame.graph) ?? graph;
-  }
-  if (graph !== frame.graph) return graph;
+  return uses.size ? addGraphChoices(frame.graph, item, uses.values()) : undefined;
 }
 
-export function addedBatchInputs(
-  frame: GraphFrame,
-  additions: readonly GraphAddition[],
-) {
-  const graph = proposedBatch(frame, additions);
-  if (!graph) return;
-  const destinations = new Set(
-    additions.map(({ row, direction }) => inspectorRowNode(row, direction)),
-  );
-  return extraInputs(frame, graph, destinations);
+export function proposalInputs(frame: GraphFrame, id: string, item: GraphItem) {
+  // Rows are immutable snapshots of the live catalog. Pagination and a
+  // different visit replace the row even if its label stays the same.
+  const subtitles = new WeakMap<GraphAddition, string | undefined>();
+  return (additions: readonly GraphAddition[]) => {
+    const single = additions.length === 1 ? additions[0] : undefined;
+    if (single && subtitles.has(single)) return subtitles.get(single);
+    // A simple offer only adds its destination. Contributions, variants,
+    // intermediates and prerequisite clauses still need the full projection.
+    if (
+      frame.canvas.items.has(id) &&
+      additions.every(({ row, direction }) =>
+        (row.occurrences ?? [row.choice]).every(
+          (c) =>
+            c.kind === "access" &&
+            !c.contribution &&
+            !c.comparison &&
+            !c.variants &&
+            !c.route.path?.via &&
+            (direction === "down" ? c.source : c.target) === id &&
+            (direction === "down" ? c.target : c.source) ===
+              inspectorRowNode(row, direction),
+        ),
+      )
+    )
+      return "";
+    const graph = proposedBatch(frame, item, additions);
+    const extra =
+      graph &&
+      extraInputs(
+        frame,
+        graph,
+        new Set(
+          additions.map(({ row, direction }) => inspectorRowNode(row, direction)),
+        ),
+      );
+    if (single) subtitles.set(single, extra);
+    return extra;
+  };
 }
+
+export function proposeEdit(frame: GraphFrame, edit: GraphEdit, preview?: GraphItem) {
+  const { graph, contents, canvas } = frame;
+  const { id } = edit;
+  const item = canvas.items.get(id) ?? preview;
+  if (!item) return;
+  switch (edit.kind) {
+    case "draw-line":
+    case "add":
+      return proposedAddition(frame, item, [edit.choice]);
+    case "add-rows":
+      return proposedBatch(frame, item, edit.additions);
+    case "incoming":
+      return expandGraphBranch(graph, item, [edit.page]);
+    case "restore":
+      return restoreGraphInput(graph, edit.key);
+    case "unpin": {
+      if (!canvas.indirect?.has(edit.key)) return;
+      const drawnWitnesses = new Set(graph.drawnWitnesses);
+      if (drawnWitnesses.delete(edit.key)) return { ...graph, drawnWitnesses };
+      return;
+    }
+    case "remove-card":
+      return cutGraph(graph, { node: id });
+    case "remove-selection":
+      return cutGraph(graph, { nodes: edit.nodes });
+    case "remove-connection":
+      return cutGraph(graph, { uses: [edit.use] });
+    case "remove-group":
+      return cutGraph(graph, { uses: edit.uses });
+    case "remove-reference":
+      return collapseGraphBranch(graph, id, "down", contents, canvas, [edit.choice]);
+    case "collapse-up":
+      return collapseGraphBranch(graph, id, "up", contents, canvas);
+    case "collapse-down":
+      return collapseGraphBranch(graph, id, "down", contents, canvas, edit.choices);
+    case "hide":
+      return hideOtherBranches(graph, id, contents, canvas);
+  }
+}
+
+export function planRemoval(frame: GraphFrame, edit: RemovalEdit) {
+  const graph = proposeEdit(frame, edit);
+  if (!graph) return;
+  const whole =
+    edit.kind === "remove-card" ||
+    edit.kind === "remove-selection" ||
+    edit.kind === "remove-connection" ||
+    edit.kind === "remove-group";
+  const effects = removalEffects(frame, graph, edit.id, whole);
+  return { version: frame.version, graph, edit, effects };
+}
+export type RemovalPlan = NonNullable<ReturnType<typeof planRemoval>>;
 
 function extraInputs(
   frame: GraphFrame,

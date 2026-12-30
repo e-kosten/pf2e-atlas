@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { removalEffects } from "./progressionGraphProposal";
+import {
+  planRemoval,
+  expansionDirection,
+  type GraphEdit,
+  type RemovalPlan,
+} from "./progressionGraphProposal";
 import { cardIdForControl } from "./progressionGraphCards";
 import { displayedCard } from "./progressionGraphDisplay";
 import { restoreGraphCardFocus } from "./ProgressionGraphCanvas";
 import type { ListTarget } from "./ProgressionListLayout";
-import type { GraphChoice } from "./progressionGraphModel";
-import type {
-  GraphAction,
-  GraphScope,
-  useProgressionGraph,
-} from "./progressionGraphSession";
+import type { useProgressionGraph } from "./progressionGraphSession";
 import type { GraphFrame } from "./progressionGraphTransition";
 import type { ExpansionFraming } from "./progressionGraphCamera";
 import { accessSection } from "./progressionSections";
@@ -139,7 +139,7 @@ export function useGraphCanvasCommands({
   }
   const [confirmation, setConfirmation] = useState<{
     version: symbol;
-    effects: ReturnType<typeof removalEffects>;
+    effects: RemovalPlan["effects"];
     groupSize?: number;
     run: () => void;
     trigger: HTMLElement;
@@ -150,116 +150,103 @@ export function useGraphCanvasCommands({
     // removes that control, the regular card/inspector fallback takes over.
     trigger?.focus({ preventScroll: true });
   }
-  function operate(
-    id: string,
-    action: GraphAction,
-    trigger: HTMLElement,
-    choice?: GraphChoice,
-    scope?: GraphScope,
-  ) {
-    if (
-      frame &&
-      (action === "remove" || action === "collapse-up" || action === "collapse-down")
-    ) {
-      const proposal = graph.propose(id, action, scope);
-      if (!proposal) return;
-      const effects = removalEffects(frame, proposal, id, action === "remove");
-      if (effects.wider && !scope?.nodes) {
-        setConfirmation({
-          effects,
-          groupSize: scope?.groupSize,
-          version: frame.version,
-          trigger,
-          run: () => {
-            closeConfirmation(trigger);
-            apply(
-              id,
-              action,
-              trigger,
-              choice,
-              scope ? { ...scope, version: frame.version } : undefined,
-            );
-          },
-        });
-        return;
-      }
+  function operate(command: GraphEdit | RemovalPlan, trigger: HTMLElement) {
+    if (!frame) return;
+    if ("edit" in command) {
+      if (command.version === frame.version) apply(command, trigger);
+      return;
     }
-    apply(id, action, trigger, choice, scope);
+    switch (command.kind) {
+      case "add-rows":
+      case "draw-line":
+      case "add":
+      case "incoming":
+      case "restore":
+      case "unpin":
+      case "hide":
+        apply(command, trigger);
+        return;
+    }
+    const plan = planRemoval(frame, command);
+    if (!plan) return;
+    if (plan.effects.wider) {
+      setConfirmation({
+        effects: plan.effects,
+        groupSize: command.kind === "remove-group" ? command.groupSize : undefined,
+        version: plan.version,
+        trigger,
+        run: () => {
+          closeConfirmation(trigger);
+          apply(plan, trigger);
+        },
+      });
+      return;
+    }
+    apply(plan, trigger);
   }
-  function apply(
-    id: string,
-    action: GraphAction,
-    trigger: HTMLElement,
-    choice?: GraphChoice,
-    scope?: GraphScope,
-  ) {
-    const expanding = action === "up" || action === "down";
+  function apply(command: GraphEdit | RemovalPlan, trigger: HTMLElement) {
+    const edit = "edit" in command ? command.edit : command;
+    const { id } = edit;
+    const direction = expansionDirection(edit);
+    const expanding = !!direction;
     if (!expanding) registerCameraIntent();
     const intent = cameraIntent.current;
     const hadFocus = document.activeElement === trigger;
-    graph.operate(
-      id,
-      action,
-      (before, after) => {
-        if (expanding) queueExpansion(id, intent, before, after);
-        if (scope?.additions?.length) {
-          const { additions } = scope;
-          onPickerAdd(
-            after.version,
-            additions.length === 1
-              ? "Added " + additions[0].row.choice.label
-              : "Added " + additions.length + " connections",
-          );
-        }
-        // Drawing a focused incoming member opens its exact group. Keep a
-        // bulk draw across unrelated groups on the original subject.
-        const focusedChoice =
-          choice ??
-          (scope?.additions?.length === 1
-            ? scope.additions[0]?.row.choice
-            : scope?.choices.length === 1
-              ? scope.choices[0]
-              : undefined);
-        if (
-          intent === cameraIntent.current &&
-          (!scope?.owner || graph.selected === id) &&
-          action === "up" &&
-          focusedChoice?.kind === "access" &&
-          focusedChoice.contribution &&
-          after.canvas.items.has(focusedChoice.source)
-        ) {
-          const { contribution, source, route } = focusedChoice;
-          pendingTarget.current = {
-            subject: source,
-            section: accessSection(route, false, focusedChoice.fromLink).key,
-            focus: {
-              decision: contribution.decision_id,
-              group: contribution.group_id,
-              member: route.id,
-            },
-            explicit: true,
-          };
-          return;
-        }
-        const active = document.activeElement;
-        const focused =
-          active === document.body && hadFocus
-            ? trigger
-            : active instanceof HTMLElement
-              ? active
-              : undefined;
-        if (!focused || !activeBody.current?.contains(focused)) return;
-        const picker = focused.closest<HTMLElement>("[data-picker]")?.dataset.picker;
-        focusBeforeChange.current = {
-          element: focused,
-          picker,
-          card: picker || scope?.groupSize ? id : cardIdForControl(focused),
+    graph.operate(command, (before, after) => {
+      if (expanding) queueExpansion(id, intent, before, after);
+      if (edit.kind === "add-rows") {
+        const { additions } = edit;
+        onPickerAdd(
+          after.version,
+          additions.length === 1
+            ? "Added " + additions[0].row.choice.label
+            : "Added " + additions.length + " connections",
+        );
+      }
+      // Drawing a focused incoming member opens its exact group. Keep a
+      // bulk draw across unrelated groups on the original subject.
+      const focusedChoice =
+        edit.kind === "add" || edit.kind === "draw-line"
+          ? edit.choice
+          : edit.kind === "add-rows" && edit.additions.length === 1
+            ? edit.additions[0].row.choice
+            : undefined;
+      if (
+        intent === cameraIntent.current &&
+        (edit.kind !== "add-rows" || graph.selected === id) &&
+        direction === "up" &&
+        focusedChoice?.kind === "access" &&
+        focusedChoice.contribution &&
+        after.canvas.items.has(focusedChoice.source)
+      ) {
+        const { contribution, source, route } = focusedChoice;
+        pendingTarget.current = {
+          subject: source,
+          section: accessSection(route, false, focusedChoice.fromLink).key,
+          focus: {
+            decision: contribution.decision_id,
+            group: contribution.group_id,
+            member: route.id,
+          },
+          explicit: true,
         };
-      },
-      choice,
-      undefined,
-      scope,
-    );
+        return;
+      }
+      const active = document.activeElement;
+      const focused =
+        active === document.body && hadFocus
+          ? trigger
+          : active instanceof HTMLElement
+            ? active
+            : undefined;
+      if (!focused || !activeBody.current?.contains(focused)) return;
+      const picker = focused.closest<HTMLElement>("[data-picker]")?.dataset.picker;
+      focusBeforeChange.current = {
+        element: focused,
+        picker,
+        card: picker || edit.kind === "remove-group" ? id : cardIdForControl(focused),
+      };
+    });
   }
 
   return {

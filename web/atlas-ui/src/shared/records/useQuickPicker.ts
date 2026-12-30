@@ -1,11 +1,4 @@
-import {
-  useContext,
-  useMemo,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type RefObject,
-} from "react";
+import { useContext, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { useProgressionGraph } from "./progressionGraphSession";
 import type { ListTarget } from "./ProgressionListLayout";
 import type { PreviewTicket } from "./ProgressionQuickPreview";
@@ -77,12 +70,11 @@ export function useQuickPicker(graph: Graph) {
   const id = active?.id;
   const book = active?.reader?.state !== "return" ? active?.reader?.book : undefined;
   const preview = active?.rule ?? book;
-  const ids = useMemo(() => (id ? [id] : []), [id]);
   useLayoutEffect(() => {
-    if (!ids.length) return;
-    setDemand({ ids, preview });
+    if (!id) return;
+    setDemand({ id, preview });
     return () => setDemand(undefined);
-  }, [ids, preview, setDemand]);
+  }, [id, preview, setDemand]);
   const facts = graph.quickPreview;
   useLayoutEffect(() => {
     if (book && facts?.token === book.token) book.publish(facts.facts);

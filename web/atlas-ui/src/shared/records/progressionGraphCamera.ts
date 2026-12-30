@@ -5,7 +5,7 @@ import type {
   ProgressionEdge,
   ProgressionNode,
 } from "./progressionGraphLayout";
-import { displayedCard } from "./progressionGraphDisplay";
+import { displayedCard, displayedConnector } from "./progressionGraphDisplay";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 
 export type GraphViewport = { x: number; y: number; zoom: number };
@@ -188,31 +188,28 @@ export function frameGraphExpansion(
 ) {
   const origin = displayedCard(after, anchor);
   if (!origin) return;
-  const previousNodes = new Map(before.nodes.map((node) => [node.id, node]));
-  // Extracting a card redraws its share of the stem as a separate edge.
-  // Its original provider can be several screens away from the new branch.
-  const previousEdges = new Set(
-    before.edges.flatMap(({ id, group }) => [
-      id,
-      ...(group?.members.map(({ relation }) => relation.id) ?? []),
-    ]),
-  );
+  // Compare the actual relationships and cards. Forming or dissolving a
+  // stack can replace every painted edge and card without adding a branch.
   const related = new Set<string>();
-  for (const { id, source, target } of after.edges) {
-    if (previousEdges.has(id)) continue;
+  function includeNewConnection(id: string, source: string, target: string) {
+    if (displayedConnector(before, id)) return;
     related.add(source);
     related.add(target);
   }
+  for (const edge of after.edges) {
+    if (edge.group) {
+      for (const { relation } of edge.group.members)
+        includeNewConnection(relation.id, relation.source, relation.target);
+    } else includeNewConnection(edge.id, edge.fromRow ?? edge.source, edge.target);
+  }
+  const affected = (id: string) => related.has(id) || !displayedCard(before, id);
   const byExpansion = after.nodes.flatMap((node) => {
-    const old = previousNodes.get(node.id);
-    if (!old) return [node];
-    // Adding to an existing stack need not add an X6 node or another
-    // shared stem. Frame only the newly requested cards in the resized stack.
-    if (node.size.memberBoxes)
-      return [...node.size.memberBoxes.keys()].flatMap((id) =>
-        old.size.memberBoxes?.has(id) ? [] : [displayedCard(after, id)!],
-      );
-    return related.has(node.id) ? [node] : [];
+    if (node.data.kind !== "group") return affected(node.id) ? [node] : [];
+    const changed = node.data.members.filter(({ relation }) =>
+      affected(relation.target),
+    );
+    if (changed.length === node.data.members.length) return [node];
+    return changed.map(({ relation }) => displayedCard(after, relation.target)!);
   });
   if (!byExpansion.length) return;
   const bounds = viewportBounds(viewport);

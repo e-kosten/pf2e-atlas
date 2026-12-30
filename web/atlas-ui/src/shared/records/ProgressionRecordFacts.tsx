@@ -10,7 +10,7 @@ import { recordDestination } from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { matchesReadingSelection } from "./readingUrlNavigation";
 import { LoadingStatus } from "../ui/LoadingStatus";
-import { ActionCost } from "./ActionCost";
+import { ActionCost, hasActionGlyph } from "./ActionCost";
 import {
   ContentFields,
   contentFieldVisible,
@@ -194,7 +194,9 @@ export function ProgressionRecordBody({
       )}
       {body?.kind === "activity" && (
         <>
-          <ActionCost fact={body.value.action_cost} label="Activation" omitPassive />
+          {!(identityInHost && hasActionGlyph(body.value.action_cost)) && (
+            <ActionCost fact={body.value.action_cost} label="Activation" omitPassive />
+          )}
           {body.value.frequency.state !== "missing" &&
             !(hasDescription && body.value.frequency.value?.repeats_description) && (
               <FactLine

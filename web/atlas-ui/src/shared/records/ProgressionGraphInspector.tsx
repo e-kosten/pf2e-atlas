@@ -1,3 +1,4 @@
+import { displayedGroupEdge } from "./progressionGraphDisplay";
 import { Button, Input, Popover } from "antd";
 import { literalInputProps } from "../ui/forms/literalInputProps";
 import type { ProgressionEdge } from "./progressionGraphLayout";
@@ -100,7 +101,12 @@ export function GraphSources({ item }: { item: GraphItem }) {
                   ? { delay: loadingFeedbackDelay }
                   : false
               }
-              onClick={(e) => operate(graph.selected, "up", e.currentTarget, choice)}
+              onClick={(e) =>
+                operate(
+                  { kind: "add", id: graph.selected, direction: "up", choice },
+                  e.currentTarget,
+                )
+              }
             >
               Compare
             </Button>
@@ -197,11 +203,7 @@ export function GraphRequirements({
             size="small"
             aria-label={"Restore " + input.label}
             onClick={(e) =>
-              operate(owner, "restore", e.currentTarget, undefined, {
-                key,
-                choices: [],
-                version: frame.version,
-              })
+              operate({ kind: "restore", id: owner, key }, e.currentTarget)
             }
           >
             Restore
@@ -337,11 +339,10 @@ export function ConnectionActions({
             aria-label={"Remove connection for " + choice.label}
             icon={<Minus size={14} />}
             onClick={(event) =>
-              operate(edge.source, "collapse-down", event.currentTarget, undefined, {
-                key: choice.id,
-                choices: [choice],
-                version: frame.version,
-              })
+              operate(
+                { kind: "remove-reference", id: edge.source, choice },
+                event.currentTarget,
+              )
             }
           >
             Remove
@@ -364,12 +365,10 @@ export function ConnectionActions({
               aria-label={"Remove connection " + name}
               icon={<Minus size={14} />}
               onClick={(e) =>
-                operate(edge.source, "remove", e.currentTarget, undefined, {
-                  key,
-                  uses: [key],
-                  choices: [],
-                  exact: true,
-                })
+                operate(
+                  { kind: "remove-connection", id: edge.source, use: key },
+                  e.currentTarget,
+                )
               }
             >
               {uses.size === 1 ? "Remove connection" : "Remove"}
@@ -457,7 +456,7 @@ export function RemoveGroupConnections({
   const { graph, operate } = useGraphEdits();
   const removal = useGraphRemoval();
   const { frame } = graph;
-  const edge = frame?.layout.edges.find((e) => e.target === target && e.group);
+  const edge = frame && displayedGroupEdge(frame.layout, target);
   const group = edge?.group;
   if (!group) return null;
   const source = group.members[0]?.relation.source;
@@ -481,14 +480,10 @@ export function RemoveGroupConnections({
       aria-label={heading ? "Remove " + count + " " + name : "Remove " + name}
       icon={<Minus size={14} />}
       onClick={(event) => {
-        operate(source, "remove", event.currentTarget, undefined, {
-          key: edge.id,
-          choices: [],
-          uses: [...uses],
-          exact: true,
-          groupSize: count,
-          version: frame.version,
-        });
+        operate(
+          { kind: "remove-group", id: source, uses: [...uses], groupSize: count },
+          event.currentTarget,
+        );
       }}
     >
       Remove {count}
@@ -692,16 +687,15 @@ export function ConnectionChooser({
                   }
                   onClick={(e) =>
                     operate(
-                      selected,
-                      row.connector ? "unpin" : direction,
+                      row.connector
+                        ? { kind: "unpin", id: selected, key: row.choice.id }
+                        : {
+                            kind: "draw-line",
+                            id: selected,
+                            direction,
+                            choice: row.choice,
+                          },
                       e.currentTarget,
-                      row.choice,
-                      {
-                        key: row.choice.id,
-                        choices: [row.choice],
-                        exact: true,
-                        version: frame.version,
-                      },
                     )
                   }
                 >

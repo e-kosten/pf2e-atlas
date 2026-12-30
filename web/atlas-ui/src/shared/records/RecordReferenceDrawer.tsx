@@ -192,6 +192,10 @@ export function RecordReferenceDrawer({
       aria-labelledby={headingId}
       afterOpenChange={(open) => {
         if (open) {
+          // Forward can deliver a cached book before the drawer mounts its
+          // portal. Retry only an outstanding restore, never a live reading.
+          if (compact && readingHistory?.restoringHistory)
+            readingRef.restoreWhenReady();
           const target = heading.current;
           const active = target?.ownerDocument.activeElement;
           if (target && (active === anchor || active?.contains(target)))

@@ -2,12 +2,12 @@ import type { useProgressionGraph } from "./progressionGraphSession";
 import type { GraphDirection } from "./progressionGraphModel";
 import "./graphAddIndicator.css";
 
-type Graph = Pick<ReturnType<typeof useProgressionGraph>, "branches" | "frame">;
+type Graph = Pick<ReturnType<typeof useProgressionGraph>, "branches">;
 
 export function graphAddDirections(graph: Graph, id: string) {
   function available(direction: GraphDirection) {
     const state = graph.branches.get(id)?.get(direction);
-    return state?.status === "ready" || state?.status === "inspect";
+    return state === "available";
   }
   return { upstream: available("up"), downstream: available("down") };
 }

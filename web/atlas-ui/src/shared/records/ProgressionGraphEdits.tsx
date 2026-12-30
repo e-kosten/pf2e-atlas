@@ -32,7 +32,6 @@ import { ErrorNotice } from "../feedback/ErrorNotice";
 import { LoadingStatus, useDelayedLoading } from "../ui/LoadingStatus";
 import { literalInputProps } from "../ui/forms/literalInputProps";
 import { useGraphEdits } from "./progressionGraphEditContext";
-import { addedBatchInputs } from "./progressionGraphProposal";
 import {
   canPreviewChoice,
   quickLevelLimit,
@@ -86,7 +85,7 @@ export function CardMenu({
       return;
     }
     if (key === "remove") {
-      operate(id, key, element);
+      operate({ kind: "remove-card", id }, element);
     }
   };
   const menu = {
@@ -173,7 +172,7 @@ export function QuickAdd({ id, label }: { id: string; label: string }) {
   const request = picker.request?.id === id ? picker.request : undefined;
   const states = graph.branches.get(id);
   const exhausted =
-    states?.size && [...states.values()].every((s) => s.status === "exhausted");
+    states?.size && [...states.values()].every((s) => s === "exhausted");
   if (removal?.active || (!request && exhausted)) return null;
   const directions = graphAddDirections(graph, id);
   const description = graphAddDescription(directions);
@@ -345,7 +344,7 @@ function QuickChoices({
   }
   const rememberAtClose = useEffectEvent(remember);
   useLayoutEffect(() => () => rememberAtClose(), []);
-  const source = quick.get(id);
+  const source = quick?.id === id ? quick : undefined;
   const loading = !source || (source.pending && !source.ambiguous);
   const partial = source?.error || source?.ambiguous;
   // Let fast reads settle before showing an incomplete catalog. Once open,
@@ -553,7 +552,7 @@ function QuickChoices({
       change({ expanded: next, target: undefined });
     },
     submit: (rows, trigger) => {
-      if (!rows.length || pending) return;
+      if (!source || !rows.length || pending) return;
       picker.cancelPendingRead();
       // Save reading position before the session takes the one Undo snapshot.
       remember();
@@ -567,23 +566,13 @@ function QuickChoices({
           ? undefined
           : (options[index + 1] ?? options[index - 1])?.dataset.quickKey;
       const additions = rows.map((row) => row.addition);
-      const first = additions[0];
-      operate(first.id, first.direction, trigger, undefined, {
-        key: JSON.stringify(rows.map((row) => row.key).sort()),
-        choices: [],
-        owner: first.owner,
-        version: frame.version,
-        additions,
-      });
+      operate({ kind: "add-rows", id, owner: source.owner, additions }, trigger);
     },
   };
   const collapse = !querying && foldSections;
   const combined =
     selectedEntries.length && !invalid
-      ? addedBatchInputs(
-          frame,
-          selectedEntries.map((row) => row.addition),
-        )
+      ? graph.quickInputs?.(selectedEntries.map((row) => row.addition))
       : undefined;
   return (
     <div
@@ -615,10 +604,11 @@ function QuickChoices({
             (event.shiftKey ? controls[controls.length - 1] : controls[0])?.focus();
           }
         }
-        if (event.key === "Escape" && reader?.state !== "pending") {
+        if (event.key === "Escape") {
           event.preventDefault();
           event.stopPropagation();
-          if (rule) back();
+          if (reader?.state === "pending") picker.cancelPendingRead();
+          else if (rule) back();
           else if (checked) cancel();
           else close();
         }
@@ -849,7 +839,7 @@ function ConnectionSection({
   reveal?: ReturnType<typeof quickDestination>;
   child?: boolean;
 }) {
-  const { frame } = useGraphEdits().graph;
+  const { quickInputs } = useGraphEdits().graph;
   const { request, pending, toggle, expand, submit } = actions;
   const { expanded, checked, filter, showingChecked } = request;
   const { key, heading, label, direct, entries, children, drawn, complete } = section;
@@ -879,41 +869,14 @@ function ConnectionSection({
   const duplicate = open && (count === 1 || (children.length === 1 && !direct.length));
   const bulk = complete && !duplicate && !showingChecked;
   const extra =
-    frame && bulk && !checked
-      ? addedBatchInputs(
-          frame,
-          entries.map((e) => e.addition),
-        )
-      : undefined;
+    bulk && !checked ? quickInputs?.(entries.map((e) => e.addition)) : undefined;
   const context = section.section.contribution;
   const first = direct[0]?.addition.row.choice;
-  // Show an identical placement change once for the section. Different
-  // prerequisites, paths or placements still need per-result context.
-  const changes = useMemo(
-    () =>
-      open && frame
-        ? direct.map(({ addition }) => addedBatchInputs(frame, [addition]))
-        : [],
-    [frame, open, direct],
-  );
-  const sharedId = useId();
-  const shared =
-    extra &&
-    direct[0]?.addition.id !== request.id &&
-    !children.length &&
-    changes.length > 1 &&
-    changes.every((change) => change === extra)
-      ? sharedId
-      : undefined;
-  const subtitle = extra && <small id={shared}>{extra}</small>;
+  const subtitle = extra && <small>{extra}</small>;
   const content = (
     <span>
       <strong>{heading}</strong>
-      {(collapsible ||
-        checked ||
-        (count > 1 && (!shared || filtered)) ||
-        drawn > 0 ||
-        !complete) && (
+      {(collapsible || checked || count > 1 || drawn > 0 || !complete) && (
         <small className="progression-graph__scope-status">{status}</small>
       )}
       {subtitle}
@@ -1000,7 +963,7 @@ function ConnectionSection({
               />
             </div>
           )}
-          {direct.map((entry, index) => {
+          {direct.map((entry) => {
             const choice = entry.addition.row.choice;
             const contribution = choice.kind === "access" && choice.contribution;
             const role = contribution && memberRoleKey(contribution, choice.route);
@@ -1018,8 +981,7 @@ function ConnectionSection({
                 entry={entry}
                 actions={actions}
                 header={header || undefined}
-                also={shared ? undefined : changes[index]}
-                shared={shared}
+                also={quickInputs?.([entry.addition])}
               />
             );
           })}
@@ -1049,13 +1011,11 @@ function ConnectionRow({
   actions,
   header,
   also,
-  shared,
 }: {
   entry: QuickEntry;
   actions: PickerActions;
   header?: string;
   also?: string;
-  shared?: string;
 }) {
   const { key, title, details, addition } = entry;
   const { request, pending, submit, toggle } = actions;
@@ -1094,7 +1054,6 @@ function ConnectionRow({
             className="progression-graph__next"
             data-quick-key={key}
             aria-disabled={pending}
-            aria-describedby={shared}
             onClick={(e) => submit([entry], e.currentTarget)}
           >
             {content}

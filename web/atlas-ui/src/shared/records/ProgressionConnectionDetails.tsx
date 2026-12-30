@@ -163,12 +163,17 @@ export function ConnectionFacts({
   const {
     from,
     to,
-    routes,
+    supplierFacts,
     requirements,
     targetLevel,
     prerequisite,
     prerequisiteSource,
   } = explanation;
+  const routes = supplierFacts?.length
+    ? explanation.routes.filter(
+        (route) => route.kind !== "build_link" || route.role !== "provider",
+      )
+    : explanation.routes;
   const suppliers = new Set(routes.flatMap((r) => r.path?.evidence?.label ?? []));
   const routeLinks = routes.map(connectionRuleLink);
   const unreadRuleLinks = new Set(
@@ -217,6 +222,11 @@ export function ConnectionFacts({
       {explanation.qualifier && (
         <p className="progression-graph__connection-fact">{explanation.qualifier}</p>
       )}
+      {supplierFacts?.map((fact) => (
+        <div key={fact} className="progression-graph__connection-fact">
+          {fact}
+        </div>
+      ))}
       {rule}
       {(routes.length > 0 || (!rule && !!requirements?.length)) && (
         <div className="progression-graph__requirements">

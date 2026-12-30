@@ -129,19 +129,16 @@ it("keeps identically named choices on different owners distinct and omits drawn
       ]),
     );
   }
-  const offers = filterQuickSections(
-    [...sources].flatMap(([id, source]) => quickSections(id, source, items)),
-    { filter: "shared" },
+  const [first, second] = [...sources].map(
+    ([id, src]) =>
+      filterQuickSections(quickSections(id, src, items), { filter: "shared" })[0],
   );
-  expect(offers.map((s) => s.drawn)).toEqual([1, 1]);
-  expect(offers.flatMap((s) => s.entries.map((e) => e.addition.id))).toEqual([
-    "first",
-    "second",
-  ]);
-  const [selected] = filterQuickSections(offers, {
-    checked: new Set([offers[1].entries[0].key]),
-  });
-  expect(selected.entries[0].addition.owner).toEqual(owner("second"));
+  expect([first.drawn, second.drawn]).toEqual([1, 1]);
+  expect(first.entries).toHaveLength(1);
+  expect(second.entries).toHaveLength(1);
+  const checked = new Set([first.entries[0].key]);
+  expect(filterQuickSections([first], { checked })).toHaveLength(1);
+  expect(filterQuickSections([second], { checked })).toEqual([]);
 });
 
 it("keeps downstream counts separate, searchable and absent for terminal options", () => {

@@ -35,7 +35,7 @@ export function packInputs(
   if ([...graph.items.values()].some((item) => item.kind === "group" || isJoin(item)))
     return;
   const edges = relations.map((e) => describeRelation(graph, e));
-  if (edges.some((e) => !e.arrow || e.fromPort || e.toPort)) return;
+  if (edges.some((e) => !e.arrow)) return;
   const target = fan[0].target;
   const others = edges.filter((e) => e.target !== target);
   const inputs = edges.filter((e) => e.target === target);

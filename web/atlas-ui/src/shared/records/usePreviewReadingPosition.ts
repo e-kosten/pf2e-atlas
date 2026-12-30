@@ -59,15 +59,17 @@ export function usePreviewReadingPosition(
     },
     [address, restoringHistory, restorePosition],
   );
-  useLayoutEffect(() => {
+  const restoreWhenReady = useCallback(() => {
     // A parent landing may render an embedded ability asynchronously. Its renderer
     // reports its target when ready, so only the active host scrolls or restores.
     if (
+      enabled &&
       detail &&
       (!landing || readyLanding.current === address) &&
       restoredAddress.current !== address
     )
       restorePosition();
   }, [enabled, detail, landing, address, restorePosition]);
-  return { ref: content, onLandingReady };
+  useLayoutEffect(restoreWhenReady, [restoreWhenReady]);
+  return { ref: content, onLandingReady, restoreWhenReady };
 }

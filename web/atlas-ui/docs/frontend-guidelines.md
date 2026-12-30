@@ -2447,7 +2447,11 @@ Use the real pool for heritage-specific feats. Preserve distinct offers, grants
 and prerequisites when they share a connector. In quick-add, let a section action
 add the remaining matching entries. Show that action only when all
 contributing pages are available. Use the checklist for a custom set.
-Identify additional inputs before adding. Commit each batch with one Undo.
+Identify additional inputs for the combined selection across both
+directions. Use the same proposed edit for the preview and the queued
+commit. If the graph changes, require a fresh preview unless a single
+connection can still be removed without wider effects. Commit each batch
+with one Undo.
 
 When a fan of equivalent terminal answers needs space, lay out the named
 cards in a compact stack. Keep each card selectable and independently
@@ -2473,7 +2477,9 @@ confirmation by its trigger. One Undo restores the whole change.
 
 Removing a connection preserves independently supported cards. Removing
 a card cuts every drawn use of that card and any branches left without
-support. Protect the starting card even when another card is selected.
+support. When pruning after a cut or collapse, follow only visible
+inputs. A hidden input cannot keep a disconnected branch on the graph.
+Protect the starting card even when another card is selected.
 Offer the same removal rule in the menu and checklist for records, slots,
 pools, named decisions and prerequisite conditions. ANY and ALL join
 related inputs and have no removal checkbox. Explain wider effects beside

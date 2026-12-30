@@ -40,7 +40,6 @@ import {
 } from "./progressionGraphModel";
 import {
   contributionSections,
-  duplicateContributionCommands,
   inspectorGroups,
   resolveChoices,
   sectionOptions,
@@ -50,6 +49,7 @@ import {
   connectionRole,
   connectionTreatment,
 } from "./progressionGraphPresentation";
+import { quickSections } from "./progressionQuickChoices";
 import { accessSection } from "./progressionSections";
 import { layoutProgression } from "./progressionGraphLayout";
 import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
@@ -718,13 +718,13 @@ describe("contributed choices", () => {
     }
   });
 
-  it("keeps wider draw and remove commands independently when multiple inputs are eligible", () => {
+  it("keeps only the remaining additions under each eligible input", () => {
     const choicesForInputs = choices([
       ...options,
       member(subject("Guidance"), subject("The Infinite Eye"), true),
     ]);
     const contents = graphContents(draw(choicesForInputs));
-    const duplicate = (drawn: number[]) => {
+    const remaining = (drawn: number[]) => {
       const rows = choicesForInputs.map((choice, i) => ({
         choice,
         connector: drawn.includes(i) ? choice.id : undefined,
@@ -736,13 +736,27 @@ describe("contributed choices", () => {
         [],
         rows,
       );
-      return duplicateContributionCommands(group.rows, contributionSections(group));
+      const [section] = quickSections(
+        subjectId(provider.subject),
+        {
+          owner: provider.subject,
+          sections: new Map([["down", [group]]]),
+          complete: new Set([group.key]),
+          pending: false,
+          retry: [],
+          ambiguous: false,
+        },
+        contents.items,
+      );
+      return section?.children.map((child) => [child.heading, child.entries.length]);
     };
-    expect(duplicate([])).toEqual({ draw: false, remove: false });
-    expect(duplicate([0])).toEqual({ draw: false, remove: true });
-    expect(duplicate([0, 1, 2])).toEqual({ draw: true, remove: true });
-    expect(duplicate([0, 3])).toEqual({ draw: true, remove: false });
-    expect(duplicate([0, 1, 2, 3])).toEqual({ draw: false, remove: false });
+    expect(remaining([])).toEqual([
+      ["The Tangible Dream", 3],
+      ["The Infinite Eye", 1],
+    ]);
+    expect(remaining([0, 1, 2])).toEqual([["The Infinite Eye", 1]]);
+    expect(remaining([0, 3])).toEqual([["The Tangible Dream", 2]]);
+    expect(remaining([0, 1, 2, 3])).toBeUndefined();
   });
 
   it("shares the input only within one mind and retains independent groups after removal", () => {
@@ -838,7 +852,7 @@ describe("contributed choices", () => {
       "down",
       records.map((choice) => ({ choice })),
     );
-    expect(sectionOptions(rows, "down").total).toBe(3);
+    expect(sectionOptions(rows, "down")).toHaveLength(3);
     const additional = choices([member(result, input, false, "conditional", true)]);
     const direct = graphContents(draw(additional));
     expect([...direct.items.values()].some((item) => item.decision)).toBe(false);

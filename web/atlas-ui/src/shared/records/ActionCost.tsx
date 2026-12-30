@@ -6,6 +6,10 @@ import {
   type FactValueRenderer,
 } from "./presentationFacts";
 
+export function hasActionGlyph(fact: FactView<ActionCostView>) {
+  return fact.state === "value" && Boolean(fact.value?.glyph);
+}
+
 /** Render authored meaning; glyph choice is already resolved by Rust. */
 export function ActionCost({
   fact,

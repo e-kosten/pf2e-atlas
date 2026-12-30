@@ -3,6 +3,7 @@ import { screen } from "@testing-library/react";
 import { ActionCost } from "./ActionCost";
 import { ActorActivity } from "./ActorReference";
 import { SpellChanges, SpellReference } from "./SpellReference";
+import { ProgressionRecordBody } from "./ProgressionRecordFacts";
 import { RecordPresentation } from "./RecordPresentation";
 import {
   activityFixture,
@@ -101,6 +102,32 @@ describe("authored action costs", () => {
       container.querySelector('[data-atlas-action-glyph="reaction"]'),
     ).not.toBeNull();
     expect(screen.getByText("reaction")).toHaveClass("sr-only");
+  });
+
+  it("keeps costs in progression facts unless the host already shows their glyph", () => {
+    const detail = detailFixture("feats:test", "Example feat");
+    const activity = activityFixture();
+    detail.presentation.body = { kind: "activity", value: activity };
+    const preview = (identityInHost: boolean) => (
+      <ProgressionRecordBody
+        data={detail}
+        identityInHost={identityInHost}
+        onReference={vi.fn()}
+      />
+    );
+    const { rerender } = render(preview(false));
+    expect(screen.getByText("1 action")).toHaveClass("sr-only");
+    rerender(preview(true));
+    expect(screen.queryByText("1 action")).toBeNull();
+    detail.presentation.body = {
+      kind: "activity",
+      value: {
+        ...activity,
+        action_cost: knownFact({ glyph: null, label: "1 minute" }),
+      },
+    };
+    rerender(preview(true));
+    expect(screen.getByText("1 minute")).toBeVisible();
   });
 
   it("preserves authored spell casting text that matches the passive ability label", () => {

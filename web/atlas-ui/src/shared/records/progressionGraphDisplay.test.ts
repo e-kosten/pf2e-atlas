@@ -7,8 +7,9 @@ import {
 } from "./progressionGraphDisplay";
 import type { GraphContents, GraphRelation } from "./progressionGraphModel";
 import { arrangeDrawing } from "./progressionGraphArrangement";
+import { focusGraphCard, frameGraphExpansion } from "./progressionGraphCamera";
 import { connectorConflict } from "./progressionGraphConnectors";
-import type { GraphLayout } from "./progressionGraphLayout";
+import type { CardSize, GraphLayout } from "./progressionGraphLayout";
 import { sizeForGraphLayout, orientGraphLayout } from "./progressionGraphOrientation";
 
 function offer(
@@ -48,7 +49,112 @@ function siblings(...ids: string[]) {
   return contents;
 }
 
+function measuredSiblings() {
+  const graph = { anchor: "slot" };
+  const ids = ["a", "b", "c"];
+  const contents = siblings(...ids);
+  const drawing = displayGraph(graph, contents, contents);
+  const stack = [...drawing.relations.values()][0].target;
+  const sizes = new Map<string, CardSize>(
+    [...contents.items.keys()].map((id) => [id, { width: 160, height: 50 }]),
+  );
+  function shape(columns: number): CardSize {
+    return {
+      width: columns === 1 ? 200 : 398,
+      height: columns === 1 ? 166 : 124,
+      columns,
+      memberBoxes: new Map(
+        ids.map((id, i) => [
+          id,
+          {
+            x: 8 + (i % columns) * 190,
+            y: 37 + Math.floor(i / columns) * 42,
+            width: 184,
+            height: 38,
+          },
+        ]),
+      ),
+    };
+  }
+  sizes.set(stack, { ...shape(1), shapes: [shape(2)] });
+  return { graph, contents, drawing, sizes };
+}
+
 describe("Drawn terminal siblings", () => {
+  it("pins the requested member when a short stack can stay separate", async () => {
+    const { drawing, sizes } = measuredSiblings();
+    const options = { anchor: "c", viewport: { width: 1000, height: 500 } };
+    const previous = (await arrangeDrawing(drawing, sizes, options))!;
+    const pinned = displayedCard(previous, "c")!;
+    expect(pinned.size.width).toBe(160);
+    sizes.set("a", { width: 230, height: 50 });
+    sizes.set("c", { width: 170, height: 50 });
+    const next = await arrangeDrawing(drawing, sizes, {
+      ...options,
+      previous,
+      change: "reflow",
+    });
+    const selected = displayedCard(next!, "c")!;
+    expect(selected.size.width).toBe(170);
+    expect(selected.position.x + 85).toBe(pinned.position.x + 80);
+    expect(selected.position.y).toBe(pinned.position.y);
+  });
+  it.each(["top-down", "left-to-right"] as const)(
+    "frames a new prerequisite without counting the two siblings left after a stack dissolves, %s",
+    async (orientation) => {
+      const viewport =
+        orientation === "top-down"
+          ? { width: 324, height: 380 }
+          : { width: 380, height: 180 };
+      const logicalViewport =
+        orientation === "top-down"
+          ? viewport
+          : { width: viewport.height, height: viewport.width };
+      const { graph, contents, drawing, sizes } = measuredSiblings();
+      sizes.set("skill", { width: 160, height: 50 });
+      const measured = sizeForGraphLayout(sizes, orientation);
+      const options = { orientation, viewport: logicalViewport };
+      const previous = await arrangeDrawing(drawing, measured, {
+        ...options,
+        anchor: "slot",
+      });
+      const before = orientGraphLayout(previous!, orientation);
+      expect(before.nodes).toHaveLength(2);
+      const camera = focusGraphCard(displayedCard(before, "c")!, viewport);
+      contents.items.set("skill", { kind: "condition", label: "Skill" });
+      contents.relations.set("skill", {
+        id: "skill",
+        source: "skill",
+        target: "c",
+        direct: true,
+        alternative: false,
+      });
+      const layout = await arrangeDrawing(
+        displayGraph(graph, contents, contents),
+        measured,
+        { ...options, anchor: "c", change: "up", previous },
+      );
+      const after = orientGraphLayout(layout!, orientation);
+      expect(after.nodes).toHaveLength(5);
+      const result = frameGraphExpansion(
+        { before, anchor: "c" },
+        after,
+        viewport,
+        camera,
+      )!;
+      expect(result.offscreen).toBe(false);
+      expect(result.view.zoom).toBe(1);
+      for (const id of ["skill", "c"]) {
+        const { position, size } = displayedCard(after, id)!;
+        const x = result.view.x + position.x;
+        const y = result.view.y + position.y;
+        expect(x).toBeGreaterThanOrEqual(0);
+        expect(y).toBeGreaterThanOrEqual(0);
+        expect(x + size.width).toBeLessThanOrEqual(viewport.width);
+        expect(y + size.height).toBeLessThanOrEqual(viewport.height);
+      }
+    },
+  );
   it.each(["left-to-right", "top-down"] as const)(
     "extracts and restores individual targets without placement state %s",
     async (orientation) => {

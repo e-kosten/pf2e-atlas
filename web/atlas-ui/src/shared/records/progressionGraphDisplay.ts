@@ -7,7 +7,11 @@ import type {
 } from "./progressionGraphModel";
 import { connectionTreatment } from "./progressionGraphPresentation";
 import { routeLevel } from "./progressionAccessPresentation";
-import type { GraphLayout, ProgressionNode } from "./progressionGraphLayout";
+import type {
+  GraphLayout,
+  ProgressionEdge,
+  ProgressionNode,
+} from "./progressionGraphLayout";
 
 export type DrawnMember = {
   connected?: boolean;
@@ -25,11 +29,9 @@ export type DisplayItem = GraphItem | DrawnGroup;
 export type DisplayRelation = GraphRelation & {
   group?: DrawnGroup;
   fromRow?: string;
-  toRow?: string;
-  fromPort?: RowPort;
-  toPort?: RowPort;
+  /** Center of the outgoing slot in logical placement coordinates. */
+  fromPort?: number;
 };
-export type RowPort = { axis: "x" | "y"; center: number };
 export type DisplayGraph = {
   items: ReadonlyMap<string, DisplayItem>;
   relations: ReadonlyMap<string, DisplayRelation>;
@@ -244,7 +246,7 @@ export function displayGraph(
   groupSchedules(schedules, groups);
   const items = new Map<string, DisplayItem>(canvas.items);
   const relations = new Map<string, DisplayRelation>(canvas.relations);
-  const representatives = new Map<string, string>();
+  const schedulesBySlot = new Map<string, string>();
   for (const [id, group] of groups) {
     if (group.members.length < 3) continue;
     if (!group.schedule) {
@@ -258,7 +260,7 @@ export function displayGraph(
     }
     for (const { relation } of group.members) {
       const { target } = relation;
-      representatives.set(target, id);
+      if (group.schedule) schedulesBySlot.set(target, id);
       items.delete(target);
       relations.delete(relation.id);
     }
@@ -273,16 +275,8 @@ export function displayGraph(
     });
   }
   for (const [key, edge] of relations) {
-    const source = representatives.get(edge.source),
-      target = representatives.get(edge.target);
-    if (!source && !target) continue;
-    relations.set(key, {
-      ...edge,
-      source: source ?? edge.source,
-      target: target ?? edge.target,
-      fromRow: source ? edge.source : undefined,
-      toRow: target ? edge.target : undefined,
-    });
+    const source = schedulesBySlot.get(edge.source);
+    if (source) relations.set(key, { ...edge, source, fromRow: edge.source });
   }
   return { items, relations };
 }
@@ -314,7 +308,6 @@ export function separateStacks(
                 ...relation,
                 source: edge.source,
                 fromRow: edge.fromRow,
-                fromPort: edge.fromPort,
               }
             : relation,
         );
@@ -324,68 +317,70 @@ export function separateStacks(
         ...edge,
         source: edge.fromRow,
         fromRow: undefined,
-        fromPort: undefined,
       });
     } else relations.set(id, edge);
   }
   return { items, relations };
 }
 
-/** Attach measured row coordinates in the same logical axes as placement. */
-export function locateRowPorts(
-  graph: DisplayGraph,
-  sizes: ReadonlyMap<string, { rows?: ReadonlyMap<string, number> }>,
-  across: boolean,
-): DisplayGraph {
-  if (![...sizes.values()].some((size) => size.rows?.size)) return graph;
-  const relations = new Map<string, DisplayRelation>();
-  const locate = (id: string, member?: string): RowPort | undefined => {
-    const center = sizes.get(id)?.rows?.get(member ?? "");
-    const item = graph.items.get(id);
-    if (center !== undefined)
-      return {
-        axis: across || (item?.kind === "group" && item.schedule) ? "x" : "y",
-        center,
-      };
-  };
-  for (const [key, edge] of graph.relations)
-    relations.set(key, {
-      ...edge,
-      fromPort: locate(edge.source, edge.fromRow),
-      toPort: locate(edge.target, edge.toRow),
-    });
-  return { ...graph, relations };
-}
-
 export function displayedTreatment(edge: DisplayRelation) {
   return connectionTreatment(edge.group?.members[0].relation ?? edge);
 }
 
-export function displayedCard(
-  layout: GraphLayout,
-  id: string,
-): ProgressionNode | undefined {
-  const node = layout.nodes.find(
-    (n) =>
-      n.id === id ||
-      (n.data.kind === "group" && n.data.members.some((m) => m.relation.target === id)),
-  );
-  if (node?.data.kind !== "group") return node;
-  const slot = node.size.memberBoxes?.get(id);
-  const member = node.data.members.find((m) => m.relation.target === id);
-  if (!slot || !member) return node;
-  // Use the individual target even when the stack spans several screens.
-  return {
-    id,
-    data: member.item,
-    ariaLabel: member.item.label,
-    position: { x: node.position.x + slot.x, y: node.position.y + slot.y },
-    size: { width: slot.width, height: slot.height },
-  };
+// Only painted layouts need lookups. Keep the measured members with their
+// immutable frame so undo and orientation changes use the right bounds.
+const indexes = new WeakMap<
+  GraphLayout,
+  {
+    cards: Map<string, ProgressionNode>;
+    connectors: Map<string, ProgressionEdge>;
+    groupEdges: Map<string, ProgressionEdge>;
+  }
+>();
+
+function displayIndex(layout: GraphLayout) {
+  const cached = indexes.get(layout);
+  if (cached) return cached;
+  const cards = new Map<string, ProgressionNode>();
+  const connectors = new Map<string, ProgressionEdge>();
+  const groupEdges = new Map<string, ProgressionEdge>();
+  for (const node of layout.nodes) {
+    cards.set(node.id, node);
+    if (node.data.kind !== "group") continue;
+    for (const {
+      item,
+      relation: { target: id },
+    } of node.data.members) {
+      const slot = node.size.memberBoxes?.get(id);
+      if (slot)
+        cards.set(id, {
+          id,
+          data: item,
+          ariaLabel: item.label,
+          position: { x: node.position.x + slot.x, y: node.position.y + slot.y },
+          size: { width: slot.width, height: slot.height },
+        });
+    }
+  }
+  for (const edge of layout.edges) {
+    connectors.set(edge.id, edge);
+    if (!edge.group) continue;
+    groupEdges.set(edge.target, edge);
+    for (const member of edge.group.members) connectors.set(member.relation.id, edge);
+  }
+  const index = { cards, connectors, groupEdges };
+  indexes.set(layout, index);
+  return index;
+}
+
+export function displayedCard(layout: GraphLayout, id: string) {
+  return displayIndex(layout).cards.get(id);
 }
 
 export function displayedConnector(layout: GraphLayout, id: string) {
-  return layout.edges.find(
-    (e) => e.id === id || e.group?.members.some((m) => m.relation.id === id),
-  );
+  return displayIndex(layout).connectors.get(id);
+}
+
+export function displayedGroupEdge(layout: GraphLayout, target: string) {
+  return displayIndex(layout).groupEdges.get(target);
 }

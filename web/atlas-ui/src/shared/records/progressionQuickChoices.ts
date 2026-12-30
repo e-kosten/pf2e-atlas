@@ -87,7 +87,6 @@ function choiceKey(row: InspectedChoice) {
 function entryDetails(display: RowPresentation, choice: GraphChoice, caption?: string) {
   const { facts, description, level, comparison } = display;
   const access = choice.kind === "access" ? choice : undefined;
-  const supplier = access?.supplier?.choice;
   return [
     ...new Set(
       [
@@ -99,11 +98,6 @@ function entryDetails(display: RowPresentation, choice: GraphChoice, caption?: s
         ...(comparison?.notes ?? []),
         description,
         access?.alternate ? access.action?.title : undefined,
-        supplier?.offer_maximum != null
-          ? "Up to level " + supplier.offer_maximum
-          : undefined,
-        access?.supplier?.via?.label && "Through " + access.supplier.via.label,
-        access?.supplier?.through?.title && "Through " + access.supplier.through.title,
         choice.distinction,
       ].filter(Boolean),
     ),
@@ -173,7 +167,7 @@ export function quickSections(
           seen.add(key);
           return true;
         });
-        const { display } = sectionOptions(rows, direction);
+        const display = sectionOptions(rows, direction);
         const available: {
           row: InspectedChoice;
           presentation: RowPresentation;
@@ -205,13 +199,7 @@ export function quickSections(
             row.choice,
             recordCaption(presentation)?.text,
           ),
-          addition: {
-            id,
-            owner: source.owner,
-            direction,
-            row,
-            preview: preview?.id === id && !items.has(id) ? preview.item : undefined,
-          },
+          addition: { direction, row },
         }));
         return {
           key: JSON.stringify(path),

@@ -29,8 +29,10 @@ it("restores the actual Drawer scroll host only after addressed content arrives 
       },
     },
   );
-  result.current.ref.current = content;
   rerender({ detail: detailFixture("rules:prior"), history: previous });
+  // A cached visit can be ready before the drawer has mounted its scroll host.
+  result.current.ref.current = content;
+  result.current.restoreWhenReady();
   expect(scroll.scrollTop).toBe(480);
   expect(link).toHaveFocus();
   rerender({ detail: undefined, history: next });
@@ -38,6 +40,8 @@ it("restores the actual Drawer scroll host only after addressed content arrives 
   rerender({ detail: detailFixture("rules:next"), history: next });
   expect(scroll.scrollTop).toBe(0);
   scroll.scrollTop = 215;
+  result.current.restoreWhenReady();
+  expect(scroll.scrollTop).toBe(215);
   rerender({ detail: detailFixture("rules:next"), history: next });
   expect(scroll.scrollTop).toBe(215);
   rerender({ detail: detailFixture("rules:prior"), history: previous });

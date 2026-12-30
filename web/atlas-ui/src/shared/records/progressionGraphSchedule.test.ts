@@ -4,7 +4,7 @@ import {
   displayGraph,
   displayedCard,
   displayedConnector,
-  locateRowPorts,
+  displayedGroupEdge,
   separateStacks,
   type DisplayGraph,
 } from "./progressionGraphDisplay";
@@ -63,6 +63,23 @@ function project(contents: GraphContents) {
 function rails(drawing: DisplayGraph) {
   return [...drawing.relations.values()].filter((e) => e.group?.schedule);
 }
+function railSize(across: boolean): CardSize {
+  return {
+    width: across ? 160 : 200,
+    height: across ? 190 : 80,
+    memberBoxes: new Map(
+      [2, 8, 10].map((n, i) => [
+        slotId(n),
+        {
+          x: across ? 10 : 21 + 59 * i,
+          y: across ? 23 + 59 * i : 31,
+          width: across ? 140 : 40,
+          height: 36,
+        },
+      ]),
+    ),
+  };
+}
 describe("Scheduled pick rails", () => {
   it.each([[2, 8, 10], levels].map((picks) => ({ picks })))(
     "retains source order and exact witnesses for $picks",
@@ -120,6 +137,85 @@ describe("Scheduled pick rails", () => {
       );
   });
   it.each(["left-to-right", "top-down"] as const)(
+    "keeps the scheduled source and individual answers through stack separation, %s",
+    async (orientation) => {
+      const contents = schedule([2, 8, 10]);
+      const source = slotId(10);
+      const answers = ["one", "two", "three"];
+      for (const target of answers) {
+        const id = "offer-" + target;
+        contents.items.set(target, { kind: "record", label: target });
+        contents.relations.set(id, {
+          id,
+          source,
+          target,
+          alternative: false,
+          accessOnly: true,
+          access: [
+            {
+              kind: "offer",
+              id,
+              label: "Class feat",
+              provider: source,
+              target,
+              mechanism: { kind: "class_feat" },
+              printed_level: 1,
+              route_level: { kind: "printed" },
+            },
+          ],
+        });
+      }
+      const drawing = project(contents);
+      const rail = rails(drawing)[0];
+      const stack = [...drawing.relations.values()].find(
+        (e) => e.group && !e.group.schedule,
+      )!;
+      const sizes = new Map<string, CardSize>(
+        [...contents.items.keys()].map((id) => [id, { width: 150, height: 50 }]),
+      );
+      const across = orientation === "left-to-right";
+      sizes.set(rail.target, railSize(across));
+      sizes.set(stack.target, {
+        width: 200,
+        height: 190,
+        memberBoxes: new Map(
+          stack.group!.members.map(({ relation }, i) => [
+            relation.target,
+            {
+              x: 8,
+              y: 37 + i * 49,
+              width: 184,
+              height: 44,
+            },
+          ]),
+        ),
+      });
+      const measured = sizeForGraphLayout(sizes, orientation);
+      const unfolded = separateStacks(drawing, (group) => !group.schedule)!;
+      for (const candidate of [drawing, unfolded]) {
+        const routed = await arrangeDrawing(candidate, measured, {
+          anchor: source,
+          orientation,
+        });
+        const layout = orientGraphLayout(routed!, orientation);
+        expect(connectorConflict(layout)).toBeUndefined();
+        const block = displayedCard(layout, rail.target)!;
+        const stem = displayedGroupEdge(layout, stack.target);
+        if (candidate === drawing) expect(stem?.id).toBe(stack.id);
+        else expect(stem).toBeUndefined();
+        for (const id of answers) {
+          const edge = displayedConnector(layout, "offer-" + id)!;
+          expect(edge.id).toBe(stem?.id ?? "offer-" + id);
+          expect(edge.fromRow).toBe(source);
+          expect(edge.data!.route![0][across ? "y" : "x"]).toBe(
+            block.position[across ? "y" : "x"] + 159,
+          );
+          expect(displayedCard(layout, id)?.id).toBe(id);
+        }
+      }
+    },
+  );
+  it.each(["left-to-right", "top-down"] as const)(
     "maps two paths to independent measured endpoints and per-slot focus, %s",
     async (orientation) => {
       const contents = schedule([10, 8, 2]);
@@ -141,28 +237,12 @@ describe("Scheduled pick rails", () => {
         [...drawing.items.keys()].map((key) => [key, { width: 150, height: 50 }]),
       );
       const centers = [41, 100, 159];
-      sizes.set(rail.target, {
-        width: across ? 160 : 200,
-        height: across ? 190 : 80,
-        rows: new Map([2, 8, 10].map((n, i) => [slotId(n), centers[i]])),
-        memberBoxes: new Map(
-          [2, 8, 10].map((n, i) => [
-            slotId(n),
-            {
-              x: across ? 10 : centers[i] - 20,
-              y: across ? centers[i] - 18 : 31,
-              width: across ? 140 : 40,
-              height: 36,
-            },
-          ]),
-        ),
-      });
+      sizes.set(rail.target, railSize(across));
       const logical = sizeForGraphLayout(sizes, orientation);
-      const routed = await arrangeDrawing(
-        locateRowPorts(drawing, logical, across),
-        logical,
-        { anchor: "record:owner", orientation },
-      );
+      const routed = await arrangeDrawing(drawing, logical, {
+        anchor: "record:owner",
+        orientation,
+      });
       expect(routed).toBeDefined();
       const layout = orientGraphLayout(routed!, orientation);
       expect(connectorConflict(layout)).toBeUndefined();

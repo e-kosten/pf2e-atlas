@@ -765,6 +765,48 @@ test("a quick-add book retains the filtered list across delayed, nested and hist
   await expect(panel).toBeHidden();
 });
 
+test("Escape after Shift+Tab cancels a pending book and leaves the filtered picker open", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const panel = await openQuick(page, "Fighter · General feat · Level 7");
+  const filter = panel.getByRole("textbox");
+  await filter.fill("Numb");
+  const book = panel.getByRole("link", { name: "Preview Numb to Death" });
+  const add = panel.getByRole("button", { name: /^Numb to Death/ });
+  await expect(book).toBeVisible();
+  const detail = "**/api/records/detail";
+  const blocked = Promise.withResolvers<void>();
+  await page.route(
+    detail,
+    async (route) => {
+      await blocked.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const pending = page.waitForRequest(detail);
+    await book.press("Enter");
+    const request = await pending;
+    await page.keyboard.press("Shift+Tab");
+    await expect(add).toBeFocused();
+    await page.keyboard.press("Escape");
+    blocked.resolve();
+    await (await request.response())?.finished();
+    await expect(filter).toHaveValue("Numb");
+    await expect(panel).toBeVisible();
+    await expect(
+      page.getByRole("dialog", { name: "Numb to Death", exact: true }),
+    ).toHaveCount(0);
+    await expect(card(page, "Numb to Death")).toHaveCount(0);
+  } finally {
+    blocked.resolve();
+  }
+});
+
 test("quick-add lets a second book replace a pending read and keeps the original graph", async ({
   page,
 }) => {
@@ -838,6 +880,37 @@ for (const exit of ["Escape", "Close"]) {
     },
   );
 }
+
+test("Forward restores the scrolled quick-add book and its focused link", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 388 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const picker = await openQuick(page, "Fighter · General feat · Level 7");
+  const search = picker.getByRole("textbox");
+  await search.fill("Numb");
+  const book = picker.getByRole("link", { name: "Preview Numb to Death" });
+  await book.press("Enter");
+  const drawer = page.getByRole("dialog", { name: "Numb to Death", exact: true });
+  const body = drawer.locator(".record-preview-drawer__body");
+  const link = body
+    .locator('[data-inspector-row="record"]')
+    .getByRole("link", { name: "Diehard", exact: true });
+  await link.focus();
+  const top = await body.evaluate((element) => {
+    element.scrollTop = element.scrollHeight;
+    return element.scrollTop;
+  });
+  expect(top).toBeGreaterThan(0);
+  await page.goBack();
+  await expect(book).toBeFocused();
+  await expect(search).toHaveValue("Numb");
+  await page.goForward();
+  await expect(link).toBeFocused();
+  await expect(body).toHaveJSProperty("scrollTop", top);
+});
 
 test("an older book reopened by Forward covers the current picker without replacing its search", async ({
   page,
@@ -1490,6 +1563,7 @@ test("Fighter stacked quick-add preserves inspection, extracts automatically and
   await expect(drawer.locator('[data-inspector-row="record"]')).toContainText(
     "Dueling Parry",
   );
+  await expect(drawer.locator(".action-cost__glyph")).toHaveCount(1);
   await page.keyboard.press("Escape");
   await expect(book).toBeFocused();
   await expect(filter).toHaveValue("Dueling Riposte");

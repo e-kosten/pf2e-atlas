@@ -5,6 +5,7 @@ import {
   compactPoints,
   connectorTarget,
   edgeStyle,
+  onFace,
   type Box,
   type GraphLayout,
   type GraphPoint,
@@ -69,6 +70,11 @@ export function progressionConnectorsAreClear(layout: GraphLayout) {
   return !connectorConflict(layout);
 }
 
+function faceAt(endpoint: GraphPoint, outside: GraphPoint) {
+  if (outside.x !== endpoint.x) return outside.x < endpoint.x ? "left" : "right";
+  return outside.y < endpoint.y ? "up" : "down";
+}
+
 export function connectorConflict({ nodes, edges }: GraphLayout) {
   const boxes = new Map(
     nodes.map(({ id, position, size }) => [id, { ...position, ...size }]),
@@ -129,6 +135,15 @@ export function connectorConflict({ nodes, edges }: GraphLayout) {
 
   const cardBounds = [...boxes].map(([id, box]) => [id, inflatedBox(box)] as const);
   for (const [index, { edge, legs, painted, straight, approach }] of paths.entries()) {
+    const [start, next] = legs[0];
+    const [before, end] = legs[legs.length - 1];
+    const source = boxes.get(edge.source)!;
+    const side = faceAt(end, before);
+    if (
+      !onFace(start, source, faceAt(start, next)) ||
+      !onFace(end, boxes.get(edge.target)!, side)
+    )
+      return { reason: "detached endpoint", edges: [edge.id] };
     if (
       cardBounds.some(
         ([id, box]) =>
@@ -137,27 +152,11 @@ export function connectorConflict({ nodes, edges }: GraphLayout) {
     )
       return { reason: "card", edges: [edge.id] };
 
-    for (const [id, bound] of cardBounds) {
-      const start = edge.source === id && edge.fromPort;
-      const end = edge.target === id && edge.toPort;
-      if (
-        (start || end) &&
-        intersects(painted.slice(start ? 1 : 0, end ? -1 : undefined), bound)
-      )
-        return { reason: "group row", edges: [edge.id] };
-    }
+    if (edge.fromRow && intersects(painted.slice(1), inflatedBox(source)))
+      return { reason: "group row", edges: [edge.id] };
     if (edge.arrow) {
       if (approach < minimumPaintedApproach)
         return { reason: "short approach", edges: [edge.id] };
-      const [before, end] = legs[legs.length - 1];
-      const side =
-        before.x < end.x
-          ? "left"
-          : before.x > end.x
-            ? "right"
-            : before.y < end.y
-              ? "up"
-              : "down";
       // The route already includes the exact fan offset in the current axes.
       const envelope = inflatedBox(arrowheadBox(end, side));
       const peer = paths.find(

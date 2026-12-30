@@ -564,14 +564,17 @@ describe("Progression graph relationships", () => {
     const levels = levelSections(groups[1]);
     expect(levels.map((g) => g.title)).toEqual(["Level 4", "Level 6"]);
     const cut = sectionOptions(levels[0].rows, "down");
-    expect(cut.shown).toBe(1);
+    expect(cut).toMatchObject([{ connector: expect.any(String) }]);
+    const cutChoices = cut.flatMap((row) =>
+      "choice" in row ? (row.occurrences ?? [row.choice]) : [],
+    );
     const next = collapseGraphBranch(
       graph,
       graph.anchor,
       "down",
       drawn,
       drawn,
-      cut.choices,
+      cutChoices,
     )!;
     const edge = [...graphContents(next).relations.values()][0];
     expect(edge.access?.map((route) => route.id)).toEqual(["b"]);
@@ -583,7 +586,7 @@ describe("Progression graph relationships", () => {
         "down",
         graphContents(next),
         graphContents(next),
-        cut.choices,
+        cutChoices,
       ),
     ).toBeUndefined();
   });
@@ -802,45 +805,8 @@ describe("Progression graph relationships", () => {
     expect(focused.grants).toEqual(page.grants);
     expect(focused.rows).toHaveLength(1);
     const owner = contents.items.get(id)!;
-    const details = inspectorRowPresentation(focused.rows[0], owner, "down", focused);
+    const details = inspectorRowPresentation(focused.rows[0], owner, "down");
     expect(details.facts).toContain("If already trained.");
-    const displayed = {
-      ...focused,
-      grants: [{ ...page.grants![0], notes: ["If already trained."] }],
-    };
-    expect(
-      inspectorRowPresentation(focused.rows[0], owner, "down", displayed).facts,
-    ).not.toContain("If already trained.");
-    expect(
-      inspectorRowPresentation(focused.rows[0], owner, "up", displayed).facts,
-    ).toContain("If already trained.");
-    const anotherChoice = {
-      ...focused,
-      grants: [
-        {
-          ...displayed.grants[0],
-          grant: { ...displayed.grants[0].grant, key: "another" },
-        },
-      ],
-    };
-    expect(
-      inspectorRowPresentation(focused.rows[0], owner, "down", anotherChoice).facts,
-    ).toContain("If already trained.");
-    const scoped = {
-      ...focused,
-      grants: [
-        {
-          ...page.grants![0],
-          summary: undefined,
-          browse_skills: false,
-          destinations: ["expert"],
-          notes: ["If already trained."],
-        },
-      ],
-    };
-    expect(
-      inspectorRowPresentation(focused.rows[0], owner, "down", scoped).facts,
-    ).toContain("If already trained.");
 
     // An inherited table can fold the earlier rank out of the unconnected
     // overview. The exact path remains inspectable from the reverse page.
@@ -875,9 +841,9 @@ describe("Progression graph relationships", () => {
     const connected = inspect(connector);
     expect(connected.rows).toHaveLength(1);
     expect(connected.rows[0]).toMatchObject({ connector, choice: { route } });
-    expect(
-      inspectorRowPresentation(connected.rows[0], owner, "down", connected).facts,
-    ).toEqual([]);
+    expect(inspectorRowPresentation(connected.rows[0], owner, "down").facts).toContain(
+      "If already trained.",
+    );
   });
 
   it("keeps repeated member offers distinct on the same inverse pool edge", () => {
@@ -917,8 +883,7 @@ describe("Progression graph relationships", () => {
       choices.map((choice) => ({ choice })),
       "up",
     );
-    expect(options).toMatchObject({ total: 1, rowCount: 1 });
-    expect(options.choices).toHaveLength(2);
+    expect(options).toMatchObject([{ occurrences: choices }]);
     const first = addGraphChoices(model, item, [choices[0]])!;
     const drawn = choiceConnectors(graphContents(first));
     expect(choiceConnector(drawn, choices[0])).toBeDefined();
@@ -952,14 +917,12 @@ describe("Progression graph relationships", () => {
       choices.map((choice, i) => ({ choice, connector: i ? "visible" : undefined })),
       "up",
     );
-    expect(result).toMatchObject({ total: 2, shown: 1 });
-    expect(result.choices).toHaveLength(3);
-    expect(result.display).toHaveLength(2);
-    expect(result.display[0]).toMatchObject({
+    expect(result).toHaveLength(2);
+    expect(result[0]).toMatchObject({
       occurrences: choices.slice(0, 2),
       connector: undefined,
     });
-    expect(result.display[1]).toMatchObject({
+    expect(result[1]).toMatchObject({
       choice: choices[2],
       connector: "visible",
     });
@@ -2570,22 +2533,23 @@ describe("qualified graph visits", () => {
         "up",
       );
     };
-    expect(reverse(drawn)).toMatchObject({
-      total: 1,
-      shown: 1,
-      choices: [{ id: throughClass.id }],
-    });
+    expect(reverse(drawn)).toMatchObject([
+      { choice: { id: throughClass.id }, connector: expect.any(String) },
+    ]);
     const both = addGraphChoices(one, general, [ordinary])!;
     const contents = graphContents(both);
     const decisions = [...contents.items.values()].filter((item) => item.decision);
     expect(decisions).toHaveLength(2);
     const comparison = reverse(contents);
-    expect(comparison).toMatchObject({ total: 2, shown: 2 });
+    expect(comparison).toMatchObject([
+      { connector: expect.any(String) },
+      { connector: expect.any(String) },
+    ]);
     const inputs = contributionSections({
       kind: "contributes_to",
       title: "Contributes to",
       key: "awards",
-      rows: comparison.display,
+      rows: comparison,
     });
     expect(inputs.map(({ rows }) => rows.length)).toEqual([1, 1]);
     const remaining = collapseGraphBranch(
@@ -2788,12 +2752,9 @@ describe("qualified offers on a shared drawing", () => {
     const base = startGraphForItem(owner);
     const drawing = addGraphChoices(base, owner, [destination])!;
     expect(graphContents(drawing).items.size).toBe(2);
-    expect(sectionOptions([{ choice: destination }], "down")).toMatchObject({
-      total: 1,
-      rowCount: 1,
-      shown: 0,
-      choices: [destination],
-    });
+    expect(sectionOptions([{ choice: destination }], "down")).toEqual([
+      { choice: destination },
+    ]);
     const [via] = branchChoices(destination.item, {
       kind: "graph",
       subject: pool,
@@ -2877,7 +2838,7 @@ describe("qualified offers on a shared drawing", () => {
     expect(measured.edges[0].ariaLabel).toContain("Fighter");
   });
 
-  it("keeps both slot actions usable after the first satisfies the distinct feat count", () => {
+  it("keeps both slot actions distinct after the first is drawn", () => {
     const entry = option("first");
     entry.routes.push(offer("second", "ambition", "reach", 14));
     entry.actions.push({ ...entry.actions[0], witness: "second" });
@@ -2899,9 +2860,10 @@ describe("qualified offers on a shared drawing", () => {
       [{ choice: actions[0], connector: "first" }, { choice: actions[1] }],
       "down",
     );
-    expect(rows).toMatchObject({ total: 1, shown: 1 });
-    expect(rows.display).toHaveLength(2);
-    expect(rows.choices.map((choice) => choice.id)).toEqual(actions.map((c) => c.id));
+    expect(rows).toEqual([
+      { choice: actions[0], connector: "first" },
+      { choice: actions[1] },
+    ]);
   });
 
   it("draws the member's actual pool destination and keeps Read on the original record", () => {
@@ -2946,7 +2908,7 @@ describe("qualified offers on a shared drawing", () => {
     expect(graphItemId(choice.item)).toBe(
       subjectId({ ...target, visit_scope: "adopted" }),
     );
-    expect(sectionOptions([{ choice }], "down").total).toBe(1);
+    expect(sectionOptions([{ choice }], "down")).toHaveLength(1);
     const [member, next] = branchChoices(choice.item, {
       kind: "graph",
       subject: target,
@@ -3029,8 +2991,7 @@ describe("qualified offers on a shared drawing", () => {
     expect(levels.map((group) => group.title)).toEqual(["Level 12", "Level 14"]);
     expect(choices[1].item.level).toBe(12);
     expect(
-      inspectorRowPresentation(levels[1].rows[0], shadowcaster, "down", levels[1])
-        .facts,
+      inspectorRowPresentation(levels[1].rows[0], shadowcaster, "down").facts,
     ).toContain("Printed level 12");
   });
 

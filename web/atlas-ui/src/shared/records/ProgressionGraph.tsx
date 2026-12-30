@@ -1010,17 +1010,18 @@ function GraphWorkspace({
       ["collapse-down", "Collapse outgoing branches"],
       ["hide", "Hide other branches"],
     ] as const
-  ).flatMap(([action, label]) =>
-    graph.pruning.has(action)
+  ).flatMap(([action, label]) => {
+    const edit = graph.pruning.get(action);
+    return edit
       ? [
           {
             key: action,
             label,
-            onClick: (trigger: HTMLElement) => operate(selected, action, trigger),
+            onClick: (trigger: HTMLElement) => operate(edit, trigger),
           },
         ]
-      : [],
-  );
+      : [];
+  });
   const originalRule =
     connector?.witnesses?.length && expressionFor(frame, connector.target, connector);
   const selectedUses =

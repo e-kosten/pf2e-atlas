@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
+import {
+  connectorConflict,
+  progressionConnectorsAreClear,
+} from "./progressionGraphConnectors";
 import type { GraphLayout, ProgressionEdge } from "./progressionGraphLayout";
 
 function route(id: string, points: [number, number][]): ProgressionEdge {
@@ -75,6 +78,35 @@ describe("Progression connector clearance", () => {
 
   it("accepts disjoint paths that go around unrelated cards", () => {
     expect(progressionConnectorsAreClear(fixture([aDetour, bDetour]))).toBe(true);
+  });
+
+  it.each([
+    {
+      endpoint: "source",
+      edge: route("a", [
+        [20, 41],
+        [20, 60],
+        [80, 60],
+        [80, 170],
+        [20, 170],
+        [20, 200],
+      ]),
+    },
+    {
+      endpoint: "target",
+      edge: route("a", [
+        [20, 40],
+        [20, 60],
+        [80, 60],
+        [80, 195],
+        [40, 195],
+      ]),
+    },
+  ])("rejects a disconnected $endpoint even on a clear path", ({ edge }) => {
+    expect(connectorConflict(fixture([edge]))).toEqual({
+      reason: "detached endpoint",
+      edges: ["a"],
+    });
   });
 
   it("rejects paths that cross unrelated cards", () => {

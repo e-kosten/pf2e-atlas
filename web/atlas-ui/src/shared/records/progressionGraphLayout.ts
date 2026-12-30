@@ -33,7 +33,6 @@ export type GraphLayout = { nodes: ProgressionNode[]; edges: ProgressionEdge[] }
 export type CardSize = {
   width: number;
   height: number;
-  rows?: ReadonlyMap<string, number>;
   /** Per-card hit boxes stay in physical display coordinates for the camera. */
   memberBoxes?: ReadonlyMap<string, Box>;
   columns?: number;
@@ -614,14 +613,12 @@ export function describeRelation(
   graph: DisplayGraph,
   relation: DisplayRelation,
 ): ProgressionEdge {
-  const endpoint = (id: string, row?: string) => {
-    const item = graph.items.get(id)!;
-    return row && item.kind === "group"
-      ? item.members.find((m) => m.relation.target === row)!.item
-      : item;
-  };
-  const source = endpoint(relation.source, relation.fromRow);
-  const target = endpoint(relation.target, relation.toRow);
+  const provider = graph.items.get(relation.source)!;
+  const source =
+    relation.fromRow && provider.kind === "group"
+      ? provider.members.find((m) => m.relation.target === relation.fromRow)!.item
+      : provider;
+  const target = graph.items.get(relation.target)!;
   if (relation.group)
     return {
       ...relation,
@@ -920,7 +917,7 @@ export function port(
     (side === "left" ? 0 : side === "right" ? box.width : box.width / 2 + offset);
   const y =
     box.y +
-    (side === "up" ? 0 : side === "down" ? box.height : box.height / 2 + offset / 2);
+    (side === "up" ? 0 : side === "down" ? box.height : box.height / 2 + offset);
   return [
     { x, y },
     {
@@ -936,9 +933,9 @@ function joinPortOffsets(
 ) {
   const center = ({ x, width }: Box) => x + width / 2;
   const offsets = new Map<string, number>();
-  const reach = 13;
   for (const [target, edges] of incoming) {
     if (edges.length < 2) continue;
+    const reach = Math.min(13, boxes.get(target)!.width / 2 - edgeStyle.strokeWidth);
     const inputs = edges
       .map(({ id, source }) => ({ id, center: center(boxes.get(source)!) }))
       .sort((a, b) => a.center - b.center);
@@ -991,8 +988,7 @@ export function orderedInputs(
   const outward = face === "right" ? 1 : -1;
   const result: ProgressionEdge[] = [];
   for (const [index, edge] of inputs.entries()) {
-    const offset = (index - (inputs.length - 1) / 2) * accessPortSpacing;
-    const targetOffset = face === "up" ? offset : 2 * offset;
+    const targetOffset = (index - (inputs.length - 1) / 2) * accessPortSpacing;
     const [end] = port(target, face, targetOffset);
     const source = boxes.get(edge.source)!;
     const [start] = port(source, exit);
@@ -1074,8 +1070,7 @@ function routeEdges(
     );
   if (!repair) {
     for (const inputs of fans.values()) {
-      if (inputs.length < denseInputCount || inputs.some((e) => e.fromPort || e.toPort))
-        continue;
+      if (inputs.length < denseInputCount || inputs.some((e) => e.fromRow)) continue;
       const ordered = orderedInputs(inputs, boxes, "up");
       if (
         !ordered ||
@@ -1089,10 +1084,7 @@ function routeEdges(
   for (const edge of edges) {
     if (routes.has(edge.id)) continue;
     const old = previous.get(edge.id);
-    const route =
-      edge.fromPort || edge.toPort || old?.fromPort || old?.toPort
-        ? undefined
-        : old?.data?.route;
+    const route = edge.fromRow || old?.fromRow ? undefined : old?.data?.route;
     const approach =
       route && route.length >= 2
         ? Math.hypot(
@@ -1246,41 +1238,34 @@ function chooseRoute(
     [horizontal[0], vertical[1]],
     primary === vertical ? horizontal : vertical,
   ];
-  const sides = (endpoint: DisplayRelation["fromPort"]): Side[] =>
-    endpoint?.axis === "x"
-      ? ["down", "up"]
-      : endpoint
-        ? ["right", "left"]
-        : ["up", "down", "right", "left"];
-  if (edge.fromPort || edge.toPort)
-    pairs = sides(edge.fromPort).flatMap((start) =>
-      sides(edge.toPort).map((end) => [start, end] as [Side, Side]),
+  if (edge.fromRow)
+    pairs = (["down", "up"] as const).flatMap((start) =>
+      (["up", "down", "right", "left"] as const).map(
+        (end) => [start, end] as [Side, Side],
+      ),
     );
-  const rowOffset = (
-    box: Box,
-    endpoint: DisplayRelation["fromPort"],
-    fallback: number,
-  ) =>
-    endpoint
-      ? endpoint.axis === "x"
-        ? endpoint.center - box.width / 2
-        : 2 * endpoint.center - box.height
-      : fallback;
-  const fromOffset = rowOffset(source, edge.fromPort, 0);
-  offset = rowOffset(target, edge.toPort, offset);
+  const fromOffset = edge.fromPort == null ? 0 : edge.fromPort - source.width / 2;
   let best: RoutedEdge | undefined;
   let fallback: RoutedEdge | undefined;
   for (const [sourceHandle, targetHandle] of pairs) {
     const [start, from] = port(source, sourceHandle, fromOffset);
+    // Keep collector inputs close together on side approaches.
+    const portOffset =
+      !edge.arrow && (targetHandle === "left" || targetHandle === "right")
+        ? offset / 2
+        : offset;
     const [end, to] = port(
       target,
       targetHandle,
-      offset,
+      portOffset,
       accessPort ? arrowApproach : undefined,
     );
+    // Ordered inputs reserve room on the main face. When a detour tries
+    // a shorter side the same fan offset can fall beyond the corner.
+    if (!onFace(end, target, targetHandle)) continue;
     // Text measurement can put otherwise aligned card centers half a pixel apart.
     if (
-      !edge.fromPort &&
+      !edge.fromRow &&
       edge.arrow &&
       sourceHandle === vertical[0] &&
       targetHandle === vertical[1] &&
@@ -1289,7 +1274,7 @@ function chooseRoute(
       start.x = end.x;
       from.x = end.x;
     } else if (
-      !edge.fromPort &&
+      !edge.fromRow &&
       edge.arrow &&
       sourceHandle === horizontal[0] &&
       targetHandle === horizontal[1] &&
@@ -1397,6 +1382,20 @@ function chooseRoute(
     }
   }
   return best ?? fallback;
+}
+
+export function onFace(point: GraphPoint, box: Box, side: Side) {
+  if (side === "up" || side === "down")
+    return (
+      point.y === (side === "up" ? box.y : box.y + box.height) &&
+      point.x >= box.x &&
+      point.x <= box.x + box.width
+    );
+  return (
+    point.x === (side === "left" ? box.x : box.x + box.width) &&
+    point.y >= box.y &&
+    point.y <= box.y + box.height
+  );
 }
 
 function cleanTurns(points: GraphPoint[]) {

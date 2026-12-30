@@ -19,7 +19,11 @@ import {
 } from "./progressionGraphModel";
 import { providerChoice } from "./progressionBranchScan";
 import { rootNavigation } from "./useReferenceReading";
-import { sectionOptions } from "./progressionGraphInspection";
+import {
+  inspectorRowPresentation,
+  projectQuickConnection,
+  sectionOptions,
+} from "./progressionGraphInspection";
 import { supportingPaths, retractPaths } from "./progressionGraphPaths";
 
 type Kind = NonNullable<GraphPath["evidence"]>["kind"];
@@ -89,19 +93,7 @@ describe("support through shared steps", () => {
         .get("pool-member")!
         .routes.find((r) => r.path?.evidence?.step.offer === removed)!;
       const id = route.path!.id;
-      const result = cutGraph(graph, {
-        choices: [
-          {
-            id,
-            label: "Member",
-            kind: "access",
-            source: "pool",
-            target: "member",
-            route,
-            item: graph.nodes.get("member")!,
-          },
-        ],
-      })!;
+      const result = cutGraph(graph, { uses: [id] })!;
       expect(result.excluded?.has(id)).toBe(true);
       for (const key of ["pool-member", "member-benefit"]) {
         expect(
@@ -280,6 +272,48 @@ describe("provider routes", () => {
     step: { provider: "provider", purpose: "native", pool: "elf", offer: "second" },
   };
   const row = { provider, through, member: "elf", choice };
+  it("shows each condition and the cap on the same supplier path in both picker and preview", () => {
+    const pool = linkItem(choice);
+    const graph = startGraphForItem(pool);
+    const supplier = providerChoice(
+      pool,
+      {
+        ...row,
+        via: { ...provider, label: "Intermediary" },
+        through: {
+          ...through,
+          qualifications: ["First condition", "Shared condition"],
+        },
+        choice: {
+          ...choice,
+          offer_maximum: 8,
+          qualifications: ["Shared condition", "Second condition"],
+        },
+      },
+      pool.target!,
+    );
+    const entry = { choice: supplier };
+    const facts = [
+      "Through Intermediary",
+      "Through Choose an ancestry",
+      "First condition",
+      "Shared condition",
+      "Up to level 8",
+      "Second condition",
+    ];
+    expect(inspectorRowPresentation(entry, pool, "up").facts).toEqual(facts);
+    const preview = projectQuickConnection(
+      graphContents(graph),
+      graph.anchor,
+      "up",
+      entry,
+    );
+    expect(preview?.explanation.supplierFacts).toEqual(facts);
+    expect(preview?.explanation.routes.map((route) => route.id)).toEqual([
+      "first",
+      "second",
+    ]);
+  });
   it("removes the same underlying offer from either visible segment of an intermediate route", () => {
     const pool = linkItem(choice);
     const via = {
@@ -358,7 +392,7 @@ describe("provider routes", () => {
       1, 1,
     ]);
   });
-  it("counts a comparison row without allowing a bulk draw to supply it", () => {
+  it("keeps the comparison distinct and draws only its own pool", () => {
     const pool = linkItem(choice);
     const same = providerChoice(pool, row, pool.target!);
     const other = providerChoice(
@@ -366,11 +400,10 @@ describe("provider routes", () => {
       { provider, choice: { ...through, role: "comparison" } },
       pool.target!,
     );
-    expect(sectionOptions([{ choice: same }, { choice: other }], "up")).toMatchObject({
-      rowCount: 2,
-      total: 1,
-      choices: [same],
-    });
+    expect(sectionOptions([{ choice: same }, { choice: other }], "up")).toEqual([
+      { choice: same },
+      { choice: other },
+    ]);
     const graph = graphContents(
       addGraphChoices(startGraphForItem(pool), pool, [other])!,
     );

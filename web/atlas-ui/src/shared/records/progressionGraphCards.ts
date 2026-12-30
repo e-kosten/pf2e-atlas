@@ -164,7 +164,6 @@ export async function measureProgressionCards(
     const sizes = new Map<string, CardSize>();
     for (const { id, node } of cards) {
       const { width, height, top, left } = node.getBoundingClientRect();
-      const rows = new Map<string, number>();
       const memberBoxes = new Map<string, Box>();
       for (const slot of node.querySelectorAll<HTMLElement>(
         "[data-slot], [data-member]",
@@ -174,16 +173,8 @@ export async function measureProgressionCards(
         const x = bounds.left - left,
           y = bounds.top - top;
         memberBoxes.set(key, { x, y, width: bounds.width, height: bounds.height });
-        if (slot.dataset.slot)
-          rows.set(
-            key,
-            orientation === "left-to-right"
-              ? y + bounds.height / 2
-              : x + bounds.width / 2,
-          );
       }
       const size: CardSize = { width: Math.ceil(width), height: Math.ceil(height) };
-      if (rows.size) size.rows = rows;
       if (memberBoxes.size) size.memberBoxes = memberBoxes;
       const columns = node.style.getPropertyValue("--choice-columns");
       if (columns) size.columns = Number(columns);

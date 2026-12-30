@@ -1,3 +1,4 @@
+import { planRemoval } from "./progressionGraphProposal";
 import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -14,7 +15,11 @@ import type {
 } from "../../generated/atlas";
 import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
-import type { GraphContents, GraphChoice } from "./progressionGraphModel";
+import {
+  relationUses,
+  type GraphContents,
+  type GraphChoice,
+} from "./progressionGraphModel";
 import * as arrangement from "./progressionGraphArrangement";
 import { measureProgressionCards } from "./progressionGraphCards";
 import { loadingFeedbackDelay } from "../ui/LoadingStatus";
@@ -41,10 +46,12 @@ vi.mock("../../app/DesktopTabContext", async (original) => ({
 }));
 
 const getProgressionSubject = vi.hoisted(() => vi.fn());
+const getProgressionDirections = vi.hoisted(() => vi.fn());
 const getProgression = vi.hoisted(() => vi.fn());
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   getProgression,
+  getProgressionDirections,
   getProgressionSubject,
 }));
 vi.mock("./progressionGraphCards", () => ({
@@ -128,8 +135,67 @@ function emptyBranch(request: ProgressionRequest) {
 
 beforeEach(() => {
   getProgression.mockReset();
+  getProgressionDirections.mockReset();
   getProgressionSubject.mockReset().mockImplementation(emptyPathContext);
 });
+
+it.each(["success", "failure"])(
+  "repairs an evicted direction after %s without looping on failures",
+  async (mode) => {
+    const id = "record:" + prerequisite.record_key;
+    const family = { links: [], facts: [], contributions: [], record_routes: [] };
+    getProgressionDirections.mockResolvedValue({
+      artifact_generation: detail.artifact_generation,
+      visits: [
+        {
+          record_key: prerequisite.record_key,
+          evidence: { incoming: family, outgoing: family, prerequisites: [] },
+        },
+      ],
+    });
+    let repairs = 0;
+    getProgression.mockImplementation(async (request: ProgressionRequest) => {
+      if (
+        request.record_key === prerequisite.record_key &&
+        request.read.kind === "required_by"
+      ) {
+        repairs++;
+        if (mode === "failure") throw new Error("page unavailable");
+      }
+      return emptyBranch(request);
+    });
+    const graph = runGraph(
+      graphRoot([
+        {
+          body: {
+            kind: "record",
+            record_key: prerequisite.record_key,
+            qualification: "plain",
+          },
+          label: "Prerequisite",
+          navigation: prerequisite,
+          path: authoredPath,
+        },
+      ]),
+    );
+    try {
+      await waitFor(() => expect(graph.result.current.frame).toBeDefined());
+      act(() => graph.result.current.setVisible([id]));
+      await waitFor(() => expect(repairs).toBe(1));
+      await waitFor(() => expect(graph.client.isFetching()).toBe(0));
+      act(() => graph.result.current.setVisible([]));
+      graph.client.removeQueries({
+        queryKey: ["progression", detail.artifact_generation, prerequisite.record_key],
+      });
+      act(() => graph.result.current.setVisible([id]));
+      await waitFor(() => expect(graph.result.current.branches.has(id)).toBe(true));
+      await waitFor(() => expect(graph.client.isFetching()).toBe(0));
+      expect(repairs).toBe(mode === "success" ? 2 : 1);
+    } finally {
+      graph.close();
+    }
+  },
+);
 
 it("opens new inspector rows together without hiding drawn rows or restarting on retry", () => {
   const row = (name: string): BranchInspection["rows"][number] => ({
@@ -270,7 +336,6 @@ it.each([
   { action: "queue", edges: 3, undoEdges: 2 },
   { action: "change selection", edges: 2, undoEdges: 1 },
   { action: "collapse", edges: 0, undoEdges: 1 },
-  { action: "scoped cut", edges: 2, undoEdges: 3 },
   { action: "stale confirmed cut", edges: 3, undoEdges: 2 },
   { action: "replace frame", edges: 1, undoEdges: undefined },
 ] as const)(
@@ -330,7 +395,12 @@ it.each([
         return sizes(...args);
       });
       const firstCommit = vi.fn();
-      act(() => graph.result.current.operate(root, "down", firstCommit, first.choice));
+      act(() =>
+        graph.result.current.operate(
+          { kind: "add", id: root, direction: "down", choice: first.choice },
+          firstCommit,
+        ),
+      );
       await waitFor(() => expect(started).toHaveBeenCalledOnce());
       const secondCommit = vi.fn();
       act(() => {
@@ -346,25 +416,20 @@ it.each([
           );
         } else if (action === "change selection") graph.result.current.select(other);
         else if (action === "collapse")
-          graph.result.current.operate(root, "collapse-up", secondCommit);
+          graph.result.current.operate({ id: root, kind: "collapse-up" }, secondCommit);
         else {
-          graph.result.current.operate(root, "down", secondCommit, second.choice);
-          if (action === "scoped cut" || action === "stale confirmed cut")
-            graph.result.current.operate(
-              root,
-              "collapse-down",
-              () => {},
-              undefined,
-              undefined,
-              {
-                key: "first",
-                choices: [first.choice],
-                version:
-                  action === "stale confirmed cut"
-                    ? graph.result.current.frame!.version
-                    : undefined,
-              },
-            );
+          graph.result.current.operate(
+            { kind: "add", id: root, direction: "down", choice: second.choice },
+            secondCommit,
+          );
+          if (action === "stale confirmed cut") {
+            const plan = planRemoval(graph.result.current.frame!, {
+              kind: "remove-selection",
+              id: other,
+              nodes: [other],
+            })!;
+            graph.result.current.operate(plan, () => {});
+          }
         }
       });
       release();
@@ -378,13 +443,6 @@ it.each([
       }
       if (action !== "change selection")
         await waitFor(() => expect(secondCommit).toHaveBeenCalledOnce());
-      if (action === "scoped cut") {
-        await waitFor(() => {
-          const rows = graph.result.current.inspection.get("down")!.rows;
-          expect(rows[0].connector).toBeUndefined();
-          expect(rows[1].connector).toBeDefined();
-        });
-      }
       await waitFor(() =>
         expect(graph.result.current.frame?.layout.edges).toHaveLength(edges),
       );
@@ -428,15 +486,15 @@ it.each(["hidden tab", "closed picker"])(
     const graph = runGraph(graphRoot());
     try {
       await waitFor(() => expect(offsets).toEqual([0]));
-      const ids = [graph.result.current.selected];
-      act(() => graph.result.current.setDemand({ ids }));
+      const id = graph.result.current.selected;
+      act(() => graph.result.current.setDemand({ id }));
       await waitFor(() => expect(offsets).toEqual([0, 12]));
       function open(active: boolean) {
         if (reason === "hidden tab") {
           tab.active = active;
           graph.rerender();
         } else {
-          act(() => graph.result.current.setDemand(active ? { ids } : undefined));
+          act(() => graph.result.current.setDemand(active ? { id } : undefined));
         }
       }
       open(false);
@@ -511,7 +569,7 @@ it("continues reading the same entry's rows while its drawn connection is open",
     );
     const id = graph.result.current.frame!.layout.edges[0].id;
     const selected = graph.result.current.selected;
-    act(() => graph.result.current.setDemand({ ids: [selected] }));
+    act(() => graph.result.current.setDemand({ id: selected }));
     act(() => graph.result.current.selectConnector(id));
     await waitFor(() =>
       expect(graph.result.current.relationship).toEqual({ kind: "connector", id }),
@@ -619,10 +677,13 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
     expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
     act(() =>
       graph.result.current.operate(
-        graph.result.current.selected,
-        "down",
+        {
+          kind: "add",
+          id: graph.result.current.selected,
+          direction: "down",
+          choice: row.choice,
+        },
         () => {},
-        row.choice,
       ),
     );
     await waitFor(() =>
@@ -647,10 +708,13 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
     const [otherRow] = graph.result.current.inspection.get("down")!.rows;
     act(() =>
       graph.result.current.operate(
-        graph.result.current.selected,
-        "down",
+        {
+          kind: "add",
+          id: graph.result.current.selected,
+          direction: "down",
+          choice: otherRow.choice,
+        },
         () => {},
-        otherRow.choice,
       ),
     );
     await waitFor(() =>
@@ -676,6 +740,144 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
   }
 });
 
+function offer(source: string, navigation: typeof target): GraphChoice {
+  const id = "offer-" + navigation.record_key;
+  return {
+    kind: "access",
+    id,
+    source,
+    target: "record:" + navigation.record_key,
+    label: "Choice",
+    item: { kind: "record", label: "Choice", navigation },
+    route: {
+      kind: "offer",
+      id,
+      label: "Class feat",
+      provider: source.slice("record:".length),
+      target: navigation.record_key,
+      mechanism: { kind: "class_feat" },
+      printed_level: 1,
+      route_level: { kind: "printed" },
+    },
+  };
+}
+
+it.each(["independent", "dependent"])(
+  "rechecks an exact connection cut when the preceding addition is %s",
+  async (attachment) => {
+    getProgression.mockImplementation(emptyBranch);
+    const graph = runGraph(graphRoot());
+    try {
+      await waitFor(() => expect(graph.result.current.frame).toBeDefined());
+      const root = graph.result.current.selected;
+      const add = (id: string, navigation: typeof target) =>
+        graph.result.current.operate(
+          { kind: "add", id, direction: "down", choice: offer(id, navigation) },
+          () => {},
+        );
+      act(() => add(root, target));
+      await waitFor(() =>
+        expect(graph.result.current.frame!.canvas.relations.size).toBe(1),
+      );
+      const frame = graph.result.current.frame!;
+      const [edge] = frame.canvas.relations.values();
+      const [use] = relationUses(edge);
+      const plan = planRemoval(frame, {
+        kind: "remove-connection",
+        id: edge.source,
+        use,
+      })!;
+      expect(plan.effects.wider).toBe(false);
+      const cut = vi.fn();
+      const independent = attachment === "independent";
+      act(() => {
+        add(independent ? root : edge.target, prerequisite);
+        graph.result.current.operate(plan, cut);
+      });
+      await waitFor(() => expect(graph.result.current.batchPending).toBe(false));
+      const after = graph.result.current.frame!.canvas;
+      expect(after.items.has("record:" + prerequisite.record_key)).toBe(true);
+      expect(after.items.has(edge.target)).toBe(!independent);
+      expect(cut).toHaveBeenCalledTimes(independent ? 1 : 0);
+      if (independent) {
+        act(() => graph.result.current.undo!());
+        await waitFor(() =>
+          expect(graph.result.current.frame!.canvas.relations.size).toBe(2),
+        );
+      }
+    } finally {
+      graph.close();
+    }
+  },
+);
+
+it("does not redraw an indirect prerequisite after its card was removed", async () => {
+  const trained: ProgressionRequirementView = {
+    body: {
+      kind: "proficiency",
+      subject: { kind: "skill", name: "Medicine" },
+      minimum: "trained",
+      rank_label: "Trained",
+    },
+    path: "/first",
+    label: "Trained in Medicine",
+    shareable: true,
+    subject_key: "medicine-trained",
+  };
+  const battle: ProgressionRequirementView = {
+    body: {
+      kind: "record",
+      record_key: prerequisite.record_key,
+      qualification: "plain",
+    },
+    label: "Battle Medicine",
+    navigation: prerequisite,
+    path: "/second",
+    shareable: true,
+    has_prerequisites: true,
+  };
+  const tree: ProgressionRequirementView[] = [
+    {
+      body: { kind: "all_of", children: [trained, battle] },
+      label: "All of",
+      path: "/requirements",
+    },
+  ];
+  getProgression.mockImplementation(emptyBranch);
+  const graph = runGraph({
+    ...graphRoot(tree),
+    prerequisite_branches: [
+      {
+        record_key: prerequisite.record_key,
+        prerequisites: [{ ...trained, path: "/battle-training" }],
+      },
+    ],
+  });
+  try {
+    await waitFor(() =>
+      expect(graph.result.current.inspection.get("up")?.rows.some((r) => r.via)).toBe(
+        true,
+      ),
+    );
+    const { frame, inspection, selected, operate } = graph.result.current;
+    const { choice } = inspection.get("up")!.rows.find((r) => r.via)!;
+    const training = "requirement:medicine-trained";
+    const plan = planRemoval(frame!, { kind: "remove-card", id: training })!;
+    expect(plan.effects.wider).toBe(true);
+    const draw = vi.fn();
+    act(() => {
+      operate(plan, () => {});
+      operate({ kind: "draw-line", id: selected, direction: "up", choice }, draw);
+    });
+    await waitFor(() => expect(graph.result.current.batchPending).toBe(false));
+    expect(graph.result.current.frame!.canvas.items.has(training)).toBe(false);
+    expect(graph.result.current.frame!.graph.hidden?.size).toBe(2);
+    expect(draw).not.toHaveBeenCalled();
+  } finally {
+    graph.close();
+  }
+});
+
 it.each(["recover", "exhaust", "fault"])(
   "keeps a failed addition atomic and allows the next draw (%s)",
   async (scenario) => {
@@ -686,27 +888,15 @@ it.each(["recover", "exhaust", "fault"])(
       await waitFor(() => expect(graph.result.current.frame).toBeDefined());
       const before = graph.result.current.frame!;
       const source = graph.result.current.selected;
-      const choice: GraphChoice = {
-        kind: "access",
-        id: "offer-A",
-        source,
-        target: "record:" + target.record_key,
-        label: "Choice",
-        item: { kind: "record", label: "Choice", navigation: target },
-        route: {
-          kind: "offer",
-          id: "offer-A",
-          label: "Class feat",
-          provider: subject.record_key,
-          target: target.record_key,
-          mechanism: { kind: "class_feat" },
-          printed_level: 1,
-          route_level: { kind: "printed" },
-        },
-      };
+      const choice = offer(source, target);
       const publish = vi.fn();
       const draw = () =>
-        act(() => graph.result.current.operate(source, "down", publish, choice));
+        act(() =>
+          graph.result.current.operate(
+            { kind: "add", id: source, direction: "down", choice },
+            publish,
+          ),
+        );
       const failure = () => {
         const status = graph.result.current.choiceOperation(choice);
         return status?.status === "failed" ? status.error : undefined;
@@ -740,7 +930,7 @@ it.each(["recover", "exhaust", "fault"])(
         expect(graph.result.current.frame?.canvas.relations.size).toBe(1),
       );
       expect(graph.result.current.frame?.layout.edges[0].access?.[0].id).toBe(
-        "offer-A",
+        choice.id,
       );
       expect(publish).toHaveBeenCalledTimes(1);
       expect(failure()).toBeUndefined();
@@ -914,17 +1104,20 @@ it("draws confirmed pool members during a delayed continuation and retries only 
     expect(attempts).toBe(0);
     act(() =>
       graph.result.current.setDemand({
-        ids: [graph.result.current.selected],
+        id: graph.result.current.selected,
       }),
     );
     await waitFor(() => expect(branch()?.pending).toBe(true));
     const first = branch()!.rows[0].choice;
     act(() =>
       graph.result.current.operate(
-        graph.result.current.selected,
-        "down",
+        {
+          kind: "add",
+          id: graph.result.current.selected,
+          direction: "down",
+          choice: first,
+        },
         () => {},
-        first,
       ),
     );
     await waitFor(() => expect(branch()?.rows[0].connector).toBeTruthy());
@@ -987,8 +1180,8 @@ it("adds only missing slots as one versioned batch, rejects a stale replay and u
   try {
     await waitFor(() => expect(current().frame).toBeDefined());
     const id = current().selected;
-    act(() => current().setDemand({ ids: [id] }));
-    const source = () => current().quick.get(id)!;
+    act(() => current().setDemand({ id }));
+    const source = () => current().quick!;
     const section = () =>
       source()
         .sections.get("down")!
@@ -999,13 +1192,12 @@ it("adds only missing slots as one versioned batch, rejects a stale replay and u
         if (!("choice" in row) || row.connector || row.represented || row.via)
           return [];
         if (picks && !picks.includes(row.choice.item.offerMaximum!)) return [];
-        return [{ id, owner: source().owner, row, direction: "down" as const }];
+        return [{ row, direction: "down" as const }];
       });
       return {
         additions,
-        key: "slots",
-        choices: [],
-        version: current().frame!.version,
+        kind: "add-rows" as const,
+        id,
         owner: source().owner,
       };
     }
@@ -1017,7 +1209,7 @@ it("adds only missing slots as one versioned batch, rejects a stale replay and u
     // otherwise current choices stale, or consume an Undo step.
     act(() => {
       current().requestLayout(layout);
-      current().operate(id, "down", commit, undefined, undefined, first);
+      current().operate(first, commit);
     });
     await waitFor(() => expect(current().frame?.canvas.items.size).toBe(4));
     expect(current().frame?.orientation).toBe(layout);
@@ -1026,34 +1218,25 @@ it("adds only missing slots as one versioned batch, rejects a stale replay and u
     const rest = batch();
     expect(rest.additions).toHaveLength(8);
     act(() => {
-      current().operate(id, "down", commit, undefined, undefined, rest);
-      current().operate(id, "down", commit, undefined, undefined, rest);
+      current().operate(rest, commit);
+      current().operate(rest, commit);
     });
     await waitFor(() => expect(current().frame?.canvas.items.size).toBe(12));
     expect(commit).toHaveBeenCalledTimes(2);
     expect(batch().additions).toHaveLength(0);
     const full = current().frame;
     const nodes = ["choice:slot-2", "choice:slot-2", "choice:slot-10"];
-    act(() =>
-      current().operate(nodes[0], "remove", commit, undefined, undefined, {
-        key: "cut",
-        choices: [],
-        nodes,
-        version: before?.version,
-      }),
-    );
+    const cut = planRemoval(before!, {
+      kind: "remove-selection",
+      id: nodes[0],
+      nodes,
+    })!;
+    act(() => current().operate(cut, commit));
     await waitFor(() => expect(current().batchPending).toBe(false));
     expect(current().frame).toBe(full);
     act(() => current().undo!());
     await waitFor(() => expect(current().frame).toStrictEqual(before));
-    act(() =>
-      current().operate(nodes[0], "remove", commit, undefined, undefined, {
-        key: "cut",
-        choices: [],
-        nodes,
-        version: before?.version,
-      }),
-    );
+    act(() => current().operate(cut, commit));
     await waitFor(() => expect(current().frame?.canvas.items.size).toBe(2));
     expect(current().frame?.canvas.items.has("choice:slot-8")).toBe(true);
     act(() => current().undo!());

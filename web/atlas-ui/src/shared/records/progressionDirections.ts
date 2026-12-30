@@ -19,6 +19,9 @@ import {
   changedGeneration,
   invalidProgressionResponse,
   validContinuation,
+  validAccessRoute,
+  validOptionalStrings,
+  validPage,
   validDecisions,
   validRecordSources,
 } from "./recordExploreQueries";
@@ -131,7 +134,12 @@ function validRoute(route: ProgressionPathAccessView) {
   return (
     validKey(route?.id) &&
     validKey(route.kind) &&
-    (route.notes === undefined || Array.isArray(route.notes))
+    (route.kind === "offer" ||
+    route.kind === "grant" ||
+    route.kind === "declared_grant" ||
+    route.kind === "required_dedication"
+      ? validAccessRoute(route)
+      : validOptionalStrings(route.notes))
   );
 }
 
@@ -140,8 +148,8 @@ function validLink(link: ProgressionLinkView) {
   return (
     validSubject(link?.subject) &&
     validKey(link.witness) &&
-    (link.qualifications === undefined || Array.isArray(link.qualifications)) &&
-    (routes === undefined || (Array.isArray(routes) && routes.every(validRoute)))
+    validOptionalStrings(link.qualifications) &&
+    (routes === undefined || (Array.isArray(routes) && routes.every(validAccessRoute)))
   );
 }
 
@@ -168,13 +176,14 @@ function validEntries(entries: ProgressionEntryView[]) {
     entries.every(
       (entry) =>
         validKey(entry?.navigation?.record_key) &&
+        validOptionalStrings(entry.qualifications) &&
         validTree(entry.requirements) &&
         Array.isArray(entry.witnesses) &&
         entry.witnesses.every((w) => typeof w?.path === "string") &&
         validLinks(entry.actions) &&
         validLinks(entry.facts) &&
         (entry.routes === undefined ||
-          (Array.isArray(entry.routes) && entry.routes.every(validRoute))),
+          (Array.isArray(entry.routes) && entry.routes.every(validAccessRoute))),
     )
   );
 }
@@ -208,15 +217,19 @@ function validGraphFamily(page: ProgressionDirectionGraph) {
     [d.choices, d.facts, ...Object.values(d.scheduled ?? {})].every(validLinks) &&
     (options === undefined ||
       (!!options &&
-        validContinuation(options) &&
         Array.isArray(options.entries) &&
+        validPage(options, 0) &&
         options.entries.every(
           (entry) =>
             validKey(entry?.navigation?.record_key) &&
+            validOptionalStrings(entry.qualifications) &&
             validLinks(entry.actions) &&
             validLinks(entry.facts) &&
             Array.isArray(entry.routes) &&
-            entry.routes.every(validRoute) &&
+            entry.routes.length > 0 &&
+            entry.routes.every(
+              (route) => validAccessRoute(route) && route.kind === "offer",
+            ) &&
             (entry.requirements?.kind === "omitted" ||
               (entry.requirements?.kind === "included" &&
                 validTree(entry.requirements.tree))),

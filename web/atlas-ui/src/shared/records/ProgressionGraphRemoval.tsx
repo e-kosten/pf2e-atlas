@@ -12,9 +12,8 @@ import {
 } from "react";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { GraphActionAnchor } from "./GraphActionAnchor";
-import { cutGraph } from "./progressionGraphModel";
-import { removalEffects } from "./progressionGraphProposal";
-import type { GraphScope, useProgressionGraph } from "./progressionGraphSession";
+import { planRemoval } from "./progressionGraphProposal";
+import type { useProgressionGraph } from "./progressionGraphSession";
 import type { useGraphCanvasCommands } from "./useGraphCanvasCommands";
 import "./progressionGraphRemoval.css";
 
@@ -53,14 +52,7 @@ export function useGraphRemovalMode({
     if (!frame || !selected?.size) return;
     const nodes = [...selected].sort();
     const id = nodes[0]!;
-    const scope: GraphScope = {
-      nodes,
-      key: JSON.stringify(nodes),
-      choices: [],
-      version: frame.version,
-    };
-    const next = cutGraph(frame.graph, { nodes });
-    if (next) return { id, scope, effects: removalEffects(frame, next, id, true) };
+    return planRemoval(frame, { kind: "remove-selection", id, nodes });
   }, [frame, selected]);
   function cancel() {
     if (batchPending) return;
@@ -108,8 +100,7 @@ export function useGraphRemovalMode({
       setDraft({ ...draft, selected });
     },
     remove(trigger: HTMLElement) {
-      if (proposal && !batchPending)
-        operate(proposal.id, "remove", trigger, undefined, proposal.scope);
+      if (proposal && !batchPending) operate(proposal, trigger);
     },
   };
 }
