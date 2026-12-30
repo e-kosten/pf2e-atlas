@@ -98,6 +98,8 @@ export type GraphPath = {
   label?: string;
   via?: GraphItem;
   viaOffer?: string;
+  /** First visual segment of a via path. Both segments edit the same drawn offer. */
+  drawnPathId?: string;
   /** A joint result depends on the arrival at its input, not just its provider. */
   inputOffer?: string;
   evidence?: Arrival & { kind: "offer" | "member" | "consequence" };
@@ -832,6 +834,7 @@ function insertIntermediates(
         path: {
           ...path,
           id: path.id + "/via",
+          drawnPathId: path.id,
           via: undefined,
           evidence: undefined,
           viaOffer: path.evidence.step.offer,
@@ -1905,7 +1908,7 @@ export function relationUses(edge: GraphRelation) {
     ...new Set([
       ...(edge.witnesses?.map((w) => w.id) ?? []),
       ...(edge.contributions?.map((c) => c.id) ?? []),
-      ...(edge.access?.map((r) => routeKey(edge, r)) ?? []),
+      ...(edge.access?.map((r) => r.path?.drawnPathId ?? routeKey(edge, r)) ?? []),
     ]),
   ];
 }
@@ -2113,6 +2116,38 @@ export function cutGraph(
     [...(graph.drawnWitnesses ?? [])].filter((id) => remaining.has(id)),
   );
   return next;
+}
+
+// A reference line can stand for several dependents that use the same
+// condition. Only a shared input can be detached without removing the
+// condition itself. Keep the cut scoped to that dependent's authored clause.
+export function sharedReferenceChoices(
+  graph: GraphModel,
+  contents: GraphContents,
+  edge: GraphRelation,
+) {
+  const choices: GraphChoice[] = [];
+  if (!edge.reference || edge.access) return choices;
+  for (const [owner, tree] of graph.requirements) {
+    const item = contents.items.get(owner);
+    if (!item) continue;
+    const { group, clauses } = independentClauses(tree);
+    for (const clause of clauses) {
+      for (const leaf of walkProgressionRequirements([clause])) {
+        if (inputs(leaf).length < 2 || requirementItemId(owner, leaf) !== edge.target)
+          continue;
+        if (
+          !inputs(leaf).some(
+            (binding) => referencedRecord({ ...leaf, ...binding }) === edge.source,
+          )
+        )
+          continue;
+        choices.push(prerequisiteChoice(item, clause, leaf, "dependent", group, true));
+        break;
+      }
+    }
+  }
+  return choices;
 }
 
 export function collapseGraphBranch(

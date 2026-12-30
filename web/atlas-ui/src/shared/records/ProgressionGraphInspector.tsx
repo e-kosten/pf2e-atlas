@@ -25,6 +25,7 @@ import {
   isJoin,
   isComparison,
   relationUses,
+  sharedReferenceChoices,
   shownDependents,
   type GraphRelation,
   type GraphPath,
@@ -327,6 +328,26 @@ export function ConnectionActions({
           </div>
         );
       })}
+      {sharedReferenceChoices(frame.graph, frame.contents, edge).map((choice) => (
+        <div className="progression-graph__source" key={choice.id}>
+          <span>{choice.label}</span>
+          <Button
+            size="small"
+            type="text"
+            aria-label={"Remove connection for " + choice.label}
+            icon={<Minus size={14} />}
+            onClick={(event) =>
+              operate(edge.source, "collapse-down", event.currentTarget, undefined, {
+                key: choice.id,
+                choices: [choice],
+                version: frame.version,
+              })
+            }
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
       {[...uses].map(([key, label], index) => {
         const repeated =
           [...uses.values()].filter((value) => value === label).length > 1;

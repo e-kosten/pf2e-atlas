@@ -8,6 +8,7 @@ import {
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 import {
   graphContents,
+  relationUses,
   cutGraph,
   addGraphChoices,
   startGraphForItem,
@@ -279,6 +280,24 @@ describe("provider routes", () => {
     step: { provider: "provider", purpose: "native", pool: "elf", offer: "second" },
   };
   const row = { provider, through, member: "elf", choice };
+  it("removes the same underlying offer from either visible segment of an intermediate route", () => {
+    const pool = linkItem(choice);
+    const via = {
+      label: "Intermediary",
+      subject: { kind: "record" as const, record_key: "intermediate" },
+      navigation: rootNavigation("intermediate"),
+    };
+    const reverse = providerChoice(pool, { provider, choice, via }, pool.target!);
+    const model = addGraphChoices(startGraphForItem(pool), pool, [reverse])!;
+    const graph = graphContents(model);
+    expect(graph.relations.size).toBe(2);
+    for (const relation of graph.relations.values()) {
+      const cut = cutGraph(model, { uses: relationUses(relation) });
+      expect(cut?.access.size).toBe(0);
+      expect([...graphContents(cut!).items.keys()]).toEqual(["pool/elf"]);
+    }
+  });
+
   it("reverses the actual intermediate answer and matches both forward occurrences without a bypass", () => {
     const pool = linkItem(choice);
     const start = startGraphForItem(pool);

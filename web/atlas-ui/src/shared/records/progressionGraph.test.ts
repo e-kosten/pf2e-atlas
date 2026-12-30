@@ -34,6 +34,7 @@ import {
   choiceConnectors,
   canvasProgression,
   collapseGraphBranch,
+  sharedReferenceChoices,
   cutGraph,
   restoreGraphInput,
   expandGraphBranch,
@@ -2317,13 +2318,19 @@ describe("qualified graph visits", () => {
         [a, first, second],
         [b, second, first],
       ] as const) {
+        const shared = [...contents.relations.values()]
+          .filter((edge) => edge.source === graphItemId(item))
+          .flatMap((edge) => sharedReferenceChoices(both, contents, edge));
+        expect(shared.map((c) => c.label)).toEqual(
+          reference ? ["Ritual Researcher"] : [],
+        );
         const pruned = collapseGraphBranch(
           both,
           graphItemId(item)!,
           "down",
           contents,
           canvasProgression(contents),
-          [choice],
+          reference ? shared : [choice],
         )!;
         const connectors = choiceConnectors(graphContents(pruned));
         expect(choiceConnector(connectors, choice)).toBeUndefined();
