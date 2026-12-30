@@ -116,6 +116,8 @@
 }
 .progression-graph__choice-heading button.progression-graph__remove-group,
 .progression-graph__schedule-heading button.progression-graph__remove-group {
+  /* WebKit paints positioned controls outside the transformed SVG group. */
+  position: static;
   display: inline-flex;
   align-items: center;
   gap: 3px;

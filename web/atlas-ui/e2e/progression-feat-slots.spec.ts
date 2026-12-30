@@ -649,6 +649,48 @@ test("a stacked card opens its own removal menu by keyboard and pointer", async 
   await expect(stackedCards(page, 2).and(feat)).toHaveCount(1);
 });
 
+test("re-layout resumes direction checks for the entire visible stack before any card is selected", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 2037, height: 1477 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await button("Re-layout").click();
+  await expect(button("Re-layout")).toBeEnabled();
+  const choices = await openQuick(page, "Fighter · General feat · Level 7");
+  await choices.getByRole("button", { name: /^Offers\b/ }).click();
+  await button("Add 103 for Offers · Level 1").click();
+  const stack = page.getByRole("group", { name: "Level 1 choices", exact: true });
+  await expect(stackedCards(page, 1)).toHaveCount(103);
+  await closeQuick(choices);
+  await button("Fit View").click();
+  await expect(stack).toBeInViewport({ ratio: 0.98 });
+  await expect(button("Add connections for Fast Recovery")).toHaveAccessibleDescription(
+    "Add upstream connections",
+  );
+  await expect(
+    button("Add connections for Natural Medicine"),
+  ).toHaveAccessibleDescription("Add upstream or downstream connections");
+  await expect(stack.getByTitle("Check available connections")).toHaveCount(0);
+
+  await button("Select cards to remove").click();
+  await expect(stack.getByRole("checkbox")).toHaveCount(103);
+  for (const name of [
+    "Acrobatic Performer",
+    "Incredible Initiative",
+    "Weapon Proficiency",
+  ]) {
+    await stack
+      .getByRole("checkbox", { name: "Select " + name + " for removal" })
+      .check();
+  }
+  await expect(page.getByRole("region", { name: "Remove cards" })).toContainText(
+    "3 selected",
+  );
+});
+
 test("pans a full level of general feats and adds the prerequisite for Dubious Knowledge", async ({
   page,
 }) => {

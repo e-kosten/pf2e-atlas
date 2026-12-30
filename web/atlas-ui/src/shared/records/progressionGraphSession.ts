@@ -1489,7 +1489,10 @@ export function useProgressionGraph(
             refreshCache((value) => value + 1);
         });
     }
-    if (owner.probing.size || owner.passive || owner.layoutToken) return;
+    // The token identifies the latest layout even after it commits. Only
+    // suspend background reads while a layout is actually in progress.
+    if (owner.probing.size || owner.passive || layoutRequest?.status === "pending")
+      return;
     const live = () => attachment.current === owner && !owner.stale;
     const request = passive.next(owner.failedDirections);
     let job: Promise<unknown> | undefined;
@@ -1517,6 +1520,7 @@ export function useProgressionGraph(
     active,
     client,
     invalidate,
+    layoutRequest?.status,
     passive,
     reads,
     relationship,
