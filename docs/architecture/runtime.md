@@ -280,9 +280,11 @@ full selector scans separately from targeted slot queries.
 A [graph direction batch](decisions/0029-local-web-app-boundary.md#browserbackend-compatibility)
 shares one admitted read. Query reverse candidates, provider pools and
 prerequisite dependents for the requested records together. Project each
-record's own matches and apply per-owner page limits. Wide providers still
-need their full domains. Share immutable routes until a visit restricts
-its candidates. Reuse a scheduled selection only for the same class, slot
+record's own matches and apply per-owner page limits. Prepare training
+facts, pool membership and wide selector candidates once per compatible
+domain in the batch. Keep ancestry restrictions and expansion settings in
+the domain key. Each owner still matches its own training and pool keys.
+Share immutable routes until a visit restricts its candidates. Reuse a scheduled selection only for the same class, slot
 occurrence and browse settings. Positive-only filtering also depends on
 the focused record. Check each member's witness and eligibility before
 returning evidence, even when its siblings came from the same slot.

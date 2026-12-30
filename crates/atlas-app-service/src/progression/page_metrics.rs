@@ -394,6 +394,63 @@ fn audit_graph_directions() {
         assert_eq!(metrics.selector_catalog_scans, 1);
         (response.visits, metrics)
     };
+    for (family, max_statements, ids) in [
+        (
+            "Gate",
+            240,
+            &[
+                "classfeatures:X11Y3T1IzmtNqGMV",
+                "classfeatures:dEm00L1XFXFCH2wS",
+                "classfeatures:PfeDtJBJdUun0THS",
+                "classfeatures:21JjdNW0RQ2LfaH3",
+                "classfeatures:MvunDFH8Karxee0t",
+                "classfeatures:8X8db58vKx21L0Dr",
+            ][..],
+        ),
+        (
+            "Bloodline",
+            155,
+            &[
+                "classfeatures:3qqvnC2U8W26yae7",
+                "classfeatures:vhW3glAaEfq2DKrw",
+                "classfeatures:w5koctOVrEcpxTIq",
+                "classfeatures:o39zQMIdERWtmBSB",
+                "classfeatures:ZHabYxSgYK0XbjhM",
+                "classfeatures:RXRnJcG4XSabZ35a",
+            ][..],
+        ),
+        (
+            "ancestry",
+            135,
+            &[
+                "feats-srd:kCO4r8NOm8E2T3eH",
+                "feats-srd:NIUSBGMmdqhkYtmo",
+                "ancestries:PgKmsA2aKdbLU6O0",
+            ][..],
+        ),
+    ] {
+        let mut siblings = ids
+            .iter()
+            .map(|key| Target {
+                record_key: (*key).into(),
+                visit_scope: None,
+            })
+            .collect::<Vec<_>>();
+        eprintln!("unscoped {family}");
+        let (visits, metrics) = batch(&siblings);
+        siblings.reverse();
+        let (mut reverse, reverse_metrics) = batch(&siblings);
+        reverse.reverse();
+        assert_eq!(visits, reverse);
+        assert_eq!(metrics, reverse_metrics);
+        assert_eq!(metrics.native_ancestry_scans, 1);
+        assert_eq!(metrics.provider_pool_probes, 2);
+        assert!(metrics.sql_statements <= max_statements);
+        for visit in &visits {
+            executor.fail_after_submissions(4);
+            compare_full_reader(&service, &generation, visit);
+        }
+    }
     let (one, small) = batch(&targets[..1]);
     let (all, large) = batch(&targets);
     assert_eq!(one, all[..1]);
@@ -415,9 +472,10 @@ fn audit_graph_directions() {
     assert!(all.iter().all(complete));
     let mut reversed = targets.clone();
     reversed.reverse();
-    let (mut backwards, _) = batch(&reversed);
+    let (mut backwards, backwards_metrics) = batch(&reversed);
     backwards.reverse();
     assert_eq!(all, backwards);
+    assert_eq!(large, backwards_metrics);
     let (eleven, _) = batch(&other);
     let pair = [targets[0].clone(), other[0].clone()];
     let (both, metrics) = batch(&pair);
@@ -458,10 +516,11 @@ fn audit_graph_directions() {
 
     // The incoming native ancestry offer needs a different catalog from the
     // outgoing view of a plain feat.
-    let (plain, _) = batch(&[Target {
+    let (plain, plain_metrics) = batch(&[Target {
         record_key: "feats-srd:kCO4r8NOm8E2T3eH".into(),
         visit_scope: None,
     }]);
+    assert_eq!(plain_metrics.provider_pool_probes, 2);
     assert!(complete(&plain[0]));
     let reverse = plain[0]
         .evidence
@@ -549,6 +608,16 @@ fn compare_full_reader(
         }) else {
             unreachable!()
         };
+        // Direction witnesses omit grant blocks. Keep the exact outcome and
+        // occurrence, dropping only its pointer into the omitted blocks.
+        for link in &mut page.links {
+            if let atlas_app_model::ProgressionPathAccessView::Relation(relation) = &mut link.route
+                && let atlas_app_model::ProgressionPathAccessKind::Effect { outcome } =
+                    &mut relation.kind
+            {
+                outcome.grant_id = None;
+            }
+        }
         if let Some(decisions) = &mut page.decisions {
             decisions.qualifications.clear();
             if let Some(options) = &mut decisions.direct_options {
@@ -586,6 +655,13 @@ fn compare_full_reader(
     without_counts(&mut actual);
     without_counts(&mut expected);
     for field in ["prerequisites", "required_by", "incoming", "outgoing"] {
+        // The Draconic Bloodline's outgoing family exceeds the atomic 96 KiB
+        // limit even after dropping counts. Its other three families must fit.
+        if field == "outgoing" && visit.record_key == "classfeatures:ZHabYxSgYK0XbjhM" {
+            assert!(serde_json::to_vec(&expected[field]).unwrap().len() > 96 * 1024);
+            assert!(actual[field].is_null());
+            continue;
+        }
         assert_eq!(
             actual[field], expected[field],
             "{} {field}",

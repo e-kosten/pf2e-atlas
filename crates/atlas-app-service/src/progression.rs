@@ -184,11 +184,33 @@ impl AtlasAppService {
 
 /// A checked path binds the provider, domains, contributor filters and
 /// permitted inputs once. The graph and the List share this exact binding.
+#[derive(Default)]
 struct ResolvedVisit<'a> {
     projection: Option<choices::ChoiceProjection<'a>>,
     resolution: Option<paths::Resolution>,
 }
 impl<'a> ResolvedVisit<'a> {
+    fn needs_ancestry(record: &SourceRecordSummary, scope: Option<&str>) -> bool {
+        scope.is_some()
+            || record
+                .source_type
+                .as_value()
+                .is_some_and(|s| s == "ancestry")
+    }
+
+    fn bind(
+        mut reader: choices::ChoiceProjection<'a>,
+        key: &RecordKey,
+        scope: Option<&str>,
+        origins: &mut collections::slots::Origins,
+    ) -> AppServiceResult<Self> {
+        let resolution = paths::record(&mut reader, key, scope, origins)?;
+        Ok(Self {
+            projection: Some(reader),
+            resolution: Some(resolution),
+        })
+    }
+
     fn resolve(
         retrieval: &'a AtlasRetrievalService,
         record: &SourceRecordSummary,
@@ -216,28 +238,21 @@ impl<'a> ResolvedVisit<'a> {
                     scope: None,
                 }
         );
-        let ancestry = incoming
-            || options.visit_scope.is_some()
-            || record
-                .source_type
-                .as_value()
-                .is_some_and(|s| s == "ancestry");
+        let scope = options.visit_scope.as_deref();
+        let ancestry = incoming || Self::needs_ancestry(record, scope);
         // Search has already selected its witnesses. Validate scoped visits as
         // usual, but skip building the decision domain for a plain evidence page.
         let needs_choices = options.include_build_choices
-            && (options.visit_scope.is_some()
-                || !matches!(read, ProgressionRead::SearchMatches { .. }));
-        let mut projection = needs_choices
-            .then(|| choices::ChoiceProjection::focused(retrieval, Some(key), ancestry))
-            .transpose()?;
-        let resolution = projection
-            .as_mut()
-            .map(|reader| paths::record(reader, key, options.visit_scope.as_deref()))
-            .transpose()?;
-        Ok(Self {
-            projection,
-            resolution,
-        })
+            && (scope.is_some() || !matches!(read, ProgressionRead::SearchMatches { .. }));
+        if !needs_choices {
+            return Ok(Self::default());
+        }
+        Self::bind(
+            choices::ChoiceProjection::focused(retrieval, Some(key), ancestry)?,
+            key,
+            scope,
+            &mut Default::default(),
+        )
     }
     fn binding(&self) -> Option<&choices::RecordBinding> {
         self.resolution

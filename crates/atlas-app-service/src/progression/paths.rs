@@ -393,19 +393,6 @@ pub(super) fn record(
     reader: &mut ChoiceProjection<'_>,
     key: &RecordKey,
     scope: Option<&str>,
-) -> AppServiceResult<Resolution> {
-    record_with_origins(
-        reader,
-        key,
-        scope,
-        &mut collections::slots::Origins::default(),
-    )
-}
-
-pub(super) fn record_with_origins(
-    reader: &mut ChoiceProjection<'_>,
-    key: &RecordKey,
-    scope: Option<&str>,
     origins: &mut collections::slots::Origins,
 ) -> AppServiceResult<Resolution> {
     if !scope.is_some_and(has_inputs) {

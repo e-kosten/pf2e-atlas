@@ -104,6 +104,13 @@ pub struct PoolCatalog {
     pub pools: BTreeMap<PoolKey, PoolMembers>,
 }
 
+#[derive(Clone)]
+pub(super) struct PoolProbe {
+    owner: RecordKey,
+    offered: BTreeSet<PoolKey>,
+    memberships: BTreeSet<PoolKey>,
+}
+
 #[derive(Debug, Default)]
 pub struct PoolMembers {
     pub members: BTreeSet<RecordKey>,
@@ -193,6 +200,17 @@ impl PoolMembers {
 }
 
 impl PoolCatalog {
+    pub(super) fn probe_for(&self, owner: &RecordKey) -> PoolProbe {
+        PoolProbe {
+            owner: owner.clone(),
+            offered: self
+                .from_provider(owner)
+                .map(|(key, _)| key.clone())
+                .collect(),
+            memberships: self.memberships(owner).cloned().collect(),
+        }
+    }
+
     pub fn from_provider<'a>(
         &'a self,
         provider: &'a RecordKey,
@@ -420,20 +438,21 @@ impl SqliteIndexReader {
         }
         Ok(result)
     }
-    // A probe establishes which pools have an offer from each provider.
-    // Their full member lists still use the individual provider's catalog.
+    // Discover offered and joined collections together. Their full member
+    // lists and offers still use the individual record's catalog.
     pub(super) fn probe_pools(
         &self,
         catalog: &BuildCatalog,
+        packs: Option<&str>,
         records: &BTreeSet<RecordKey>,
     ) -> Result<PoolCatalog, IndexError> {
-        let Some(packs) = self.family_pack_policy()? else {
+        let Some(packs) = packs else {
             return Ok(PoolCatalog::default());
         };
         Builder::read(
             self,
             catalog,
-            &packs,
+            packs,
             Scope {
                 pools: None,
                 records: Some(records),
@@ -449,32 +468,19 @@ impl SqliteIndexReader {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(PoolCatalog::default());
         };
-        let wanted = match (query, &catalog.providers) {
-            (PoolQuery::All, _) => None,
-            (PoolQuery::Pool(key), _) => Some(BTreeSet::from([key.clone()])),
-            (PoolQuery::Provider(record), Some((owner, pools))) if owner == record => {
-                if pools.is_empty() {
-                    return Ok(PoolCatalog::default());
-                }
-                Some(pools.clone())
-            }
-            (PoolQuery::Record(record) | PoolQuery::Provider(record), _) => {
-                let roots = BTreeSet::from([record.clone()]);
-                let probe = Builder::read(
-                    self,
-                    catalog,
-                    &packs,
-                    Scope {
-                        pools: None,
-                        records: Some(&roots),
-                    },
-                )?;
-                let mut wanted = probe
-                    .from_provider(record)
-                    .map(|(k, _)| k.clone())
-                    .collect::<BTreeSet<_>>();
+        let wanted = match query {
+            PoolQuery::All => None,
+            PoolQuery::Pool(key) => Some(BTreeSet::from([key.clone()])),
+            PoolQuery::Record(record) | PoolQuery::Provider(record) => {
+                let probe = match catalog.pool_probe.as_ref() {
+                    Some(probe) if &probe.owner == record => probe.clone(),
+                    _ => self
+                        .probe_pools(catalog, Some(&packs), &BTreeSet::from([record.clone()]))?
+                        .probe_for(record),
+                };
+                let mut wanted = probe.offered;
                 if matches!(query, PoolQuery::Record(_)) {
-                    wanted.extend(probe.memberships(record).cloned());
+                    wanted.extend(probe.memberships);
                 }
                 if wanted.is_empty() {
                     return Ok(PoolCatalog::default());
@@ -501,18 +507,7 @@ impl SqliteIndexReader {
         if keys.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let Some(packs) = self.family_pack_policy()? else {
-            return Ok(BTreeMap::new());
-        };
-        let probe = Builder::read(
-            self,
-            catalog,
-            &packs,
-            Scope {
-                pools: None,
-                records: Some(keys),
-            },
-        )?;
+        let probe = self.probe_pools(catalog, self.family_pack_policy()?.as_deref(), keys)?;
         let mut result = BTreeMap::<_, BTreeSet<_>>::new();
         for (key, pool) in probe.pools {
             for member in pool.members {

@@ -6,6 +6,59 @@ fn id(s: &str) -> RecordKey {
 
 #[test]
 #[ignore = "requires ATLAS_PROGRESSION_CORPUS at the pinned source"]
+fn mixed_direction_catalogs_match_each_focused_read() {
+    let reader =
+        crate::test_support::open_reader(std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap())
+            .unwrap();
+    let keys = [
+        "classfeatures:3qqvnC2U8W26yae7", // Aberrant Bloodline
+        "classfeatures:VVMMJdIWL7fAsQf3", // Baba Yaga
+        "classfeatures:X11Y3T1IzmtNqGMV", // Air Gate
+        "classfeatures:dEm00L1XFXFCH2wS", // Earth Gate
+        "feats-srd:ihN8gkHSdPG9Trte",     // Adopted Ancestry
+        "feats-srd:kCO4r8NOm8E2T3eH",     // Nimble Elf
+        "feats-srd:sMm0UfYxEPpq2Yzd",
+    ]
+    .map(id);
+    let packs = reader.family_pack_policy().unwrap();
+    let comparison = keys.iter().cloned().collect();
+    for ancestry in [false, true] {
+        let batch = reader.direction_catalogs(&keys, ancestry).unwrap();
+        assert!(!batch[&keys[0]].training.is_empty());
+        assert_ne!(batch[&keys[0]].training, batch[&keys[1]].training);
+        for key in &keys {
+            let owners = BTreeSet::from([key.clone()]);
+            let focused = reader
+                .build_catalog(Some(&owners), Some(key), ancestry)
+                .unwrap();
+            let actual = &batch[key];
+            assert_eq!(actual.training, focused.training, "{key}");
+            assert_eq!(actual.native, focused.native, "{key}");
+            assert_eq!(actual.deferred, focused.deferred, "{key}");
+            assert_eq!(
+                actual.ordered(&comparison),
+                focused.ordered(&comparison),
+                "{key}"
+            );
+            assert_eq!(actual.routes.len(), focused.routes.len());
+            for (a, b) in actual.routes.iter().zip(&focused.routes) {
+                assert_eq!(a.provider, b.provider);
+                assert_eq!(a.decision, b.decision);
+                assert_eq!(a.candidates, b.candidates, "{key} via {}", a.provider);
+            }
+            let single = reader
+                .probe_pools(&focused, packs.as_deref(), &owners)
+                .unwrap()
+                .probe_for(key);
+            let probe = actual.pool_probe.as_ref().unwrap();
+            assert_eq!(probe.offered, single.offered, "{key}");
+            assert_eq!(probe.memberships, single.memberships, "{key}");
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires ATLAS_PROGRESSION_CORPUS at the pinned source"]
 fn pool_inventory() {
     let reader =
         crate::test_support::open_reader(std::env::var_os("ATLAS_PROGRESSION_CORPUS").unwrap())

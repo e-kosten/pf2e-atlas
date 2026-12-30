@@ -20,6 +20,26 @@ use rusqlite::params;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl BuildCatalog {
+    // A rank visit needs all sources. A record visit only needs the
+    // decisions it provides or in which it is an actual candidate.
+    pub(super) fn training_members(
+        &self,
+        providers: Option<&BTreeSet<RecordKey>>,
+    ) -> BTreeSet<&RecordKey> {
+        self.routes
+            .iter()
+            .filter(|r| r.decision.choice.is_some_and(training::has_training))
+            .filter(|r| {
+                providers.is_none_or(|anchors| {
+                    anchors.is_empty()
+                        || anchors.contains(&r.provider)
+                        || !anchors.is_disjoint(&r.candidates)
+                })
+            })
+            .flat_map(|r| r.candidates.iter())
+            .collect()
+    }
+
     pub fn member_training(&self, member: &RecordKey) -> &[Training] {
         self.training
             .get(member)
@@ -160,21 +180,7 @@ impl SqliteIndexReader {
         catalog: &BuildCatalog,
         providers: Option<&BTreeSet<RecordKey>>,
     ) -> Result<BTreeMap<RecordKey, Vec<Training>>, IndexError> {
-        // A rank visit needs all sources. A record visit only needs the
-        // decisions it provides or in which it is an actual candidate.
-        let members: BTreeSet<_> = catalog
-            .routes
-            .iter()
-            .filter(|r| r.decision.choice.is_some_and(training::has_training))
-            .filter(|r| {
-                providers.is_none_or(|anchors| {
-                    anchors.is_empty()
-                        || anchors.contains(&r.provider)
-                        || !anchors.is_disjoint(&r.candidates)
-                })
-            })
-            .flat_map(|r| r.candidates.iter())
-            .collect();
+        let members = catalog.training_members(providers);
         let mut result = BTreeMap::new();
         if members.is_empty() {
             return Ok(result);

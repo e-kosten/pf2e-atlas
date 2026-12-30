@@ -43,6 +43,29 @@ fn wide(d: &Decision) -> bool {
         )
 }
 
+/// The two kinds of expansion that change a focused decision domain.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct CatalogScope {
+    ancestry: bool,
+    expand: bool,
+}
+
+impl SelectorCatalog {
+    fn scope(&self, ancestry: bool, requested: impl Fn(&RecordKey) -> bool) -> CatalogScope {
+        let mut scope = CatalogScope {
+            ancestry,
+            expand: false,
+        };
+        for (key, decision) in &self.decisions {
+            if requested(key) {
+                scope.ancestry |= decision.choice == Some(BuildChoice::Ancestry);
+                scope.expand |= wide(decision);
+            }
+        }
+        scope
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct BuildCatalog {
     pub training: BTreeMap<RecordKey, Vec<atlas_record::progression::facts::training::Training>>,
@@ -57,12 +80,66 @@ pub struct BuildCatalog {
     pub native_traits: BTreeMap<RecordKey, String>,
     pub first_level: BTreeMap<RecordKey, usize>,
     selector_order: Arc<OrderingData>,
-    order: OrderingData,
+    order: Arc<OrderingData>,
     reverse_order: BTreeSet<RecordKey>,
-    pub(super) providers: Option<(RecordKey, BTreeSet<PoolKey>)>,
+    pub(super) pool_probe: Option<PoolProbe>,
 }
 
 impl BuildCatalog {
+    fn for_direction(&self, key: &RecordKey, probe: &PoolCatalog, scope: CatalogScope) -> Self {
+        // Only a reverse probe adds owner-specific ordering and candidates.
+        // Expanded routes and their ordering are immutable for this scope.
+        let order = if self.reverse_order.is_empty() {
+            Arc::clone(&self.order)
+        } else {
+            Arc::new(
+                self.order
+                    .iter()
+                    .filter(|(k, _)| *k == key || !self.reverse_order.contains(*k))
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .collect(),
+            )
+        };
+        let mut catalog = Self {
+            members: Arc::clone(&self.members),
+            selector_order: Arc::clone(&self.selector_order),
+            native: Arc::clone(&self.native),
+            native_traits: self.native_traits.clone(),
+            first_level: self.first_level.clone(),
+            paired: self.paired.clone(),
+            order,
+            pool_probe: Some(probe.probe_for(key)),
+            deferred: self.deferred.clone(),
+            routes: self
+                .routes
+                .iter()
+                .map(|route| {
+                    if scope.expand || !wide(&route.decision) {
+                        return Arc::clone(route);
+                    }
+                    Arc::new(BuildRoute {
+                        provider: route.provider.clone(),
+                        decision: route.decision.clone(),
+                        candidates: route.candidates.get(key).cloned().into_iter().collect(),
+                    })
+                })
+                .collect(),
+            ..Default::default()
+        };
+        if !self.training.is_empty() {
+            catalog.training = catalog
+                .training_members(Some(&BTreeSet::from([key.clone()])))
+                .into_iter()
+                .filter_map(|member| {
+                    self.training
+                        .get(member)
+                        .map(|facts| (member.clone(), facts.clone()))
+                })
+                .collect();
+        }
+        catalog
+    }
+
     pub(crate) fn represented(
         &self,
         key: &RecordKey,
@@ -181,96 +258,50 @@ impl SqliteIndexReader {
         reverse: Option<&RecordKey>,
         ancestry: bool,
     ) -> Result<BuildCatalog, IndexError> {
+        let base = self.selector_catalog()?;
         self.prepare_catalog(
+            base,
             providers,
             reverse.map(std::slice::from_ref).unwrap_or_default(),
-            ancestry,
+            base.scope(ancestry, |key| {
+                providers.is_none_or(|keys| keys.contains(key))
+            }),
         )
     }
 
-    /// A reverse lookup contributes only the current record's trait matches.
-    /// Load these in one query and split them before exposing any catalog.
-    /// A provider needing a full decision domain gets its normal wide read.
+    /// Prepare compatible decision domains once. Each record gets the same
+    /// candidates, training and pool keys as its individual focused read.
     pub fn direction_catalogs(
         &self,
         keys: &[RecordKey],
         ancestry: bool,
     ) -> Result<BTreeMap<RecordKey, BuildCatalog>, IndexError> {
         let selectors = self.selector_catalog()?;
-        let mut focused = BTreeSet::new();
-        let mut result = BTreeMap::new();
+        let mut groups = BTreeMap::<_, BTreeSet<_>>::new();
         for key in keys {
-            if selectors.decisions.iter().any(|(provider, d)| {
-                provider == key && (wide(d) || !ancestry && d.choice == Some(BuildChoice::Ancestry))
-            }) {
-                result.insert(
-                    key.clone(),
-                    self.build_catalog(Some(&BTreeSet::from([key.clone()])), Some(key), ancestry)?,
-                );
-            } else {
-                focused.insert(key.clone());
-            }
+            let scope = selectors.scope(ancestry, |provider| provider == key);
+            groups.entry(scope).or_default().insert(key.clone());
         }
-        if focused.is_empty() {
-            return Ok(result);
-        }
-        let roots = focused.iter().cloned().collect::<Vec<_>>();
-        let common = self.prepare_catalog(Some(&focused), &roots, ancestry)?;
-        let probe = self.probe_pools(&common, &focused)?;
-        for key in roots {
-            let mut catalog = BuildCatalog {
-                members: Arc::clone(&common.members),
-                selector_order: Arc::clone(&common.selector_order),
-                native: Arc::clone(&common.native),
-                native_traits: common.native_traits.clone(),
-                first_level: common.first_level.clone(),
-                paired: common.paired.clone(),
-                order: common
-                    .order
-                    .iter()
-                    .filter(|(k, _)| **k == key || !common.reverse_order.contains(*k))
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .collect(),
-                providers: Some((
-                    key.clone(),
-                    probe
-                        .from_provider(&key)
-                        .map(|(pool, _)| pool.clone())
-                        .collect(),
-                )),
-                deferred: common.deferred.clone(),
-                routes: common
-                    .routes
-                    .iter()
-                    .map(|route| {
-                        if !wide(&route.decision) {
-                            return route.clone();
-                        }
-                        Arc::new(BuildRoute {
-                            provider: route.provider.clone(),
-                            decision: route.decision.clone(),
-                            candidates: route.candidates.get(&key).cloned().into_iter().collect(),
-                        })
-                    })
-                    .collect(),
-                ..Default::default()
-            };
-            if !common.training.is_empty() {
-                catalog.training =
-                    self.member_training(&catalog, Some(&BTreeSet::from([key.clone()])))?;
+        let mut result = BTreeMap::new();
+        for (scope, owners) in groups {
+            let roots = owners.iter().cloned().collect::<Vec<_>>();
+            let common = self.prepare_catalog(selectors, Some(&owners), &roots, scope)?;
+            let probe = self.probe_pools(&common, selectors.packs.as_deref(), &owners)?;
+            for key in roots {
+                let catalog = common.for_direction(&key, &probe, scope);
+                result.insert(key, catalog);
             }
-            result.insert(key, catalog);
         }
         Ok(result)
     }
 
     fn prepare_catalog(
         &self,
+        base: &SelectorCatalog,
         providers: Option<&BTreeSet<RecordKey>>,
         reverse: &[RecordKey],
-        ancestry: bool,
+        CatalogScope { ancestry, expand }: CatalogScope,
     ) -> Result<BuildCatalog, IndexError> {
-        let base = self.selector_catalog()?;
         let Some(packs) = &base.packs else {
             return Ok(BuildCatalog::default());
         };
@@ -284,11 +315,6 @@ impl SqliteIndexReader {
             return Ok(catalog);
         }
         let mut ancestries = BTreeMap::new();
-        let requested = |key: &RecordKey| providers.is_none_or(|keys| keys.contains(key));
-        let ancestry = ancestry
-            || decisions
-                .iter()
-                .any(|(k, d)| requested(k) && d.choice == Some(BuildChoice::Ancestry));
         if ancestry {
             #[cfg(any(test, feature = "read-metrics"))]
             self.record_progression_read(|m| m.native_ancestry_scans += 1);
@@ -304,7 +330,7 @@ impl SqliteIndexReader {
                 let key = indexed_key(row.get(0)?)?;
                 let target = indexed_key(row.get(1)?)?;
                 catalog.native_traits.insert(key.clone(), row.get(7)?);
-                catalog.order.insert(key.clone(), (None, row.get(3)?));
+                Arc::make_mut(&mut catalog.order).insert(key.clone(), (None, row.get(3)?));
                 ancestries.insert(
                     key.clone(),
                     (
@@ -326,7 +352,6 @@ impl SqliteIndexReader {
         // Only expand trait-defined feat lists for participating providers.
         // A reverse lookup probes the one candidate's traits. Other local
         // selections (literal references and heritage keys) use small joins.
-        let expand = decisions.iter().any(|(key, d)| requested(key) && wide(d));
         let local = self.local_candidates(packs, &mut catalog, decisions, expand, reverse)?;
         for (key, d) in decisions {
             if (!expand && wide(d)) || (!ancestry && d.choice == Some(BuildChoice::Ancestry)) {
@@ -435,9 +460,7 @@ impl SqliteIndexReader {
         let mut rows = stmt.query([packs, &serde_json::to_string(&references)?])?;
         while let Some(row) = rows.next()? {
             let key = indexed_key(row.get(1)?)?;
-            catalog
-                .order
-                .insert(key.clone(), (row.get(2)?, row.get(3)?));
+            Arc::make_mut(&mut catalog.order).insert(key.clone(), (row.get(2)?, row.get(3)?));
             if let Some(skill) = row.get::<_, Option<String>>(4)? {
                 catalog
                     .paired
@@ -468,9 +491,8 @@ impl SqliteIndexReader {
         while let Some(row) = rows.next()? {
             let key = indexed_key(row.get(0)?)?;
             let family: String = row.get(3)?;
-            let previous = catalog
-                .order
-                .insert(key.clone(), (row.get(2)?, row.get(1)?));
+            let previous =
+                Arc::make_mut(&mut catalog.order).insert(key.clone(), (row.get(2)?, row.get(1)?));
             if reverse.len() > 1 && !expand {
                 if matches!(family.as_str(), "surki" | "goblin_heritage") {
                     catalog.reverse_order.remove(&key);

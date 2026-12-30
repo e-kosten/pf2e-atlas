@@ -70,10 +70,9 @@ impl AtlasAppService {
                 .iter()
                 .zip(&request.visits)
                 .filter(|(key, target)| {
-                    target.visit_scope.is_none()
-                        && records.get(*key).is_some_and(|r| {
-                            r.source_type.as_value().is_none_or(|s| s != "ancestry")
-                        })
+                    records.get(*key).is_some_and(|record| {
+                        !ResolvedVisit::needs_ancestry(record, target.visit_scope.as_deref())
+                    })
                 })
                 .map(|(key, _)| key.clone())
                 .collect::<BTreeSet<_>>();
@@ -152,21 +151,17 @@ impl Batch<'_> {
             self.incoming.remove(key)
         }
         .ok_or_else(|| graph::invalid_artifact("missing direction catalog"))?;
-        let mut reader = choices::ChoiceProjection::with_catalog(self.retrieval, catalog);
-        let resolution = paths::record_with_origins(&mut reader, key, scope, &mut self.origins)?;
-        let visit = ResolvedVisit {
-            projection: Some(reader),
-            resolution: Some(resolution),
+        let mut bind = |catalog| {
+            ResolvedVisit::bind(
+                choices::ChoiceProjection::with_catalog(self.retrieval, catalog),
+                key,
+                scope,
+                &mut self.origins,
+            )
         };
-        let alternate = if scope.is_none()
-            && let Some(catalog) = self.outgoing.remove(key)
-        {
-            let mut reader = choices::ChoiceProjection::with_catalog(self.retrieval, catalog);
-            let resolution = paths::record(&mut reader, key, None)?;
-            Some(ResolvedVisit {
-                projection: Some(reader),
-                resolution: Some(resolution),
-            })
+        let visit = bind(catalog)?;
+        let alternate = if scope.is_none() {
+            self.outgoing.remove(key).map(bind).transpose()?
         } else {
             None
         };
