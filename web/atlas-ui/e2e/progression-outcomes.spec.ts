@@ -153,23 +153,20 @@ test("keeps Lore alternatives and unnumbered acquisition visible before expandin
   ).toHaveText(["When acquired", "Level 3", "Level 7", "Level 15"]);
 });
 
-test("shows effective inherited ranks and opens the full source schedule", async ({
+test("shows short inherited ranks inline and opens the full source schedule", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 814 });
   await page.goto("/characters/progression?record=feats-srd%3A3urmaBBJ1obyU90b");
   const section = page.getByRole("region", { name: "Proficiencies", exact: true });
-  const table = section.getByRole("table", { name: "Hunting Lore ranks" });
-  await expect(section).toContainText("Master from level 8 · Legendary from level 15");
-  await expect(table).toBeHidden();
-  await section.getByText("Hunting Lore ranks", { exact: true }).press("Enter");
-  await expect(table.getByRole("columnheader")).toHaveText(["Character level", "Rank"]);
-  await expect(table.getByRole("rowheader")).toHaveText(["8–14", "15+"]);
-  await expect(table.getByRole("cell")).toHaveText(["Master", "Legendary"]);
+  await expect(section.getByText("Levels 8–14", { exact: true })).toBeVisible();
+  await expect(section.getByText("Level 15+", { exact: true })).toBeVisible();
+  await expect(section.getByText("Hunting Lore ranks", { exact: true })).toHaveCount(0);
+  await expect(section.getByRole("table")).toHaveCount(0);
   for (const rank of ["Master", "Legendary"]) {
     await expect(
-      table.getByRole("link", { name: rank + " in Hunting Lore" }),
-    ).toBeVisible();
+      section.getByRole("link", { name: rank + " in Hunting Lore" }),
+    ).toHaveText(rank);
   }
   await expect(section).not.toContainText(
     /When acquired|level [37] benefit|(?:Trained|Expert) in Hunting Lore/i,
@@ -178,14 +175,15 @@ test("shows effective inherited ranks and opens the full source schedule", async
     ["Master", "Master when acquired"],
     ["Legendary", "Legendary at level 15"],
   ]) {
-    await table.getByRole("link", { name: rank + " in Hunting Lore" }).press("Enter");
+    const link = section.getByRole("link", { name: rank + " in Hunting Lore" });
+    await link.press("Enter");
     const provider = page.locator("li.record-progression__relation").filter({
       has: page.getByRole("link", { name: /^Wild Hunter Dedication/ }),
     });
     await expect(provider).toContainText("Level 8");
     await expect(provider).toContainText(timing + " · Through Additional Lore");
     await page.goBack();
-    await expect(table).toBeVisible();
+    await expect(link).toBeFocused();
   }
   const source = section.getByRole("link", { name: "Additional Lore", exact: true });
   await expect(source).toHaveAttribute(
@@ -203,7 +201,7 @@ test("shows effective inherited ranks and opens the full source schedule", async
     "Level 15",
   ]);
   await page.goBack();
-  await expect(table).toBeVisible();
+  await expect(source).toBeFocused();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
   await expect(inspector).toContainText(
@@ -240,13 +238,33 @@ test("keeps each clan’s joint awards together with links to all three proficie
   ).toBeFocused();
 });
 
-test("keeps the exception on a standalone skill grant", async ({ page }) => {
+test("keeps Ranger’s Nature exception on its own row under starting Skills", async ({
+  page,
+}) => {
   await page.goto("/characters/progression?record=classes%3AYix76sfxrIlltSTJ");
-  const section = page.getByRole("region", { name: "Proficiencies" });
-  await expect(section.getByRole("link", { name: "Trained in Nature" })).toBeVisible();
-  await expect(section).toContainText(
+  const section = page.getByRole("region", {
+    name: "Starting proficiencies",
+    exact: true,
+  });
+  const skills = section.getByRole("listitem").filter({
+    has: page.getByText("Skills", { exact: true }),
+  });
+  const nature = skills.getByRole("link", { name: "Trained in Nature", exact: true });
+  const exception = skills.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Trained in Nature", exact: true }),
+  });
+  await expect(skills.getByRole("link", { name: "Trained in Survival" })).toBeVisible();
+  await expect(exception.getByRole("link")).toHaveText(["Trained in Nature"]);
+  await expect(exception).toContainText(
     "Doesn’t apply if you have the Vindicator feature.",
   );
+  await expect(section.getByRole("link", { name: "Trained in Nature" })).toHaveCount(1);
+  await nature.press("Enter");
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Trained in Nature" }),
+  ).toBeFocused();
+  await page.goBack();
+  await expect(nature).toBeFocused();
 });
 
 test("lists a shared skill once with the choices and exception that grant it", async ({

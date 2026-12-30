@@ -214,6 +214,7 @@ function ProgressionList({
     layout.connections,
     selection,
     root,
+    overview.data?.result.family?.kind === "class",
     optionInstructions(
       overview.data?.result.choices,
       overview.data?.result.direct_options?.instructions,
