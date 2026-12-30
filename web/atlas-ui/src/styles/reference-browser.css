@@ -633,3 +633,30 @@
   overflow-wrap: anywhere;
   text-align: start;
 }
+
+.spell-search-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-micro) var(--space-group);
+  padding: var(--space-control) var(--space-group);
+  background: var(--panel);
+  border-block-end: 1px solid var(--line);
+  max-block-size: 25%;
+  overflow: auto;
+  flex: none;
+}
+.spell-search-note,
+.spell-search-source > div + div {
+  font-size: var(--font-size-small);
+  color: var(--muted);
+}
+.spell-search-note {
+  padding-inline: var(--space-control);
+}
+
+.spell-search-source a[href],
+.spell-search-note a[href] {
+  text-decoration: underline;
+}

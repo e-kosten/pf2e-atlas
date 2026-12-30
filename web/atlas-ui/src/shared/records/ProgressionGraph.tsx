@@ -1,4 +1,5 @@
 export { prepareProgressionGraph } from "./progressionGraphSession";
+import { SpellBrowse } from "./SpellProgression";
 import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import type { ListTarget } from "./ProgressionListLayout";
 import type { GraphJump, JumpBookmark } from "./progressionGraphTransition";
@@ -1052,7 +1053,7 @@ function GraphWorkspace({
     paths,
     through,
     countsDiffer,
-
+    activeProvider,
     optionRules,
     qualifications,
     optionSource,
@@ -1306,7 +1307,12 @@ function GraphWorkspace({
         )}
         {!relationship && !graph.preview && <GraphSteps />}
         <div className="progression-graph__identity-actions">
-          {!explanation && <SpellListBrowse action={item.spellSearch} />}
+          {!explanation &&
+            (activeProvider?.choice.step?.spell ? (
+              <SpellBrowse link={activeProvider.choice} generation={generation} />
+            ) : (
+              <SpellListBrowse action={item.spellSearch} />
+            ))}
           {item.decision && (
             <Button
               type="link"
@@ -1451,7 +1457,7 @@ function GraphWorkspace({
                 reloadLabel={reloadLabel}
               />
             )}
-            <SourceFacts sections={groups.down} />
+            <SourceFacts sections={groups.down} incoming={groups.up} />
             <GraphSources item={item} />
             {(["up", "down"] as const).map((direction) => {
               const inspection = direction === "up" ? upstream : downstream;

@@ -3673,10 +3673,13 @@ export interface ProgressionAwardView {
   condition?: Condition;
   description?: string;
   receipt: Receipt;
+  /** Shared allowance, independent of the extension supplying an alternative. */
+  spell_budget?: string;
   /** The class whose levels govern this spell award, when applicable. */
   spell_class?: string;
   /** Common instruction for the whole set of alternatives on one provider. */
   spell_group?: string;
+  spell_group_note?: string;
   spell_selection?: SpellSelection;
   timing: OutcomeTiming;
 }
@@ -4016,79 +4019,6 @@ export interface ProgressionScheduledPickView {
   archetype?: string;
 }
 
-export interface SpellOfferView {
-  condition?: Condition;
-  /** @minimum 0 */
-  conditional_candidates: number;
-  source: SpellAdvancement;
-  /** @minimum 0 */
-  structural_count: number;
-  trigger?: SpellAdvancement;
-  via?: RecordKey;
-}
-
-export interface ProgressionRecordView {
-  identity?: ProgressionRecordIdentityView;
-  /** @minimum 0 */
-  level?: number;
-  navigation: RecordNavigationView;
-  title: string;
-}
-
-export interface ProgressionStepView {
-  /** Independently assigned positions keep their own member occurrences. */
-  independent?: boolean;
-  /** Checked occurrences of the traced member on a reverse visit. */
-  member_routes?: ProgressionAccessOccurrenceView[];
-  /** One checked source and its relevant inputs, shared in both directions. */
-  offer: string;
-  /** Complete effective domain, before browsing or pagination. */
-  pool: string;
-  /** Shared destination name when an individual slot has its own title. */
-  pool_title?: string;
-  provider: string;
-  /** Equal only for the same choice role, independently of its suppliers. */
-  purpose: string;
-  scheduled?: ProgressionScheduledPickView;
-  spell?: SpellOfferView;
-  /** An authored intermediate feature on a provider's outgoing choice. */
-  via?: ProgressionRecordView;
-}
-
-export type ProgressionSubject = {
-  key: string;
-  kind: 'pool';
-} | {
-  key: string;
-  kind: 'choice';
-} | {
-  kind: 'record';
-  record_key: string;
-} | {
-  key: string;
-  kind: 'requirement';
-};
-
-export interface ProgressionLinkView {
-  /**
-     * Original feat limit on a pool offer, independent of browsing filters.
-     * @minimum 0
-     */
-  offer_maximum?: number;
-  /** @minimum 0 */
-  option_count?: number;
-  /** The proposition, independently of the path supplying its proof. */
-  proposition?: string;
-  qualifications?: string[];
-  role: ProgressionLinkRole;
-  step?: ProgressionStepView;
-  subject: ProgressionSubject;
-  title: string;
-  visit_scope?: string;
-  /** Stable evidence within a pair of directed endpoints. Shared by both directions. */
-  witness: string;
-}
-
 /**
  * Only direct awards can have a contributing input. Walking those inputs
  * would turn contextual evidence into an ordinary progression path.
@@ -4238,6 +4168,91 @@ export type QueryPredicate = QueryExpression & {
   clause_id?: string;
 };
 
+export interface ReferenceFilterActionView {
+  label: string;
+  predicate: QueryPredicate;
+}
+
+export interface SpellOfferView {
+  address: string;
+  browse?: ReferenceFilterActionView;
+  cadence: string;
+  condition?: Condition;
+  /** @minimum 0 */
+  conditional_candidates: number;
+  offer_scope?: string;
+  /** Stable within the projection. Only rank and quantity vary in scheduled rows. */
+  series: string;
+  source: SpellAdvancement;
+  /** @minimum 0 */
+  structural_count: number;
+  summary: string;
+  trigger?: SpellAdvancement;
+  via?: RecordKey;
+}
+
+export interface ProgressionRecordView {
+  identity?: ProgressionRecordIdentityView;
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  title: string;
+}
+
+export interface ProgressionStepView {
+  /** Independently assigned positions keep their own member occurrences. */
+  independent?: boolean;
+  /** Checked occurrences of the traced member on a reverse visit. */
+  member_routes?: ProgressionAccessOccurrenceView[];
+  /** One checked source and its relevant inputs, shared in both directions. */
+  offer: string;
+  /** Complete effective domain, before browsing or pagination. */
+  pool: string;
+  /** Shared destination name when an individual slot has its own title. */
+  pool_title?: string;
+  provider: string;
+  /** Equal only for the same choice role, independently of its suppliers. */
+  purpose: string;
+  scheduled?: ProgressionScheduledPickView;
+  spell?: SpellOfferView;
+  /** An authored intermediate feature on a provider's outgoing choice. */
+  via?: ProgressionRecordView;
+}
+
+export type ProgressionSubject = {
+  key: string;
+  kind: 'pool';
+} | {
+  key: string;
+  kind: 'choice';
+} | {
+  kind: 'record';
+  record_key: string;
+} | {
+  key: string;
+  kind: 'requirement';
+};
+
+export interface ProgressionLinkView {
+  /**
+     * Original feat limit on a pool offer, independent of browsing filters.
+     * @minimum 0
+     */
+  offer_maximum?: number;
+  /** @minimum 0 */
+  option_count?: number;
+  /** The proposition, independently of the path supplying its proof. */
+  proposition?: string;
+  qualifications?: string[];
+  role: ProgressionLinkRole;
+  step?: ProgressionStepView;
+  subject: ProgressionSubject;
+  title: string;
+  visit_scope?: string;
+  /** Stable evidence within a pair of directed endpoints. Shared by both directions. */
+  witness: string;
+}
+
 export interface ClassScheduleChoiceView {
   kind: ClassScheduleKind;
   progression?: ProgressionLinkView;
@@ -4305,11 +4320,6 @@ export interface ClassJournalView {
   navigation: RecordNavigationView;
   spell_slots?: RecordNavigationView | null;
   starting_skills?: RecordNavigationView | null;
-}
-
-export interface ReferenceFilterActionView {
-  label: string;
-  predicate: QueryPredicate;
 }
 
 export interface ClassSpellSearchView {
@@ -5431,6 +5441,12 @@ export type QueryPredicateInputSchema = QueryExpressionInputSchema & ({
   clause_id?: string | null;
 });
 
+export interface SpellSearchScope {
+  artifact_generation: string;
+  key: string;
+  visit_scope: string;
+}
+
 /**
  * Static parent eligibility. Text, Similar admission, ranking and paging are absent.
  */
@@ -5444,6 +5460,7 @@ export interface StaticSearchContext {
   incomplete?: boolean;
   /** @nullable */
   list_ref?: string | null;
+  spell_offer?: SpellSearchScope;
 }
 
 export interface SearchConnectionScope {
@@ -5468,6 +5485,7 @@ export type FilterDiscoveryContext = {
   kind: 'filtered';
   search_content?: SearchContentScope | null;
   search_profile?: SearchProfileId | null;
+  spell_offer?: SpellSearchScope;
   /** @nullable */
   text?: string | null;
 } | {
@@ -5479,6 +5497,7 @@ export type FilterDiscoveryContext = {
   list_ref: string;
   search_content?: SearchContentScope | null;
   search_profile?: SearchProfileId | null;
+  spell_offer?: SpellSearchScope;
   /** @nullable */
   text?: string | null;
 };
@@ -7310,6 +7329,7 @@ export interface ExactSearchRequest {
   expected_artifact_generation?: string | null;
   filter?: QueryPredicateInputSchema | null;
   query: string;
+  spell_offer?: SpellSearchScope;
 }
 
 export interface RecordResolutionCandidateView {
@@ -8552,6 +8572,8 @@ export interface ProgressionOutcomeView {
   presentation: ProgressionOutcomePresentation;
   rank_context?: RankContext;
   selection: OutcomeSelection;
+  spell_address?: string;
+  spell_pattern?: string;
   /** Editable browsing only. The spells matched by this predicate are not destinations. */
   spell_search?: ReferenceFilterActionView;
   timing: OutcomeTiming;
@@ -9094,6 +9116,10 @@ export type ProgressionResult = ProgressionMatchesView & {
 };
 
 export type ProgressionSubjectRead = {
+  kind: 'spell_paths';
+  /** @minimum 0 */
+  offset: number;
+} | {
   kind: 'choice_members';
   members: string[];
 } | {
@@ -9109,6 +9135,8 @@ export type ProgressionSubjectRead = {
   subject: ProgressionSubject;
 } | {
   kind: 'choice_overview';
+  /** In Finder only spell alternatives with a downstream use belong in the graph. */
+  paths_only?: boolean;
 } | {
   kind: 'choice_sources';
   /** @minimum 0 */
@@ -9134,7 +9162,19 @@ export interface ProgressionSubjectRequest {
   visit_scope?: string;
 }
 
+export interface SpellDependentView {
+  navigation: RecordNavigationView;
+  requirements: ProgressionRequirementView[];
+  title: string;
+}
+
 export type ProgressionSubjectResult = {
+  kind: 'spell_paths';
+  options: ProgressionAccessPageView;
+  targets: {[key: string]: SpellDependentView[]};
+  /** @minimum 0 */
+  total: number;
+} | {
   kind: 'choice_members';
   members: string[];
   page: ProgressionAccessPageView;
@@ -9238,6 +9278,7 @@ export interface RecordProgressionHintView {
   archetype_rules?: RecordNavigationView;
   has_prerequisite_dependents: boolean;
   inline_links: ProgressionInlineLinkView[];
+  spell_advancement?: boolean;
 }
 
 export interface RemasterExplanationLinkView {
@@ -9968,6 +10009,19 @@ export interface SimilarityConfigurationView {
   source_sections: SimilaritySourceSections | null;
 }
 
+export interface SpellSearchMember {
+  qualifications: string[];
+  record_key: string;
+  visit_scope: string;
+}
+
+export interface SpellSearchView {
+  /** @minimum 0 */
+  candidates: number;
+  members: SpellSearchMember[];
+  source: ProgressionChoiceSourceView;
+}
+
 export interface SearchResultsPage {
   artifact_generation: string;
   connection_scope?: ConnectionScopeView;
@@ -9985,6 +10039,7 @@ export interface SearchResultsPage {
   search_profile: SearchProfileId;
   similarity?: SimilarityConfigurationView;
   sort: ResultSort;
+  spell_offer?: SpellSearchView;
 }
 
 export interface SearchResultsRequest {
@@ -10008,6 +10063,7 @@ export interface SearchResultsRequest {
   result_detail?: SearchResultDetail;
   search_profile?: SearchProfileId | null;
   sort?: ResultSort | null;
+  spell_offer?: SpellSearchScope;
 }
 
 export interface SearchTableBoost {
@@ -10115,6 +10171,7 @@ export interface SearchTableRequest {
   expected_artifact_generation: string;
   /** @maxItems 100 */
   record_keys: string[];
+  spell_offer?: SpellSearchScope;
   table_kind: SearchTableKind;
 }
 

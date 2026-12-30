@@ -67,8 +67,10 @@ function category({ route, identity }: AccessItem) {
     case "fixed_grant":
       if (route.award?.spell_group)
         return {
-          key: "spell:" + route.award.spell_group,
-          title: route.award.spell_group,
+          key: "spell:" + (route.award.spell_budget ?? route.id),
+          title: [route.award.spell_group, route.award.spell_group_note]
+            .filter(Boolean)
+            .join(" · "),
         };
       if (route.award?.receipt.spell) return { key: "spells", title: "Spells" };
       return { key: "fixed", title: "Fixed grants" };

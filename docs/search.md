@@ -345,21 +345,33 @@ the bloodline, patron or eidolon condition on the route. **Browse primal
 spells** opens the base list in Search. Individual spell awards have
 their own routes.
 
-In **Wizard Spellcasting**, follow **Browse options** for the five
-rank-1 spells added to the spellbook. Filter by name, trait or rarity.
-A later choice that spans several ranks also has a printed rank filter.
-The count shows candidates. Check the access note on uncommon spells.
-In Graph, inspect the options and draw individual connections as needed.
+In **Wizard Spellcasting**, compare the ten cantrips and five rank-1 spells
+added to the spellbook with the five cantrips and two slots available each
+day. Choose **Paths** beside either starting choice or inspect **Level 5**.
+**Spells used in prerequisites** shows where those spells lead. Fireball
+appears with three feats that require Spell Trickster Dedication and the
+ability to cast Fireball. Adding it to a spellbook alone leaves both
+requirements open. In Graph, **Draw** adds the chosen path. Changing the
+inspected level leaves drawn paths in place.
 
-**Open in Search** makes an editable search. It carries over the tradition,
-rank, trait and rarity filters where supported. The local name filter, pick
-count and source conditions stay in Progression. Use Back to return to
-the same offer. For a short named choice, open **School of Battle Magic**
-and follow **Fireball** to see both the level 5 choice and other sources.
+Use the **Search** link beside an allowance to see all its potential
+spells. The source above the results keeps the pick count and conditions
+visible. Check individual access notes, especially for uncommon spells.
+Try a trait or rarity filter, then open a result to read the spell.
+**Progression** on the result follows that spell through the original
+choice. Clearing filters keeps the choice. **Leave this choice** removes
+the source restriction and keeps the current Search filters. Use Back to
+return. If a reference update invalidates an offer, reopen the source.
 
-Open a class or its spellcasting feature and expand **Daily cantrips and
-spell slots** to compare levels. Each row gives the total for that level.
-For an animist, check the prepared and apparition tables separately.
+Open **School of Battle Magic** for a separate curriculum allowance.
+At level 5 follow **Earthbind** or **Fireball**. When a branch contributes
+options to a shared allowance, compare the base and branch spells together.
+For example, Cascade Bearers adds Mystic Armor and Force Barrage alongside
+Alarm for the same two rank-1 choices.
+
+Choose **All levels** to compare the schedule. Each daily casting row gives
+the total for that level. For an animist, check the prepared and apparition
+tables separately.
 
 ### Compare results in a table
 

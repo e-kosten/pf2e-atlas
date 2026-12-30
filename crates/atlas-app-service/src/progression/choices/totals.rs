@@ -459,6 +459,7 @@ pub(in crate::progression) fn subject(
         ProgressionSubjectResult::ChoiceMembers { .. }
         | ProgressionSubjectResult::ChoiceOptions { .. }
         | ProgressionSubjectResult::PathContext { .. }
+        | ProgressionSubjectResult::SpellPaths { .. }
         | ProgressionSubjectResult::InputOptions { .. } => {}
     }
     // A path can narrow the provider's own candidates down to zero.

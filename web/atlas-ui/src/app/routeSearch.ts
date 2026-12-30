@@ -1,3 +1,4 @@
+import { decodeOffer } from "../shared/filters/searchState";
 import {
   progressionLocation,
   progressionResultsSearch,
@@ -191,6 +192,15 @@ export function canonicalRouteSearch(
     if (profile) result.search_profile = profile;
   }
   if (isSearch) {
+    if (search.offer !== undefined) {
+      const offer = singleton(search, "offer");
+      try {
+        decodeOffer(offer ?? "");
+      } catch {
+        throw new RouteSearchError("spell offer");
+      }
+      result.offer = offer!;
+    }
     // Explicit settings remain authoritative over remembered browser preferences.
     for (const key of [
       "ranking",

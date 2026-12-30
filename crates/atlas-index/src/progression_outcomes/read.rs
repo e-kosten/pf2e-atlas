@@ -127,6 +127,7 @@ impl Witness {
                 }
             };
         Ok(OutcomePath {
+            address: self.address.effect,
             declaration_support: vec![],
             picks: step
                 .option

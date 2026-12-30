@@ -10,6 +10,13 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum FilterDiscoveryContext {
     Filtered {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::SpellSearchScope::present"
+        )]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        spell_offer: Option<crate::SpellSearchScope>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         connection_scope: Option<crate::SearchConnectionScope>,
         #[serde(default)]
@@ -20,6 +27,13 @@ pub enum FilterDiscoveryContext {
         text: Option<String>,
     },
     SavedList {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            deserialize_with = "crate::SpellSearchScope::present"
+        )]
+        #[cfg_attr(feature = "openapi", schema(nullable = false))]
+        spell_offer: Option<crate::SpellSearchScope>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         connection_scope: Option<crate::SearchConnectionScope>,
         #[serde(default)]

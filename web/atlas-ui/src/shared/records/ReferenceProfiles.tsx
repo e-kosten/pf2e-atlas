@@ -294,11 +294,13 @@ const classBrowseSort: BrowseResultSort = {
 };
 
 export function ClassBrowseLink({
+  offer,
   predicate,
   children,
   onBrowse,
 }: {
-  predicate: QueryPredicate;
+  offer?: import("../../generated/atlas").SpellSearchScope;
+  predicate: QueryPredicate | null;
   onBrowse?: (trigger: HTMLElement) => void;
   children: ReactNode;
 }) {
@@ -307,7 +309,12 @@ export function ClassBrowseLink({
   const router = useRouter();
   const route = searchDestination({
     query: searchStateQueryString(
-      { ...DEFAULT_SEARCH_STATE, filter: predicate, sort: classBrowseSort },
+      {
+        ...DEFAULT_SEARCH_STATE,
+        spellOffer: offer,
+        filter: predicate,
+        sort: classBrowseSort,
+      },
       profile.id ?? profile.pendingUrlProfile,
     ),
   });

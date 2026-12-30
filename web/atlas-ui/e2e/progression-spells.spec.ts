@@ -1,4 +1,5 @@
 import { expect, test, type Locator } from "@playwright/test";
+import { progressionSearch } from "../src/app/progressionLocation";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
 import { decodeSearchStateFromParams } from "../src/shared/filters/searchState";
 
@@ -68,10 +69,8 @@ test("cantrip pools open editable Search with the relevant tradition and rarity"
     ["feats-srd:oQ6EZRFXbHWCx08C", "arcane", true],
   ] as const) {
     await page.goto(progression(provider));
-    const browse = page.getByRole("link", {
-      name: "Browse " + tradition + " cantrips",
-    });
-    await expect(browse).toHaveCount(1);
+    const browse = page.getByRole("link", { name: /^Search [0-9]+ spells/ }).first();
+    await expect(browse).toBeVisible();
     await browse.click();
     await expect(page).toHaveURL(/\/search\?/);
     const { filter } = decodeSearchStateFromParams(new URL(page.url()).searchParams);
@@ -178,24 +177,50 @@ test("the primal list connects fixed and conditional providers and owns the brow
   }
 });
 
-test("a scoped spell list retains its path, provider and alternatives in Graph", async ({
+test("a spell offer opens scoped Search and the graph shows only onward paths", async ({
   page,
 }) => {
   await page.goto(progression("feats-srd:oQ6EZRFXbHWCx08C"));
+  const casting = page.getByRole("region", { name: "Spellcasting", exact: true });
+  await expect(casting).toContainText(
+    "Prepare 2 cantrips from your spellbook each day.",
+  );
   const rule = "Add 4 common arcane cantrips of your choice to your spellbook.";
-  await expect(
-    page.getByText("Prepare 2 cantrips from your spellbook each day.", { exact: true }),
-  ).toBeVisible();
-  const choices = page.getByRole("region", { name: "Choices", exact: true });
-  await expect(choices).toContainText(rule);
   await expect(page.getByText(rule, { exact: true })).toHaveCount(1);
-  await choices.getByRole("link", { name: "Arcane spells", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { level: 1, name: "Arcane spells" }),
-  ).toBeVisible();
-  await expect(page.getByText(rule, { exact: true })).toBeVisible();
+  const browse = casting.getByRole("link", { name: /^Search [0-9]+ spells/ });
+  await browse.click();
+  await expect(page).toHaveURL(/offer=/);
+  const params = new URL(page.url()).searchParams;
+  expect(decodeSearchStateFromParams(params).spellOffer?.visit_scope).toBeTruthy();
+  await expect(page.getByRole("region", { name: "Spell choice" })).toContainText(rule);
+  await page.getByRole("link", { name: "Leave this choice" }).click();
+  await expect(page).not.toHaveURL(/offer=/);
+  await page.goBack();
+  await expect(page.getByRole("region", { name: "Spell choice" })).toBeVisible();
+  await page.goBack();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const inspector = page.getByLabel("Selected graph entry");
+  await expect(inspector).toContainText(rule);
+  await expect(
+    inspector.getByRole("link", { name: /^Search [0-9]+ spells/ }),
+  ).toBeVisible();
+  await expect(inspector.getByText("Browse options", { exact: true })).toHaveCount(0);
+
+  // The offer opens Search from List. Use that same qualified visit to
+  // check the scoped Graph independently of the provider inspector.
+  const offer = decodeSearchStateFromParams(params).spellOffer!;
+  const target = progressionSearch(
+    { kind: "requirement", key: offer.key, visit_scope: offer.visit_scope },
+    "graph",
+  );
+  await page.goto(
+    "/characters/progression?" +
+      new URLSearchParams({
+        requirement: target.requirement!,
+        scope: target.scope!,
+        view: "graph",
+      }),
+  );
   await expect(inspector).toContainText("Through Wizard Dedication");
   await expect(
     inspector.getByRole("link", { name: "Wizard Dedication", exact: true }),
@@ -264,15 +289,11 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
   ]) {
     await page.goto(path);
     const casting = page.locator(".progression-casting");
-    const toggle = casting.getByRole("button", {
-      name: "Daily cantrips and spell slots",
-    });
-    await expect(toggle).toBeVisible();
-    await toggle.scrollIntoViewIfNeeded();
-    await toggle.focus();
-    await expect(toggle).toBeFocused();
-    await page.keyboard.press("Enter");
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    const toggle = casting.getByRole("radio", { name: "All levels" });
+    const label = casting.getByText("All levels", { exact: true });
+    await expect(label).toBeVisible();
+    await label.click();
+    await expect(toggle).toBeChecked();
     await expect(
       casting.getByRole("link", { name: "Class table", exact: true }).first(),
     ).toHaveCSS("text-decoration-line", "underline");
@@ -323,8 +344,8 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
     expect(
       await casting.evaluate((el) => el.scrollWidth - el.clientWidth),
     ).toBeLessThanOrEqual(1);
-    await toggle.press("Space");
-    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await casting.getByText("Daily capacity", { exact: true }).click();
+    await expect(toggle).not.toBeChecked();
     await expect(tables).toHaveCount(0);
   }
 });
@@ -569,5 +590,30 @@ test("named spell routes preserve the source of access and independent ranks", a
   await expect(page.getByText(/^Spell · Rank 6 ·/)).toBeVisible();
   await expect(page.getByRole("listitem").filter({ hasText: "Arazni" })).toContainText(
     "Cleric spell list · Rank 5",
+  );
+});
+
+test("a checked spell without onward paths stays readable and returns to its five-pick source", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
+  const book = page.getByRole("link", { name: "Search 134 spells", exact: true });
+  await book.click();
+  const source = page.getByRole("region", { name: "Spell choice" });
+  await expect(source).toContainText("Choose 5 rank-1 arcane spells");
+  const results = page.getByRole("region", { name: "Search results" });
+  await expect(results.getByText("500 Toads", { exact: true }).first()).toBeVisible();
+  await results.getByRole("link", { name: "Progression", exact: true }).first().click();
+  await expect(page.getByRole("heading", { name: "500 Toads" })).toBeVisible();
+  await expect(
+    page.getByText("Requires access to this spell.", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByText("View all sources", { exact: true })).toHaveCount(0);
+  await page.goBack();
+  await source.getByRole("link", { name: /Wizard Spellcasting/ }).click();
+  await expect(book).toBeVisible();
+  await expect(page.getByText("Spells used in prerequisites · 6")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Options", exact: true })).toHaveCount(
+    0,
   );
 });

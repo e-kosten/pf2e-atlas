@@ -30,6 +30,7 @@ pub struct OutcomePage {
 }
 
 pub struct OutcomePath {
+    pub address: atlas_domain::EffectAddress,
     /// The declared occurrence is shared by ordinary and contributor reads.
     pub declaration_support: Vec<String>,
     /// A focused member retains the terms from its exact decision slot.

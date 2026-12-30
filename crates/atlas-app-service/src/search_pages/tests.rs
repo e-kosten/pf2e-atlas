@@ -62,6 +62,7 @@ fn similarity_source_resolves_identity_without_vectors_or_prepared_content() {
 
 fn request(criteria: SearchCriteria, number: u32) -> SearchResultsRequest {
     SearchResultsRequest {
+        spell_offer: None,
         include_journal_pages: None,
         include_summary_definitions: true,
         result_detail: atlas_app_model::SearchResultDetail::Evidence,
@@ -83,6 +84,7 @@ fn static_parent(request: SearchResultsRequest) -> Box<atlas_app_model::StaticSe
         | SearchCriteria::SimilarRecords { filter, .. } => filter,
     };
     Box::new(atlas_app_model::StaticSearchContext {
+        spell_offer: None,
         filter,
         list_ref: None,
         exclude_clause_id: None,
@@ -370,6 +372,7 @@ fn selected_contextual_facets_reject_stale_generation_before_query_inference() {
         .discover_filter_counts(
             atlas_app_model::DiscoverFilterCountsRequest {
                 context: atlas_app_model::FilterDiscoveryContext::Filtered {
+                    spell_offer: None,
                     connection_scope: None,
                     search_content: None,
                     search_profile: Some(atlas_domain::SearchProfileId::new("bge-base")),
@@ -409,6 +412,7 @@ fn stale_ancestor_precedes_missing_lists_and_invalid_picker_clauses() {
             .discover_filter_counts(
                 atlas_app_model::DiscoverFilterCountsRequest {
                     context: atlas_app_model::FilterDiscoveryContext::SavedList {
+                        spell_offer: None,
                         list_ref: "deleted".into(),
                         connection_scope: Some(scope(parent)),
                         search_content: None,
@@ -844,6 +848,7 @@ fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guar
         .worker
         .search_page(
             SearchResultsRequest {
+                spell_offer: None,
                 include_journal_pages: None,
                 result_detail: atlas_app_model::SearchResultDetail::Records,
                 ..criteria.clone()
@@ -856,6 +861,7 @@ fn relationship_pages_label_exact_entries_and_page_evidence_with_generation_guar
         .worker
         .search_page(
             SearchResultsRequest {
+                spell_offer: None,
                 include_journal_pages: None,
                 result_detail: atlas_domain::SearchResultDetail::Compact,
                 ..criteria.clone()
@@ -1862,6 +1868,7 @@ fn link_edit_self_exclusion_and_counts_use_the_same_static_connected_scope() {
         .discover_filter_counts(
             atlas_app_model::DiscoverFilterCountsRequest {
                 context: FilterDiscoveryContext::Filtered {
+                    spell_offer: None,
                     connection_scope: picker.connection_scope.clone(),
                     filter: None,
                     text: None,

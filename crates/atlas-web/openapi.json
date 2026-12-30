@@ -12164,6 +12164,9 @@
           },
           "query": {
             "type": "string"
+          },
+          "spell_offer": {
+            "$ref": "#/components/schemas/SpellSearchScope"
           }
         },
         "required": [
@@ -14689,6 +14692,9 @@
                   }
                 ]
               },
+              "spell_offer": {
+                "$ref": "#/components/schemas/SpellSearchScope"
+              },
               "text": {
                 "type": [
                   "string",
@@ -14758,6 +14764,9 @@
                     "type": "null"
                   }
                 ]
+              },
+              "spell_offer": {
+                "$ref": "#/components/schemas/SpellSearchScope"
               },
               "text": {
                 "type": [
@@ -20289,12 +20298,19 @@
           "receipt": {
             "$ref": "#/components/schemas/Receipt"
           },
+          "spell_budget": {
+            "description": "Shared allowance, independent of the extension supplying an alternative.",
+            "type": "string"
+          },
           "spell_class": {
             "description": "The class whose levels govern this spell award, when applicable.",
             "type": "string"
           },
           "spell_group": {
             "description": "Common instruction for the whole set of alternatives on one provider.",
+            "type": "string"
+          },
+          "spell_group_note": {
             "type": "string"
           },
           "spell_selection": {
@@ -21694,6 +21710,12 @@
           },
           "selection": {
             "$ref": "#/components/schemas/OutcomeSelection"
+          },
+          "spell_address": {
+            "type": "string"
+          },
+          "spell_pattern": {
+            "type": "string"
           },
           "spell_search": {
             "$ref": "#/components/schemas/ReferenceFilterActionView",
@@ -23741,6 +23763,25 @@
       "ProgressionSubjectRead": {
         "oneOf": [
           {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spell_paths"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "offset",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "description": "Verify a bounded set of drawn selections on one other offer.",
             "properties": {
               "kind": {
@@ -23821,6 +23862,10 @@
                   "choice_overview"
                 ],
                 "type": "string"
+              },
+              "paths_only": {
+                "description": "In Finder only spell alternatives with a downstream use belong in the graph.",
+                "type": "boolean"
               }
             },
             "required": [
@@ -23967,6 +24012,42 @@
       },
       "ProgressionSubjectResult": {
         "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spell_paths"
+                ],
+                "type": "string"
+              },
+              "options": {
+                "$ref": "#/components/schemas/ProgressionAccessPageView"
+              },
+              "targets": {
+                "additionalProperties": {
+                  "items": {
+                    "$ref": "#/components/schemas/SpellDependentView"
+                  },
+                  "type": "array"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              "total": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "options",
+              "targets",
+              "total",
+              "kind"
+            ],
+            "type": "object"
+          },
           {
             "properties": {
               "kind": {
@@ -26678,6 +26759,9 @@
               "$ref": "#/components/schemas/ProgressionInlineLinkView"
             },
             "type": "array"
+          },
+          "spell_advancement": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -29693,6 +29777,9 @@
           },
           "sort": {
             "$ref": "#/components/schemas/ResultSort"
+          },
+          "spell_offer": {
+            "$ref": "#/components/schemas/SpellSearchView"
           }
         },
         "required": [
@@ -29783,6 +29870,9 @@
                 "type": "null"
               }
             ]
+          },
+          "spell_offer": {
+            "$ref": "#/components/schemas/SpellSearchScope"
           }
         },
         "required": [
@@ -30094,6 +30184,9 @@
             },
             "maxItems": 100,
             "type": "array"
+          },
+          "spell_offer": {
+            "$ref": "#/components/schemas/SpellSearchScope"
           },
           "table_kind": {
             "$ref": "#/components/schemas/SearchTableKind"
@@ -33265,6 +33358,28 @@
           }
         ]
       },
+      "SpellDependentView": {
+        "properties": {
+          "navigation": {
+            "$ref": "#/components/schemas/RecordNavigationView"
+          },
+          "requirements": {
+            "items": {
+              "$ref": "#/components/schemas/ProgressionRequirementView"
+            },
+            "type": "array"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title",
+          "navigation",
+          "requirements"
+        ],
+        "type": "object"
+      },
       "SpellDuration": {
         "oneOf": [
           {
@@ -33988,6 +34103,15 @@
       },
       "SpellOfferView": {
         "properties": {
+          "address": {
+            "type": "string"
+          },
+          "browse": {
+            "$ref": "#/components/schemas/ReferenceFilterActionView"
+          },
+          "cadence": {
+            "type": "string"
+          },
           "condition": {
             "$ref": "#/components/schemas/Condition"
           },
@@ -33995,12 +34119,22 @@
             "minimum": 0,
             "type": "integer"
           },
+          "offer_scope": {
+            "type": "string"
+          },
+          "series": {
+            "description": "Stable within the projection. Only rank and quantity vary in scheduled rows.",
+            "type": "string"
+          },
           "source": {
             "$ref": "#/components/schemas/SpellAdvancement"
           },
           "structural_count": {
             "minimum": 0,
             "type": "integer"
+          },
+          "summary": {
+            "type": "string"
           },
           "trigger": {
             "$ref": "#/components/schemas/SpellAdvancement"
@@ -34010,6 +34144,10 @@
           }
         },
         "required": [
+          "address",
+          "series",
+          "summary",
+          "cadence",
           "source",
           "conditional_candidates",
           "structural_count"
@@ -34994,6 +35132,71 @@
         ],
         "type": "object"
       },
+      "SpellSearchMember": {
+        "properties": {
+          "qualifications": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "record_key": {
+            "type": "string"
+          },
+          "visit_scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "record_key",
+          "visit_scope",
+          "qualifications"
+        ],
+        "type": "object"
+      },
+      "SpellSearchScope": {
+        "additionalProperties": false,
+        "properties": {
+          "artifact_generation": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "visit_scope": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "artifact_generation",
+          "key",
+          "visit_scope"
+        ],
+        "type": "object"
+      },
+      "SpellSearchView": {
+        "properties": {
+          "candidates": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "members": {
+            "items": {
+              "$ref": "#/components/schemas/SpellSearchMember"
+            },
+            "type": "array"
+          },
+          "source": {
+            "$ref": "#/components/schemas/ProgressionChoiceSourceView"
+          }
+        },
+        "required": [
+          "source",
+          "candidates",
+          "members"
+        ],
+        "type": "object"
+      },
       "SpellSelection": {
         "additionalProperties": false,
         "description": "Semantic reference to one decision. Members supplied by a selected branch\nor sin share the parent's budget, even though each has its own witness.\nA consumer binds the actual occurrence if the provider is taken twice.",
@@ -35304,6 +35507,9 @@
               "string",
               "null"
             ]
+          },
+          "spell_offer": {
+            "$ref": "#/components/schemas/SpellSearchScope"
           }
         },
         "type": "object"

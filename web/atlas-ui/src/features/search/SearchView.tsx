@@ -1,3 +1,4 @@
+import { SpellMatches, SpellSearchHeader } from "../../shared/search/SpellSearch";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ErrorNotice } from "../../shared/feedback/ErrorNotice";
 import { useRouter, type HistoryState } from "@tanstack/react-router";
@@ -303,6 +304,11 @@ export function SearchView({
             }}
           />
         )}
+        <SpellSearchHeader
+          search={workspace.search}
+          offer={page?.spell_offer}
+          profile={profile.id ?? profile.pendingUrlProfile}
+        />
         <FilterControls
           allowProgressionFrom
           key={reset.token ?? "search"}
@@ -390,150 +396,152 @@ export function SearchView({
         ) : (
           resultsFailure
         )}
-        <ReferenceBrowser
-          clearBesideSelection
-          searchCards
-          previewOnEnter
-          showReaderPrompt={rows.length > 0}
-          emptyMessage={
-            failed
-              ? null
-              : hasCriteria
-                ? workspace.resultPage
-                  ? workspace.resultPage.page.total === 0
-                    ? "No matching records."
+        <SpellMatches.Provider value={page?.spell_offer}>
+          <ReferenceBrowser
+            clearBesideSelection
+            searchCards
+            previewOnEnter
+            showReaderPrompt={rows.length > 0}
+            emptyMessage={
+              failed
+                ? null
+                : hasCriteria
+                  ? workspace.resultPage
+                    ? workspace.resultPage.page.total === 0
+                      ? "No matching records."
+                      : null
                     : null
-                  : null
-                : "Search or choose filters."
-          }
-          rows={rows}
-          resultsLayout={tableLayout ? "table" : "list"}
-          resultsStatus={tableStatus}
-          renderResults={
-            tableLayout
-              ? (rowAction, onPreview) =>
-                  tableRows && (
-                    <SearchResultsTable
-                      rows={rows}
-                      factsByKey={tableRows}
-                      selectedRecordKey={tablePreview.rootKey ?? null}
-                      rowAction={rowAction}
-                      onPreview={onPreview}
-                    />
-                  )
-              : undefined
-          }
-          recordPreview={{
-            preview: tablePreview.preview,
-            readingContext,
-            fallbackFocus: tablePreview.rootKey
-              ? () => tablePreview.fallbackFocus(tablePreview.rootKey!)
-              : undefined,
-          }}
-          showMatchContext={!workspace.evidencePending}
-          matchDisplay={matchDisplay}
-          showSmallerWeights={profile.preferences.showSmallerWeights}
-          query={query}
-          relationshipClauses={workspace.resultPage?.relationship_clauses}
-          filter={workspace.resultFilter}
-          generation={generation}
-          onRefreshResults={workspace.refreshResults}
-          resultsBusy={Boolean(pending && !early && pending !== "evidence")}
-          suspendResultsScroll={pending === "search"}
-          restoreResultsFocusOnRemoval
-          resultsFooter={
-            pending === "search" && (
-              <div
-                className={early ? "reference-loading-more" : "reference-loading"}
-                aria-hidden="true"
-                style={{ visibility: showProgress ? undefined : "hidden" }}
-              >
-                <Spin size="small" /> {early ? "Loading more results…" : "Searching…"}
-              </div>
-            )
-          }
-          readerStatus={pending === "evidence" ? pendingLabel : undefined}
-          selectedRecordKey={tableLayout ? null : workspace.selectedRecordKey}
-          selectedResultKey={tableLayout ? null : workspace.selectedResultKey}
-          onSelect={(row, request, anchor) => {
-            if (tableLayout)
-              tablePreview.open(row.record.record_key, anchor, request.navigation);
-            else
-              workspace.selectRecord(
-                row.record.record_key,
-                request,
-                early?.artifact_generation,
-                searchResultKey(row),
-              );
-          }}
-          onClearSelection={
-            tableLayout ? undefined : () => workspace.selectRecord(null)
-          }
-          reading={workspace.reading}
-          positions={workspace.positions}
-          resultsHeader={
-            <ResultPaneHeader
-              workspace={workspace}
-              onViewChange={changeResultView}
-              pendingLabel={
-                pending === "search" || pending === "evidence"
-                  ? undefined
-                  : pendingLabel
-              }
-            >
-              {recovery && (
+                  : "Search or choose filters."
+            }
+            rows={rows}
+            resultsLayout={tableLayout ? "table" : "list"}
+            resultsStatus={tableStatus}
+            renderResults={
+              tableLayout
+                ? (rowAction, onPreview) =>
+                    tableRows && (
+                      <SearchResultsTable
+                        rows={rows}
+                        factsByKey={tableRows}
+                        selectedRecordKey={tablePreview.rootKey ?? null}
+                        rowAction={rowAction}
+                        onPreview={onPreview}
+                      />
+                    )
+                : undefined
+            }
+            recordPreview={{
+              preview: tablePreview.preview,
+              readingContext,
+              fallbackFocus: tablePreview.rootKey
+                ? () => tablePreview.fallbackFocus(tablePreview.rootKey!)
+                : undefined,
+            }}
+            showMatchContext={!workspace.evidencePending}
+            matchDisplay={matchDisplay}
+            showSmallerWeights={profile.preferences.showSmallerWeights}
+            query={query}
+            relationshipClauses={workspace.resultPage?.relationship_clauses}
+            filter={workspace.resultFilter}
+            generation={generation}
+            onRefreshResults={workspace.refreshResults}
+            resultsBusy={Boolean(pending && !early && pending !== "evidence")}
+            suspendResultsScroll={pending === "search"}
+            restoreResultsFocusOnRemoval
+            resultsFooter={
+              pending === "search" && (
                 <div
-                  className="search-recovery"
-                  role="group"
-                  aria-label="Search suggestions"
+                  className={early ? "reference-loading-more" : "reference-loading"}
+                  aria-hidden="true"
+                  style={{ visibility: showProgress ? undefined : "hidden" }}
                 >
-                  <span role="status">
-                    {recovery.kind === "clear_filters"
-                      ? "An exact match is outside your filters."
-                      : "Did you mean?"}
-                  </span>
-                  <div className="search-recovery__actions">
-                    {recovery.kind === "clear_filters" ? (
-                      <Button type="link" onClick={() => applyRecovery()}>
-                        Clear filters
-                      </Button>
-                    ) : (
-                      recovery.queries.map((query) => (
-                        <Button
-                          key={query}
-                          type="link"
-                          onClick={() => applyRecovery(query)}
-                        >
-                          {query}
-                        </Button>
-                      ))
-                    )}
-                    {workspace.dismissRecovery && (
-                      <Button
-                        type="text"
-                        size="small"
-                        aria-label="Dismiss search suggestion"
-                        onClick={() => {
-                          workspace.dismissRecovery?.();
-                          searchInput.current?.focus({ preventScroll: true });
-                        }}
-                      >
-                        Dismiss
-                      </Button>
-                    )}
-                  </div>
+                  <Spin size="small" /> {early ? "Loading more results…" : "Searching…"}
                 </div>
-              )}
-            </ResultPaneHeader>
-          }
-          recordActions={(record) => (
-            <AddToRecordButton
-              key={record.record_key}
-              recordKey={record.record_key}
-              record={record}
-            />
-          )}
-        />
+              )
+            }
+            readerStatus={pending === "evidence" ? pendingLabel : undefined}
+            selectedRecordKey={tableLayout ? null : workspace.selectedRecordKey}
+            selectedResultKey={tableLayout ? null : workspace.selectedResultKey}
+            onSelect={(row, request, anchor) => {
+              if (tableLayout)
+                tablePreview.open(row.record.record_key, anchor, request.navigation);
+              else
+                workspace.selectRecord(
+                  row.record.record_key,
+                  request,
+                  early?.artifact_generation,
+                  searchResultKey(row),
+                );
+            }}
+            onClearSelection={
+              tableLayout ? undefined : () => workspace.selectRecord(null)
+            }
+            reading={workspace.reading}
+            positions={workspace.positions}
+            resultsHeader={
+              <ResultPaneHeader
+                workspace={workspace}
+                onViewChange={changeResultView}
+                pendingLabel={
+                  pending === "search" || pending === "evidence"
+                    ? undefined
+                    : pendingLabel
+                }
+              >
+                {recovery && (
+                  <div
+                    className="search-recovery"
+                    role="group"
+                    aria-label="Search suggestions"
+                  >
+                    <span role="status">
+                      {recovery.kind === "clear_filters"
+                        ? "An exact match is outside your filters."
+                        : "Did you mean?"}
+                    </span>
+                    <div className="search-recovery__actions">
+                      {recovery.kind === "clear_filters" ? (
+                        <Button type="link" onClick={() => applyRecovery()}>
+                          Clear filters
+                        </Button>
+                      ) : (
+                        recovery.queries.map((query) => (
+                          <Button
+                            key={query}
+                            type="link"
+                            onClick={() => applyRecovery(query)}
+                          >
+                            {query}
+                          </Button>
+                        ))
+                      )}
+                      {workspace.dismissRecovery && (
+                        <Button
+                          type="text"
+                          size="small"
+                          aria-label="Dismiss search suggestion"
+                          onClick={() => {
+                            workspace.dismissRecovery?.();
+                            searchInput.current?.focus({ preventScroll: true });
+                          }}
+                        >
+                          Dismiss
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </ResultPaneHeader>
+            }
+            recordActions={(record) => (
+              <AddToRecordButton
+                key={record.record_key}
+                recordKey={record.record_key}
+                record={record}
+              />
+            )}
+          />
+        </SpellMatches.Provider>
       </main>
     </ReferenceHelpHost>
   );

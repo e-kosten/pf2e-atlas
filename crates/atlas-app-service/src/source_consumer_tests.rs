@@ -1164,6 +1164,7 @@ fn editor_uses_shared_catalog_validation_and_rejects_unsupported_facet_removal()
                 connection_scope: None,
                 search_content: None,
                 filter: Some(disjunction),
+                spell_offer: None,
                 text: None,
                 search_profile: None,
                 expected_artifact_generation: None,
@@ -1412,6 +1413,7 @@ fn app_discovery_unavailability_is_optional_but_malformed_targets_are_errors() {
     let f = fixture_worker();
     let predicate:atlas_domain::QueryPredicate=serde_json::from_value(json!({"kind":"any_of","children":[{"clause_id":"choice","kind":"compare","field":"rarity","op":"eq","value":"rare"},{"kind":"compare","field":"rarity","op":"eq","value":"common"}]})).unwrap();
     let context = FilterDiscoveryContext::Filtered {
+        spell_offer: None,
         connection_scope: None,
         search_content: None,
         search_profile: None,
@@ -1481,6 +1483,7 @@ fn app_discovery_unavailability_is_optional_but_malformed_targets_are_errors() {
 fn explicit_option_counts_defer_text_without_inference_and_validate_literals_first() {
     let f = fixture_worker();
     let context = FilterDiscoveryContext::Filtered {
+        spell_offer: None,
         connection_scope: None,
         search_content: None,
         search_profile: None,
@@ -1645,6 +1648,7 @@ fn vocabulary_uses_artifact_or_saved_membership_without_search_conditions_or_cou
     let picker =
         |list: &str, query: Option<&str>, text: Option<&str>| DiscoverFilterValuesRequest::Picker {
             context: Box::new(atlas_app_model::FilterDiscoveryContext::SavedList {
+                spell_offer: None,
                 list_ref: list.into(),
                 connection_scope: None,
                 search_content: None,
@@ -1723,6 +1727,7 @@ fn vocabulary_uses_artifact_or_saved_membership_without_search_conditions_or_cou
         .discover_cli_filter_values(crate::CliFilterValuesRequest {
             field: crate::filter_field_definition("traits").unwrap(),
             context: atlas_app_model::FilterDiscoveryContext::SavedList {
+                spell_offer: None,
                 list_ref: "fire-list".into(),
                 connection_scope: None,
                 search_content: None,

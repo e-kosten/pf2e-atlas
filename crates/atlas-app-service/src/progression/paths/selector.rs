@@ -446,7 +446,7 @@ pub(in crate::progression) fn read(
         Ok(page)
     };
     match request.read {
-        Read::ChoiceOverview {} => {
+        Read::ChoiceOverview { .. } => {
             let mut qualifications = vec![];
             if let Some(key) = trace {
                 let summaries = record_summaries(reader, [&key])?;

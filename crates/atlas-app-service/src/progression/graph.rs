@@ -969,7 +969,26 @@ fn outcome_link(
     } else {
         None
     };
+    let (spell_address, spell_pattern) = if let Effect::Advancement(effect) = &path.outcome
+        && let atlas_domain::Advancement::Spell(spell) = effect.as_ref()
+    {
+        let atlas_domain::EffectAddress(part, step, effect) = path.address;
+        (
+            Some(format!("{}/{part}/{step}/{effect}", path.record)),
+            Some(super::steps::key((
+                spell,
+                &path.condition,
+                &path.timing,
+                &selection,
+                &notes,
+            ))?),
+        )
+    } else {
+        (None, None)
+    };
     let outcome = Box::new(atlas_app_model::ProgressionOutcomeView {
+        spell_address,
+        spell_pattern,
         spell_search: crate::presentation::class_reader::spell_search::cantrips(&path.outcome),
         inherited_from,
         grant_id: path

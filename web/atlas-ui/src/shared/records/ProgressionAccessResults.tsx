@@ -1,3 +1,4 @@
+import { NamedSpellChoices, isNamedSpellChoice } from "./NamedSpellChoices";
 import { useRouter } from "@tanstack/react-router";
 import { useAccessPages, useOptionPages } from "./useRecordProgressionPages";
 import { useListBranches } from "./useRecordProgressionView";
@@ -617,6 +618,10 @@ export function AccessResults({
     ancestryRoutes ? "ancestry_routes" : pool,
     initialPage,
   );
+  const named = kind === "fixed_grant" ? entries.filter(isNamedSpellChoice) : [];
+  const remaining = named.length
+    ? entries.filter((e) => !isNamedSpellChoice(e))
+    : entries;
   const hasEntries = entries.length > 0;
   const captionFor = recordCaptions(
     entries.map((e) => ({ ...e, label: e.title })),
@@ -648,11 +653,18 @@ export function AccessResults({
           hasTiming={() => entries.every((e) => providerComparison(e.routes)?.timing)}
         />
       )}
-      {hasEntries && (
+      {named.length > 0 && (
+        <NamedSpellChoices
+          entries={named}
+          generation={context.generation}
+          pages={pagesKey}
+        />
+      )}
+      {remaining.length > 0 && (
         <ProgressionAccessRows
           className="record-progression__relations"
           pages={pagesKey}
-          items={entries}
+          items={remaining}
           state={
             kind === "access_providers" ||
             (kind === "fixed_grant" &&

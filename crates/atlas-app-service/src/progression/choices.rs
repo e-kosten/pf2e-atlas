@@ -579,7 +579,7 @@ pub(super) fn subject(
         )
     };
     match request.read {
-        ChoiceOverview {} => {
+        ChoiceOverview { .. } => {
             let sources = source_page(retrieval, &scope, &routes, 0, true)?;
             let mut qualifications = vec![];
             if let Some(deity) = &scope.prior {
@@ -947,6 +947,34 @@ fn record_sources(
     Ok(choices)
 }
 
+/// Raw progression pages (including CLI) keep their original pool previews,
+/// routes and counts. Only attach spell continuations here. Turning on the
+/// browser decision projection would consume ancestry pools and change counts.
+pub(super) fn attach_spell_offers(
+    retrieval: &AtlasRetrievalService,
+    key: &RecordKey,
+    result: &mut ProgressionResult,
+) -> AppServiceResult<()> {
+    let (outgoing, incoming) = match result {
+        ProgressionResult::Overview(v) => (Some(&mut v.choices), &mut v.available_through.choices),
+        ProgressionResult::AvailableThrough(v) => (None, &mut v.choices),
+        _ => return Ok(()),
+    };
+    let reader = ChoiceProjection::focused(retrieval, Some(key), false)?;
+    let offers = RecordOffers::load(&reader, PoolQuery::Record(key))?;
+    let spell = |link: &ProgressionLinkView| link.step.as_ref().is_some_and(|s| s.spell.is_some());
+    if let Some(links) = outgoing {
+        links.extend(
+            offers
+                .forward(&reader, key, None)?
+                .into_iter()
+                .filter(spell),
+        );
+    }
+    incoming.extend(offers.reverse(&reader, key)?.into_iter().filter(spell));
+    Ok(())
+}
+
 /// Show an exit only when direct entry exposes a different acquisition
 /// (including an unbound group of suppliers for this same step).
 pub(super) fn more_sources(
@@ -954,8 +982,13 @@ pub(super) fn more_sources(
     member: &RecordKey,
     source: &ProgressionChoiceSourceView,
 ) -> AppServiceResult<bool> {
-    let offers = RecordOffers::load(reader, PoolQuery::Record(member))?;
     let current = source.choice.step.as_ref().ok_or_else(invalid)?;
+    // Broad list membership qualifies a scoped visit. It cannot create
+    // a stand-alone Finder destination for an otherwise unrelated spell.
+    if current.spell.is_some() && !reader.retrieval.record_has_progression(member)? {
+        return Ok(false);
+    }
+    let offers = RecordOffers::load(reader, PoolQuery::Record(member))?;
     Ok(record_sources(reader, member, &offers)?
         .iter()
         .any(|other| {

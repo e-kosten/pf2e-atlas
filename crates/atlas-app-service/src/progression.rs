@@ -3,6 +3,7 @@ mod access;
 pub(crate) mod choices;
 mod collections;
 pub(crate) use collections::slots::scheduled_link;
+pub(crate) use collections::spell_search;
 mod directions;
 mod directory;
 mod facts;
@@ -131,18 +132,12 @@ impl AtlasAppService {
         expected_generation: Option<String>,
         execution: &ReadExecutionContext,
     ) -> AppServiceResult<ProgressionView> {
-        let read_kind = matches!(
-            read,
-            ProgressionRead::Overview { .. } | ProgressionRead::AvailableThrough { .. }
-        );
         self.read_progression_page(
             subject,
             read,
             expected_generation,
             PageOptions {
                 include_access_dependents: true,
-                include_build_choices: read_kind,
-                include_option_counts: read_kind,
                 ..Default::default()
             },
             execution,
@@ -509,6 +504,8 @@ fn record_page(
     };
     if let Some(choices) = &choices {
         choices.annotate(&mut result, options.graph.browse_selections)?;
+    } else {
+        choices::attach_spell_offers(retrieval, &key, &mut result)?;
     }
     let mut prerequisite_branches = options
         .include_prerequisite_branches
@@ -1066,7 +1063,9 @@ pub(crate) fn record_hint(
     } else {
         None
     };
+    let spell_advancement = retrieval.has_spell_advancement(source.key())?;
     Ok(Some(RecordProgressionHintView {
+        spell_advancement,
         inline_links,
         archetype_rules,
         has_prerequisite_dependents: retrieval.progression_prerequisite_dependents(source.key())?,

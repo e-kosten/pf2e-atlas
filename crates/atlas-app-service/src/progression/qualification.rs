@@ -341,11 +341,24 @@ fn award_view(
             .as_ref()
             .and_then(|expr| predicate::description(expr, evaluation))
     };
+    let spell_selection =
+        atlas_record::progression::SpellAdvancementPreparation::selection(provider, receipt);
+    let spell_budget = spell_selection
+        .as_ref()
+        .and_then(|s| super::steps::key((&s.owner, &s.field, s.pool, s.rank, s.amount)).ok());
     ProgressionAwardView {
         spell_group: spells::group(receipt, award.timing),
-        spell_selection: atlas_record::progression::SpellAdvancementPreparation::selection(
-            provider, receipt,
-        ),
+        spell_group_note: spell_selection.as_ref().and_then(|s| match s.pool {
+            atlas_domain::SpellPool::CurriculumAndBranch => {
+                Some("Each allowance covers the trunk and your chosen branch together.".into())
+            }
+            atlas_domain::SpellPool::CurriculumAndSin => {
+                Some("Each allowance covers the school and your chosen sin together.".into())
+            }
+            _ => None,
+        }),
+        spell_selection,
+        spell_budget,
         spell_class: receipt
             .spell
             .and_then(|_| spell_class(provider))

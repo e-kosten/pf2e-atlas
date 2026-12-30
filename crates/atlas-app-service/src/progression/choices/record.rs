@@ -278,6 +278,7 @@ impl RecordChoices<'_> {
         view.available_through.choices = self.incoming(Some(&offers))?;
         if let Some(header) = &mut view.workspace_header {
             header.selection = self.selection()?;
+            header.has_progression |= header.selection.is_some();
             header.has_progression =
                 header.has_progression || available(&self.reader.catalog, self.key);
         }
@@ -297,6 +298,7 @@ impl RecordChoices<'_> {
             header.has_progression || available(&self.reader.catalog, self.key);
         header.qualifications = self.context()?;
         header.selection = self.selection()?;
+        header.has_progression |= header.selection.is_some();
         if self.counts {
             header.option_count = match self.binding.filter(|b| b.ancestry_only()) {
                 Some(binding) => {

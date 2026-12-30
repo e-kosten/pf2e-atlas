@@ -356,7 +356,7 @@ fn audit_progression_view_parity() {
             node,
             active: Some(active),
             ..
-        } = read_choice(ProgressionSubjectRead::ChoiceOverview {})
+        } = read_choice(ProgressionSubjectRead::ChoiceOverview { paths_only: false })
         else {
             unreachable!()
         };
@@ -962,7 +962,7 @@ fn check_providers(
                     visit_scope: link.visit_scope.clone(),
                     artifact_generation: generation.clone(),
                     key: id.clone(),
-                    read: ProgressionSubjectRead::ChoiceOverview {},
+                    read: ProgressionSubjectRead::ChoiceOverview { paths_only: false },
                 };
                 let ProgressionSubjectResult::ChoiceOverview {
                     options: Some(page),
@@ -1006,7 +1006,7 @@ fn check_providers(
             assert_eq!(link.option_count, Some(route.candidates.len()));
             assert_eq!(binding.provider.as_ref(), Some(provider));
             let mut seen = BTreeSet::new();
-            let mut read = ProgressionSubjectRead::ChoiceOverview {};
+            let mut read = ProgressionSubjectRead::ChoiceOverview { paths_only: false };
             loop {
                 let request = ProgressionSubjectRequest {
                     visit_scope: link.visit_scope.clone(),

@@ -105,6 +105,7 @@ fn table_page_preserves_key_order_and_projects_the_same_source_generation() {
         .worker
         .search_table(
             SearchTableRequest {
+                spell_offer: None,
                 table_kind: SearchTableKind::Equipment,
                 record_keys: record_keys.clone(),
                 expected_artifact_generation: expected_artifact_generation.clone(),
@@ -252,6 +253,7 @@ fn hazard_table_defers_an_over_budget_field_in_one_content_batch() {
         .with_retrieval(&execution, |retrieval| Ok(retrieval.artifact_generation()?))
         .unwrap();
     let request = SearchTableRequest {
+        spell_offer: None,
         table_kind: SearchTableKind::Hazards,
         record_keys: vec![
             "actors:tableHazard00002".into(),

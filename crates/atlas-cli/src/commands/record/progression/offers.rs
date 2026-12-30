@@ -144,8 +144,8 @@ pub(super) fn follow(
     }
     let request = options
         .offset
-        .map_or(Read::ChoiceOverview {}, |offset| Read::ChoiceOptions {
-            offset,
+        .map_or(Read::ChoiceOverview { paths_only: false }, |offset| {
+            Read::ChoiceOptions { offset }
         });
     let response = match app_result(read(scope, request), f.json)? {
         ControlFlow::Continue(v) => v,

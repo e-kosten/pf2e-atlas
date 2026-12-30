@@ -118,12 +118,11 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
   ).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Divine spells" })).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Class table" })).not.toBeInTheDocument();
-  const summary = "Daily cantrips and spell slots";
-  const toggle = () => screen.getByRole("button", { name: summary });
-  expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  const toggle = () => screen.getByRole("radio", { name: "All levels" });
+  expect(toggle()).not.toBeChecked();
   fireEvent.click(toggle());
   view.rerender(visit(true));
-  expect(toggle()).toHaveAttribute("aria-expanded", "true");
+  expect(toggle()).toBeChecked();
   const source = screen.getByRole("link", { name: "Class table" });
   fireEvent.click(source);
   expect(read).toHaveBeenCalledWith(
@@ -154,8 +153,8 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
   );
   view.rerender(visit(false));
   expect(screen.getAllByRole("table")).toHaveLength(2);
-  fireEvent.click(toggle());
+  fireEvent.click(screen.getByRole("radio", { name: "Daily capacity" }));
   view.rerender(visit(false));
-  expect(toggle()).toHaveAttribute("aria-expanded", "false");
+  expect(toggle()).not.toBeChecked();
   expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });

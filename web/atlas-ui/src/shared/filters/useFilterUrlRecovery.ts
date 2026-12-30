@@ -1,6 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
-import { DEFAULT_SEARCH_STATE, type SearchFormState } from "./searchState";
+import { encodeOffer, DEFAULT_SEARCH_STATE, type SearchFormState } from "./searchState";
 
 export const FILTER_URL_RESET_NOTICE =
   "This link couldn’t be restored. Search has been reset.";
@@ -22,7 +22,7 @@ export function useFilterUrlRecovery(
     void atlasRouter
       .navigate({
         to: "/search",
-        search: {},
+        search: search.spellOffer ? { offer: encodeOffer(search.spellOffer) } : {},
         replace: true,
         resetScroll: false,
         state: (state) => ({
@@ -32,6 +32,8 @@ export function useFilterUrlRecovery(
           atlasFilterResetNotice: true,
         }),
       })
-      .then(() => onRecovered?.({ ...DEFAULT_SEARCH_STATE }));
+      .then(() =>
+        onRecovered?.({ ...DEFAULT_SEARCH_STATE, spellOffer: search.spellOffer }),
+      );
   }, [search, onRecovered, atlasRouter]);
 }

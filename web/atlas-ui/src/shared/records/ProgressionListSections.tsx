@@ -1,3 +1,4 @@
+import { SpellProgression, SpellRules, spellRule } from "./SpellProgression";
 import { useConnectionRead } from "./useRecordProgressionPages";
 import { comparesOptions } from "./progressionRoute";
 import { ListLinks, Qualifications } from "./ProgressionListLinks";
@@ -160,6 +161,7 @@ export function useRecordConnections(
   context: ProgressionContext,
   classRecord: boolean,
   optionInstructions?: readonly string[],
+  spellOffers: readonly import("../../generated/atlas").ProgressionLinkView[] = [],
 ) {
   const streams = [
     useConnectionRead(reads.sources, selection, context),
@@ -177,7 +179,7 @@ export function useRecordConnections(
         (query.isPending || query.isFetching || query.hasNextPage || query.isError),
     ),
     parts: streams.flatMap((stream) =>
-      connectionParts(stream, context, classRecord, optionInstructions),
+      connectionParts(stream, context, classRecord, optionInstructions, spellOffers),
     ),
   };
 }
@@ -249,6 +251,7 @@ function connectionParts(
   context: ProgressionContext,
   classRecord: boolean,
   optionInstructions?: readonly string[],
+  spellOffers: readonly import("../../generated/atlas").ProgressionLinkView[] = [],
 ): ListPart[] {
   const initial =
     direction === "outgoing" &&
@@ -301,6 +304,17 @@ function connectionParts(
     pages ?? [],
     direction === "outgoing" ? optionInstructions : undefined,
   );
+  if (
+    direction === "outgoing" &&
+    scope === "outcomes" &&
+    spellOffers.length &&
+    !groups.some((g) => g.outcome === "spellcasting")
+  )
+    groups.push({
+      ...describeSection("outcomes", "Spellcasting"),
+      outcome: "spellcasting",
+      rows: [],
+    });
   if (!groups.length && !query.hasNextPage && !query.error) return [];
   if (!groups.length)
     groups.push({ key: sectionKey, title: heading, kind: sectionKey, rows: [] });
@@ -335,7 +349,12 @@ function connectionParts(
       group.kind === "granted_by" &&
       entries.length > 0 &&
       rows.every(({ route }) => route.kind === "declared_grant");
+    const spells =
+      direction === "outgoing" && group.outcome === "spellcasting" ? spellOffers : [];
+    const rules =
+      direction === "outgoing" ? entries.filter((row) => spellRule(row)) : [];
     const populated = !!(
+      spells.length ||
       entries.length ||
       notes?.length ||
       grants?.length ||
@@ -373,6 +392,18 @@ function connectionParts(
           {notes?.map((text) => (
             <p key={text}>{text}</p>
           ))}
+          {spells.length > 0 && (
+            <SpellProgression
+              links={spells}
+              generation={context.generation}
+              schedule={group.casting}
+              schedules={{
+                isOpen: (id) => context.expandedBranches.includes(id),
+                setOpen: context.setBranchExpanded,
+              }}
+            />
+          )}
+          {rules.length > 0 && <SpellRules connections={rules} offers={spells} />}
           <ProgressionOutcomes
             starting={"starting" in group && group.starting === true}
             partial={partial}
@@ -393,7 +424,7 @@ function connectionParts(
               setOpen: context.setBranchExpanded,
             }}
             grants={grants ?? []}
-            links={entries}
+            links={entries.filter((row) => !rules.includes(row))}
             renderRow={({ neighbor, route }) => {
               const caption = captionFor(neighbor);
               const siblings =
@@ -505,7 +536,7 @@ function connectionParts(
               );
             }}
           />
-          {group.casting && (
+          {!spells.length && group.casting && (
             <ProgressionCasting
               schedule={group.casting}
               schedules={{

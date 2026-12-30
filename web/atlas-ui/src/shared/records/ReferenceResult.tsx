@@ -1,3 +1,4 @@
+import { SpellSearchNote } from "../search/SpellSearch";
 import { useRouter } from "@tanstack/react-router";
 import { destinationHref, isPrimaryActivation } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
@@ -139,6 +140,7 @@ export function ReferenceResult({
           )}
         </div>
       )}
+      {searchCard && <SpellSearchNote recordKey={record.record_key} />}
       {(matchCount > 0n || actions) && (
         <div className="reference-result__actions">
           {matchCount > 0n && (

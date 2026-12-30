@@ -151,98 +151,91 @@ impl Visit<'_> {
             "the pick count and source conditions"
         };
         format!(
-            "Showing {} of {} candidates. Search omits {omitted}.",
+            "Showing {} of {} candidates. Using the filter alone omits {omitted}.",
             self.members().len(),
             self.domain().len()
         )
     }
     pub(super) fn search(&self) -> Option<ReferenceFilterActionView> {
-        let PoolKey::Spells(tradition) = self.key else {
-            return None;
-        };
-        let spell = self.active.or(self.group)?.spell.as_ref()?;
-        let Advancement::Spell(source) = &spell.advancement else {
-            return None;
-        };
-        let (cantrip, common, rank) = match source.effect {
-            Benefit::Rule { rule } => {
-                let rank = rule.candidate_rank();
-                (
-                    rank == SpellRank::Cantrip,
-                    rule.pool == SpellPool::Common,
-                    rank,
-                )
-            }
-            Benefit::SpellbookAdditions { .. } | Benefit::RepertoireAdditions { .. } => {
-                let Benefit::SpellSlot { rank, .. } = spell.trigger.as_ref()?.effect else {
-                    return None;
-                };
-                (
-                    false,
-                    matches!(source.effect, Benefit::SpellbookAdditions { .. }),
-                    SpellRank::Exact { rank },
-                )
-            }
-            _ => (
-                true,
-                matches!(source.effect, Benefit::SpellbookCantrips { .. }),
-                SpellRank::Cantrip,
-            ),
-        };
-        let mut children = vec![atlas_record::progression::spell_list_predicate(
-            *tradition,
-            cantrip.then_some(common),
-        )];
-        let cmp = |field: &str, op, value| {
-            QueryPredicate::new(QueryExpression::Compare {
-                field: field.into(),
-                op,
-                value,
-            })
-        };
-        if !cantrip {
-            children.push(cmp(
-                "kind",
-                QueryCompare::Eq,
-                QueryLiteral::String("spell".into()),
-            ));
-            if common {
-                children.push(cmp(
-                    "rarity",
-                    QueryCompare::Eq,
-                    QueryLiteral::String("common".into()),
-                ))
-            }
-            let (op, n) = match rank {
-                SpellRank::Exact { rank } => (QueryCompare::Eq, rank),
-                SpellRank::Through { maximum } => (QueryCompare::Lte, maximum),
-                _ => return None,
-            };
-            children.push(cmp("spell.rank", op, QueryLiteral::Number(n.into())));
-        }
-        for (key, value) in &self.route.spells {
-            match key.as_str() {
-                RANK => children.push(cmp(
-                    "spell.rank",
-                    QueryCompare::Eq,
-                    QueryLiteral::Number(value.parse::<u8>().ok()?.into()),
-                )),
-                TRAIT => children.push(QueryPredicate::new(QueryExpression::SetMatch {
-                    field: "traits".into(),
-                    op: QuerySetMatch::IncludesAny,
-                    values: vec![value.clone()],
-                })),
-                RARITY => children.push(cmp(
-                    "rarity",
-                    QueryCompare::Eq,
-                    QueryLiteral::String(value.clone()),
-                )),
-                _ => {}
-            }
-        }
-        Some(ReferenceFilterActionView {
-            label: "Open in Search".into(),
-            predicate: QueryPredicate::new(QueryExpression::AllOf { children }),
-        })
+        search_action(self.key, self.active.or(self.group)?, &self.route.spells)
     }
+}
+
+pub(in crate::progression) fn search_action(
+    key: &PoolKey,
+    offer: &PoolOffer,
+    filters: &Filters,
+) -> Option<ReferenceFilterActionView> {
+    let PoolKey::Spells(tradition) = key else {
+        return None;
+    };
+    let spell = offer.spell.as_ref()?;
+    let Advancement::Spell(source) = &spell.advancement else {
+        return None;
+    };
+    let (cantrip, common, rank) = match source.effect {
+        Benefit::Rule { rule } => {
+            let rank = rule.candidate_rank();
+            (
+                rank == SpellRank::Cantrip,
+                rule.pool == SpellPool::Common,
+                rank,
+            )
+        }
+        Benefit::SpellbookAdditions { .. } | Benefit::RepertoireAdditions { .. } => {
+            let Benefit::SpellSlot { rank, .. } = spell.trigger.as_ref()?.effect else {
+                return None;
+            };
+            (
+                false,
+                matches!(source.effect, Benefit::SpellbookAdditions { .. }),
+                SpellRank::Exact { rank },
+            )
+        }
+        _ => (
+            true,
+            matches!(source.effect, Benefit::SpellbookCantrips { .. }),
+            SpellRank::Cantrip,
+        ),
+    };
+    let mut children = atlas_record::progression::spell_choice_filters(*tradition, cantrip, common);
+    let cmp = |field: &str, op, value| {
+        QueryPredicate::new(QueryExpression::Compare {
+            field: field.into(),
+            op,
+            value,
+        })
+    };
+    if !cantrip {
+        let (op, n) = match rank {
+            SpellRank::Exact { rank } => (QueryCompare::Eq, rank),
+            SpellRank::Through { maximum } => (QueryCompare::Lte, maximum),
+            _ => return None,
+        };
+        children.push(cmp("spell.rank", op, QueryLiteral::Number(n.into())));
+    }
+    for (key, value) in filters {
+        match key.as_str() {
+            RANK => children.push(cmp(
+                "spell.rank",
+                QueryCompare::Eq,
+                QueryLiteral::Number(value.parse::<u8>().ok()?.into()),
+            )),
+            TRAIT => children.push(QueryPredicate::new(QueryExpression::SetMatch {
+                field: "traits".into(),
+                op: QuerySetMatch::IncludesAny,
+                values: vec![value.clone()],
+            })),
+            RARITY => children.push(cmp(
+                "rarity",
+                QueryCompare::Eq,
+                QueryLiteral::String(value.clone()),
+            )),
+            _ => {}
+        }
+    }
+    Some(ReferenceFilterActionView {
+        label: "Open in Search".into(),
+        predicate: QueryPredicate::new(QueryExpression::AllOf { children }),
+    })
 }

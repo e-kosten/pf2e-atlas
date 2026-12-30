@@ -164,7 +164,11 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
             active: Some(active),
             ..
         } = atlas
-            .subject(key, scope, ProgressionSubjectRead::ChoiceOverview {})
+            .subject(
+                key,
+                scope,
+                ProgressionSubjectRead::ChoiceOverview { paths_only: false },
+            )
             .unwrap()
         else {
             unreachable!()
@@ -312,18 +316,212 @@ fn book_filter_preserves_structural_offer_and_budget_even_for_empty_results() {
             .subject(
                 key,
                 filtered.visit_scope.as_deref(),
-                ProgressionSubjectRead::ChoiceOverview {},
+                ProgressionSubjectRead::ChoiceOverview { paths_only: false },
             )
             .unwrap()
         else {
             unreachable!()
         };
+        assert_eq!(active.choice.option_count, Some(expected));
         if expected == 1 {
             assert_eq!(options.unwrap().entries[0].title, "Breathe Fire");
         }
         assert_eq!(
             active.choice.step.as_ref().unwrap().spell,
             pick.step.as_ref().unwrap().spell
+        );
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn search_and_downstream_paths_share_the_checked_spell_domain() {
+    use atlas_app_model::{
+        ExactSearchRequest, SearchCriteria, SearchPageRequest, SearchResultsRequest,
+        SpellSearchScope,
+    };
+    let atlas = Atlas::with_metrics(true);
+    let execution = ReadExecutionContext::uncancellable();
+    let wizard = "classfeatures:S6WW4Yyg4XonXGHD";
+    let bard = "classfeatures:fEOj0eOBe34qYdAa";
+    for (provider, index, expected) in [
+        (wizard, 0, 57),
+        (wizard, 1, 134),
+        (wizard, 5, 424),
+        (wizard, 20, 848),
+        (bard, 5, 353),
+    ] {
+        let view = list(&atlas, provider);
+        let pick = &view.choices[index];
+        assert_eq!(pick.option_count, Some(expected));
+        let ProgressionSubject::Requirement { key } = &pick.subject else {
+            panic!()
+        };
+        let scope = SpellSearchScope {
+            artifact_generation: atlas.generation.clone(),
+            key: key.clone(),
+            visit_scope: pick.visit_scope.clone().unwrap(),
+        };
+        let visit = Some(scope.visit_scope.as_str());
+        let mut members = BTreeSet::new();
+        let mut raw = 0;
+        let mut offset = 0;
+        loop {
+            let ProgressionSubjectResult::ChoiceOptions { page, .. } = atlas
+                .subject(key, visit, ProgressionSubjectRead::ChoiceOptions { offset })
+                .unwrap()
+            else {
+                panic!()
+            };
+            for e in page.entries {
+                raw += usize::from(e.option_count.unwrap_or(0) > 0);
+                assert!(members.insert(e.navigation.record_key));
+            }
+            let Some(next) = page.next_offset else { break };
+            offset = next;
+        }
+        assert_eq!(members.len(), expected);
+        let start = std::time::Instant::now();
+        let ProgressionSubjectResult::SpellPaths {
+            options,
+            targets,
+            total,
+        } = atlas
+            .subject(key, visit, ProgressionSubjectRead::SpellPaths { offset: 0 })
+            .unwrap()
+        else {
+            panic!()
+        };
+        let work = atlas.app.last_read_metrics();
+        eprintln!(
+            "paths {provider} {index}: {total}/{expected} (unqualified {raw}), {:?}, {} statements, {} bodies, {} bytes",
+            start.elapsed(),
+            work.sql_statements,
+            work.source_body_decodes,
+            serde_json::to_vec(&(&options, &targets)).unwrap().len()
+        );
+        assert!(total <= raw);
+        assert_eq!(options.entries.len(), total);
+        assert!(
+            options
+                .entries
+                .iter()
+                .all(|entry| members.contains(&entry.navigation.record_key)
+                    && !targets[&entry.navigation.record_key].is_empty())
+        );
+        if provider == wizard && index == 5 {
+            assert_eq!(total, 11);
+            assert!(
+                !targets
+                    .values()
+                    .flatten()
+                    .any(|t| t.title == "Interweave Dispel")
+            );
+            assert_eq!(targets["spells-srd:sxQZ6yqTn0czJxVd"].len(), 3);
+            assert!(targets.values().flatten().any(|t| t.title == "Animate Net"));
+        }
+        if provider == bard {
+            assert!(
+                targets
+                    .values()
+                    .flatten()
+                    .any(|t| t.title == "Interweave Dispel")
+            );
+        }
+        let mut seen = BTreeSet::new();
+        let mut conditional = 0;
+        let search = |scope, number| {
+            atlas.app.search_page(
+                SearchResultsRequest {
+                    spell_offer: Some(scope),
+                    include_journal_pages: Some(true),
+                    include_summary_definitions: false,
+                    result_detail: Default::default(),
+                    connection_scope: None,
+                    sort: None,
+                    ranking: None,
+                    search_profile: None,
+                    criteria: SearchCriteria::ListRecords { filter: None },
+                    page: SearchPageRequest { number, size: 100 },
+                    expected_artifact_generation: None,
+                },
+                &execution,
+            )
+        };
+        for number in 1..=expected.div_ceil(100) {
+            let start = std::time::Instant::now();
+            let result = search(scope.clone(), number as u32).unwrap();
+            let work = atlas.app.last_read_metrics();
+            if number <= 2 {
+                eprintln!(
+                    "search {index} page {number}: {:?}, {} statements, {} bodies, {} bytes",
+                    start.elapsed(),
+                    work.sql_statements,
+                    work.source_body_decodes,
+                    serde_json::to_vec(&result).unwrap().len()
+                );
+            }
+            let offer = result.spell_offer.unwrap();
+            assert_eq!(offer.candidates, expected);
+            assert_eq!(offer.members.len(), result.rows.len());
+            for (row, entry) in result.rows.iter().zip(offer.members) {
+                assert_eq!(row.record.record_key, entry.record_key);
+                conditional += usize::from(!entry.qualifications.is_empty());
+                assert!(seen.insert(entry.record_key));
+            }
+        }
+        assert_eq!(members, seen);
+        assert_eq!(
+            conditional,
+            pick.step
+                .as_ref()
+                .unwrap()
+                .spell
+                .as_ref()
+                .unwrap()
+                .conditional_candidates
+        );
+        if index == 1 {
+            assert_eq!(conditional, 25)
+        }
+        if index == 5 && provider == wizard {
+            assert_eq!(conditional, 96)
+        }
+        let exact = atlas
+            .app
+            .search_exact(
+                ExactSearchRequest {
+                    query: "Fireball".into(),
+                    spell_offer: Some(scope.clone()),
+                    filter: None,
+                    expected_artifact_generation: None,
+                },
+                &execution,
+            )
+            .unwrap();
+        assert_eq!(
+            exact.total,
+            usize::from(members.contains("spells-srd:sxQZ6yqTn0czJxVd"))
+        );
+        assert!(
+            search(
+                SpellSearchScope {
+                    artifact_generation: "stale".into(),
+                    ..scope.clone()
+                },
+                1
+            )
+            .is_err()
+        );
+        assert!(
+            search(
+                SpellSearchScope {
+                    visit_scope: scope.visit_scope.clone() + " ",
+                    ..scope
+                },
+                1
+            )
+            .is_err()
         );
     }
 }

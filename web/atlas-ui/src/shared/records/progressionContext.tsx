@@ -406,6 +406,7 @@ export function ProgressionControls({
   const label =
     (result.data.label !== selected ? result.data.label : undefined) ??
     (graph && selected ? "Current path" : undefined);
+  if (target.kind === "requirement" && result.data.anchor?.step?.spell) return null;
   if (!label && !source && !controls?.length && !exits?.length && !empty_reason)
     return null;
   const recovery =

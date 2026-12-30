@@ -272,7 +272,7 @@ fn unbind(step: &mut Option<Box<ProgressionStepView>>) {
 fn witness(key: &PoolKey, member: &RecordKey) -> AppServiceResult<String> {
     encode("member:", &(key, member))
 }
-const MEMBER: &str = "pool-member:";
+pub(super) const MEMBER: &str = "pool-member:";
 impl Visit<'_> {
     /// Keep provenance on the actual member edge. The provider of an
     /// unbound pool cannot stand in for a concrete class or journal.

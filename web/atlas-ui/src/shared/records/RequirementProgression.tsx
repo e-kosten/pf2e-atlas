@@ -1,3 +1,4 @@
+import { SpellProgression } from "./SpellProgression";
 import { useRouter } from "@tanstack/react-router";
 import { isCollection, progressionContextQuery } from "./progressionContextQueries";
 import { ProgressionPathSections } from "./progressionContext";
@@ -327,21 +328,25 @@ function RequirementList(props: RequirementListProps) {
     ),
     enabled: selfPool,
   });
-  // A spell list is a single subject. The collection projects these same
-  // providers with their exact terms. Keep the existing list until it arrives.
+
   const incoming = useRequirementParts("incoming", props, selfPool);
   const outgoing = useRequirementParts("outgoing", props, selfPool);
-  if (selfPool && target.kind === "requirement" && pool.data)
+  if (selfPool && pool.data?.active?.choice.step?.spell) {
+    const { provider, choice } = pool.data.active;
     return (
-      <ChoiceList
-        visit={props.visit}
-        target={target}
-        generation={props.generation}
-        additional={outgoing}
-        overview={{ ...pool.data, node: props.overview.node }}
-        onReload={props.onReload}
-      />
+      <div className="record-progression">
+        <ProgressionSubjectLink
+          subject={provider.subject}
+          visitScope={provider.visit_scope}
+          label={provider.label}
+        >
+          All of {provider.label}
+        </ProgressionSubjectLink>
+        <SpellProgression links={[choice]} generation={props.generation} />
+      </div>
     );
+  }
+  if (selfPool && pool.data) return <div role="alert">Spell choice unavailable.</div>;
   return (
     <div className="record-progression record-progression__compact-rows">
       <ProgressionPathSections
@@ -463,38 +468,42 @@ function useRequirementParts(
               partial={partial}
             />
           )}
-        <ProgressionAccessRows
-          className="record-progression__relations"
-          items={group.rows}
-          state={
-            direction === "incoming"
-              ? {
-                  expanded,
-                  setExpanded: expansion.setExpanded,
-                  scope: group.key,
-                  partial,
-                }
-              : undefined
-          }
-          rowKey={({ neighbor, routes }) =>
-            JSON.stringify([neighbor.subject, routes[0].id])
-          }
-          describe={({ neighbor, routes }) => ({
-            identity: neighbor.identity,
-            label: neighbor.label,
-            routes,
-            route: routes[0],
-          })}
-          renderRow={({ neighbor, routes }, onFocus, bucket) => (
-            <ConnectionRecord
-              key={JSON.stringify([neighbor.subject, routes[0].id])}
-              node={neighbor}
-              caption={captionFor(neighbor, bucket?.mixedKinds)}
-              onFocus={onFocus}
-              routes={group.kind === "referenced_record" ? [] : routes}
-            />
-          )}
-        />
+        {group.outcome === "spellcasting_changes" && !partial ? (
+          <SpellComparison rows={group.rows} />
+        ) : (
+          <ProgressionAccessRows
+            className="record-progression__relations"
+            items={group.rows}
+            state={
+              direction === "incoming"
+                ? {
+                    expanded,
+                    setExpanded: expansion.setExpanded,
+                    scope: group.key,
+                    partial,
+                  }
+                : undefined
+            }
+            rowKey={({ neighbor, routes }) =>
+              JSON.stringify([neighbor.subject, routes[0].id])
+            }
+            describe={({ neighbor, routes }) => ({
+              identity: neighbor.identity,
+              label: neighbor.label,
+              routes,
+              route: routes[0],
+            })}
+            renderRow={({ neighbor, routes }, onFocus, bucket) => (
+              <ConnectionRecord
+                key={JSON.stringify([neighbor.subject, routes[0].id])}
+                node={neighbor}
+                caption={captionFor(neighbor, bucket?.mixedKinds)}
+                onFocus={onFocus}
+                routes={group.kind === "referenced_record" ? [] : routes}
+              />
+            )}
+          />
+        )}
       </>
     ),
   }));
@@ -578,7 +587,9 @@ function providerRows(links: readonly ProgressionGraphLinkView[]) {
   for (const { neighbor, route } of links) {
     const key =
       route.kind === "effect" &&
-      route.outcome.effect.kind === "proficiency" &&
+      (route.outcome.effect.kind === "proficiency" ||
+        (route.outcome.effect.kind === "advancement" &&
+          route.outcome.effect.value.kind === "spell")) &&
       neighbor.subject.kind === "record"
         ? JSON.stringify([
             neighbor.subject.record_key,
@@ -761,5 +772,56 @@ function DependentRecord({
         )}
       </ProgressionRelationshipIdentity>
     </li>
+  );
+}
+
+// The service supplies a qualified pattern for each rule. Compare complete
+// provider bundles here. Every source retains its own destination.
+function SpellComparison({ rows }: { rows: ReturnType<typeof providerRows> }) {
+  const sets = new Map<string, typeof rows>();
+  for (const row of rows) {
+    const ids = row.routes.map((route) =>
+      route.kind === "effect" ? route.outcome.spell_pattern : undefined,
+    );
+    const key = ids.every(Boolean)
+      ? JSON.stringify([ids, row.neighbor.qualifications, row.neighbor.level])
+      : row.routes[0].id;
+    const group = sets.get(key) ?? [];
+    group.push(row);
+    sets.set(key, group);
+  }
+  return (
+    <div className="spell-comparison">
+      {Array.from(sets, ([key, group]) => {
+        const { routes } = group[0];
+        return (
+          <section key={key}>
+            <div className="spell-provider-links">
+              {group.map(({ neighbor }) => (
+                <ProgressionSubjectLink
+                  key={JSON.stringify(neighbor.subject)}
+                  subject={neighbor.subject}
+                  visitScope={neighbor.visit_scope}
+                  label={neighbor.label}
+                >
+                  {neighbor.label}
+                </ProgressionSubjectLink>
+              ))}
+            </div>
+            <Qualifications notes={group[0].neighbor.qualifications} />
+            <ul>
+              {routes.map((route) => (
+                <li key={route.id}>
+                  {"level" in route &&
+                    route.level != null &&
+                    "Level " + route.level + " · "}
+                  {route.notes?.join(" ") || route.label}
+                </li>
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </div>
   );
 }

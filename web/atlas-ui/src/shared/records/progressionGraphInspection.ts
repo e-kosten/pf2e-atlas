@@ -818,6 +818,13 @@ export function inspectorGroups(
         !selectedItem?.decision
       )
         return section("contributes_to");
+      if (choice.action?.step?.spell)
+        return {
+          kind: "outcomes",
+          outcome: "spellcasting",
+          key: "outcomes/spellcasting",
+          title: incoming ? "Spell sources" : "Spellcasting",
+        } as const;
       if (!incoming && choice.scheduleGroup)
         return {
           ...section("choices", choice.scheduleGroup),
@@ -1005,6 +1012,25 @@ function optionKey(choice: Offer, direction: GraphDirection) {
       route.path?.answer,
       choice.alternate ? choice.id : undefined,
     ]);
+  // One incoming spellcasting provider can have an entire schedule.
+  // sectionOptions retains every occurrence for the edge and its details.
+  if (
+    direction === "up" &&
+    !choice.contribution &&
+    !choice.supplier &&
+    !choice.alternate &&
+    route.kind === "effect" &&
+    route.outcome.effect.kind === "advancement" &&
+    route.outcome.effect.value.kind === "spell"
+  ) {
+    return JSON.stringify([
+      "spell-provider",
+      choice.source,
+      choice.target,
+      choice.item.target,
+      choice.item.qualifications,
+    ]);
+  }
   const mechanism = "mechanism" in route ? route.mechanism : undefined;
   return JSON.stringify([
     direction === "up" ? choice.source : choice.target,

@@ -101,7 +101,8 @@ impl AtlasAppService {
                 .map(|key| std::mem::replace(&mut request.key, key.clone()));
             let choice = matches!(
                 request.read,
-                ProgressionSubjectRead::ChoiceOverview {}
+                ProgressionSubjectRead::ChoiceOverview { .. }
+                    | ProgressionSubjectRead::SpellPaths { .. }
                     | ProgressionSubjectRead::ChoiceMembers { .. }
                     | ProgressionSubjectRead::ChoiceSources { .. }
                     | ProgressionSubjectRead::ChoiceOptions { .. }

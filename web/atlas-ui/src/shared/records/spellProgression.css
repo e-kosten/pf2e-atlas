@@ -1,0 +1,144 @@
+.spell-offer,
+.spell-paths,
+.spell-rules {
+  display: grid;
+  min-inline-size: 0;
+  gap: var(--space-control);
+  margin-block: var(--space-control);
+  overflow-wrap: anywhere;
+  container-type: inline-size;
+}
+.spell-tools,
+.spell-offer__row,
+.spell-daily {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-control);
+}
+.spell-offer__row,
+.spell-daily,
+.spell-path {
+  border-block-start: 1px solid var(--line);
+  padding-block: var(--space-control);
+}
+.spell-offer__rule {
+  flex: 1 1 12rem;
+}
+.spell-offer__row[data-active="true"] strong {
+  color: var(--heading-color);
+}
+.spell-path {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1fr) 3fr;
+  gap: var(--space-control);
+}
+.spell-path > div > div + div {
+  margin-block-start: var(--space-control);
+}
+.spell-paths h4,
+.spell-rules ul {
+  margin: 0;
+}
+.spell-daily {
+  border-block-end: 1px solid var(--line);
+}
+@container (max-width:32rem) {
+  .spell-path {
+    grid-template-columns: 1fr;
+  }
+  .spell-offer__rule {
+    flex-basis: 100%;
+  }
+}
+
+.spell-start,
+.spell-offer__list:not(:empty) {
+  padding: var(--space-control) var(--space-group);
+  border: 1px solid var(--line);
+  border-radius: var(--space-control);
+  background: var(--panel);
+}
+.spell-offer h4 {
+  margin: 0;
+  color: var(--heading-color);
+  font-size: var(--reading-subsection-size, 1.125rem);
+}
+.spell-start h4 {
+  margin-block-end: var(--space-control);
+}
+.spell-tools h4 {
+  margin-inline-end: auto;
+}
+.spell-tools,
+.spell-paths {
+  margin-block-start: var(--space-group);
+}
+.spell-offer__list > :first-child {
+  border-block-start: 0;
+}
+.spell-offer .spell-daily {
+  border-block-end: 0;
+  color: var(--muted);
+}
+.spell-offer a.ant-typography,
+.spell-offer a,
+.spell-search-source a,
+.spell-search-note a {
+  text-decoration: underline;
+}
+.spell-path > div:first-child a {
+  font-weight: 600;
+}
+.spell-offer .record-progression__note {
+  max-inline-size: none;
+}
+
+.spell-comparison section {
+  padding-block: var(--space-group);
+  border-block-start: 1px solid var(--line);
+}
+.spell-provider-links {
+  display: flex;
+  gap: var(--space-control) var(--space-group);
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+.spell-comparison ul {
+  margin-block-end: 0;
+}
+
+.named-spells {
+  container-type: inline-size;
+}
+.named-spells__row {
+  display: grid;
+  grid-template-columns: minmax(12rem, 1fr) 2fr;
+  gap: var(--space-control);
+  padding-block: var(--space-control);
+  border-block-start: 1px solid var(--line);
+}
+.named-spells__legend,
+.named-spells__row > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-control) var(--space-group);
+}
+.named-spells__row small {
+  display: block;
+  color: var(--muted);
+}
+@container (max-width:32rem) {
+  .named-spells__row {
+    grid-template-columns: 1fr;
+  }
+}
+
+.named-spells__legend {
+  color: var(--muted);
+  margin-block-end: var(--space-control);
+}
+.named-spells [data-extension] {
+  border-inline-start: 3px solid var(--muted);
+  padding-inline-start: var(--space-control);
+}

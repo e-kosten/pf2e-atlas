@@ -12,6 +12,7 @@ import { GraphClearanceError } from "./progressionGraphSession";
 import { useGraphRemoval } from "./ProgressionGraphRemoval";
 import { useGraphEdits } from "./progressionGraphEditContext";
 import { ProgressionGrants } from "./ProgressionOutcomes";
+import { SpellProgression, SpellSources, SpellRules } from "./SpellProgression";
 import { ProgressionCasting } from "./ProgressionCasting";
 import { grantHasOverview } from "./progressionSections";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
@@ -118,21 +119,67 @@ export function GraphSources({ item }: { item: GraphItem }) {
   );
 }
 
-export function SourceFacts({ sections }: { sections: InspectorSection[] }) {
+export function SourceFacts({
+  sections,
+  incoming,
+}: {
+  sections: InspectorSection[];
+  incoming: InspectorSection[];
+}) {
   const { graph } = useGraphEdits();
   const schedules = {
     isOpen: (id: string) => graph.disclosures?.get(id) === true,
     setOpen: graph.setDisclosure,
   };
-  return sections.map((group) => {
+  // Keep the spell schedule and source details in the inspector. The card's
+  // connection picker owns edits, including the underlying spell offers.
+  return [
+    ...incoming.filter((group) => group.outcome === "spellcasting"),
+    ...sections,
+  ].map((group) => {
+    const reverse = incoming.includes(group);
+    const offers = group.rows.flatMap((row) =>
+      "choice" in row && row.choice.kind === "access" && row.choice.action?.step?.spell
+        ? [row.choice.action]
+        : [],
+    );
+    const effects = group.rows.flatMap((row) => {
+      if (reverse || !("choice" in row) || row.choice.kind !== "access") return [];
+      const { route, item } = row.choice;
+      if (
+        route.kind !== "effect" ||
+        route.outcome.effect.kind !== "advancement" ||
+        route.outcome.effect.value.kind !== "spell" ||
+        !item.target
+      )
+        return [];
+      return [
+        {
+          route,
+          neighbor: {
+            label: item.label,
+            subject: item.target,
+            level: item.level ?? null,
+            navigation: item.navigation ?? null,
+          },
+        },
+      ];
+    });
     const notes = group.kind !== "direct_options" ? group.notes : undefined;
     const grants = group.grants?.filter(grantHasOverview);
-    if (!notes?.length && !grants?.length && !group.casting) return null;
+    if (
+      !notes?.length &&
+      !grants?.length &&
+      !group.casting &&
+      !offers.length &&
+      !effects.length
+    )
+      return null;
     return (
       <section
         aria-label={group.title}
         className="progression-graph__requirements"
-        key={group.key}
+        key={(reverse ? "up/" : "down/") + group.key}
         data-inspector-row={group.key}
       >
         <strong>{group.title}</strong>
@@ -142,9 +189,23 @@ export function SourceFacts({ sections }: { sections: InspectorSection[] }) {
         {!!grants?.length && (
           <ProgressionGrants grants={grants} schedules={schedules} />
         )}
-        {group.casting && (
-          <ProgressionCasting schedule={group.casting} schedules={schedules} />
+        {offers.length > 0 ? (
+          reverse ? (
+            <SpellSources links={offers} generation={graph.generation} />
+          ) : (
+            <SpellProgression
+              links={offers}
+              generation={graph.generation}
+              schedule={group.casting}
+              schedules={schedules}
+            />
+          )
+        ) : (
+          group.casting && (
+            <ProgressionCasting schedule={group.casting} schedules={schedules} />
+          )
         )}
+        {effects.length > 0 && <SpellRules connections={effects} offers={offers} />}
       </section>
     );
   });

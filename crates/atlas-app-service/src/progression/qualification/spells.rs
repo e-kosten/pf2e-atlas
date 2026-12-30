@@ -14,13 +14,8 @@ pub(super) fn group(receipt: &Receipt, timing: atlas_domain::OutcomeTiming) -> O
         atlas_domain::SpellRank::Exact { rank } => format!("Rank {rank}"),
         _ => return None,
     };
-    let scope = match rule.pool {
-        atlas_domain::SpellPool::CurriculumAndBranch => " across the trunk and your chosen branch",
-        atlas_domain::SpellPool::CurriculumAndSin => " across the school and your chosen sin",
-        _ => "",
-    };
     Some(format!(
-        "{rank} · Level {} · Choose {count}{scope}",
+        "{rank} · Level {} · Choose {count}",
         timing.earliest_level?
     ))
 }

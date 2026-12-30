@@ -618,7 +618,7 @@ fn audit_fact_round_trips() {
         key: "deity".into(),
         visit_scope: incoming.facts[0].visit_scope.clone(),
         artifact_generation: "test".into(),
-        read: ProgressionSubjectRead::ChoiceOverview {},
+        read: ProgressionSubjectRead::ChoiceOverview { paths_only: false },
     };
     let ProgressionSubjectResult::ChoiceOverview { sources, .. } =
         choices::subject(&projection, &read).unwrap()
@@ -802,7 +802,7 @@ fn audit_exemplar_traditions() {
         let req = request(&target, Binding::default());
         let (_, incoming, _) = overview(&projection, &req);
         let mut choice = ProgressionSubjectRequest {
-            read: ProgressionSubjectRead::ChoiceOverview {},
+            read: ProgressionSubjectRead::ChoiceOverview { paths_only: false },
             key: BuildChoice::Bloodline.id().into(),
             visit_scope: incoming.facts[0].visit_scope.clone(),
             ..req.clone()
@@ -1030,7 +1030,7 @@ fn audit_member_training() {
             let upstream = &incoming.facts[0];
             assert_eq!(upstream.title, choices::title(choice));
             let req = ProgressionSubjectRequest {
-                read: ProgressionSubjectRead::ChoiceOverview {},
+                read: ProgressionSubjectRead::ChoiceOverview { paths_only: false },
                 key: choice.id().into(),
                 visit_scope: upstream.visit_scope.clone(),
                 ..req

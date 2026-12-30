@@ -12,7 +12,7 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
-fn key(value: impl Serialize) -> AppServiceResult<String> {
+pub(super) fn key(value: impl Serialize) -> AppServiceResult<String> {
     let mut hash = Sha256::new();
     serde_json::to_writer(&mut hash, &("progression-step-v1", value))
         .map_err(|_| AppServiceError::invalid_request("The choice is unavailable."))?;
@@ -176,7 +176,86 @@ pub(super) fn collection(
     if let Some(spell) = &offer.spell
         && let atlas_domain::Advancement::Spell(source) = &spell.advancement
     {
+        use atlas_domain::{
+            SpellAdvancementEffect, SpellAmount, SpellChange, SpellRank, SpellTrigger,
+        };
+        let mut series = step.offer.clone();
+        let mut summary = source.written.clone();
+        let mut cadence = String::new();
+        if let SpellAdvancementEffect::Rule { mut rule } = source.effect
+            && let Some(picks) = rule.picks()
+        {
+            let destination = match rule.change {
+                SpellChange::Book => "Spellbook",
+                SpellChange::Repertoire => "Repertoire",
+                SpellChange::Innate => "Innate",
+                _ => "Choose",
+            };
+            let tradition = source
+                .tradition
+                .map_or(String::new(), |t| format!("{} ", t.as_str()));
+            let noun = if picks == 1 { "spell" } else { "spells" };
+            let rank = match rule.learned_rank {
+                SpellRank::Cantrip => Some(format!(
+                    "{tradition}{}",
+                    if picks == 1 { "cantrip" } else { "cantrips" }
+                )),
+                SpellRank::Through { maximum: 1 } | SpellRank::Exact { rank: 1 } => {
+                    Some(format!("rank-1 {tradition}{noun}"))
+                }
+                SpellRank::Through { maximum } => {
+                    Some(format!("{tradition}{noun} · Ranks 1–{maximum}"))
+                }
+                SpellRank::Exact { rank } => Some(format!("rank-{rank} {tradition}{noun}")),
+                _ => None,
+            };
+            if let Some(rank) = rank {
+                summary = format!("{destination} · Choose {picks} {rank}");
+            }
+            cadence = match (rule.trigger, rule.change) {
+                (SpellTrigger::Level, SpellChange::Book) => {
+                    format!("Add {picks} {noun} at each new level from ranks with available slots.")
+                }
+                (SpellTrigger::OrdinarySlot, SpellChange::Repertoire) => {
+                    "Learn spells as ordinary slots increase. Lower-rank spells can be learned heightened.".into()
+                }
+                _ => String::new(),
+            };
+            if !cadence.is_empty() {
+                // The published slot and book schedules vary on these columns only.
+                rule.learned_rank = SpellRank::Unspecified;
+                if rule.trigger == SpellTrigger::OrdinarySlot {
+                    rule.amount = SpellAmount::Permission;
+                }
+                series = key((
+                    provider,
+                    pool,
+                    inputs,
+                    &spell.via,
+                    &source.field,
+                    &source.archetype,
+                    source.mode,
+                    rule,
+                    &spell.condition,
+                    &spell.trigger,
+                ))?;
+            }
+        }
+        let PoolSource::Spell {
+            part,
+            step: index,
+            effect,
+        } = offer.source
+        else {
+            return Err(AppServiceError::invalid_request("Unknown spell source."));
+        };
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            address: format!("{provider}/{part}/{index}/{effect}"),
+            series,
+            summary,
+            cadence,
+            offer_scope: None,
+            browse: super::collections::spells::search_action(pool, offer, &Default::default()),
             source: source.clone(),
             condition: spell.condition.clone(),
             trigger: spell.trigger.clone(),

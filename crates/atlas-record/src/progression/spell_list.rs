@@ -11,6 +11,24 @@ pub fn spell_list_predicate(tradition: SpellTradition, cantrips: Option<bool>) -
     } else {
         &["cantrip", "spell"]
     };
+    QueryPredicate::new(QueryExpression::AllOf {
+        children: filters(tradition, kinds, cantrips == Some(true)),
+    })
+}
+
+pub fn spell_choice_filters(
+    tradition: SpellTradition,
+    cantrip: bool,
+    common: bool,
+) -> Vec<QueryPredicate> {
+    filters(
+        tradition,
+        if cantrip { &["cantrip"] } else { &["spell"] },
+        common,
+    )
+}
+
+fn filters(tradition: SpellTradition, kinds: &[&str], common: bool) -> Vec<QueryPredicate> {
     let mut children = vec![
         QueryPredicate::new(QueryExpression::In {
             field: "kind".into(),
@@ -30,12 +48,12 @@ pub fn spell_list_predicate(tradition: SpellTradition, cantrips: Option<bool>) -
             values: vec![tradition.as_str().into()],
         }),
     ];
-    if cantrips == Some(true) {
+    if common {
         children.push(QueryPredicate::new(QueryExpression::Compare {
             field: "rarity".into(),
             op: QueryCompare::Eq,
             value: QueryLiteral::String("common".into()),
         }));
     }
-    QueryPredicate::new(QueryExpression::AllOf { children })
+    children
 }

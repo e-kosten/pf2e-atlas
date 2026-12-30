@@ -28,11 +28,16 @@ export function prepareSearchSubmission(
   remembered: BrowseResultSort | undefined,
 ) {
   const query = input.query.trim();
-  if (input.query !== previous.query && /^[^:\s]+:[^:\s]+$/u.test(query))
+  if (
+    !previous.spellOffer &&
+    input.query !== previous.query &&
+    /^[^:\s]+:[^:\s]+$/u.test(query)
+  )
     return { kind: "record" as const, recordKey: query };
 
   const next: SearchFormState = {
     ...input,
+    spellOffer: previous.spellOffer,
     query,
     similarSeed: query ? null : input.similarSeed,
     mode: query ? "text_search" : input.similarSeed ? "similar_records" : "browse",

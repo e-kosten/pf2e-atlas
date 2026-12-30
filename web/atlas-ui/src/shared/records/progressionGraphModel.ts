@@ -865,7 +865,16 @@ export function linkItem(link: ProgressionLinkView): GraphItem {
   return {
     kind: target.kind === "record" ? "record" : "condition",
     target,
-    label: link.title,
+    label: link.step?.spell
+      ? [
+          link.step.spell.source.level != null
+            ? "Level " + link.step.spell.source.level
+            : undefined,
+          link.step.spell.summary,
+        ]
+          .filter(Boolean)
+          .join(" · ")
+      : link.title,
     displayKey:
       link.step && target.kind !== "record"
         ? poolCard(link.step, link.subject)
@@ -876,7 +885,7 @@ export function linkItem(link: ProgressionLinkView): GraphItem {
     offerMaximum: link.offer_maximum,
     navigation:
       target.kind === "record" ? rootNavigation(target.record_key) : undefined,
-    optionCount: link.option_count,
+    optionCount: link.step?.spell ? undefined : link.option_count,
     qualifications: link.qualifications,
   };
 }

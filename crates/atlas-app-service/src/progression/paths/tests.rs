@@ -13,6 +13,9 @@ struct Atlas {
 }
 impl Atlas {
     fn open() -> Self {
+        Self::with_metrics(false)
+    }
+    fn with_metrics(pooled: bool) -> Self {
         let path = std::path::PathBuf::from(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap());
         let runtime = atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
             overrides: atlas_runtime::AtlasPathOverrides {
@@ -22,11 +25,17 @@ impl Atlas {
             ..Default::default()
         })
         .unwrap();
-        let app = AtlasAppService::from_runtime(
-            runtime.into(),
-            AppServiceRetrievalMode::OnDemandNoQueryInference,
-        )
-        .unwrap();
+        let app = if pooled {
+            AtlasAppService::fixture_pool(
+                crate::executor::RetrievalExecutor::start(runtime.into()).unwrap(),
+            )
+        } else {
+            AtlasAppService::from_runtime(
+                runtime.into(),
+                AppServiceRetrievalMode::OnDemandNoQueryInference,
+            )
+            .unwrap()
+        };
         let generation = super::super::qualification_audit::audit_reader(path)
             .artifact_generation()
             .unwrap();
@@ -296,7 +305,7 @@ fn audit_path_visits() {
             .subject(
                 key,
                 link.visit_scope.as_deref(),
-                ProgressionSubjectRead::ChoiceOverview {},
+                ProgressionSubjectRead::ChoiceOverview { paths_only: false },
             )
             .unwrap_or_else(|e| panic!("{} {e:?}", link.title))
         else {
@@ -363,7 +372,11 @@ fn audit_path_visits() {
         );
         assert!(
             atlas
-                .subject(&key, None, ProgressionSubjectRead::ChoiceOverview {})
+                .subject(
+                    &key,
+                    None,
+                    ProgressionSubjectRead::ChoiceOverview { paths_only: false }
+                )
                 .is_err(),
             "{key}"
         );
@@ -614,7 +627,7 @@ fn audit_path_slots() {
         for mismatched in [r#""exact":{"at":4}"#, r#""maximum":1"#] {
             let stale = trace.replace(original, mismatched);
             for read in [
-                ProgressionSubjectRead::ChoiceOverview {},
+                ProgressionSubjectRead::ChoiceOverview { paths_only: false },
                 ProgressionSubjectRead::PathContext {
                     subject: chosen.subject.clone(),
                     edit: None,
@@ -879,7 +892,7 @@ impl Atlas {
             .subject(
                 id(&link.subject),
                 link.visit_scope.as_deref(),
-                ProgressionSubjectRead::ChoiceOverview {},
+                ProgressionSubjectRead::ChoiceOverview { paths_only: false },
             )
             .unwrap()
         else {
@@ -1478,7 +1491,7 @@ fn audit_path_integrity() {
             .subject(
                 id(&link.subject),
                 scope,
-                ProgressionSubjectRead::ChoiceOverview {}
+                ProgressionSubjectRead::ChoiceOverview { paths_only: false }
             )
             .is_err()
     );
@@ -1764,7 +1777,7 @@ fn audit_inherited_selection_and_reverse_visits() {
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
 fn audit_shared_choice_identity() {
     let atlas = Atlas::open();
-    let subject = ProgressionSubjectRead::ChoiceOverview {};
+    let subject = ProgressionSubjectRead::ChoiceOverview { paths_only: false };
     let ProgressionSubjectResult::ChoiceOverview { sources, .. } =
         atlas.subject("deity", None, subject).unwrap()
     else {
@@ -1990,10 +2003,13 @@ fn audit_combined_selector_comparisons_and_late_pages() {
         );
         let wrong = edit.replace(owner, PSI);
         assert_eq!(
-            ask(Some(&wrong), ProgressionSubjectRead::ChoiceOverview {})
-                .unwrap_err()
-                .into_app_error()
-                .code,
+            ask(
+                Some(&wrong),
+                ProgressionSubjectRead::ChoiceOverview { paths_only: false }
+            )
+            .unwrap_err()
+            .into_app_error()
+            .code,
             AppErrorCode::InvalidRequest
         );
         let incoming = atlas

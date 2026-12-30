@@ -26,6 +26,7 @@ fn abandoned_public_read_never_opens_lazy_command_reader() {
     let error = service
         .search_page(
             SearchResultsRequest {
+                spell_offer: None,
                 include_journal_pages: None,
                 include_summary_definitions: true,
                 result_detail: atlas_app_model::SearchResultDetail::Evidence,
@@ -76,6 +77,7 @@ fn abandoned_discovery_checks_before_saved_visit_scope_reads_or_lazy_open() {
     let execution = ReadExecutionContext::tracked();
     execution.abandon();
     let context = FilterDiscoveryContext::SavedList {
+        spell_offer: None,
         connection_scope: None,
         search_content: None,
         search_profile: None,

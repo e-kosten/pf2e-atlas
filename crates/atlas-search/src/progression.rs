@@ -296,6 +296,10 @@ impl AtlasRetrievalService {
         Ok(self.index.read_progressions(keys)?)
     }
 
+    pub fn has_spell_advancement(&self, key: &RecordKey) -> Result<bool, SearchError> {
+        Ok(self.index.has_spell_advancement(key)?)
+    }
+
     pub fn record_has_progression(&self, key: &RecordKey) -> Result<bool, SearchError> {
         Ok(self.index.record_has_progression(key)?)
     }

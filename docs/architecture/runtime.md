@@ -755,6 +755,25 @@ an earlier selection, temporary effect or daily spell preparation adds no
 new decision. A conditional bloodline tradition needs evidence from its
 exemplar selection and retains that condition in either direction.
 
+A broad spell offer has two consumers. Search and CLI enumerate the
+checked domain. The browser carries a generation, requirement key and
+source visit in `spell_offer`. App-service resolves the visit before query
+inference and again in the consuming snapshot. It intersects membership
+with other key restrictions before retrieval and paging. An empty offer
+stays empty. Editable predicates describe supported filters independently
+of this restriction. Each result carries the checked return visit and any
+member qualification.
+
+Progression reads the same domain through `spell_paths` and tests named
+prerequisites on indexed dependent records. A repertoire requirement can
+apply to repertoire acquisition, while a book entry leaves casting and
+preparation unproven. Preserve the whole prerequisite expression, including
+alternatives. Scoped graph reads use `paths_only` on the choice overview.
+Unscoped spell lists compare access sources. Direct awards and named choices
+keep their original edges. The indexed effect address identifies duplicate
+representations of the same offer. A shared selection budget identifies
+alternatives independently of which extension contributed each spell.
+
 `atlas-record` checks provider declarations and prepares typed membership
 properties. The reader resolves them under its reference generation and pack
 policy. `atlas-app-service` projects links for both views in both directions. A shared

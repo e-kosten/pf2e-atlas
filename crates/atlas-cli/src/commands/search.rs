@@ -123,6 +123,7 @@ fn prepare_search(
         None => SearchCriteria::ListRecords { filter },
     };
     Ok(SearchResultsRequest {
+        spell_offer: None,
         include_journal_pages: None,
         result_detail: o.detail.into(),
         include_summary_definitions: o.json && o.detail == args::SearchDetail::Full,

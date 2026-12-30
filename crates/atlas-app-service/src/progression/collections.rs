@@ -5,6 +5,7 @@ mod levels;
 mod offers;
 pub(crate) mod slots;
 pub(super) use offers::{RecordOffers, member_origin};
+pub(crate) mod spell_search;
 pub(in crate::progression) mod spells;
 #[cfg(test)]
 pub(super) mod tests;
@@ -159,6 +160,15 @@ fn visit_link(
     if let Some(spell) = offer.and_then(|o| o.spell.as_ref())
         && let atlas_domain::Advancement::Spell(s) = &spell.advancement
     {
+        if route.member.is_some()
+            && let Some(view) = link.step.as_mut().and_then(|s| s.spell.as_mut())
+        {
+            view.offer_scope = Route {
+                member: None,
+                ..route.clone()
+            }
+            .scope(key)?;
+        }
         let level = s.level.or_else(|| spell.trigger.as_ref()?.level);
         link.title = level.map_or_else(
             || "Browse options".to_owned(),
@@ -415,6 +425,14 @@ impl<'a> Visit<'a> {
                 )?;
             }
             link.visit_scope = self.address().scope(self.key)?;
+            if !self.route.spells.is_empty() {
+                link.option_count = Some(self.members().len());
+                link.qualifications.push(format!(
+                    "Filtered to {} of {} candidates by the original link.",
+                    self.members().len(),
+                    self.domain().len()
+                ));
+            }
             return Ok(link);
         }
         if offers::owner(offer) == offers::Owner::Selector {
@@ -701,7 +719,37 @@ pub(super) fn read(
     let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
     let visit = Visit::bind(reader, &key, &pools, request.visit_scope.as_deref())?;
     Ok(match request.read {
-        ProgressionSubjectRead::ChoiceOverview {} => {
+        ProgressionSubjectRead::SpellPaths { offset } if choices::valid_offset(offset) => {
+            spell_search::paths(reader, visit, offset)?
+        }
+        ProgressionSubjectRead::ChoiceOverview { paths_only: true }
+            if matches!(key, PoolKey::Spells(_)) =>
+        {
+            let active = visit.chosen_source(reader)?.ok_or_else(invalid)?;
+            let mut node = graph::capability_node(
+                &request.key,
+                &atlas_domain::Capability::SpellList {
+                    tradition: catalog::spell_tradition(&request.key).ok_or_else(invalid)?,
+                },
+            );
+            node.visit_scope.clone_from(&request.visit_scope);
+            node.spell_search = None;
+            let Result::SpellPaths { options, total, .. } = spell_search::paths(reader, visit, 0)?
+            else {
+                unreachable!()
+            };
+            node.option_count = Some(total);
+            Result::ChoiceOverview {
+                node: Box::new(node),
+                active: Some(active),
+                sources: ProgressionChoiceSourcesView {
+                    entries: vec![],
+                    next_offset: None,
+                },
+                options: Some(options),
+            }
+        }
+        ProgressionSubjectRead::ChoiceOverview { .. } => {
             let active = visit.chosen_source(reader)?;
             let mut qualifications = vec![];
             if let Some(member) = &visit.route.member {
@@ -823,7 +871,10 @@ pub(super) fn describe(
                     visit.route.positive,
                 );
             }
-            ctx.collection = true;
+            ctx.collection = !matches!(key, PoolKey::Spells(_))
+                || visit
+                    .active
+                    .is_some_and(|o| o.spell.as_ref().is_some_and(|s| s.is_selection()));
             ctx.option_count = visit.count();
             if matches!(key, PoolKey::Spells(_))
                 && let Some(anchor) = &mut ctx.anchor
@@ -881,7 +932,7 @@ pub(super) fn describe(
                 sources.title = "View all sources".into();
                 ctx.exits.push(sources);
             }
-            if visit.has_other_restrictions() {
+            if visit.has_other_restrictions() && !matches!(key, PoolKey::Spells(_)) {
                 let mut all = visit_link(
                     reader,
                     &key,
@@ -891,11 +942,7 @@ pub(super) fn describe(
                     &visit.collection.members,
                     vec![],
                 )?;
-                all.title = if matches!(key, PoolKey::Spells(_)) {
-                    "View full spell list in Progression".into()
-                } else {
-                    format!("Browse all {}", all.title)
-                };
+                all.title = format!("Browse all {}", all.title);
                 ctx.exits.push(all);
             }
         }
@@ -944,11 +991,18 @@ pub(super) fn spell_subject(
             ..
         } => {
             node.visit_scope.clone_from(&request.visit_scope);
-            if let Some(action) = visit.search() {
-                node.spell_search = Some(action);
-                node.qualifications.push(visit.spell_summary());
+            if visit
+                .active
+                .is_some_and(|o| o.spell.as_ref().is_some_and(|s| s.is_selection()))
+            {
+                node.spell_search = None;
+                node.label = visit
+                    .chosen_source(reader)?
+                    .ok_or_else(invalid)?
+                    .provider
+                    .label;
+                node.option_count = None;
             }
-            node.option_count = visit.count();
             **incoming = Default::default();
             **outgoing = Default::default();
         }
