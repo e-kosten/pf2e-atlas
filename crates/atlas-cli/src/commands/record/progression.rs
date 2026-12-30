@@ -265,7 +265,7 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
         Ok(service) => service,
         Err(error) => return report_app_error(error, options.json),
     };
-    let view = match app_result(
+    let mut view = match app_result(
         service.read_progression(
             subject,
             read,
@@ -298,6 +298,7 @@ pub(crate) fn run(options: ProgressionOptions) -> Result<ExitCode, String> {
         }
         write_json_data(output)?;
     } else {
+        omit_previewed_spells(&mut view.result);
         print_view(&view, &followup);
         offers::present(&view.result, &followup, None);
         if let Err(reason) = workspace {
@@ -1595,6 +1596,41 @@ fn available_through(
 fn pool_page(view: &ProgressionPoolPageView, label: &str, followup: &Followup<'_>) {
     let read = PageRead::Pool(&view.pool);
     access_page(&view.page, label, read, followup, true)
+}
+
+// The human overview prints the pool and a graph sample together. Keep each
+// witnessed spell once, without collapsing other awards of the same target.
+// JSON and explicit connection reads preserve the independent projections.
+fn omit_previewed_spells(result: &mut ProgressionResult) {
+    let ProgressionResult::Overview(view) = result else {
+        return;
+    };
+    let (Some(preview), Some(page)) = (&view.pool_preview, &mut view.outgoing) else {
+        return;
+    };
+    let shown = preview
+        .page
+        .entries
+        .iter()
+        .flat_map(|entry| &entry.routes)
+        .filter(|route| {
+            route
+                .award
+                .as_ref()
+                .is_some_and(|a| a.receipt.spell.is_some())
+        })
+        .map(|route| &route.id)
+        .collect::<std::collections::BTreeSet<_>>();
+    if shown.is_empty() {
+        return;
+    }
+    page.record_routes.retain_mut(|entry| {
+        if entry.routes.is_empty() {
+            return true;
+        }
+        entry.routes.retain(|route| !shown.contains(&route.id));
+        !entry.routes.is_empty() || !entry.witnesses.is_empty()
+    });
 }
 
 fn print_view(view: &ProgressionView, followup: &Followup<'_>) {
