@@ -368,7 +368,6 @@ export function ConnectionActions({
                   key,
                   uses: [key],
                   choices: [],
-                  version: frame.version,
                   exact: true,
                 })
               }

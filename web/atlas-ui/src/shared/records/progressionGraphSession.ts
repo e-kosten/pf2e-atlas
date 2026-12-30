@@ -38,6 +38,7 @@ import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
 import {
   proposedAddition,
   proposedBatch,
+  removalEffects,
   removableCard,
   type GraphAddition,
 } from "./progressionGraphProposal";
@@ -1967,11 +1968,18 @@ export function useProgressionGraph(
       owner.requests.get(operation)?.token === token;
     const issued = client.getQueryData<GraphVisitSnapshot>(key);
     const activeOwner = graphReadTarget(issued);
-    // Confirmed scoped removals carry their disclosed version in scope.
-    // Simple scoped cuts can follow a queued add to the same source.
+    // A single connection removed without confirmation can follow an
+    // independent queued addition. Whole-card, group and confirmed cuts
+    // must still match the exact drawing the user reviewed.
+    const singleConnection =
+      action === "remove" &&
+      scope?.exact &&
+      scope.uses?.length === 1 &&
+      !scope.version &&
+      !scope.groupSize;
     const cutVersion =
       scope?.version ??
-      (action === "remove" ||
+      ((action === "remove" && !singleConnection) ||
       (!scope && (action === "collapse-up" || action === "collapse-down"))
         ? frame?.version
         : undefined);
@@ -2038,6 +2046,13 @@ export function useProgressionGraph(
             ? proposedAddition(frame, target, choices)
             : prune(frame, id, action, scope);
       if (!graph) return;
+      // Never silently widen a queued edit that now needs confirmation.
+      if (
+        singleConnection &&
+        frame.version !== issued?.frame?.version &&
+        removalEffects(frame, graph, id, true).wider
+      )
+        return;
       if (choices?.some((c) => c.kind === "access" && c.route.path?.evidence)) {
         graph = await reconcilePaths(client, root, graph, generation, current);
         if (!current()) return;

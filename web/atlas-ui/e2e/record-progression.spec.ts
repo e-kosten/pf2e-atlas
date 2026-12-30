@@ -990,7 +990,7 @@ test("keeps a fullscreen Follow destination through a record drawer and full pag
   await expect
     .poll(() => modalBody.evaluate((el) => el.scrollHeight - el.clientHeight))
     .toBeGreaterThan(0);
-  await origin.scrollIntoViewIfNeeded();
+  await origin.evaluate((button) => button.scrollIntoView({ block: "center" }));
   await origin.focus();
   const scroll = () => modalBody.evaluate((element) => element.scrollTop);
   const startingTop = await scroll();
@@ -2395,16 +2395,19 @@ for (const { key, label, inspect, draw, focusSection, title } of [
         await showGraphRoute(inspector, label, "touch");
       }
       await page.getByRole("button", { name: "Jump to details" }).tap();
-      const follow = (await connections(page)).getByRole("button", {
-        name: `Follow ${label} in graph`,
-        exact: true,
-      });
+      await inspector.getByRole("button", { name: "Inspect connections" }).tap();
+      const follow = page
+        .getByRole("dialog", { name: "Connections", exact: true })
+        .getByRole("button", {
+          name: `Follow ${label} in graph`,
+          exact: true,
+        });
       await expect(follow).toBeInViewport();
       if (focusSection)
         await follow.evaluate((button) =>
           button.closest<HTMLElement>("[role=dialog]")?.focus({ preventScroll: true }),
         );
-      await follow.click({ trial: true });
+      await follow.tap({ trial: true });
       const point = await follow.evaluate((button) => {
         const { x, y, width, height } = button.getBoundingClientRect();
         return { x: x + width / 2, y: y + height / 2 };
@@ -4024,13 +4027,9 @@ for (const host of ["standalone", "Explore"] as const) {
     ).toBeVisible();
     const mode = page.getByRole("radio", { name: "Graph", exact: true });
     await page.getByRole("radio", { name: "List", exact: true }).press("ArrowRight");
-    const entry = graphEntry(page);
     await expect(
-      entry.getByRole("button", { name: "Draw direct line for Trained in Medicine" }),
-    ).toBeVisible();
-    await expect(
-      entry.getByRole("button", {
-        name: "Draw Medic archetype feats in graph",
+      page.getByRole("button", {
+        name: "Add connections for Medic Dedication",
         exact: true,
       }),
     ).toBeVisible();
@@ -4040,6 +4039,17 @@ for (const host of ["standalone", "Explore"] as const) {
     await expect(page.locator(".progression-graph__canvas")).toBeInViewport({
       ratio: 0.6,
     });
+    const links = await connections(page);
+    await expect(
+      links.getByRole("button", { name: "Draw direct line for Trained in Medicine" }),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(links).toBeHidden();
+    const picker = await openQuick(page);
+    await picker.getByRole("textbox").fill("Medic archetype feats");
+    await expect(
+      picker.getByText("Medic archetype feats", { exact: true }),
+    ).toBeVisible();
   });
 }
 
@@ -4451,6 +4461,12 @@ test("keeps the expanded fullscreen graph open beneath the record drawer", async
     dialog.getByRole("button", { name: "Holistic Care, Level 6" }),
   ).toBeVisible();
   await expect(title).toBeFocused();
+  // Focus returns to the icon link. Its tooltip takes the first Escape.
+  const tip = page.getByRole("tooltip").filter({ hasText: "Read record" });
+  await expect(tip).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(dialog).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(fullscreen).toBeFocused();
@@ -4634,7 +4650,10 @@ test("keeps the join feeders away from the arrowheads in the expanded Medic and 
 
 async function branchAction(inspector: Locator, action: string) {
   await inspector.getByRole("button", { name: /^Actions for / }).click();
-  await inspector.page().getByRole("menuitem", { name: action, exact: true }).click();
+  const item = inspector.page().getByRole("menuitem", { name: action, exact: true });
+  await item.click();
+  // Ant keeps the menu on its Escape stack throughout its exit animation.
+  await expect(item).toBeHidden();
 }
 
 async function confirmBranchRemoval(page: Page) {
@@ -4798,8 +4817,6 @@ test("hides other branches, then collapses and reopens a retained direction", as
   await expect(viewport).toHaveAttribute("transform", camera);
 
   await expect(card("Add connections for Treat Condition")).toBeFocused();
-  // Send Escape to the modal after the picker overlay finishes closing.
-  await expect(graph.locator(".ant-popover:visible")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(graph).toBeHidden();
   await page.getByText("List", { exact: true }).click();
@@ -4863,22 +4880,21 @@ test("embedded Gnome progression keeps scoped graph actions separate from browsi
   await expect(catalogOffer(page, "Gnome feats")).toBeVisible();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const entry = graphEntry(page);
-  await entry
-    .getByRole("button", { name: "Draw Gnome heritages in graph", exact: true })
-    .click();
+  await drawGraph(page, "Gnome heritages", "Gnome");
   await expect(page.locator("[data-graph-node]")).toHaveCount(2);
   await expect(
     entry.getByRole("heading", { name: "Gnome", exact: true }),
   ).toBeVisible();
-  await entry
-    .getByRole("button", { name: "Follow Gnome heritages in graph", exact: true })
-    .click();
-  const group = entry.getByRole("region", { name: "Options", exact: true });
-  await group.getByRole("button", { name: "Options", exact: true }).click();
-  await expect(group.getByRole("listitem")).toHaveCount(0);
-  await group.getByRole("button", { name: "Draw members for Options" }).click();
+  await followGraphRoute(entry, "Gnome heritages");
+  const panel = page.getByRole("dialog", {
+    name: "Add connections for Gnome heritages",
+  });
+  const offers = panel.getByRole("region", { name: "Offers", exact: true });
+  await expect(offers.locator(".progression-graph__next")).toHaveCount(7);
+  await offers.getByRole("button", { name: "Add 7 for Offers" }).click();
   await expect(page.locator("[data-graph-node]")).toHaveCount(9);
-  await expect(group.getByRole("listitem")).toHaveCount(0);
+  await expect(offers).toHaveCount(0);
+  await expect(panel.getByText("All connections shown")).toBeVisible();
 });
 
 test("embedded Graph keeps the selected Gnome level through List and full-page handoff", async ({
@@ -4896,24 +4912,32 @@ test("embedded Graph keeps the selected Gnome level through List and full-page h
   const mode = (name: string) =>
     page.getByRole("radio", { name, exact: true }).press("Space");
   await mode("Graph");
-  const level = page.getByRole("button", {
-    name: "Options",
-    exact: true,
-  });
   const cards = page.locator("[data-graph-node]");
-  await expect(level).toHaveAttribute("aria-expanded", "true");
+  async function expectSelectedLevel() {
+    await expect(
+      graphEntry(page).getByRole("heading", { name: "Gnome feats", exact: true }),
+    ).toBeVisible();
+    await expect(
+      graphEntry(page).getByText("At level 5", { exact: true }),
+    ).toBeVisible();
+  }
+  await expectSelectedLevel();
   await expect(cards).toHaveCount(1);
-  await level.press("Enter");
-  await page.getByRole("button", { name: "Draw members for Options" }).click();
+  const panel = await openQuick(page);
+  await expect(
+    panel
+      .getByRole("region", { name: "Offers", exact: true })
+      .locator(".progression-graph__next"),
+  ).toHaveCount(6);
+  await panel.getByRole("button", { name: /^Add 6 for Offers/ }).press("Enter");
   await expect(cards).toHaveCount(7);
+  await closeQuick(panel);
   await mode("List");
   await expect(feats.getByRole("list", { name: "Level 5" })).toBeVisible();
   await mode("Graph");
-  await expect(level).toHaveAttribute("aria-expanded", "false");
+  await expectSelectedLevel();
   await expect(cards).toHaveCount(7);
 
-  await level.press("Enter");
-  await expect(level).toHaveAttribute("aria-expanded", "true");
   await page
     .getByRole("link", { name: "Open this path in Characters", exact: true })
     .click();
@@ -4921,7 +4945,7 @@ test("embedded Graph keeps the selected Gnome level through List and full-page h
   await expect(
     page.locator('.progression-page__detail[data-embedded="false"]'),
   ).toBeVisible();
-  await expect(level).toHaveAttribute("aria-expanded", "true");
+  await expectSelectedLevel();
   await expect(cards).toHaveCount(7);
 });
 
@@ -4932,45 +4956,39 @@ test("groups shared Werecreature relationships while keeping the canvas compact"
     `/records/${WERECREATURE}?record_view=explore&record_tab=progression&record_progression_view=graph`,
   );
   const entry = graphEntry(page);
-  const dependents = entry.getByRole("region", { name: "Required by", exact: true });
-  const access = entry.getByRole("link", {
-    name: "Werecreature archetype feats",
-    exact: true,
-  });
-  await expect(dependents.getByRole("listitem")).toHaveCount(28);
-  await expect(access).toBeVisible();
+  const panel = await openQuick(page);
+  const bulk = panel.getByRole("button", { name: "Add 28 for Required by" });
+  await expect(bulk).toBeEnabled();
+  const dependents = await openPickerSection(panel, "Required by");
+  await expect(dependents.locator(".progression-graph__next")).toHaveCount(28);
+  const grants = await openPickerSection(panel, "Granted by the dedication");
+  await expect(grants.getByRole("button", { name: /^Change Shape/ })).toBeVisible();
+  const choices = await openPickerSection(panel, "Choices");
   await expect(
-    entry
-      .getByRole("region", { name: "Granted by the dedication" })
-      .getByRole("button", { name: "Draw Change Shape in graph", exact: true }),
+    choices.getByText("Werecreature archetype feats", { exact: true }),
   ).toBeVisible();
   await expect(page.locator("[data-graph-node]")).toHaveCount(1);
-  await expect(
-    entry.getByRole("button", {
-      name: "Draw downstream connections on graph",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await showGraphRoute(dependents, "Animal Fleetness");
+  await dependents.getByRole("button", { name: /^Animal Fleetness/ }).click();
   await expect(page.locator("[data-graph-node]")).toHaveCount(2);
-  await entry
-    .getByRole("button", {
-      name: "Remove downstream connections from graph",
-      exact: true,
-    })
-    .click();
+  await closeQuick(panel);
+  await branchAction(entry, "Collapse outgoing branches");
   await expect(page.locator("[data-graph-node]")).toHaveCount(1);
-  await expect(dependents.getByRole("listitem")).toHaveCount(28);
+  await openQuick(page);
+  await expect(bulk).toBeEnabled();
+  await openPickerSection(panel, "Required by");
+  await expect(dependents.locator(".progression-graph__next")).toHaveCount(28);
   await expect(
-    dependents.getByRole("button", { name: "Draw Animal Fleetness in graph" }),
+    dependents.getByRole("button", { name: /^Animal Fleetness/ }),
   ).toBeVisible();
-  await access.click();
-  const offered = entry.getByRole("region", { name: "Options", exact: true });
-  await offered.getByRole("button", { name: "Options, Level 4", exact: true }).click();
+  await drawGraph(page, "Werecreature archetype feats");
+  await followGraphRoute(entry, "Werecreature archetype feats");
   await expect(
-    offered.getByRole("link", { name: "Animal Fleetness", exact: true }),
-  ).toHaveCount(1);
-  await expect(offered.getByRole("heading").first()).toContainText("28");
+    panel.getByRole("button", { name: "Add 28 for Offers", exact: true }),
+  ).toBeVisible();
+  const offered = await openPickerSection(panel, "Offers · Level 4");
+  await expect(offered.getByRole("button", { name: /^Animal Fleetness/ })).toHaveCount(
+    1,
+  );
 });
 
 test("keeps a newer camera when the inspector receives another page", async ({
@@ -4998,17 +5016,15 @@ test("keeps a newer camera when the inspector receives another page", async ({
     );
     await page.getByText("Graph", { exact: true }).click();
     const canvas = page.locator(".progression-graph__viewport");
+    const panel = await openQuick(page);
     await requested;
-    const bulk = graphEntry(page).getByRole("button", {
-      name: "Draw on graph for Required by",
-    });
-    await expect(bulk).toHaveCount(0);
+    const required = await openPickerSection(panel, "Required by");
+    const bulk = required.getByRole("button", { name: /^Add .* for Required by/ });
     await expect(
-      graphEntry(page).getByRole("button", {
-        name: "Draw downstream connections on graph",
-        exact: true,
-      }),
-    ).toHaveCount(0);
+      required.getByRole("button", { name: /^Animal Fleetness/ }),
+    ).toBeVisible();
+    await expect(bulk).toHaveCount(0);
+    await closeQuick(panel);
     await page.getByRole("button", { name: "Zoom In", exact: true }).click();
     const bounds = (await canvas.boundingBox())!;
     await page.mouse.move(bounds.x + 40, bounds.y + 30);
@@ -5018,11 +5034,13 @@ test("keeps a newer camera when the inspector receives another page", async ({
     const manualCamera = await graphCamera(canvas);
     await expect(canvas.locator("[data-graph-node]")).toHaveCount(1);
     release();
-    const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-    await expect(
-      inspector.getByRole("region", { name: "Required by" }).getByRole("listitem"),
-    ).toHaveCount(28);
+    const opener = page.getByRole("button", {
+      name: "Add connections for Werecreature Dedication",
+    });
+    await opener.press("Enter");
     await expect(bulk).toBeVisible();
+    await openPickerSection(panel, "Required by");
+    await expect(required.locator(".progression-graph__next")).toHaveCount(28);
     expect(await graphCamera(canvas)).toEqual(manualCamera);
     await expect(canvas.locator("[data-graph-node]")).toHaveCount(1);
     await expect(
@@ -5043,12 +5061,15 @@ test("adds both directions of overlapping expansions on the same card", async ({
   const canvas = page.locator(".progression-graph__viewport");
   const anchor = canvas.getByRole("button", { name: "Battle Medicine", exact: true });
   await anchor.click();
-  await graphEntry(page)
-    .getByRole("button", { name: "Remove from graph for Prerequisites" })
-    .click();
+  await branchAction(graphEntry(page), "Collapse incoming branches");
   await expect(
     graphConnection(page, /All of is required by Medic Dedication/),
   ).toHaveCount(1);
+  const trained = graphConnection(
+    page,
+    /Trained in Medicine is required by Battle Medicine/,
+  );
+  await expect(trained).toHaveCount(0);
   const bounds = (await canvas.boundingBox())!;
   const origin = (await anchor.boundingBox())!;
   // Leave room below the anchor and place the new prerequisite off the top.
@@ -5057,32 +5078,24 @@ test("adds both directions of overlapping expansions on the same card", async ({
   await page.mouse.move(bounds.x + 30, bounds.y + 200 + bounds.y + 44 - origin.y);
   await page.mouse.up();
   const before = await graphCamera(canvas);
-  const up = "Draw Trained in Medicine in graph";
-  const down = "Draw Paragon Battle Medicine in graph";
-  const inspector = graphEntry(page);
-  await expect(inspector.getByRole("button", { name: up, exact: true })).toBeEnabled();
+  const panel = await openQuick(page, "Battle Medicine");
+  await panel.getByRole("button", { name: "Select multiple" }).click();
+  await openPickerSection(panel, "Requires");
+  await openPickerSection(panel, "Required by");
+  await panel.getByRole("checkbox", { name: /^Trained in Medicine/ }).check();
+  await panel.getByRole("checkbox", { name: /^Paragon Battle Medicine/ }).check();
+  const add = panel.getByRole("button", { name: "Add 2", exact: true });
+  await expect(add).toBeEnabled();
+  await add.evaluate((button: HTMLButtonElement) => {
+    button.click();
+    button.click();
+  });
+  // The skill card already served Medic. Check its restored line as well as the new feat.
+  await expect(trained).toHaveCount(1);
   await expect(
-    inspector.getByRole("button", { name: down, exact: true }),
-  ).toBeEnabled();
-  await inspector.evaluate(
-    (viewport, names) => {
-      for (const name of [...names, ...names])
-        viewport.querySelector<HTMLButtonElement>(`[aria-label="${name}"]`)!.click();
-    },
-    [up, down],
-  );
-  await expect(
-    inspector.getByRole("button", {
-      name: "Follow Trained in Medicine in graph",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    inspector.getByRole("button", {
-      name: "Follow Paragon Battle Medicine in graph",
-      exact: true,
-    }),
-  ).toBeVisible();
+    graphConnection(page, /Battle Medicine is required by Paragon Battle Medicine/),
+  ).toHaveCount(1);
+  await closeQuick(panel);
   const after = await graphCamera(canvas);
   expect(after.zoom).toBe(before.zoom);
   await expect(anchor).toBeInViewport();
@@ -5142,14 +5155,14 @@ test("returns to the saved camera and settles inspection interrupted by Read", a
     );
     await page.getByText("Graph", { exact: true }).click();
     const viewport = page.locator(".x6-graph-svg-viewport:visible");
-    const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-    const loading = inspector.getByRole("status", {
-      name: "Checking downstream connections…",
+    const loading = graphEntry(page).getByRole("status", {
+      name: "Checking connections…",
     });
     const initial = await viewport.getAttribute("transform");
     await page.getByRole("button", { name: "Zoom In", exact: true }).click();
     const enlarged = (await viewport.getAttribute("transform"))!;
     expect(enlarged).not.toBe(initial);
+    const panel = await openQuick(page);
     await requested;
     await expect(loading).toBeVisible();
     expect(overviewRequests).toContainEqual(
@@ -5172,17 +5185,20 @@ test("returns to the saved camera and settles inspection interrupted by Read", a
     await response;
     await page.goBack();
     await expect(viewport).toHaveAttribute("transform", enlarged);
-    await expect(loading).toBeHidden();
     await expect(page.locator("[data-graph-node]:visible")).toHaveCount(1);
+    await openQuick(page);
     await expect(
-      inspector.getByRole("region", { name: "Required by" }).getByRole("listitem"),
-    ).toHaveCount(28);
+      panel.getByRole("button", { name: "Add 28 for Required by" }),
+    ).toBeVisible();
+    const required = await openPickerSection(panel, "Required by");
+    await expect(required.locator(".progression-graph__next")).toHaveCount(28);
+    await expect(loading).toBeHidden();
   } finally {
     unblock();
   }
 });
 
-test("retains individual drawing and defers group removal until inspection completes", async ({
+test("retains individual drawing while checking bulk additions, then collapses and reopens the branch", async ({
   page,
 }) => {
   const gate = Promise.withResolvers<void>();
@@ -5199,27 +5215,26 @@ test("retains individual drawing and defers group removal until inspection compl
       `/records/${PATHFINDER_AGENT}?record_view=explore&record_tab=progression&record_progression_view=graph`,
     );
     const entry = graphEntry(page);
-    const required = entry.getByRole("region", { name: "Required by" });
     const canvas = page.locator(".progression-graph__viewport");
+    const panel = await openQuick(page);
     await requested.promise;
-    await showGraphRoute(required, "Careful Explorer");
+    const required = await openPickerSection(panel, "Required by");
+    const bulk = required.getByRole("button", { name: /^Add .* for Required by/ });
+    await expect(bulk).toHaveCount(0);
+    await required.getByRole("button", { name: /^Careful Explorer/ }).click();
     const care = canvas.getByRole("button", { name: /^Careful Explorer/ });
     await expect(care).toBeAttached();
-    const remove = entry.getByRole("button", {
-      name: "Remove downstream connections from graph",
-    });
-    await expect(remove).toHaveCount(0);
-    await expect(
-      required.getByRole("button", { name: /Remove from graph for/ }),
-    ).toHaveCount(0);
+    await expect(bulk).toHaveCount(0);
     gate.resolve();
+    await expect(bulk).toBeEnabled();
     await expect(
-      required.getByRole("button", { name: "Draw Diverse Recognition in graph" }),
+      required.getByRole("button", { name: /^Diverse Recognition/ }),
     ).toBeVisible();
     await expect(care).toBeAttached();
-    await remove.click();
+    await closeQuick(panel);
+    await branchAction(entry, "Collapse outgoing branches");
     await expect(care).toHaveCount(0);
-    await showGraphRoute(required, "Careful Explorer");
+    await drawGraph(page, "Careful Explorer");
     await expect(care).toBeAttached();
   } finally {
     gate.resolve();
@@ -5504,26 +5519,34 @@ test("traces both Enhanced Familiar selector paths through their Wizard pools in
     "/characters/progression?record=feats-srd:N7dTFxpjXGn4ddq8&view=graph",
   );
   const entry = graphEntry(page);
-  const providers = entry.getByRole("region", { name: "Available through" });
+  const picker = await openQuick(page);
+  await picker.getByRole("textbox").fill("class feats");
+  const providers = picker.getByRole("region", { name: "Offered by" });
   await expect(
-    providers.getByRole("link", { name: / class feats · Offers at level 2$/ }),
+    providers.getByRole("button", { name: / class feats Offers at level 2$/ }),
   ).toHaveCount(7);
   await expect(
-    providers.getByRole("link", { name: / class feats · Through / }),
+    providers.getByRole("button", { name: / class feats Through / }),
   ).toHaveCount(14);
-  const action = (name: string) => providers.getByRole("button", { name, exact: true });
-  await action("Draw Wizard class feats · Through Basic Arcana in graph").click();
-  await action("Follow Wizard class feats · Through Basic Arcana in graph").click();
-  await expect(providers).toContainText("Current path · Up to level 2");
-  await action("Draw Advanced Arcana and Wizard class feats (62 options)").click();
+  await showGraphRoute(entry, "Wizard class feats · Through Basic Arcana");
+  await followGraphRoute(entry, "Wizard class feats");
+  await expect(
+    entry.getByRole("link", { name: "Basic Arcana", exact: true }),
+  ).toBeVisible();
+  await expect(entry.getByRole("radio", { name: "Up to" })).toBeChecked();
+  await entry
+    .getByRole("button", {
+      name: "Compare Advanced Arcana and Wizard class feats · 62 options",
+    })
+    .click();
   const pools = page
     .locator("[data-graph-node]")
     .filter({ hasText: "Wizard class feats" });
   await expect(pools).toHaveCount(2);
   await expect(pools.filter({ hasText: "11 options" })).toContainText("Up to level 2");
   await expect(pools.filter({ hasText: "62 options" })).toBeVisible();
-  await action("Draw Basic Arcana · Up to level 2 in graph").click();
-  await action("Follow Basic Arcana · Up to level 2 in graph").click();
+  await showGraphRoute(entry, "Basic Arcana · Up to level 2");
+  await followGraphRoute(entry, "Basic Arcana");
   await expect(
     entry.getByRole("link", { name: "Wizard Dedication", exact: true }),
   ).toBeVisible();
@@ -5533,20 +5556,15 @@ test("counts the same declared options it draws and opens, retaining both condit
   page,
 }) => {
   await page.goto("/characters/progression?record=" + FRIGHTENED + "&view=graph");
-  const entry = graphEntry(page);
-  await expect(
-    entry.getByRole("heading", { name: "Declared grants (7)" }),
-  ).toBeVisible();
-  await expect(entry.locator("[data-inspector-row]")).toHaveCount(7);
-  await entry.getByRole("button", { name: "Draw Effect: Blood Wake in graph" }).click();
-  await expect(
-    entry.getByRole("button", { name: "Follow Effect: Blood Wake in graph" }),
-  ).toBeVisible();
+  const picker = await openQuick(page);
+  const grants = picker.getByRole("region", { name: "Declared grants" });
+  await expect(grants.getByRole("heading")).toHaveText(/Declared grants\s*7 available/);
+  await expect(grants.locator(".progression-graph__next")).toHaveCount(7);
+  await drawGraph(page, "Effect: Blood Wake");
   await expect(
     graphConnection(page, /^Effect: Blood Wake declares a grant · Frightened$/),
   ).toHaveCount(1);
-  await entry.getByRole("button", { name: "Details for Effect: Blood Wake" }).click();
-  const details = page.locator(".progression-graph__connection-layer");
+  const details = await inspectGraphRoute(page, "Effect: Blood Wake");
   for (const condition of ["Failure", "Critical Failure"]) {
     await expect(
       details.getByText("Granted if you choose " + condition, { exact: true }),
@@ -6010,9 +6028,7 @@ test("embedded Graph separates Follow, a new root and a full-page inspection", a
     name: "Battle Medicine",
     exact: true,
   });
-  await inspector
-    .getByRole("button", { name: "Follow Battle Medicine in graph" })
-    .press("Enter");
+  await followGraphRoute(inspector, "Battle Medicine");
   await expect(selected).toBeFocused();
   await expect(full).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
   await expect(inspector.getByRole("link", { name: "Read record" })).toHaveAttribute(
