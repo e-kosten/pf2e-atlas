@@ -126,3 +126,26 @@ it("discards detached replies and rejects stale or mismatched visits without aut
     expect(next.visits.size).toBe(1);
   }
 });
+
+it.each([
+  { outgoing: { ...page, links: undefined } },
+  { incoming: { ...page, record_routes: null } },
+  { outgoing: { ...page, decisions: { direct_options: {} } } },
+  { prerequisites: [{}] },
+  { required_by: { entries: null } },
+  { incoming: { ...page, next_offset: -1 } },
+])(
+  "rejects malformed evidence before publishing it to the graph: %o",
+  async (evidence) => {
+    const { client, demand, respond, failed } = setup();
+    demand.page(target, "graph", "up", read);
+    await expect(
+      respond({ ...target, evidence } as ProgressionDirectionVisit),
+    ).rejects.toThrow();
+    expect(demand.next(failed).visits).toHaveLength(0);
+    const next = new DirectionDemand(client, "g");
+    expect(next.page(target, "graph", "up", read)).toBeUndefined();
+    expect(next.visits.size).toBe(1);
+    expect(next.repairs.size).toBe(0);
+  },
+);

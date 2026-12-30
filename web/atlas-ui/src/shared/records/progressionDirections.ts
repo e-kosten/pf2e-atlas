@@ -1,12 +1,16 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { getProgressionDirections } from "../../api/atlasApi";
 import type {
+  ProgressionDirectionGraph,
+  ProgressionEntryView,
+  ProgressionRequirementView,
   ProgressionDirectionVisit,
   ProgressionDirectionRequest,
 } from "../../generated/atlas";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import { boundReferenceMeta } from "../queries/referenceQueries";
 import type { GraphBranchPage, GraphDirection } from "./progressionGraphModel";
+import { requirementChildren } from "./progressionRequirements";
 import type { BranchRead } from "./progressionBranchScan";
 import {
   changedGeneration,
@@ -55,7 +59,6 @@ export class DirectionDemand {
       if (direction === "up" && evidence.prerequisites)
         return { kind: "prerequisites", prerequisites: evidence.prerequisites };
       if (direction === "down" && evidence.required_by) {
-        if (!validContinuation(evidence.required_by)) return;
         return { kind: "required_by", page: evidence.required_by };
       }
     } else {
@@ -64,11 +67,10 @@ export class DirectionDemand {
       if (page) {
         const d = page.decisions;
         if (
-          !validContinuation(page) ||
-          (d &&
-            (direction === "up"
-              ? d.direct_options || !validRecordSources(record_key, d.choices)
-              : !validDecisions(record_key, visit_scope, d, initialProvider)))
+          d &&
+          (direction === "up"
+            ? d.direct_options || !validRecordSources(record_key, d.choices)
+            : !validDecisions(record_key, visit_scope, d, initialProvider))
         )
           return;
         return {
@@ -103,6 +105,86 @@ export class DirectionDemand {
   }
 }
 
+// An omitted family needs a repair. A malformed family cannot establish
+// coverage and must never reach the synchronous graph traversal.
+function validTree(tree: ProgressionRequirementView[]): boolean {
+  return (
+    Array.isArray(tree) &&
+    tree.every(
+      (entry) =>
+        typeof entry?.path === "string" &&
+        typeof entry.body?.kind === "string" &&
+        validTree(requirementChildren(entry)),
+    )
+  );
+}
+
+function validEntries(entries: ProgressionEntryView[]) {
+  return (
+    Array.isArray(entries) &&
+    entries.every(
+      (entry) =>
+        !!entry?.navigation?.record_key &&
+        validTree(entry.requirements) &&
+        Array.isArray(entry.witnesses) &&
+        [entry.actions, entry.facts, entry.routes].every(
+          (field) => field === undefined || Array.isArray(field),
+        ),
+    )
+  );
+}
+
+function validGraphFamily(page: ProgressionDirectionGraph) {
+  if (
+    !page ||
+    !validContinuation(page) ||
+    ![page.links, page.contributions].every(
+      (links) =>
+        Array.isArray(links) && links.every((link) => link?.neighbor && link.route),
+    ) ||
+    !Array.isArray(page.facts) ||
+    !validEntries(page.record_routes)
+  )
+    return false;
+  const d = page.decisions;
+  if (d === undefined) return true;
+  if (!d || typeof d !== "object" || Array.isArray(d)) return false;
+  const options = d.direct_options;
+  return (
+    [d.choices, d.facts, ...Object.values(d.scheduled ?? {})].every(
+      (links) =>
+        links === undefined ||
+        (Array.isArray(links) && links.every((link) => link?.subject)),
+    ) &&
+    (options === undefined ||
+      (!!options &&
+        validContinuation(options) &&
+        Array.isArray(options.entries) &&
+        options.entries.every(
+          (entry) =>
+            entry?.navigation?.record_key &&
+            Array.isArray(entry.routes) &&
+            entry.requirements,
+        )))
+  );
+}
+
+function validEvidence({ evidence }: ProgressionDirectionVisit) {
+  if (evidence === undefined) return true;
+  if (!evidence || typeof evidence !== "object" || Array.isArray(evidence))
+    return false;
+  const { prerequisites, required_by, incoming, outgoing } = evidence;
+  return (
+    (prerequisites === undefined || validTree(prerequisites)) &&
+    (required_by === undefined ||
+      (!!required_by &&
+        validEntries(required_by.entries) &&
+        validContinuation(required_by))) &&
+    (incoming === undefined || validGraphFamily(incoming)) &&
+    (outgoing === undefined || validGraphFamily(outgoing))
+  );
+}
+
 export async function loadDirections(
   client: QueryClient,
   request: ProgressionDirectionRequest,
@@ -125,7 +207,8 @@ export async function loadDirections(
           result.visits.some(
             (row, i) =>
               row.record_key !== visits[i].record_key ||
-              row.visit_scope !== visits[i].visit_scope,
+              row.visit_scope !== visits[i].visit_scope ||
+              !validEvidence(row),
           )
         )
           throw invalidProgressionResponse();
