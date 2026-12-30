@@ -13,6 +13,7 @@ import type {
   ProgressionGrantView,
   ProgressionGraphLinkView as Link,
   ProficiencyRank,
+  ProficiencySubject,
 } from "../../generated/atlas";
 import {
   BrowseSkillsLink,
@@ -75,14 +76,44 @@ function destination(
   );
 }
 
-type SkillDestination = { link: Link; name: string };
-type SkillRankRow = {
-  id: string;
+type ProficiencyDestination = { link: Link; name: string };
+type ProficiencyRankRow = {
   label: string;
-  skills: SkillDestination[];
+  destinations: ProficiencyDestination[];
+};
+type ProficiencyGroup = {
+  family: string;
+  ranks: Map<ProficiencyRank, ProficiencyRankRow>;
 };
 
-function compactSkill(grant: ProgressionGrantView, routes: ReadonlyMap<string, Link>) {
+function proficiencyFamily(subject: ProficiencySubject) {
+  switch (subject.kind) {
+    case "perception":
+      return "Perception";
+    case "saving_throw":
+      return "Saving throws";
+    case "class_category":
+      return ["simple", "martial", "advanced", "unarmed"].includes(subject.category)
+        ? "Weapons"
+        : "Defenses";
+    case "martial_firearms":
+      return "Weapons";
+    case "skill":
+    case "lore":
+      return "Skills";
+    case "spellcasting":
+      return "Spellcasting";
+    case "class_dc":
+      return "Class DCs";
+    default:
+      return undefined;
+  }
+}
+
+function compactProficiency(
+  grant: ProgressionGrantView,
+  routes: ReadonlyMap<string, Link>,
+) {
   const [id] = grant.destinations;
   const link = routes.get(id);
   if (
@@ -102,7 +133,6 @@ function compactSkill(grant: ProgressionGrantView, routes: ReadonlyMap<string, L
   if (
     route.kind !== "effect" ||
     fact?.kind !== "proficiency" ||
-    (fact.subject.kind !== "skill" && fact.subject.kind !== "lore") ||
     neighbor.level != null ||
     neighbor.navigation ||
     neighbor.qualifications?.length ||
@@ -133,32 +163,88 @@ function compactSkill(grant: ProgressionGrantView, routes: ReadonlyMap<string, L
   )
     return;
 
+  const family = proficiencyFamily(fact.subject);
+  const prefix = fact.rank_label + " in ";
+  if (!family || !neighbor.label.startsWith(prefix)) return;
+
+  // Rank and family come from typed facts. Shorten the supplied label for display.
+  const subjectLabel = neighbor.label.slice(prefix.length);
+  const name =
+    fact.subject.kind === "saving_throw"
+      ? subjectLabel.replace(/ saves$/, "")
+      : subjectLabel.charAt(0).toLocaleUpperCase() + subjectLabel.slice(1);
+  if (!name) return;
+
   return {
+    family,
     rank: fact.minimum,
-    label: fact.rank_label,
-    skill: { link, name: fact.subject.name },
+    rankLabel: fact.rank_label,
+    destination: { link, name },
   };
 }
 
 function grantRows(grants: ProgressionGrantView[], routes: ReadonlyMap<string, Link>) {
-  const byRank = new Map<ProficiencyRank, SkillRankRow>();
-  const rows: (ProgressionGrantView | SkillRankRow)[] = [];
+  const byFamily = new Map<string, ProficiencyGroup>();
+  const rows: (ProgressionGrantView | ProficiencyGroup)[] = [];
   for (const grant of grants) {
-    const compact = compactSkill(grant, routes);
+    const compact = compactProficiency(grant, routes);
     if (!compact) {
       rows.push(grant);
       continue;
     }
-    const existing = byRank.get(compact.rank);
-    if (existing) {
-      existing.skills.push(compact.skill);
-    } else {
-      const row = { id: grant.id, label: compact.label, skills: [compact.skill] };
-      byRank.set(compact.rank, row);
-      rows.push(row);
+    let group = byFamily.get(compact.family);
+    if (!group) {
+      group = { family: compact.family, ranks: new Map() };
+      byFamily.set(compact.family, group);
+      rows.push(group);
+    }
+    const rank = group.ranks.get(compact.rank);
+    if (rank) rank.destinations.push(compact.destination);
+    else {
+      group.ranks.set(compact.rank, {
+        label: compact.rankLabel,
+        destinations: [compact.destination],
+      });
     }
   }
   return rows;
+}
+
+function ProficiencyGrantGroup({ family, ranks }: ProficiencyGroup) {
+  const [firstRank] = ranks.values();
+  if (!firstRank) return null;
+  const [first] = firstRank.destinations;
+  const single =
+    (family === "Perception" || family === "Spellcasting") &&
+    ranks.size === 1 &&
+    firstRank.destinations.length === 1;
+  return (
+    <li className="progression-grant">
+      <ProgressionRelationshipIdentity
+        title={
+          <div className="progression-grant__family" data-single={single || undefined}>
+            <div>{single ? destination(first.link, first.name) : family}</div>
+            {single ? (
+              <span className="progression-grant__rank-label">{firstRank.label}</span>
+            ) : (
+              <div>
+                {[...ranks].map(([rank, { label, destinations }]) => (
+                  <div className="progression-grant__rank" key={rank}>
+                    <span className="progression-grant__rank-label">{label}</span>
+                    <div className="progression-grant__destinations">
+                      {destinations.map(({ link, name }) => (
+                        <span key={link.route.id}>{destination(link, name)}</span>
+                      ))}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        }
+      />
+    </li>
+  );
 }
 
 export type ScheduleState = {
@@ -185,26 +271,8 @@ export function ProgressionGrants({
       {descriptions.length > 0 && (
         <ul className="progression-grants">
           {grantRows(descriptions, routes).map((row) => {
-            if ("skills" in row) {
-              const grouped = row.skills.length > 1;
-              return (
-                <li className="progression-grant" key={row.id}>
-                  <ProgressionRelationshipIdentity
-                    title={
-                      <div className="progression-grant__rank">
-                        {grouped && <strong>{row.label}</strong>}
-                        <div className="progression-grant__skills">
-                          {row.skills.map(({ link, name }) => (
-                            <span key={link.route.id}>
-                              {destination(link, grouped ? name : link.neighbor.label)}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    }
-                  />
-                </li>
-              );
+            if ("family" in row) {
+              return <ProficiencyGrantGroup key={row.family} {...row} />;
             }
 
             const { id, table, inheritance, summary, destinations, notes } = row;

@@ -27,19 +27,39 @@
   flex-wrap: wrap;
   gap: var(--space-control) var(--space-group);
 }
-.progression-grant__rank,
-.progression-grant__skills {
+.progression-grant__family,
+.progression-grant__rank {
+  display: grid;
+  align-items: baseline;
+  gap: var(--space-micro) var(--space-group);
+}
+.progression-grant__family {
+  grid-template-columns: minmax(7rem, 22%) minmax(0, 1fr);
+}
+.progression-grant__rank {
+  grid-template-columns: 4.7em minmax(0, 1fr);
+}
+.progression-grant__rank + .progression-grant__rank {
+  margin-block-start: var(--space-micro);
+}
+.progression-grant__rank-label {
+  color: var(--muted);
+  font-weight: 400;
+}
+.progression-grant__destinations {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
   gap: var(--space-micro) var(--space-group);
-  min-inline-size: 0;
-}
-.progression-grant__rank > strong + .progression-grant__skills {
   font-weight: 400;
 }
-.progression-grant__skills > span {
+.progression-grant__destinations > span {
   min-inline-size: 0;
+}
+@container progression-reading (width < 31rem) {
+  .progression-grant__family:not([data-single]) {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .progression-grant > a {
   justify-self: start;

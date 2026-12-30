@@ -1394,6 +1394,9 @@ test("shows real class grants and keeps a long exact level together", async ({
   await expect(
     training.getByRole("link", { name: "Trained in Arcana", exact: true }),
   ).toBeVisible();
+  await expect(
+    training.getByRole("link", { name: "Trained in spellcasting", exact: true }),
+  ).toHaveText("Spellcasting");
   await expect(page.getByRole("heading", { name: "Class archetypes" })).toBeVisible();
 });
 
@@ -2283,7 +2286,7 @@ test("does not carry a pending rules drawer into another Progression visit", asy
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("groups fixed skill grants by rank and skips ancestry witness links", async ({
+test("groups fixed proficiencies by family and rank and skips ancestry witness links", async ({
   page,
 }) => {
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
@@ -2292,22 +2295,53 @@ test("groups fixed skill grants by rank and skips ancestry witness links", async
     exact: true,
   });
   await expect(training.getByRole("link")).toHaveText([
-    "Expert in Perception",
-    "Expert in Fortitude saves",
-    "Trained in Reflex saves",
-    "Expert in Will saves",
-    "Trained in simple weapons",
-    "Trained in all martial weapons",
-    "Trained in unarmed attacks",
-    "Trained in unarmored defense",
-    "Trained in light armor",
-    "Trained in medium armor",
+    "Perception",
+    "Fortitude",
+    "Will",
+    "Reflex",
+    "Simple weapons",
+    "All martial weapons",
+    "Unarmed attacks",
+    "Unarmored defense",
+    "Light armor",
+    "Medium armor",
     "Arcana",
     "Nature",
     "Occultism",
     "Religion",
   ]);
   await expect(training.getByText("Grants proficiency")).toHaveCount(0);
+  const perception = page.getByRole("link", {
+    name: "Expert in Perception",
+    exact: true,
+  });
+  const perceptionRow = training.getByRole("listitem").filter({ has: perception });
+  await expect(perceptionRow.getByText("Expert", { exact: true })).toBeVisible();
+  await expect(perceptionRow.getByRole("link")).toHaveText(["Perception"]);
+  await perception.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Expert in Perception", level: 1 }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(perception).toBeFocused();
+
+  const family = (heading: string) =>
+    training.getByRole("listitem").filter({
+      has: page.getByText(heading, { exact: true }),
+    });
+  const savesByRank = family("Saving throws").locator(".progression-grant__rank");
+  await expect(savesByRank.nth(0)).toHaveText("ExpertFortitudeWill");
+  await expect(savesByRank.nth(1)).toHaveText("TrainedReflex");
+  await expect(family("Weapons").getByRole("link")).toHaveText([
+    "Simple weapons",
+    "All martial weapons",
+    "Unarmed attacks",
+  ]);
+  await expect(family("Defenses").getByRole("link")).toHaveText([
+    "Unarmored defense",
+    "Light armor",
+    "Medium armor",
+  ]);
   const occultism = page.getByRole("link", {
     name: "Trained in Occultism",
     exact: true,
@@ -2351,7 +2385,7 @@ test("groups fixed skill grants by rank and skips ancestry witness links", async
   await expect(access.getByText("Rule details", { exact: true })).toHaveCount(0);
 });
 
-test("keeps leveled and conditional skill grants on their own rows", async ({
+test("keeps leveled and conditional proficiency grants on their own rows", async ({
   page,
 }) => {
   await page.route("**/api/records/progression", async (request) => {
@@ -2368,7 +2402,10 @@ test("keeps leveled and conditional skill grants on their own rows", async ({
         route.outcome.effect.value.level = 3;
         route.outcome.timing = { trigger: "level", earliest_level: 3 };
       }
-      if (neighbor.label === "Trained in Occultism") {
+      if (
+        neighbor.label === "Trained in Occultism" ||
+        neighbor.label === "Trained in light armor"
+      ) {
         route.outcome.condition = {
           kind: "test",
           value: { kind: "level", comparison: "at_least", level: 5 },
@@ -2387,6 +2424,13 @@ test("keeps leveled and conditional skill grants on their own rows", async ({
   await expect(rowFor("Nature").getByRole("link")).toHaveText(["Trained in Nature"]);
   await expect(rowFor("Occultism").getByRole("link")).toHaveText([
     "Trained in Occultism",
+  ]);
+  await expect(rowFor("light armor").getByRole("link")).toHaveText([
+    "Trained in light armor",
+  ]);
+  await expect(rowFor("unarmored defense").getByRole("link")).toHaveText([
+    "Unarmored defense",
+    "Medium armor",
   ]);
 });
 
