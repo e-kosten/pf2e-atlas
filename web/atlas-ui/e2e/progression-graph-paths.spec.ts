@@ -37,19 +37,18 @@ async function closeQuick(page: Page) {
 
 async function preview(page: Page, name: string) {
   const row = await quickEntry(page, name);
-  await row
-    .getByRole("button", { name: "Inspect connection for " + name, exact: true })
-    .click();
-  await expect(detailsPanel(page)).toBeVisible();
-  return detailsPanel(page).getByRole("link", {
-    name: "Explore from " + name,
-    exact: true,
-  });
+  await row.getByRole("button", { name: "Preview " + name, exact: true }).click();
+  return page
+    .getByRole("region", { name: "Preview " + name, exact: true })
+    .getByRole("link", {
+      name: "Explore from " + name,
+      exact: true,
+    });
 }
 
 async function readChoice(page: Page, name: string) {
   const row = await quickEntry(page, name);
-  await row.getByRole("link", { name: "Read " + name, exact: true }).click();
+  await row.getByRole("link", { name: "Preview " + name, exact: true }).click();
   return page
     .getByRole("dialog", { name, exact: true })
     .getByRole("link", { name: "Explore from " + name, exact: true });
@@ -141,6 +140,11 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
   );
   await expect(currentPath(page)).toHaveCount(0);
   await (await preview(page, "Choose a class feat")).click();
+  // Leave the triggering rule mounted while the new graph is prepared.
+  await expect(currentPath(page)).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Add connections for Natural Ambition" }),
+  ).toBeHidden();
   await chooseClass(page, "Wizard", 5);
   await expect(page).toHaveURL(/[?&]scope=.+&view=graph/);
   await page.reload();
@@ -668,7 +672,7 @@ test("Explore draws the restricted Elf feats card as one adopted ancestry answer
   await expect(elf).toHaveCount(0);
   await followPeer(page, "Choose an ancestry");
   const book = (await quickEntry(page, "Elf")).getByRole("link", {
-    name: "Read Elf",
+    name: "Preview Elf",
     exact: true,
   });
   await expect(book).toHaveAttribute("href", /^\/records\/ancestries/);

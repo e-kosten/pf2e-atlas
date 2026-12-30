@@ -713,7 +713,7 @@ test("a quick-add book retains the filtered list across delayed, nested and hist
   await page.goto(url);
   const panel = await openQuick(page, "Fighter · General feat · Level 7");
   const filter = panel.getByRole("textbox");
-  const read = panel.getByRole("link", { name: "Read Numb to Death" });
+  const read = panel.getByRole("link", { name: "Preview Numb to Death" });
   await filter.fill("Numb");
   await expect(read).toBeVisible();
   await expect(
@@ -741,7 +741,12 @@ test("a quick-add book retains the filtered list across delayed, nested and hist
   const explore = drawer.getByRole("link", { name: "Explore from Numb to Death" });
   await expect(explore).toHaveAttribute("href", /scope=.*view=graph/);
   await expect(panel).toHaveJSProperty("inert", true);
-  await drawer.getByRole("link", { name: "Diehard", exact: true }).click();
+  const facts = drawer.locator('[data-inspector-row="record"]');
+  await expect(facts).toContainText("You have died at least once");
+  await expect(facts).toContainText("Frequency once per day");
+  await expect(drawer.getByText("General", { exact: true })).toHaveCount(1);
+  await expect(drawer.getByRole("region", { name: "Connection rule" })).toHaveCount(0);
+  await facts.getByRole("link", { name: "Diehard", exact: true }).click();
   await expect(
     page.getByRole("dialog", { name: "Diehard", exact: true }),
   ).toBeVisible();
@@ -768,8 +773,8 @@ test("quick-add lets a second book replace a pending read and keeps the original
   await page.getByText("Graph", { exact: true }).click();
   const panel = await openQuick(page, "Fighter · General feat · Level 7");
   await panel.getByRole("textbox").fill("Additional");
-  const first = panel.getByRole("link", { name: "Read Additional Lore" });
-  const second = panel.getByRole("link", { name: "Read Additional Circus Trick" });
+  const first = panel.getByRole("link", { name: "Preview Additional Lore" });
+  const second = panel.getByRole("link", { name: "Preview Additional Circus Trick" });
   await expect(first).toHaveAttribute("href", /records/);
   await expect(second).toBeVisible();
   const detail = "**/api/records/detail";
@@ -816,7 +821,14 @@ test("a narrow fullscreen picker restores scroll and focus after reading a choic
   const panel = await openQuick(page, "Fighter · General feat · Level 7");
   await panel.getByRole("textbox").fill("a");
   const list = panel.locator(".progression-graph__next-list");
-  const book = panel.getByRole("link", { name: "Read Natural Medicine", exact: true });
+  const book = panel.getByRole("link", {
+    name: "Preview Natural Medicine",
+    exact: true,
+  });
+  const toggle = panel.getByRole("button", {
+    name: "Filter connections that lead to options",
+  });
+  await toggle.click();
   await book.scrollIntoViewIfNeeded();
   await expect(book).toBeInViewport();
   const top = await list.evaluate((el) => el.scrollTop);
@@ -827,6 +839,7 @@ test("a narrow fullscreen picker restores scroll and focus after reading a choic
   await expect(panel).toHaveJSProperty("inert", true);
   await page.keyboard.press("Escape");
   await expect(book).toBeFocused();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
   await expect(list).toHaveJSProperty("scrollTop", top);
   await expect(page.getByRole("dialog", { name: "Progression graph" })).toBeVisible();
   await closeQuick(panel);
@@ -1364,6 +1377,20 @@ test("Fighter stacked quick-add preserves inspection, extracts automatically and
     metaBox.y + metaBox.height - 1,
   );
   await expect(addition).not.toContainText("Shows separately");
+  const book = dialog.getByRole("link", { name: "Preview Dueling Riposte" });
+  await book.press("Enter");
+  const drawer = page.getByRole("dialog", {
+    name: "Dueling Riposte reaction",
+    exact: true,
+  });
+  await expect(drawer.locator('[data-inspector-row="record"]')).toContainText(
+    "Dueling Parry",
+  );
+  await page.keyboard.press("Escape");
+  await expect(book).toBeFocused();
+  await expect(filter).toHaveValue("Dueling Riposte");
+  await expect(stackedCards(page, 2)).toHaveCount(14);
+  await expect(card(page, pick)).toHaveAttribute("aria-pressed", "true");
   await filter.press("Escape");
   await expect(parryAdd).toBeFocused();
   await parryAdd.press("Space");

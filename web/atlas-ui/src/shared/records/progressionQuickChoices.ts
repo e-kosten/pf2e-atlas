@@ -6,8 +6,8 @@ import { isComparison, subjectId } from "./progressionGraphModel";
 import {
   contributionSections,
   inspectorRowPresentation,
-  quickConnection,
   levelSections,
+  quickConnection,
   sectionOptions,
   type InspectedChoice,
   type InspectorSection,
@@ -26,9 +26,12 @@ export type QuickEntry = {
   leadsTo?: string;
   navigation?: RowPresentation["navigation"];
   target?: RowPresentation["target"];
-  connection: boolean;
   addition: GraphAddition;
 };
+
+export function canPreviewChoice(entry: QuickEntry) {
+  return !!(entry.navigation || entry.target || quickConnection(entry.addition.row));
+}
 
 export type QuickSection = {
   key: string;
@@ -196,7 +199,6 @@ export function quickSections(
           title: presentation.label,
           navigation: presentation.navigation,
           target: presentation.target,
-          connection: !presentation.navigation || quickConnection(row),
           leadsTo: optionSummary(presentation.optionCount),
           details: entryDetails(
             presentation,

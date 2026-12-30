@@ -545,9 +545,21 @@ On **Adopted Ancestry**, open **Choose an ancestry** to see them.
 In Graph, use the plus on a card to browse connections. The arrows beside
 it show which directions have more to draw. **Leads to** appears on its
 own line under a choice. Drawing or removing connections leaves this count
-unchanged. **2 of 6 on graph** means you have drawn two connections in that
-group. **Add 4** draws the remaining four. Use the checklist to pick a
-smaller set. For a limited feat offer, the card shows its original maximum
+unchanged. Use the branching arrow beside the search field to show only
+choices with a **Leads to** count. For example, search for **Terrain** in
+a Fighter’s level 7 general feat slot. Turn on **Leads to options** to keep
+Terrain Stalker and hide Terrain Expertise. Turn it off to see both again.
+
+Use the book beside a choice to preview its details and any special rule
+before adding it. Close the preview to return to the list. For a choice
+without a record, read the rule in the list and use **Back**.
+
+**2 of 6 on graph** means you have drawn two connections in that group.
+**Add 4** draws the remaining four. When you filter the list, the group
+button adds only the matches. Use the checklist to pick a smaller set.
+**Show selected** includes anything you checked before filtering.
+
+For a limited feat offer, the card shows its original maximum
 level. The details panel shows the source and lets you change the level
 for browsing.
 

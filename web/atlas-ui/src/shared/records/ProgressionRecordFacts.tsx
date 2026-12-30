@@ -76,6 +76,41 @@ export function ProgressionRecordFacts({
     initialData: () => cached()?.data as RecordDetailView | undefined,
     staleTime: Infinity,
   });
+  return (
+    <div className="progression-graph__facts" data-inspector-row="record">
+      {!isPending && (
+        <ProgressionRecordBody
+          data={data}
+          source={source}
+          requirements={requirements}
+          onReference={onReference}
+        />
+      )}
+      {isPending && <LoadingStatus label="Loading record…" />}
+      {error && (
+        <ProgressionError
+          title="Unable to load record"
+          error={error}
+          retry={() => void refetch()}
+          onReload={onReload}
+          reloadLabel={reloadLabel}
+        />
+      )}
+    </div>
+  );
+}
+
+// The drawer already owns its exact detail read and reference navigation.
+export function ProgressionRecordBody({
+  data,
+  source,
+  requirements,
+  onReference,
+  identityInHost = false,
+}: Pick<Props, "source" | "requirements" | "onReference"> & {
+  data?: RecordDetailView;
+  identityInHost?: boolean;
+}) {
   const presentation = data?.presentation;
   const body = presentation?.body;
   const identity = presentation?.identity;
@@ -96,8 +131,8 @@ export function ProgressionRecordFacts({
   const hasPrerequisites = fields.some(isVisiblePrerequisite);
   const publication = identity?.publication ?? identity?.source_title;
   return (
-    <div className="progression-graph__facts" data-inspector-row="record">
-      {!!identity?.traits.length && (
+    <>
+      {!identityInHost && !!identity?.traits.length && (
         <div className="badge-row record-reference__traits">
           {identity.traits.map((trait) => (
             <TraitBadge trait={trait} key={trait.value} />
@@ -183,7 +218,7 @@ export function ProgressionRecordFacts({
           {body.value.rank_note && <p>{body.value.rank_note}</p>}
         </>
       )}
-      {!isPending && !hasPrerequisites && !!requirements?.length && (
+      {!hasPrerequisites && !!requirements?.length && (
         <div>
           <strong>Prerequisites</strong>
           <AccessRequirements
@@ -205,19 +240,9 @@ export function ProgressionRecordFacts({
           inlineAbility
         />
       )}
-      {publication && publication !== source && (
+      {!identityInHost && publication && publication !== source && (
         <div className="progression-graph__meta">{publication}</div>
       )}
-      {isPending && <LoadingStatus label="Loading record…" />}
-      {error && (
-        <ProgressionError
-          title="Unable to load record"
-          error={error}
-          retry={() => void refetch()}
-          onReload={onReload}
-          reloadLabel={reloadLabel}
-        />
-      )}
-    </div>
+    </>
   );
 }

@@ -118,9 +118,27 @@ export function RecordReferenceDrawer({
     navigate();
     (onNavigateAway ?? onClose)();
   };
+  const quickRead =
+    origin?.quickRead &&
+    detail &&
+    !unavailable &&
+    !landing &&
+    destination.kind === "record" &&
+    !error &&
+    detail.artifact_generation === origin.quickRead.generation &&
+    sameSelection(origin.quickRead.navigation, detail.selected)
+      ? origin.quickRead
+      : undefined;
+  const compact = quickRead?.preview;
+  // The same record can be read in full one step below its compact parent.
   const readingRef = usePreviewReadingPosition(
     definition ?? detail,
-    readingHistory,
+    compact && readingHistory
+      ? {
+          ...readingHistory,
+          address: JSON.stringify([readingHistory.address, origin?.linkKey]),
+        }
+      : readingHistory,
     open,
     landing,
   );
@@ -143,6 +161,29 @@ export function RecordReferenceDrawer({
       },
       target,
     );
+  const fullRecord = (
+    <RecordDetailPane
+      identityInHost
+      readingContext={detail && readingContext}
+      visibleOwnerRecordKey={visibleOwnerRecordKey}
+      showRelated={false}
+      showOwnerReturn={context !== "encounter"}
+      detail={detail}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      onReload={onReload}
+      reloadLabel={reloadLabel}
+      retryLabel={retryActionLabel}
+      onBack={close}
+      backLabel="Close preview"
+      onReference={onReference}
+      onRankChange={onRankChange}
+      landing={landing}
+      onLandingReady={readingRef.onLandingReady}
+      onOwnerReturn={returnToOwner}
+    />
+  );
   return (
     <Drawer
       aria-labelledby={headingId}
@@ -242,17 +283,13 @@ export function RecordReferenceDrawer({
                   secondaryActions={
                     <>
                       {secondaryActions}
-                      {origin?.quickRead &&
-                        detail &&
-                        !unavailable &&
-                        onGraphHandoff &&
-                        sameSelection(origin.quickRead.navigation, detail.selected) && (
-                          <QuickExplore
-                            read={origin.quickRead}
-                            detail={detail}
-                            handoff={onGraphHandoff}
-                          />
-                        )}
+                      {quickRead?.target && detail && onGraphHandoff && (
+                        <QuickExplore
+                          read={quickRead}
+                          detail={detail}
+                          handoff={onGraphHandoff}
+                        />
+                      )}
                       {origin?.kind === "progression-list" &&
                         detail?.progression &&
                         detail.record.record_key !== visibleOwnerRecordKey && (
@@ -338,27 +375,9 @@ export function RecordReferenceDrawer({
           />
         ) : (
           <>
-            <RecordDetailPane
-              identityInHost
-              readingContext={detail && readingContext}
-              visibleOwnerRecordKey={visibleOwnerRecordKey}
-              showRelated={false}
-              showOwnerReturn={context !== "encounter"}
-              detail={detail}
-              loading={loading}
-              error={error}
-              onRetry={onRetry}
-              onReload={onReload}
-              reloadLabel={reloadLabel}
-              retryLabel={retryActionLabel}
-              onBack={close}
-              backLabel="Close preview"
-              onReference={onReference}
-              onRankChange={onRankChange}
-              landing={landing}
-              onLandingReady={readingRef.onLandingReady}
-              onOwnerReturn={returnToOwner}
-            />
+            {compact && detail
+              ? compact({ detail, onReference, fallback: fullRecord })
+              : fullRecord}
           </>
         )}
       </section>

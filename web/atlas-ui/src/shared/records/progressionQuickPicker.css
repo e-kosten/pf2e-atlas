@@ -120,7 +120,7 @@
 .progression-graph__quick-row button.progression-graph__next > svg {
   justify-self: center;
 }
-.progression-graph__quick-row > :is([data-quick-read], .inline-icon-action) {
+.progression-graph__quick-row > [data-quick-read] {
   display: grid;
   place-items: center;
   flex: 0 0 var(--quick-icon-width);
@@ -179,4 +179,35 @@
 }
 .progression-graph__quick-panel .progression-graph__scope .ant-btn:has(.ant-btn-icon) {
   color: var(--link);
+}
+
+.progression-graph__quick-choices:not([hidden]) {
+  display: contents;
+}
+.progression-graph__quick-rule {
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding-inline-end: var(--space-control);
+}
+.progression-graph__quick-evidence {
+  display: grid;
+  gap: var(--space-control);
+  margin-block-end: var(--space-group);
+  overflow-wrap: anywhere;
+}
+.progression-graph__quick-evidence h5 {
+  font: inherit;
+  font-weight: 600;
+  margin: 0;
+}
+.progression-graph__quick-evidence
+  :is(.progression-graph__connection-fact, .progression-graph__requirements),
+.progression-graph__quick-record .progression-graph__facts {
+  padding: 0;
+}
+.progression-graph__quick-record .progression-graph__quick-evidence {
+  padding-bottom: var(--space-group);
+  border-bottom: 1px solid var(--line);
 }

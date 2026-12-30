@@ -2976,14 +2976,9 @@ test("shows the declared specialization in List and Graph when the receiving fla
   const performer = await openQuick(page);
   await performer.getByRole("textbox").fill("Virtuosic Performer");
   await performer
-    .getByRole("button", {
-      name: "Inspect connection for Virtuosic Performer",
-      exact: true,
-    })
+    .getByRole("link", { name: "Preview Virtuosic Performer", exact: true })
     .press("Enter");
-  const details = page.getByRole("complementary", {
-    name: "Selected graph connection",
-  });
+  const details = page.getByRole("region", { name: "Connection rule" });
   await expect(
     details.getByText("Comedy (preselected)", { exact: true }),
   ).toBeVisible();
@@ -2999,15 +2994,12 @@ test("keeps two evolution conditions distinct within one source section", async 
     );
     const picker = await openQuick(page);
     await picker.getByRole("textbox").fill(title);
+    const preview = picker.getByRole("link", { name: "Preview " + title, exact: true });
     await expect(
-      picker.getByRole("link", { name: "Read " + title, exact: true }),
-    ).toBeVisible();
-    await picker
-      .getByRole("button", { name: `Inspect connection for ${title}`, exact: true })
-      .click();
-    const details = page.getByRole("complementary", {
-      name: "Selected graph connection",
-    });
+      picker.getByRole("button", { name: /Inspect connection for/ }),
+    ).toHaveCount(0);
+    await preview.click();
+    const details = page.getByRole("region", { name: "Connection rule" });
     await expect(details).toContainText(
       `Granted while you have the ${title} evolution`,
     );

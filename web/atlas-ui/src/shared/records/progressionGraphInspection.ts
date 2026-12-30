@@ -147,8 +147,8 @@ function choiceHasDetails(choice: GraphChoice, targetLevel?: number) {
   );
 }
 
-// A readable member or simple prerequisite has no separate relationship
-// to explain. Keep the inspector available whenever a route adds evidence.
+// Decide what to display after looking up the exact relationship. Plain
+// membership and unqualified prerequisites need no extra route heading.
 export function quickConnection(row: InspectedChoice) {
   const { choice, relatedOffers, occurrences } = row;
   if (
@@ -186,7 +186,7 @@ export function quickConnection(row: InspectedChoice) {
   // independent slot still uses the decision role for each ordinary answer.
   if (
     route.kind === "build_link" &&
-    choice.item.target?.kind === "record" &&
+    (!choice.item.target || choice.item.target.kind === "record") &&
     (route.role === "membership" || route.path?.evidence?.kind === "member")
   )
     return false;
@@ -586,6 +586,32 @@ export function projectConnection(
       prerequisite: choice.kind !== "access",
     },
   };
+}
+
+// Provider rows can stand for two consecutive links. Keep their order
+// and both sets of rule links without printing the second leg twice.
+export function projectQuickConnection(
+  contents: GraphContents,
+  subject: string,
+  direction: GraphDirection,
+  row: InspectedChoice,
+) {
+  const projection = projectConnection(contents, {
+    kind: "choice",
+    subject,
+    direction,
+    id: inspectorRowKey(row),
+    row,
+  });
+  if (!projection || row.choice.kind !== "access") return projection;
+  const offers = row.occurrences ?? [row.choice];
+  if (!offers.some((o) => o.variants?.length)) return projection;
+  const routes = offers.flatMap((offer) =>
+    (offer.variants ?? [offer]).flatMap((leg) =>
+      leg.kind === "access" ? [leg.route] : [],
+    ),
+  );
+  return { ...projection, explanation: { ...projection.explanation, routes } };
 }
 
 function matchingOffer(choice: GraphChoice, endpoints: Endpoints): choice is Offer {

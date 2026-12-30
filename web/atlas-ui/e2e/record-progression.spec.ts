@@ -1286,7 +1286,7 @@ test("can read a specific offer before drawing it and returns focus to that offe
   const canvas = page.locator(".progression-graph__viewport");
   await expect(canvas.locator(".x6-edge")).toHaveCount(0);
   const offer = providers.getByRole("button", {
-    name: "Inspect connection for Wrestler archetype feats",
+    name: "Preview Wrestler archetype feats",
     exact: true,
   });
   const wrestler = providers
@@ -1298,16 +1298,24 @@ test("can read a specific offer before drawing it and returns focus to that offe
     "Class Feat 2",
   );
   await offer.press("Enter");
-  const details = page.getByRole("complementary", {
-    name: "Selected graph connection",
-    exact: true,
+  const details = providers.getByRole("region", {
+    name: "Preview Wrestler archetype feats",
   });
   await expect(details.getByText("Offers at level 4", { exact: true })).toBeVisible();
   await expect(details.getByText("Printed level 2", { exact: true })).toBeVisible();
   await expect(canvas.locator(".x6-edge")).toHaveCount(0);
-  await details
-    .getByRole("button", { name: "Back to graph entry", exact: true })
-    .press("Enter");
+  const source = details.getByRole("link", { name: "Read rule", exact: true });
+  await source.click();
+  await expect(providers).toHaveJSProperty("inert", true);
+  await expect(page.locator(".record-preview-drawer-root:visible")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(source).toBeFocused();
+  await providers.getByRole("button", { name: "Back", exact: true }).press("Enter");
+  await expect(offer).toBeFocused();
+  await offer.press("Space");
+  await page.keyboard.press("Escape");
+  await expect(offer).toBeFocused();
+  await page.keyboard.press("Escape");
   await expect(opener).toBeFocused();
 });
 
@@ -1475,12 +1483,15 @@ test("keeps a late target offer on its pool while a different card is selected",
     const picker = await openQuick(page, "Doctor's Visitation");
     await picker.getByRole("textbox").fill("Medic archetype feats");
     await picker
-      .getByRole("button", { name: "Inspect connection for Medic archetype feats" })
+      .getByRole("button", { name: "Preview Medic archetype feats" })
       .press("Enter");
-    await expect(details.getByText("Offers at level 6", { exact: true })).toBeVisible();
-    await expect(details.getByText("Printed level 4", { exact: true })).toBeVisible();
+    const preview = picker.getByRole("region", {
+      name: "Preview Medic archetype feats",
+    });
+    await expect(preview.getByText("Offers at level 6", { exact: true })).toBeVisible();
+    await expect(preview.getByText("Printed level 4", { exact: true })).toBeVisible();
     await expect(
-      details.getByRole("link", { name: "Read rule", exact: true }),
+      preview.getByRole("link", { name: "Read rule", exact: true }),
     ).toBeVisible();
   } finally {
     release.resolve();

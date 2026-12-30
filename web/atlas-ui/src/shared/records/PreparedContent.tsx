@@ -40,7 +40,14 @@ import {
   useSourceSectionSelection,
   type SourceContentLocation,
 } from "./SourceSectionSelectionContext";
+export type QuickReadBody = {
+  detail: import("../../generated/atlas").RecordDetailView;
+  onReference: RecordReferenceHandler;
+  fallback: import("react").ReactNode;
+};
 export type GraphQuickRead = {
+  generation: string;
+  preview?: (props: QuickReadBody) => import("react").ReactNode;
   navigation: RecordNavigationView;
   target?: import("../../app/progressionLocation").ProgressionTarget;
   label: string;

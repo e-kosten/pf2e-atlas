@@ -46,7 +46,6 @@ import {
   isComparison,
   graphSubject,
   type GraphPath,
-  type GraphDirection,
 } from "./progressionGraphModel";
 import {
   ProgressionGraphCanvas,
@@ -62,7 +61,7 @@ import {
   type GraphVisitSnapshot,
 } from "./progressionGraphSession";
 import { SpellListBrowse } from "./ProgressionOutcomes";
-import { inspectorRowKey, inspectedOption } from "./progressionGraphInspection";
+import { inspectorRowKey } from "./progressionGraphInspection";
 import {
   useInspectorBookmark,
   type InspectorPosition,
@@ -323,13 +322,6 @@ function GraphWorkspace({
   const pendingTarget = useRef<
     (ListTarget & { subject?: string; keepCardFocus?: boolean }) | undefined
   >(listTarget);
-  const inspectQuick = useRef<{
-    subject: string;
-    direction: GraphDirection;
-    id: string;
-    trigger: HTMLElement;
-  }>(undefined);
-  const returnToQuick = useRef<HTMLElement>(null);
   const takeGraphOptions = activation?.takeGraphOptions;
   useLayoutEffect(() => {
     if (ready && takeGraphOptions?.()) {
@@ -432,7 +424,6 @@ function GraphWorkspace({
     const panel = activeBody.current;
     function cancel() {
       pendingTarget.current = undefined;
-      inspectQuick.current = undefined;
     }
     const controller = new AbortController();
     for (const type of ["pointerdown", "wheel", "keydown", "touchmove"]) {
@@ -444,22 +435,6 @@ function GraphWorkspace({
     return () => controller.abort();
   }, [ready]);
   useLayoutEffect(() => {
-    const request = inspectQuick.current;
-    if (request && ready && frame) {
-      const { subject, direction, id, trigger } = request;
-      if (selected !== subject || relationship) return;
-      const loaded = graph.inspection.get(direction);
-      const exact = inspectedOption(loaded?.rows ?? [], direction, id);
-      if (!exact && inspecting) return;
-      inspectQuick.current = undefined;
-      if (exact) {
-        rememberConnectionOrigin();
-        enterConnection.current = "keyboard";
-        returnToQuick.current = trigger;
-        graph.selectRelationship(direction, id);
-      } else focusInspector.current = true;
-      return;
-    }
     const target = pendingTarget.current;
     if (!target || !ready || !frame) return;
     const subject = target.subject ?? graph.rootId;
@@ -578,14 +553,6 @@ function GraphWorkspace({
         connectionHeading.current.focus({ preventScroll: true });
         connectionHeading.current.scrollIntoView?.({ block: "nearest" });
       }
-    }
-    if (!relationship && returnToQuick.current) {
-      const trigger = returnToQuick.current;
-      returnToQuick.current = null;
-      if (trigger.isConnected) {
-        trigger.focus({ preventScroll: true });
-        trigger.scrollIntoView({ block: "nearest" });
-      } else inspectorHeading.current?.focus({ preventScroll: true });
     }
     if (!relationship && focusReturnedConnector.current) {
       const id = focusReturnedConnector.current;
@@ -728,7 +695,6 @@ function GraphWorkspace({
   }
 
   function select(id: string, fromCard = false) {
-    returnToQuick.current = null;
     if (selected === id && !relationship) return;
     registerCameraIntent();
     entryBeforeConnection.current = undefined;
@@ -819,7 +785,6 @@ function GraphWorkspace({
     }
     setHidden(false);
     if (id === connector?.id) return;
-    returnToQuick.current = null;
     registerCameraIntent();
     rememberConnectionOrigin(undefined, origin === "keyboard" ? id : undefined);
     enterConnection.current = origin === "keyboard" ? "keyboard" : undefined;
@@ -1459,18 +1424,6 @@ function GraphWorkspace({
             picker,
             operate,
             readChoice: onReference,
-            inspectChoice: (subject, direction, row, trigger) => {
-              revealEntry();
-              if (subject !== selected) select(subject);
-              else if (relationship) graph.selectConnector();
-              pendingTarget.current = undefined;
-              inspectQuick.current = {
-                subject,
-                direction,
-                id: inspectorRowKey(row),
-                trigger,
-              };
-            },
             inspect: (id) => {
               setHidden(false);
               select(id);

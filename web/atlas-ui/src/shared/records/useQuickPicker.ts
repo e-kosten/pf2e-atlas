@@ -1,6 +1,7 @@
 import { useMemo, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { useProgressionGraph } from "./progressionGraphSession";
 import type { ListTarget } from "./ProgressionListLayout";
+import type { PreviewTicket } from "./ProgressionQuickPreview";
 import type { GraphQuickRead } from "./PreparedContent";
 
 type Graph = ReturnType<typeof useProgressionGraph>;
@@ -12,6 +13,7 @@ type PickerDraft = {
   checked?: ReadonlySet<string>;
   showingChecked?: boolean;
   target?: ListTarget;
+  rule?: { key: string; token: symbol };
 };
 
 export type PickerRequest = PickerDraft & {
@@ -22,6 +24,7 @@ export type PickerRequest = PickerDraft & {
     token: symbol;
     state: "pending" | "presented" | "return";
     cancel?: () => void;
+    book?: PreviewTicket;
   };
   visit: Graph["visitKey"];
   version: symbol;
@@ -63,12 +66,19 @@ export function useQuickPicker(graph: Graph) {
       : undefined;
   if (request && !active) setRequest(undefined);
   const id = active?.id;
+  const book = active?.reader?.state !== "return" ? active?.reader?.book : undefined;
+  const preview = active?.rule ?? book;
   const ids = useMemo(() => (id ? [id] : []), [id]);
   useLayoutEffect(() => {
     if (!ids.length) return;
-    setDemand({ ids });
+    setDemand({ ids, preview });
     return () => setDemand(undefined);
-  }, [ids, setDemand]);
+  }, [ids, preview, setDemand]);
+  const facts = graph.quickPreview;
+  useLayoutEffect(() => {
+    if (book && facts?.token === book.token) book.publish(facts.facts);
+  }, [book, facts]);
+  useLayoutEffect(() => () => book?.publish(undefined), [book]);
 
   // Ant normally dismisses on mousedown. A fullscreen handoff is the one
   // outside press that transfers the same picker to a replacement trigger.
@@ -105,7 +115,7 @@ export function useQuickPicker(graph: Graph) {
   }
   // A delayed first read may be replaced before its drawer appears. Only
   // its own request can suspend or return focus to this live picker.
-  function read(key: string): GraphQuickRead["update"] {
+  function read(key: string, book?: PreviewTicket): GraphQuickRead["update"] {
     const token = Symbol();
     return (state, cancel) => {
       setRequest((old) => {
@@ -119,7 +129,7 @@ export function useQuickPicker(graph: Graph) {
         if (state !== "pending" && old.reader?.token !== token) return old;
         if (state === "navigate") return undefined;
         if (old.reader?.state === state && old.reader.token === token) return old;
-        return { ...old, reader: { key, token, state, cancel } };
+        return { ...old, reader: { key, token, state, cancel, book } };
       });
     };
   }

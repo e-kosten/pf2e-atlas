@@ -3,7 +3,7 @@ import {
   ChevronDown,
   ChevronRight,
   Ellipsis,
-  Cable,
+  BookOpen,
   ListChecks,
   Split,
   Plus,
@@ -23,6 +23,7 @@ import {
 import { isPrimaryActivation } from "../../app/navigation";
 import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { InlineIconButton } from "../ui/actions/InlineAction";
+import { previewTicket, QuickRuleView } from "./ProgressionQuickPreview";
 import { ProgressionReadLink } from "./ProgressionRelationship";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { ErrorNotice } from "../feedback/ErrorNotice";
@@ -31,8 +32,8 @@ import { literalInputProps } from "../ui/forms/literalInputProps";
 import { useGraphEdits } from "./progressionGraphEditContext";
 import { addedBatchInputs } from "./progressionGraphProposal";
 import {
+  canPreviewChoice,
   quickLevelLimit,
-  quickSections,
   filterQuickSections,
   quickDestination,
   type QuickEntry,
@@ -163,7 +164,7 @@ export function CardMenu({
 }
 
 export function QuickAdd({ id, label }: { id: string; label: string }) {
-  const { graph, picker, inspectChoice } = useGraphEdits();
+  const { graph, picker } = useGraphEdits();
   const descriptionId = useId();
   const removal = useGraphRemoval();
   const button = useRef<HTMLButtonElement>(null);
@@ -224,12 +225,6 @@ export function QuickAdd({ id, label }: { id: string; label: string }) {
               request={request}
               label={label}
               close={close}
-              details={({ addition }) => {
-                const trigger = button.current;
-                if (!trigger) return;
-                picker.dismiss();
-                inspectChoice(addition.id, addition.direction, addition.row, trigger);
-              }}
             />
           }
         >
@@ -311,16 +306,14 @@ function QuickChoices({
   request,
   label,
   close,
-  details,
 }: {
   anchor: RefObject<HTMLButtonElement | null>;
-  details: PickerActions["details"];
   request: PickerRequest;
   label: string;
   close: () => void;
 }) {
   const { graph, operate, picker, inspect, readChoice } = useGraphEdits();
-  const { frame, quick, selected, preview } = graph;
+  const { frame, quick } = graph;
   const {
     id,
     filter,
@@ -362,19 +355,21 @@ function QuickChoices({
   const [revealed, setRevealed] = useState(!!request.commit);
   const reveal = revealed || !loading || delayed || !!target;
   if (reveal && !revealed) setRevealed(true);
-  const sections = useMemo(
-    () =>
-      frame && reveal && source
-        ? quickSections(
-            id,
-            source,
-            frame.canvas.items,
-            preview ? { id: selected, item: preview } : undefined,
-          )
-        : [],
-    [frame, id, source, preview, selected, reveal],
-  );
+  const sections = reveal && source ? graph.quickCatalog : [];
   const entries = sections.flatMap((s) => s.entries);
+  const rule = request.rule;
+  const ruleEntry = rule && entries.find((entry) => entry.key === rule.key);
+  const returnBook = useRef<string | undefined>(undefined);
+  const ruleLink = useRef<HTMLElement | undefined>(undefined);
+  const back = () => {
+    if (!rule) return;
+    returnBook.current = rule.key;
+    change({ rule: undefined });
+  };
+  const exitMissingRule = useEffectEvent(() => {
+    if (rule && !ruleEntry && !loading && !partial) back();
+  });
+  useLayoutEffect(() => exitMissingRule(), [rule, ruleEntry, loading, partial]);
   const matching = filterQuickSections(sections, { filter, leadsOnly });
   const visible = showingChecked
     ? filterQuickSections(sections, { checked })
@@ -431,13 +426,23 @@ function QuickChoices({
   useLayoutEffect(() => restore(), [sections, target]);
   const reader = request.reader;
   useLayoutEffect(() => {
-    if (reader?.state !== "return" || !list.current) return;
+    if (!list.current) return;
+    if (rule) {
+      if (reader?.state === "return" && ruleLink.current?.isConnected)
+        ruleLink.current.focus({ preventScroll: true });
+      return;
+    }
+    const key =
+      returnBook.current ??
+      (reader?.state === "return" && reader.book ? reader.key : undefined);
+    if (!key) return;
+    returnBook.current = undefined;
     const book = list.current.querySelector<HTMLElement>(
-      '[data-quick-read="' + CSS.escape(reader.key) + '"] a',
+      '[data-quick-read="' + CSS.escape(key) + '"] :is(a,button)',
     );
     list.current.scrollTop = positionRef.current.top;
     (book ?? input.current ?? anchor.current)?.focus({ preventScroll: true });
-  }, [anchor, positionRef, reader]);
+  }, [anchor, positionRef, reader, rule]);
   const committed =
     request.commit?.version === request.version ? request.commit : undefined;
   useLayoutEffect(() => {
@@ -460,7 +465,11 @@ function QuickChoices({
   }, [committed]);
   if (!frame) return null;
   const actions: PickerActions = {
-    details,
+    details: ({ key }) => {
+      if (pending) return;
+      remember();
+      change({ rule: { key, token: Symbol() } });
+    },
     read: ({ navigation, key, title, target }, event) => {
       if (!readChoice || !navigation || !isPrimaryActivation(event)) return;
       event.preventDefault();
@@ -468,11 +477,19 @@ function QuickChoices({
       const trigger = event.currentTarget;
       trigger.focus({ preventScroll: true });
       remember();
+      const book = previewTicket(key);
       readChoice(navigation.record_key, trigger, navigation, undefined, {
         kind: "progression-graph",
         linkKey: key,
         rememberHandoff: remember,
-        quickRead: { navigation, label: title, target, update: picker.read(key) },
+        quickRead: {
+          navigation,
+          label: title,
+          target,
+          generation: graph.generation,
+          preview: book.render,
+          update: picker.read(key, book),
+        },
       });
     },
     request,
@@ -541,188 +558,228 @@ function QuickChoices({
         ) {
           event.preventDefault();
           event.stopPropagation();
-          if (checked) cancel();
+          if (rule) back();
+          else if (checked) cancel();
           else close();
         }
       }}
     >
-      <span className="sr-only" role="status">
-        {committed?.feedback}
-      </span>
-      <div className="progression-graph__picker-title">
-        <strong>{label}</strong>
-        <PaneIconButton
-          icon={<ListChecks size={17} aria-hidden />}
-          label="Select multiple"
-          aria-pressed={!!checked}
-          disabled={pending}
-          onClick={() => (checked ? cancel() : change({ checked: new Set() }))}
+      {rule && ruleEntry && (
+        <QuickRuleView
+          entry={ruleEntry}
+          facts={
+            graph.quickPreview?.token === rule.token
+              ? graph.quickPreview.facts
+              : undefined
+          }
+          back={back}
+          close={close}
+          onReference={
+            readChoice &&
+            ((record, trigger, navigation, landing) => {
+              if (!navigation) return;
+              ruleLink.current = trigger;
+              remember();
+              readChoice(record, trigger, navigation, landing, {
+                kind: "progression-graph",
+                linkKey: rule.key,
+                rememberHandoff: remember,
+                quickRead: {
+                  navigation,
+                  generation: graph.generation,
+                  label: ruleEntry.title,
+                  update: picker.read(rule.key),
+                },
+              });
+            })
+          }
         />
-        <PaneIconButton
-          icon={<X size={16} aria-hidden />}
-          label="Close connections"
-          onClick={close}
-        />
-      </div>
-      <div className="progression-graph__quick-filter">
-        <Input
-          {...literalInputProps}
-          aria-label="Filter connections"
-          placeholder="Filter connections"
-          value={filter}
-          ref={(el) => {
-            input.current = el?.input ?? null;
-          }}
-          allowClear
-          onChange={(event) => {
-            goTop();
-            change({
-              filter: event.target.value,
-              target: undefined,
-              showingChecked: false,
-            });
-          }}
-        />
-        {(leadsOnly || entries.some((entry) => entry.leadsTo)) && (
-          <AtlasTooltip title="Leads to options" placement="right">
-            <Button
-              aria-label="Filter connections that lead to options"
-              color={leadsOnly ? "primary" : "default"}
-              variant="outlined"
-              aria-pressed={leadsOnly}
-              icon={<Split size={16} aria-hidden />}
-              onClick={() => {
-                goTop();
-                change({
-                  leadsOnly: !leadsOnly,
-                  target: undefined,
-                  showingChecked: false,
-                });
-              }}
-            />
-          </AtlasTooltip>
-        )}
-      </div>
+      )}
       <div
-        className="progression-graph__next-list"
-        ref={list}
-        onScroll={(event) => {
-          positionRef.current = {
-            ...positionRef.current,
-            top: event.currentTarget.scrollTop,
-          };
-        }}
-        onFocus={(event) => {
-          positionRef.current = {
-            ...positionRef.current,
-            focus:
-              event.target.closest<HTMLElement>("[data-quick-key]")?.dataset.quickKey,
-          };
-        }}
+        className="progression-graph__quick-choices"
+        hidden={!!ruleEntry}
+        inert={!!ruleEntry}
       >
-        {visible.map((section) => (
-          <ConnectionSection
-            key={section.key}
-            section={section}
-            actions={actions}
-            collapsible={collapse}
-            reveal={handoff?.parent.key === section.key ? handoff : undefined}
+        <span className="sr-only" role="status">
+          {committed?.feedback}
+        </span>
+        <div className="progression-graph__picker-title">
+          <strong>{label}</strong>
+          <PaneIconButton
+            icon={<ListChecks size={17} aria-hidden />}
+            label="Select multiple"
+            aria-pressed={!!checked}
+            disabled={pending}
+            onClick={() => (checked ? cancel() : change({ checked: new Set() }))}
           />
-        ))}
-        {source?.ambiguous ? (
-          <Button
-            type="link"
-            onClick={() => {
-              close();
-              inspect(id);
+          <PaneIconButton
+            icon={<X size={16} aria-hidden />}
+            label="Close connections"
+            onClick={close}
+          />
+        </div>
+        <div className="progression-graph__quick-filter">
+          <Input
+            {...literalInputProps}
+            aria-label="Filter connections"
+            placeholder="Filter connections"
+            value={filter}
+            ref={(el) => {
+              input.current = el?.input ?? null;
             }}
-          >
-            Choose path for {label}
-          </Button>
-        ) : source?.error ? (
-          <ErrorNotice
-            compact
-            error={source.error}
-            title={"Could not check all connections for " + label + "."}
-            action={
-              <Button type="link" onClick={() => graph.retryQuick(id)}>
-                Retry {label}
-              </Button>
-            }
+            allowClear
+            onChange={(event) => {
+              goTop();
+              change({
+                filter: event.target.value,
+                target: undefined,
+                showingChecked: false,
+              });
+            }}
           />
-        ) : null}
-        {loading && !visible.length && committed && <div>{committed.feedback}</div>}
-        {loading && <LoadingStatus label="Checking connections…" />}
-        {!loading && !visible.length && !partial && (
-          <div role="status">
-            {showingChecked
-              ? "No selected connections available"
-              : committed?.filter === filter && filter
-                ? committed.feedback
-                : querying
-                  ? "No matching connections"
-                  : "All connections shown"}
-          </div>
-        )}
-      </div>
-      {checked && (
-        <div className="progression-graph__selection">
-          {combined && (
-            <small className="progression-graph__combined">{combined}</small>
-          )}
-          {invalid && !loading && (
-            <div role="status">
-              Some selections are unavailable. Clear them or retry.
-            </div>
-          )}
-          <div className="progression-graph__selection-actions">
-            <span role="status">
-              {countChecked} selected
-              {hidden > 0 && !showingChecked && " · " + hidden + " hidden"}
-            </span>
-            <Button size="small" onClick={cancel}>
-              Cancel
-            </Button>
-            <Button
-              size="small"
-              type="primary"
-              icon={<Plus size={15} aria-hidden />}
-              disabled={!countChecked || invalid || pending}
-              onClick={(e) => actions.submit(selectedEntries, e.currentTarget)}
-            >
-              Add {countChecked}
-            </Button>
-          </div>
-          {(hidden > 0 || showingChecked) && (
-            <div>
+          {(leadsOnly || entries.some((entry) => entry.leadsTo)) && (
+            <AtlasTooltip title="Leads to options" placement="right">
               <Button
-                type="link"
-                size="small"
+                aria-label="Filter connections that lead to options"
+                color={leadsOnly ? "primary" : "default"}
+                variant="outlined"
+                aria-pressed={leadsOnly}
+                icon={<Split size={16} aria-hidden />}
                 onClick={() => {
                   goTop();
-                  change({ showingChecked: !showingChecked });
+                  change({
+                    leadsOnly: !leadsOnly,
+                    target: undefined,
+                    showingChecked: false,
+                  });
                 }}
-              >
-                {showingChecked ? "Back to matches" : "Show selected"}
-              </Button>
-              {hidden > 0 && (
-                <Button
-                  type="link"
-                  size="small"
-                  onClick={() =>
-                    change({
-                      checked: new Set([...checked].filter((k) => matchingKeys.has(k))),
-                      showingChecked: false,
-                    })
-                  }
-                >
-                  Clear hidden
+              />
+            </AtlasTooltip>
+          )}
+        </div>
+        <div
+          className="progression-graph__next-list"
+          ref={list}
+          onScroll={(event) => {
+            positionRef.current = {
+              ...positionRef.current,
+              top: event.currentTarget.scrollTop,
+            };
+          }}
+          onFocus={(event) => {
+            positionRef.current = {
+              ...positionRef.current,
+              focus:
+                event.target.closest<HTMLElement>("[data-quick-key]")?.dataset.quickKey,
+            };
+          }}
+        >
+          {visible.map((section) => (
+            <ConnectionSection
+              key={section.key}
+              section={section}
+              actions={actions}
+              collapsible={collapse}
+              reveal={handoff?.parent.key === section.key ? handoff : undefined}
+            />
+          ))}
+          {source?.ambiguous ? (
+            <Button
+              type="link"
+              onClick={() => {
+                close();
+                inspect(id);
+              }}
+            >
+              Choose path for {label}
+            </Button>
+          ) : source?.error ? (
+            <ErrorNotice
+              compact
+              error={source.error}
+              title={"Could not check all connections for " + label + "."}
+              action={
+                <Button type="link" onClick={() => graph.retryQuick(id)}>
+                  Retry {label}
                 </Button>
-              )}
+              }
+            />
+          ) : null}
+          {loading && !visible.length && committed && <div>{committed.feedback}</div>}
+          {loading && <LoadingStatus label="Checking connections…" />}
+          {!loading && !visible.length && !partial && (
+            <div role="status">
+              {showingChecked
+                ? "No selected connections available"
+                : committed?.filter === filter && filter
+                  ? committed.feedback
+                  : querying
+                    ? "No matching connections"
+                    : "All connections shown"}
             </div>
           )}
         </div>
-      )}
+        {checked && (
+          <div className="progression-graph__selection">
+            {combined && (
+              <small className="progression-graph__combined">{combined}</small>
+            )}
+            {invalid && !loading && (
+              <div role="status">
+                Some selections are unavailable. Clear them or retry.
+              </div>
+            )}
+            <div className="progression-graph__selection-actions">
+              <span role="status">
+                {countChecked} selected
+                {hidden > 0 && !showingChecked && " · " + hidden + " hidden"}
+              </span>
+              <Button size="small" onClick={cancel}>
+                Cancel
+              </Button>
+              <Button
+                size="small"
+                type="primary"
+                icon={<Plus size={15} aria-hidden />}
+                disabled={!countChecked || invalid || pending}
+                onClick={(e) => actions.submit(selectedEntries, e.currentTarget)}
+              >
+                Add {countChecked}
+              </Button>
+            </div>
+            {(hidden > 0 || showingChecked) && (
+              <div>
+                <Button
+                  type="link"
+                  size="small"
+                  onClick={() => {
+                    goTop();
+                    change({ showingChecked: !showingChecked });
+                  }}
+                >
+                  {showingChecked ? "Back to matches" : "Show selected"}
+                </Button>
+                {hidden > 0 && (
+                  <Button
+                    type="link"
+                    size="small"
+                    onClick={() =>
+                      change({
+                        checked: new Set(
+                          [...checked].filter((k) => matchingKeys.has(k)),
+                        ),
+                        showingChecked: false,
+                      })
+                    }
+                  >
+                    Clear hidden
+                  </Button>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -992,22 +1049,23 @@ function ConnectionRow({
             <Plus size={15} aria-hidden />
           </button>
         )}
-        {!checked && entry.navigation && (
+        {!checked && canPreviewChoice(entry) && (
           <span data-quick-read={key}>
-            <ProgressionReadLink
-              navigation={entry.navigation}
-              label={"Read " + title}
-              onClick={(event) => actions.read(entry, event)}
-            />
+            {entry.navigation ? (
+              <ProgressionReadLink
+                navigation={entry.navigation}
+                label={"Preview " + title}
+                onClick={(event) => actions.read(entry, event)}
+              />
+            ) : (
+              <InlineIconButton
+                icon={<BookOpen size={15} aria-hidden />}
+                label={"Preview " + title}
+                disabled={pending}
+                onClick={() => actions.details(entry)}
+              />
+            )}
           </span>
-        )}
-        {!checked && entry.connection && (
-          <InlineIconButton
-            icon={<Cable size={15} aria-hidden />}
-            label={"Inspect connection for " + title}
-            disabled={pending}
-            onClick={() => actions.details(entry)}
-          />
         )}
       </div>
     </>

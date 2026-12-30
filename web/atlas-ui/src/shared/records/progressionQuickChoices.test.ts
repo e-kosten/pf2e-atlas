@@ -2,8 +2,16 @@ import { expect, it } from "vitest";
 import type { InspectedChoice } from "./progressionGraphInspection";
 import type { GraphItem } from "./progressionGraphModel";
 import type { QuickSource } from "./progressionGraphSession";
-import { levelSections } from "./progressionGraphInspection";
-import { filterQuickSections, quickSections } from "./progressionQuickChoices";
+import {
+  levelSections,
+  quickConnection,
+  projectQuickConnection,
+} from "./progressionGraphInspection";
+import {
+  canPreviewChoice,
+  filterQuickSections,
+  quickSections,
+} from "./progressionQuickChoices";
 import { section } from "./progressionSections";
 
 function owner(id: string) {
@@ -51,9 +59,16 @@ it("keeps the book address independent from the graph destination and preserves 
   const row = member("Elf");
   const project = () =>
     quickSections("slot", source("slot", [row]), items)[0].entries[0];
-  expect(project()).toMatchObject({ connection: true, navigation: undefined });
+  expect(project().navigation).toBeUndefined();
   const { choice } = row;
   if (choice.kind !== "access") throw new Error("Expected a member");
+  expect(canPreviewChoice(project())).toBe(true);
+  delete choice.item.target;
+  expect(canPreviewChoice(project())).toBe(false);
+  choice.route.notes = ["Only at this level"];
+  expect(canPreviewChoice(project())).toBe(true);
+  delete choice.route.notes;
+  choice.item.target = owner("Elf");
   choice.read = {
     record_key: "elf",
     embedded_path: [],
@@ -65,16 +80,16 @@ it("keeps the book address independent from the graph destination and preserves 
   expect(project()).toMatchObject({
     navigation: choice.read,
     target: choice.item.linkTarget,
-    connection: false,
   });
+  expect(quickConnection(row)).toBe(false);
   choice.route.notes = ["Only at this level"];
-  expect(project().connection).toBe(true);
+  expect(quickConnection(project().addition.row)).toBe(true);
   delete choice.route.notes;
   choice.memberLevel = 7;
-  expect(project().connection).toBe(true);
+  expect(quickConnection(project().addition.row)).toBe(true);
   choice.memberLevel = 1;
   row.occurrences = [choice, { ...choice, id: "other" }];
-  expect(project().connection).toBe(true);
+  expect(quickConnection(project().addition.row)).toBe(true);
 });
 
 it("preserves a partial level's identity and checked rows when more levels arrive", () => {
@@ -190,4 +205,18 @@ it("filters remaining downstream choices before counting or selecting a nested g
   expect(filterQuickSections(groups, { checked })[0].entries).toEqual(
     groups[0].entries,
   );
+});
+
+it("keeps both steps of a provider's grant in the quick preview", () => {
+  const first = member("Dedication feats").choice;
+  const second = member("Herbalist Dedication").choice;
+  if (first.kind !== "access" || second.kind !== "access")
+    throw new Error("Expected offer routes");
+  first.route.notes = ["First condition"];
+  second.route.notes = ["Second condition"];
+  const row = { choice: { ...second, variants: [first, second] } };
+  const contents = { items: new Map([["slot", first.item]]), relations: new Map() };
+  expect(
+    projectQuickConnection(contents, "slot", "down", row)?.explanation.routes,
+  ).toEqual([first.route, second.route]);
 });

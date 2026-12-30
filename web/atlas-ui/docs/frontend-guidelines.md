@@ -2388,13 +2388,21 @@ card moves. Preserve the filter, scroll and keyboard position. Load further
 pages automatically and show partial results after the feedback delay
 or on error. Preserve visible rows and allow retry.
 
-The row and plus add a connection. The book opens the exact record in the
-[reference drawer](#in-place-reference-reading) without drawing it. Offer
-the cable icon for distinct relationship evidence, such as a conditional
-grant, and for choices with no readable record. Keep the picker mounted
-and inactive behind the drawer. Return focus to the original book with
-the same filter, expansion and scroll position. Escape during a pending
-read cancels that read first.
+Place the branching-arrow toggle beside search. Its **Leads to options**
+tooltip describes a filter on the positive counts shown in this picker.
+Combine it with text search without changing the slot visit. Keep it
+available while pressed, even with zero matches. Group actions apply to
+the remaining matches after all contributing pages arrive. Count hidden
+checks and keep them available in **Show selected**.
+
+The row and plus add a connection. Offer one book to preview the exact
+choice. In the [reference drawer](#in-place-reference-reading), reuse
+the inspector’s record facts and include any distinct rule for that choice.
+Keep the rule separate from printed prerequisites. Keep the full page and
+nested references accessible. For a decision without a document, show
+its rule in the picker with **Back**. Keep the list mounted and inactive
+under either preview. Restore both filters, expansion, scroll and focus on
+return. Escape during a pending read cancels that read first.
 
 Keep **Explore from** tied to the opening row’s exact progression destination.
 For example, reading Elf can lead to Elf feats for a particular ancestry

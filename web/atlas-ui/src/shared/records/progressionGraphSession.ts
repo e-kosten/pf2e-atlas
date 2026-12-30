@@ -1,3 +1,4 @@
+import { quickSections } from "./progressionQuickChoices";
 import { DirectionDemand, loadDirections } from "./progressionDirections";
 export type { GraphBookmark, GraphVisitSnapshot } from "./progressionGraphTransition";
 import type { ProgressionTarget } from "../../app/progressionLocation";
@@ -108,6 +109,8 @@ import {
   matchingRelationshipOffers,
   needsOfferRequirements,
   projectConnection,
+  projectQuickConnection,
+  quickConnection,
   resolveChoices,
   type GraphRelationship,
   type InspectedChoice,
@@ -187,7 +190,12 @@ type Attachment = {
   repaired: Set<string>;
   retries: Map<
     string,
-    { subject: string; relationship?: GraphRelationship; read: BranchRead }
+    {
+      subject: string;
+      relationship?: GraphRelationship;
+      previewToken?: symbol;
+      read: BranchRead;
+    }
   >;
   layoutToken?: symbol;
   stale: boolean;
@@ -603,7 +611,7 @@ function readRelationship(
   client: QueryClient,
   root: ProgressionGraphRoot,
   projection: ReturnType<typeof projectConnection>,
-  inspection: Map<GraphDirection, BranchInspection>,
+  localChoices: () => GraphChoice[],
 ) {
   const result: RelationshipFacts & {
     reads: BranchRead[];
@@ -622,9 +630,7 @@ function readRelationship(
   }
 
   if (projection.direct) {
-    const choices = graphDirections.flatMap(
-      (direction) => inspection.get(direction)?.rows.map(({ choice }) => choice) ?? [],
-    );
+    const choices = localChoices();
     if (root.kind !== "record" || root.recordRoot) {
       const scan = scanBranch(client, root, target, "up", true, ["graph"]);
       addRead(scan);
@@ -1058,7 +1064,10 @@ export function useProgressionGraph(
     };
   }, [client, initialGraph, key, preferredOrientation, surface, generation, target]);
 
-  const [demand, setDemand] = useState<{ ids: string[] }>();
+  const [demand, setDemand] = useState<{
+    ids: string[];
+    preview?: { key: string; token: symbol };
+  }>();
   const owners = useMemo(
     () =>
       (demand?.ids ?? []).flatMap((id) => {
@@ -1425,9 +1434,81 @@ export function useProgressionGraph(
     return projectConnection(contents, relationship, connector);
   }, [connector, frame, preview, relationship, selected]);
   const relationshipState = useMemo(
-    () => readRelationship(client, root, projection, inspection),
+    () =>
+      readRelationship(client, root, projection, () =>
+        graphDirections.flatMap(
+          (direction) =>
+            inspection.get(direction)?.rows.map(({ choice }) => choice) ?? [],
+        ),
+      ),
     [client, inspection, projection, root],
   );
+  // A book may belong to an unselected card. Use that card's exact live
+  // catalog and the same bounded evidence reads as a selected connection.
+  const quickId = demand?.ids[0];
+  const source = quickId ? branchState.quick.get(quickId) : undefined;
+  const catalog = useMemo(
+    () =>
+      quickId && source && frame
+        ? quickSections(
+            quickId,
+            source,
+            frame.canvas.items,
+            preview ? { id: selected, item: preview } : undefined,
+          )
+        : [],
+    [frame, preview, quickId, selected, source],
+  );
+  const quickPreview = useMemo(() => {
+    const request = demand?.preview;
+    if (!request || !source || !frame || !quickId) return;
+    const entry = catalog
+      .flatMap((section) => section.entries)
+      .find((row) => row.key === request.key);
+    if (!entry) return;
+    const { direction, row, preview: provisional } = entry.addition;
+    const { contents } = frame;
+    const projection = projectQuickConnection(
+      provisional
+        ? { ...contents, items: new Map(contents.items).set(quickId, provisional) }
+        : contents,
+      quickId,
+      direction,
+      row,
+    );
+    if (!projection) return;
+    const evidence = readRelationship(client, root, projection, () =>
+      [...source.sections.values()]
+        .flat()
+        .flatMap((section) =>
+          section.rows.flatMap((r) => ("choice" in r ? [r.choice] : [])),
+        ),
+    );
+    const explanation = explainConnection(projection, evidence);
+    const showRule = quickConnection(row) || evidence.offers.length > 0;
+    return {
+      token: request.token,
+      reads: evidence.reads,
+      facts: {
+        direction,
+        explanation: showRule ? explanation : undefined,
+        pending: evidence.pending,
+        error: evidence.error,
+        retry: () => {
+          const owner = attachment.current;
+          if (!owner || owner.stale) return;
+          for (const read of evidence.retries)
+            owner.retries.set(JSON.stringify(read.queryKey), {
+              subject: quickId,
+              previewToken: request.token,
+              read,
+            });
+          refreshCache((n) => n + 1);
+        },
+      },
+    };
+  }, [catalog, client, demand, frame, quickId, root, source]);
+
   const explanation = useMemo(() => {
     if (!projection) return;
     const { offers, requirements, pending, error } = relationshipState;
@@ -1463,12 +1544,16 @@ export function useProgressionGraph(
     const pending = new Map<string, BranchRead>();
     for (const [id, retry] of owner.retries) {
       if (
-        retry.subject === selected &&
-        (!retry.relationship || sameRelationship(retry.relationship, relationship))
+        retry.previewToken
+          ? retry.previewToken === quickPreview?.token
+          : retry.subject === selected &&
+            (!retry.relationship || sameRelationship(retry.relationship, relationship))
       )
         pending.set(id, retry.read);
       else owner.retries.delete(id);
     }
+    for (const read of quickPreview?.reads ?? [])
+      pending.set(JSON.stringify(read.queryKey), read);
     for (const read of relationshipState.reads)
       pending.set(JSON.stringify(read.queryKey), read);
     for (const [id, read] of reads) pending.set(id, read);
@@ -1525,6 +1610,7 @@ export function useProgressionGraph(
     reads,
     relationship,
     relationshipState.reads,
+    quickPreview,
     selected,
   ]);
 
@@ -2108,6 +2194,9 @@ export function useProgressionGraph(
     rememberBookmark,
     retryInspection,
     quick: branchState.quick,
+    quickCatalog: catalog,
+    quickPreview,
+    generation,
     visitKey: key,
     prerequisites: inspection.get("up")?.prerequisites,
     removable: (id: string) => !!frame && removableCard(frame, id),
