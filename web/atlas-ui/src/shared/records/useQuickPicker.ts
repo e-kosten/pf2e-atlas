@@ -1,0 +1,128 @@
+import { useMemo, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import type { useProgressionGraph } from "./progressionGraphSession";
+import type { ListTarget } from "./ProgressionListLayout";
+
+type Graph = ReturnType<typeof useProgressionGraph>;
+
+type PickerDraft = {
+  filter: string;
+  expanded: ReadonlySet<string>;
+  checked?: ReadonlySet<string>;
+  showingChecked?: boolean;
+  target?: ListTarget;
+};
+
+export type PickerRequest = PickerDraft & {
+  id: string;
+  ticket: symbol;
+  visit: Graph["visitKey"];
+  version: symbol;
+  commit?: { version: symbol; feedback: string; filter: string };
+  placementRef: RefObject<{ host: HTMLElement; x: number; y: number } | undefined>;
+  positionRef: RefObject<{ top: number; focus?: string }>;
+};
+
+// A graph visit can move between the embedded and fullscreen canvases. The
+// portal owns the trigger and focus, but the visit owns this one live request.
+export function useQuickPicker(graph: Graph) {
+  const { frame, bookmark, setDemand, staleError } = graph;
+  const visit = graph.visitKey;
+  const [request, setRequest] = useState<PickerRequest>();
+  // Only the submitter may carry an open picker over a change of model.
+  // The query cache can publish the new frame after the local state update.
+  if (
+    request?.commit &&
+    request.version !== request.commit.version &&
+    request.commit.version === frame?.version
+  ) {
+    setRequest({
+      ...request,
+      version: request.commit.version,
+      checked: undefined,
+      showingChecked: false,
+      target: undefined,
+    });
+  }
+  const active =
+    request &&
+    frame &&
+    !staleError &&
+    request.visit === visit &&
+    (request.version === frame.version || request.commit?.version === frame.version) &&
+    (frame.canvas.items.has(request.id) ||
+      (request.id === graph.selected && graph.preview))
+      ? request
+      : undefined;
+  if (request && !active) setRequest(undefined);
+  const id = active?.id;
+  const ids = useMemo(() => (id ? [id] : []), [id]);
+  useLayoutEffect(() => {
+    if (!ids.length) return;
+    setDemand({ ids });
+    return () => setDemand(undefined);
+  }, [ids, setDemand]);
+
+  // Ant normally dismisses on mousedown. A fullscreen handoff is the one
+  // outside press that transfers the same picker to a replacement trigger.
+  const transferring = useRef(false);
+  useLayoutEffect(() => {
+    if (!id) return;
+    function track(event: PointerEvent) {
+      transferring.current =
+        event.target instanceof Element &&
+        !!event.target.closest(
+          "[data-graph-fullscreen], .progression-graph-modal .ant-modal-close",
+        );
+    }
+    window.addEventListener("pointerdown", track, true);
+    return () => window.removeEventListener("pointerdown", track, true);
+  }, [id]);
+
+  function show(id: string, target?: ListTarget) {
+    if (!frame || staleError) return;
+    const saved = !target && bookmark?.quick?.id === id ? bookmark.quick : undefined;
+    transferring.current = false;
+    setRequest({
+      id,
+      ticket: Symbol(),
+      visit,
+      version: frame.version,
+      target,
+      filter: saved?.filter ?? "",
+      expanded: new Set(saved?.expanded),
+      placementRef: { current: undefined },
+      positionRef: { current: { top: saved?.top ?? 0 } },
+    });
+  }
+  return {
+    show,
+    request: active,
+    added: (version: symbol, feedback: string) => {
+      if (!active) return;
+      setRequest((old) =>
+        old?.ticket === active.ticket
+          ? { ...old, commit: { version, feedback, filter: active.filter } }
+          : old,
+      );
+    },
+    active: !!active,
+    close: () => setRequest(undefined),
+    change: (draft: Partial<PickerDraft>) =>
+      setRequest((old) =>
+        old && old.ticket === active?.ticket
+          ? {
+              ...old,
+              ...draft,
+              commit:
+                draft.filter !== undefined && old.commit?.version === old.version
+                  ? undefined
+                  : old.commit,
+            }
+          : old,
+      ),
+    dismiss: (outside = false) => {
+      if (outside && transferring.current) return;
+      setRequest((old) => (old?.ticket === active?.ticket ? undefined : old));
+    },
+  };
+}

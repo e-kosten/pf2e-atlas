@@ -1,4 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import {
+  closeQuick,
+  drawGraph as draw,
+  graphCard as card,
+  openQuick,
+} from "./progressionGraph";
 import { atlasPalettes } from "../src/shared/theme/themeDefinitions";
 import { cssRgb, renderedContrast } from "./renderedContrast";
 import { catalogOptions, levelPicker } from "./progressionCatalog";
@@ -15,14 +21,6 @@ const openClass = (page: Page, id: string, view = "list") =>
   page.goto(root + "?record=" + encodeURIComponent(id) + "&view=" + view);
 const inspector = (page: Page) =>
   page.getByRole("complementary", { name: "Selected graph entry" });
-const draw = (page: Page, name: string) =>
-  inspector(page)
-    .getByRole("button", { name: "Draw " + name + " in graph", exact: true })
-    .click();
-const card = (page: Page, name: string) =>
-  page
-    .locator("[data-graph-node]")
-    .filter({ has: page.getByText(name, { exact: true }) });
 const options = (page: Page) =>
   catalogOptions(page).locator("ul.record-progression__relations > li");
 async function scheduled(page: Page, kind: string, n: number) {
@@ -153,8 +151,9 @@ test("Graph groups Archer options by offered level even when only one level is a
     await selectArchetype(page, "Class", "Archer Dedication");
     await expect(options(page).filter({ hasText: "Crossbow Ace" })).toHaveCount(1);
     await page.getByText("Graph", { exact: true }).click();
+    const picker = await openQuick(page);
     const at = (n: number) =>
-      inspector(page).getByRole("region", { name: "Options, Level " + n, exact: true });
+      picker.getByRole("region", { name: "Offers · Level " + n, exact: true });
     await expect(at(4)).toContainText("Crossbow Ace");
     await expect(at(4)).toContainText("Printed level 1");
     if (level === 4) {
@@ -228,38 +227,39 @@ test("Graph draws only the requested scheduled pick and keeps its source after f
 }) => {
   await openClass(page, rogue, "graph");
   const n = "General feat · Level 3";
-  const revealFirstLevel = async () => {
-    const level = inspector(page).getByRole("button", {
-      name: "Options, Level 1",
-      exact: true,
-    });
-    if ((await level.getAttribute("aria-expanded")) === "false") await level.click();
+  const offers = async (total: number) => {
+    const picker = await openQuick(page, n);
+    await picker.getByRole("textbox").clear();
+    await expect(
+      picker.getByRole("button", { name: "Add " + total + " for Offers", exact: true }),
+    ).toBeVisible();
+    await picker.getByRole("textbox").press("Escape");
   };
   await draw(page, n);
   await expect(page.locator("[data-graph-node]")).toHaveCount(2);
   await card(page, n).click();
   await toggle(page).click();
-  await expect(inspector(page)).toContainText(/Options\s*\(39\)/);
-  await revealFirstLevel();
-  await draw(page, "Battle Medicine");
+  await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
+  await offers(39);
+  await draw(page, "Battle Medicine", n);
   await expect(card(page, "Rogue")).toHaveCount(1);
   await expect(card(page, n)).toHaveCount(1);
   const only = page.getByRole("button", { name: "General only", exact: true });
   await only.click();
-  await expect(inspector(page)).toContainText(/Options\s*\(9\)/);
+  await expect(only).toHaveAttribute("aria-pressed", "true");
+  await offers(9);
   await card(page, "Battle Medicine").click();
   await expect(inspector(page)).toContainText("Through Rogue");
   await expect(page.locator("[data-graph-node]")).toHaveCount(3);
   await card(page, n).click();
-  await expect(inspector(page)).toContainText(/Options\s*\(9\)/);
   await expect(only).toHaveAttribute("aria-pressed", "true");
+  await offers(9);
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
   const skill = "Skill feat · Level 3";
   await card(page, "Rogue").click();
-  await draw(page, skill);
+  await draw(page, skill, "Rogue");
   await card(page, skill).click();
-  await revealFirstLevel();
-  await draw(page, "Battle Medicine");
+  await draw(page, "Battle Medicine", skill);
   await expect(page.locator("[data-graph-node]")).toHaveCount(4);
   await expect(card(page, "Battle Medicine")).toHaveCount(1);
   // Enter the shared card without first selecting either of its paths.
@@ -270,33 +270,31 @@ test("Graph draws only the requested scheduled pick and keeps its source after f
     await expect(
       paths.getByRole("button", { name: "Rogue · " + slot, exact: true }),
     ).toBeVisible();
-    await expect(
-      inspector(page).getByRole("button", {
-        name: "Follow Rogue · " + slot + " in graph",
-        exact: true,
-      }),
-    ).toBeVisible();
   }
+  const links = inspector(page).getByRole("button", { name: "Inspect connections" });
+  await links.click();
+  const panel = page.getByRole("dialog", { name: "Connections", exact: true });
+  for (const slot of [n, skill])
+    await expect(
+      panel.getByRole("button", { name: "Follow " + slot + " in graph" }),
+    ).toBeVisible();
+  await panel.getByRole("button").first().press("Escape");
   await paths.getByRole("button", { name: "Rogue · " + skill, exact: true }).click();
   await card(page, skill).click();
-  await revealFirstLevel();
-  await inspector(page)
-    .getByRole("button", { name: "Remove Battle Medicine from graph", exact: true })
-    .click();
-  await expect(
-    inspector(page).getByRole("button", {
-      name: "Draw Battle Medicine in graph",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(card(page, skill)).toHaveAttribute("aria-pressed", "true");
+  await links.click();
+  await panel.getByRole("button", { name: "Details for Battle Medicine" }).click();
+  const detail = page.getByRole("complementary", { name: "Selected graph connection" });
+  await detail.getByRole("button", { name: /^Remove connection / }).click();
+  const restore = await openQuick(page, skill);
+  await restore.getByRole("textbox").fill("Battle Medicine");
+  await expect(restore.getByRole("button", { name: /^Battle Medicine/ })).toBeVisible();
+  await restore.getByRole("textbox").press("Escape");
   await expect(card(page, "Battle Medicine")).toHaveCount(1);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(
-    inspector(page).getByRole("button", {
-      name: "Follow Battle Medicine in graph",
-      exact: true,
-    }),
-  ).toBeVisible();
+    page.getByRole("button", { name: /Skill feat · Level 3 offers Battle Medicine/ }),
+  ).toHaveCount(1);
 });
 
 test("Graph follows the required Avenger pick from Rogue", async ({ page }) => {
@@ -308,6 +306,7 @@ test("Graph follows the required Avenger pick from Rogue", async ({ page }) => {
     }
     await draw(page, name);
     await card(page, name).click();
+    await expect(card(page, name)).toHaveAttribute("aria-pressed", "true");
   }
   await expect(card(page, "Rogue")).toHaveCount(1);
   await expect(inspector(page)).toContainText("Avenger Dedication");
@@ -334,7 +333,7 @@ test("General only respects the level and source of General Training", async ({
   await expect(catalogOptions(page)).toContainText("Through General Training");
 });
 
-test("Fighter quick-add groups missing connections in inspector order and searches closed sections", async ({
+test("Fighter quick-add groups missing connections and searches closed sections", async ({
   page,
 }) => {
   await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
@@ -346,14 +345,22 @@ test("Fighter quick-add groups missing connections in inspector order and search
   const pick = "Class feat · Level 2";
   await add.click();
   await expect(menu.getByRole("button", { expanded: false })).toHaveText([
-    "Class features16",
-    "Proficiencies14",
-    "Choices1",
-    "Class feat slots11",
-    "General feat slots5",
-    "Skill feat slots10",
-    "Class archetypes1",
+    "Class features16 available",
+    "Proficiencies14 available",
+    "Choices1 available",
+    "Class feat slots11 available",
+    "General feat slots5 available",
+    "Skill feat slots10 available",
+    "Class archetypes1 available",
   ]);
+  const bulk = menu.getByRole("button", { name: "Add 11 for Class feat slots" });
+  const borders = (element: Element) => {
+    const style = getComputedStyle(element);
+    return [style.borderInlineStart, style.borderInlineEnd];
+  };
+  const resting = await bulk.evaluate(borders);
+  await bulk.hover();
+  expect(await bulk.evaluate(borders)).toEqual(resting);
   await slots.press("Enter");
   await expect(menu.getByRole("button", { name: /^Class feat · Level/ })).toHaveCount(
     11,
@@ -361,6 +368,31 @@ test("Fighter quick-add groups missing connections in inspector order and search
   await expect(menu.getByRole("button", { name: /^General feat · Level/ })).toHaveCount(
     0,
   );
+  // Keep direct + near Details and align the labelled actions separately. An overlay
+  // scrollbar takes no layout width, so its strip must remain clear.
+  await expect
+    .poll(() =>
+      menu.locator(".progression-graph__next-list").evaluate((list) => {
+        const positions = (selector: string) =>
+          [...list.querySelectorAll(selector + " .lucide-plus")].map(
+            (icon) => icon.getBoundingClientRect().left,
+          );
+        const labels = positions(".progression-graph__scope-add");
+        const direct = positions(".progression-graph__quick-row");
+        const aligned = (xs: number[]) =>
+          xs.length > 1 && Math.max(...xs) - Math.min(...xs) <= 1;
+        const edge = list.getBoundingClientRect().right;
+        return (
+          aligned(labels) &&
+          aligned(direct) &&
+          direct[0] - labels[0] >= 12 &&
+          [...list.querySelectorAll("button")].every(
+            (button) => edge - button.getBoundingClientRect().right >= 14,
+          )
+        );
+      }),
+    )
+    .toBe(true);
   await filter.fill("Reactive Strike");
   await expect(menu.getByRole("button", { name: /^Reactive Strike/ })).toBeVisible();
   await filter.fill("Skill feat slots");
@@ -372,13 +404,89 @@ test("Fighter quick-add groups missing connections in inspector order and search
   await menu.getByRole("button", { name: pick, exact: true }).click();
   await expect(card(page, pick)).toBeVisible();
   await expect(card(page, "Fighter")).toHaveAttribute("aria-pressed", "true");
-  await add.click();
+  await expect(menu).toBeVisible();
   await expect(slots).toHaveAttribute("aria-expanded", "true");
   await expect(menu.getByRole("button", { name: /^Class feat · Level/ })).toHaveCount(
     10,
   );
   await expect(menu.getByRole("button", { name: pick, exact: true })).toHaveCount(0);
 });
+
+test("quick-add keeps its first visible position through expansion, repeated adds and search", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1270, height: 800 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const trigger = page.getByRole("button", { name: "Add connections for Fighter" });
+  await expect(trigger).toBeVisible();
+  const frames = await page.evaluateHandle(() => {
+    const samples: { x: number; y: number; empty: boolean }[] = [];
+    let id: number;
+    const sample = () => {
+      const popup = document.querySelector(".progression-graph__quick-popover");
+      if (popup && getComputedStyle(popup).opacity !== "0") {
+        const rect = popup.getBoundingClientRect();
+        const list = popup.querySelector(".progression-graph__next-list");
+        if (rect.width && list)
+          samples.push({
+            x: rect.x,
+            y: rect.y,
+            empty: !list.querySelector("section, [role=status]"),
+          });
+      }
+      id = requestAnimationFrame(sample);
+    };
+    sample();
+    return () => {
+      cancelAnimationFrame(id);
+      return samples;
+    };
+  });
+  await trigger.press("Enter");
+  const menu = page.getByRole("dialog", { name: "Add connections for Fighter" });
+  const search = menu.getByRole("textbox");
+  await expect(search).toBeFocused();
+  const slots = menu.getByRole("button", { name: /^Class feat slots/ });
+  await slots.click();
+  const add = (n: number) =>
+    menu.getByRole("button", { name: "Class feat · Level " + n, exact: true });
+  for (const level of [2, 4, 6]) {
+    await add(level).press("Enter");
+    await expect(add(level + 2)).toBeFocused();
+    await expect(slots).toHaveAttribute("aria-expanded", "true");
+    await expect(slots).toContainText(level / 2 + " of 11 on graph");
+  }
+  await search.fill("Bravery");
+  await menu.getByRole("button", { name: /^Bravery/ }).click();
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Bravery");
+  await expect(menu).toContainText("Added Bravery");
+  await page.keyboard.type("Reactive Strike");
+  await expect(menu.getByRole("button", { name: /^Reactive Strike/ })).toBeVisible();
+  const samples = await frames.evaluate((stop) => stop());
+  expect(samples.length).toBeGreaterThan(1);
+  expect(samples.filter((sample) => sample.empty)).toEqual([]);
+  for (const axis of ["x", "y"] as const) {
+    const values = samples.map((sample) => sample[axis]);
+    expect(Math.max(...values) - Math.min(...values)).toBeLessThanOrEqual(1);
+  }
+  await search.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(trigger).toBeFocused();
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(card(page, "Bravery")).toHaveCount(0);
+  for (const level of [2, 4, 6])
+    await expect(card(page, "Class feat · Level " + level)).toBeVisible();
+});
+
+const stackedCards = (page: Page, level: number) =>
+  page
+    .getByRole("group", { name: "Level " + level + " choices", exact: true })
+    .locator("[data-graph-node]");
+const sharedLine = (page: Page, level: number) =>
+  page
+    .locator("[data-graph-connection]")
+    .filter({ hasText: "Level " + level + " choices" });
 
 test("clicking empty canvas dismisses graph popovers without changing selection", async ({
   page,
@@ -394,19 +502,191 @@ test("clicking empty canvas dismisses graph popovers without changing selection"
   await expect(add).toHaveAttribute("aria-expanded", "false");
 
   const pick = "Class feat · Level 2";
-  await draw(page, pick);
+  await add.click();
+  await page.getByRole("button", { name: /^Class feat slots/ }).click();
+  await button(pick).click();
+  await expect(card(page, pick)).toBeVisible();
+  await button("Close connections").click();
   await card(page, pick).click();
-  await button("Draw members for Options, Level 2").click();
-  const group = button("Level 2 choices · 14 grouped");
-  await group.click();
+  await button("Add connections for " + pick).click();
+  await button("Add 14 for Offers · Level 2").click();
+  await expect(button("Add 14 for Offers · Level 2")).toHaveCount(0);
+  await button("Close connections").click();
+  await button("Hide inspector").click();
+  await expect(stackedCards(page, 2)).toHaveCount(14);
   const nested = button("Add connections for Dueling Parry");
   await nested.click();
   await expect(nested).toHaveAttribute("aria-expanded", "true");
-  await expect(group).toHaveAttribute("aria-expanded", "true");
   await clickOutside();
-  await expect(group).toHaveAttribute("aria-expanded", "false");
+  await expect(nested).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(card(page, pick)).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Fighter quick-add keeps hidden checks and commits a custom set with one Undo", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const opener = button("Add connections for Fighter");
+  await opener.press("Enter");
+  const menu = page.getByRole("dialog", { name: "Add connections for Fighter" });
+  const filter = menu.getByRole("textbox");
+  const select = button("Select multiple");
+  await select.click();
+  await expect(select).toHaveAttribute("aria-pressed", "true");
+  await filter.fill("Bravery");
+  await menu.getByRole("checkbox", { name: /^Bravery/ }).check();
+  const level = "Class feat · Level 14";
+  await filter.fill(level);
+  await menu.getByRole("checkbox", { name: level, exact: true }).check();
+  await expect(menu.getByText("2 selected · 1 hidden")).toBeVisible();
+  await button("Show selected").click();
+  await expect(menu.getByRole("checkbox", { checked: true })).toHaveCount(2);
+  await expect(filter).toHaveValue(level);
+  await button("Back to matches").click();
+  await button("Add 2").click();
+  await expect(select).toHaveAttribute("aria-pressed", "false");
+  await expect(filter).toHaveValue(level);
+  await closeQuick(menu);
+  await expect(card(page, "Bravery")).toBeVisible();
+  await expect(card(page, level)).toBeVisible();
+  await button("Undo graph change").click();
+  await expect(card(page, "Bravery")).toHaveCount(0);
+  await expect(card(page, level)).toHaveCount(0);
+  await opener.click();
+  await expect(select).toHaveAttribute("aria-pressed", "false");
+  await expect(filter).toHaveValue(level);
+});
+
+test("Fighter quick-add adds eight remaining slots without changing an existing feat", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const opener = button("Add connections for Fighter");
+  const menu = page.getByRole("dialog", { name: "Add connections for Fighter" });
+  const slots = menu.getByRole("button", { name: /^Class feat slots/ });
+  const pick = (n: number) => "Class feat · Level " + n;
+  await opener.click();
+  await button("Select multiple").click();
+  await slots.click();
+  for (const level of [2, 8, 10])
+    await menu.getByRole("checkbox", { name: pick(level), exact: true }).check();
+  await expect(
+    menu.getByRole("checkbox", { name: "Select Class feat slots" }),
+  ).toBeChecked({ indeterminate: true });
+  await button("Add 3").click();
+  await expect(slots).toContainText("3 of 11 on graph");
+  await closeQuick(menu);
+  await button("Add connections for " + pick(2)).click();
+  const pool = page.getByRole("dialog", { name: "Add connections for " + pick(2) });
+  await pool.getByRole("textbox").fill("Dueling Parry");
+  await pool.getByRole("button", { name: /^Dueling Parry/ }).click();
+  await expect(card(page, "Dueling Parry")).toBeVisible();
+  await closeQuick(pool);
+  await opener.click();
+  await expect(slots).toContainText("3 of 11 on graph");
+  await button("Add 8 for Class feat slots").click();
+  await expect(slots).toHaveCount(0);
+  await closeQuick(menu);
+  const drawn = page
+    .locator("[data-graph-node]")
+    .and(page.getByRole("button", { name: /^Class feat · Level / }));
+  await expect(drawn).toHaveCount(11);
+  for (const level of [1, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20])
+    await expect(button(pick(level))).toHaveCount(1);
+  await expect(card(page, "Dueling Parry")).toBeVisible();
+  await button("Undo graph change").click();
+  await expect(drawn).toHaveCount(3);
+  for (const level of [2, 8, 10]) await expect(button(pick(level))).toHaveCount(1);
+  await expect(card(page, "Dueling Parry")).toBeVisible();
+});
+
+test("a stacked card opens its own removal menu by keyboard and pointer", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const slot = "Class feat · Level 2";
+  await draw(page, slot);
+  const choices = await openQuick(page, slot);
+  await choices.getByRole("button", { name: "Add 14 for Offers · Level 2" }).click();
+  await expect(stackedCards(page, 2)).toHaveCount(14);
+  await closeQuick(choices);
+  const feat = card(page, "Dueling Parry");
+  const remove = page.getByRole("menuitem", { name: "Remove from graph" });
+  await feat.press("Shift+F10");
+  await expect(remove).toBeVisible();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("ArrowDown");
+  await expect(remove).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(remove).toBeHidden();
+  await expect(feat).toBeFocused();
+  await feat.click({ button: "right" });
+  await remove.click();
+  await expect(feat).toHaveCount(0);
+  await expect(stackedCards(page, 2)).toHaveCount(13);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(stackedCards(page, 2).and(feat)).toHaveCount(1);
+});
+
+test("pans a full level of general feats and adds the prerequisite for Dubious Knowledge", async ({
+  page,
+}) => {
+  const errors: Error[] = [];
+  page.on("pageerror", (error) => errors.push(error));
+  await page.setViewportSize({ width: 909, height: 1103 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const slot = "Fighter · General feat · Level 7";
+  const choices = await openQuick(page, slot);
+  await choices.getByRole("button", { name: /^Offers\b/ }).click();
+  await choices.getByRole("button", { name: "Add 103 for Offers · Level 1" }).click();
+  await expect(stackedCards(page, 1)).toHaveCount(103);
+  await closeQuick(choices);
+
+  // Most of the viewport can be occupied by buttons. A drag over a
+  // card must move the camera without activating the button on release.
+  const feat = card(page, "Dubious Knowledge");
+  await page.keyboard.press("Tab");
+  await feat.focus();
+  await expect(feat).toBeInViewport({ ratio: 0.98 });
+  const drawing = page.locator(".progression-graph__viewport .x6-graph-svg-viewport");
+  const start = (await drawing.getAttribute("transform"))!;
+  const box = (await feat.boundingBox())!;
+  const x = box.x + box.width / 2;
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + (x > 450 ? -70 : 70), y, { steps: 8 });
+  await page.mouse.up();
+  await expect(drawing).not.toHaveAttribute("transform", start);
+  await expect(card(page, slot)).toHaveAttribute("aria-pressed", "true");
+  await feat.click();
+  await expect(feat).toHaveAttribute("aria-pressed", "true");
+
+  const panel = await openQuick(page, "Dubious Knowledge");
+  const requires = panel.getByRole("button", { name: /^Requires/ });
+  await expect(requires).toBeVisible();
+  if ((await requires.getAttribute("aria-expanded")) === "false")
+    await requires.click();
+  const name = "Trained in a skill used to Recall Knowledge";
+  await panel.getByRole("button", { name, exact: true }).click();
+  await expect(stackedCards(page, 1)).toHaveCount(102);
+  await expect(panel).toContainText("Added " + name);
+  await closeQuick(panel);
+  await expect(feat).toBeInViewport({ ratio: 0.98 });
+  await expect(card(page, name)).toBeInViewport({ ratio: 0.98 });
+  const label = card(page, name).getByText(name, { exact: true });
+  expect(await label.evaluate((el) => el.scrollHeight <= el.clientHeight + 1)).toBe(
+    true,
+  );
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(stackedCards(page, 1).and(feat)).toHaveCount(1);
+  await expect(card(page, name)).toHaveCount(0);
+  expect(errors).toEqual([]);
 });
 
 test("scheduled choices retain a member's prerequisites and extract it on drawing an input", async ({
@@ -417,15 +697,23 @@ test("scheduled choices retain a member's prerequisites and extract it on drawin
   const button = (name: string) => page.getByRole("button", { name, exact: true });
   await draw(page, pick);
   await card(page, pick).click();
-  await button("Draw members for Options, Level 8").click();
-  await button("Level 8 choices · 14 grouped").click();
-  await button("Connection to Dueling Riposte").click();
+  await openQuick(page, pick);
+  await button("Add 14 for Offers · Level 8").click();
+  await expect(button("Add 14 for Offers · Level 8")).toHaveCount(0);
+  await button("Close connections").click();
+  await expect(stackedCards(page, 8)).toHaveCount(14);
+  await sharedLine(page, 8).press("Enter");
+  const connections = page.getByRole("dialog", { name: "Connections from " + pick });
+  await connections.getByRole("textbox").fill("Dueling Riposte");
+  await connections
+    .getByRole("button", { name: "Details for Dueling Riposte" })
+    .click();
   await expect(
     page.getByRole("complementary", { name: "Selected graph connection" }),
   ).toContainText("Dueling Parry");
   await button("Back to graph entry").click();
   await expect(card(page, "Dueling Parry")).toHaveCount(0);
-  await button("Level 8 choices · 14 grouped").click();
+  await expect(sharedLine(page, 8)).toBeFocused();
   await button("Add connections for Dueling Riposte").click();
   const panel = page.getByRole("dialog", {
     name: "Add connections for Dueling Riposte",
@@ -434,12 +722,144 @@ test("scheduled choices retain a member's prerequisites and extract it on drawin
     panel.getByRole("heading", { name: "Requires", exact: true }),
   ).toBeVisible();
   await panel.getByRole("button", { name: /^Dueling Parry/ }).click();
-  await expect(button("Level 8 choices · 13 grouped")).toBeVisible();
+  await expect(stackedCards(page, 8)).toHaveCount(13);
   await expect(card(page, "Dueling Parry")).toHaveCount(1);
   await expect(button("Dueling Parry is required by Dueling Riposte")).toHaveCount(1);
 });
 
-test("Fighter group quick-add preserves inspection, connected returns and removal undo", async ({
+test("quick-add fetches later General feats without displacing the open level or exposing partial totals", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const slot = "General feat · Level 3";
+  await draw(page, slot);
+  const offsets: number[] = [];
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/progression/subject", async (route) => {
+    const { read } = route.request().postDataJSON();
+    if (read.kind === "choice_options" && read.offset > 0) {
+      offsets.push(read.offset);
+      await held;
+    }
+    await route.continue();
+  });
+  const panel = await openQuick(page, slot);
+  const firstLevel = panel.getByRole("button", { name: /^Level 1\b/ });
+  const first = panel.getByRole("button", { name: /^Acrobatic Performer/ });
+  try {
+    await expect(firstLevel).toBeVisible();
+    await firstLevel.click();
+    await expect(first).toBeVisible();
+    await first.focus();
+    await expect(first).toBeFocused();
+    await expect(panel).not.toContainText(/72 loaded|Load more/);
+    await expect(
+      panel.getByRole("button", { name: /^Add \d+ for Offers/ }),
+    ).toHaveCount(0);
+    expect(offsets).toEqual([72]);
+  } finally {
+    release();
+  }
+  await expect(
+    panel.getByRole("button", { name: "Add 184 for Offers", exact: true }),
+  ).toBeVisible();
+  expect(offsets).toEqual([72, 144]);
+  await expect(firstLevel).toHaveAttribute("aria-expanded", "true");
+  await expect(first).toBeFocused();
+  await expect(
+    panel.getByRole("button", { name: "Add 15 for Offers · Level 3" }),
+  ).toBeVisible();
+});
+
+test("card chevrons follow available directions and rotate with the graph", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const plus = (name: string) =>
+    page.getByRole("button", { name: "Add connections for " + name, exact: true });
+  const fighter = plus("Fighter");
+  await expect(fighter).toHaveAccessibleDescription("Add downstream connections");
+  const spacing = await fighter.evaluate((button) => {
+    const node = button.closest(".progression-graph__node")!.getBoundingClientRect();
+    const arrow = button
+      .querySelector("[data-direction-hint=down]")!
+      .getBoundingClientRect();
+    const plus = button.querySelector("svg > path")!.getBoundingClientRect();
+    const scale = button.getBoundingClientRect().width / button.offsetWidth;
+    return {
+      inset: (node.right - arrow.right) / scale,
+      gap: (arrow.left - plus.right) / scale,
+    };
+  });
+  expect(spacing.inset).toBeGreaterThanOrEqual(6);
+  expect(spacing.gap).toBeGreaterThanOrEqual(5);
+  const slot = "General feat · Level 3";
+  await draw(page, slot);
+  await draw(page, "Alchemical Crafting", slot);
+  const alchemy = plus("Alchemical Crafting");
+  await expect(alchemy).toHaveAccessibleDescription("Add upstream connections");
+  await expect(alchemy.locator("[data-direction-hint=up]")).toBeVisible();
+  await expect(alchemy.locator("[data-direction-hint=down]")).toHaveCount(0);
+  await page.getByRole("radio", { name: "Top down" }).locator("..").click();
+  await expect(alchemy.locator("svg g")).toHaveAttribute("transform", /^rotate\(90/);
+  await expect(fighter.locator("[data-direction-hint=down]")).toBeVisible();
+  const menu = await openQuick(page, "Alchemical Crafting");
+  await menu.getByRole("button", { name: "Add 1 for Requires" }).click();
+  await expect(plus("Trained in Crafting")).toHaveAccessibleDescription(
+    "Add upstream or downstream connections",
+  );
+});
+
+test("shared line removal confirms beside its trigger and leaves the drawing in place", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const slot = "Class feat · Level 2";
+  await draw(page, slot);
+  const menu = await openQuick(page, slot);
+  await menu.getByRole("button", { name: "Add 14 for Offers · Level 2" }).click();
+  const stack = page.getByRole("group", { name: "Level 2 choices", exact: true });
+  await expect(stackedCards(page, 2)).toHaveCount(14);
+  await closeQuick(menu);
+  const line = sharedLine(page, 2);
+  await line.press("Enter");
+  const remove = page.getByRole("button", {
+    name: /^Remove connections from Class feat/,
+  });
+  const prompt = page.getByRole("alertdialog", { name: "Remove from graph" });
+  const viewport = page.locator(".progression-graph__viewport");
+  const before = await viewport.boundingBox();
+  await remove.click();
+  await expect(prompt).toBeInViewport({ ratio: 1 });
+  await expect(prompt).toContainText("Dueling Parry");
+  const anchor = (await remove.boundingBox())!;
+  const box = (await prompt.boundingBox())!;
+  expect(box.x).toBeLessThan(anchor.x + anchor.width);
+  expect(box.x + box.width).toBeGreaterThan(anchor.x);
+  expect(
+    Math.max(box.y - anchor.y - anchor.height, anchor.y - box.y - box.height),
+  ).toBeLessThan(36);
+  expect(await viewport.boundingBox()).toEqual(before);
+  await prompt.getByRole("button", { name: "Cancel" }).click();
+  await expect(remove).toBeFocused();
+  await expect(stack).toBeVisible();
+  await remove.click();
+  await expect(prompt).toBeVisible();
+  await viewport.click({ position: { x: 12, y: 12 } });
+  await expect(prompt).toHaveCount(0);
+  await expect(stack).toBeVisible();
+  await line.press("Enter");
+  await remove.click();
+  await prompt.getByRole("button", { name: "Remove 14" }).click();
+  await expect(stack).toHaveCount(0);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(stack).toBeVisible();
+});
+
+test("Fighter stacked quick-add preserves inspection, extracts automatically and supports removal undo", async ({
   page,
 }) => {
   await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
@@ -447,31 +867,34 @@ test("Fighter group quick-add preserves inspection, connected returns and remova
   const pick = "Class feat · Level 2";
   await draw(page, pick);
   await card(page, pick).click();
-  await button("Draw members for Options, Level 2").click();
-  const groupAdd = button("Add connections for Level 2 choices");
-  await groupAdd.press("Enter");
+  await openQuick(page, pick);
+  await button("Add 14 for Offers · Level 2").click();
+  await expect(button("Add 14 for Offers · Level 2")).toHaveCount(0);
+  await button("Close connections").click();
+  const parryAdd = button("Add connections for Dueling Parry");
+  await parryAdd.press("Enter");
   const filter = page.getByRole("textbox", { name: "Filter connections" });
   await expect(filter).toBeFocused();
   await filter.fill("Dueling Riposte");
-  await button("Check more members (6 of 14)").click();
   const dialog = page.getByRole("dialog", {
-    name: "Add connections for Level 2 choices",
+    name: "Add connections for Dueling Parry",
   });
   const addition = dialog.getByRole("button", { name: /^Dueling Riposte/ });
-  await expect(addition).toContainText("Level 8 · Leads to 3 options");
-  await expect(addition).toContainText("Shows separately · Dueling Parry");
+  await expect(addition).toContainText("Level 8 · Leads to 3 options", {
+    timeout: 15000,
+  });
+  await expect(addition).not.toContainText("Shows separately");
   await filter.press("Escape");
-  await expect(groupAdd).toBeFocused();
-  await groupAdd.press("Space");
+  await expect(parryAdd).toBeFocused();
+  await parryAdd.press("Space");
   await expect(filter).toHaveValue("Dueling Riposte");
   await addition.click();
-  await expect(button("Level 2 choices · 13 grouped")).toBeVisible();
+  await expect(stackedCards(page, 2)).toHaveCount(13);
+  await expect(filter).toHaveValue("Dueling Riposte");
+  await closeQuick(dialog);
   await expect(card(page, pick)).toHaveAttribute("aria-pressed", "true");
   const parry = card(page, "Dueling Parry");
-  await parry.click({ button: "right" });
-  await page.getByRole("menuitem", { name: "Return to group" }).click();
-  await expect(button("Level 2 choices · 14 grouped")).toBeVisible();
-  await expect(page.locator("[data-member]").filter({ has: parry })).toHaveCount(1);
+  await expect(stackedCards(page, 2).and(parry)).toHaveCount(0);
   const line = button("Dueling Parry is required by Dueling Riposte");
   await expect(line).toHaveCount(1);
   await button("Hide inspector").click();
@@ -486,6 +909,7 @@ test("Fighter group quick-add preserves inspection, connected returns and remova
   await next.click();
   const reflecting = card(page, "Reflecting Riposte");
   await expect(reflecting).toHaveCount(1);
+  await button("Close connections").click();
   const riposte = card(page, "Dueling Riposte");
   await riposte.press("Delete");
   const confirmation = page.getByRole("alertdialog");
@@ -495,14 +919,69 @@ test("Fighter group quick-add preserves inspection, connected returns and remova
   await expect(confirmation).toHaveCount(0);
   await expect(riposte).toBeFocused();
   await riposte.press("Backspace");
-  await confirmation.getByRole("button", { name: "Remove", exact: true }).click();
+  await confirmation.getByRole("button", { name: /^Remove [1-9]\d*$/ }).click();
   await expect(riposte).toHaveCount(0);
   await expect(reflecting).toHaveCount(0);
+  await expect(card(page, pick)).toBeFocused();
   await expect(line).toHaveCount(0);
   await button("Undo graph change").click();
   await expect(line).toHaveCount(1);
   await expect(reflecting).toHaveCount(1);
-  await expect(page.locator("[data-member]").filter({ has: parry })).toHaveCount(1);
+  await expect(stackedCards(page, 2).and(parry)).toHaveCount(0);
+});
+
+test("removing a shared branch leaves both groups and the affected cards visible for confirmation", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1610, height: 960 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const fit = button("Fit View");
+  for (const level of [2, 8]) {
+    const slot = "Class feat · Level " + level;
+    await draw(page, slot, "Fighter");
+    await fit.click();
+    await openQuick(page, slot);
+    await button("Add 14 for Offers · Level " + level).click();
+    await expect(stackedCards(page, level)).toHaveCount(14);
+    await button("Close connections").click();
+    await fit.click();
+  }
+  await draw(page, "Dueling Riposte", "Dueling Parry");
+  await fit.click();
+  await draw(page, "Reflecting Riposte", "Dueling Riposte");
+  await fit.click();
+  for (const level of [2, 8]) await expect(stackedCards(page, level)).toHaveCount(13);
+  await card(page, "Dueling Riposte").press("Delete");
+  const prompt = page.getByRole("alertdialog");
+  await expect(prompt).not.toContainText("Returns to group");
+  await expect(prompt).toContainText("Keeps Dueling Parry, Class feat · Level 8");
+  await expect
+    .poll(() =>
+      prompt.evaluate((el) => {
+        const rect = el.closest(".ant-popover")!.getBoundingClientRect();
+        return [
+          ...document.querySelectorAll(
+            ".progression-graph__viewport .progression-graph__node",
+          ),
+        ]
+          .filter((node) => {
+            const card = node.getBoundingClientRect();
+            return (
+              card.left < rect.right &&
+              card.right > rect.left &&
+              card.top < rect.bottom &&
+              card.bottom > rect.top
+            );
+          })
+          .map((node) => node.textContent);
+      }),
+    )
+    .toEqual([]);
+  await button("Remove 4").click();
+  await expect(stackedCards(page, 2)).toHaveCount(14);
+  await expect(stackedCards(page, 8)).toHaveCount(13);
+  await expect(card(page, "Dueling Riposte")).toHaveCount(0);
 });
 
 test("Fighter groups drawn options, extracts a branch and restores its exact selection", async ({
@@ -512,24 +991,15 @@ test("Fighter groups drawn options, extracts a branch and restores its exact sel
   const pick = "Class feat · Level 2";
   await draw(page, pick);
   await card(page, pick).click();
-  await inspector(page)
-    .getByRole("button", { name: "Draw members for Options, Level 2", exact: true })
-    .click();
-  const group = (count: number) =>
-    page.getByRole("button", {
-      name: "Level 2 choices · " + count + " grouped",
-      exact: true,
-    });
-  const members = page.getByRole("dialog", { name: /Level 2 choices/ });
-  const parry = page.getByRole("button", {
-    name: "Dueling Parry, Level 2",
-    exact: true,
-  });
+  const pool = await openQuick(page, pick);
+  await pool.getByRole("button", { name: "Add 14 for Offers · Level 2" }).click();
+  const members = page.getByRole("group", { name: "Level 2 choices", exact: true });
+  const parry = card(page, "Dueling Parry");
   const riposte = card(page, "Dueling Riposte");
-  await expect(group(14)).toBeVisible();
-  await expect(parry).toHaveCount(0);
-  await group(14).press("Enter");
-  await expect(members.getByRole("listitem")).toHaveCount(14);
+  await expect(stackedCards(page, 2)).toHaveCount(14);
+  await closeQuick(pool);
+  await expect(parry).toBeInViewport();
+  const before = await parry.boundingBox();
   await members
     .getByRole("button", { name: "Add connections for Dueling Parry" })
     .click();
@@ -543,38 +1013,66 @@ test("Fighter groups drawn options, extracts a branch and restores its exact sel
     members.getByRole("button", { name: "Add connections for Dueling Parry" }),
   ).toBeFocused();
   await parry.click();
-  await expect(members).toBeHidden();
-  await draw(page, "Dueling Riposte");
-  await expect(group(13)).toBeVisible();
+  await expect(members).toBeVisible();
+  expect(await parry.boundingBox()).toEqual(before);
+  await expect(inspector(page)).toContainText("Dueling Parry");
+  await openQuick(page, "Dueling Parry");
+  const search = quick.getByRole("textbox");
+  await search.fill("Dueling Riposte");
+  const option = quick.getByRole("button", { name: /^Dueling Riposte/ });
+  await expect(option).toBeVisible();
+  const position = await quick.boundingBox();
+  await option.click();
+  await expect(stackedCards(page, 2)).toHaveCount(13);
   await expect(parry).toHaveCount(1);
   await expect(riposte).toHaveCount(1);
+  // The opener moved out of the stack with its card.
+  await expect(search).toBeFocused();
+  await expect(search).toHaveValue("Dueling Riposte");
+  await expect(quick).toContainText("Added Dueling Riposte");
+  expect(await quick.boundingBox()).toMatchObject({ x: position!.x, y: position!.y });
+  await search.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Add connections for Dueling Parry" }),
+  ).toBeFocused();
   const connector = page.getByRole("button", {
     name: "Dueling Parry is required by Dueling Riposte",
     exact: true,
   });
   await expect(connector).toHaveCount(1);
-  await inspector(page)
-    .getByRole("button", { name: "Remove from graph for Required by", exact: true })
-    .click();
-  await page
-    .getByRole("alertdialog")
-    .getByRole("button", { name: "Remove", exact: true })
-    .click();
-  await expect(group(14)).toContainText("Dueling Parry");
-  await expect(parry).toHaveCount(0);
+  await riposte.press("Delete");
+  await expect(stackedCards(page, 2).and(parry)).toHaveCount(1);
+  await expect(parry).toHaveAttribute("aria-pressed", "true");
   await expect(connector).toHaveCount(0);
   await expect(riposte).toHaveCount(0);
-  await group(14).press("Space");
-  await expect(parry).toBeFocused();
-  await parry.press("Escape");
-  await expect(group(14)).toBeFocused();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
   await page.getByRole("button", { name: "Undo graph change", exact: true }).click();
-  await expect(group(13)).toBeVisible();
+  await expect(stackedCards(page, 2)).toHaveCount(13);
   await expect(connector).toHaveCount(1);
   await riposte.click();
-  await draw(page, "Reflecting Riposte");
+  await expect(riposte).toHaveAttribute("aria-pressed", "true");
+  await draw(page, "Reflecting Riposte", "Dueling Riposte");
   await expect(card(page, "Reflecting Riposte")).toHaveCount(1);
   for (const input of ["Dueling Riposte", "Twin Riposte", "Mirror Shield"])
     await expect(card(page, input)).toHaveCount(1);
-  await expect(group(13)).toBeVisible();
+  await expect(stackedCards(page, 2)).toHaveCount(13);
+});
+
+test("large General feat stacks keep every card reachable and undo as one change", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const slot = "General feat · Level 3";
+  await draw(page, slot);
+  const menu = await openQuick(page, slot);
+  await menu.getByRole("button", { name: "Add 184 for Offers", exact: true }).click();
+  const visible = page.locator(".progression-graph__choices [data-graph-node]");
+  await expect(visible).toHaveCount(184);
+  await closeQuick(menu);
+  await visible.last().press("Enter");
+  await expect(visible.last()).toBeInViewport({ ratio: 1 });
+  await expect(visible.last()).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(visible).toHaveCount(0);
+  await expect(card(page, slot)).toHaveCount(1);
 });

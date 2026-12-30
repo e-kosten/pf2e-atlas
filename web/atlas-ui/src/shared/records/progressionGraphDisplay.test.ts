@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   displayGraph,
-  locateRowPorts,
+  displayedCard,
+  separateStacks,
   type DisplayGraph,
 } from "./progressionGraphDisplay";
 import type { GraphContents, GraphRelation } from "./progressionGraphModel";
@@ -49,73 +50,47 @@ function siblings(...ids: string[]) {
 
 describe("Drawn terminal siblings", () => {
   it.each(["left-to-right", "top-down"] as const)(
-    "retains an explicit connected return on its own port %s",
+    "extracts and restores individual targets without placement state %s",
     async (orientation) => {
-      const data = siblings("a", "b", "c", "d");
+      const data = siblings("d", "a", "c", "b");
       const graph = { anchor: "slot" };
       const initial = displayGraph(graph, data, data);
-      const home = initial.homes!.get("a")!;
+      const group = [...initial.relations.values()][0].target;
       data.items.set("next", { kind: "record", label: "Next" });
       data.relations.set("branch", offer("a", "next", "branch"));
-      const out = displayGraph(graph, data, data, "slot", initial.homes);
+      const out = displayGraph(graph, data, data);
       expect(out.items.has("a")).toBe(true);
-      const returned = displayGraph(
-        graph,
-        data,
-        data,
-        "slot",
-        new Map(out.homes).set("a", { ...home, placement: "return" }),
+      expect(out.relations.get("branch")?.source).toBe("a");
+      data.relations.delete("branch");
+      data.items.delete("next");
+      const returned = displayGraph(graph, data, data);
+      expect(returned).toEqual(initial);
+      expect(separateStacks(returned)?.relations).toEqual(data.relations);
+      const boxes = new Map(
+        ["a", "b", "c", "d"].map((id, i) => [
+          id,
+          { x: 10, y: 30 + i * 50, width: 200, height: 44 },
+        ]),
       );
-      expect(returned.items.has("a")).toBe(false);
-      expect(returned.relations.get("branch")).toMatchObject({
-        source: home.bucket,
-        fromRow: "a",
-      });
       const sizes = sizeForGraphLayout(
-        new Map(
-          [...returned.items.keys()].map((id) => [
-            id,
-            {
-              width: 170,
-              height: 120,
-              rows:
-                id === home.bucket
-                  ? new Map([
-                      ["", 38],
-                      ["a", 99],
-                    ])
-                  : undefined,
-            },
-          ]),
-        ),
+        new Map([
+          ["slot", { width: 160, height: 50 }],
+          [group, { width: 220, height: 240, memberBoxes: boxes }],
+        ]),
         orientation,
       );
-      const logical = await arrangeDrawing(
-        locateRowPorts(returned, sizes, orientation === "left-to-right"),
-        sizes,
-        { anchor: "slot" },
-      );
-      expect(logical).toBeDefined();
+      const logical = await arrangeDrawing(returned, sizes, {
+        anchor: "slot",
+        orientation,
+      });
       const layout = orientGraphLayout(logical!, orientation);
-      const block = layout.nodes.find((n) => n.id === home.bucket)!;
-      expect(layout.edges.find((e) => e.id === "branch")!.data!.route![0].y).toBe(
-        block.position.y + 99,
-      );
+      const block = layout.nodes.find((n) => n.id === group)!;
+      expect(displayedCard(layout, "d")).toMatchObject({
+        id: "d",
+        position: { x: block.position.x + 10, y: block.position.y + 180 },
+        size: { width: 200, height: 44 },
+      });
       expect(connectorConflict(layout)).toBeUndefined();
-      data.relations.delete("branch");
-      expect(
-        displayGraph(graph, data, data, "slot", returned.homes).homes?.get("a")
-          ?.placement,
-      ).toBeUndefined();
-      expect(
-        displayGraph(
-          graph,
-          data,
-          data,
-          "slot",
-          new Map(initial.homes).set("a", { ...home, placement: "separate" }),
-        ).items.has("a"),
-      ).toBe(true);
     },
   );
   it("keeps individual identities, hoists a shared member until its final use disappears, and regroups at a cut", () => {

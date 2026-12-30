@@ -24,6 +24,7 @@ export function rememberGraphOrientation(orientation: GraphOrientation) {
 const swapPoint = ({ x, y }: GraphPoint): GraphPoint => ({ x: y, y: x });
 const swapSize = ({ width, height, ...rest }: CardSize): CardSize => ({
   ...rest,
+  ...(rest.shapes && { shapes: rest.shapes.map(swapSize) }),
   width: height,
   height: width,
 });

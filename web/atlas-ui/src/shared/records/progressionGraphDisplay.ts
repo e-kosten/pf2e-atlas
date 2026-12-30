@@ -1,4 +1,4 @@
-import { isScheduledMember } from "./progressionGraphModel";
+import { isScheduledMember, subjectId } from "./progressionGraphModel";
 import type {
   GraphContents,
   GraphItem,
@@ -7,14 +7,8 @@ import type {
 } from "./progressionGraphModel";
 import { connectionTreatment } from "./progressionGraphPresentation";
 import { routeLevel } from "./progressionAccessPresentation";
-import type { GraphLayout } from "./progressionGraphLayout";
+import type { GraphLayout, ProgressionNode } from "./progressionGraphLayout";
 
-export type GroupHome = {
-  relation: string;
-  bucket: string;
-  placement?: "separate" | "return";
-};
-export type GroupHomes = ReadonlyMap<string, GroupHome>;
 export type DrawnMember = {
   connected?: boolean;
   item: GraphItem;
@@ -24,6 +18,8 @@ export type DrawnGroup = {
   kind: "group";
   label: string;
   members: DrawnMember[];
+  /** A schedule keeps individual outgoing ports for its slots. */
+  schedule?: true;
 };
 export type DisplayItem = GraphItem | DrawnGroup;
 export type DisplayRelation = GraphRelation & {
@@ -35,7 +31,6 @@ export type DisplayRelation = GraphRelation & {
 };
 export type RowPort = { axis: "x" | "y"; center: number };
 export type DisplayGraph = {
-  homes?: GroupHomes;
   items: ReadonlyMap<string, DisplayItem>;
   relations: ReadonlyMap<string, DisplayRelation>;
 };
@@ -124,63 +119,145 @@ function bucket(item: GraphItem, edge: GraphRelation) {
   }
 }
 
-/** Group only terminal siblings. Degree in the simplified drawing alone
+// The service identifies scheduled picks on the provider's decision page.
+// Never infer a schedule from the visible title or from a generic offer limit.
+function scheduledPick(item: GraphItem, edge: GraphRelation) {
+  const route = edge.access?.[0];
+  if (
+    item.target?.kind !== "choice" ||
+    item.step ||
+    item.decision ||
+    item.hiddenInputs ||
+    item.distinction ||
+    item.qualifications?.length ||
+    item.optionCount != null ||
+    item.level != null ||
+    item.rank != null ||
+    !item.label ||
+    (item.origins?.length ?? 0) > 1 ||
+    (item.arrivals?.length ?? 0) > 1 ||
+    (item.visitLabel && !item.omitSourceOnCard) ||
+    item.offerMaximum == null ||
+    !Number.isInteger(item.offerMaximum) ||
+    edge.access?.length !== 1 ||
+    !edge.accessOnly ||
+    edge.reference ||
+    edge.qualified ||
+    edge.alternative ||
+    edge.leg ||
+    edge.distinction ||
+    edge.contributions ||
+    edge.optionRequirements?.length ||
+    edge.witnesses ||
+    route?.kind !== "build_link" ||
+    route.role !== "decision" ||
+    !route.scheduleGroup ||
+    route.scheduleIndex == null ||
+    route.notes?.length ||
+    !route.id ||
+    (route.path &&
+      (route.path.anchor !== edge.source ||
+        route.path.witness !== route.id ||
+        route.path.via ||
+        route.path.evidence))
+  )
+    return;
+  return {
+    key: JSON.stringify([
+      "schedule",
+      edge.source,
+      route.path && subjectId(route.path.owner),
+      route.scheduleGroup,
+    ]),
+    label: route.scheduleGroup,
+    index: route.scheduleIndex,
+    witness: route.id,
+  };
+}
+
+type ScheduledPick = NonNullable<ReturnType<typeof scheduledPick>> & DrawnMember;
+
+function groupSchedules(
+  byOffer: Map<string, ScheduledPick[]>,
+  groups: Map<string, DrawnGroup>,
+) {
+  for (const [key, entries] of byOffer) {
+    // Only replace individual cards when a level identifies exactly one slot.
+    if (
+      entries.length < 3 ||
+      new Set(entries.map((e) => e.item.offerMaximum)).size !== entries.length ||
+      new Set(entries.map((e) => e.index)).size !== entries.length ||
+      new Set(entries.map((e) => e.witness)).size !== entries.length ||
+      new Set(entries.map((e) => e.item.label)).size !== entries.length
+    )
+      continue;
+    entries.sort((a, b) => a.index - b.index);
+    groups.set(key, {
+      kind: "group",
+      label: entries[0].label,
+      schedule: true,
+      members: entries,
+    });
+  }
+}
+
+/** Only terminal answers may share a stack. Scheduled picks keep individual endpoints. Degree in the simplified drawing alone
  * cannot rule out a second support hidden behind a proven chain. */
 export function displayGraph(
   graph: Pick<GraphModel, "anchor" | "comparisonRoots">,
   contents: GraphContents,
   canvas: GraphContents,
   origin = graph.anchor,
-  previous: GroupHomes = new Map(),
 ): DisplayGraph {
   // Pruning moves the model anchor to the cut. The original root stays
   // explicit, but the newly terminal cut may now belong in a group.
-  const keep = new Set([origin, ...(graph.comparisonRoots ?? [])]);
-  const incoming = new Map<string, GraphRelation>();
-  for (const edge of contents.relations.values()) {
-    keep.add(edge.source);
-    if (incoming.has(edge.target)) keep.add(edge.target);
-    incoming.set(edge.target, edge);
-  }
   const groups = new Map<string, DrawnGroup>();
-  const homes = new Map<string, GroupHome>();
+  const schedules = new Map<string, ScheduledPick[]>();
+  const sources = new Set<string>();
+  const incoming = new Map<string, string | undefined>();
+  for (const { id, source, target } of contents.relations.values()) {
+    sources.add(source);
+    incoming.set(target, incoming.has(target) ? undefined : id);
+  }
   for (const relation of canvas.relations.values()) {
     const { target } = relation;
     if (target === origin || graph.comparisonRoots?.has(target)) continue;
     const item = canvas.items.get(target)!;
-    const prior = previous.get(target);
-    const simple = !keep.has(target) && incoming.get(target)?.id === relation.id;
-    // A connected row can only be returned to a previously verified home.
-    // A second arrival can add context to an item without changing its original offer.
-    if (!simple && prior?.relation !== relation.id) continue;
-    const match = bucket(
-      simple
-        ? item
-        : { ...item, arrivals: undefined, origins: undefined, distinction: undefined },
-      relation,
-    );
+    const single = incoming.get(target) === relation.id;
+    if (single && item.kind === "condition") {
+      const pick = scheduledPick(item, relation);
+      if (pick) {
+        const entries = schedules.get(pick.key) ?? [];
+        entries.push({ ...pick, item, relation, connected: sources.has(target) });
+        schedules.set(pick.key, entries);
+      }
+      continue;
+    }
+    if (!single || sources.has(target)) continue;
+    const match = bucket(item, relation);
     if (!match) continue;
     const id = JSON.stringify(["drawn", ...match.key]);
-    const same = prior?.bucket === id && prior.relation === relation.id;
-    if (!simple && !same) continue;
-    const placement =
-      same && (!simple || prior.placement === "separate") ? prior.placement : undefined;
-    const home = { relation: relation.id, bucket: id, placement };
-    if (same) homes.set(target, home);
-    if (placement === "separate" || (!simple && placement !== "return")) continue;
     const group = groups.get(id) ?? { kind: "group", label: match.label, members: [] };
-    group.members.push({ item, relation, connected: !simple });
+    group.members.push({ item, relation });
     groups.set(id, group);
   }
+  groupSchedules(schedules, groups);
   const items = new Map<string, DisplayItem>(canvas.items);
   const relations = new Map<string, DisplayRelation>(canvas.relations);
   const representatives = new Map<string, string>();
   for (const [id, group] of groups) {
     if (group.members.length < 3) continue;
+    if (!group.schedule) {
+      // Separate additions can arrive in any order. Match the alphabetical
+      // catalog within one verified level, with a stable tie for homonyms.
+      group.members.sort(
+        (a, b) =>
+          a.item.label.localeCompare(b.item.label) ||
+          a.relation.target.localeCompare(b.relation.target),
+      );
+    }
     for (const { relation } of group.members) {
       const { target } = relation;
-      if (!homes.has(target))
-        homes.set(target, { relation: relation.id, bucket: id, placement: undefined });
       representatives.set(target, id);
       items.delete(target);
       relations.delete(relation.id);
@@ -207,7 +284,51 @@ export function displayGraph(
       toRow: target ? edge.target : undefined,
     });
   }
-  return homes.size ? { items, relations, homes } : { items, relations };
+  return { items, relations };
+}
+
+/** Restore exact individual endpoints. A choice stack may itself be fed
+ * by a slot in a schedule that remains compact. */
+export function separateStacks(
+  graph: DisplayGraph,
+  separate: (group: DrawnGroup) => boolean = () => true,
+): DisplayGraph | undefined {
+  const removed = new Set<string>();
+  const items = new Map(graph.items);
+  for (const [id, item] of graph.items) {
+    if (item.kind !== "group" || !separate(item)) continue;
+    removed.add(id);
+    items.delete(id);
+    for (const member of item.members) items.set(member.relation.target, member.item);
+  }
+  if (!removed.size) return;
+  const relations = new Map<string, DisplayRelation>();
+  for (const [id, edge] of graph.relations) {
+    const fromSlot = edge.fromRow && !removed.has(edge.source);
+    if (edge.group && removed.has(edge.target)) {
+      for (const { relation } of edge.group.members) {
+        relations.set(
+          relation.id,
+          fromSlot
+            ? {
+                ...relation,
+                source: edge.source,
+                fromRow: edge.fromRow,
+                fromPort: edge.fromPort,
+              }
+            : relation,
+        );
+      }
+    } else if (edge.fromRow && removed.has(edge.source)) {
+      relations.set(id, {
+        ...edge,
+        source: edge.fromRow,
+        fromRow: undefined,
+        fromPort: undefined,
+      });
+    } else relations.set(id, edge);
+  }
+  return { items, relations };
 }
 
 /** Attach measured row coordinates in the same logical axes as placement. */
@@ -220,7 +341,12 @@ export function locateRowPorts(
   const relations = new Map<string, DisplayRelation>();
   const locate = (id: string, member?: string): RowPort | undefined => {
     const center = sizes.get(id)?.rows?.get(member ?? "");
-    if (center !== undefined) return { axis: across ? "x" : "y", center };
+    const item = graph.items.get(id);
+    if (center !== undefined)
+      return {
+        axis: across || (item?.kind === "group" && item.schedule) ? "x" : "y",
+        center,
+      };
   };
   for (const [key, edge] of graph.relations)
     relations.set(key, {
@@ -235,12 +361,27 @@ export function displayedTreatment(edge: DisplayRelation) {
   return connectionTreatment(edge.group?.members[0].relation ?? edge);
 }
 
-export function displayedCard(layout: GraphLayout, id: string) {
-  return layout.nodes.find(
+export function displayedCard(
+  layout: GraphLayout,
+  id: string,
+): ProgressionNode | undefined {
+  const node = layout.nodes.find(
     (n) =>
       n.id === id ||
       (n.data.kind === "group" && n.data.members.some((m) => m.relation.target === id)),
   );
+  if (node?.data.kind !== "group") return node;
+  const slot = node.size.memberBoxes?.get(id);
+  const member = node.data.members.find((m) => m.relation.target === id);
+  if (!slot || !member) return node;
+  // Use the individual target even when the stack spans several screens.
+  return {
+    id,
+    data: member.item,
+    ariaLabel: member.item.label,
+    position: { x: node.position.x + slot.x, y: node.position.y + slot.y },
+    size: { width: slot.width, height: slot.height },
+  };
 }
 
 export function displayedConnector(layout: GraphLayout, id: string) {

@@ -279,12 +279,26 @@ export function providerChoice(
     const drawn =
       step &&
       to.origins?.find(
-        ({ path }) =>
+        ({ path, scheduleGroup }) =>
           path.anchor === source &&
-          path.evidence?.kind === "offer" &&
-          path.evidence.step.offer === step.offer &&
-          path.evidence.predecessor === prior &&
-          path.witness === offer.witness,
+          ((path.evidence?.kind === "offer" &&
+            path.evidence.step.offer === step.offer &&
+            path.evidence.predecessor === prior &&
+            path.witness === offer.witness) ||
+            // A class schedule names the pick with its opaque choice key.
+            // Its reverse provider carries the evaluated offer as witness.
+            // Match only the same pick and exact provider on that card.
+            (!!scheduleGroup &&
+              !!step.scheduled &&
+              !prior &&
+              !row.via &&
+              !comparison &&
+              !path.evidence &&
+              offer.subject.kind === "choice" &&
+              path.witness === offer.subject.key &&
+              offer.witness === step.offer &&
+              path.owner.kind === "record" &&
+              path.owner.record_key === step.provider)),
       );
     const id =
       drawn?.path.id ??
@@ -370,7 +384,7 @@ export function scanBranch(
   context?: ProgressionPathContextView,
   arrival?: Arrival,
   traversal?: "drawn_consequences",
-  pages = Infinity,
+  followPages = true,
 ) {
   let prerequisites: readonly ProgressionRequirementView[] | undefined;
   const choices = new Map<string, GraphChoice>();
@@ -385,26 +399,27 @@ export function scanBranch(
   let options: ProgressionAccessPageView | undefined;
   let related: ProgressionLinkView[] | undefined;
   let qualifications: string[] | undefined;
-  let continuations = 0;
-  let more = false;
+  const complete = new Set<BranchFamily>();
+  let waiting = false;
   function cached(read: BranchRead, offset: number) {
-    if (offset > 0 && ++continuations > pages) {
-      more = true;
-      pending = true;
-      return;
-    }
     const query = client.getQueryState<CachedBranch, Error>(read.queryKey);
     if (isArtifactGenerationChanged(query?.error)) {
-      pending = true;
+      waiting = pending = true;
       reads.push(read);
       return;
     }
     if (query?.data) return query.data;
+    // A closed picker can reuse a verified later page for a direction hint.
+    // Only an active reader or picker requests the next missing page.
+    if (offset > 0 && !followPages) {
+      pending = true;
+      return;
+    }
     if (query?.status === "error" && query.fetchStatus !== "fetching") {
       error ??= query.error ?? undefined;
       retries.push(read);
     } else {
-      pending = true;
+      waiting = pending = true;
       if (inspect || traversal || offset === 0) reads.push(read);
     }
   }
@@ -491,7 +506,10 @@ export function scanBranch(
       collect(page);
       try {
         const next = continuation(page, offset);
-        if (next == null) break;
+        if (next == null) {
+          complete.add(family);
+          break;
+        }
         offset = next;
       } catch (continuationError) {
         error ??= asError(continuationError);
@@ -611,7 +629,9 @@ export function scanBranch(
     related,
     qualifications,
     optionInstructions: options?.instructions,
-    more,
+    waiting,
+    graphComplete: complete.has("graph"),
+    requirementsComplete: complete.has("requirements"),
     pending,
     error,
     reads,
@@ -632,7 +652,7 @@ export function scanVisits(
   context?: ProgressionPathContextView,
   ambiguous = false,
   activeOffer?: string,
-  pages = Infinity,
+  followPages = true,
 ) {
   const arrivals = item.arrivals ?? [];
   const current =
@@ -649,7 +669,7 @@ export function scanVisits(
     context,
     current,
     undefined,
-    pages,
+    followPages,
   );
   const compareMembers =
     ambiguous &&
@@ -679,9 +699,10 @@ export function scanVisits(
       undefined,
       arrival,
       undefined,
-      pages,
+      followPages,
     );
-    scan.more ||= peer.more;
+    scan.waiting ||= peer.waiting;
+    scan.graphComplete &&= peer.graphComplete;
     scan.reads.push(...peer.reads);
     scan.retries.push(...peer.retries);
     scan.pending ||= peer.pending;

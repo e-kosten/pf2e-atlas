@@ -1,5 +1,7 @@
+import { QuickAdd } from "./ProgressionGraphEdits";
+import type { GraphLayout } from "./progressionGraphLayout";
 import { deferred } from "../../test/deferred";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { loadProgression } from "./recordExploreQueries";
 import { workspaceRoot } from "./ProgressionWorkspace";
 import { AtlasApiError } from "../../api/atlasApi";
@@ -60,7 +62,14 @@ vi.mock("../../api/atlasApi", async (original) => ({
 }));
 vi.mock("./ProgressionGraphCanvas", () => ({
   ignorePointerFocusForTooltip: () => {},
-  ProgressionGraphCanvas: () => null,
+  restoreGraphCardFocus: (button: HTMLElement) => button.focus(),
+  ProgressionGraphCanvas: ({ layout }: { layout: GraphLayout }) => (
+    <div data-testid="painted-graph">
+      {layout.nodes.map(({ id, data }) => (
+        <QuickAdd id={id} label={data.label} key={id} />
+      ))}
+    </div>
+  ),
 }));
 vi.mock("./progressionGraphCards", () => ({
   measureProgressionCards: async ({ items }: GraphContents) =>
@@ -407,60 +416,44 @@ describe("contributed choices", () => {
       </QueryClientProvider>,
     );
     try {
-      const item = await screen.findByRole("button", {
-        name: "Draw Imaginary Weapon in graph",
-      });
-      expect(
-        screen.queryByRole("button", {
-          name: "Draw on graph for Psi Development with The Tangible Dream",
-        }),
-      ).not.toBeInTheDocument();
-      expect(item).toHaveFocus();
-      finish();
-      await screen.findByRole("button", {
-        name: "Draw on graph for Psi Development with The Tangible Dream",
-      });
-      expect(screen.getAllByText(instruction)).toHaveLength(1);
-      expect(
-        screen.getAllByRole("button", { name: "Draw Imaginary Weapon in graph" }),
-      ).toHaveLength(1);
-      expect(screen.getAllByText(new RegExp(restriction))).toHaveLength(1);
-      expect(
-        screen.getByRole("button", { name: "Draw Figment in graph" }),
-      ).toBeEnabled();
       const scope = "Psi Development with The Tangible Dream";
-      const progress = screen.getByText("0 of 3 on graph");
-      const header = screen.getByRole("heading", { name: scope + " (3)" });
-      expect(header).not.toContainElement(progress);
-      expect(header).toContainElement(
-        screen.getByRole("link", { name: "Read The Tangible Dream" }),
-      );
-      expect(screen.getAllByRole("group", { name: /Graph actions for/ })).toHaveLength(
+      const add = (count: number) => "Add " + count + " for " + scope;
+      const item = await screen.findByRole("button", { name: /^Imaginary Weapon/ });
+      expect(screen.queryByRole("button", { name: add(3) })).not.toBeInTheDocument();
+      await waitFor(() => expect(item).toHaveFocus());
+      finish();
+      await screen.findByRole("button", { name: add(3) });
+      expect(screen.getAllByText(instruction)).toHaveLength(1);
+      expect(screen.getAllByRole("button", { name: /^Imaginary Weapon/ })).toHaveLength(
         1,
       );
+      expect(screen.getAllByText(new RegExp(restriction))).toHaveLength(1);
+      expect(screen.getByRole("button", { name: /^Figment/ })).toBeEnabled();
+      const group = screen.getByRole("region", { name: scope });
+      expect(within(group).getByText("3 available")).toBeInTheDocument();
+      expect(
+        within(group).getByRole("link", { name: "Read The Tangible Dream" }),
+      ).toBeInTheDocument();
       fireEvent.click(item);
+      await screen.findByRole("button", { name: "Inspect connections" });
+      expect(
+        screen.getByRole("button", { name: "Add connections for Psi Development" }),
+      ).toHaveAttribute("aria-expanded", "true");
+      const partial = await screen.findByRole("region", { name: scope });
+      expect(within(partial).getByText("1 of 3 on graph")).toBeInTheDocument();
+      expect(
+        within(partial).queryByRole("button", { name: /^Imaginary Weapon/ }),
+      ).not.toBeInTheDocument();
+      fireEvent.click(within(partial).getByRole("button", { name: add(2) }));
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: add(2) })).not.toBeInTheDocument(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Close connections" }));
       await waitFor(() =>
         expect(
-          screen.getByRole("button", { name: "Follow Imaginary Weapon in graph" }),
-        ).toBeEnabled(),
+          screen.queryByRole("button", { name: "Add connections for Psi Development" }),
+        ).not.toBeInTheDocument(),
       );
-      await screen.findByText("1 of 3 on graph");
-      expect(screen.getAllByRole("group", { name: /Graph actions for/ })).toHaveLength(
-        1,
-      );
-      const remove = "Remove from graph for " + scope;
-      expect(screen.getByRole("button", { name: remove })).toBeEnabled();
-      fireEvent.click(
-        screen.getByRole("button", { name: "Draw remaining for " + scope }),
-      );
-      await screen.findByText("3 of 3 on graph");
-      expect(screen.getAllByRole("group", { name: /Graph actions for/ })).toHaveLength(
-        1,
-      );
-      expect(screen.getByRole("button", { name: remove })).toBeEnabled();
-      expect(
-        screen.queryByRole("button", { name: "Draw remaining for " + scope }),
-      ).not.toBeInTheDocument();
     } finally {
       finish();
       mounted.unmount();
@@ -525,9 +518,12 @@ describe("contributed choices", () => {
       </QueryClientProvider>,
     );
     try {
-      const draw = await screen.findByRole("button", {
-        name: "Draw Psi Development in graph",
-      });
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Add connections for Imaginary Weapon",
+        }),
+      );
+      const draw = await screen.findByRole("button", { name: /^Psi Development/ });
       expect(
         getProgression.mock.calls.some(
           ([request]) => request.record_key === provider.label,
@@ -535,25 +531,42 @@ describe("contributed choices", () => {
       ).toBe(false);
       expect(screen.queryByText("0 of 1 on graph")).not.toBeInTheDocument();
       expect(
-        screen.queryByRole("button", {
-          name: "Draw on graph for Psi Development with The Tangible Dream",
-        }),
+        screen.queryByRole("button", { name: /Add 1 for/ }),
       ).not.toBeInTheDocument();
-      expect(screen.getByText("Mind chosen at Psychic Dedication")).toBeVisible();
+      expect(screen.getByText("Mind chosen at Psychic Dedication")).toBeInTheDocument();
       expect(screen.queryByText("Use your dedication mind.")).not.toBeInTheDocument();
       fireEvent.click(draw);
-      const focused = await screen.findByRole("button", {
-        name: "Follow Imaginary Weapon in graph",
+      const details = await screen.findByRole("complementary", {
+        name: "Selected graph connection",
       });
-      await waitFor(() => expect(focused).toHaveFocus());
-      const remove = await screen.findByRole("button", {
-        name: "Remove from graph for Psi Development with The Tangible Dream",
+      await waitFor(() =>
+        expect(within(details).getByRole("heading", { level: 4 })).toHaveFocus(),
+      );
+      expect(details).toHaveTextContent("Imaginary Weapon");
+      expect(details).toHaveTextContent("The Tangible Dream");
+      fireEvent.click(
+        within(details).getByRole("button", { name: /Remove connection/ }),
+      );
+      const prompt = await screen.findByRole("alertdialog", {
+        name: "Remove from graph",
       });
-      fireEvent.click(remove);
-      expect(await screen.findByText(/Removes Imaginary Weapon/)).toBeVisible();
-      fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+      expect(prompt).toHaveAccessibleDescription(
+        "Removes Psi Development, The Tangible Dream, Second psi cantrip Keeps Imaginary Weapon",
+      );
+      expect(within(prompt).getByRole("button", { name: "Cancel" })).toHaveFocus();
+      fireEvent.click(within(prompt).getByRole("button", { name: "Remove 3" }));
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("button", { name: "Add connections for Psi Development" }),
+        ).not.toBeInTheDocument(),
+      );
+      fireEvent.click(
+        await screen.findByRole("button", {
+          name: "Add connections for Imaginary Weapon",
+        }),
+      );
       expect(
-        await screen.findByRole("button", { name: "Draw Imaginary Weapon in graph" }),
+        await screen.findByRole("button", { name: /^Psi Development/ }),
       ).toBeEnabled();
     } finally {
       mounted.unmount();

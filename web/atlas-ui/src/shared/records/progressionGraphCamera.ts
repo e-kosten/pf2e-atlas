@@ -188,20 +188,43 @@ export function frameGraphExpansion(
 ) {
   const origin = displayedCard(after, anchor);
   if (!origin) return;
-  const previousNodes = new Set(before.nodes.map(({ id }) => id));
-  const previousEdges = new Set(before.edges.map(({ id }) => id));
+  const previousNodes = new Map(before.nodes.map((node) => [node.id, node]));
+  // Extracting a card redraws its share of the stem as a separate edge.
+  // Its original provider can be several screens away from the new branch.
+  const previousEdges = new Set(
+    before.edges.flatMap(({ id, group }) => [
+      id,
+      ...(group?.members.map(({ relation }) => relation.id) ?? []),
+    ]),
+  );
   const related = new Set<string>();
   for (const { id, source, target } of after.edges) {
     if (previousEdges.has(id)) continue;
     related.add(source);
     related.add(target);
   }
-  const byExpansion = after.nodes.filter(
-    ({ id }) => !previousNodes.has(id) || related.has(id),
-  );
+  const byExpansion = after.nodes.flatMap((node) => {
+    const old = previousNodes.get(node.id);
+    if (!old) return [node];
+    // Adding to an existing stack need not add an X6 node or another
+    // shared stem. Frame only the newly requested cards in the resized stack.
+    if (node.size.memberBoxes)
+      return [...node.size.memberBoxes.keys()].flatMap((id) =>
+        old.size.memberBoxes?.has(id) ? [] : [displayedCard(after, id)!],
+      );
+    return related.has(node.id) ? [node] : [];
+  });
   if (!byExpansion.length) return;
   const bounds = viewportBounds(viewport);
   const anchorBox = screenBox(nodeBox(origin), view);
+  // A reflow may move a previously visible rail beyond the viewport even
+  // when every card fits. Reveal the entire drawing with the smallest pan.
+  const whole = after.nodes.reduce(
+    (box, node) => union(box, screenBox(nodeBox(node), view)),
+    anchorBox,
+  );
+  if (whole.width <= viewport.width && whole.height <= viewport.height)
+    return { view: revealBox(whole, bounds, view), offscreen: false };
   const region = byExpansion.reduce(
     (box, node) => union(box, screenBox(nodeBox(node), view)),
     anchorBox,
@@ -213,9 +236,14 @@ export function frameGraphExpansion(
 
   // A restored or fullscreen camera can leave the card inside the gutter.
   // When the branch cannot fit, pan only if the card itself is clipped.
-  const next = containsBox({ x: 0, y: 0, ...viewport }, anchorBox)
-    ? view
-    : revealBox(anchorBox, bounds, view);
+  const screen = { x: 0, y: 0, ...viewport };
+  let next = containsBox(screen, anchorBox) ? view : revealBox(anchorBox, bounds, view);
+  // On a small canvas a tall rail may leave only its edge visible. Use
+  // spare space to expose the new controls while keeping the anchor in view.
+  if (byExpansion.some((node) => node.size.memberBoxes)) {
+    const proposed = revealBox(region, screen, view);
+    next = revealBox(screenBox(nodeBox(origin), proposed), screen, proposed);
+  }
   const offscreen = byExpansion.some(
     (node) => !containsBox(bounds, screenBox(nodeBox(node), next)),
   );

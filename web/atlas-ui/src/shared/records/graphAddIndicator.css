@@ -1,0 +1,7 @@
+.progression-graph__quick [data-direction-hint] {
+  color: var(--muted);
+}
+.progression-graph__quick:is(:hover, :focus-visible, [aria-expanded="true"])
+  [data-direction-hint] {
+  color: currentColor;
+}

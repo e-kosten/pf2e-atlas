@@ -1,92 +1,117 @@
-import { Button, Dropdown, Input, Popover } from "antd";
-import { ChevronDown, ChevronRight, Ellipsis, Plus } from "lucide-react";
+import { Button, Checkbox, Dropdown, Input, Popover } from "antd";
 import {
-  createContext,
-  useContext,
-  useEffect,
+  ChevronDown,
+  ChevronRight,
+  Ellipsis,
+  Info,
+  ListChecks,
+  Plus,
+  X,
+} from "lucide-react";
+import {
+  useId,
+  useMemo,
   useEffectEvent,
   useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
+  type RefObject,
 } from "react";
-import { graphItemId, type GraphDirection } from "./progressionGraphModel";
-import { optionSummary } from "./ProgressionRelationship";
-import { LoadingStatus } from "../ui/LoadingStatus";
+import { PaneIconButton } from "../ui/actions/PaneAction";
+import { ErrorNotice } from "../feedback/ErrorNotice";
+import { LoadingStatus, useDelayedLoading } from "../ui/LoadingStatus";
 import { literalInputProps } from "../ui/forms/literalInputProps";
-import type { useProgressionGraph } from "./progressionGraphSession";
-import type { useGraphCanvasCommands } from "./useGraphCanvasCommands";
+import { useGraphEdits } from "./progressionGraphEditContext";
+import { addedBatchInputs } from "./progressionGraphProposal";
 import {
-  levelSections,
-  type InspectorSection,
-  inspectorRowPresentation,
-  type InspectedChoice,
-} from "./progressionGraphInspection";
-import { addedInputs } from "./progressionGraphProposal";
-import type { DrawnGroup } from "./progressionGraphDisplay";
+  quickLevelLimit,
+  quickSections,
+  filterQuickSections,
+  quickDestination,
+  type QuickEntry,
+  type QuickSection,
+} from "./progressionQuickChoices";
+import type { PickerRequest } from "./useQuickPicker";
+import { ContributionSubject, DecisionHeading } from "./ProgressionContributions";
+import { memberRoleKey } from "./progressionContributionGroups";
+import {
+  GraphAddIndicator,
+  graphAddDescription,
+  graphAddDirections,
+} from "./GraphAddIndicator";
+import { GraphActionAnchor } from "./GraphActionAnchor";
+import { useGraphRemoval } from "./ProgressionGraphRemoval";
+import "./progressionQuickPicker.css";
 
-type Edits = {
-  graph: ReturnType<typeof useProgressionGraph>;
-  operate: ReturnType<typeof useGraphCanvasCommands>["operate"];
-  inspect: (id: string) => void;
-};
-export const GraphEdits = createContext<Edits | null>(null);
-function useEdits() {
-  return useContext(GraphEdits)!;
-}
 function host(trigger: HTMLElement) {
   return trigger.closest<HTMLElement>(".progression-graph__body") ?? document.body;
 }
 
-export function CardMenu({ id, children }: { id: string; children?: ReactNode }) {
-  const { graph, operate } = useEdits();
+export function CardMenu({
+  id,
+  children,
+  extra = [],
+}: {
+  id: string;
+  children?: ReactNode;
+  extra?: { key: string; label: string; onClick: (trigger: HTMLElement) => void }[];
+}) {
+  const { graph, operate } = useGraphEdits();
   const { frame } = graph;
-  const [open, setOpen] = useState(false);
+  const [card, setCard] = useState<HTMLButtonElement>();
   const trigger = useRef<HTMLDivElement>(null);
   const item = frame?.canvas.items.get(id);
-  if (!frame || !item || item.kind !== "record") return children;
-  const home = frame.homes?.get(id);
-  const together = home && !frame.layout.nodes.some((n) => n.id === id);
-  const allowRemove =
-    id !== (frame.graph.support ?? frame.origin ?? frame.graph.anchor);
+  if (!frame || !item) return children;
+  const allowRemove = graph.removable(id);
   const entries = [
-    ...(home
-      ? [
-          {
-            key: together ? "separate" : "return",
-            label: together ? "Show separately" : "Return to group",
-          },
-        ]
-      : []),
+    ...extra.map(({ key, label }) => ({ key, label })),
     ...(allowRemove ? [{ key: "remove", label: "Remove from graph" }] : []),
   ];
   if (!entries.length) return children;
   const run = (key: string, element: HTMLElement) => {
-    if (key === "remove" || key === "return" || key === "separate") {
-      setOpen(false);
+    setCard(undefined);
+    const action = extra.find((entry) => entry.key === key);
+    if (action) {
+      action.onClick(element);
+      return;
+    }
+    if (key === "remove") {
       operate(id, key, element);
     }
   };
+  const menu = {
+    items: entries,
+    onClick: ({ key }: { key: string }) => {
+      const element = card ?? trigger.current?.querySelector("button");
+      if (element) run(key, element);
+    },
+  };
+  if (!children)
+    return (
+      <Dropdown trigger={["click"]} getPopupContainer={host} menu={menu}>
+        <div ref={trigger} className="progression-graph__more">
+          <Button
+            type="text"
+            size="small"
+            aria-label={"Actions for " + item.label}
+            icon={<Ellipsis size={16} />}
+          />
+        </div>
+      </Dropdown>
+    );
   return (
-    <Dropdown
-      open={open}
-      onOpenChange={setOpen}
-      trigger={children ? ["contextMenu"] : ["click"]}
-      getPopupContainer={host}
-      menu={{
-        items: entries,
-        onClick: ({ key }) => run(key, trigger.current!.querySelector("button")!),
-      }}
-    >
+    <>
       <div
-        ref={trigger}
-        className={
-          children ? "progression-graph__card-menu" : "progression-graph__more"
-        }
+        className="progression-graph__card-menu"
+        onClickCapture={card ? () => setCard(undefined) : undefined}
+        onContextMenu={(event) => {
+          event.preventDefault();
+          setCard(event.currentTarget.querySelector("button") ?? undefined);
+        }}
         onKeyDownCapture={(event) => {
           const target = event.target;
           if (
-            !children ||
             !(target instanceof HTMLButtonElement) ||
             target.dataset.graphNode !== id ||
             event.nativeEvent.isComposing ||
@@ -98,10 +123,10 @@ export function CardMenu({ id, children }: { id: string; children?: ReactNode })
             return;
           if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
             event.preventDefault();
-            setOpen(true);
+            setCard(target);
           }
           if (
-            !open &&
+            !card &&
             allowRemove &&
             !event.shiftKey &&
             ["Delete", "Backspace"].includes(event.key)
@@ -112,348 +137,394 @@ export function CardMenu({ id, children }: { id: string; children?: ReactNode })
           }
         }}
       >
-        {children ?? (
-          <Button
-            type="text"
-            size="small"
-            aria-label={"Actions for " + item.label}
-            icon={<Ellipsis size={16} />}
-          />
-        )}
+        {children}
       </div>
-    </Dropdown>
-  );
-}
-
-export function SeparateBranches({
-  group,
-  close,
-}: {
-  group: DrawnGroup;
-  close: () => void;
-}) {
-  const { graph, inspect } = useEdits();
-  const frame = graph.frame;
-  if (!frame?.homes) return null;
-  const grouped = new Set(group.members.map((m) => m.relation.target));
-  const bucket = frame.homes.get(group.members[0].relation.target)?.bucket;
-  const branches = [...frame.homes].filter(
-    ([id, home]) => home.bucket === bucket && !grouped.has(id),
-  );
-  if (!branches.length) return null;
-  return (
-    <div className="progression-graph__separate">
-      <strong>Separate branches</strong>
-      {branches.map(([id]) => (
-        <Button
-          key={id}
-          type="link"
-          size="small"
-          onClick={() => {
-            close();
-            inspect(id);
+      {card && (
+        <Dropdown
+          open
+          onOpenChange={(open) => {
+            if (!open) setCard(undefined);
           }}
+          trigger={["click"]}
+          getPopupContainer={host}
+          menu={menu}
         >
-          {frame.canvas.items.get(id)?.label}
-        </Button>
-      ))}
-    </div>
+          <GraphActionAnchor anchor={card} />
+        </Dropdown>
+      )}
+    </>
   );
 }
 
-export function AdditionalInputs({
-  row,
-  direction,
-}: {
-  row: InspectedChoice;
-  direction: GraphDirection;
-}) {
-  const context = useContext(GraphEdits);
-  const frame = context?.graph.frame;
-  if (!context || !frame) return null;
-  const subtitle = addedInputs(frame, context.graph.selected, row, direction);
-  return subtitle ? (
-    <div className="progression-graph__meta progression-graph__also">{subtitle}</div>
-  ) : null;
-}
-
-type QuickEntry = {
-  key: string;
-  sources: string[];
-  owner: string;
-  row: InspectedChoice;
-  direction: GraphDirection;
-  section: string;
-  sectionKey: string;
-  title: string;
-  details: string;
-};
-
-function quickSections(section: InspectorSection) {
-  const title =
-    section.kind === "prerequisites"
-      ? "Requires"
-      : section.kind === "providers"
-        ? "Offered by"
-        : section.kind === "direct_options"
-          ? "Offers"
-          : section.title;
-  const levels = levelSections(section);
-  return levels.length
-    ? levels.map((level) => ({ ...level, title: title + " · " + level.title }))
-    : [{ ...section, title }];
-}
-
-export function QuickAdd({
-  id,
-  label,
-  group,
-}: {
-  id: string;
-  label: string;
-  group?: DrawnGroup;
-}) {
-  const { graph } = useEdits();
-  const [open, setOpen] = useState(false);
+export function QuickAdd({ id, label }: { id: string; label: string }) {
+  const { graph, picker, inspectChoice } = useGraphEdits();
+  const descriptionId = useId();
+  const removal = useGraphRemoval();
   const button = useRef<HTMLButtonElement>(null);
-  const version = graph.frame?.version;
+  const request = picker.request?.id === id ? picker.request : undefined;
   const states = graph.branches.get(id);
   if (
-    !group &&
-    !open &&
-    states?.size &&
-    [...states.values()].every((s) => s.status === "exhausted")
+    removal?.active ||
+    (!request &&
+      states?.size &&
+      [...states.values()].every((s) => s.status === "exhausted"))
   )
     return null;
+  const directions = graphAddDirections(graph, id);
+  const description = graphAddDescription(directions);
+  const close = () => {
+    picker.dismiss();
+    button.current?.focus({ preventScroll: true });
+  };
   return (
-    <Popover
-      trigger="click"
-      placement="bottom"
-      open={open}
-      onOpenChange={setOpen}
-      // Release the old frame's request on close, even when this menu
-      // reopens before the exit animation has finished.
-      fresh
-      destroyOnHidden
-      arrow={false}
-      getPopupContainer={host}
-      content={
-        <>
-          {open && (
-            <QuickChoices
-              key={id}
-              id={id}
-              label={label}
-              group={group}
-              version={version}
-              close={() => {
-                setOpen(false);
-                button.current?.focus({ preventScroll: true });
-              }}
-            />
-          )}
-        </>
-      }
-    >
+    <>
       <button
         className="progression-graph__quick"
+        data-quick-for={id}
         type="button"
         ref={button}
-        aria-expanded={open}
+        onClick={() => (request ? close() : picker.show(id))}
+        aria-expanded={!!request}
         aria-haspopup="dialog"
+        aria-describedby={descriptionId}
+        title={description}
         aria-label={"Add connections for " + label}
       >
-        <Plus aria-hidden size={16} />
+        <GraphAddIndicator
+          {...directions}
+          vertical={graph.frame?.orientation === "top-down"}
+        />
+        <span id={descriptionId} hidden>
+          {description}
+        </span>
       </button>
-    </Popover>
+      {request && (
+        <Popover
+          trigger="click"
+          placement="bottomLeft"
+          autoAdjustOverflow={false}
+          motion={{ motionName: "" }}
+          classNames={{ root: "progression-graph__quick-popover" }}
+          styles={{ root: { left: "var(--quick-left)", top: "var(--quick-top)" } }}
+          open
+          onOpenChange={(open) => {
+            if (!open) picker.dismiss(true);
+          }}
+          arrow={false}
+          getPopupContainer={host}
+          content={
+            <QuickChoices
+              anchor={button}
+              request={request}
+              label={label}
+              close={close}
+              details={({ addition }) => {
+                const trigger = button.current;
+                if (!trigger) return;
+                picker.dismiss();
+                inspectChoice(addition.id, addition.direction, addition.row, trigger);
+              }}
+            />
+          }
+        >
+          <GraphActionAnchor anchor={button} />
+        </Popover>
+      )}
+    </>
   );
+}
+
+type PickerActions = {
+  request: PickerRequest;
+  pending: boolean;
+  toggle: (entries: readonly QuickEntry[]) => void;
+  expand: (key: string) => void;
+  submit: (entries: readonly QuickEntry[], trigger: HTMLElement) => void;
+  details: (entry: QuickEntry) => void;
+};
+
+// Ant handles dismissal and the portal. Position from the opening button
+// and the available screen, never the height of the current search results.
+function positionQuickPicker(
+  panel: HTMLElement,
+  button: HTMLElement,
+  saved: PickerRequest["placementRef"],
+) {
+  const popup = panel.closest<HTMLElement>(".progression-graph__quick-popover");
+  if (!popup) return;
+  const container = host(button);
+  const place = (resize?: Event) => {
+    // Drawing a branch can move a member from the inspector onto the
+    // canvas. Its replacement button belongs to the same open picker.
+    const previous =
+      !resize && saved.current?.host === container ? saved.current : undefined;
+    const rect = button.getBoundingClientRect();
+    const parent = popup.offsetParent;
+    const origin =
+      parent && parent !== document.body
+        ? parent.getBoundingClientRect()
+        : { left: -window.scrollX, top: -window.scrollY };
+    const gap = 12;
+    const width = popup.offsetWidth;
+    const height =
+      parseFloat(getComputedStyle(panel).maxHeight) +
+      popup.offsetHeight -
+      panel.offsetHeight;
+    const right = rect.right + gap;
+    const left = rect.left - gap - width;
+    const edge = window.innerWidth - width - gap;
+    const x =
+      previous?.x ??
+      (left >= gap
+        ? left
+        : right <= edge
+          ? right
+          : Math.max(gap, Math.min(edge, (rect.left + rect.right - width) / 2)));
+    const beside = right <= edge || left >= gap;
+    const y =
+      previous?.y ??
+      Math.max(
+        gap,
+        Math.min(
+          window.innerHeight - height - gap,
+          beside ? rect.top - 24 : rect.bottom + gap,
+        ),
+      );
+    saved.current = { host: container, x, y };
+    popup.style.setProperty("--quick-left", x - origin.left + "px");
+    popup.style.setProperty("--quick-top", y - origin.top + "px");
+  };
+  place();
+  window.addEventListener("resize", place);
+  return () => window.removeEventListener("resize", place);
 }
 
 function QuickChoices({
-  id,
+  anchor,
+  request,
   label,
-  group,
   close,
-  version,
+  details,
 }: {
-  id: string;
+  anchor: RefObject<HTMLButtonElement | null>;
+  details: PickerActions["details"];
+  request: PickerRequest;
   label: string;
-  group?: DrawnGroup;
   close: () => void;
-  version?: symbol;
 }) {
-  const { graph, operate, inspect } = useEdits();
-  const previous = graph.bookmark?.quick;
-  const saved = previous?.id === id ? previous : undefined;
-  const [count, setCount] = useState(saved?.count ?? 6);
-  const [pages, setPages] = useState(saved?.pages ?? 0);
-  const [filter, setFilter] = useState(saved?.filter ?? "");
-  const [expanded, setExpanded] = useState(() => new Set(saved?.expanded));
+  const { graph, operate, picker, inspect } = useGraphEdits();
+  const { frame, quick, selected, preview } = graph;
+  const { id, filter, checked, showingChecked, expanded, target, positionRef } =
+    request;
+  const { change } = picker;
+  const panel = useRef<HTMLDivElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const scroll = useRef(saved?.top ?? 0);
-  const remember = useEffectEvent(() => {
-    graph.rememberBookmark({
-      quick: { id, count, pages, filter, top: scroll.current, expanded: [...expanded] },
-    });
-  });
-  useLayoutEffect(() => () => remember(), []);
   useLayoutEffect(() => {
-    const menu = list.current;
-    if (menu && scroll.current && menu.scrollHeight > menu.clientHeight)
-      menu.scrollTop = scroll.current;
-  }, [graph.quick]);
+    if (panel.current && anchor.current)
+      return positionQuickPicker(panel.current, anchor.current, request.placementRef);
+  }, [anchor, request.placementRef]);
   const input = useRef<HTMLInputElement>(null);
-  const { frame, setDemand } = graph;
-  const initial = useRef(version);
-  const dismiss = useEffectEvent(close);
-  useLayoutEffect(() => {
-    if (initial.current !== version) {
-      dismiss();
-      return;
-    }
-    setDemand({
-      ids: group ? group.members.slice(0, count).map((m) => m.relation.target) : [id],
-      pages,
+  const nextFocus = useRef<string | undefined>(undefined);
+  function remember() {
+    graph.rememberBookmark({
+      quick: {
+        id,
+        filter,
+        top: positionRef.current.top,
+        expanded: [...expanded],
+      },
     });
-    return () => setDemand(undefined);
-  }, [id, group, count, pages, setDemand, version]);
-  useEffect(() => {
-    input.current?.focus({ preventScroll: true });
-  }, []);
-  if (!frame) return null;
-  const entries = new Map<string, QuickEntry>();
-  const retry: string[] = [],
-    ambiguous: string[] = [];
-  let loading = graph.quick.size === 0,
-    more = false;
-  for (const [owner, source] of graph.quick) {
-    const subject = frame.canvas.items.get(owner);
-    if (!subject) continue;
-    if (source.ambiguous) {
-      ambiguous.push(owner);
-      continue;
-    }
-    if (source.error) retry.push(owner);
-    loading ||= source.pending && !source.more && !source.error;
-    more ||= source.more;
-    for (const [direction, sections] of source.sections)
-      for (const { key: sectionKey, title: section, rows } of sections.flatMap(
-        quickSections,
-      ))
-        for (const row of rows) {
-          if (!("choice" in row)) continue;
-          const c = row.choice;
-          const {
-            label: title,
-            facts,
-            level,
-            optionCount,
-          } = inspectorRowPresentation(row, subject, direction);
-          const key = JSON.stringify([
-            direction,
-            sectionKey,
-            c.kind === "dependent" &&
-            !c.reference &&
-            !c.qualified &&
-            !c.variants &&
-            !row.occurrences
-              ? [graphItemId(c.item), c.clause, c.group]
-              : (row.occurrences ?? c.variants ?? [c]).map((v) => v.id),
-            c.distinction,
-          ]);
-          const prior = entries.get(key);
-          if (prior) {
-            if (!prior.sources.includes(subject.label))
-              prior.sources.push(subject.label);
-            continue;
-          }
-          const details = [
-            level != null ? "Level " + level : undefined,
-            optionSummary(optionCount),
-            ...facts,
-            c.distinction,
-          ]
-            .filter(Boolean)
-            .join(" · ");
-          entries.set(key, {
-            key,
-            sectionKey,
-            sources: [subject.label],
-            owner,
-            row,
-            direction,
-            section,
-            title,
-            details,
-          });
-        }
   }
-  const groups = new Map<string, { heading: string; rows: QuickEntry[] }>();
-  const query = filter.trim().toLocaleLowerCase();
-  for (const entry of entries.values()) {
-    const { direction, sectionKey, section, title, details, sources } = entry;
-    if (
-      query &&
-      ![title, section, details, ...sources]
-        .join(" ")
-        .toLocaleLowerCase()
-        .includes(query)
-    )
-      continue;
-    const key = JSON.stringify([direction, sectionKey, group && sources]);
-    const heading = group ? sources.join(" / ") + " · " + section : section;
-    const category = groups.get(key) ?? { heading, rows: [] };
-    category.rows.push(entry);
-    groups.set(key, category);
-  }
-  const collapsible = !group && !query && groups.size > 1 && entries.size > 12;
-  const renderRow = ({ key, owner, row, direction, title, details }: QuickEntry) => {
-    const c = row.choice;
-    const source = graph.quick.get(owner)!;
-    const also = addedInputs(frame, owner, row, direction);
-    const pending = graph.quickOperation(owner, c)?.status === "pending";
-    return (
-      <button
-        type="button"
-        className="progression-graph__next"
-        key={key}
-        disabled={pending}
-        onClick={(event) =>
-          operate(owner, direction, event.currentTarget, c, {
-            key: c.id,
-            choices: row.occurrences ?? [c],
-            owner: source.owner,
-            version: frame.version,
-          })
-        }
-      >
-        <span>
-          <strong>{title}</strong>
-          {details && <small>{details}</small>}
-          {also && <small>{also}</small>}
-        </span>
-        <Plus size={15} aria-hidden />
-      </button>
-    );
+  const rememberAtClose = useEffectEvent(remember);
+  useLayoutEffect(() => () => rememberAtClose(), []);
+  const source = quick.get(id);
+  const loading = !source || (source.pending && !source.ambiguous);
+  const partial = source?.error || source?.ambiguous;
+  // Let fast reads settle before showing an incomplete catalog. Once open,
+  // appending pages and checking another source never replace the list.
+  const delayed = useDelayedLoading(loading);
+  const [revealed, setRevealed] = useState(!!request.commit);
+  const reveal = revealed || !loading || delayed || !!target;
+  if (reveal && !revealed) setRevealed(true);
+  const sections = useMemo(
+    () =>
+      frame && reveal && source
+        ? quickSections(
+            id,
+            source,
+            frame.canvas.items,
+            preview ? { id: selected, item: preview } : undefined,
+          )
+        : [],
+    [frame, id, source, preview, selected, reveal],
+  );
+  const entries = sections.flatMap((s) => s.entries);
+  const matching = filterQuickSections(sections, filter);
+  const visible = showingChecked
+    ? filterQuickSections(sections, "", checked)
+    : matching;
+  const selectedEntries = entries.filter((e) => checked?.has(e.key));
+  const matchingKeys = new Set(
+    matching.flatMap((section) => section.entries.map((e) => e.key)),
+  );
+  const hidden = checked
+    ? [...checked].filter((key) => !matchingKeys.has(key)).length
+    : 0;
+  const countChecked = checked?.size ?? 0;
+  const invalid = countChecked > selectedEntries.length;
+  const querying = !!filter.trim() || !!showingChecked;
+  // Shrinking from thirteen remaining choices to twelve must not expand
+  // unrelated sections or move their controls out from under the pointer.
+  const [foldSections, setFoldSections] = useState(false);
+  if (!foldSections && entries.length > 12 && sections.length > 1)
+    setFoldSections(true);
+  const pending = graph.batchPending;
+  const cancel = () => change({ checked: undefined, showingChecked: false });
+  const goTop = () => {
+    positionRef.current = { top: 0 };
+    if (list.current) list.current.scrollTop = 0;
   };
-  const remaining = group && group.members.length > count;
+  const handoff = target && quickDestination(sections, target);
+  const restore = useEffectEvent(() => {
+    const panel = list.current;
+    if (!panel) return;
+    const controls = [...panel.querySelectorAll<HTMLElement>("[data-quick-key]")];
+    if (target && handoff) {
+      const activation = handoff.entry || handoff.child || handoff.parent;
+      const destination = controls.find((c) => c.dataset.quickKey === activation.key);
+      if (!destination) return;
+      const next = new Set(expanded);
+      next.add(handoff.parent.key);
+      if (handoff.child) next.add(handoff.child.key);
+      change({ target: undefined, expanded: next });
+      destination.focus({ preventScroll: true });
+      panel.scrollTop +=
+        destination.getBoundingClientRect().top - panel.getBoundingClientRect().top;
+    } else if (!target) {
+      if (positionRef.current.top && panel.scrollHeight > panel.clientHeight)
+        panel.scrollTop = positionRef.current.top;
+      if (positionRef.current.focus && document.activeElement === document.body)
+        controls
+          .find((c) => c.dataset.quickKey === positionRef.current.focus)
+          ?.focus({ preventScroll: true });
+    }
+  });
+  useLayoutEffect(() => {
+    input.current?.focus({ preventScroll: true });
+  }, [positionRef]);
+  useLayoutEffect(() => restore(), [sections, target]);
+  const committed =
+    request.commit?.version === request.version ? request.commit : undefined;
+  useLayoutEffect(() => {
+    // WebKit can focus the surrounding scroll pane after a pointer add.
+    // Resume in the picker unless focus has moved to another control.
+    const active = document.activeElement;
+    if (!committed || (active !== input.current && !active?.contains(panel.current)))
+      return;
+    const key = nextFocus.current;
+    const next =
+      key &&
+      list.current?.querySelector<HTMLElement>(
+        '[data-quick-key="' + CSS.escape(key) + '"]',
+      );
+    if (next) next.focus({ preventScroll: true });
+    else {
+      input.current?.focus({ preventScroll: true });
+      input.current?.select();
+    }
+  }, [committed]);
+  if (!frame) return null;
+  const actions: PickerActions = {
+    details,
+    request,
+    pending,
+    toggle: (rows) => {
+      const next = new Set(checked);
+      const clear = rows.every((row) => next.has(row.key));
+      for (const row of rows) {
+        if (clear) next.delete(row.key);
+        else next.add(row.key);
+      }
+      change({ checked: next, showingChecked: !!next.size && showingChecked });
+    },
+    expand: (key) => {
+      const next = new Set(expanded);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      change({ expanded: next, target: undefined });
+    },
+    submit: (rows, trigger) => {
+      if (!rows.length || pending) return;
+      // Save reading position before the session takes the one Undo snapshot.
+      remember();
+      const options = [
+        ...(list.current?.querySelectorAll<HTMLElement>("button[data-quick-key]") ??
+          []),
+      ];
+      const index = options.indexOf(trigger);
+      nextFocus.current =
+        index < 0
+          ? undefined
+          : (options[index + 1] ?? options[index - 1])?.dataset.quickKey;
+      const additions = rows.map((row) => row.addition);
+      const first = additions[0];
+      operate(first.id, first.direction, trigger, undefined, {
+        key: JSON.stringify(rows.map((row) => row.key).sort()),
+        choices: [],
+        owner: first.owner,
+        version: frame.version,
+        additions,
+      });
+    },
+  };
+  const collapse = !querying && foldSections;
+  const combined =
+    selectedEntries.length && !invalid
+      ? addedBatchInputs(
+          frame,
+          selectedEntries.map((row) => row.addition),
+        )
+      : undefined;
   return (
     <div
+      ref={panel}
       className="progression-graph__quick-panel"
+      data-waiting={!reveal || undefined}
+      data-picker={id}
       role="dialog"
       aria-label={"Add connections for " + label}
       onKeyDownCapture={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
+        if (
+          event.key === "Escape" &&
+          event.currentTarget.contains(event.target as Node)
+        ) {
           event.preventDefault();
-          close();
+          event.stopPropagation();
+          if (checked) cancel();
+          else close();
         }
       }}
     >
-      <strong>{label}</strong>
+      <span className="sr-only" role="status">
+        {committed?.feedback}
+      </span>
+      <div className="progression-graph__picker-title">
+        <strong>{label}</strong>
+        <PaneIconButton
+          icon={<ListChecks size={17} aria-hidden />}
+          label="Select multiple"
+          aria-pressed={!!checked}
+          disabled={pending}
+          onClick={() => (checked ? cancel() : change({ checked: new Set() }))}
+        />
+        <PaneIconButton
+          icon={<X size={16} aria-hidden />}
+          label="Close connections"
+          onClick={close}
+        />
+      </div>
       <Input
         {...literalInputProps}
-        size="small"
         aria-label="Filter connections"
         placeholder="Filter connections"
         value={filter}
@@ -462,91 +533,413 @@ function QuickChoices({
         }}
         allowClear
         onChange={(event) => {
-          scroll.current = 0;
-          list.current?.scrollTo(0, 0);
-          setFilter(event.target.value);
+          goTop();
+          change({
+            filter: event.target.value,
+            target: undefined,
+            showingChecked: false,
+          });
         }}
       />
       <div
         className="progression-graph__next-list"
         ref={list}
         onScroll={(event) => {
-          scroll.current = event.currentTarget.scrollTop;
+          positionRef.current = {
+            ...positionRef.current,
+            top: event.currentTarget.scrollTop,
+          };
+        }}
+        onFocus={(event) => {
+          positionRef.current = {
+            ...positionRef.current,
+            focus:
+              event.target.closest<HTMLElement>("[data-quick-key]")?.dataset.quickKey,
+          };
         }}
       >
-        {[...groups].map(([key, { heading, rows }]) => {
-          const show = !collapsible || expanded.has(key);
-          return (
-            <section key={key}>
-              {collapsible ? (
-                <Button
-                  type="text"
-                  block
-                  className="progression-graph__quick-section"
-                  aria-expanded={show}
-                  onClick={() => {
-                    const next = new Set(expanded);
-                    if (show) next.delete(key);
-                    else next.add(key);
-                    setExpanded(next);
-                  }}
-                >
-                  {show ? (
-                    <ChevronDown size={14} aria-hidden />
-                  ) : (
-                    <ChevronRight size={14} aria-hidden />
-                  )}
-                  <span>{heading}</span>
-                  <span className="progression-graph__quick-count">{rows.length}</span>
-                </Button>
-              ) : (
-                <h5>{heading}</h5>
-              )}
-              {show && rows.map(renderRow)}
-            </section>
-          );
-        })}
-        {ambiguous.map((owner) => (
+        {visible.map((section) => (
+          <ConnectionSection
+            key={section.key}
+            section={section}
+            actions={actions}
+            collapsible={collapse}
+            reveal={handoff?.parent.key === section.key ? handoff : undefined}
+          />
+        ))}
+        {source?.ambiguous ? (
           <Button
             type="link"
-            key={owner}
             onClick={() => {
               close();
-              inspect(owner);
+              inspect(id);
             }}
           >
-            Choose path for {frame.canvas.items.get(owner)?.label}
+            Choose path for {label}
           </Button>
-        ))}
-        {retry.map((owner) => (
-          <Button type="link" key={owner} onClick={() => graph.retryQuick(owner)}>
-            Retry {frame.canvas.items.get(owner)?.label}
-          </Button>
-        ))}
-        {loading ? (
-          <LoadingStatus label="Checking connections…" />
-        ) : (
-          !groups.size &&
-          !retry.length &&
-          !ambiguous.length && (
-            <div role="status">
-              {filter || remaining || more
-                ? "No matches in loaded connections"
-                : "All connections shown"}
-            </div>
-          )
-        )}
-        {more && (
-          <Button type="link" onClick={() => setPages((p) => p + 1)}>
-            Load more connections
-          </Button>
-        )}
-        {remaining && (
-          <Button type="link" onClick={() => setCount((n) => n + 6)}>
-            Check more members ({count} of {group.members.length})
-          </Button>
+        ) : source?.error ? (
+          <ErrorNotice
+            compact
+            error={source.error}
+            title={"Could not check all connections for " + label + "."}
+            action={
+              <Button type="link" onClick={() => graph.retryQuick(id)}>
+                Retry {label}
+              </Button>
+            }
+          />
+        ) : null}
+        {loading && !visible.length && committed && <div>{committed.feedback}</div>}
+        {loading && <LoadingStatus label="Checking connections…" />}
+        {!loading && !visible.length && !partial && (
+          <div role="status">
+            {showingChecked
+              ? "No selected connections available"
+              : committed?.filter === filter && filter
+                ? committed.feedback
+                : filter
+                  ? "No matching connections"
+                  : "All connections shown"}
+          </div>
         )}
       </div>
+      {checked && (
+        <div className="progression-graph__selection">
+          {combined && (
+            <small className="progression-graph__combined">{combined}</small>
+          )}
+          {invalid && !loading && (
+            <div role="status">
+              Some selections are unavailable. Clear them or retry.
+            </div>
+          )}
+          <div className="progression-graph__selection-actions">
+            <span role="status">
+              {countChecked} selected
+              {hidden > 0 && !showingChecked && " · " + hidden + " hidden"}
+            </span>
+            <Button size="small" onClick={cancel}>
+              Cancel
+            </Button>
+            <Button
+              size="small"
+              type="primary"
+              icon={<Plus size={15} aria-hidden />}
+              disabled={!countChecked || invalid || pending}
+              onClick={(e) => actions.submit(selectedEntries, e.currentTarget)}
+            >
+              Add {countChecked}
+            </Button>
+          </div>
+          {(hidden > 0 || showingChecked) && (
+            <div>
+              <Button
+                type="link"
+                size="small"
+                onClick={() => {
+                  goTop();
+                  change({ showingChecked: !showingChecked });
+                }}
+              >
+                {showingChecked ? "Back to matches" : "Show selected"}
+              </Button>
+              {hidden > 0 && (
+                <Button
+                  type="link"
+                  size="small"
+                  onClick={() =>
+                    change({
+                      checked: new Set([...checked].filter((k) => matchingKeys.has(k))),
+                      showingChecked: false,
+                    })
+                  }
+                >
+                  Clear hidden
+                </Button>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
+  );
+}
+
+function ConnectionSection({
+  section,
+  actions,
+  collapsible,
+  reveal,
+  child = false,
+}: {
+  section: QuickSection;
+  actions: PickerActions;
+  collapsible: boolean;
+  reveal?: ReturnType<typeof quickDestination>;
+  child?: boolean;
+}) {
+  const { frame } = useGraphEdits().graph;
+  const { request, pending, toggle, expand, submit } = actions;
+  const { expanded, checked, filter, showingChecked } = request;
+  const { key, heading, label, direct, entries, children, drawn, complete } = section;
+  const filtered = !!filter.trim() && !showingChecked;
+  // New pages may cross the folding threshold. Leave any previously
+  // exposed rows open, including a row with keyboard focus or a check.
+  const [initiallyOpen, setInitiallyOpen] = useState(
+    !filtered && !showingChecked && !collapsible,
+  );
+  const open = !collapsible || initiallyOpen || expanded.has(key) || !!reveal;
+  const count = entries.length;
+  const selected = checked
+    ? entries.filter((entry) => checked.has(entry.key)).length
+    : 0;
+  const noun = count === 1 ? "match" : "matches";
+  const status = showingChecked
+    ? count + " selected"
+    : !complete
+      ? undefined
+      : checked
+        ? selected + " of " + count + (filtered ? " " + noun : "") + " selected"
+        : filtered
+          ? count + " " + noun
+          : drawn
+            ? drawn + " of " + (drawn + count) + " on graph"
+            : count + " available";
+  const duplicate = open && (count === 1 || (children.length === 1 && !direct.length));
+  const bulk = complete && !duplicate && !showingChecked;
+  const extra =
+    frame && bulk && !checked
+      ? addedBatchInputs(
+          frame,
+          entries.map((e) => e.addition),
+        )
+      : undefined;
+  const context = section.section.contribution;
+  const first = direct[0]?.addition.row.choice;
+  // Show an identical placement change once for the section. Different
+  // prerequisites, paths or placements still need per-result context.
+  const changes = useMemo(
+    () =>
+      open && frame
+        ? direct.map(({ addition }) => addedBatchInputs(frame, [addition]))
+        : [],
+    [frame, open, direct],
+  );
+  const sharedId = useId();
+  const shared =
+    extra &&
+    direct[0]?.addition.id !== request.id &&
+    !children.length &&
+    changes.length > 1 &&
+    changes.every((change) => change === extra)
+      ? sharedId
+      : undefined;
+  const subtitle = extra && <small id={shared}>{extra}</small>;
+  const content = (
+    <span>
+      <strong>{heading}</strong>
+      {(collapsible ||
+        checked ||
+        (count > 1 && (!shared || filtered)) ||
+        drawn > 0 ||
+        !complete) && (
+        <small className="progression-graph__scope-status">{status}</small>
+      )}
+      {subtitle}
+    </span>
+  );
+  const roles = new Set<string>();
+  return (
+    <section
+      aria-label={label}
+      data-group-section={section.section.key}
+      className={child ? "progression-graph__subsection" : undefined}
+    >
+      <div className="progression-graph__scope">
+        {collapsible ? (
+          <Button
+            type="text"
+            className="progression-graph__quick-section"
+            aria-expanded={open}
+            data-quick-key={key}
+            onClick={() => {
+              setInitiallyOpen(false);
+              if (!initiallyOpen || expanded.has(key)) expand(key);
+            }}
+          >
+            {open ? (
+              <ChevronDown size={14} aria-hidden />
+            ) : (
+              <ChevronRight size={14} aria-hidden />
+            )}
+            {content}
+          </Button>
+        ) : (
+          <h5 data-quick-key={key} tabIndex={-1}>
+            {content}
+          </h5>
+        )}
+        {bulk &&
+          (checked ? (
+            <Checkbox
+              checked={selected === count}
+              className="progression-graph__check-scope"
+              indeterminate={selected > 0 && selected < count}
+              disabled={pending}
+              aria-label={"Select " + (filtered ? "matches in " : "") + label}
+              onChange={() => toggle(entries)}
+            />
+          ) : (
+            <Button
+              className="progression-graph__scope-add"
+              color="primary"
+              variant="text"
+              size="small"
+              aria-label={
+                "Add " + count + (filtered ? " " + noun : "") + " for " + label
+              }
+              aria-disabled={pending}
+              onClick={(e) => submit(entries, e.currentTarget)}
+              icon={<Plus aria-hidden size={15} />}
+            >
+              Add {count}
+            </Button>
+          ))}
+      </div>
+      {open && (
+        <>
+          {context && first?.kind === "access" && (
+            <div className="progression-graph__contribution">
+              <DecisionHeading
+                context={context}
+                route={first.route}
+                guidance={
+                  direct[0]?.addition.direction === "up" ||
+                  section.section.kind === "contributes_to"
+                    ? context.input_label
+                    : context.guidance
+                }
+              />
+              <ContributionSubject
+                record={
+                  section.section.kind === "contributes_to"
+                    ? context.provider
+                    : context.input
+                }
+              />
+            </div>
+          )}
+          {direct.map((entry, index) => {
+            const choice = entry.addition.row.choice;
+            const contribution = choice.kind === "access" && choice.contribution;
+            const role = contribution && memberRoleKey(contribution, choice.route);
+            const header =
+              role &&
+              !roles.has(role) &&
+              contribution &&
+              [contribution.member_label, contribution.restriction]
+                .filter(Boolean)
+                .join(" · ");
+            if (role) roles.add(role);
+            return (
+              <ConnectionRow
+                key={entry.key}
+                entry={entry}
+                actions={actions}
+                header={header || undefined}
+                also={shared ? undefined : changes[index]}
+                shared={shared}
+              />
+            );
+          })}
+          {children.map((part) => (
+            <ConnectionSection
+              key={part.key}
+              child
+              section={part}
+              actions={actions}
+              collapsible={
+                !filtered &&
+                !showingChecked &&
+                (children.length > 1 || !part.section.contribution) &&
+                count > quickLevelLimit
+              }
+              reveal={reveal?.child?.key === part.key ? reveal : undefined}
+            />
+          ))}
+        </>
+      )}
+    </section>
+  );
+}
+
+function ConnectionRow({
+  entry,
+  actions,
+  header,
+  also,
+  shared,
+}: {
+  entry: QuickEntry;
+  actions: PickerActions;
+  header?: string;
+  also?: string;
+  shared?: string;
+}) {
+  const { key, title, details, addition } = entry;
+  const { request, pending, submit, toggle } = actions;
+  const { checked } = request;
+  const content = (
+    <span>
+      <strong>{title}</strong>
+      {details && <small>{details}</small>}
+      {also && <small>{also}</small>}
+    </span>
+  );
+  const choice = addition.row.choice;
+  return (
+    <>
+      {header && <small className="progression-graph__role">{header}</small>}
+      <div
+        className="progression-graph__quick-row"
+        data-contribution-route={
+          choice.kind === "access" && choice.contribution ? choice.route.id : undefined
+        }
+      >
+        {checked ? (
+          <Checkbox
+            className="progression-graph__next"
+            checked={checked.has(key)}
+            data-quick-key={key}
+            disabled={pending}
+            onChange={() => toggle([entry])}
+          >
+            {content}
+          </Checkbox>
+        ) : (
+          <button
+            type="button"
+            className="progression-graph__next"
+            data-quick-key={key}
+            aria-disabled={pending}
+            aria-describedby={shared}
+            onClick={(e) => submit([entry], e.currentTarget)}
+          >
+            {content}
+            <Plus size={15} aria-hidden />
+          </button>
+        )}
+        {!checked && (
+          <PaneIconButton
+            className="progression-graph__quick-info"
+            icon={<Info size={15} aria-hidden />}
+            label={"Details for " + title}
+            title="Inspect without adding"
+            disabled={pending}
+            onClick={() => actions.details(entry)}
+          />
+        )}
+      </div>
+    </>
   );
 }

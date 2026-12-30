@@ -81,7 +81,11 @@ export type GraphItem = {
   // Derived from surviving connectors. A traced source title keeps its
   // own destination, while Follow can return to an exact drawn occurrence.
   placedMembers?: ReadonlyMap<string, string>;
-  origins?: readonly { source: ProgressionTarget; path: GraphPath }[];
+  origins?: readonly {
+    source: ProgressionTarget;
+    path: GraphPath;
+    scheduleGroup?: string;
+  }[];
 };
 
 /** A path is an occurrence on a connector, not an inferred property of its endpoint. */
@@ -98,7 +102,12 @@ export type GraphPath = {
   inputOffer?: string;
   evidence?: Arrival & { kind: "offer" | "member" | "consequence" };
 };
-type GraphRoute = ProgressionRoute & { path?: GraphPath };
+type GraphRoute = ProgressionRoute & {
+  path?: GraphPath;
+  // Provenance of this exact scheduled witness, independent of presentation.
+  scheduleGroup?: string;
+  scheduleIndex?: number;
+};
 
 export function isScheduledMember(route: GraphRoute) {
   const proof = route.path?.evidence;
@@ -178,6 +187,7 @@ export type GraphChoice = {
       read?: RecordNavigationView;
       fromLink?: boolean;
       scheduleGroup?: string;
+      scheduleIndex?: number;
       supplier?: ProgressionChoiceSourceView;
       comparison?: GraphItem;
       contribution?: GraphContribution;
@@ -696,7 +706,10 @@ export function graphContents(graph: GraphModel): GraphContents {
       if (card && owner && route.path)
         items.set(edge.target, {
           ...card,
-          origins: [...(card.origins ?? []), { source: owner, path: route.path }],
+          origins: [
+            ...(card.origins ?? []),
+            { source: owner, path: route.path, scheduleGroup: route.scheduleGroup },
+          ],
         });
       if (!route.path?.label) continue;
       const contexts = labels.get(edge.target) ?? new Set<string>();
@@ -1300,7 +1313,7 @@ export function* branchChoices(
       const decisions = view.page.decisions;
       const scheduled = new Map(
         Object.entries(decisions?.scheduled ?? {}).flatMap(([title, links]) =>
-          links.map((link) => [link, title] as const),
+          links.map((link, index) => [link, { title, index }] as const),
         ),
       );
       for (const link of [
@@ -1373,7 +1386,16 @@ export function* branchChoices(
           continue;
         }
         const relation = access(next, route, incoming, { action: link });
-        if (relation.kind === "access") relation.scheduleGroup = scheduled.get(link);
+        const schedule = scheduled.get(link);
+        if (
+          schedule &&
+          !incoming &&
+          role === "decision" &&
+          link.subject.kind === "choice"
+        ) {
+          relation.scheduleGroup = schedule.title;
+          relation.scheduleIndex = schedule.index;
+        }
         if (origin) {
           relation.id = origin.path.id;
           relation.route = { ...route, path: origin.path };
@@ -1629,6 +1651,7 @@ export function addGraphChoices(
   item: GraphItem,
   choices: Iterable<GraphChoice>,
   revealWitnesses = true,
+  baseline = graph,
 ): GraphModel | undefined {
   const nodes = new Map(graph.nodes);
   function addNode(id: string, node: GraphItem) {
@@ -1664,9 +1687,13 @@ export function addGraphChoices(
         const sources = new Set([...(supports.get(id) ?? []), startingId]);
         for (const leaf of walkProgressionRequirements([choice.clause])) {
           const peer = requirementItemId(id, leaf);
-          if (graph.nodes.has(peer) && !graph.hidden?.has(occurrenceWitness(id, leaf)))
+          if (
+            baseline.nodes.has(peer) &&
+            !baseline.hidden?.has(occurrenceWitness(id, leaf))
+          )
             sources.add(peer);
         }
+        if (sources.size !== (supports.get(id)?.size ?? 0)) changed = true;
         supports.set(id, sources);
       }
       for (const entry of walkProgressionRequirements([choice.clause])) {
@@ -1708,7 +1735,17 @@ export function addGraphChoices(
       }
       continue;
     }
-    const { source, target, route, optionRequirements, contribution } = choice;
+    const {
+      source,
+      target,
+      optionRequirements,
+      contribution,
+      scheduleGroup,
+      scheduleIndex,
+    } = choice;
+    const route = scheduleGroup
+      ? { ...choice.route, scheduleGroup, scheduleIndex }
+      : choice.route;
     if (choice.comparison && !nodes.has(target)) {
       addNode(target, choice.comparison);
       comparisonRoots.add(graph.anchor);
@@ -1729,16 +1766,21 @@ export function addGraphChoices(
     }
     const key = connectorKey(source, target, route.kind === "reference");
     const existing = access.get(key);
-    if (
-      existing?.routes.some(
-        (r) => (r.path?.id ?? JSON.stringify([source, target, r.id])) === choice.id,
-      )
-    ) {
+    const same = existing?.routes.find((r) => routeKey(existing, r) === choice.id);
+    if (existing && same) {
+      // The reverse provider can be drawn first, before the scheduled page.
+      const enrich = !!scheduleGroup && !same.scheduleGroup;
       if (
-        existing.optionRequirements === undefined &&
-        optionRequirements !== undefined
+        enrich ||
+        (existing.optionRequirements === undefined && optionRequirements !== undefined)
       ) {
-        access.set(key, { ...existing, optionRequirements });
+        access.set(key, {
+          ...existing,
+          optionRequirements: existing.optionRequirements ?? optionRequirements,
+          routes: enrich
+            ? existing.routes.map((r) => (r === same ? route : r))
+            : existing.routes,
+        });
         changed = true;
       }
       continue;
@@ -1851,7 +1893,38 @@ export type HiddenInput = {
   label: string;
   rule: string;
 };
-export type GraphCut = { node?: string; choices?: readonly GraphChoice[] };
+export type GraphCut = {
+  node?: string;
+  nodes?: readonly string[];
+  choices?: readonly GraphChoice[];
+  uses?: readonly string[];
+};
+
+export function relationUses(edge: GraphRelation) {
+  return [
+    ...new Set([
+      ...(edge.witnesses?.map((w) => w.id) ?? []),
+      ...(edge.contributions?.map((c) => c.id) ?? []),
+      ...(edge.access?.map((r) => routeKey(edge, r)) ?? []),
+    ]),
+  ];
+}
+
+export function removableNode(graph: GraphModel, id: string, item?: GraphItem) {
+  if (id === (graph.support ?? graph.anchor)) return false;
+  return (
+    item?.kind === "record" ||
+    (item?.target?.kind === "choice" &&
+      [...graph.access.values()].some(
+        (e) =>
+          e.target === id &&
+          e.routes.some(
+            (r) =>
+              !!r.scheduleGroup && r.kind === "build_link" && r.role === "decision",
+          ),
+      ))
+  );
+}
 
 export function restoreGraphInput(graph: GraphModel, id: string) {
   if (!graph.hidden?.has(id)) return;
@@ -1860,36 +1933,45 @@ export function restoreGraphInput(graph: GraphModel, id: string) {
   return { ...graph, hidden };
 }
 
-function routeKey(edge: GraphAccess, route: GraphRoute) {
+function routeKey(edge: Pick<GraphAccess, "source" | "target">, route: GraphRoute) {
   return route.path?.id ?? JSON.stringify([edge.source, edge.target, route.id]);
 }
 
 /** A cut starts with occurrences, before visual grouping or proof shortening.
  * Only independent routes can retain a result. A hidden input still belongs
  * to the authored expression and can be restored without changing its text. */
-export function cutGraph(graph: GraphModel, { node, choices = [] }: GraphCut) {
+export function cutGraph(
+  graph: GraphModel,
+  { node, nodes: selected = [], choices = [], uses: exact = [] }: GraphCut,
+) {
   const root = graph.support ?? graph.anchor;
   const before = graphContents(graph);
-  if (node && (node === root || before.items.get(node)?.kind !== "record")) return;
+  const removing = new Set(selected);
+  if (node) removing.add(node);
+  for (const id of removing)
+    if (!removableNode(graph, id, before.items.get(id))) return;
+  const witnesses = new Set(exact);
   const hidden = new Map(graph.hidden);
   const excluded = new Map(graph.excluded);
   const uses = choices.flatMap((c) => c.variants ?? [c]);
-  const routes = new Set(uses.filter((c) => c.kind === "access").map((c) => c.id));
+  const routes = new Set([
+    ...exact,
+    ...uses.filter((c) => c.kind === "access").map((c) => c.id),
+  ]);
   const access = new Map<string, GraphAccess>();
   let changed = false;
   for (const [key, edge] of graph.access) {
     const { source, target, draw } = edge;
     const drop =
-      node &&
-      (node === source ||
-        node === target ||
-        (draw && graphNodeId(draw.contribution.input) === node));
+      removing.has(source) ||
+      removing.has(target) ||
+      (draw && removing.has(graphNodeId(draw.contribution.input)));
     const retained = edge.routes.filter((r) => {
       const id = draw?.id ?? routeKey(edge, r);
       if (
         !drop &&
         !routes.has(id) &&
-        !(node && r.path?.via && graphItemId(r.path.via) === node)
+        !(r.path?.via && removing.has(graphItemId(r.path.via)!))
       )
         return true;
       if (r.path) excluded.set(id, { source, target, path: r.path });
@@ -1910,12 +1992,15 @@ export function cutGraph(graph: GraphModel, { node, choices = [] }: GraphCut) {
         (e) =>
           e.target === id && e.routes.some((r) => r.path?.evidence?.kind === "offer"),
       );
-    if (id === node || (id !== root && supplied(graph.access) && !supplied(access)))
+    if (
+      removing.has(id) ||
+      (id !== root && supplied(graph.access) && !supplied(access))
+    )
       roots.delete(id);
   }
   const links = new Map<string, Set<string>>();
   function link(a: string, b: string) {
-    if (a === node || b === node) return;
+    if (removing.has(a) || removing.has(b)) return;
     const next = links.get(a) ?? new Set<string>();
     next.add(b);
     links.set(a, next);
@@ -1938,11 +2023,21 @@ export function cutGraph(graph: GraphModel, { node, choices = [] }: GraphCut) {
     }
   }
   for (const [owner, entries] of graph.requirements) {
-    if (owner === node) {
+    if (removing.has(owner)) {
       changed = true;
       continue;
     }
     for (const clause of independentClauses(entries).clauses) {
+      // Selecting a join's outgoing leg cuts the descendants of that
+      // expression only, including the synthetic independent-clause root.
+      const suppressed = new Set<string>();
+      function mark(term: GraphRequirement, parent: boolean) {
+        const cut = parent || witnesses.has(occurrenceWitness(owner, term));
+        if (cut) suppressed.add(term.path);
+        for (const child of requirementChildren(term)) mark(child, cut);
+      }
+      if (witnesses.size)
+        mark(clause, witnesses.has(witnessId(owner, independentPrerequisitePath)));
       const scoped = uses.filter(
         (c) =>
           c.kind !== "access" &&
@@ -1964,7 +2059,13 @@ export function cutGraph(graph: GraphModel, { node, choices = [] }: GraphCut) {
                 c.id === occurrenceWitness(owner, clause)) &&
               (!c.reference || c.reference === reference),
           );
-          if (node === source || (node && node === reference) || cut) {
+          if (
+            removing.has(source) ||
+            (reference && removing.has(reference)) ||
+            witnesses.has(witness) ||
+            suppressed.has(leaf.path) ||
+            cut
+          ) {
             if (!hidden.has(witness)) {
               hidden.set(witness, {
                 owner,
@@ -1998,8 +2099,11 @@ export function cutGraph(graph: GraphModel, { node, choices = [] }: GraphCut) {
   for (const [id, entry] of hidden)
     if (!requirements.has(entry.owner)) hidden.delete(id);
   for (const [id, { source }] of excluded) if (!keep.has(source)) excluded.delete(id);
-  const nodes = new Map([...graph.nodes].filter(([id]) => keep.has(id)));
-  if (!nodes.has(root)) nodes.set(root, before.items.get(root)!);
+  const retainedNode = retainedProjection(graph, before, access);
+  const nodes = new Map<string, GraphItem>();
+  for (const id of keep) {
+    if (id === root || graph.nodes.has(id)) nodes.set(id, retainedNode(id));
+  }
   const next: GraphModel = {
     ...graph,
     anchor: root,
@@ -2210,6 +2314,50 @@ export function hideOtherBranches(
   return pruneGraph(graph, contents, canvas, anchor, retained, access);
 }
 
+// Exact cuts and whole-branch pruning must agree on the last surviving
+// visit when a pool or member becomes detached from its final supplier.
+function retainedProjection(
+  graph: GraphModel,
+  contents: GraphContents,
+  access: GraphModel["access"],
+) {
+  const supplied = new Set(
+    [...access.values()]
+      .filter((edge) => edge.routes.some((r) => r.path?.evidence))
+      .map((edge) => edge.target),
+  );
+  return (id: string) => {
+    const projected = contents.items.get(id);
+    const original = graph.nodes.get(id) ?? projected!;
+    // A general pool or record must revert to its own unbound address.
+    // An offer or its scoped member retains the last surviving visit.
+    const bound = original.step
+      ? original.step.offer
+      : original.target?.kind === "record" && original.target.visit_scope;
+    if (
+      !original.initial &&
+      bound &&
+      projected?.arrivals?.length &&
+      !supplied.has(id)
+    ) {
+      const filters = projected.origins?.some(({ path }) => path.label);
+      const visitLabel = filters
+        ? projected.visitLabel
+        : projected.arrivals.length === 1
+          ? "Through " + projected.arrivals[0].label
+          : undefined;
+      return {
+        ...projected,
+        origins: undefined,
+        visitLabel,
+        visitSource: undefined,
+        omitSourceOnCard: false,
+      };
+    }
+    return original;
+  };
+}
+
 function pruneGraph(
   graph: GraphModel,
   contents: GraphContents,
@@ -2226,37 +2374,8 @@ function pruneGraph(
     }),
   );
   const next: GraphModel = { anchor, nodes: new Map(), requirements, access };
-  const supplied = new Set(
-    [...access.values()]
-      .filter((edge) => edge.routes.some((r) => r.path?.evidence))
-      .map((edge) => edge.target),
-  );
-  const keepNode = (id: string) => {
-    const projected = contents.items.get(id)!;
-    const original = graph.nodes.get(id) ?? projected;
-    // A general pool or record must revert to its own unbound address.
-    // An offer or its scoped member retains the last surviving visit.
-    const bound = original.step
-      ? original.step.offer
-      : original.target?.kind === "record" && original.target.visit_scope;
-    if (!original.initial && bound && projected.arrivals?.length && !supplied.has(id)) {
-      const filters = projected.origins?.some(({ path }) => path.label);
-      const visitLabel = filters
-        ? projected.visitLabel
-        : projected.arrivals.length === 1
-          ? "Through " + projected.arrivals[0].label
-          : undefined;
-      next.nodes.set(id, {
-        ...projected,
-        origins: undefined,
-        visitLabel,
-        visitSource: undefined,
-        omitSourceOnCard: false,
-      });
-    } else {
-      next.nodes.set(id, original);
-    }
-  };
+  const retainedNode = retainedProjection(graph, contents, access);
+  const keepNode = (id: string) => next.nodes.set(id, retainedNode(id));
   keepNode(anchor);
   if (comparisonRoots) {
     next.comparisonRoots = comparisonRoots;

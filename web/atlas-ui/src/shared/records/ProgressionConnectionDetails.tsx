@@ -7,6 +7,7 @@ import {
   useRef,
   type MouseEvent,
   type RefObject,
+  type ReactNode,
 } from "react";
 import { AtlasLink } from "../../app/AtlasLink";
 import { recordDestination } from "../../app/destinations";
@@ -56,6 +57,8 @@ export function ProgressionConnectionDetails({
   close,
   onScroll,
   onSelectEndpoint,
+  rule,
+  actions,
   onReference,
 }: {
   explanation: ConnectionExplanation;
@@ -67,6 +70,8 @@ export function ProgressionConnectionDetails({
   close: () => void;
   onScroll: () => void;
   onSelectEndpoint: (id: string) => void;
+  rule?: ReactNode;
+  actions?: ReactNode;
   onReference: ReferenceHandler;
 }) {
   const {
@@ -190,7 +195,8 @@ export function ProgressionConnectionDetails({
         {explanation.qualifier && (
           <p className="progression-graph__connection-fact">{explanation.qualifier}</p>
         )}
-        {(routes.length > 0 || Boolean(requirements?.length)) && (
+        {rule}
+        {(routes.length > 0 || (!rule && !!requirements?.length)) && (
           <div className="progression-graph__requirements">
             {routes.length > 0 && (
               <ul className="progression-graph__rows progression-graph__connection-routes">
@@ -354,7 +360,8 @@ export function ProgressionConnectionDetails({
                 })}
               </ul>
             )}
-            {!!requirements?.length &&
+            {!rule &&
+              !!requirements?.length &&
               (prerequisite ||
                 routes.length === 0 ||
                 routes.some(isScheduledMember)) && (
@@ -369,6 +376,7 @@ export function ProgressionConnectionDetails({
               )}
           </div>
         )}
+        {actions}
         {pending && <LoadingStatus label="Loading connection details…" />}
         {error && <ProgressionError error={error} retry={retry} />}
       </div>
@@ -376,13 +384,22 @@ export function ProgressionConnectionDetails({
   );
 }
 
+function containsInput(item: ProgressionRequirementView, path: string): boolean {
+  return (
+    item.path === path ||
+    requirementChildren(item).some((child) => containsInput(child, path))
+  );
+}
+
 export function AccessRequirements({
   requirements,
   bookmarkPaths = false,
+  selectedPath,
   onReference,
 }: {
   requirements: readonly ProgressionRequirementView[];
   bookmarkPaths?: boolean;
+  selectedPath?: string;
   onReference: ReferenceHandler;
 }) {
   return (
@@ -393,6 +410,13 @@ export function AccessRequirements({
         return (
           <li
             key={path}
+            aria-current={
+              (selectedPath &&
+                (item.label_is_summary
+                  ? containsInput(item, selectedPath)
+                  : path === selectedPath)) ||
+              undefined
+            }
             data-inspector-row={
               bookmarkPaths ? JSON.stringify(["requirement", path]) : undefined
             }
@@ -414,6 +438,7 @@ export function AccessRequirements({
             {link_suffix}
             {!!children.length && (
               <AccessRequirements
+                selectedPath={selectedPath}
                 requirements={children}
                 bookmarkPaths={bookmarkPaths}
                 onReference={onReference}

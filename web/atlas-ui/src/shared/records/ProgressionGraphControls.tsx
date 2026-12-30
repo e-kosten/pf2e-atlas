@@ -1,3 +1,4 @@
+import { GraphRemovalButton } from "./ProgressionGraphRemoval";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import { Button, type TooltipProps } from "antd";
 import {
@@ -136,6 +137,7 @@ export function GraphToolbar({
           aria-expanded={!hidden}
           onClick={() => setHidden(!hidden)}
         />
+        <GraphRemovalButton />
         <PaneIconButton
           label="Undo graph change"
           icon={<Undo2 size={16} />}
@@ -153,6 +155,7 @@ export function GraphToolbar({
         />
         {!fullscreen && (
           <PaneIconButton
+            data-graph-fullscreen=""
             ref={fullscreenButton}
             label="Open fullscreen graph"
             icon={<Maximize2 size={16} />}

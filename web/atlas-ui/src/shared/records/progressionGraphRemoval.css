@@ -1,0 +1,43 @@
+/* Keep HTML controls inside the measured SVG grid. Positioned HTML
+   children can be painted outside a foreignObject in WebKit. */
+.progression-graph__node .progression-graph__removal-check {
+  display: grid;
+  place-content: center;
+  grid-area: 1 / 2;
+  justify-self: center;
+  align-self: center;
+}
+.progression-graph__removal-check input {
+  accent-color: var(--selection-border);
+  cursor: pointer;
+  inline-size: 18px;
+  block-size: 18px;
+  margin: 4px;
+}
+.progression-graph__removal-check + .progression-graph__directions {
+  display: none;
+}
+.progression-graph__removal > div {
+  overflow: auto;
+  max-block-size: 18dvh;
+  overflow-wrap: anywhere;
+}
+.progression-graph__toolbar-actions .pane-toggle[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--selection-border);
+}
+
+.progression-graph__remove-prompt {
+  max-inline-size: min(20rem, calc(100vw - 3rem));
+  overflow-wrap: anywhere;
+}
+.progression-graph__remove-prompt > :first-child {
+  max-block-size: min(25dvh, 12rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.progression-graph__remove-prompt > :last-child {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-control);
+  margin-block-start: var(--space-control);
+}

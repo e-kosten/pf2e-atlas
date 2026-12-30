@@ -1,9 +1,12 @@
-import { displayGraph } from "./progressionGraphDisplay";
 import {
   addGraphChoices,
   choiceConnector,
   choiceConnectors,
   placedPrerequisite,
+  relationUses,
+  removableNode,
+  isComparison,
+  type GraphDirection,
   graphContents,
   canvasProgression,
   isJoin,
@@ -11,8 +14,21 @@ import {
   type GraphChoice,
   type GraphModel,
 } from "./progressionGraphModel";
+import type { ProgressionTarget } from "../../app/progressionLocation";
 import type { GraphFrame } from "./progressionGraphTransition";
 import { inspectorRowNode, type InspectedChoice } from "./progressionGraphInspection";
+
+export type GraphAddition = {
+  id: string;
+  owner: ProgressionTarget;
+  preview?: GraphItem;
+  direction: GraphDirection;
+  row: InspectedChoice;
+};
+
+export function removableCard(frame: GraphFrame, id: string) {
+  return removableNode(frame.graph, id, frame.canvas.items.get(id));
+}
 
 export function proposedAddition(
   frame: GraphFrame,
@@ -25,43 +41,72 @@ export function proposedAddition(
     .filter((c) => frame.graph.excluded?.has(c.id) || !choiceConnector(painted, c));
   return missing.length ? addGraphChoices(frame.graph, item, missing) : undefined;
 }
-export function addedInputs(
+// Resolve every requested use against the same drawing. In particular a
+// newly supplied sibling must never become an independent origin by accident.
+export function proposedBatch(frame: GraphFrame, additions: readonly GraphAddition[]) {
+  const painted = choiceConnectors(frame.canvas);
+  const owners = new Map<string, Map<string, GraphChoice>>();
+  const items = new Map<string, GraphItem>();
+  for (const { id, row, preview } of additions) {
+    const item = frame.canvas.items.get(id) ?? preview;
+    if (!item || row.connector || row.via || row.represented) return;
+    items.set(id, item);
+    const resolved = (row.occurrences ?? [row.choice])
+      .flatMap((c) => c.variants ?? [c])
+      .map((c) => placedPrerequisite(frame.graph, c))
+      .filter(
+        (c) =>
+          !isComparison(c) &&
+          (frame.graph.excluded?.has(c.id) || !choiceConnector(painted, c)),
+      );
+    if (!resolved.length) return;
+    const uses = owners.get(id) ?? new Map<string, GraphChoice>();
+    for (const c of resolved) uses.set(c.id, c);
+    owners.set(id, uses);
+  }
+  let graph = frame.graph;
+  for (const id of [...owners.keys()].sort()) {
+    const uses = owners.get(id)!;
+    // The picker emits rows in service order even when checks were made in
+    // another order.
+    const choices = [...uses.values()];
+    graph = addGraphChoices(graph, items.get(id)!, choices, true, frame.graph) ?? graph;
+  }
+  if (graph !== frame.graph) return graph;
+}
+
+export function addedBatchInputs(
   frame: GraphFrame,
-  id: string,
-  row: InspectedChoice,
-  direction: "up" | "down",
+  additions: readonly GraphAddition[],
 ) {
-  const item = frame.canvas.items.get(id);
-  if (!item || row.connector || row.via) return;
-  const graph = proposedAddition(frame, item, row.occurrences ?? [row.choice]);
+  const graph = proposedBatch(frame, additions);
   if (!graph) return;
-  const destination = inspectorRowNode(row, direction);
+  const destinations = new Set(
+    additions.map(({ row, direction }) => inspectorRowNode(row, direction)),
+  );
+  return extraInputs(frame, graph, destinations);
+}
+
+function extraInputs(
+  frame: GraphFrame,
+  graph: GraphModel,
+  destinations: ReadonlySet<string | undefined>,
+) {
   const contents = graphContents(graph);
   const next = canvasProgression(contents);
   const alternatives = new Set(
     [...next.relations.values()].filter((e) => e.alternative).map((e) => e.source),
   );
   const names: string[] = [],
-    options: string[] = [],
-    separate: string[] = [];
-  const drawing = frame.homes?.size
-    ? displayGraph(graph, contents, next, frame.origin, frame.homes)
-    : undefined;
+    options: string[] = [];
   for (const [key, peer] of next.items) {
-    if (key === destination || isJoin(peer)) continue;
+    if (destinations.has(key) || isJoin(peer)) continue;
     if (!frame.canvas.items.has(key))
       (alternatives.has(key) ? options : names).push(peer.label);
-    else if (
-      frame.homes?.has(key) &&
-      drawing?.items.has(key) &&
-      !frame.layout.nodes.some((n) => n.id === key)
-    )
-      separate.push(peer.label);
   }
   return [
     names.length ? "Also adds " + names.join(", ") : "",
     options.length ? "Also adds alternatives · " + options.join(" or ") : "",
-    separate.length ? "Shows separately · " + separate.join(", ") : "",
   ]
     .filter(Boolean)
     .join(" · ");
@@ -75,11 +120,9 @@ export function removalEffects(
 ) {
   const contents = graphContents(graph);
   const next = canvasProgression(contents);
-  const drawing = displayGraph(graph, contents, next, frame.origin, frame.homes);
   const nodes = new Set<string>(),
     edges = new Set<string>();
   const removed: string[] = [],
-    regrouped: string[] = [],
     retained = new Set<string>();
   function lost(key: string) {
     const item = frame.canvas.items.get(key);
@@ -87,26 +130,15 @@ export function removalEffects(
     if (!next.items.has(key)) {
       nodes.add(key);
       removed.push(item.label);
-    } else if (
-      !drawing.items.has(key) &&
-      (frame.layout.nodes.some((n) => n.id === key) ||
-        (frame.homes?.get(key)?.placement === "return" &&
-          drawing.homes?.get(key)?.placement !== "return"))
-    ) {
-      nodes.add(key);
-      regrouped.push(item.label);
     }
   }
   for (const key of frame.canvas.items.keys()) lost(key);
   for (const edge of frame.canvas.relations.values()) {
     const peer = next.relations.get(edge.id);
-    if (
-      peer &&
-      peer.access?.length === edge.access?.length &&
-      peer.witnesses?.length === edge.witnesses?.length &&
-      peer.contributions?.length === edge.contributions?.length
-    )
-      continue;
+    if (peer) {
+      const uses = new Set(relationUses(peer));
+      if (relationUses(edge).every((key) => uses.has(key))) continue;
+    }
     edges.add(edge.id);
     for (const key of [edge.source, edge.target]) {
       const item = next.items.get(key);
@@ -119,15 +151,13 @@ export function removalEffects(
     .map(([, v]) => v.label);
   const wider =
     removed.length > 1 ||
-    regrouped.length > 0 ||
     hidden.length > 0 ||
     edges.size > 1 ||
     (whole && !!frame.canvas.items.get(id)?.arrivals?.slice(1).length);
   const text = [
     removed.length ? "Removes " + removed.join(", ") : "Removes this connection",
-    regrouped.length ? "Returns to group · " + regrouped.join(", ") : "",
     hidden.length ? "Hides input · " + hidden.join(", ") : "",
     retained.size ? "Keeps " + [...retained].join(", ") : "",
   ].filter(Boolean);
-  return { wider, text, nodes, edges };
+  return { wider, text, nodes, edges, removed, hidden, retained };
 }

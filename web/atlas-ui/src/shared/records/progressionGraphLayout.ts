@@ -34,6 +34,11 @@ export type CardSize = {
   width: number;
   height: number;
   rows?: ReadonlyMap<string, number>;
+  /** Per-card hit boxes stay in physical display coordinates for the camera. */
+  memberBoxes?: ReadonlyMap<string, Box>;
+  columns?: number;
+  /** Other measured stack shapes available during placement only. */
+  shapes?: readonly CardSize[];
 };
 export type Box = GraphPoint & CardSize;
 export type Side = "up" | "down" | "left" | "right";
@@ -53,8 +58,19 @@ const arrowApproach = Math.ceil(
 );
 const edgeClearance = 6;
 const accessPortSpacing = 13;
+const lanePitch = 12;
+export const denseInputCount = 5;
 
-function accessFans<T extends GraphRelation>(relations: T[]) {
+export function inputExtent(count: number) {
+  return accessPortSpacing * (count - 1) + 18;
+}
+
+export function inputGap(count: number, centered = true) {
+  const lanes = centered ? Math.floor((count - 1) / 2) : count - 1;
+  return 2 * arrowApproach + lanes * lanePitch;
+}
+
+export function accessFans<T extends GraphRelation>(relations: T[]) {
   const targets = new Set(
     relations.filter((edge) => edge.access).map(({ target }) => target),
   );
@@ -73,7 +89,7 @@ function roomForAccessPorts(graph: DisplayGraph, sizes: ReadonlyMap<string, Card
   for (const [target, edges] of accessFans([...graph.relations.values()])) {
     const size = sizes.get(target)!;
     if (edges.length < 2) continue;
-    const width = accessPortSpacing * (edges.length - 1) + 18;
+    const width = inputExtent(edges.length);
     if (width > size.width) adjusted.set(target, { ...size, width });
   }
   return adjusted;
@@ -616,7 +632,7 @@ export function describeRelation(
         relation.group.label +
         " · " +
         relation.group.members.length +
-        " grouped",
+        (relation.group.schedule ? " slots" : " connections"),
     };
   const requirement = relation.alternative
     ? `${source.label} is an alternative for ${target.label}`
@@ -661,24 +677,28 @@ export function describeRelation(
   };
 }
 
+export function layoutNodes(graph: DisplayGraph, boxes: Map<string, Box>) {
+  return [...graph.items].map(([id, data]): ProgressionNode => {
+    const { x, y, width, height, memberBoxes, columns } = boxes.get(id)!;
+    const context =
+      data.kind === "group" ? data.members.length + " connections" : cardContext(data);
+    return {
+      id,
+      data,
+      position: { x, y },
+      size: memberBoxes ? { width, height, memberBoxes, columns } : { width, height },
+      ariaLabel: context ? `${data.label}, ${context}` : data.label,
+    };
+  });
+}
+
 function renderLayout(
   graph: DisplayGraph,
   boxes: Map<string, Box>,
   previousNodes: Map<string, Box>,
   previousEdges?: ProgressionEdge[],
 ): GraphLayout {
-  const nodes = [...graph.items].map(([id, data]): ProgressionNode => {
-    const { x, y, width, height } = boxes.get(id)!;
-    const context =
-      data.kind === "group" ? data.members.length + " grouped" : cardContext(data);
-    return {
-      id,
-      data,
-      position: { x, y },
-      size: { width, height },
-      ariaLabel: context ? `${data.label}, ${context}` : data.label,
-    };
-  });
+  const nodes = layoutNodes(graph, boxes);
   const edges = [...graph.relations.values()].map((relation) =>
     describeRelation(graph, relation),
   );
@@ -715,6 +735,46 @@ export function reroute(layout: GraphLayout, conflict: string[]) {
   const routed = routeEdges(ordered, boxes, new Map(), joins, true);
   const byId = new Map(routed.map((e) => [e.id, e]));
   return { nodes: layout.nodes, edges: layout.edges.map((e) => byId.get(e.id)!) };
+}
+
+/** ELK centers each layer on its largest card. A wide stack can leave
+ * several card widths of empty space along a parallel extracted path.
+ * Pull that path toward its provider only where its own lane is clear. */
+export function packStackPaths(graph: DisplayGraph, layout: GraphLayout) {
+  const suppliers = new Set(
+    layout.edges.filter((e) => e.group && !e.group.schedule).map((e) => e.source),
+  );
+  if (!suppliers.size) return;
+  const boxes = new Map(layout.nodes.map((n) => [n.id, { ...n.position, ...n.size }]));
+  const moved = new Set<string>();
+  for (const { id, data } of [...layout.nodes].sort(
+    (a, b) => a.position.y - b.position.y,
+  )) {
+    if (data.kind !== "record") continue;
+    const inputs = layout.edges.filter((e) => e.target === id);
+    if (inputs.length !== 1) continue;
+    const { source } = inputs[0];
+    if (!suppliers.has(source) && !moved.has(source)) continue;
+    const box = boxes.get(id)!;
+    const parent = boxes.get(source)!;
+    let top = parent.y + parent.height + 36;
+    for (const other of boxes.values()) {
+      if (
+        other === box ||
+        other.y >= box.y ||
+        other.x + other.width + 12 <= box.x ||
+        box.x + box.width + 12 <= other.x
+      )
+        continue;
+      top = Math.max(top, other.y + other.height + 36);
+    }
+    if (top + 1 < box.y) {
+      box.y = top;
+      moved.add(id);
+    }
+  }
+  if (!moved.size || collidingCards(boxes).size) return;
+  return renderLayout(graph, boxes, new Map());
 }
 
 /** Wrap a broad row of new terminal siblings only when the spare depth
@@ -774,7 +834,11 @@ export function packLeaves(
   return renderLayout(graph, boxes, new Map());
 }
 
-function alignPositions(positions: Map<string, Box>, anchor: string, pinned: Box) {
+export function alignPositions(
+  positions: Map<string, Box>,
+  anchor: string,
+  pinned: Box,
+) {
   const from = positions.get(anchor)!;
   const x = pinned.x + (pinned.width - from.width) / 2 - from.x;
   const y = pinned.y + (pinned.height - from.height) / 2 - from.y;
@@ -790,6 +854,11 @@ async function elkPositions(
 ) {
   const { default: ELK } = await import("elkjs/lib/elk.bundled.js");
   const elk = new ELK();
+  let layerGap = spacing ?? 36;
+  for (const inputs of accessFans([...graph.relations.values()]).values()) {
+    const count = inputs.filter((e) => ids.has(e.source) && ids.has(e.target)).length;
+    if (count >= denseInputCount) layerGap = Math.max(layerGap, inputGap(count));
+  }
   const { children } = await elk.layout({
     id: "progression",
     layoutOptions: {
@@ -802,7 +871,7 @@ async function elkPositions(
         ? { "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES" }
         : {}),
       "elk.spacing.nodeNode": "28",
-      "elk.layered.spacing.nodeNodeBetweenLayers": String(spacing ?? 36),
+      "elk.layered.spacing.nodeNodeBetweenLayers": String(layerGap),
     },
     children: [...ids].sort().map((id) => ({
       id,
@@ -907,6 +976,48 @@ type RoutedEdge = {
   cost: number;
 };
 
+/** Each input gets its own port and bend. An outer input bends nearer the
+ * target than the next one in, keeping their parallel runs well apart. */
+export function orderedInputs(
+  inputs: ProgressionEdge[],
+  boxes: Map<string, Box>,
+  face: "up" | "left" | "right",
+  extra = 0,
+) {
+  const target = boxes.get(inputs[0].target)!;
+  const exit = face === "up" ? "down" : face === "left" ? "right" : "left";
+  const axis = face === "up" ? "x" : "y";
+  const across = face === "up" ? "y" : "x";
+  const outward = face === "right" ? 1 : -1;
+  const result: ProgressionEdge[] = [];
+  for (const [index, edge] of inputs.entries()) {
+    const offset = (index - (inputs.length - 1) / 2) * accessPortSpacing;
+    const targetOffset = face === "up" ? offset : 2 * offset;
+    const [end] = port(target, face, targetOffset);
+    const source = boxes.get(edge.source)!;
+    const [start] = port(source, exit);
+    const order = start[axis] < end[axis] ? index : inputs.length - 1 - index;
+    const channel = end[across] + outward * (extra + arrowApproach + order * lanePitch);
+    const reach = (axis === "x" ? source.width : source.height) / 2 - 10;
+    if (Math.abs(start[axis] - end[axis]) <= Math.min(lanePitch, reach))
+      start[axis] = end[axis];
+    const route = [start];
+    if (start[axis] !== end[axis]) {
+      if (outward * (start[across] - channel) < 10) return;
+      route.push({ ...start, [across]: channel }, { ...end, [across]: channel });
+    }
+    if (outward * (start[across] - end[across]) < arrowApproach) return;
+    route.push(end);
+    result.push({
+      ...edge,
+      sourceHandle: exit,
+      targetHandle: face,
+      data: { route, targetOffset },
+    });
+  }
+  return result;
+}
+
 function routeEdges(
   edges: ProgressionEdge[],
   boxes: Map<string, Box>,
@@ -915,7 +1026,8 @@ function routeEdges(
   repair = false,
 ) {
   const accessOffsets = new Map<string, number>();
-  for (const inputs of accessFans(edges.filter(({ arrow }) => arrow)).values()) {
+  const fans = accessFans(edges.filter(({ arrow }) => arrow));
+  for (const inputs of fans.values()) {
     const center = (id: string) => {
       const box = boxes.get(id)!;
       return box.x + box.width / 2;
@@ -960,7 +1072,22 @@ function routeEdges(
     [...approaches].flatMap(([id, sides]) =>
       id === source || id === target ? [] : [...sides.values()],
     );
+  if (!repair) {
+    for (const inputs of fans.values()) {
+      if (inputs.length < denseInputCount || inputs.some((e) => e.fromPort || e.toPort))
+        continue;
+      const ordered = orderedInputs(inputs, boxes, "up");
+      if (
+        !ordered ||
+        ordered.some((e) => obstaclesFor(e).some((b) => hitsBox(e.data!.route!, b)))
+      )
+        continue;
+      for (const edge of ordered)
+        accept(edge, edge.data!.route!, edge.data!.targetOffset);
+    }
+  }
   for (const edge of edges) {
+    if (routes.has(edge.id)) continue;
     const old = previous.get(edge.id);
     const route =
       edge.fromPort || edge.toPort || old?.fromPort || old?.toPort

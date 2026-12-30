@@ -973,7 +973,10 @@ export function duplicateContributionCommands(
   return { draw: covered(false), remove: covered(true) };
 }
 
-export function levelSections(group: InspectorSection): InspectorSection[] {
+export function levelSections(
+  group: InspectorSection,
+  retainSingle = false,
+): InspectorSection[] {
   const members = group.rows.every(
     (row) =>
       "choice" in row &&
@@ -999,7 +1002,7 @@ export function levelSections(group: InspectorSection): InspectorSection[] {
     rows.push(row);
     levels.set(level, rows);
   }
-  if (members && levels.size < 2 && !needsOfferedLevel) return [];
+  if (!retainSingle && members && levels.size < 2 && !needsOfferedLevel) return [];
   return [...levels]
     .sort(([a], [b]) => (a ?? Infinity) - (b ?? Infinity))
     .map(([level, rows]) => ({

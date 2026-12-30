@@ -236,6 +236,18 @@ describe("shared arrivals", () => {
       offerMaximum: 8,
       qualifications: ["Choose a feat each day"],
     });
+    // Detaching the last source from the visited pool must not restore
+    // the first supplier's title, visit address or qualifications.
+    const detached = cutGraph(graph, {
+      uses: [graph.access.get("Combat-pool")!.routes[0].path!.id],
+    })!;
+    expect(graphContents(detached).items.get("pool")).toMatchObject({
+      label: "Fighter class feats",
+      offerMaximum: 8,
+      target: route.target,
+      visitLabel: "Through Combat",
+      qualifications: ["Choose a feat each day"],
+    });
   });
 });
 

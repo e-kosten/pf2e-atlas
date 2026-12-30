@@ -1,0 +1,99 @@
+import { expect, it } from "vitest";
+import type { InspectedChoice } from "./progressionGraphInspection";
+import type { GraphItem } from "./progressionGraphModel";
+import type { QuickSource } from "./progressionGraphSession";
+import { levelSections } from "./progressionGraphInspection";
+import { filterQuickSections, quickSections } from "./progressionQuickChoices";
+import { section } from "./progressionSections";
+
+function owner(id: string) {
+  return { kind: "record", record_key: id } as const;
+}
+
+function member(label: string, level = 1): InspectedChoice {
+  return {
+    choice: {
+      id: label,
+      kind: "access",
+      source: "slot",
+      target: label,
+      memberLevel: level,
+      label,
+      item: { kind: "record", label, level, target: owner(label) },
+      route: {
+        kind: "build_link",
+        id: label,
+        label: "Member",
+        role: "membership",
+        evidence: null,
+        level: null,
+      },
+    },
+  };
+}
+
+function source(id: string, rows: InspectedChoice[], pending = false): QuickSource {
+  const offers = { ...section("direct_options"), rows };
+  return {
+    owner: owner(id),
+    complete: new Set(pending ? [] : [offers.key]),
+    sections: new Map([["down", [offers]]]),
+    pending,
+    ambiguous: false,
+    retry: [],
+  };
+}
+
+it("preserves a partial level's identity and checked rows when more levels arrive", () => {
+  const items = new Map<string, GraphItem>([
+    ["slot", { kind: "record", label: "General feat", target: owner("slot") }],
+  ]);
+  const first = Array.from({ length: 72 }, (_, i) => member("Feat " + i));
+  const head = source("slot", first, true);
+  // The list and inspector can still omit a redundant single level.
+  expect(levelSections(head.sections.get("down")![0])).toEqual([]);
+  const [before] = quickSections("slot", head, items);
+  expect(before.complete).toBe(false);
+  expect(before.direct).toHaveLength(0);
+  expect(before.children[0].heading).toBe("Level 1");
+  const key = before.children[0].entries[0].key;
+
+  const all = source("slot", [...first, member("Other", 2)]);
+  const [after] = quickSections("slot", all, items);
+  expect(after.complete).toBe(true);
+  expect(after.children[0].key).toBe(before.children[0].key);
+  expect(after.children.map((part) => part.entries.length)).toEqual([72, 1]);
+  const [picked] = filterQuickSections([after], "", new Set([key]));
+  expect(picked.entries.map((entry) => entry.title)).toEqual(["Feat 0"]);
+});
+
+it("keeps identically named choices on different owners distinct and omits drawn rows", () => {
+  const items = new Map<string, GraphItem>();
+  const sources = new Map<string, QuickSource>();
+  for (const id of ["first", "second"]) {
+    items.set(id, { kind: "record", label: "Overlapping offer", target: owner(id) });
+    sources.set(
+      id,
+      source(id, [
+        member("Shared"),
+        member("Shared"),
+        { ...member("Shown"), connector: "line" },
+      ]),
+    );
+  }
+  const offers = filterQuickSections(
+    [...sources].flatMap(([id, source]) => quickSections(id, source, items)),
+    "shared",
+  );
+  expect(offers.map((s) => s.drawn)).toEqual([1, 1]);
+  expect(offers.flatMap((s) => s.entries.map((e) => e.addition.id))).toEqual([
+    "first",
+    "second",
+  ]);
+  const [selected] = filterQuickSections(
+    offers,
+    "",
+    new Set([offers[1].entries[0].key]),
+  );
+  expect(selected.entries[0].addition.owner).toEqual(owner("second"));
+});

@@ -1,0 +1,166 @@
+/* Fast reads open directly on results. Long reads show the normal delayed
+   loading state in the same place as the results. */
+.progression-graph__quick-popover:has([data-waiting]) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* The popover owns its padding. Keep filtering and the current selection in
+   reach while the independent connection list scrolls. */
+.progression-graph__quick-panel[data-picker] {
+  display: flex;
+  flex-direction: column;
+  width: min(22rem, calc(100vw - 52px));
+  max-height: min(36rem, calc(min(100dvh, 100cqh) - 52px));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.progression-graph__quick-panel[data-picker] .progression-graph__next-list {
+  min-height: min(5rem, 30dvh);
+  max-height: none;
+  overflow-anchor: none;
+  /* Classic scrollbars take layout space, overlay scrollbars do not. */
+  scrollbar-gutter: stable;
+  padding-inline-end: var(--space-group);
+  --quick-action-width: 5.5rem;
+  --quick-icon-width: 2rem;
+}
+.progression-graph__picker-title,
+.progression-graph__scope,
+.progression-graph__selection-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-micro);
+}
+.progression-graph__selection-actions {
+  gap: var(--space-control);
+  flex-wrap: wrap;
+}
+.progression-graph__picker-title > strong,
+.progression-graph__selection-actions > span {
+  flex: 1 1 4rem;
+  min-width: 0;
+}
+.progression-graph__selection {
+  padding-block-start: var(--space-control);
+  border-top: 1px solid var(--line);
+}
+.progression-graph__combined {
+  display: block;
+  max-height: 15dvh;
+  overflow-y: auto;
+  margin-block-end: var(--space-micro);
+}
+.progression-graph__next-list .progression-graph__scope > h5,
+.progression-graph__scope > .progression-graph__quick-section.ant-btn {
+  flex: 1 1 auto;
+  min-inline-size: 0;
+  margin: 0;
+  padding: var(--space-control) var(--space-micro);
+  text-align: start;
+  white-space: normal;
+  color: var(--text);
+  font: inherit;
+}
+.progression-graph__scope
+  .progression-graph__quick-section.ant-btn[aria-expanded="true"] {
+  background: transparent;
+}
+.progression-graph__scope .progression-graph__quick-section.ant-btn:hover {
+  background: var(--hover);
+}
+.progression-graph__scope .progression-graph__quick-section.ant-btn > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.progression-graph__scope small,
+.progression-graph__role {
+  display: block;
+  color: var(--muted);
+  font-size: 0.76rem;
+}
+.progression-graph__scope-status {
+  min-block-size: 1lh;
+}
+.progression-graph__scope .progression-graph__scope-add.ant-btn {
+  flex: 0 0 var(--quick-action-width);
+  justify-content: flex-start;
+  padding-inline: var(--space-control) 0;
+  font-variant-numeric: tabular-nums;
+}
+/* Text actions have a fixed starting edge. Single actions sit beside Details. */
+.progression-graph__quick-row {
+  display: flex;
+  align-items: center;
+}
+.progression-graph__quick-row button.progression-graph__next {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) var(--quick-icon-width);
+  min-width: 0;
+  padding-inline-end: 0;
+}
+.progression-graph__quick-row button.progression-graph__next:hover {
+  background: var(--hover);
+}
+.progression-graph__quick-row button.progression-graph__next > svg {
+  justify-self: center;
+}
+.progression-graph__quick-row .progression-graph__quick-info.ant-btn {
+  flex: 0 0 var(--quick-icon-width);
+  color: var(--muted);
+}
+.progression-graph__scope strong {
+  font-weight: 560;
+}
+.progression-graph__next-list section + section,
+.progression-graph__next-list .progression-graph__subsection {
+  border-block-start: 1px solid var(--line);
+}
+.progression-graph__subsection,
+.progression-graph__contribution,
+.progression-graph__role {
+  margin-inline-start: var(--space-control);
+}
+.progression-graph__check-scope {
+  padding: var(--space-control);
+}
+.progression-graph__quick-row .progression-graph__next {
+  border: none;
+  border-radius: 6px;
+  padding: var(--space-control);
+  text-align: start;
+}
+.progression-graph__scope:has(.progression-graph__quick-section)
+  ~ .progression-graph__quick-row
+  .progression-graph__next {
+  padding-inline-start: 26px;
+}
+.progression-graph__quick-row .ant-checkbox-wrapper.progression-graph__next {
+  flex-direction: row-reverse;
+  font: inherit;
+  color: var(--text);
+}
+.progression-graph__quick-row .ant-checkbox-wrapper .ant-checkbox-label {
+  padding-inline: 0;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.progression-graph__quick-row .ant-checkbox-wrapper-checked.progression-graph__next {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+}
+.progression-graph__quick-row
+  .ant-checkbox-wrapper-checked.progression-graph__next:hover {
+  background: var(--selection-hover-bg);
+}
+.progression-graph__quick-row:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.progression-graph__picker-title .pane-toggle[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 1px var(--selection-border);
+}
+.progression-graph__quick-panel .progression-graph__scope .ant-btn:has(.ant-btn-icon) {
+  color: var(--link);
+}
