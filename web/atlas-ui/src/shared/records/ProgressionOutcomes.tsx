@@ -27,14 +27,16 @@ import "./progressionOutcomes.css";
 
 export function SpellListBrowse({
   action,
+  children,
 }: {
+  children?: React.ReactNode;
   action: ProgressionSubjectView["spell_search"];
 }) {
   const activation = useContext(ProgressionActivation);
   return (
     action && (
       <ClassBrowseLink predicate={action.predicate} onBrowse={activation?.browse}>
-        {action.label}
+        {children ?? action.label}
       </ClassBrowseLink>
     )
   );

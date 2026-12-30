@@ -411,13 +411,24 @@ takes a canonical, indexed spell-list key and requires an omitted
 and their complete requirements. An invalid offer cannot broaden into
 a tradition lookup. The unscoped read creates no choice actions.
 
-Incoming spellcasting capability routes can include `spell_index` in
-outcome presentation. The service classifies effects and identifies
-comparable series. Preserve each original address and its conditions.
-An offer's optional `access_qualification` identifies which qualification
-a count explanation can replace for the same domain. The generated API
-identifier pairs these additions with the browser. Persisted visits,
-workspace schema and the explicit protocol revision remain unchanged.
+The generic spellcasting capability keys group effects by tradition.
+These effects can change slots, grant an innate spell or add a book
+entry. They do not imply the same qualification. List Finder requests
+`omit_spellcasting_indexes` on search so the service excludes those
+keys before paging. An overview marked `spellcasting_index` keeps the
+existing Graph routes and provides recovery for old List links. The
+List-only `spell_index` comparison metadata is removed. Source effects,
+scoped spell choices, spell lists and casting requirements stay distinct.
+
+Scoped `spell_paths` requests with `list_order` and the unscoped
+`tradition_spell_paths` read order cantrips before ranked spells.
+The service can identify a plain casting leaf by `casting_path` in the
+complete dependent requirement tree. List can show the leaf once and
+label the other mandatory leaves **Also requires**. With no match path,
+show the original expression. Both request flags default to false on
+omission and reject null. The generated API identifier pairs these
+changes with the browser. Persisted visits, the workspace schema and
+the explicit protocol revision remain unchanged.
 
 Browser native ancestry links carry the pool name in the ancestry mechanism.
 Keep distinct pools and notes visible and retain the full pool name in connection

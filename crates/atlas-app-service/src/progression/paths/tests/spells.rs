@@ -411,7 +411,14 @@ fn search_and_downstream_paths_share_the_checked_spell_domain() {
             ranks,
             total,
         } = atlas
-            .subject(key, visit, ProgressionSubjectRead::SpellPaths { offset: 0 })
+            .subject(
+                key,
+                visit,
+                ProgressionSubjectRead::SpellPaths {
+                    offset: 0,
+                    list_order: true,
+                },
+            )
             .unwrap()
         else {
             panic!()
@@ -592,6 +599,39 @@ fn ordinary_lists_are_independent_of_offers() {
             assert!(targets[id].iter().all(|t| !t.requirements.is_empty()));
             assert!(ranks.contains_key(id));
         }
+        let order = |entry: &atlas_app_model::ProgressionAccessEntryView| {
+            use atlas_app_model::SpellPathRank;
+            let id = &entry.navigation.record_key;
+            let rank = match ranks[id] {
+                SpellPathRank::Cantrip => None,
+                SpellPathRank::Ranked { rank } => Some(rank),
+            };
+            (rank, entry.title.to_lowercase(), id.clone())
+        };
+        assert!(options.entries.iter().map(order).is_sorted(), "{tradition}");
+        if tradition == "occult" {
+            let path = |spell: &str, feat: &str| {
+                let id = &options
+                    .entries
+                    .iter()
+                    .find(|e| e.title == spell)
+                    .unwrap()
+                    .navigation
+                    .record_key;
+                targets[id]
+                    .iter()
+                    .find(|t| t.title == feat)
+                    .unwrap()
+                    .casting_path
+                    .as_deref()
+            };
+            assert!(path("Light", "Wild Lights").is_some());
+            assert!(path("Light", "Shining Arms").is_some());
+            // Arcane Sight specifies a cantrip. Its full clause must remain visible.
+            assert!(path("Detect Magic", "Arcane Sight").is_none());
+            assert!(path("Illusory Disguise", "Unyielding Disguise").is_none());
+            assert!(path("Summon Undead", "Reanimator Dedication").is_none());
+        }
         if tradition == "arcane" {
             let dispel = options
                 .entries
@@ -602,6 +642,7 @@ fn ordinary_lists_are_independent_of_offers() {
                 .iter()
                 .find(|e| e.title == "Interweave Dispel")
                 .unwrap();
+            assert!(effect.casting_path.is_none());
             assert!(
                 serde_json::to_string(&effect.requirements)
                     .unwrap()
@@ -612,7 +653,14 @@ fn ordinary_lists_are_independent_of_offers() {
         assert!(atlas.subject(&key, Some("stale"), read.clone()).is_err());
         assert!(
             atlas
-                .subject(&key, None, ProgressionSubjectRead::SpellPaths { offset: 0 })
+                .subject(
+                    &key,
+                    None,
+                    ProgressionSubjectRead::SpellPaths {
+                        offset: 0,
+                        list_order: true
+                    }
+                )
                 .is_err()
         );
         assert!(atlas.subject(&format!(" {key}"), None, read).is_err());

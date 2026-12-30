@@ -85,6 +85,7 @@ fn source_only(
         return Err(invalid());
     };
     Ok(ProgressionSubjectResult::Overview {
+        spellcasting_index: false,
         node: Box::new(ProgressionSubjectView {
             related: vec![],
             spell_search: None,

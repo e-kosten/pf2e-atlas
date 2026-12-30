@@ -81,6 +81,8 @@
   margin-block: var(--space-control);
 }
 .spell-offer a,
+.spell-list-search a.ant-typography,
+.spell-list-rules a.ant-typography,
 .spell-search-source a,
 .spell-search-note a {
   text-decoration: underline;
@@ -291,7 +293,16 @@
 .spell-slots thead tr:nth-child(2) th[aria-label="Cantrips"] {
   border-inline-start: 1px solid var(--line);
 }
-.spell-stack .spell-slots tbody td:nth-child(4) {
+.spell-slots .spell-additions {
+  text-align: start;
+  white-space: normal;
+  padding-inline: var(--space-group);
+  inline-size: 31%;
+}
+.spell-slots tbody .spell-additions {
+  font-weight: 400;
+}
+.spell-stack .spell-slots tbody .spell-additions + td {
   border-inline-start: 1px solid var(--line);
 }
 .spell-focus h4:focus-visible {
@@ -342,14 +353,16 @@
   grid-row: 1 / span 3;
   margin: 0;
 }
-.spell-stack .spell-choices {
-  margin: 0 0 var(--space-control);
+.spell-stack .spell-choices,
+.spell-stack .spell-pick {
+  margin: 0;
 }
 .spell-stack .spell-line {
   justify-content: flex-start;
 }
-.spell-stack .spell-line h4 {
-  margin-inline-end: auto;
+.spell-stack .spell-focus > .spell-line {
+  min-block-size: 2rem;
+  column-gap: var(--space-group);
 }
 .spell-stack .spell-track .spell-line strong {
   margin-inline-end: auto;
@@ -357,8 +370,10 @@
 .spell-offer[data-dock] .spell-details-jump {
   visibility: hidden;
 }
-.spell-offer:not(:has(.spell-paths:not([inert]))) .spell-prerequisite-jump {
-  visibility: hidden;
+.spell-stack .spell-return:not(:focus) {
+  position: absolute;
+  clip-path: inset(50%);
+  pointer-events: none;
 }
 .spell-stack .spell-matrix :is(button, a) {
   scroll-margin-block-end: var(--benefit-clearance, 0px);
@@ -372,8 +387,37 @@
   border: 0;
   padding: 0;
 }
-.spell-prerequisites .spell-paths h4 {
-  font-size: var(--reading-subsection-size, 1.125rem);
+.spell-paths-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 1.5rem;
+  align-items: center;
+  margin-block-start: var(--space-group);
+  min-block-size: 1.75rem;
+}
+.spell-paths-heading h4 {
+  position: relative;
+}
+.spell-paths-heading [aria-hidden="true"] {
+  visibility: hidden;
+}
+.spell-previous {
+  position: absolute;
+  inset: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+.spell-prerequisites .spell-use .record-progression__meta {
+  margin-block-start: var(--space-micro);
+}
+@container (width > 36rem) {
+  .spell-condition {
+    padding-inline-start: calc(4.5rem + 0.25em);
+  }
 }
 .spell-use {
   border-block-start: 1px solid var(--line);
@@ -394,7 +438,7 @@
   font-size: 0.875rem;
   color: var(--muted);
 }
-.spell-list-rules > a.ant-typography,
+.spell-list-rules > div > strong,
 .spell-provider-links a.ant-typography,
 .spell-use strong a.ant-typography {
   font-size: var(--reading-body-size, 1rem);
@@ -413,43 +457,9 @@
   }
 }
 
-.spell-comparison {
-  container-type: inline-size;
+.spell-list-search {
+  margin: 0 0 var(--space-group);
 }
-.spell-comparison section {
-  padding-block: var(--space-group);
-  border-block-start: 1px solid var(--line);
-  display: grid;
-  gap: var(--space-control);
-}
-.spell-comparison ul {
-  margin: 0;
-  padding-inline-start: var(--space-group);
-}
-.spell-comparison ul:has(li:only-child) {
-  list-style: none;
-  padding: 0;
-}
-.spell-comparison li + li {
-  margin-block-start: var(--space-micro);
-}
-.spell-comparison .spell-provider-links {
-  align-content: start;
-}
-.spell-index-group .spell-provider-links {
-  order: 1;
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
-}
-@container (min-width:42rem) {
-  .spell-comparison section:not(.spell-index-group) {
-    grid-template-columns: minmax(12rem, 1fr) 2.5fr;
-  }
-  .spell-comparison section:not(.spell-index-group) > :not(.spell-provider-links) {
-    grid-column: 2;
-  }
-}
-
 [data-spell-tradition] > .spell-prerequisites {
   margin-block-start: var(--space-section);
 }

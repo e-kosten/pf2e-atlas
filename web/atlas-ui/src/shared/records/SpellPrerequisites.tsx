@@ -8,7 +8,8 @@ import {
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { readSubject, invalidProgressionResponse } from "./recordExploreQueries";
 import { ListLink, RequirementLink, Qualifications } from "./ProgressionListLinks";
-import { requirementPhrase } from "./progressionRequirementPresentation";
+import { alsoRequires, flatPrerequisites } from "./progressionRequirements";
+import { RequirementProse } from "./ProgressionListReference";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { ReadRecord } from "./ProgressionRelationship";
 import { ProgressionListHeading, ProgressionListCount } from "./ProgressionListLayout";
@@ -17,9 +18,13 @@ import { useCompleteList } from "./progressionListReads";
 type Source = {
   scope: SpellSearchScope | Omit<SpellSearchScope, "visit_scope">;
   label: string;
+  previousLabel?: string;
 };
 
-export function useSpellPaths({ scope, label }: Source, surface: "list" | "graph") {
+export function useSpellPaths(
+  { scope, label, previousLabel }: Source,
+  surface: "list" | "graph",
+) {
   const scoped = "visit_scope" in scope;
   const queryKey = [scoped ? "spell-paths" : "tradition-spell-paths", surface, scope];
   const query = useInfiniteQuery({
@@ -33,7 +38,13 @@ export function useSpellPaths({ scope, label }: Source, surface: "list" | "graph
       const { result } = await readSubject(
         scope.key,
         scope.artifact_generation,
-        { kind: scoped ? "spell_paths" : "tradition_spell_paths", offset: pageParam },
+        scoped
+          ? {
+              kind: "spell_paths",
+              offset: pageParam,
+              ...(surface === "list" && { list_order: true }),
+            }
+          : { kind: "tradition_spell_paths", offset: pageParam },
         signal,
         scoped ? { scope: scope.visit_scope } : undefined,
       );
@@ -52,7 +63,7 @@ export function useSpellPaths({ scope, label }: Source, surface: "list" | "graph
         )
       )
         throw invalidProgressionResponse();
-      return { ...result, label };
+      return { ...result, label, previousLabel };
     },
     getNextPageParam: (page) => page.options.next_offset ?? undefined,
   });
@@ -67,14 +78,44 @@ function targetsByRequirement(targets: SpellDependentView[]) {
   const groups = new Map<string, SpellDependentView[]>();
   for (const target of targets) {
     // Source locations identify the owning feat, not a different clause.
-    const key = JSON.stringify(target.requirements, (field, value) =>
-      field === "source_location" ? undefined : value,
+    const key = JSON.stringify(
+      [target.casting_path, target.requirements],
+      (field, value) => (field === "source_location" ? undefined : value),
     );
     const group = groups.get(key) ?? [];
     group.push(target);
     groups.set(key, group);
   }
   return Array.from(groups.values());
+}
+
+function primaryCondition(target: SpellDependentView) {
+  return flatPrerequisites(target.requirements)?.find(
+    (item) => item.path === target.casting_path,
+  );
+}
+
+function Conditions({
+  target,
+  shared,
+}: {
+  target: SpellDependentView;
+  shared: boolean;
+}) {
+  const primary = primaryCondition(target);
+  const rest = primary && alsoRequires(target.requirements, target.casting_path);
+  if (!primary || !rest)
+    return <RequirementProse label="Prerequisites" entries={target.requirements} />;
+  return (
+    <>
+      {!shared && (
+        <div className="record-progression__note">
+          <RequirementLink item={primary} />
+        </div>
+      )}
+      {rest.length > 0 && <RequirementProse label="Also requires" entries={rest} />}
+    </>
+  );
 }
 
 export function SpellPrerequisites(props: Source) {
@@ -102,21 +143,43 @@ export function SpellPrerequisites(props: Source) {
           )}
         </>
       )}
+      {!tradition && (first || pending) && (
+        <div className="spell-paths-heading">
+          <h4>
+            <span aria-hidden={previous}>
+              {title}
+              {first ? " · " + first.total : ""}
+            </span>
+            {previous && first && (
+              <span className="spell-previous" title={first.label}>
+                Previous · {first.previousLabel ?? first.label}
+              </span>
+            )}
+          </h4>
+          {pending && (
+            <LoadingStatus
+              key={JSON.stringify(props.scope)}
+              label="Checking spell prerequisites…"
+              showLabel={false}
+            />
+          )}
+        </div>
+      )}
       {first && first.total > 0 && (
         <div className="spell-paths" inert={previous} aria-busy={previous}>
-          {!tradition && (
-            <h4 tabIndex={-1}>
-              {title} · {first.total}
-            </h4>
-          )}
-          {previous && (
-            <div className="spell-key">Previous results · {first.label}</div>
-          )}
           {pages?.flatMap((page) =>
             page.options.entries.map((entry) => {
               const id = entry.navigation.record_key,
                 rank = page.ranks[id],
                 link = entry.actions?.[0];
+              const targets = page.targets[id];
+              const primary = primaryCondition(targets[0]);
+              const shared =
+                !!primary &&
+                targets.every(
+                  (target) =>
+                    primaryCondition(target)?.subject_key === primary.subject_key,
+                );
               return (
                 <div className="spell-use" key={entry.id}>
                   <div>
@@ -139,10 +202,15 @@ export function SpellPrerequisites(props: Source) {
                       navigation={entry.navigation}
                       label={"Read " + entry.title}
                     />
+                    {shared && (
+                      <div className="record-progression__note spell-condition">
+                        <RequirementLink item={primary} />
+                      </div>
+                    )}
                     <Qualifications notes={entry.qualifications} />
                   </div>
                   <div>
-                    {targetsByRequirement(page.targets[id]).map((group) => (
+                    {targetsByRequirement(targets).map((group) => (
                       <div
                         key={group[0].navigation.record_key}
                         className="spell-use-target"
@@ -166,11 +234,7 @@ export function SpellPrerequisites(props: Source) {
                             </span>
                           ))}
                         </div>
-                        <div className="record-progression__note">
-                          {requirementPhrase(group[0].requirements, (item) => (
-                            <RequirementLink item={item} />
-                          ))}
-                        </div>
+                        <Conditions target={group[0]} shared={shared} />
                       </div>
                     ))}
                   </div>
@@ -180,7 +244,7 @@ export function SpellPrerequisites(props: Source) {
           )}
         </div>
       )}
-      {pending && (
+      {pending && tradition && (
         <LoadingStatus
           key={JSON.stringify(props.scope)}
           label="Checking spell prerequisites…"

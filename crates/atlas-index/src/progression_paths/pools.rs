@@ -137,6 +137,9 @@ pub struct PoolOffer {
     pub conditional_members: BTreeSet<RecordKey>,
 }
 
+/// Display name, base rank, rarity and traits for a spell option.
+pub type SpellFacets = (String, u8, String, BTreeSet<String>);
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PoolSpell {
     pub condition: Option<ActivationCondition>,

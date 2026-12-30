@@ -1,6 +1,6 @@
 import { Button, Select } from "antd";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import { useId, type ReactNode } from "react";
+import { useId, useRef, type ComponentRef, type ReactNode } from "react";
 import type {
   ClassCastingView,
   ProgressionLinkView as Link,
@@ -22,21 +22,34 @@ function LevelPicker({
   levels,
   level,
   select,
+  compact,
 }: {
+  compact: boolean;
   levels: (number | null)[];
   level: number | null;
   select: (level: number | null) => void;
 }) {
   const index = levels.indexOf(level);
+  const picker = useRef<ComponentRef<typeof Select>>(null);
+  function step(button: HTMLElement, next: number) {
+    if (
+      !compact &&
+      button.matches(":focus") &&
+      (next === 0 || next === levels.length - 1)
+    )
+      picker.current?.focus({ preventScroll: true });
+    select(levels[next]);
+  }
   return (
     <div className="spell-levels spell-picker">
       <Button
         aria-label="Previous level"
         icon={<ChevronLeft size={16} />}
         disabled={index === 0}
-        onClick={() => select(levels[index - 1])}
+        onClick={(e) => step(e.currentTarget, index - 1)}
       />
       <Select
+        ref={picker}
         aria-label="Inspect level"
         value={index}
         onChange={(i) => select(levels[i])}
@@ -49,10 +62,21 @@ function LevelPicker({
         aria-label="Next level"
         icon={<ChevronRight size={16} />}
         disabled={index === levels.length - 1}
-        onClick={() => select(levels[index + 1])}
+        onClick={(e) => step(e.currentTarget, index + 1)}
       />
     </div>
   );
+}
+
+function newSpells(link: Link) {
+  const spell = link.step!.spell!;
+  const n = spell.picks;
+  if (n == null) return spell.summary;
+  if (isCantrip(link)) return n + (n === 1 ? " cantrip" : " cantrips");
+  if (spell.rank_label == null) return spell.summary;
+  const noun = n === 1 ? "spell" : "spells";
+  if (hasRankRange(link)) return n + " " + noun + " of ranks " + spell.rank_label;
+  return n + " rank-" + spell.rank_label + " " + noun;
 }
 
 function DailyTable({
@@ -89,7 +113,7 @@ function DailyTable({
               Level
             </th>
             {changes && (
-              <th colSpan={2} scope="colgroup">
+              <th rowSpan={2} scope="col" className="spell-additions">
                 New spells
               </th>
             )}
@@ -98,12 +122,6 @@ function DailyTable({
             </th>
           </tr>
           <tr>
-            {changes && (
-              <>
-                <th scope="col">Picks</th>
-                <th scope="col">Ranks</th>
-              </>
-            )}
             <th scope="col" aria-label={table.columns[1]}>
               Cantrips
             </th>
@@ -118,19 +136,21 @@ function DailyTable({
           {track.levels.map((row, i) => {
             const n = row.level;
             if (!inspect && n !== level) return null;
-            const picks = atLevel(offers, n, schedule).filter((l) => !isCantrip(l));
+            const picks = atLevel(offers, n, schedule);
             const extra = schedule.notes.flatMap((note) =>
               note.addition?.level === n && note.addition.track === track.track
                 ? [note.addition]
                 : [],
             );
-            const amounts = [
-              ...picks.map((l) => l.step!.spell!.picks),
-              ...extra.map((a) => a.count + "*"),
-            ];
-            const ranks = [
-              ...picks.map((l) => l.step!.spell!.rank_label),
-              ...extra.map((a) => a.rank),
+            const additions = [
+              ...picks.map(newSpells),
+              ...extra.map(
+                (a) =>
+                  a.count +
+                  " rank-" +
+                  a.rank +
+                  (a.count === 1 ? " spell*" : " spells*"),
+              ),
             ];
             const deltas = [row.cantrip_change, ...row.slot_changes];
             return (
@@ -165,16 +185,7 @@ function DailyTable({
                   )}
                 </th>
                 {changes && (
-                  <>
-                    <td>
-                      {amounts.length
-                        ? amounts.map((a) => (a == null ? "?" : "+" + a)).join(", ")
-                        : "—"}
-                    </td>
-                    <td>
-                      {ranks.length ? ranks.map((r) => r ?? "?").join(", ") : "—"}
-                    </td>
-                  </>
+                  <td className="spell-additions">{additions.join(", ") || "—"}</td>
                 )}
                 {table.rows[i].cells.slice(1).map((cell, j) => {
                   const delta = deltas[j];
@@ -207,6 +218,18 @@ function DailyTable({
       </table>
     </div>
   );
+}
+
+function hasRankRange(link: Link) {
+  const effect = link.step?.spell?.source.effect;
+  const rank = effect?.kind === "rule" && effect.rule.learned_rank;
+  return rank && rank.kind === "through" && rank.maximum > 1;
+}
+
+export function compactSpellRank(link: Link) {
+  if (isCantrip(link)) return "Cantrips";
+  const label = link.step?.spell?.rank_label;
+  return label && (hasRankRange(link) ? "Ranks " : "Rank ") + label;
 }
 
 function isCantrip(link: Link) {
@@ -278,6 +301,31 @@ export function ProgressionCasting({
   const showMatrix = wide && !!schedule;
   const hasDetail = links.length > 0;
   const stacked = showMatrix && hasDetail;
+  const choices = active.length > 1 && (
+    <div className="spell-choices">
+      {active.map((l) => {
+        const s = l.step!.spell!;
+        return (
+          <Button
+            key={l.step!.offer}
+            size="small"
+            aria-pressed={l === selected}
+            onClick={() => change({ level, offer: l.step!.offer })}
+          >
+            {isCantrip(l) && s.picks != null
+              ? "Cantrips · " + s.picks
+              : level === 1 &&
+                  active.length === 2 &&
+                  active.some(isCantrip) &&
+                  s.picks != null &&
+                  s.rank_label === "1"
+                ? "Rank 1 · " + s.picks
+                : s.summary}
+          </Button>
+        );
+      })}
+    </div>
+  );
   const jump = (selector: string) => {
     const target = root.current?.querySelector<HTMLElement>(selector);
     target?.focus({ preventScroll: true });
@@ -338,9 +386,7 @@ export function ProgressionCasting({
         </section>
       ))}
       {showMatrix && (
-        <div className="spell-key">
-          Highlighted totals show increases. New spells exclude cantrips.
-        </div>
+        <div className="spell-key">Highlighted totals show increases.</div>
       )}
       {notes.filter((note) => !exceptions.includes(note)).map(noteView)}
     </>
@@ -381,58 +427,33 @@ export function ProgressionCasting({
                   <Button
                     type="link"
                     size="small"
+                    className="spell-return"
                     onClick={() => jump(".spell-matrix button[aria-pressed=true]")}
                   >
                     Back to row
-                  </Button>
-                  <Button
-                    type="link"
-                    size="small"
-                    className="spell-prerequisite-jump"
-                    onClick={() => jump(".spell-paths h4")}
-                  >
-                    Prerequisites
                   </Button>
                 </>
               ) : levels.length > 1 ? (
                 <>
                   <h4>{reverse ? "Available levels" : "Advancement"}</h4>
-                  <LevelPicker level={level} levels={levels} select={inspect} />
+                  <LevelPicker
+                    compact={compact}
+                    level={level}
+                    levels={levels}
+                    select={inspect}
+                  />
                 </>
               ) : (
                 level != null && <h4>Level {level}</h4>
               )}
+              {stacked && choices}
             </div>
             {hasDetail && (
               <div
                 className={schedule ? "spell-learning" : undefined}
                 aria-live="polite"
               >
-                {active.length > 1 && (
-                  <div className="spell-choices">
-                    {active.map((l) => {
-                      const s = l.step!.spell!;
-                      return (
-                        <Button
-                          key={l.step!.offer}
-                          size="small"
-                          aria-pressed={l === selected}
-                          onClick={() => change({ level, offer: l.step!.offer })}
-                        >
-                          {isCantrip(l) && s.picks != null
-                            ? "Cantrips · " + s.picks
-                            : level === 1 &&
-                                active.length === 2 &&
-                                active.some(isCantrip) &&
-                                s.picks != null &&
-                                s.rank_label === "1"
-                              ? "Rank 1 · " + s.picks
-                              : s.summary}
-                        </Button>
-                      );
-                    })}
-                  </div>
-                )}
+                {!stacked && choices}
                 {selected && detail?.(selected, current, change)}
                 {exceptions.map(noteView)}
                 {!selected && exceptions.length === 0 && (

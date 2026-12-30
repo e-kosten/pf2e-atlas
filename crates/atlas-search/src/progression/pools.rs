@@ -1,12 +1,14 @@
 //! Collection reads share the caller's admitted snapshot.
 use super::*;
-use atlas_index::{BuildCatalog, PoolCatalog, PoolKey, PoolOffer, PoolQuery, SelectionDomain};
+use atlas_index::{
+    BuildCatalog, PoolCatalog, PoolKey, PoolOffer, PoolQuery, SelectionDomain, SpellFacets,
+};
 
 impl AtlasRetrievalService {
     pub fn spell_facets(
         &self,
         keys: &BTreeSet<RecordKey>,
-    ) -> Result<BTreeMap<RecordKey, (String, u8, String, BTreeSet<String>)>, SearchError> {
+    ) -> Result<BTreeMap<RecordKey, SpellFacets>, SearchError> {
         Ok(self.index.spell_facets(keys)?)
     }
     pub fn selection_receipts(

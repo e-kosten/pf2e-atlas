@@ -29,6 +29,7 @@ import {
 } from "../../shared/queries/referenceQueries";
 import {
   expiredInspection,
+  progressionPreferredMode,
   progressionVisitKey,
   progressionVisitQueryOptions,
   retainProgressionVisit,
@@ -52,7 +53,11 @@ import {
 } from "../../shared/records/ProgressionWorkspace";
 const defaultResults: ProgressionResults = { text: "", category: "skills" };
 const defaultBookmark: FinderBookmark = { scroll: 0 };
-type ResultsBookmark = { criteria: ProgressionResults; bookmark: FinderBookmark };
+type ResultsBookmark = {
+  graph: boolean;
+  criteria: ProgressionResults;
+  bookmark: FinderBookmark;
+};
 
 function sameResults(left: ProgressionResults, right: ProgressionResults) {
   return left.text === right.text && left.category === right.category;
@@ -80,6 +85,8 @@ export function ProgressionPage() {
     enabled: false,
   });
   const generation = readiness.data?.artifact_generation ?? undefined;
+  const finderMode = progressionPreferredMode(router);
+  const graph = finderMode === "graph";
   const finderKey = useFinderVisitKey(resultsVisit, generation);
   const rejected = useRejectedReferenceGeneration(generation);
   const restore =
@@ -134,13 +141,17 @@ export function ProgressionPage() {
     );
   }, [client, finderOpen, generation, resultsVisit, router, tabId]);
   const getBookmark = (criteria: ProgressionResults) => {
+    const restore = (saved: ResultsBookmark): FinderBookmark =>
+      saved.graph === graph || !criteria.text
+        ? saved.bookmark
+        : { ...saved.bookmark, scroll: 0, changedMode: true };
     const local = client.getQueryData<ResultsBookmark>(resultsBookmarkKey);
-    if (local && sameResults(criteria, local.criteria)) return local.bookmark;
+    if (local && sameResults(criteria, local.criteria)) return restore(local);
     if (resultsOrigin && sameResults(criteria, resultsOrigin.results)) {
       const origin = client.getQueryData<ResultsBookmark>(
         bookmarkKey(resultsOrigin.visit),
       );
-      if (origin && sameResults(criteria, origin.criteria)) return origin.bookmark;
+      if (origin && sameResults(criteria, origin.criteria)) return restore(origin);
     }
     return defaultBookmark;
   };
@@ -152,7 +163,7 @@ export function ProgressionPage() {
         ...progressionVisitQueryOptions,
         queryKey: resultsBookmarkKey,
       })
-      .setData({ criteria, bookmark });
+      .setData({ criteria, bookmark, graph });
   };
   const replaceResults = useCallback(
     (criteria: ProgressionResults) =>
@@ -222,6 +233,7 @@ export function ProgressionPage() {
       reload={reload}
       finder={{
         region: finderRegion,
+        mode: finderMode,
         open: finderOpen,
         cancel: () => {
           selectedResults.current = undefined;
@@ -300,7 +312,7 @@ export function ProgressionPage() {
                 ref={finderRegion}
               >
                 <ProgressionFinderReader
-                  key={finderKey}
+                  key={JSON.stringify([finderKey, graph])}
                   fallbackFocus={() =>
                     finderRegion.current?.querySelector<HTMLInputElement>("input")
                   }

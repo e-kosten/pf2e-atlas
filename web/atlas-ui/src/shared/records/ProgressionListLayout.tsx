@@ -410,9 +410,7 @@ export function ProgressionListLayout({
       if (!retaining || !admitted) {
         // A long collapsed section still needs navigation. Reserve the same
         // outline before opening it so neither the header nor the text shifts.
-        const spell = body.querySelector(
-          "[data-spell-list],[data-spell-tradition],.spell-comparison",
-        );
+        const spell = body.querySelector("[data-spell-list],[data-spell-tradition]");
         const schedule = body.querySelectorAll("[data-schedule-length]");
         // For spell Lists a result can grow, disappear or retry in place.
         // Decide from persistent sections, not the current offer's height.

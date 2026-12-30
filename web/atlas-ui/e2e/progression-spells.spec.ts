@@ -140,7 +140,7 @@ test("the primal list connects fixed and conditional providers and owns the brow
       "If your " + source + " gives you the primal tradition.",
     );
   }
-  const browse = page.getByRole("link", { name: "Browse primal spells" });
+  const browse = page.getByRole("link", { name: "Browse all primal spells in Search" });
   await browse.press("Enter");
   await expect(page).toHaveURL(/\/search\?/);
   const { filter } = decodeSearchStateFromParams(new URL(page.url()).searchParams);
@@ -635,7 +635,19 @@ test("a responsive schedule keeps the same occurrence and only follows the activ
   const paths = section.locator(".spell-paths");
   await expect(row(1)).toHaveAttribute("aria-pressed", "true");
   await expect(section.locator("tbody tr")).toHaveCount(20);
-  await expect(paths).toContainText("prerequisites · 6");
+  await expect(section.locator(".spell-paths-heading")).toContainText(
+    "prerequisites · 6",
+  );
+  await expect(
+    section.locator("tbody tr").first().locator(".spell-additions"),
+  ).toHaveText("10 cantrips, 5 rank-1 spells");
+  await expect(
+    section.locator("tbody tr").nth(2).locator(".spell-additions"),
+  ).toHaveText("2 spells of ranks 1–2");
+  await expect(section.locator(".spell-return")).toHaveCSS("clip-path", "inset(50%)");
+  await expect(
+    page.getByRole("link", { name: "Arcane spellcasting", exact: true }),
+  ).toHaveCount(0);
   expect(calls).toHaveLength(1);
   await section.getByRole("button", { name: "Cantrips · 10" }).click();
   await expect(section.getByRole("link", { name: "Search 57 spells" })).toBeVisible();
@@ -652,7 +664,9 @@ test("a responsive schedule keeps the same occurrence and only follows the activ
   await expect(row(1)).toBeFocused();
   await expect(section.getByRole("link", { name: "Search 57 spells" })).toBeVisible();
   await row(5).click();
-  await expect(paths).toContainText("prerequisites · 11");
+  await expect(section.locator(".spell-paths-heading")).toContainText(
+    "prerequisites · 11",
+  );
   await expect(
     paths.getByRole("button", { name: /Show all|Prerequisites for/ }),
   ).toHaveCount(0);
@@ -679,6 +693,44 @@ test("a responsive schedule keeps the same occurrence and only follows the activ
   expect(
     await section.evaluate((el) => el.scrollWidth - el.clientWidth),
   ).toBeLessThanOrEqual(1);
+});
+
+test("compact spell changes identify the previous offer and keep keyboard focus", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 320, height: 620 });
+  await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
+  const section = page.locator(".spell-offer").first();
+  const paths = section.locator(".spell-paths");
+  await expect(paths).toBeVisible();
+  for (const [name, label] of [
+    ["Cantrips · 10", "Rank 1"],
+    ["Next level", "Cantrips"],
+  ]) {
+    const gate = Promise.withResolvers<void>();
+    await page.route(
+      "**/api/progression/subject",
+      async (route) => {
+        await gate.promise;
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    try {
+      await section.getByRole("button", { name, exact: true }).press("Enter");
+      const previous = section.locator(".spell-previous");
+      await expect(previous).toHaveText("Previous · Level 1 · " + label);
+      expect(await previous.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
+        true,
+      );
+      await expect(paths).toHaveAttribute("inert", "");
+    } finally {
+      gate.resolve();
+    }
+    await expect(paths).toHaveAttribute("aria-busy", "false");
+  }
+  await section.getByRole("button", { name: "Previous level" }).press("Enter");
+  await expect(section.getByRole("combobox", { name: "Inspect level" })).toBeFocused();
 });
 
 test("a pending, failed or superseded spell read cannot move the picker or reuse stale links", async ({
@@ -721,14 +773,24 @@ test("a pending, failed or superseded spell read cannot move the picker or reuse
       el.querySelector(".spell-slots")!.getBoundingClientRect().top,
     ]);
   const start = await position();
+  const firstResult = () =>
+    paths
+      .locator(".spell-use")
+      .first()
+      .evaluate((el) => el.getBoundingClientRect().top);
+  const resultTop = await firstResult();
   await next.click();
   await expect(paths).toHaveAttribute("inert", "");
-  await expect(paths).toContainText("Previous results · Level 3");
+  expect(await firstResult()).toEqual(resultTop);
+  await expect(section.locator(".spell-paths-heading")).toContainText(
+    "Previous · Level 3 · Ranks 1–2",
+  );
   expect(await position()).toEqual(start);
   await expect(
     section.getByRole("status", { name: "Checking spell prerequisites…" }),
   ).toBeVisible();
   expect(await position()).toEqual(start);
+  expect(await firstResult()).toEqual(resultTop);
   gate.resolve();
   await expect(section.getByRole("alert")).toContainText("Spell paths unavailable");
   expect(await position()).toEqual(start);
@@ -767,6 +829,9 @@ test("Bard keeps the restricted slot and no ordinary offer on the final levels",
     section
       .getByRole("button", { name: "Inspect level " + level, exact: true })
       .click();
+  await expect(
+    section.locator("tbody tr").first().locator(".spell-additions"),
+  ).toHaveText("5 cantrips, 2 rank-1 spells");
   await inspect(5);
   await expect(section.locator(".spell-pick")).toContainText("2 rank-3 occult spells");
   await expect(section.getByRole("link", { name: "Search 353 spells" })).toBeVisible();
@@ -812,7 +877,9 @@ test("the selected row and its details heading are reachable in a short window",
   const section = page.locator(".spell-offer").first();
   const row = section.getByRole("button", { name: "Inspect level 19", exact: true });
   await row.click();
-  await expect(section.locator(".spell-paths")).toContainText("prerequisites · 15");
+  await expect(section.locator(".spell-paths-heading")).toContainText(
+    "prerequisites · 15",
+  );
   await row.press("ArrowRight");
   const heading = section.getByRole("heading", { name: "Level 19", exact: true });
   await expect(heading).toBeFocused();
@@ -897,27 +964,128 @@ test("a delayed tradition read keeps sources in place and shows complete named p
   expect(called).toBe(2);
 });
 
-test("casting capabilities group changes without losing the source schedule", async ({
+test("Bard keeps one source and the Occult list distinguishes additional and alternative requirements", async ({
   page,
 }) => {
-  await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
-  await page.getByRole("link", { name: "Arcane spellcasting", exact: true }).click();
-  const schedule = page.getByRole("region", { name: "Spell progression", exact: true });
-  await expect(schedule).toContainText("Levels 2–20");
-  await expect(schedule).toContainText("Choose 10 arcane cantrips");
+  await page.goto(progression("classfeatures:fEOj0eOBe34qYdAa"));
+  const rules = page.locator(".spell-list-rules");
+  await expect(rules.locator("li")).toHaveCount(4);
+  await expect(rules.getByRole("link")).toHaveCount(1);
   await expect(
-    page.getByRole("region", { name: "Preparation and spell slots" }),
-  ).toContainText("Archwizard's Spellcraft");
+    rules.getByRole("link", { name: "Read Bard Spellcasting" }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Occult spells", exact: true }).click();
   await expect(
-    page.getByRole("region", { name: "Focus spells and points" }),
-  ).toContainText("costs 1 Focus Point");
+    page
+      .locator("[data-spell-tradition]")
+      .getByRole("link", { name: "Browse all occult spells in Search" }),
+  ).toBeVisible();
+  const rows = page.locator(".spell-use");
+  await expect(rows).toHaveCount(17);
+  await expect(rows.first()).toContainText("Cantrip Detect Magic");
+  await expect(rows.first()).not.toContainText("Also requires");
+  const light = rows.filter({ hasText: "Shining Arms" });
+  await expect(light).toContainText("Wild Lights");
   await expect(
-    page.getByRole("region", { name: "Schools and other choices" }),
-  ).toContainText("School of Battle Magic");
-  await schedule
-    .getByRole("link", { name: "Wizard Spellcasting", exact: true })
-    .click();
-  await expect(page.locator(".spell-offer tbody tr")).toHaveCount(20);
+    light.getByRole("link", { name: "Can cast Light", exact: true }),
+  ).toHaveCount(1);
+  await expect(light).toContainText("Also requires Spell Trickster Dedication");
+  const disguise = rows.filter({ hasText: "Unyielding Disguise" });
+  await expect(disguise).toHaveCount(2);
+  for (const row of await disguise.all()) {
+    await expect(row).toContainText(
+      "Can cast Humanoid Form or Can cast Illusory Disguise",
+    );
+    await expect(row).not.toContainText("Also requires");
+  }
+});
+
+test("school rules share identical searches and retain different rank and focus filters", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:5rFzX6JK6CXLFxUP"));
+  const rules = page.locator(".spell-list-rules");
+  await expect(
+    rules.getByRole("link", { name: /Search all six elements/ }),
+  ).toHaveCount(1);
+  const actions = rules.getByRole("link", { name: /^Search/ });
+  await expect(actions).toHaveCount(5);
+  const hrefs = await actions.evaluateAll((els) =>
+    els.map((el) => el.getAttribute("href")),
+  );
+  expect(new Set(hrefs).size).toBe(5);
+  const focused = rules.getByRole("link", { name: /Search .*rank-3 focus spell/ });
+  await focused.click();
+  await expect(page).toHaveURL(/search/);
+  await page.goBack();
+  await expect(focused).toBeFocused();
+});
+
+test("a later Finder result survives changing the preferred destination", async ({
+  page,
+}) => {
+  await page.goto("/characters/progression");
+  const search = page.getByRole("textbox", { name: "Find a progression subject" });
+  await search.fill("spellcasting");
+  await expect(
+    page.getByRole("link", { name: "Wizard Spellcasting", exact: true }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "More results" }).click();
+  const result = page.getByRole("link", {
+    name: "Master Cleric Spellcasting",
+    exact: true,
+  });
+  await result.click();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  await page.getByRole("link", { name: "Back to results" }).click();
+  await expect(result).toBeFocused();
+});
+
+test("retired casting index recovers in List and remains a Graph destination", async ({
+  page,
+}) => {
+  const key = btoa(
+    JSON.stringify({
+      kind: "capability",
+      target: { kind: "spellcasting", tradition: "arcane" },
+    }),
+  ).replace(/=+$/, "");
+  const url = "/characters/progression?requirement=" + key + "&view=list";
+  await page.goto(url);
+  await expect(
+    page.getByText(/This spellcasting overview has been removed/),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy progression link" })).toHaveCount(
+    0,
+  );
+  const find = page.getByRole("link", { name: "Find subject", exact: true });
+  const search = page.getByRole("textbox", { name: "Find a progression subject" });
+  const index = page.getByRole("link", { name: "Arcane spellcasting", exact: true });
+  await find.click();
+  await search.fill("arcane spellcasting");
+  await expect(
+    page.getByRole("link", { name: "Wizard Spellcasting", exact: true }),
+  ).toBeVisible();
+  await expect(index).toHaveCount(0);
+  await page.goBack();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  await find.click();
+  await search.fill("arcane spellcasting");
+  await expect(index).toBeVisible();
+  await index.click();
+  await expect(page).toHaveURL(/view=graph/);
+  await page.getByText("List", { exact: true }).click();
+  await expect(
+    page.getByText(/This spellcasting overview has been removed/),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "Back to results" }).click();
+  await expect(search).toHaveValue("arcane spellcasting");
+  await expect(
+    page.getByRole("link", { name: "Wizard Spellcasting", exact: true }),
+  ).toBeVisible();
+  await expect(index).toHaveCount(0);
 });
 
 for (const embedded of [false, true]) {
@@ -944,7 +1112,7 @@ for (const embedded of [false, true]) {
       await row.click();
       await expect(schedule.locator(".spell-use")).toHaveCount(13);
       await expect(schedule).toContainText(
-        "405 common spells. To choose any of the other 137",
+        "Choose common spells or others you have access to.",
       );
       expect(await row.boundingBox()).toEqual(before);
       await expect(row).toBeFocused();
@@ -953,12 +1121,12 @@ for (const embedded of [false, true]) {
       await expect(
         schedule.getByRole("heading", { name: "Level 7", exact: true }),
       ).toBeFocused();
-      await schedule
-        .getByRole("button", { name: "Prerequisites", exact: true })
-        .click();
+      await expect(
+        schedule.getByRole("button", { name: "Prerequisites", exact: true }),
+      ).toHaveCount(0);
       await expect(
         schedule.getByRole("heading", { name: /Spells used in prerequisites/ }),
-      ).toBeFocused();
+      ).toBeVisible();
     },
   );
 }

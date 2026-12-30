@@ -11,14 +11,16 @@ import type {
 import { LoadingStatus } from "../ui/LoadingStatus";
 
 import { ClassBrowseLink } from "./ReferenceProfiles";
+import { SpellListBrowse } from "./ProgressionOutcomes";
 import { ListLink, RequirementLink } from "./ProgressionListLinks";
 import { requirementPhrase } from "./progressionRequirementPresentation";
 import {
   ProgressionActivation,
   ProgressionSubjectLink,
 } from "./ProgressionSubjectLink";
+import { recordNavigationIdentity } from "./recordNavigationIdentity";
 import { ReadRecord } from "./ProgressionRelationship";
-import { ProgressionCasting } from "./ProgressionCasting";
+import { compactSpellRank, ProgressionCasting } from "./ProgressionCasting";
 import type { Inspection } from "./spellInspection";
 import "./spellProgression.css";
 
@@ -202,8 +204,10 @@ export function spellRule(connection: Connection) {
 export function SpellRules({
   connections,
   offers,
+  source,
   renderAction,
 }: {
+  source?: string;
   renderAction?: (connections: Connection[]) => ReactNode;
   connections: Connection[];
   offers: readonly Link[];
@@ -226,18 +230,73 @@ export function SpellRules({
             !link.step?.spell?.trigger,
         ),
     );
+    if (!renderAction && !remaining.length) return null;
+    const destinations = new Map<string, string>();
+    const searches = new Map<
+      string,
+      NonNullable<Connection["neighbor"]["spell_search"]>
+    >();
+    const sharedSearches = new Set<string>();
+    if (!renderAction) {
+      for (const { route } of remaining) {
+        if (route.kind !== "effect") continue;
+        const action = route.outcome.spell_search;
+        if (action) {
+          const key = JSON.stringify(action);
+          if (searches.has(key)) sharedSearches.add(key);
+          searches.set(key, action);
+        }
+        if (!route.evidence) continue;
+        const id = recordNavigationIdentity(route.evidence.record_key, route.evidence);
+        if (!destinations.has(id)) destinations.set(id, route.id);
+      }
+    }
+    // Several rules can offer the same browse action. Distinct filters
+    // may still share its label, so keep those beside their own rules.
+    const sharedLabels = new Set(
+      Array.from(sharedSearches, (id) => searches.get(id)?.label),
+    );
+    const first = remaining[0]?.route;
+    const shared =
+      destinations.size === 1 &&
+      first?.kind === "effect" &&
+      remaining.every(({ route }) => route.kind === "effect" && route.evidence)
+        ? first.evidence
+        : undefined;
+    const tradition = spellRule(rows[0])?.tradition;
     return (
       <div
         key={key}
         className={renderAction ? "spell-rules" : "spell-rules spell-list-rules"}
       >
-        <ProgressionSubjectLink
-          subject={neighbor.subject}
-          label={neighbor.label}
-          visitScope={neighbor.visit_scope}
-        >
-          {neighbor.label}
-        </ProgressionSubjectLink>
+        {renderAction ? (
+          <ProgressionSubjectLink
+            subject={neighbor.subject}
+            label={neighbor.label}
+            visitScope={neighbor.visit_scope}
+          >
+            {neighbor.label}
+          </ProgressionSubjectLink>
+        ) : (
+          <div>
+            <strong>
+              {tradition && groups.size > 1
+                ? neighbor.label + " rules"
+                : "Spellcasting rules"}
+            </strong>{" "}
+            {shared && (
+              <ReadRecord
+                navigation={shared}
+                label={"Read " + (source ?? neighbor.label)}
+              />
+            )}
+          </div>
+        )}
+        {Array.from(sharedSearches, (id) => (
+          <div key={id} className="record-progression__meta">
+            <SpellListBrowse action={searches.get(id)} />
+          </div>
+        ))}
         {renderAction?.(rows)}
         {remaining.length > 0 && (
           <ul>
@@ -247,9 +306,36 @@ export function SpellRules({
                   <li key={route.id}>
                     {route.level != null && "Level " + route.level + " · "}
                     {route.notes?.join(" ") || route.label}{" "}
-                    {route.evidence && (
-                      <ReadRecord navigation={route.evidence} label="Read rule" />
-                    )}
+                    {!renderAction &&
+                      route.outcome.spell_search &&
+                      !sharedSearches.has(
+                        JSON.stringify(route.outcome.spell_search),
+                      ) && (
+                        <SpellListBrowse action={route.outcome.spell_search}>
+                          {sharedLabels.has(route.outcome.spell_search.label) ? (
+                            <>
+                              Search
+                              <span className="sr-only">
+                                {" "}
+                                · {route.notes?.join(" ") || route.label}
+                              </span>
+                            </>
+                          ) : (
+                            route.outcome.spell_search.label
+                          )}
+                        </SpellListBrowse>
+                      )}{" "}
+                    {route.evidence &&
+                      !shared &&
+                      (renderAction ||
+                        destinations.get(
+                          recordNavigationIdentity(
+                            route.evidence.record_key,
+                            route.evidence,
+                          ),
+                        ) === route.id) && (
+                        <ReadRecord navigation={route.evidence} label="Read rule" />
+                      )}
                   </li>
                 ),
             )}
@@ -323,16 +409,12 @@ export function SpellProgression({
             conditional > 0 &&
             conditional <= spell.structural_count &&
             (link.option_count ?? spell.structural_count) === spell.structural_count;
-          const common = spell.structural_count - conditional;
           return (
             <div className="spell-pick">
               <strong>{summary}</strong>
               {terms
                 .filter(
-                  (t) =>
-                    t !== summary &&
-                    (!schedule || t !== spell.source.written) &&
-                    !(split && access && t === spell.access_qualification),
+                  (t) => t !== summary && (!schedule || t !== spell.source.written),
                 )
                 .map((t) => (
                   <div className="spell-key" key={t}>
@@ -343,21 +425,11 @@ export function SpellProgression({
                 <SpellBrowse link={link} generation={generation} />
                 {renderAction?.(link)}
               </div>
-              {split && (
+              {split && !access && (
                 <div className="spell-key">
-                  {access
-                    ? common +
-                      " common " +
-                      (common === 1 ? "spell" : "spells") +
-                      ". " +
-                      (conditional === 1
-                        ? "To choose the other spell, you need access to it."
-                        : "To choose any of the other " +
-                          conditional +
-                          ", you need access to that spell.")
-                    : conditional === 1
-                      ? "1 spell requires learning or discovery."
-                      : conditional + " spells require learning or discovery."}
+                  {conditional === 1
+                    ? "1 spell requires learning or discovery."
+                    : conditional + " spells require learning or discovery."}
                 </div>
               )}
               {renderAction && conditional > 0 && (
@@ -383,10 +455,21 @@ export function SpellProgression({
                 const label =
                   (current.level != null ? "Level " + current.level + " · " : "") +
                   link.step!.spell!.summary;
-                if (!renderAction)
+                if (!renderAction) {
+                  const rank = compactSpellRank(link);
                   return (
-                    <SpellPrerequisites key={identity} scope={scope} label={label} />
+                    <SpellPrerequisites
+                      previousLabel={
+                        current.level != null && rank
+                          ? "Level " + current.level + " · " + rank
+                          : label
+                      }
+                      key={JSON.stringify([identity, generation, scope.key])}
+                      scope={scope}
+                      label={label}
+                    />
                   );
+                }
                 return (
                   <GraphSpellPaths
                     key={identity}

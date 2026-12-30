@@ -341,22 +341,25 @@ adds two cantrips to your repertoire. Browsing leaves the graph unchanged.
 Open **Druid Spellcasting** and follow **Primal spells** to see which
 features give access to that list. In Graph, draw the same connection.
 Druid gives access at level 1. For a sorcerer, witch or summoner, check
-the bloodline, patron or eidolon condition on the route. **Browse primal
-spells** opens the base list in Search. Individual spell awards have
-their own routes.
+the bloodline, patron or eidolon condition on the route. In List,
+**Browse all primal spells in Search** appears below the title divider.
+Individual spell awards have their own routes.
 
-In **Wizard Spellcasting**, compare the ten cantrips and five rank-1 spells
-added to the spellbook with the five cantrips and two slots available each
-day. At level 1, switch between **Rank 1** and **Cantrips**. Select the
+In **Wizard Spellcasting**, read across the first row. **New spells**
+shows the ten cantrips and five rank-1 spells added to the book.
+**Daily capacity by rank** shows five cantrips and two rank-1 slots.
+At level 1, switch between **Rank 1** and **Cantrips**. Select the
 level 5 row to see the two book additions for that level and the eligible
 ranks. From a level button, press Right Arrow to focus the details heading.
-Press Tab there for **Back to row**. In a narrow pane, use the arrows or
+Press Tab there to reveal **Back to row**. In a narrow pane, use the arrows or
 choose a level directly. **Class table** opens the source.
 
-In List, **Spells used in prerequisites** shows the connected spells and
-their dependent records together. For example, the three feats beside
-**Fireball** require Spell Trickster Dedication and the ability to cast
-Fireball. Adding it to a spellbook alone leaves both requirements open.
+In List, **Spells used in prerequisites** starts with cantrips, then
+lists spells alphabetically within each rank. Follow **Can cast Fireball**
+to open the casting requirement. The three feats beside **Fireball**
+also require **Spell Trickster Dedication**. Adding Fireball to a
+spellbook alone leaves both requirements open. An **or** between
+requirements means either alternative works.
 In Graph, **Draw** adds the chosen path. Changing the inspected level
 leaves drawn paths in place.
 
@@ -366,9 +369,10 @@ Dispel**, which requires the spell in your repertoire. That link also
 appears for a qualifying bard repertoire choice. A wizard spellbook
 choice can include Dispel Magic in Search without showing this link.
 
-Follow **Arcane spellcasting** to compare the benefits themselves. Use
-the section headings to find preparation, school benefits or focus spells.
-Select a source such as **Wizard Spellcasting** for its full schedule.
+Read **Spellcasting rules** on the feature or feat that supplies them.
+For example, **Bard Spellcasting** explains repertoire changes. Use the
+book icon to open the source. If an older link opens a removed overview,
+choose **Find subject** and search for the feature or feat.
 
 Use the **Search** link beside an allowance to see all its potential
 spells. The source above the results keeps the pick count and conditions

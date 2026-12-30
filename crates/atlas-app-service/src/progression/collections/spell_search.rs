@@ -133,6 +133,62 @@ fn relevant(node: &ProgressionRequirementView, key: &RecordKey, scope: Scope) ->
         _ => node.children().iter().any(|c| relevant(c, key, scope)),
     }
 }
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Display {
+    List,
+    Graph,
+    Count,
+}
+
+// Only lift an unambiguous, unqualified casting condition. Keep alternatives,
+// slot/repertoire constraints and repeated references in the original tree.
+fn casting_path(tree: &[ProgressionRequirementView], key: &RecordKey) -> Option<String> {
+    let mut matches = super::super::flat_requirements(tree)?
+        .iter()
+        // Count even incompatible references. Only a plain leaf is
+        // liftable below, and it is compatible with every offer.
+        .filter(|leaf| relevant(leaf, key, Scope::Tradition));
+    let leaf = matches.next()?;
+    if matches.next().is_some() || leaf.destination.is_some() || leaf.subject_key.is_none() {
+        return None;
+    }
+    matches!(
+        &leaf.body,
+        ProgressionRequirementBody::Casting {
+            requirement: CastingRequirement::NamedSpell {
+                qualification: None,
+                access: None,
+                ..
+            }
+        }
+    )
+    .then(|| leaf.path.clone())
+}
+
+fn printed_ranks(
+    reader: &ChoiceProjection<'_>,
+    keys: &BTreeSet<RecordKey>,
+) -> AppServiceResult<BTreeMap<RecordKey, SpellPathRank>> {
+    if keys.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let facets = reader.spell_facets(keys)?;
+    if facets.len() != keys.len() {
+        return Err(invalid());
+    }
+    Ok(facets
+        .into_iter()
+        .map(|(key, (_, rank, _, traits))| {
+            let printed = if traits.contains("cantrip") {
+                SpellPathRank::Cantrip
+            } else {
+                SpellPathRank::Ranked { rank }
+            };
+            (key, printed)
+        })
+        .collect())
+}
+
 pub(in crate::progression) fn tradition(
     retrieval: &atlas_search::AtlasRetrievalService,
     request: &ProgressionSubjectRequest,
@@ -154,14 +210,14 @@ pub(in crate::progression) fn tradition(
     let reader = ChoiceProjection::focused(retrieval, None, false)?;
     let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
     let visit = Visit::bind(&reader, &key, &pools, None)?;
-    matches_page(&reader, visit, offset, Scope::Tradition, true)
+    matches_page(&reader, visit, offset, Scope::Tradition, Display::List)
 }
 
 pub(super) fn paths(
     reader: &ChoiceProjection<'_>,
     visit: Visit<'_>,
     offset: usize,
-    include_ranks: bool,
+    display: Display,
 ) -> AppServiceResult<ProgressionSubjectResult> {
     let offer = active(&visit)?;
     let Advancement::Spell(s) = &offer.spell.as_ref().ok_or_else(invalid)?.advancement else {
@@ -176,7 +232,7 @@ pub(super) fn paths(
         Benefit::InnateCantrip { .. } => SpellChange::Innate,
         _ => return Err(invalid()),
     };
-    matches_page(reader, visit, offset, Scope::Offer(change), include_ranks)
+    matches_page(reader, visit, offset, Scope::Offer(change), display)
 }
 
 fn matches_page(
@@ -184,7 +240,7 @@ fn matches_page(
     mut visit: Visit<'_>,
     offset: usize,
     scope: Scope,
-    include_ranks: bool,
+    display: Display,
 ) -> AppServiceResult<ProgressionSubjectResult> {
     let options = reader.build_options(visit.members())?;
     let neighbors = options
@@ -219,18 +275,51 @@ fn matches_page(
         return Err(invalid());
     }
     visit.filtered = Some(matches.keys().cloned().collect());
-    let mut page = visit.options(reader, offset, false)?;
+    let mut ordered = visit.ordered();
+    // The pool already orders each rank by normalized name and stable key.
+    // Partition before slicing, since cantrips share printed rank 1.
+    let printed = match display {
+        Display::List => {
+            let printed = printed_ranks(reader, visit.members())?;
+            ordered.sort_by_key(|key| match printed[key] {
+                SpellPathRank::Cantrip => None,
+                SpellPathRank::Ranked { rank } => Some(rank),
+            });
+            printed
+        }
+        Display::Graph => printed_ranks(
+            reader,
+            &ordered
+                .iter()
+                .skip(offset)
+                .take(LIST_PAGE_SIZE)
+                .cloned()
+                .collect(),
+        )?,
+        Display::Count => BTreeMap::new(),
+    };
+    let mut page = visit.ordered_options(reader, ordered, offset, false)?;
+    let mut ranks = BTreeMap::new();
     page.member_counts_complete = true;
     let mut targets = BTreeMap::new();
     for row in &mut page.entries {
         row.member_offer = page.step.as_ref().map(|s| s.offer.clone());
         let key = RecordKey::parse(&row.navigation.record_key).map_err(|_| invalid())?;
+        if display != Display::Count {
+            ranks.insert(key.to_string(), printed[&key]);
+        }
         let mut links = vec![];
         for target in &matches[&key] {
+            let requirements = selected.requirements(target).to_vec();
             links.push(SpellDependentView {
+                casting_path: if display == Display::List {
+                    casting_path(&requirements, &key)
+                } else {
+                    None
+                },
                 title: record_title(selected.summaries.get(target).ok_or_else(invalid)?),
                 navigation: navigation(target, reader),
-                requirements: selected.requirements(target).to_vec(),
+                requirements,
             });
         }
         links.sort_by(|a, b| a.title.cmp(&b.title));
@@ -239,25 +328,6 @@ fn matches_page(
             action.option_count = row.option_count;
         }
         targets.insert(key.to_string(), links);
-    }
-    let mut ranks = BTreeMap::new();
-    if include_ranks && !page.entries.is_empty() {
-        let keys = page
-            .entries
-            .iter()
-            .map(|e| RecordKey::parse(&e.navigation.record_key).map_err(|_| invalid()))
-            .collect::<AppServiceResult<BTreeSet<_>>>()?;
-        for (key, (_, rank, _, traits)) in reader.spell_facets(&keys)? {
-            let printed = if traits.contains("cantrip") {
-                SpellPathRank::Cantrip
-            } else {
-                SpellPathRank::Ranked { rank }
-            };
-            ranks.insert(key.to_string(), printed);
-        }
-        if ranks.len() != keys.len() {
-            return Err(invalid());
-        }
     }
     Ok(ProgressionSubjectResult::SpellPaths {
         ranks,
@@ -282,4 +352,48 @@ fn onward_paths_keep_knowledge_and_origin_constraints() {
         }),
         Book
     ));
+}
+
+#[test]
+fn repeated_casting_stays_explicit_even_if_one_branch_is_incompatible() {
+    let key: RecordKey = "spells:1234567890123456".parse().unwrap();
+    let leaf = |path: &str, access| ProgressionRequirementView {
+        option_count: None,
+        destination: None,
+        identity: None,
+        label_is_summary: false,
+        body: ProgressionRequirementBody::Casting {
+            requirement: CastingRequirement::NamedSpell {
+                record_key: key.clone(),
+                qualification: None,
+                access,
+            },
+        },
+        label: "Can cast a spell".into(),
+        link_suffix: None,
+        subject_key: Some("casting".into()),
+        path: path.into(),
+        navigation: None,
+        has_prerequisites: false,
+        shareable: false,
+        source_location: None,
+    };
+    let plain = leaf("0.0", None);
+    let restricted = leaf("0.1", Some(NamedSpellAccess::InRepertoire));
+    assert_eq!(
+        casting_path(std::slice::from_ref(&plain), &key).as_deref(),
+        Some("0.0")
+    );
+    assert!(!relevant(
+        &restricted,
+        &key,
+        Scope::Offer(SpellChange::Book)
+    ));
+    let both = ProgressionRequirementView {
+        body: ProgressionRequirementBody::AllOf {
+            children: vec![plain, restricted],
+        },
+        ..leaf("0", None)
+    };
+    assert_eq!(casting_path(&[both], &key), None);
 }

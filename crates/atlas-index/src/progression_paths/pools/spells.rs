@@ -357,7 +357,7 @@ impl SqliteIndexReader {
     pub fn spell_facets(
         &self,
         keys: &BTreeSet<RecordKey>,
-    ) -> Result<BTreeMap<RecordKey, (String, u8, String, BTreeSet<String>)>, IndexError> {
+    ) -> Result<BTreeMap<RecordKey, SpellFacets>, IndexError> {
         let mut result = BTreeMap::new();
         self.count_statement();
         let mut stmt=self.native()?.prepare_cached("SELECT r.key,r.name,s.rank,coalesce(r.rarity,''),t.value

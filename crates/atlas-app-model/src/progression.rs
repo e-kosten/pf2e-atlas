@@ -850,35 +850,11 @@ pub struct ProgressionOutcomeSection {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomePresentation {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub spell_index: Option<Box<SpellIndexView>>,
     pub heading: ProgressionOutcomeSection,
     pub reverse_heading: ProgressionOutcomeSection,
     pub group_id: String,
     pub order: usize,
     pub layout: ProgressionOutcomeLayout,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SpellIndexView {
-    pub section: String,
-    pub title: String,
-    pub summary: String,
-    /// Only complete, continuous series can use the supplied cadence.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub series: Option<SpellIndexSeries>,
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SpellIndexSeries {
-    pub key: String,
-    pub level: u8,
-    pub maximum: u8,
-    pub cadence: String,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1141,8 +1117,14 @@ pub enum ProgressionBrowseCategory {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionFinderInput {
-    Search { text: String },
-    Browse { category: ProgressionBrowseCategory },
+    Search {
+        text: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        omit_spellcasting_indexes: bool,
+    },
+    Browse {
+        category: ProgressionBrowseCategory,
+    },
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1226,6 +1208,8 @@ pub enum ProgressionSubjectRead {
     },
     SpellPaths {
         offset: usize,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        list_order: bool,
     },
     /// Verify a bounded set of drawn selections on one other offer.
     ChoiceMembers {
@@ -1381,6 +1365,8 @@ pub enum ProgressionSubjectResult {
         page: ProgressionAccessPageView,
     },
     Overview {
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        spellcasting_index: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[cfg_attr(feature = "openapi", schema(nullable = false))]
         attribute: Option<Box<ProgressionAttributeView>>,
@@ -2041,6 +2027,10 @@ mod tests {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpellDependentView {
+    /// The plain casting condition shown separately from its co-requisites.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub casting_path: Option<String>,
     pub title: String,
     pub navigation: RecordNavigationView,
     pub requirements: Vec<ProgressionRequirementView>,

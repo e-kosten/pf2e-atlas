@@ -1373,6 +1373,19 @@ fn finder_requirement_labels(
         .collect())
 }
 
+fn flat_requirements(tree: &[ProgressionRequirementView]) -> Option<&[ProgressionRequirementView]> {
+    let [root] = tree else { return None };
+    let leaves = match &root.body {
+        ProgressionRequirementBody::AllOf { children } => children.as_slice(),
+        ProgressionRequirementBody::AnyOf { .. } => return None,
+        _ => tree,
+    };
+    leaves
+        .iter()
+        .all(|leaf| leaf.children().is_empty())
+        .then_some(leaves)
+}
+
 fn condensable_match(
     tree: &[ProgressionRequirementView],
     witnesses: &[ProgressionWitnessView],
@@ -1382,21 +1395,17 @@ fn condensable_match(
     if witness.alternative || witness.retain_requirement {
         return None;
     }
-    let [root] = tree else { return None };
-    let leaves = match &root.body {
-        ProgressionRequirementBody::AllOf { children } => children.as_slice(),
-        ProgressionRequirementBody::AnyOf { .. } => return None,
-        _ => tree,
-    };
-    (leaves.iter().all(|leaf| leaf.children().is_empty())
-        && leaves.iter().any(|leaf| {
+    let leaves = flat_requirements(tree)?;
+    leaves
+        .iter()
+        .any(|leaf| {
             leaf.path == witness.path
                 && match subject {
                     Some(key) => leaf.subject_key.as_deref() == Some(key),
                     None => leaf.navigation.is_some(),
                 }
-        }))
-    .then(|| witness.path.clone())
+        })
+        .then(|| witness.path.clone())
 }
 
 fn requirement_views(

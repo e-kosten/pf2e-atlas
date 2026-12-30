@@ -1,3 +1,4 @@
+import { SpellListBrowse } from "./ProgressionOutcomes";
 import { SpellPrerequisites } from "./SpellPrerequisites";
 import { SpellProgression } from "./SpellProgression";
 import { useRouter } from "@tanstack/react-router";
@@ -214,6 +215,11 @@ export function RequirementProgression({
                 reloadLabel={reloadLabel}
               />
             )
+          ) : overview.spellcasting_index ? (
+            <p role="status">
+              This spellcasting overview has been removed. Find a class feature or feat
+              to see its spellcasting rules.
+            </p>
           ) : (
             <RequirementListVisit
               visit={visit}
@@ -358,6 +364,13 @@ function RequirementList(props: RequirementListProps) {
       className="record-progression record-progression__compact-rows"
       data-spell-tradition={tradition || undefined}
     >
+      {tradition && (
+        <p className="spell-list-search">
+          <SpellListBrowse action={props.overview.node.spell_search}>
+            Browse all {props.overview.node.label.toLowerCase()} in Search
+          </SpellListBrowse>
+        </p>
+      )}
       <ProgressionPathSections
         generation={props.generation}
         target={target}
@@ -429,23 +442,9 @@ function useRequirementParts(
       ? expandedProviderGroups(links, expansion.disclosures)
       : [];
   const dependents = pages.flatMap((page) => page.dependents);
-  const groups = groupedSections(links, ({ route }) => {
-    const base = accessSection(route, direction === "incoming");
-    const display = route.kind === "effect" && route.outcome.presentation.spell_index;
-    return display && direction === "incoming"
-      ? { ...base, key: "spell-index-" + display.section, title: display.title }
-      : base;
-  }).map((group) => ({ ...group, rows: providerRows(group.rows) }));
-  const order = [
-    "advancement",
-    "learning",
-    "preparation",
-    "sources",
-    "focus",
-    "innate",
-    "other",
-  ].map((k) => "spell-index-" + k);
-  groups.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
+  const groups = groupedSections(links, ({ route }) =>
+    accessSection(route, direction === "incoming"),
+  ).map((group) => ({ ...group, rows: providerRows(group.rows) }));
   const settledEmpty =
     !pages.some((page) => page.links.length) &&
     !dependents.length &&
@@ -498,42 +497,38 @@ function useRequirementParts(
               partial={partial}
             />
           )}
-        {group.outcome === "spellcasting_changes" ? (
-          <SpellComparison rows={group.rows} partial={partial} />
-        ) : (
-          <ProgressionAccessRows
-            className="record-progression__relations"
-            items={group.rows}
-            state={
-              direction === "incoming"
-                ? {
-                    expanded,
-                    setExpanded: expansion.setExpanded,
-                    scope: group.key,
-                    partial,
-                  }
-                : undefined
-            }
-            rowKey={({ neighbor, routes }) =>
-              JSON.stringify([neighbor.subject, routes[0].id])
-            }
-            describe={({ neighbor, routes }) => ({
-              identity: neighbor.identity,
-              label: neighbor.label,
-              routes,
-              route: routes[0],
-            })}
-            renderRow={({ neighbor, routes }, onFocus, bucket) => (
-              <ConnectionRecord
-                key={JSON.stringify([neighbor.subject, routes[0].id])}
-                node={neighbor}
-                caption={captionFor(neighbor, bucket?.mixedKinds)}
-                onFocus={onFocus}
-                routes={group.kind === "referenced_record" ? [] : routes}
-              />
-            )}
-          />
-        )}
+        <ProgressionAccessRows
+          className="record-progression__relations"
+          items={group.rows}
+          state={
+            direction === "incoming"
+              ? {
+                  expanded,
+                  setExpanded: expansion.setExpanded,
+                  scope: group.key,
+                  partial,
+                }
+              : undefined
+          }
+          rowKey={({ neighbor, routes }) =>
+            JSON.stringify([neighbor.subject, routes[0].id])
+          }
+          describe={({ neighbor, routes }) => ({
+            identity: neighbor.identity,
+            label: neighbor.label,
+            routes,
+            route: routes[0],
+          })}
+          renderRow={({ neighbor, routes }, onFocus, bucket) => (
+            <ConnectionRecord
+              key={JSON.stringify([neighbor.subject, routes[0].id])}
+              node={neighbor}
+              caption={captionFor(neighbor, bucket?.mixedKinds)}
+              onFocus={onFocus}
+              routes={group.kind === "referenced_record" ? [] : routes}
+            />
+          )}
+        />
       </>
     ),
   }));
@@ -802,111 +797,5 @@ function DependentRecord({
         )}
       </ProgressionRelationshipIdentity>
     </li>
-  );
-}
-
-// The service supplies a qualified pattern for each rule. Compare complete
-// provider bundles here. Every source retains its own destination.
-function summaryLines(routes: ProgressionPathAccessView[], partial: boolean) {
-  const lines = [];
-  for (let i = 0; i < routes.length; i++) {
-    const route = routes[i];
-    const index =
-      route.kind === "effect" ? route.outcome.presentation.spell_index : undefined;
-    const first = index?.series;
-    if (first && !partial) {
-      let end = first;
-      while (i + 1 < routes.length) {
-        const next = routes[i + 1];
-        const series =
-          next.kind === "effect"
-            ? next.outcome.presentation.spell_index?.series
-            : undefined;
-        if (
-          !series ||
-          series.key !== first.key ||
-          series.level !== end.level + 1 ||
-          series.maximum < end.maximum ||
-          series.maximum > end.maximum + 1
-        )
-          break;
-        end = series;
-        i++;
-      }
-      if (end !== first) {
-        lines.push({
-          id: route.id,
-          text: "Levels " + first.level + "–" + end.level + " · " + first.cadence,
-        });
-        continue;
-      }
-    }
-    const level =
-      "level" in route && route.level != null ? "Level " + route.level + " · " : "";
-    lines.push({
-      id: route.id,
-      text: level + (index?.summary || route.notes?.join(" ") || route.label),
-    });
-  }
-  return lines;
-}
-
-function SpellComparison({
-  rows,
-  partial,
-}: {
-  rows: ReturnType<typeof providerRows>;
-  partial: boolean;
-}) {
-  const sets = new Map<string, typeof rows>();
-  for (const row of rows) {
-    const ids = row.routes.map((route) =>
-      route.kind === "effect" ? route.outcome.spell_pattern : undefined,
-    );
-    // Incoming outcome pages contain each provider's complete bundle.
-    // Keep its links mounted while later providers join the same group.
-    const key = ids.every(Boolean)
-      ? JSON.stringify([
-          ids,
-          row.neighbor.qualifications,
-          row.neighbor.level,
-          row.neighbor.facts,
-        ])
-      : row.routes[0].id;
-    const group = sets.get(key) ?? [];
-    group.push(row);
-    sets.set(key, group);
-  }
-  return (
-    <div className="spell-comparison">
-      {Array.from(sets.values(), (group) => {
-        const { routes } = group[0];
-        return (
-          <section
-            key={routes[0].id}
-            className={group.length > 1 ? "spell-index-group" : undefined}
-          >
-            <div className="spell-provider-links">
-              {group.map(({ neighbor }) => (
-                <ProgressionSubjectLink
-                  key={JSON.stringify([neighbor.subject, neighbor.visit_scope])}
-                  subject={neighbor.subject}
-                  visitScope={neighbor.visit_scope}
-                  label={neighbor.label}
-                >
-                  {neighbor.label}
-                </ProgressionSubjectLink>
-              ))}
-            </div>
-            <Qualifications notes={group[0].neighbor.qualifications} />
-            <ul>
-              {summaryLines(routes, partial).map(({ id, text }) => (
-                <li key={id}>{text}</li>
-              ))}
-            </ul>
-          </section>
-        );
-      })}
-    </div>
   );
 }

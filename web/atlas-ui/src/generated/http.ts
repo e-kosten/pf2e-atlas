@@ -8576,23 +8576,6 @@ export type ProgressionOutcomeLayout = {
   stage: string;
 };
 
-export interface SpellIndexSeries {
-  cadence: string;
-  key: string;
-  /** @minimum 0 */
-  level: number;
-  /** @minimum 0 */
-  maximum: number;
-}
-
-export interface SpellIndexView {
-  section: string;
-  /** Only complete, continuous series can use the supplied cadence. */
-  series?: SpellIndexSeries;
-  summary: string;
-  title: string;
-}
-
 export interface ProgressionOutcomePresentation {
   group_id: string;
   heading: ProgressionOutcomeSection;
@@ -8600,7 +8583,6 @@ export interface ProgressionOutcomePresentation {
   /** @minimum 0 */
   order: number;
   reverse_heading: ProgressionOutcomeSection;
-  spell_index?: SpellIndexView;
 }
 
 /**
@@ -8812,6 +8794,7 @@ export type ProgressionFamilyDetails = {
 
 export type ProgressionFinderInput = {
   kind: 'search';
+  omit_spellcasting_indexes?: boolean;
   text: string;
 } | {
   category: ProgressionBrowseCategory;
@@ -9192,6 +9175,7 @@ export type ProgressionSubjectRead = {
   offset: number;
 } | {
   kind: 'spell_paths';
+  list_order?: boolean;
   /** @minimum 0 */
   offset: number;
 } | {
@@ -9246,6 +9230,8 @@ export type SpellPathRank = {
 };
 
 export interface SpellDependentView {
+  /** The plain casting condition shown separately from its co-requisites. */
+  casting_path?: string;
   navigation: RecordNavigationView;
   requirements: ProgressionRequirementView[];
   title: string;
@@ -9302,6 +9288,7 @@ export type ProgressionSubjectResult = {
   kind: 'overview';
   node: ProgressionSubjectView;
   outgoing: ProgressionGraphPageView;
+  spellcasting_index?: boolean;
 } | {
   direction: ProgressionPathDirection;
   kind: 'connections';

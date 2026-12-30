@@ -583,9 +583,18 @@ impl<'a> Visit<'a> {
         offset: usize,
         counts: bool,
     ) -> AppServiceResult<ProgressionAccessPageView> {
+        self.ordered_options(reader, self.ordered(), offset, counts)
+    }
+
+    fn ordered_options(
+        &self,
+        reader: &ChoiceProjection<'_>,
+        ordered: Vec<RecordKey>,
+        offset: usize,
+        counts: bool,
+    ) -> AppServiceResult<ProgressionAccessPageView> {
         let immediate = self.active.and_then(offers::immediate_pick);
-        let keys = self
-            .ordered()
+        let keys = ordered
             .into_iter()
             .skip(offset)
             .take(LIST_PAGE_SIZE)
@@ -722,8 +731,15 @@ pub(super) fn read(
     let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
     let visit = Visit::bind(reader, &key, &pools, request.visit_scope.as_deref())?;
     Ok(match request.read {
-        ProgressionSubjectRead::SpellPaths { offset } if choices::valid_offset(offset) => {
-            spell_search::paths(reader, visit, offset, true)?
+        ProgressionSubjectRead::SpellPaths { offset, list_order }
+            if choices::valid_offset(offset) =>
+        {
+            let display = if list_order {
+                spell_search::Display::List
+            } else {
+                spell_search::Display::Graph
+            };
+            spell_search::paths(reader, visit, offset, display)?
         }
         ProgressionSubjectRead::ChoiceOverview { paths_only: true }
             if matches!(key, PoolKey::Spells(_)) =>
@@ -738,7 +754,7 @@ pub(super) fn read(
             node.visit_scope.clone_from(&request.visit_scope);
             node.spell_search = None;
             let Result::SpellPaths { options, total, .. } =
-                spell_search::paths(reader, visit, 0, false)?
+                spell_search::paths(reader, visit, 0, spell_search::Display::Count)?
             else {
                 unreachable!()
             };

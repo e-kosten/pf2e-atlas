@@ -462,6 +462,40 @@ async fn progression_transport_checks_root_and_generation() {
     );
 
     let arcane = r#"{"kind":"capability","target":{"kind":"spell_list","tradition":"arcane"}}"#;
+    for (field, valid, invalid) in [
+        (
+            "omit_spellcasting_indexes",
+            json!({"kind":"search","text":"spellcasting"}),
+            json!({"kind":"browse","category":"skills"}),
+        ),
+        (
+            "list_order",
+            json!({"kind":"spell_paths","offset":0}),
+            json!({"kind":"tradition_spell_paths","offset":0}),
+        ),
+    ] {
+        for (mut input, value, expected) in [
+            (valid.clone(), json!(true), StatusCode::CONFLICT),
+            (valid.clone(), json!(false), StatusCode::CONFLICT),
+            (valid, json!(null), StatusCode::BAD_REQUEST),
+            (invalid, json!(true), StatusCode::BAD_REQUEST),
+        ] {
+            input[field] = value;
+            let (path, body) = if field == "list_order" {
+                (
+                    "/api/progression/subject",
+                    json!({"key":arcane,"artifact_generation":"stale","read":input}),
+                )
+            } else {
+                (
+                    "/api/progression/find",
+                    json!({"input":input,"artifact_generation":"stale","offset":0}),
+                )
+            };
+            let (status, response) = fixture.json(Method::POST, path, Some(body)).await;
+            assert_eq!(status, expected, "{input} {response}");
+        }
+    }
     let (missing,_) = fixture.json(Method::POST,"/api/progression/subject",Some(json!({"key":arcane,"artifact_generation":generation,"read":{"kind":"tradition_spell_paths","offset":0}}))).await;
     assert_eq!(missing, StatusCode::BAD_REQUEST);
     // This fixture lacks a PF2e pack policy. A stale generation distinguishes

@@ -21060,6 +21060,9 @@
                 ],
                 "type": "string"
               },
+              "omit_spellcasting_indexes": {
+                "type": "boolean"
+              },
               "text": {
                 "type": "string"
               }
@@ -21740,9 +21743,6 @@
           },
           "reverse_heading": {
             "$ref": "#/components/schemas/ProgressionOutcomeSection"
-          },
-          "spell_index": {
-            "$ref": "#/components/schemas/SpellIndexView"
           }
         },
         "required": [
@@ -23902,6 +23902,9 @@
                 ],
                 "type": "string"
               },
+              "list_order": {
+                "type": "boolean"
+              },
               "offset": {
                 "minimum": 0,
                 "type": "integer"
@@ -24379,6 +24382,9 @@
               },
               "outgoing": {
                 "$ref": "#/components/schemas/ProgressionGraphPageView"
+              },
+              "spellcasting_index": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -33502,6 +33508,10 @@
       },
       "SpellDependentView": {
         "properties": {
+          "casting_path": {
+            "description": "The plain casting condition shown separately from its co-requisites.",
+            "type": "string"
+          },
           "navigation": {
             "$ref": "#/components/schemas/RecordNavigationView"
           },
@@ -33736,56 +33746,6 @@
           "warden"
         ],
         "type": "string"
-      },
-      "SpellIndexSeries": {
-        "properties": {
-          "cadence": {
-            "type": "string"
-          },
-          "key": {
-            "type": "string"
-          },
-          "level": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "maximum": {
-            "format": "int32",
-            "minimum": 0,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "key",
-          "level",
-          "maximum",
-          "cadence"
-        ],
-        "type": "object"
-      },
-      "SpellIndexView": {
-        "properties": {
-          "section": {
-            "type": "string"
-          },
-          "series": {
-            "$ref": "#/components/schemas/SpellIndexSeries",
-            "description": "Only complete, continuous series can use the supplied cadence."
-          },
-          "summary": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "section",
-          "title",
-          "summary"
-        ],
-        "type": "object"
       },
       "SpellLimit": {
         "oneOf": [

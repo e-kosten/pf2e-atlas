@@ -6,7 +6,6 @@ import {
   unresolvedVisits,
 } from "./progressionGraphVisit";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
-import { SpellListBrowse } from "./ProgressionOutcomes";
 import { createPortal } from "react-dom";
 import { sameSelection } from "../filters/linkPredicates";
 import type { EmbeddedHost } from "./EmbeddedProgression";
@@ -67,7 +66,6 @@ import {
 import {
   isProgressionBackEntry,
   progressionOpener,
-  progressionPreferredMode,
   progressionVisitKey,
   rememberInspection,
   progressionVisitQueryOptions,
@@ -154,6 +152,7 @@ export function useProgressionRoot(
 }
 
 type Finder = {
+  mode?: ProgressionMode;
   region: React.RefObject<HTMLElement | null>;
   open: boolean;
   cancel: () => void;
@@ -950,8 +949,10 @@ export function ProgressionWorkspace({
           active?.overview.node.label ??
           "Progression"),
     spellMatch: active?.spellMatch,
-    spellSearch:
-      active?.kind === "requirement" ? active.overview.node.spell_search : undefined,
+    retired:
+      currentMode !== "graph" &&
+      active?.kind === "requirement" &&
+      active.overview.spellcasting_index,
     attribute: active?.kind === "requirement" ? active.overview.attribute : undefined,
     context:
       active?.kind === "requirement"
@@ -1105,7 +1106,7 @@ export function ProgressionWorkspace({
   return (
     <ProgressionActivation
       value={{
-        mode: finderOpen ? progressionPreferredMode(router) : currentMode,
+        mode: finderOpen ? finder?.mode : currentMode,
         readerSelection: embedded?.readerSelection,
         takeGraphOptions,
         requestGraphOptions: (nextVisit) => {
@@ -1331,7 +1332,7 @@ function ProgressionSubjectHeader({
   onBreadcrumb,
   resultsOrigin,
   name,
-  spellSearch,
+  retired,
   spellMatch,
   attribute,
   context,
@@ -1354,7 +1355,7 @@ function ProgressionSubjectHeader({
   resultsOrigin?: ProgressionResultsOrigin;
   name: string;
   spellMatch?: import("../../generated/atlas").ProgressionSearchAction;
-  spellSearch?: RequirementOverview["node"]["spell_search"];
+  retired?: boolean;
   attribute?: RequirementOverview["attribute"];
   context?: string;
   general?: {
@@ -1477,11 +1478,6 @@ function ProgressionSubjectHeader({
         )}
         {attribute && <ModifierSelector attribute={attribute} />}
         {context && <p>{context}</p>}
-        {mode !== "graph" && spellSearch && (
-          <p>
-            <SpellListBrowse action={spellSearch} />
-          </p>
-        )}
         {general && (
           <p>
             {general.missing && (
@@ -1503,20 +1499,22 @@ function ProgressionSubjectHeader({
         {viewControl}
         <div className="action-group" role="group" aria-label="Subject actions">
           {listControls}
-          <PaneIconButton
-            outlined
-            label={
-              "__TAURI__" in window
-                ? "Copy local progression URL"
-                : "Copy progression link"
-            }
-            icon={<Link size={16} aria-hidden="true" />}
-            disabled={preparing}
-            onClick={() => {
-              if (!withPath(copyLink)) void copyLink();
-            }}
-          />
-          {embedded && ambiguous && (
+          {!retired && (
+            <PaneIconButton
+              outlined
+              label={
+                "__TAURI__" in window
+                  ? "Copy local progression URL"
+                  : "Copy progression link"
+              }
+              icon={<Link size={16} aria-hidden="true" />}
+              disabled={preparing}
+              onClick={() => {
+                if (!withPath(copyLink)) void copyLink();
+              }}
+            />
+          )}
+          {!retired && embedded && ambiguous && (
             <PaneIconButton
               outlined
               data-progression-transfer=""
@@ -1530,7 +1528,7 @@ function ProgressionSubjectHeader({
               onClick={(event) => embedded.full(event.currentTarget)}
             />
           )}
-          {embedded && !ambiguous && (
+          {!retired && embedded && !ambiguous && (
             <PaneIconLink
               outlined
               href={destinationHref(

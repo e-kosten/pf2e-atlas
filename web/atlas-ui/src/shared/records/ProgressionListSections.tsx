@@ -399,7 +399,13 @@ function connectionParts(
               schedule={group.casting}
             />
           )}
-          {rules.length > 0 && <SpellRules connections={rules} offers={spells} />}
+          {rules.length > 0 && (
+            <SpellRules
+              connections={rules}
+              offers={spells}
+              source={context.parent?.label}
+            />
+          )}
           <ProgressionOutcomes
             starting={"starting" in group && group.starting === true}
             partial={partial}

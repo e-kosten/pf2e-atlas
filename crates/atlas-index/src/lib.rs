@@ -95,7 +95,8 @@ mod progression_outcomes;
 mod progression_paths;
 pub use progression_paths::{BuildCatalog, BuildOptions, BuildRoute, facts};
 pub use progression_paths::{
-    PoolCatalog, PoolKey, PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell, SelectionDomain,
+    PoolCatalog, PoolKey, PoolMembers, PoolOffer, PoolQuery, PoolSource, PoolSpell,
+    SelectionDomain, SpellFacets,
 };
 mod progression_subjects;
 pub use progression_paths::{
