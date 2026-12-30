@@ -3025,7 +3025,10 @@ test("a verified equipment subject can open directly in Progression", async ({
   ).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
   await expect(page).toHaveURL(/view=graph/);
-  await expect(page.getByRole("button", { name: /Drained/ }).first()).toBeVisible();
+  await openQuick(page, "Holy Chain");
+  await expect(
+    (await quickEntry(page, "Drained")).locator(".progression-graph__next"),
+  ).toBeVisible();
 });
 
 test("Back restores a later connection page after the query cache expires", async ({

@@ -950,7 +950,11 @@ async function sharedHumanFeats(page: Page, reverse = false) {
   if (reverse) await drawGraph(page, "Human");
   else {
     const explore = await readChoice(page, "Adapted Cantrip");
-    await expect(explore).toHaveAttribute("href", /scope=/);
+    // No provider has been chosen yet. The two scoped paths are checked below.
+    await expect(explore).toHaveAttribute(
+      "href",
+      "/characters/progression?record=feats-srd%3AX9tKWtQrAcmn26Nv&view=graph",
+    );
     await expect(
       page.getByRole("dialog", { name: "Adapted Cantrip", exact: true }),
     ).not.toContainText("Available for the immediate pick.");

@@ -39,6 +39,12 @@ test("Ancestral Paragon keeps the picker in place when it is also visible at the
   await expect(path).toContainText("Leads to 531 options");
   await expect(field).toBeInViewport();
   const pane = page.locator(".progression-page__main");
+  // Wait for the list to finish filling before measuring scroll on this tall viewport.
+  await expect(
+    page
+      .getByRole("navigation", { name: "On this page" })
+      .getByRole("button", { name: "Options", exact: true }),
+  ).toHaveAccessibleDescription("531");
   await pane.evaluate((el) => {
     el.scrollTop = 100;
   });
@@ -178,7 +184,18 @@ for (const mode of ["list", "graph", "explore"] as const) {
               "&view=" +
               mode,
       );
-      await link(page, "Choose an ancestry feat").click();
+      if (mode === "graph") {
+        const picker = await openQuick(page, "Ancestral Paragon");
+        await picker
+          .getByRole("button", { name: "Preview Choose an ancestry feat", exact: true })
+          .click();
+        await picker
+          .getByRole("link", {
+            name: "Explore from Choose an ancestry feat",
+            exact: true,
+          })
+          .click();
+      } else await link(page, "Choose an ancestry feat").click();
       const path = page.getByRole("group", { name: "Current path", exact: true });
       const field = path.getByRole("button", {
         name: "Ancestry feat access",

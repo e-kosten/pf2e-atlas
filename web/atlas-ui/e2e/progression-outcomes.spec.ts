@@ -863,10 +863,10 @@ test("Animist keeps one reading edge across prerequisite, access, grant, schedul
   await expect(table).toBeVisible();
   await expect(list.locator("[data-list-section]")).toHaveText([
     "Prerequisites",
-    /^Available through/,
     "Proficiencies",
     /^Required by/,
     /^Choices/,
+    /^Available through/,
   ]);
   const widths = [1440, 820, 390, 320, 1440];
   for (const width of widths) {
