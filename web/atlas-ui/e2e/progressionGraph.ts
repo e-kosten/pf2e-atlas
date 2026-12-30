@@ -105,16 +105,17 @@ export async function removePeer(page: Page, name: string) {
   const details = detailsPanel(page);
   await expect(list).toBeHidden();
   await details.getByRole("button", { name: /^Remove connection / }).click();
-  // The anchored panel mounts after Ant positions it. Wait for the
-  // immediate cut or its wider-effects preview, not a single frame.
+  // Ant can briefly hide the panel during positioning. Once observed,
+  // wait for the button to become actionable even if the panel moves.
+  const panel = confirmation(page);
+  let needsConfirmation = false;
   await expect
-    .poll(
-      async () => (await details.isHidden()) || (await confirmation(page).isVisible()),
-    )
+    .poll(async () => {
+      if (await details.isHidden()) return true;
+      needsConfirmation = await panel.isVisible();
+      return needsConfirmation;
+    })
     .toBe(true);
-  if (await confirmation(page).isVisible())
-    await confirmation(page)
-      .getByRole("button", { name: /^Remove/ })
-      .click();
+  if (needsConfirmation) await panel.getByRole("button", { name: /^Remove/ }).click();
   await expect(details).toBeHidden();
 }
