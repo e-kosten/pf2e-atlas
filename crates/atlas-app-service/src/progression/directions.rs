@@ -10,7 +10,10 @@ use serde::Serialize;
 const MAX_VISITS: usize = 32;
 const REQUEST_BYTES: usize = 192 * 1024;
 const RESPONSE_BYTES: usize = 512 * 1024;
-const OCCURRENCES: usize = 512;
+const BATCH_WORK: usize = 512;
+const VISIT_WORK: usize = BATCH_WORK / 2;
+const FAMILY_WORK: usize = 128;
+const FAMILY_BYTES: usize = 96 * 1024;
 
 fn targets(request: &ProgressionDirectionRequest) -> AppServiceResult<(Vec<RecordKey>, usize)> {
     let invalid = || AppServiceError::invalid_request("Invalid graph direction request.");
@@ -84,17 +87,16 @@ impl AtlasAppService {
                 incoming,
                 outgoing,
                 origins: Default::default(),
-                budget: Budget {
-                    bytes: RESPONSE_BYTES - size - MAX_VISITS * 160,
-                    left: OCCURRENCES,
-                },
+                budget: Budget::new(size),
             };
-            for (key, target) in keys.iter().zip(request.visits) {
+            for (index, target) in request.visits.into_iter().enumerate() {
                 cancel.check()?;
+                let key = &keys[index];
                 let evidence = if !records.contains_key(key) {
                     None
                 } else {
-                    match batch.member(key, target.visit_scope.as_deref()) {
+                    let has_later_scope = keys[index + 1..].contains(key);
+                    match batch.member(key, target.visit_scope.as_deref(), has_later_scope) {
                         Ok(result) => Some(result),
                         Err(error)
                             if matches!(
@@ -140,11 +142,17 @@ impl Batch<'_> {
         &mut self,
         key: &RecordKey,
         scope: Option<&str>,
+        has_later_scope: bool,
     ) -> AppServiceResult<ProgressionDirectionEvidence> {
-        let mut reader = match self.incoming.remove(key) {
-            Some(catalog) => choices::ChoiceProjection::with_catalog(self.retrieval, catalog),
-            None => choices::ChoiceProjection::focused(self.retrieval, Some(key), true)?,
-        };
+        // A second binding needs private filters, but starts with the same
+        // focused routes, selector membership and native ancestry data.
+        let catalog = if has_later_scope {
+            self.incoming.get(key).cloned()
+        } else {
+            self.incoming.remove(key)
+        }
+        .ok_or_else(|| graph::invalid_artifact("missing direction catalog"))?;
+        let mut reader = choices::ChoiceProjection::with_catalog(self.retrieval, catalog);
         let resolution = paths::record_with_origins(&mut reader, key, scope, &mut self.origins)?;
         let visit = ResolvedVisit {
             projection: Some(reader),
@@ -166,8 +174,9 @@ impl Batch<'_> {
         let restricted = owner
             .binding()
             .is_some_and(choices::RecordBinding::ancestry_only);
-        let mut evidence = ProgressionDirectionEvidence::default();
-        if self.budget.available() {
+        self.budget.start_visit();
+        self.cancel.check()?;
+        let prerequisites = self.budget.project(|| {
             let prerequisites = if restricted {
                 vec![]
             } else {
@@ -178,9 +187,10 @@ impl Batch<'_> {
             else {
                 unreachable!()
             };
-            evidence.prerequisites = self.budget.take(prerequisites);
-        }
-        if self.budget.available() {
+            Ok(prerequisites)
+        })?;
+        self.cancel.check()?;
+        let required_by = self.budget.project(|| {
             let page = if let Some(dep) = self.dependents.get(key).filter(|_| !restricted) {
                 project_page(
                     self.retrieval,
@@ -200,26 +210,32 @@ impl Batch<'_> {
                 unreachable!()
             };
             page.prompts.clear();
-            evidence.required_by = self.budget.take(page);
-        }
-        if self.budget.available() {
-            evidence.incoming = self.budget.take(graph_page(
+            Ok(page)
+        })?;
+        self.cancel.check()?;
+        let incoming = self.budget.project(|| {
+            graph_page(
                 self.retrieval,
                 &visit,
                 key,
                 ProgressionPathDirection::Incoming,
-            )?);
-        }
+            )
+        })?;
         self.cancel.check()?;
-        if self.budget.available() {
-            evidence.outgoing = self.budget.take(graph_page(
+        let outgoing = self.budget.project(|| {
+            graph_page(
                 self.retrieval,
                 owner,
                 key,
                 ProgressionPathDirection::Outgoing,
-            )?);
-        }
-        Ok(evidence)
+            )
+        })?;
+        Ok(ProgressionDirectionEvidence {
+            prerequisites,
+            required_by,
+            incoming,
+            outgoing,
+        })
     }
 }
 
@@ -335,25 +351,70 @@ impl Witnesses for ProgressionDirectionGraph {
     }
 }
 
-// Reserve space for the echoed request and omit a whole family if it cannot
-// fit. A large first family cannot consume another visit's entire budget.
+// A visit must still prove its scope when no family can run. The resulting
+// empty evidence object lets the client distinguish omissions from bad scopes.
 struct Budget {
     bytes: usize,
-    left: usize,
+    work: usize,
+    visit_work: usize,
 }
+
 impl Budget {
-    fn available(&self) -> bool {
-        self.left > 0 && self.bytes > 0
-    }
-    fn take<T: Serialize + Witnesses>(&mut self, value: T) -> Option<T> {
-        let cost = value.cost();
-        let size = serde_json::to_vec(&value).ok()?.len();
-        if cost > self.left.min(128) || size > self.bytes.min(96 * 1024) {
-            return None;
+    fn new(request_bytes: usize) -> Self {
+        Self {
+            // Echo each address, leaving room for field names and envelopes.
+            bytes: RESPONSE_BYTES - request_bytes - MAX_VISITS * 160,
+            work: BATCH_WORK,
+            visit_work: 0,
         }
-        self.left -= cost;
-        self.bytes -= size;
-        Some(value)
+    }
+
+    fn start_visit(&mut self) {
+        self.visit_work = VISIT_WORK;
+    }
+
+    fn project<T: Serialize + Witnesses>(
+        &mut self,
+        build: impl FnOnce() -> AppServiceResult<T>,
+    ) -> AppServiceResult<Option<T>> {
+        if self.work.min(self.visit_work) < FAMILY_WORK || self.bytes == 0 {
+            return Ok(None);
+        }
+        // Reserve the whole first page before hydration. Failed, oversized and
+        // omitted pages keep their charge. Even a successful empty probe costs
+        // one unit. One costly visit cannot spend the entire batch.
+        self.work -= FAMILY_WORK;
+        self.visit_work -= FAMILY_WORK;
+        let value = build()?;
+        let cost = value.cost().max(1);
+        if cost > FAMILY_WORK {
+            return Ok(None);
+        }
+        let limit = self.bytes.min(FAMILY_BYTES);
+        let mut remaining = ByteLimit(limit);
+        if serde_json::to_writer(&mut remaining, &value).is_err() {
+            return Ok(None);
+        }
+        self.bytes -= limit - remaining.0;
+        self.work += FAMILY_WORK - cost;
+        self.visit_work += FAMILY_WORK - cost;
+        Ok(Some(value))
+    }
+}
+
+// Stop counting as soon as an atomic family no longer fits, without allocating
+// a second copy of a potentially large graph.
+struct ByteLimit(usize);
+impl std::io::Write for ByteLimit {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(bytes.len())
+            .ok_or(std::io::ErrorKind::WriteZero)?;
+        Ok(bytes.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
     }
 }
 
@@ -397,13 +458,73 @@ mod tests {
         .unwrap();
         assert_eq!(tree.cost(), 3);
         let bytes = serde_json::to_vec(&tree).unwrap().len();
-        let mut budget = Budget { bytes, left: 2 };
-        assert!(budget.take(tree.clone()).is_none());
-        assert_eq!((budget.bytes, budget.left), (bytes, 2));
-        budget.left = 3;
-        budget.bytes -= 1;
-        assert!(budget.take(tree.clone()).is_none());
-        assert!(budget.take(tree[0].children().to_vec()).is_some());
-        assert_eq!(budget.left, 1);
+        let mut budget = Budget::new(0);
+        budget.start_visit();
+        budget.bytes = bytes - 1;
+        assert!(budget.project(|| Ok(tree.clone())).unwrap().is_none());
+        assert_eq!(
+            (budget.bytes, budget.work),
+            (bytes - 1, BATCH_WORK - FAMILY_WORK)
+        );
+        let smaller = tree[0].children().to_vec();
+        assert_eq!(
+            budget.project(|| Ok(smaller.clone())).unwrap(),
+            Some(smaller)
+        );
+        assert_eq!(budget.work, BATCH_WORK - FAMILY_WORK - 2);
+    }
+
+    #[test]
+    fn oversized_families_spend_work_before_another_projection_starts() {
+        let leaf: ProgressionRequirementView = serde_json::from_value(serde_json::json!({
+            "label":"One","path":"1","body":{"kind":"unavailable"}
+        }))
+        .unwrap();
+        let mut budget = Budget::new(0);
+        let bytes = budget.bytes;
+        for _ in 0..2 {
+            budget.start_visit();
+            for _ in 0..2 {
+                assert!(
+                    budget
+                        .project(|| Ok(vec![leaf.clone(); FAMILY_WORK + 1]))
+                        .unwrap()
+                        .is_none()
+                );
+            }
+            assert!(
+                budget
+                    .project::<ProgressionPageView>(|| panic!("visit exhausted"))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        assert_eq!((budget.work, budget.bytes), (0, bytes));
+        budget.start_visit();
+        assert!(
+            budget
+                .project::<ProgressionPageView>(|| panic!("batch exhausted"))
+                .unwrap()
+                .is_none()
+        );
+    }
+
+    #[test]
+    fn a_rejected_projection_keeps_its_charge_and_empty_pages_are_not_free() {
+        let mut budget = Budget::new(0);
+        budget.start_visit();
+        assert!(
+            budget
+                .project::<ProgressionPageView>(|| Err(choices::invalid()))
+                .is_err()
+        );
+        budget.start_visit();
+        assert!(
+            budget
+                .project(|| Ok(ProgressionPageView::default()))
+                .unwrap()
+                .is_some()
+        );
+        assert_eq!(budget.work, BATCH_WORK - FAMILY_WORK - 1);
     }
 }

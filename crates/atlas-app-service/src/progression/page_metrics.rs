@@ -1,5 +1,11 @@
 //! Compare pinned-corpus query counts against the same first page on a prior revision.
 use super::*;
+use atlas_app_model::{
+    ProgressionDirectionEvidence, ProgressionDirectionGraph, ProgressionDirectionRequest,
+    ProgressionDirectionTarget as Target, ProgressionDirectionVisit, ProgressionSubject,
+    ProgressionSubjectRead, ProgressionSubjectRequest, ProgressionSubjectResult,
+};
+use atlas_record::progression::class_sources::CLASSES;
 
 #[test]
 #[ignore = "requires an explicit private full-corpus index"]
@@ -243,4 +249,348 @@ fn evidence_skips_choice_preparation_and_visits_share_one_scan_per_read() {
             assert_eq!(serde_json::to_value(result).unwrap(), expected);
         }
     }
+}
+
+// Visible members after adding Fighter's level-seven General feat options.
+// Preserve the exact records even when display order changes on a new pin.
+const FIGHTER_MEMBERS: [&str; 21] = [
+    "sMm0UfYxEPpq2Yzd",
+    "t3btih0O5RUwWynt",
+    "urQZwmzg2kS53vd5",
+    "N8Xz5fuW6o7GW124",
+    "c9fHUSI5lRdXu1Ic",
+    "Ux73dmoF8KnavyUD",
+    "gUqvezs2zzoTXFAI",
+    "KpFetnUqTiweypZk",
+    "C0Tcelg3BAPhML6J",
+    "2kwXTUjYYhoAGySr",
+    "sMCpihnBEpx18GBD",
+    "xQMz6eDgX75WX2ce",
+    "P9HCz0uR6xPHuw72",
+    "5ttqjN59TWIMImc3",
+    "WC4xLBGmBsdOdHWu",
+    "jDdOqFmZLwE4dblQ",
+    "BqceQIKE0lwIS98s",
+    "NMbOfl885pn0Yzu9",
+    "ASy9AKEIRxPYUi5o",
+    "3G8xUlgCjRmRJNfP",
+    "d8AjCqU30z7IOpos",
+];
+
+fn fighter_targets(
+    reader: &AtlasRetrievalService,
+    service: &AtlasAppService,
+    level: u8,
+    ids: &[&str],
+) -> Vec<Target> {
+    let fighter = CLASSES.iter().find(|c| c.slug == "fighter").unwrap();
+    let class = RecordKey::parse(&format!("classes:{}", fighter.id)).unwrap();
+    let levels = reader
+        .class_schedule(&class)
+        .unwrap()
+        .unwrap()
+        .general_levels
+        .value
+        .unwrap();
+    let pos = levels.iter().position(|&n| n == level).unwrap();
+    let link = scheduled_link(
+        &class,
+        atlas_app_model::ClassScheduleKind::GeneralFeat,
+        level,
+        pos,
+    )
+    .unwrap()
+    .unwrap();
+    let ProgressionSubject::Choice { key } = link.subject else {
+        unreachable!()
+    };
+    let members = ids
+        .iter()
+        .map(|id| format!("feats-srd:{id}"))
+        .collect::<Vec<_>>();
+    let response = service
+        .progression_subject(
+            ProgressionSubjectRequest {
+                key,
+                visit_scope: None,
+                artifact_generation: reader.artifact_generation().unwrap(),
+                read: ProgressionSubjectRead::ChoiceMembers {
+                    members: members.clone(),
+                },
+            },
+            &ReadExecutionContext::uncancellable(),
+        )
+        .unwrap();
+    let ProgressionSubjectResult::ChoiceMembers { page, .. } = response.result else {
+        unreachable!()
+    };
+    let mut scopes = page
+        .entries
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.navigation.record_key,
+                entry.actions[0].visit_scope.clone().unwrap(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
+    members
+        .into_iter()
+        .map(|record_key| Target {
+            visit_scope: Some(scopes.remove(&record_key).unwrap()),
+            record_key,
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires an explicit private full-corpus index"]
+fn audit_graph_directions() {
+    use crate::executor::RetrievalExecutor;
+    let path = std::path::PathBuf::from(std::env::var_os("ATLAS_AUDIT_INDEX").unwrap());
+    let runtime = atlas_runtime::AtlasRuntime::resolve(atlas_runtime::AtlasRuntimeOptions {
+        overrides: atlas_runtime::AtlasPathOverrides {
+            index_path: Some(path),
+            ..Default::default()
+        },
+        ..Default::default()
+    })
+    .unwrap();
+    let snapshot = runtime.read_workspace().unwrap();
+    let reader = snapshot.retrieval();
+    let generation = reader.artifact_generation().unwrap();
+    let executor = RetrievalExecutor::start(runtime.into()).unwrap();
+    let service = AtlasAppService::fixture_pool(executor.clone());
+    let targets = fighter_targets(reader, &service, 7, &FIGHTER_MEMBERS);
+    let other = fighter_targets(reader, &service, 11, &FIGHTER_MEMBERS[..1]);
+    drop(snapshot);
+    let batch = |targets: &[Target]| {
+        executor.fail_after_submissions(1);
+        let start = std::time::Instant::now();
+        let response = service
+            .progression_graph_directions(
+                ProgressionDirectionRequest {
+                    artifact_generation: generation.clone(),
+                    visits: targets.to_vec(),
+                },
+                &ReadExecutionContext::uncancellable(),
+            )
+            .unwrap();
+        let elapsed = start.elapsed();
+        assert_eq!(executor.remaining_submission_budget(), Some(0));
+        assert_eq!(response.artifact_generation, generation);
+        assert_eq!(response.visits.len(), targets.len());
+        for (visit, target) in response.visits.iter().zip(targets) {
+            assert_eq!(visit.record_key, target.record_key);
+            assert_eq!(visit.visit_scope, target.visit_scope);
+        }
+        let bytes = serde_json::to_vec(&response).unwrap().len();
+        let metrics = service.last_read_metrics();
+        eprintln!(
+            "directions {} visits {bytes} bytes {elapsed:?} {metrics:?}",
+            targets.len()
+        );
+        assert!(bytes <= 512 * 1024);
+        assert_eq!(metrics.selector_catalog_scans, 1);
+        (response.visits, metrics)
+    };
+    let (one, small) = batch(&targets[..1]);
+    let (all, large) = batch(&targets);
+    assert_eq!(one, all[..1]);
+    for (metrics, count) in [(small, 1), (large, 21)] {
+        assert_eq!(metrics.native_ancestry_scans, 1);
+        assert_eq!(metrics.class_schedule_reads, 1);
+        assert_eq!(metrics.feat_slot_pool_loads, 1);
+        assert_eq!(metrics.provider_pool_probes, 1);
+        assert_eq!(metrics.provider_pool_loads, 0);
+        assert_eq!(metrics.selector_slot_queries, 1);
+        assert_eq!(metrics.source_body_decodes, 0);
+        assert_eq!(metrics.progression_path_pages, count * 2);
+    }
+    assert_eq!(small.selector_catalog_rows, large.selector_catalog_rows);
+    assert_eq!(small.selector_slot_rows, large.selector_slot_rows);
+    assert!(large.sql_statements <= 470);
+    assert!(large.summary_batches <= 43);
+    assert!(large.prepared_content_batches <= 7);
+    assert!(all.iter().all(complete));
+    let mut reversed = targets.clone();
+    reversed.reverse();
+    let (mut backwards, _) = batch(&reversed);
+    backwards.reverse();
+    assert_eq!(all, backwards);
+    let (eleven, _) = batch(&other);
+    let pair = [targets[0].clone(), other[0].clone()];
+    let (both, metrics) = batch(&pair);
+    assert_eq!(metrics.feat_slot_pool_loads, 2);
+    assert_eq!(metrics.class_schedule_reads, 2);
+    assert_eq!(metrics.native_ancestry_scans, 1);
+    assert_eq!(metrics.provider_pool_probes, 1);
+    assert_eq!(both, [one[0].clone(), eleven[0].clone()]);
+    assert_ne!(one[0].evidence, eleven[0].evidence);
+    let (opposite, _) = batch(&[pair[1].clone(), pair[0].clone()]);
+    assert_eq!(both.into_iter().rev().collect::<Vec<_>>(), opposite);
+
+    let mut mixed = vec![targets[0].clone()];
+    mixed.extend(CLASSES.iter().take(9).map(|class| Target {
+        record_key: format!("classes:{}", class.id),
+        visit_scope: None,
+    }));
+    mixed.extend_from_slice(&targets[1..]);
+    // Even after all work is spent, a wrong member scope is unavailable,
+    // while a valid member with omitted families still has evidence.
+    mixed.push(Target {
+        record_key: targets[0].record_key.clone(),
+        visit_scope: targets[1].visit_scope.clone(),
+    });
+    mixed.push(Target {
+        record_key: "feats-srd:prerequisite9999".into(),
+        visit_scope: None,
+    });
+    assert_eq!(mixed.len(), 32);
+    let (truncated, metrics) = batch(&mixed);
+    assert_eq!(truncated[0], one[0]);
+    assert!(truncated[..30].iter().all(|v| v.evidence.is_some()));
+    assert_eq!(truncated[29].evidence, Some(Default::default()));
+    assert!(truncated[30..].iter().all(|v| v.evidence.is_none()));
+    assert!(metrics.progression_path_pages <= 16);
+    assert!(metrics.provider_pool_loads <= 14);
+    assert!(metrics.sql_statements <= 450);
+
+    // The incoming native ancestry offer needs a different catalog from the
+    // outgoing view of a plain feat.
+    let (plain, _) = batch(&[Target {
+        record_key: "feats-srd:kCO4r8NOm8E2T3eH".into(),
+        visit_scope: None,
+    }]);
+    assert!(complete(&plain[0]));
+    let reverse = plain[0]
+        .evidence
+        .as_ref()
+        .unwrap()
+        .incoming
+        .as_ref()
+        .unwrap();
+    assert!(
+        reverse
+            .decisions
+            .as_ref()
+            .unwrap()
+            .choices
+            .iter()
+            .any(|choice| matches!(choice.subject, ProgressionSubject::Pool { .. }))
+    );
+    for visits in [&all, &eleven, &plain] {
+        let start = std::time::Instant::now();
+        let mut sql = 0;
+        for visit in visits {
+            executor.fail_after_submissions(4);
+            sql += compare_full_reader(&service, &generation, visit);
+            assert_eq!(executor.remaining_submission_budget(), Some(0));
+        }
+        eprintln!(
+            "four full first pages for {} addresses {sql} statements {:?}",
+            visits.len(),
+            start.elapsed()
+        );
+        if visits.len() == 21 {
+            assert!(large.sql_statements < sql / 2);
+        }
+    }
+}
+
+fn complete(visit: &ProgressionDirectionVisit) -> bool {
+    visit.evidence.as_ref().is_some_and(|e| {
+        e.prerequisites.is_some()
+            && e.required_by.is_some()
+            && e.incoming.is_some()
+            && e.outgoing.is_some()
+    })
+}
+
+fn compare_full_reader(
+    service: &AtlasAppService,
+    generation: &str,
+    visit: &ProgressionDirectionVisit,
+) -> usize {
+    let mut sql = 0;
+    let mut read = |read| {
+        let result = service
+            .record_progression(
+                ProgressionRequest {
+                    artifact_generation: generation.into(),
+                    record_key: visit.record_key.clone(),
+                    visit_scope: visit.visit_scope.clone(),
+                    list_page: false,
+                    read,
+                },
+                &ReadExecutionContext::uncancellable(),
+            )
+            .unwrap()
+            .result;
+        sql += service.last_read_metrics().sql_statements;
+        result
+    };
+    let ProgressionResult::Prerequisites { prerequisites } =
+        read(ProgressionRead::Prerequisites {})
+    else {
+        unreachable!()
+    };
+    let ProgressionResult::RequiredBy { mut page } =
+        read(ProgressionRead::RequiredBy { offset: 0 })
+    else {
+        unreachable!()
+    };
+    page.prompts.clear();
+    let mut graph = |direction| {
+        let ProgressionResult::Graph { mut page, .. } = read(ProgressionRead::Graph {
+            direction,
+            offset: 0,
+            scope: None,
+        }) else {
+            unreachable!()
+        };
+        if let Some(decisions) = &mut page.decisions {
+            decisions.qualifications.clear();
+            if let Some(options) = &mut decisions.direct_options {
+                options.instructions.clear();
+                options.prompts.clear();
+            }
+        }
+        ProgressionDirectionGraph {
+            links: page.links,
+            contributions: page.contributions,
+            facts: page.facts,
+            record_routes: page.record_routes,
+            decisions: page.decisions,
+            next_offset: page.next_offset,
+        }
+    };
+    let expected = ProgressionDirectionEvidence {
+        prerequisites: Some(prerequisites),
+        required_by: Some(page),
+        incoming: Some(graph(ProgressionPathDirection::Incoming)),
+        outgoing: Some(graph(ProgressionPathDirection::Outgoing)),
+    };
+    fn without_counts(value: &mut serde_json::Value) {
+        match value {
+            serde_json::Value::Object(fields) => {
+                fields.remove("option_count");
+                fields.values_mut().for_each(without_counts);
+            }
+            serde_json::Value::Array(list) => list.iter_mut().for_each(without_counts),
+            _ => {}
+        }
+    }
+    let mut expected = serde_json::to_value(expected).unwrap();
+    let mut actual = serde_json::to_value(&visit.evidence).unwrap();
+    without_counts(&mut actual);
+    without_counts(&mut expected);
+    for field in ["prerequisites", "required_by", "incoming", "outgoing"] {
+        assert_eq!(
+            actual[field], expected[field],
+            "{} {field}",
+            visit.record_key
+        );
+    }
+    sql
 }

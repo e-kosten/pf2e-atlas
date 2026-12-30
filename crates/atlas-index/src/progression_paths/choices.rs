@@ -43,7 +43,7 @@ fn wide(d: &Decision) -> bool {
         )
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct BuildCatalog {
     pub training: BTreeMap<RecordKey, Vec<atlas_record::progression::facts::training::Training>>,
     pub routes: Vec<Arc<BuildRoute>>,
@@ -135,13 +135,13 @@ impl SqliteIndexReader {
           FROM record_progression p JOIN records r ON r.record_id=p.record_id
           WHERE p.part=0 AND p.selectors_json IS NOT NULL AND {admitted} ORDER BY r.name_lookup_key,r.key");
         #[cfg(any(test, feature = "read-metrics"))]
-        self.record_selector_read(|m| m.selector_catalog_scans += 1);
+        self.record_progression_read(|m| m.selector_catalog_scans += 1);
         self.count_statement();
         let mut stmt = self.native()?.prepare_cached(&sql)?;
         let mut rows = stmt.query([packs.as_str()])?;
         while let Some(row) = rows.next()? {
             #[cfg(any(test, feature = "read-metrics"))]
-            self.record_selector_read(|m| m.selector_catalog_rows += 1);
+            self.record_progression_read(|m| m.selector_catalog_rows += 1);
             let key = indexed_key(row.get(0)?)?;
             let terms: selectable::SelectorTerms = serde_json::from_str(&row.get::<_, String>(1)?)?;
             if terms.source.record != key {
@@ -290,6 +290,8 @@ impl SqliteIndexReader {
                 .iter()
                 .any(|(k, d)| requested(k) && d.choice == Some(BuildChoice::Ancestry));
         if ancestry {
+            #[cfg(any(test, feature = "read-metrics"))]
+            self.record_progression_read(|m| m.native_ancestry_scans += 1);
             let definitions = native_ancestry_definitions("?1");
             let sql=format!("WITH {definitions}
             SELECT n.ancestry_key,t.key,t.level,r.name_lookup_key,r.rarity,r.size,

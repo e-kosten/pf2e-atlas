@@ -265,6 +265,14 @@ impl<'a> Builder<'a> {
         packs: &'a str,
         scope: Scope<'a>,
     ) -> Result<PoolCatalog, IndexError> {
+        #[cfg(any(test, feature = "read-metrics"))]
+        reader.record_progression_read(|m| {
+            if scope.records.is_some() {
+                m.provider_pool_probes += 1;
+            } else {
+                m.provider_pool_loads += 1;
+            }
+        });
         let mut b = Self::new(reader, catalog, packs, scope);
         if b.scope
             .has(|k| matches!(k, PoolKey::Class(_) | PoolKey::Spellshape(_)))
@@ -340,6 +348,8 @@ impl SqliteIndexReader {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(PoolCatalog::default());
         };
+        #[cfg(any(test, feature = "read-metrics"))]
+        self.record_progression_read(|m| m.feat_slot_pool_loads += 1);
         let keys = BTreeSet::from([base.clone(), PoolKey::Dedication]);
         let mut b = Builder::new(
             self,
