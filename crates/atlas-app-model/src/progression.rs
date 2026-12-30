@@ -1653,6 +1653,16 @@ pub struct ProgressionScheduledPickView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpellOfferView {
+    /// Only attach a class pick to the matching provider's verified table.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub schedule_track: Option<crate::CastingTrack>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub picks: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub rank_label: Option<String>,
     pub address: String,
     /// Stable within the projection. Only rank and quantity vary in scheduled rows.
     pub series: String,

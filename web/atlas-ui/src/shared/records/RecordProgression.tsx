@@ -1,4 +1,5 @@
-import { SpellVisit, SpellSources } from "./SpellProgression";
+import { SpellVisit } from "./spellInspection";
+import { SpellSources } from "./SpellProgression";
 import { useRecordProgressionView } from "./useRecordProgressionView";
 import { progressionContextQuery } from "./progressionContextQueries";
 import { ProgressionPathSections } from "./progressionContext";

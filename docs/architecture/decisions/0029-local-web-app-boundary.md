@@ -393,6 +393,16 @@ and the bound feature expose the same `casting` projection. Scoped feature
 reads include it on the first outgoing Outcomes page. The class uses its
 existing advancement view. A schedule adds no drawable rows.
 
+The casting projection pairs each journal table with a typed track.
+Each level identifies changes to cantrip and rank totals in table order.
+The table remains the source of the displayed totals. Each footnote
+identifies the first level it applies to.
+A spell offer can identify its applicable track, pick count and rank label.
+Match the checked provider and track before placing the offer on the
+schedule. Keep unplaced and conditional rules distinct. The generated
+contract identifier covers these additional fields and requires a matching
+client and service. Existing saved data and visit tokens are unaffected.
+
 Browser native ancestry links carry the pool name in the ancestry mechanism.
 Keep distinct pools and notes visible and retain the full pool name in connection
 details. CLI reads keep the existing pool note. The Finder directory supplies

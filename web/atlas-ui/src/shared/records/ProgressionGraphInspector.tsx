@@ -191,18 +191,30 @@ export function SourceFacts({
         )}
         {offers.length > 0 ? (
           reverse ? (
-            <SpellSources links={offers} generation={graph.generation} />
+            <SpellSources
+              frame={graph.selected}
+              links={offers}
+              generation={graph.generation}
+            />
           ) : (
             <SpellProgression
               links={offers}
               generation={graph.generation}
               schedule={group.casting}
-              schedules={schedules}
+              frame={graph.selected}
             />
           )
         ) : (
           group.casting && (
-            <ProgressionCasting schedule={group.casting} schedules={schedules} />
+            <ProgressionCasting
+              compact
+              identity={JSON.stringify([
+                graph.generation,
+                graph.selected,
+                group.casting.feature.record_key,
+              ])}
+              schedule={group.casting}
+            />
           )
         )}
         {effects.length > 0 && <SpellRules connections={effects} offers={offers} />}

@@ -1,99 +1,259 @@
 .spell-offer,
-.spell-paths,
 .spell-rules {
-  display: grid;
+  container-type: inline-size;
   min-inline-size: 0;
-  gap: var(--space-control);
   margin-block: var(--space-control);
   overflow-wrap: anywhere;
-  container-type: inline-size;
 }
-.spell-tools,
-.spell-offer__row,
-.spell-daily {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-control);
-}
-.spell-offer__row,
-.spell-daily,
-.spell-path {
-  border-block-start: 1px solid var(--line);
-  padding-block: var(--space-control);
-}
-.spell-offer__rule {
-  flex: 1 1 12rem;
-}
-.spell-offer__row[data-active="true"] strong {
-  color: var(--heading-color);
-}
-.spell-path {
+.spell-spread {
   display: grid;
-  grid-template-columns: minmax(9rem, 1fr) 3fr;
+  grid-template-columns: minmax(0, 1.64fr) minmax(18rem, 1fr);
+  align-items: start;
+  gap: var(--space-group);
+}
+.spell-matrix,
+.spell-track,
+.spell-focus,
+.spell-paths,
+.spell-targets,
+.spell-rules {
+  min-inline-size: 0;
+}
+.spell-matrix p,
+.spell-key,
+.spell-footnote {
+  color: var(--muted);
+  font-size: 0.875rem;
+  margin-block: var(--space-control);
+  line-height: 1.5;
+}
+.spell-matrix p {
+  margin-block-start: 0;
+}
+.spell-line,
+.spell-picker,
+.spell-choices,
+.spell-browse {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
   gap: var(--space-control);
 }
-.spell-path > div > div + div {
-  margin-block-start: var(--space-control);
+.spell-line {
+  justify-content: space-between;
 }
-.spell-paths h4,
-.spell-rules ul {
-  margin: 0;
+.spell-line:empty {
+  display: none;
 }
-.spell-daily {
-  border-block-end: 1px solid var(--line);
+.spell-picker {
+  gap: var(--space-micro);
 }
-@container (max-width:32rem) {
-  .spell-path {
-    grid-template-columns: 1fr;
-  }
-  .spell-offer__rule {
-    flex-basis: 100%;
-  }
+.spell-picker .ant-select {
+  inline-size: 7.75rem;
 }
-
-.spell-start,
-.spell-offer__list:not(:empty) {
-  padding: var(--space-control) var(--space-group);
+.spell-focus {
+  background: var(--panel);
   border: 1px solid var(--line);
   border-radius: var(--space-control);
-  background: var(--panel);
+  padding: var(--space-group);
+}
+.spell-spread .spell-focus {
+  position: sticky;
+  inset-block-start: var(--space-control);
 }
 .spell-offer h4 {
   margin: 0;
-  color: var(--heading-color);
+  font-family: var(--wordmark-font);
   font-size: var(--reading-subsection-size, 1.125rem);
+  color: var(--heading-color);
 }
-.spell-start h4 {
-  margin-block-end: var(--space-control);
+.spell-spread .spell-focus > .spell-line h4 {
+  color: var(--brand-text);
+  font-size: 1.35rem;
 }
-.spell-tools h4 {
-  margin-inline-end: auto;
+.spell-pick,
+.spell-choices {
+  margin-block-start: var(--space-control);
 }
-.spell-tools,
-.spell-paths {
-  margin-block-start: var(--space-group);
+.spell-pick strong {
+  font-size: 1.0625rem;
+  line-height: 1.45;
 }
-.spell-offer__list > :first-child {
-  border-block-start: 0;
+.spell-choices .ant-btn {
+  white-space: normal;
+  block-size: auto;
+  min-block-size: 2rem;
+  max-inline-size: 100%;
 }
-.spell-offer .spell-daily {
-  border-block-end: 0;
-  color: var(--muted);
+.spell-choices .ant-btn[aria-pressed="true"] {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+  border-color: var(--selection-border);
 }
-.spell-offer a.ant-typography,
+.spell-browse {
+  margin-block: var(--space-control);
+}
 .spell-offer a,
 .spell-search-source a,
 .spell-search-note a {
   text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
-.spell-path > div:first-child a {
+.spell-browse a.ant-typography {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-control) var(--space-group);
+  border-radius: var(--space-micro);
+  background: var(--action-fill);
+  color: var(--action-text);
+  border: 1px solid var(--action-border);
   font-weight: 600;
+  text-decoration: none;
+}
+.spell-browse a.ant-typography:hover {
+  background: var(--action-hover);
+  text-decoration: underline;
+}
+.spell-track > .spell-line {
+  margin-block-end: var(--space-control);
+  font-size: 0.9rem;
+}
+.spell-track + .spell-track,
+.spell-focus .spell-track,
+.spell-paths,
+.spell-rules {
+  margin-block-start: var(--space-group);
+  padding-block-start: var(--space-group);
+  border-block-start: 1px solid var(--line);
+}
+.spell-slots {
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  border-radius: var(--space-micro);
+}
+.spell-slots table {
+  inline-size: 100%;
+  border-spacing: 0;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.875rem;
+  line-height: 1.2;
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+.spell-slots :is(td, th) {
+  text-align: center;
+  padding: var(--space-micro);
+  border: 0;
+}
+.spell-slots thead th {
+  background: var(--panel-subtle);
+  font-weight: 600;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+.spell-slots tbody :is(td, th) {
+  border-block-start: 1px solid var(--line);
+}
+.spell-slots tbody th {
+  position: sticky;
+  inset-inline-start: 0;
+  background: var(--panel);
+}
+.spell-matrix tbody th {
+  padding: 0;
+}
+.spell-matrix tbody tr {
+  cursor: pointer;
+}
+.spell-matrix tbody button {
+  font: inherit;
+  color: var(--brand-text);
+  min-block-size: 1.75rem;
+  border: 0;
+  background: none;
+  inline-size: 100%;
+  cursor: pointer;
+  font-weight: 650;
+}
+.spell-matrix tbody button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+.spell-matrix tbody tr:hover > * {
+  background: var(--hover);
+}
+.spell-matrix tbody tr[data-current="true"] > * {
+  background: var(--selection-bg);
+  color: var(--selection-text);
+  font-weight: 700;
+}
+.spell-matrix tbody tr[data-current="true"] > th {
+  box-shadow: inset 4px 0 var(--selection-border);
+}
+.spell-slots tbody td[data-change="gain"] {
+  background: color-mix(in srgb, var(--focus) 11%, var(--panel));
+  color: var(--focus);
+  font-weight: 700;
+}
+.spell-slots tbody td[data-change="loss"] {
+  font-weight: 700;
+  text-decoration: underline;
+}
+.spell-paths h4 {
+  margin-block-end: var(--space-control);
+  font-size: 1rem;
+}
+.spell-path {
+  border-block-start: 1px solid var(--line);
+  padding-block: var(--space-control);
+  font-size: 0.9rem;
+}
+.spell-path .spell-line > div {
+  flex: 1;
+  min-inline-size: 7rem;
+  font-weight: 600;
+}
+.spell-targets {
+  display: grid;
+  gap: var(--space-control);
+  border-inline-start: 2px solid var(--action-border);
+  padding-inline-start: var(--space-control);
+  margin-block: var(--space-control);
+}
+.spell-paths[aria-busy="true"] {
+  color: var(--muted);
+}
+.spell-rules ul {
+  margin: var(--space-control) 0;
+  padding-inline-start: var(--space-group);
+}
+.spell-rules li + li {
+  margin-block-start: var(--space-control);
 }
 .spell-offer .record-progression__note {
   max-inline-size: none;
 }
-
+@container (width < 32rem) {
+  .spell-focus {
+    padding: var(--space-control);
+  }
+  .spell-picker .ant-select {
+    inline-size: 6.7rem;
+  }
+  .spell-line {
+    gap: var(--space-micro);
+  }
+  .spell-slots :is(td, th) {
+    padding: 0.35rem 0.18rem;
+    font-size: 0.8125rem;
+  }
+}
+@media (pointer: coarse) {
+  .spell-matrix tbody button {
+    min-block-size: 2.625rem;
+  }
+}
 .spell-comparison section {
   padding-block: var(--space-group);
   border-block-start: 1px solid var(--line);
@@ -141,4 +301,39 @@
 .named-spells [data-extension] {
   border-inline-start: 3px solid var(--muted);
   padding-inline-start: var(--space-control);
+}
+
+.spell-slots .spell-dash {
+  color: var(--muted);
+  opacity: 0.55;
+}
+.spell-slots thead tr:first-child th + th,
+.spell-slots thead tr:nth-child(2) th[aria-label="Cantrips"] {
+  border-inline-start: 1px solid var(--line);
+}
+.spell-spread .spell-slots tbody td:nth-child(4) {
+  border-inline-start: 1px solid var(--line);
+}
+.spell-focus .spell-row-return:not(:focus-visible) {
+  position: absolute;
+  clip-path: inset(50%);
+  pointer-events: none;
+}
+.spell-focus h4:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.spell-focus .spell-pick .spell-key {
+  margin-block: var(--space-micro);
+}
+.spell-matrix:not(:has(button)) tbody tr {
+  cursor: default;
+}
+.spell-matrix:not(:has(button)) tbody th {
+  padding: var(--space-control);
+}
+.spell-focus:has(.spell-picker) .spell-learning {
+  min-block-size: 11rem;
+}
+.spell-focus .spell-empty {
+  margin-block: var(--space-control);
 }

@@ -180,11 +180,36 @@ pub(super) fn collection(
             SpellAdvancementEffect, SpellAmount, SpellChange, SpellRank, SpellTrigger,
         };
         let mut series = step.offer.clone();
+        let mut schedule_track = None;
+        let mut rank_label = None;
+        let mut quantity = None;
         let mut summary = source.written.clone();
         let mut cadence = String::new();
         if let SpellAdvancementEffect::Rule { mut rule } = source.effect
             && let Some(picks) = rule.picks()
         {
+            quantity = Some(picks);
+            rank_label = match rule.learned_rank {
+                SpellRank::Cantrip => Some("Cantrips".into()),
+                SpellRank::Through { maximum: 1 } => Some("1".into()),
+                SpellRank::Through { maximum } => Some(format!("1–{maximum}")),
+                SpellRank::Exact { rank } => Some(rank.to_string()),
+                _ => None,
+            };
+            // The host must still have a checked table for this exact feature.
+            if matches!(rule.origin, atlas_domain::SpellOrigin::Class { .. })
+                && rule.recipient == atlas_domain::SpellRecipient::Caster
+                && matches!(
+                    rule.trigger,
+                    SpellTrigger::Acquisition | SpellTrigger::Level | SpellTrigger::OrdinarySlot
+                )
+                && matches!(rule.change, SpellChange::Book | SpellChange::Repertoire)
+                && source.archetype.is_none()
+                && spell.trigger.is_none()
+                && atlas_record::progression::class_sources::casting_class(provider).is_some()
+            {
+                schedule_track = Some(atlas_app_model::CastingTrack::Primary);
+            }
             let destination = match rule.change {
                 SpellChange::Book => "Spellbook",
                 SpellChange::Repertoire => "Repertoire",
@@ -250,6 +275,9 @@ pub(super) fn collection(
             return Err(AppServiceError::invalid_request("Unknown spell source."));
         };
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            schedule_track,
+            picks: quantity,
+            rank_label,
             address: format!("{provider}/{part}/{index}/{effect}"),
             series,
             summary,

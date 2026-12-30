@@ -66,11 +66,11 @@ export function ClassProgression({
       casting={
         value.advancement.casting && (
           <ProgressionCasting
+            identity={JSON.stringify([
+              context.generation,
+              value.advancement.casting.feature.record_key,
+            ])}
             schedule={value.advancement.casting}
-            schedules={{
-              isOpen: (id) => context.expandedBranches.includes(id),
-              setOpen: context.setBranchExpanded,
-            }}
             onReference={context.onReference}
           />
         )
@@ -397,10 +397,6 @@ function connectionParts(
               links={spells}
               generation={context.generation}
               schedule={group.casting}
-              schedules={{
-                isOpen: (id) => context.expandedBranches.includes(id),
-                setOpen: context.setBranchExpanded,
-              }}
             />
           )}
           {rules.length > 0 && <SpellRules connections={rules} offers={spells} />}
@@ -538,11 +534,11 @@ function connectionParts(
           />
           {!spells.length && group.casting && (
             <ProgressionCasting
+              identity={JSON.stringify([
+                context.generation,
+                group.casting.feature.record_key,
+              ])}
               schedule={group.casting}
-              schedules={{
-                isOpen: (id) => context.expandedBranches.includes(id),
-                setOpen: context.setBranchExpanded,
-              }}
               onReference={context.onReference}
             />
           )}

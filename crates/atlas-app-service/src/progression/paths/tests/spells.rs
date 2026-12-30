@@ -354,6 +354,29 @@ fn search_and_downstream_paths_share_the_checked_spell_domain() {
         let view = list(&atlas, provider);
         let pick = &view.choices[index];
         assert_eq!(pick.option_count, Some(expected));
+        let offer = pick.step.as_ref().unwrap().spell.as_ref().unwrap();
+        assert_eq!(
+            offer.schedule_track,
+            Some(atlas_app_model::CastingTrack::Primary)
+        );
+        assert_eq!(
+            offer.picks,
+            Some(match index {
+                0 => 10,
+                1 => 5,
+                _ => 2,
+            })
+        );
+        assert_eq!(
+            offer.rank_label.as_deref(),
+            Some(match (provider, index) {
+                (_, 0) => "Cantrips",
+                (_, 1) => "1",
+                (_, 20) => "1–10",
+                (p, 5) if p == bard => "3",
+                _ => "1–3",
+            })
+        );
         let ProgressionSubject::Requirement { key } = &pick.subject else {
             panic!()
         };

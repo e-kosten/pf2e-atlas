@@ -347,11 +347,16 @@ their own routes.
 
 In **Wizard Spellcasting**, compare the ten cantrips and five rank-1 spells
 added to the spellbook with the five cantrips and two slots available each
-day. Choose **Paths** beside either starting choice or inspect **Level 5**.
-**Spells used in prerequisites** shows where those spells lead. Fireball
-appears with three feats that require Spell Trickster Dedication and the
-ability to cast Fireball. Adding it to a spellbook alone leaves both
-requirements open. In Graph, **Draw** adds the chosen path. Changing the
+day. At level 1, switch between **Rank 1** and **Cantrips**. Select the
+level 5 row to see the two book additions for that level and the eligible
+ranks. From a level button, press Right Arrow to focus the details heading.
+Press Tab there for **Back to row**. In a narrow pane, use the arrows or
+choose a level directly. **Class table** opens the source.
+
+Under **Spells used in prerequisites**, show all the connected spells
+and open the feat count beside **Fireball**. Its three feats require
+Spell Trickster Dedication and the ability to cast Fireball. Adding it to
+a spellbook alone leaves both requirements open. In Graph, **Draw** adds the chosen path. Changing the
 inspected level leaves drawn paths in place.
 
 Use the **Search** link beside an allowance to see all its potential
@@ -369,9 +374,11 @@ options to a shared allowance, compare the base and branch spells together.
 For example, Cascade Bearers adds Mystic Armor and Force Barrage alongside
 Alarm for the same two rank-1 choices.
 
-Choose **All levels** to compare the schedule. Each daily casting row gives
-the total for that level. For an animist, check the prepared and apparition
-tables separately.
+Daily capacity shows totals for that level. Highlighted cells show
+increases. Compare **Bard Spellcasting** at levels 19 and 20. Magnum
+Opus adds two spells at 19 and gives a single restricted slot. That slot
+remains at 20. For an animist, check prepared and apparition totals
+separately.
 
 ### Compare results in a table
 

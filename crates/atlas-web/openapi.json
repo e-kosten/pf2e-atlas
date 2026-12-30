@@ -2636,6 +2636,35 @@
           }
         ]
       },
+      "CastingAdditionView": {
+        "properties": {
+          "count": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rank": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "track": {
+            "$ref": "#/components/schemas/CastingTrack"
+          }
+        },
+        "required": [
+          "level",
+          "count",
+          "rank",
+          "track"
+        ],
+        "type": "object"
+      },
       "CastingCriterion": {
         "oneOf": [
           {
@@ -2949,6 +2978,33 @@
         ],
         "type": "object"
       },
+      "CastingLevelView": {
+        "description": "Display changes refer to the matching cells, never to extra grants.",
+        "properties": {
+          "cantrip_change": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "slot_changes": {
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "level",
+          "cantrip_change",
+          "slot_changes"
+        ],
+        "type": "object"
+      },
       "CastingMode": {
         "enum": [
           "prepared",
@@ -3079,6 +3135,41 @@
             "type": "object"
           }
         ]
+      },
+      "CastingTrack": {
+        "enum": [
+          "primary",
+          "apparition"
+        ],
+        "type": "string"
+      },
+      "CastingTrackView": {
+        "description": "Aligned with one journal table. Ranks exclude its level and cantrip columns.",
+        "properties": {
+          "levels": {
+            "items": {
+              "$ref": "#/components/schemas/CastingLevelView"
+            },
+            "type": "array"
+          },
+          "ranks": {
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "track": {
+            "$ref": "#/components/schemas/CastingTrack"
+          }
+        },
+        "required": [
+          "track",
+          "ranks",
+          "levels"
+        ],
+        "type": "object"
       },
       "ChampionReactionEffect": {
         "enum": [
@@ -3690,6 +3781,16 @@
       },
       "ClassCastingNoteView": {
         "properties": {
+          "addition": {
+            "$ref": "#/components/schemas/CastingAdditionView",
+            "description": "A named exception attached to a particular milestone, independent of ordinary picks."
+          },
+          "from_level": {
+            "description": "First level whose daily totals use this note.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
           "rule": {
             "$ref": "#/components/schemas/RecordTitleLinkView"
           },
@@ -3698,6 +3799,7 @@
           }
         },
         "required": [
+          "from_level",
           "text",
           "rule"
         ],
@@ -3723,9 +3825,16 @@
               "$ref": "#/components/schemas/ProgressionGrantTableView"
             },
             "type": "array"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/CastingTrackView"
+            },
+            "type": "array"
           }
         },
         "required": [
+          "tracks",
           "feature",
           "source",
           "tables",
@@ -34121,6 +34230,18 @@
           },
           "offer_scope": {
             "type": "string"
+          },
+          "picks": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "rank_label": {
+            "type": "string"
+          },
+          "schedule_track": {
+            "$ref": "#/components/schemas/CastingTrack",
+            "description": "Only attach a class pick to the matching provider's verified table."
           },
           "series": {
             "description": "Stable within the projection. Only rank and quantity vary in scheduled rows.",

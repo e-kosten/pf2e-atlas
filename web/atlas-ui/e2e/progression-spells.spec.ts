@@ -289,13 +289,10 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
   ]) {
     await page.goto(path);
     const casting = page.locator(".progression-casting");
-    const toggle = casting.getByRole("radio", { name: "All levels" });
-    const label = casting.getByText("All levels", { exact: true });
-    await expect(label).toBeVisible();
-    await label.click();
-    await expect(toggle).toBeChecked();
+    const picker = casting.getByRole("combobox", { name: "Inspect level" });
+    await expect(picker).toBeVisible();
     await expect(
-      casting.getByRole("link", { name: "Class table", exact: true }).first(),
+      casting.getByRole("link", { name: "Class table", exact: true }),
     ).toHaveCSS("text-decoration-line", "underline");
     const tables = casting.getByRole("table");
     if (path.startsWith("/records/")) {
@@ -303,50 +300,55 @@ test("casting totals stay local on narrow screens in the class, feature and Grap
       await expect(tables.nth(1)).toHaveAccessibleName("Spontaneous apparition spells");
     } else {
       await expect(tables).toHaveCount(1);
-      await expect(casting).toContainText("Mind Over Matter");
+      await expect(casting).toContainText("Your conscious mind adds three cantrips");
+      await expect(casting).not.toContainText("Mind Over Matter");
+    }
+    for (const table of await tables.all()) {
+      await expect(
+        table.getByRole("rowheader", { name: "1", exact: true }),
+      ).toBeVisible();
+    }
+    await picker.press("Enter");
+    await picker.press("ArrowUp");
+    await picker.press("Enter");
+    for (const table of await tables.all()) {
+      await expect(
+        table.getByRole("rowheader", { name: "20", exact: true }),
+      ).toBeVisible();
+      await expect(table.locator("tbody tr")).toHaveCount(1);
+      await expect(table.getByRole("columnheader", { name: "Rank 10" })).toBeVisible();
+      const frame = table.locator("..");
+      await frame.evaluate((el) => (el.scrollLeft = el.scrollWidth));
+      expect(
+        await frame.evaluate((el) =>
+          Math.abs(
+            el.querySelector("tbody th")!.getBoundingClientRect().left -
+              el.getBoundingClientRect().left,
+          ),
+        ),
+      ).toBeLessThanOrEqual(2);
+    }
+    if (!path.startsWith("/records/"))
       await expect(
         casting.getByRole("cell", { name: /^Level 20, .*Rank 10, 1/ }),
       ).toBeVisible();
-    }
-    const notes = casting.locator(".progression-casting__notes");
+    if (!path.startsWith("/records/"))
+      await expect(casting).toContainText("Mind Over Matter");
+    const notes = casting.locator(".spell-footnote").first();
     await expect(notes).toBeVisible();
     expect(
-      await notes.evaluate((footer) => {
-        const frame = footer.previousElementSibling!.querySelector('[role="region"]')!;
-        return (
-          footer.getBoundingClientRect().top >= frame.getBoundingClientRect().bottom - 1
-        );
-      }),
+      await notes.evaluate(
+        (el) =>
+          el.getBoundingClientRect().top >=
+          el.previousElementSibling!.getBoundingClientRect().bottom - 1,
+      ),
     ).toBe(true);
-    for (const table of await tables.all()) {
-      await expect(table.getByRole("row")).toHaveCount(21);
-      const pinned = await table.evaluate((t) => {
-        const frame = t.parentElement!;
-        frame.scrollTo(frame.scrollWidth, frame.scrollHeight);
-        const rect = frame.getBoundingClientRect();
-        return {
-          horizontal: frame.scrollLeft > 0,
-          vertical: frame.scrollTop > 0,
-          header: Math.abs(
-            t.querySelector("thead th:last-child")!.getBoundingClientRect().top -
-              rect.top,
-          ),
-          level: Math.abs(
-            t.querySelector("tbody tr:last-child th")!.getBoundingClientRect().left -
-              rect.left,
-          ),
-        };
-      });
-      expect(pinned.horizontal && pinned.vertical).toBe(true);
-      expect(pinned.header).toBeLessThan(1);
-      expect(pinned.level).toBeLessThan(1);
-    }
     expect(
       await casting.evaluate((el) => el.scrollWidth - el.clientWidth),
     ).toBeLessThanOrEqual(1);
-    await casting.getByText("Daily capacity", { exact: true }).click();
-    await expect(toggle).not.toBeChecked();
-    await expect(tables).toHaveCount(0);
+    await expect(casting.getByRole("button", { name: "Next level" })).toBeDisabled();
+    await casting.getByRole("button", { name: "Previous level" }).click();
+    await expect(tables.first().getByRole("rowheader", { name: "19" })).toBeVisible();
   }
 });
 
@@ -616,4 +618,216 @@ test("a checked spell without onward paths stays readable and returns to its fiv
   await expect(page.getByRole("region", { name: "Options", exact: true })).toHaveCount(
     0,
   );
+});
+
+test("a responsive schedule keeps the same occurrence and only follows the active offer", async ({
+  page,
+}) => {
+  const calls: string[] = [];
+  page.on("request", (req) => {
+    if (req.postData()?.includes("spell_paths")) calls.push(req.url());
+  });
+  await page.setViewportSize({ width: 1420, height: 920 });
+  await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
+  const section = page.locator(".spell-offer").first();
+  const row = (level: number) =>
+    section.getByRole("button", { name: "Inspect level " + level, exact: true });
+  const paths = section.locator(".spell-paths");
+  await expect(row(1)).toHaveAttribute("aria-pressed", "true");
+  await expect(section.locator("tbody tr")).toHaveCount(20);
+  await expect(paths).toContainText("prerequisites · 6");
+  expect(calls).toHaveLength(1);
+  await section.getByRole("button", { name: "Cantrips · 10" }).click();
+  await expect(section.getByRole("link", { name: "Search 57 spells" })).toBeVisible();
+  await row(1).focus();
+  const picker = section.getByRole("combobox", { name: "Inspect level" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(picker).toBeFocused();
+  await expect(section.getByRole("button", { name: "Cantrips · 10" })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await expect(section.locator("tbody tr")).toHaveCount(1);
+  await page.setViewportSize({ width: 1420, height: 920 });
+  await expect(row(1)).toBeFocused();
+  await expect(section.getByRole("link", { name: "Search 57 spells" })).toBeVisible();
+  await row(5).click();
+  await expect(paths).toContainText("prerequisites · 11");
+  await paths.getByRole("button", { name: "Show all 11 spells" }).click();
+  await paths.getByRole("button", { name: "Prerequisites for Fireball" }).click();
+  await expect(paths.getByRole("link", { name: "Lingering Flames" })).toBeVisible();
+  await expect(paths).toContainText("Spell Trickster Dedication");
+  const browse = section.getByRole("link", { name: "Search 424 spells" });
+  await browse.click();
+  await expect(page.getByRole("region", { name: "Spell choice" })).toContainText(
+    "Level 5",
+  );
+  await page.goBack();
+  await expect(row(5)).toHaveAttribute("aria-pressed", "true");
+  await expect(browse).toBeFocused();
+  await expect(paths.getByRole("link", { name: "Lingering Flames" })).toBeVisible();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(picker).toBeVisible();
+  expect(
+    await section.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).toBeLessThanOrEqual(1);
+});
+
+test("a pending, failed or superseded spell read cannot move the picker or reuse stale links", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 730, height: 840 });
+  await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
+  const section = page.locator(".spell-offer").first();
+  const picker = section.getByRole("combobox", { name: "Inspect level" });
+  const next = section.getByRole("button", { name: "Next level" });
+  const paths = section.locator(".spell-paths");
+  await expect(paths).toBeVisible();
+  await picker.press("Enter");
+  await picker.press("ArrowDown");
+  await picker.press("ArrowDown");
+  await picker.press("Enter");
+  await expect(
+    section.getByRole("rowheader", { name: "3", exact: true }),
+  ).toBeVisible();
+  await expect(paths).toHaveAttribute("aria-busy", "false");
+  const gate = Promise.withResolvers<void>();
+  let requested = false;
+  await page.route("**/api/progression/subject", async (route) => {
+    if (!requested && route.request().postData()?.includes("spell_paths")) {
+      requested = true;
+      await gate.promise;
+      await route.fulfill({
+        status: 503,
+        headers: {
+          "x-atlas-api-contract": route.request().headers()["x-atlas-api-contract"],
+        },
+        json: { code: "invalid_request", message: "Could not load spell paths." },
+      });
+    } else await route.continue();
+  });
+  await page.locator(".progression-page__main").evaluate((el) => (el.scrollTop = 112));
+  const position = () =>
+    section.evaluate((el) => [
+      el.querySelector(".spell-picker")!.getBoundingClientRect().top,
+      el.querySelector(".spell-slots")!.getBoundingClientRect().top,
+    ]);
+  const start = await position();
+  await next.click();
+  await expect(paths).toHaveAttribute("inert", "");
+  await expect(paths).toContainText("Previous results · Level 3");
+  expect(await position()).toEqual(start);
+  await expect(
+    section.getByRole("status", { name: "Checking spell prerequisites…" }),
+  ).toBeVisible();
+  expect(await position()).toEqual(start);
+  gate.resolve();
+  await expect(section.getByRole("alert")).toContainText("Spell paths unavailable");
+  expect(await position()).toEqual(start);
+  await section.getByRole("button", { name: "Retry" }).click();
+  await expect(paths).toHaveAttribute("aria-busy", "false");
+  await expect(
+    section.getByRole("rowheader", { name: "4", exact: true }),
+  ).toBeVisible();
+  await expect(section.getByRole("alert")).toHaveCount(0);
+  const stale = Promise.withResolvers<void>();
+  await page.route(
+    "**/api/progression/subject",
+    async (route) => {
+      await stale.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  await next.click();
+  await expect(paths).toHaveAttribute("inert", "");
+  await next.click();
+  await expect(paths).toHaveAttribute("aria-busy", "false");
+  stale.resolve();
+  await expect(
+    section.getByRole("rowheader", { name: "6", exact: true }),
+  ).toBeVisible();
+  await expect(section.getByRole("link", { name: "Search 424 spells" })).toBeVisible();
+});
+
+test("Bard keeps the restricted slot and no ordinary offer on the final levels", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:fEOj0eOBe34qYdAa"));
+  const section = page.locator(".spell-offer").first();
+  const inspect = (level: number) =>
+    section
+      .getByRole("button", { name: "Inspect level " + level, exact: true })
+      .click();
+  await inspect(5);
+  await expect(section.locator(".spell-pick")).toContainText("2 rank-3 occult spells");
+  await expect(section.getByRole("link", { name: "Search 353 spells" })).toBeVisible();
+  await section.getByRole("button", { name: "Show all 9 spells" }).click();
+  await section.getByRole("button", { name: "Prerequisites for Dispel Magic" }).click();
+  await expect(section).toContainText("Interweave Dispel");
+  await inspect(6);
+  await expect(section.locator(".spell-pick")).toContainText("1 rank-3 occult spell");
+  await inspect(19);
+  await expect(section.locator(".spell-focus")).toContainText("Magnum Opus");
+  await expect(section.getByRole("link", { name: /Search .* spells/ })).toHaveCount(0);
+  await inspect(20);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    section.getByRole("rowheader", { name: "20", exact: true }),
+  ).toBeVisible();
+  await expect(section.locator(".spell-paths")).toHaveCount(0);
+  await expect(section).toContainText("No ordinary spell picks");
+  await expect(
+    section.getByRole("cell", { name: /^Level 20, .*Rank 10, 1/ }),
+  ).toBeVisible();
+});
+
+test("a sparse archetype starts on acquisition without assigning a class level", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:SHUfHzElHZPXJFiP", "list"));
+  const section = page.locator(".spell-offer").first();
+  await expect(section).toContainText("When you gain a rank-1 slot on acquisition.");
+  await expect(section.getByRole("button", { name: "Previous level" })).toBeDisabled();
+  const next = section.getByRole("button", { name: "Next level" });
+  await next.click();
+  await expect(section).toContainText("When you gain a rank-2 slot at level 6.");
+  await next.click();
+  await expect(section).toContainText("When you gain a rank-3 slot at level 8.");
+  await expect(next).toBeDisabled();
+});
+
+test("the selected row and its details heading are reachable in a short window", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1420, height: 490 });
+  await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD"));
+  const section = page.locator(".spell-offer").first();
+  const row = section.getByRole("button", { name: "Inspect level 19", exact: true });
+  await row.click();
+  await expect(section.locator(".spell-paths")).toContainText("prerequisites · 15");
+  await row.press("ArrowRight");
+  const heading = section.getByRole("heading", { name: "Level 19", exact: true });
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await heading.press("Tab");
+  const back = section.getByRole("button", { name: "Back to row" });
+  await expect(back).toBeFocused();
+  await back.press("Enter");
+  await expect(row).toBeFocused();
+  await expect(row).toBeInViewport({ ratio: 1 });
+});
+
+test("Fireball starts at its first applicable Wizard level on the reverse path", async ({
+  page,
+}) => {
+  await page.goto(progression("spells-srd:sxQZ6yqTn0czJxVd"));
+  const source = page
+    .locator(".spell-offer")
+    .filter({ hasText: "Available levels" })
+    .first();
+  await expect(source).toContainText("Level 5");
+  await expect(source.getByRole("button", { name: "Previous level" })).toBeDisabled();
+  await source.getByRole("button", { name: "Next level" }).click();
+  await expect(source).toContainText("Level 6");
 });

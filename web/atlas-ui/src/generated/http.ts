@@ -2798,6 +2798,24 @@ export type CapabilityGuard = {
 };
 };
 
+export type CastingTrack = typeof CastingTrack[keyof typeof CastingTrack];
+
+
+export const CastingTrack = {
+  primary: 'primary',
+  apparition: 'apparition',
+} as const;
+
+export interface CastingAdditionView {
+  /** @minimum 0 */
+  count: number;
+  /** @minimum 0 */
+  level: number;
+  /** @minimum 0 */
+  rank: number;
+  track: CastingTrack;
+}
+
 export type RankComparison = typeof RankComparison[keyof typeof RankComparison];
 
 
@@ -2878,6 +2896,16 @@ export type CastingCriterion = {
   kind: 'summon_in_spellbook_or_repertoire';
 };
 
+/**
+ * Display changes refer to the matching cells, never to extra grants.
+ */
+export interface CastingLevelView {
+  cantrip_change: number;
+  /** @minimum 0 */
+  level: number;
+  slot_changes: number[];
+}
+
 export type NamedSpellAccess = {
   kind: 'in_repertoire';
 } | {
@@ -2914,6 +2942,16 @@ export type CastingRequirement = {
   criterion: CastingCriterion;
   kind: 'qualified';
 };
+
+/**
+ * Aligned with one journal table. Ranks exclude its level and cantrip columns.
+ */
+export interface CastingTrackView {
+  levels: CastingLevelView[];
+  /** @items.minimum 0 */
+  ranks: number[];
+  track: CastingTrack;
+}
 
 export interface CharacterPartyView {
   name: string;
@@ -3445,6 +3483,13 @@ export interface RecordTitleLinkView {
 }
 
 export interface ClassCastingNoteView {
+  /** A named exception attached to a particular milestone, independent of ordinary picks. */
+  addition?: CastingAdditionView;
+  /**
+     * First level whose daily totals use this note.
+     * @minimum 0
+     */
+  from_level: number;
   rule: RecordTitleLinkView;
   text: string;
 }
@@ -3475,6 +3520,7 @@ export interface ClassCastingView {
   notes: ClassCastingNoteView[];
   source: RecordNavigationView;
   tables: ProgressionGrantTableView[];
+  tracks: CastingTrackView[];
 }
 
 export type ClassScheduleKind = typeof ClassScheduleKind[keyof typeof ClassScheduleKind];
@@ -4181,6 +4227,11 @@ export interface SpellOfferView {
   /** @minimum 0 */
   conditional_candidates: number;
   offer_scope?: string;
+  /** @minimum 0 */
+  picks?: number;
+  rank_label?: string;
+  /** Only attach a class pick to the matching provider's verified table. */
+  schedule_track?: CastingTrack;
   /** Stable within the projection. Only rank and quantity vary in scheduled rows. */
   series: string;
   source: SpellAdvancement;

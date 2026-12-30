@@ -23,10 +23,16 @@ const casting: ClassCastingView = {
   },
   notes: [
     {
+      from_level: 19,
       text: "* The rank 10 apparition slot can cast a heightened apparition spell or avatar.",
       rule: { record_key: "classfeatures:incarnation", title: "Supreme Incarnation" },
     },
   ],
+  tracks: (["primary", "apparition"] as const).map((track) => ({
+    track,
+    ranks: [10],
+    levels: [{ level: 19, cantrip_change: 0, slot_changes: [0] }],
+  })),
   tables: ["Prepared animist spells", "Spontaneous apparition spells"].map(
     (label, index) => ({
       label,
@@ -57,19 +63,13 @@ it("shows schedule-only outcomes once in the inspector, with no drawable rows", 
   expect(groups[0].grants).toBeUndefined();
 });
 
-it("uses the class visit disclosure, named tracks and rule landings in both schedule contexts", () => {
+it("uses the same daily totals, named tracks and rule landings in both schedule contexts", () => {
   const router = createAtlasRouter(createMemoryHistory({ initialEntries: ["/"] }));
   const client = new QueryClient();
   const read = vi.fn();
-  const expanded = new Set<string>();
-  const schedules = {
-    isOpen: (id: string) => expanded.has(id),
-    setOpen: (id: string, open: boolean) =>
-      open ? expanded.add(id) : expanded.delete(id),
-  };
   function visit(inClass: boolean) {
     const content = (
-      <ProgressionCasting schedule={casting} schedules={schedules} onReference={read} />
+      <ProgressionCasting schedule={casting} identity="casting" onReference={read} />
     );
     return (
       <QueryClientProvider client={client}>
@@ -111,18 +111,9 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
   expect(screen.getByRole("heading", { name: "Advancement by level" })).toBeVisible();
   expect(screen.getByRole("table", { name: "Advancement by level" })).toBeVisible();
   expect(
-    screen.queryByRole("table", { name: casting.tables[0].label }),
-  ).not.toBeInTheDocument();
-  expect(
     screen.queryByRole("link", { name: casting.feature.title }),
   ).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Divine spells" })).not.toBeInTheDocument();
-  expect(screen.queryByRole("link", { name: "Class table" })).not.toBeInTheDocument();
-  const toggle = () => screen.getByRole("radio", { name: "All levels" });
-  expect(toggle()).not.toBeChecked();
-  fireEvent.click(toggle());
-  view.rerender(visit(true));
-  expect(toggle()).toBeChecked();
   const source = screen.getByRole("link", { name: "Class table" });
   fireEvent.click(source);
   expect(read).toHaveBeenCalledWith(
@@ -133,11 +124,14 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
   );
   for (const track of casting.tables) {
     const table = within(screen.getByRole("table", { name: track.label }));
+    expect(
+      table.getByRole("cell", { name: track.rows[0].cells[1].text }),
+    ).toBeVisible();
     expect(table.getByRole("rowheader", { name: "19" })).toBeVisible();
     expect(table.getByRole("columnheader", { name: "Rank 10" })).toBeVisible();
     expect(
       table.getByRole("cell", { name: track.rows[0].cells[2].accessible_label }),
-    ).toHaveTextContent(track.rows[0].cells[2].text);
+    ).toHaveTextContent(track === casting.tables[0] ? "·" : "1*");
   }
   const rule = screen.getByRole("link", { name: "Supreme Incarnation" });
   const lastTable = screen.getByRole("table", { name: casting.tables[1].label });
@@ -153,8 +147,5 @@ it("uses the class visit disclosure, named tracks and rule landings in both sche
   );
   view.rerender(visit(false));
   expect(screen.getAllByRole("table")).toHaveLength(2);
-  fireEvent.click(screen.getByRole("radio", { name: "Daily capacity" }));
-  view.rerender(visit(false));
-  expect(toggle()).not.toBeChecked();
-  expect(screen.queryByRole("table")).not.toBeInTheDocument();
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
 });
