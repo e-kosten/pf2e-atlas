@@ -353,11 +353,22 @@ ranks. From a level button, press Right Arrow to focus the details heading.
 Press Tab there for **Back to row**. In a narrow pane, use the arrows or
 choose a level directly. **Class table** opens the source.
 
-Under **Spells used in prerequisites**, show all the connected spells
-and open the feat count beside **Fireball**. Its three feats require
-Spell Trickster Dedication and the ability to cast Fireball. Adding it to
-a spellbook alone leaves both requirements open. In Graph, **Draw** adds the chosen path. Changing the
-inspected level leaves drawn paths in place.
+In List, **Spells used in prerequisites** shows the connected spells and
+their dependent records together. For example, the three feats beside
+**Fireball** require Spell Trickster Dedication and the ability to cast
+Fireball. Adding it to a spellbook alone leaves both requirements open.
+In Graph, **Draw** adds the chosen path. Changing the inspected level
+leaves drawn paths in place.
+
+Follow **Arcane spells** to see sources of access and which spells on the
+list appear in prerequisites. **Dispel Magic** leads to **Interweave
+Dispel**, which requires the spell in your repertoire. That link also
+appears for a qualifying bard repertoire choice. A wizard spellbook
+choice can include Dispel Magic in Search without showing this link.
+
+Follow **Arcane spellcasting** to compare the benefits themselves. Use
+the section headings to find preparation, school benefits or focus spells.
+Select a source such as **Wizard Spellcasting** for its full schedule.
 
 Use the **Search** link beside an allowance to see all its potential
 spells. The source above the results keeps the pick count and conditions

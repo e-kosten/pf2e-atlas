@@ -2212,8 +2212,12 @@ destinations. Compact table rows suit short progression values; prose-heavy roll
 tables need more cell spacing. Keep source-authored tables as tables.
 
 Use the same verified daily totals in class advancement, the spellcasting
-feature and the inspector. Wide List combines the full schedule and the
-selected level’s details. In narrower reading columns and in the Graph
+feature and the inspector. Stack the full schedule, selected benefit and
+named prerequisite links in wide List. Run levels down and ranks across.
+Keep the selected benefit and Search accessible near early rows when
+space allows. Keep keyboard focus clear of the docked benefit. When a
+resize changes layout, reveal a displaced picker or selected row.
+In narrower reading columns and in the Graph
 inspector, show one level with stepping and direct selection. Keep the
 source beside the first track, footnotes outside the scroller, and level,
 rank and track in each cell’s accessible label. Scroll wide tables locally.
@@ -2222,6 +2226,14 @@ change metadata. Preserve the exact offer or capacity-only level across
 reflow and return. Keep previous paths labeled and inert during a compatible
 refresh. Test that the picker and scroll position stay stable in the first
 pending frame, through delayed feedback and after Retry.
+
+In both List hosts, show all named spells and targets with the remaining
+requirements. Keep the outline independent of the active result height.
+Use the confirmed unscoped list for tradition-wide links. Keep its access
+sources usable during prerequisite loading and recovery. Use the service's
+section and series identities for casting capability summaries. Preserve
+provider links as pages arrive and wait for completion before displaying
+a cadence or final count. Graph keeps its separate inspector controls.
 
 Keep the casting feature in the class advancement rows
 and avoid linking a feature back to itself. Use ordinary subject links

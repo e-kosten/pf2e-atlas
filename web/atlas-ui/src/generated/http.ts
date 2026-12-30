@@ -4220,6 +4220,8 @@ export interface ReferenceFilterActionView {
 }
 
 export interface SpellOfferView {
+  /** The access clause among the choice qualifications, when supplied. */
+  access_qualification?: string;
   address: string;
   browse?: ReferenceFilterActionView;
   cadence: string;
@@ -8574,6 +8576,23 @@ export type ProgressionOutcomeLayout = {
   stage: string;
 };
 
+export interface SpellIndexSeries {
+  cadence: string;
+  key: string;
+  /** @minimum 0 */
+  level: number;
+  /** @minimum 0 */
+  maximum: number;
+}
+
+export interface SpellIndexView {
+  section: string;
+  /** Only complete, continuous series can use the supplied cadence. */
+  series?: SpellIndexSeries;
+  summary: string;
+  title: string;
+}
+
 export interface ProgressionOutcomePresentation {
   group_id: string;
   heading: ProgressionOutcomeSection;
@@ -8581,6 +8600,7 @@ export interface ProgressionOutcomePresentation {
   /** @minimum 0 */
   order: number;
   reverse_heading: ProgressionOutcomeSection;
+  spell_index?: SpellIndexView;
 }
 
 /**
@@ -9167,6 +9187,10 @@ export type ProgressionResult = ProgressionMatchesView & {
 };
 
 export type ProgressionSubjectRead = {
+  kind: 'tradition_spell_paths';
+  /** @minimum 0 */
+  offset: number;
+} | {
   kind: 'spell_paths';
   /** @minimum 0 */
   offset: number;
@@ -9213,6 +9237,14 @@ export interface ProgressionSubjectRequest {
   visit_scope?: string;
 }
 
+export type SpellPathRank = {
+  kind: 'cantrip';
+} | {
+  kind: 'ranked';
+  /** @minimum 0 */
+  rank: number;
+};
+
 export interface SpellDependentView {
   navigation: RecordNavigationView;
   requirements: ProgressionRequirementView[];
@@ -9222,6 +9254,7 @@ export interface SpellDependentView {
 export type ProgressionSubjectResult = {
   kind: 'spell_paths';
   options: ProgressionAccessPageView;
+  ranks: {[key: string]: SpellPathRank};
   targets: {[key: string]: SpellDependentView[]};
   /** @minimum 0 */
   total: number;

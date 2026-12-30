@@ -277,6 +277,12 @@ export function ProgressionCasting({
   ];
   const showMatrix = wide && !!schedule;
   const hasDetail = links.length > 0;
+  const stacked = showMatrix && hasDetail;
+  const jump = (selector: string) => {
+    const target = root.current?.querySelector<HTMLElement>(selector);
+    target?.focus({ preventScroll: true });
+    target?.scrollIntoView({ block: "center" });
+  };
   const notes = (schedule?.notes ?? []).filter(
     (note) => showMatrix || (level != null && level >= note.from_level),
   );
@@ -300,6 +306,17 @@ export function ProgressionCasting({
         <section className="spell-track" key={schedule.tracks[i].track}>
           <div className="spell-line">
             <strong>{table.label}</strong>
+            {stacked && i === 0 && (
+              <Button
+                className="spell-details-jump"
+                size="small"
+                type="link"
+                onClick={() => jump(".spell-focus h4")}
+              >
+                Level details
+              </Button>
+            )}
+
             {i === 0 && (
               <ClassRecordLink
                 navigation={{ ...schedule.source, field: null, passage: null }}
@@ -331,9 +348,11 @@ export function ProgressionCasting({
   return (
     <div
       ref={root}
+      data-spell-list={!compact || undefined}
+      data-schedule-length={!compact ? levels.length : undefined}
       className={"spell-offer" + (schedule ? " progression-casting" : "")}
     >
-      <div className={showMatrix && hasDetail ? "spell-spread" : undefined}>
+      <div className={stacked ? "spell-stack" : undefined}>
         {showMatrix && (
           <div className="spell-levels spell-matrix">
             {cadence.map((c) => (
@@ -362,16 +381,17 @@ export function ProgressionCasting({
                   <Button
                     type="link"
                     size="small"
-                    className="spell-row-return"
-                    onClick={() =>
-                      root.current
-                        ?.querySelector<HTMLButtonElement>(
-                          ".spell-matrix button[aria-pressed=true]",
-                        )
-                        ?.focus()
-                    }
+                    onClick={() => jump(".spell-matrix button[aria-pressed=true]")}
                   >
                     Back to row
+                  </Button>
+                  <Button
+                    type="link"
+                    size="small"
+                    className="spell-prerequisite-jump"
+                    onClick={() => jump(".spell-paths h4")}
+                  >
+                    Prerequisites
                   </Button>
                 </>
               ) : levels.length > 1 ? (
@@ -423,10 +443,11 @@ export function ProgressionCasting({
               </div>
             )}
             {!showMatrix && slots}
-            {selected && paths?.(selected, current, change)}
+            {compact && selected && paths?.(selected, current, change)}
           </div>
         )}
       </div>
+      {!compact && selected && paths?.(selected, current, change)}
     </div>
   );
 }

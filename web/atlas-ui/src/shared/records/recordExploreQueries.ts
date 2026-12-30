@@ -759,7 +759,8 @@ export async function readSubject(
   if (
     view.key !== key ||
     view.visit_scope !== context?.scope ||
-    view.result.kind !== read.kind
+    view.result.kind !==
+      (read.kind === "tradition_spell_paths" ? "spell_paths" : read.kind)
   )
     throw invalidProgressionResponse();
   return view;

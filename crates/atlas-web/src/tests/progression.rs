@@ -461,6 +461,57 @@ async fn progression_transport_checks_root_and_generation() {
             .is_none()
     );
 
+    let arcane = r#"{"kind":"capability","target":{"kind":"spell_list","tradition":"arcane"}}"#;
+    let (missing,_) = fixture.json(Method::POST,"/api/progression/subject",Some(json!({"key":arcane,"artifact_generation":generation,"read":{"kind":"tradition_spell_paths","offset":0}}))).await;
+    assert_eq!(missing, StatusCode::BAD_REQUEST);
+    // This fixture lacks a PF2e pack policy. A stale generation distinguishes
+    // a decoded request from invalid scope rejected at the HTTP boundary.
+    for (kind, key, scope, expected) in [
+        ("tradition_spell_paths", arcane, None, StatusCode::CONFLICT),
+        (
+            "tradition_spell_paths",
+            arcane,
+            Some(json!(null)),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "tradition_spell_paths",
+            arcane,
+            Some(json!("offer")),
+            StatusCode::BAD_REQUEST,
+        ),
+        (
+            "spell_paths",
+            arcane,
+            Some(json!(null)),
+            StatusCode::CONFLICT,
+        ),
+        (
+            "connections",
+            trained_medicine,
+            Some(json!(null)),
+            StatusCode::CONFLICT,
+        ),
+        (
+            "connections",
+            trained_medicine,
+            Some(json!("visit")),
+            StatusCode::CONFLICT,
+        ),
+    ] {
+        let mut req =
+            json!({"key":key,"artifact_generation":"stale","read":{"kind":kind,"offset":0}});
+        if kind == "connections" {
+            req["read"]["direction"] = json!("outgoing");
+        }
+        if let Some(scope) = scope {
+            req["visit_scope"] = scope;
+        }
+        let (status, data) = fixture
+            .json(Method::POST, "/api/progression/subject", Some(req.clone()))
+            .await;
+        assert_eq!(status, expected, "{req} {data}");
+    }
     for (offset, expected) in [(100, StatusCode::OK), (12, StatusCode::BAD_REQUEST)] {
         let (status, view) = fixture
             .json(

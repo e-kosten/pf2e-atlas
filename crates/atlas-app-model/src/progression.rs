@@ -850,11 +850,35 @@ pub struct ProgressionOutcomeSection {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOutcomePresentation {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_index: Option<Box<SpellIndexView>>,
     pub heading: ProgressionOutcomeSection,
     pub reverse_heading: ProgressionOutcomeSection,
     pub group_id: String,
     pub order: usize,
     pub layout: ProgressionOutcomeLayout,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellIndexView {
+    pub section: String,
+    pub title: String,
+    pub summary: String,
+    /// Only complete, continuous series can use the supplied cadence.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub series: Option<SpellIndexSeries>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellIndexSeries {
+    pub key: String,
+    pub level: u8,
+    pub maximum: u8,
+    pub cadence: String,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1196,6 +1220,10 @@ pub struct ProgressionFinderView {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum ProgressionSubjectRead {
+    /// Descriptive prerequisites for the ordinary list. Never accepts a visit.
+    TraditionSpellPaths {
+        offset: usize,
+    },
     SpellPaths {
         offset: usize,
     },
@@ -1237,7 +1265,7 @@ pub enum ProgressionSubjectRead {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(deny_unknown_fields, try_from = "SubjectInput")]
 pub struct ProgressionSubjectRequest {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
@@ -1245,6 +1273,51 @@ pub struct ProgressionSubjectRequest {
     pub artifact_generation: String,
     pub key: String,
     pub read: ProgressionSubjectRead,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SpellPathRank {
+    Cantrip,
+    Ranked { rank: u8 },
+}
+
+// Retain field presence until the read variant is known. Existing visits
+// have always accepted null as an omitted scope.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SubjectInput {
+    #[serde(default, deserialize_with = "present_scope")]
+    visit_scope: Option<Option<String>>,
+    artifact_generation: String,
+    key: String,
+    read: ProgressionSubjectRead,
+}
+
+fn present_scope<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> Result<Option<Option<String>>, D::Error> {
+    Option::<String>::deserialize(d).map(Some)
+}
+
+impl TryFrom<SubjectInput> for ProgressionSubjectRequest {
+    type Error = &'static str;
+    fn try_from(input: SubjectInput) -> Result<Self, Self::Error> {
+        if matches!(
+            input.read,
+            ProgressionSubjectRead::TraditionSpellPaths { .. }
+        ) && input.visit_scope.is_some()
+        {
+            return Err("A tradition list cannot have a visit scope.");
+        }
+        Ok(Self {
+            visit_scope: input.visit_scope.flatten(),
+            artifact_generation: input.artifact_generation,
+            key: input.key,
+            read: input.read,
+        })
+    }
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -1267,6 +1340,7 @@ pub struct ProgressionAttributeView {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ProgressionSubjectResult {
     SpellPaths {
+        ranks: std::collections::BTreeMap<String, SpellPathRank>,
         options: ProgressionAccessPageView,
         targets: std::collections::BTreeMap<String, Vec<SpellDependentView>>,
         total: usize,
@@ -1653,6 +1727,10 @@ pub struct ProgressionScheduledPickView {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpellOfferView {
+    /// The access clause among the choice qualifications, when supplied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub access_qualification: Option<String>,
     /// Only attach a class pick to the matching provider's verified table.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]

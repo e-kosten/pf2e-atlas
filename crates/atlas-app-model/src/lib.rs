@@ -132,7 +132,8 @@ pub use progression::{
     ProgressionSourceNoteView, ProgressionStepView, ProgressionSubject, ProgressionSubjectRead,
     ProgressionSubjectRequest, ProgressionSubjectResponse, ProgressionSubjectResult,
     ProgressionSubjectView, ProgressionView, ProgressionWitnessView,
-    ProgressionWorkspaceHeaderView, RecordProgressionHintView, SpellDependentView, SpellOfferView,
+    ProgressionWorkspaceHeaderView, RecordProgressionHintView, SpellDependentView,
+    SpellIndexSeries, SpellIndexView, SpellOfferView, SpellPathRank,
 };
 mod definitions;
 mod traits;

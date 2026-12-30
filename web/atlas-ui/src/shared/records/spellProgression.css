@@ -5,12 +5,6 @@
   margin-block: var(--space-control);
   overflow-wrap: anywhere;
 }
-.spell-spread {
-  display: grid;
-  grid-template-columns: minmax(0, 1.64fr) minmax(18rem, 1fr);
-  align-items: start;
-  gap: var(--space-group);
-}
 .spell-matrix,
 .spell-track,
 .spell-focus,
@@ -57,19 +51,12 @@
   border-radius: var(--space-control);
   padding: var(--space-group);
 }
-.spell-spread .spell-focus {
-  position: sticky;
-  inset-block-start: var(--space-control);
-}
+
 .spell-offer h4 {
   margin: 0;
   font-family: var(--wordmark-font);
   font-size: var(--reading-subsection-size, 1.125rem);
   color: var(--heading-color);
-}
-.spell-spread .spell-focus > .spell-line h4 {
-  color: var(--brand-text);
-  font-size: 1.35rem;
 }
 .spell-pick,
 .spell-choices {
@@ -254,18 +241,11 @@
     min-block-size: 2.625rem;
   }
 }
-.spell-comparison section {
-  padding-block: var(--space-group);
-  border-block-start: 1px solid var(--line);
-}
 .spell-provider-links {
   display: flex;
   gap: var(--space-control) var(--space-group);
   flex-wrap: wrap;
   font-weight: 600;
-}
-.spell-comparison ul {
-  margin-block-end: 0;
 }
 
 .named-spells {
@@ -311,13 +291,8 @@
 .spell-slots thead tr:nth-child(2) th[aria-label="Cantrips"] {
   border-inline-start: 1px solid var(--line);
 }
-.spell-spread .spell-slots tbody td:nth-child(4) {
+.spell-stack .spell-slots tbody td:nth-child(4) {
   border-inline-start: 1px solid var(--line);
-}
-.spell-focus .spell-row-return:not(:focus-visible) {
-  position: absolute;
-  clip-path: inset(50%);
-  pointer-events: none;
 }
 .spell-focus h4:focus-visible {
   outline: 2px solid var(--focus);
@@ -336,4 +311,148 @@
 }
 .spell-focus .spell-empty {
   margin-block: var(--space-control);
+}
+
+.spell-stack {
+  display: flow-root;
+}
+.spell-stack .spell-focus {
+  margin-block-start: var(--space-group);
+  display: grid;
+  gap: var(--space-control);
+  padding: var(--space-control) var(--space-group);
+  border-block-start: 2px solid var(--selection-border);
+}
+.spell-offer[data-dock] .spell-stack .spell-focus {
+  position: sticky;
+  inset-block-end: var(--benefit-inset, 0px);
+  z-index: 1;
+}
+.spell-stack .spell-pick {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 0 var(--space-group);
+}
+.spell-stack .spell-pick .spell-key {
+  grid-column: 1;
+}
+.spell-stack .spell-browse {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  margin: 0;
+}
+.spell-stack .spell-choices {
+  margin: 0 0 var(--space-control);
+}
+.spell-stack .spell-line {
+  justify-content: flex-start;
+}
+.spell-stack .spell-line h4 {
+  margin-inline-end: auto;
+}
+.spell-stack .spell-track .spell-line strong {
+  margin-inline-end: auto;
+}
+.spell-offer[data-dock] .spell-details-jump {
+  visibility: hidden;
+}
+.spell-offer:not(:has(.spell-paths:not([inert]))) .spell-prerequisite-jump {
+  visibility: hidden;
+}
+.spell-stack .spell-matrix :is(button, a) {
+  scroll-margin-block-end: var(--benefit-clearance, 0px);
+}
+.spell-prerequisites {
+  container-type: inline-size;
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+.spell-prerequisites .spell-paths {
+  border: 0;
+  padding: 0;
+}
+.spell-prerequisites .spell-paths h4 {
+  font-size: var(--reading-subsection-size, 1.125rem);
+}
+.spell-use {
+  border-block-start: 1px solid var(--line);
+  display: grid;
+  grid-template-columns: minmax(14rem, 1fr) 2fr;
+  gap: var(--space-control) var(--space-group);
+  padding-block: var(--space-group);
+}
+.spell-use-target + .spell-use-target {
+  margin-block-start: var(--space-control);
+}
+.spell-use-target {
+  min-inline-size: 0;
+}
+.spell-rank {
+  display: inline-block;
+  min-inline-size: 4.5rem;
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+.spell-list-rules > a.ant-typography,
+.spell-provider-links a.ant-typography,
+.spell-use strong a.ant-typography {
+  font-size: var(--reading-body-size, 1rem);
+  font-weight: 600;
+}
+.spell-use .record-progression__note a.ant-typography {
+  font: inherit;
+}
+@container (max-width:36rem) {
+  .spell-use {
+    grid-template-columns: 1fr;
+  }
+  .spell-rank {
+    min-inline-size: 0;
+    margin-inline-end: var(--space-control);
+  }
+}
+
+.spell-comparison {
+  container-type: inline-size;
+}
+.spell-comparison section {
+  padding-block: var(--space-group);
+  border-block-start: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-control);
+}
+.spell-comparison ul {
+  margin: 0;
+  padding-inline-start: var(--space-group);
+}
+.spell-comparison ul:has(li:only-child) {
+  list-style: none;
+  padding: 0;
+}
+.spell-comparison li + li {
+  margin-block-start: var(--space-micro);
+}
+.spell-comparison .spell-provider-links {
+  align-content: start;
+}
+.spell-index-group .spell-provider-links {
+  order: 1;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+@container (min-width:42rem) {
+  .spell-comparison section:not(.spell-index-group) {
+    grid-template-columns: minmax(12rem, 1fr) 2.5fr;
+  }
+  .spell-comparison section:not(.spell-index-group) > :not(.spell-provider-links) {
+    grid-column: 2;
+  }
+}
+
+[data-spell-tradition] > .spell-prerequisites {
+  margin-block-start: var(--space-section);
+}
+[data-spell-tradition] .spell-prerequisites .spell-paths {
+  margin-block-start: 0;
 }

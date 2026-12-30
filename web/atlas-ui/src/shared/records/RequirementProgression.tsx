@@ -1,3 +1,4 @@
+import { SpellPrerequisites } from "./SpellPrerequisites";
 import { SpellProgression } from "./SpellProgression";
 import { useRouter } from "@tanstack/react-router";
 import { isCollection, progressionContextQuery } from "./progressionContextQueries";
@@ -347,8 +348,16 @@ function RequirementList(props: RequirementListProps) {
     );
   }
   if (selfPool && pool.data) return <div role="alert">Spell choice unavailable.</div>;
+  const tradition =
+    !selfPool &&
+    !props.visitScope &&
+    !!props.overview.node.spell_search &&
+    subject.kind === "requirement";
   return (
-    <div className="record-progression record-progression__compact-rows">
+    <div
+      className="record-progression record-progression__compact-rows"
+      data-spell-tradition={tradition || undefined}
+    >
       <ProgressionPathSections
         generation={props.generation}
         target={target}
@@ -359,6 +368,13 @@ function RequirementList(props: RequirementListProps) {
         <ListLinks links={props.overview.node.facts} />
         <ListLinks links={props.overview.node.related} />
       </ProgressionPathSections>
+      {tradition && path.isSuccess && (
+        <SpellPrerequisites
+          key={JSON.stringify([props.generation, subject])}
+          scope={{ key: subject.key, artifact_generation: props.generation }}
+          label={props.overview.node.label}
+        />
+      )}
       {selfPool &&
         (pool.error ? (
           <ProgressionError
@@ -413,9 +429,23 @@ function useRequirementParts(
       ? expandedProviderGroups(links, expansion.disclosures)
       : [];
   const dependents = pages.flatMap((page) => page.dependents);
-  const groups = groupedSections(links, ({ route }) =>
-    accessSection(route, direction === "incoming"),
-  ).map((group) => ({ ...group, rows: providerRows(group.rows) }));
+  const groups = groupedSections(links, ({ route }) => {
+    const base = accessSection(route, direction === "incoming");
+    const display = route.kind === "effect" && route.outcome.presentation.spell_index;
+    return display && direction === "incoming"
+      ? { ...base, key: "spell-index-" + display.section, title: display.title }
+      : base;
+  }).map((group) => ({ ...group, rows: providerRows(group.rows) }));
+  const order = [
+    "advancement",
+    "learning",
+    "preparation",
+    "sources",
+    "focus",
+    "innate",
+    "other",
+  ].map((k) => "spell-index-" + k);
+  groups.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
   const settledEmpty =
     !pages.some((page) => page.links.length) &&
     !dependents.length &&
@@ -468,8 +498,8 @@ function useRequirementParts(
               partial={partial}
             />
           )}
-        {group.outcome === "spellcasting_changes" && !partial ? (
-          <SpellComparison rows={group.rows} />
+        {group.outcome === "spellcasting_changes" ? (
+          <SpellComparison rows={group.rows} partial={partial} />
         ) : (
           <ProgressionAccessRows
             className="record-progression__relations"
@@ -777,14 +807,71 @@ function DependentRecord({
 
 // The service supplies a qualified pattern for each rule. Compare complete
 // provider bundles here. Every source retains its own destination.
-function SpellComparison({ rows }: { rows: ReturnType<typeof providerRows> }) {
+function summaryLines(routes: ProgressionPathAccessView[], partial: boolean) {
+  const lines = [];
+  for (let i = 0; i < routes.length; i++) {
+    const route = routes[i];
+    const index =
+      route.kind === "effect" ? route.outcome.presentation.spell_index : undefined;
+    const first = index?.series;
+    if (first && !partial) {
+      let end = first;
+      while (i + 1 < routes.length) {
+        const next = routes[i + 1];
+        const series =
+          next.kind === "effect"
+            ? next.outcome.presentation.spell_index?.series
+            : undefined;
+        if (
+          !series ||
+          series.key !== first.key ||
+          series.level !== end.level + 1 ||
+          series.maximum < end.maximum ||
+          series.maximum > end.maximum + 1
+        )
+          break;
+        end = series;
+        i++;
+      }
+      if (end !== first) {
+        lines.push({
+          id: route.id,
+          text: "Levels " + first.level + "–" + end.level + " · " + first.cadence,
+        });
+        continue;
+      }
+    }
+    const level =
+      "level" in route && route.level != null ? "Level " + route.level + " · " : "";
+    lines.push({
+      id: route.id,
+      text: level + (index?.summary || route.notes?.join(" ") || route.label),
+    });
+  }
+  return lines;
+}
+
+function SpellComparison({
+  rows,
+  partial,
+}: {
+  rows: ReturnType<typeof providerRows>;
+  partial: boolean;
+}) {
   const sets = new Map<string, typeof rows>();
   for (const row of rows) {
     const ids = row.routes.map((route) =>
       route.kind === "effect" ? route.outcome.spell_pattern : undefined,
     );
+    // Incoming outcome pages contain each provider's complete bundle.
+    // Keep its links mounted while later providers join the same group.
     const key = ids.every(Boolean)
-      ? JSON.stringify([ids, row.neighbor.qualifications, row.neighbor.level])
+      ? JSON.stringify([
+          ids,
+          row.neighbor.qualifications,
+          row.neighbor.level,
+          row.neighbor.facts,
+        ])
       : row.routes[0].id;
     const group = sets.get(key) ?? [];
     group.push(row);
@@ -792,14 +879,17 @@ function SpellComparison({ rows }: { rows: ReturnType<typeof providerRows> }) {
   }
   return (
     <div className="spell-comparison">
-      {Array.from(sets, ([key, group]) => {
+      {Array.from(sets.values(), (group) => {
         const { routes } = group[0];
         return (
-          <section key={key}>
+          <section
+            key={routes[0].id}
+            className={group.length > 1 ? "spell-index-group" : undefined}
+          >
             <div className="spell-provider-links">
               {group.map(({ neighbor }) => (
                 <ProgressionSubjectLink
-                  key={JSON.stringify(neighbor.subject)}
+                  key={JSON.stringify([neighbor.subject, neighbor.visit_scope])}
                   subject={neighbor.subject}
                   visitScope={neighbor.visit_scope}
                   label={neighbor.label}
@@ -810,13 +900,8 @@ function SpellComparison({ rows }: { rows: ReturnType<typeof providerRows> }) {
             </div>
             <Qualifications notes={group[0].neighbor.qualifications} />
             <ul>
-              {routes.map((route) => (
-                <li key={route.id}>
-                  {"level" in route &&
-                    route.level != null &&
-                    "Level " + route.level + " · "}
-                  {route.notes?.join(" ") || route.label}
-                </li>
+              {summaryLines(routes, partial).map(({ id, text }) => (
+                <li key={id}>{text}</li>
               ))}
             </ul>
           </section>

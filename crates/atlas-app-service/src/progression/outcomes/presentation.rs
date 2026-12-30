@@ -84,6 +84,7 @@ fn stage(level: Option<u8>) -> String {
 pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Presentation {
     let (heading, reverse) = headings(&path.outcome);
     let mut view = Presentation {
+        spell_index: None,
         heading: section(heading),
         reverse_heading: section(reverse),
         group_id: id.into(),
@@ -117,3 +118,6 @@ pub(in crate::progression) fn presentation(path: &OutcomePath, id: &str) -> Pres
     }
     view
 }
+
+mod spell_index;
+pub(in crate::progression) use spell_index::index_spells;

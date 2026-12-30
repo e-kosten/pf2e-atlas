@@ -408,6 +408,7 @@ fn search_and_downstream_paths_share_the_checked_spell_domain() {
         let ProgressionSubjectResult::SpellPaths {
             options,
             targets,
+            ranks,
             total,
         } = atlas
             .subject(key, visit, ProgressionSubjectRead::SpellPaths { offset: 0 })
@@ -423,6 +424,7 @@ fn search_and_downstream_paths_share_the_checked_spell_domain() {
             work.source_body_decodes,
             serde_json::to_vec(&(&options, &targets)).unwrap().len()
         );
+        assert_eq!(ranks.len(), total);
         assert!(total <= raw);
         assert_eq!(options.entries.len(), total);
         assert!(
@@ -546,5 +548,73 @@ fn search_and_downstream_paths_share_the_checked_spell_domain() {
             )
             .is_err()
         );
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn ordinary_lists_are_independent_of_offers() {
+    let atlas = Atlas::with_metrics(true);
+    for tradition in ["arcane", "divine", "occult", "primal"] {
+        let key = format!(
+            r#"{{"kind":"capability","target":{{"kind":"spell_list","tradition":"{tradition}"}}}}"#
+        );
+        let read = ProgressionSubjectRead::TraditionSpellPaths { offset: 0 };
+        let start = std::time::Instant::now();
+        let ProgressionSubjectResult::SpellPaths {
+            options,
+            targets,
+            ranks,
+            total,
+        } = atlas.subject(&key, None, read.clone()).unwrap()
+        else {
+            panic!()
+        };
+        let m = atlas.app.last_read_metrics();
+        eprintln!(
+            "{tradition}: {total} spells, {:?}, {} statements, {} source bodies, {} bytes",
+            start.elapsed(),
+            m.sql_statements,
+            m.source_body_decodes,
+            serde_json::to_vec(&(&options, &targets, &ranks))
+                .unwrap()
+                .len()
+        );
+        assert_eq!(m.source_body_decodes, 0);
+        assert!(total > 0);
+        assert_eq!(options.entries.len(), total);
+        assert_eq!(targets.len(), ranks.len());
+        assert!(options.step.is_none());
+        for row in &options.entries {
+            assert!(row.member_offer.is_none() && row.actions.is_empty());
+            let id = &row.navigation.record_key;
+            assert_eq!(row.option_count, Some(targets[id].len()));
+            assert!(targets[id].iter().all(|t| !t.requirements.is_empty()));
+            assert!(ranks.contains_key(id));
+        }
+        if tradition == "arcane" {
+            let dispel = options
+                .entries
+                .iter()
+                .find(|e| e.title == "Dispel Magic")
+                .unwrap();
+            let effect = targets[&dispel.navigation.record_key]
+                .iter()
+                .find(|e| e.title == "Interweave Dispel")
+                .unwrap();
+            assert!(
+                serde_json::to_string(&effect.requirements)
+                    .unwrap()
+                    .contains("in_repertoire")
+            );
+            assert_eq!(targets["spells-srd:sxQZ6yqTn0czJxVd"].len(), 3);
+        }
+        assert!(atlas.subject(&key, Some("stale"), read.clone()).is_err());
+        assert!(
+            atlas
+                .subject(&key, None, ProgressionSubjectRead::SpellPaths { offset: 0 })
+                .is_err()
+        );
+        assert!(atlas.subject(&format!(" {key}"), None, read).is_err());
     }
 }

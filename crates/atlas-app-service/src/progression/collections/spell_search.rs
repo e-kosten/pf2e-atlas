@@ -112,22 +112,56 @@ fn compatible(access: &Option<NamedSpellAccess>, change: SpellChange) -> bool {
 
 // Match a named prerequisite, not every spell on the same list. Retain the
 // whole tree to explain unfulfilled co-requisites and alternative clauses.
-fn relevant(node: &ProgressionRequirementView, key: &RecordKey, change: SpellChange) -> bool {
+#[derive(Clone, Copy)]
+enum Scope {
+    Tradition,
+    Offer(SpellChange),
+}
+
+fn relevant(node: &ProgressionRequirementView, key: &RecordKey, scope: Scope) -> bool {
     match &node.body {
         ProgressionRequirementBody::Casting {
             requirement:
                 CastingRequirement::NamedSpell {
                     record_key, access, ..
                 },
-        } if record_key == key => compatible(access, change),
+        } if record_key == key => match scope {
+            Scope::Tradition => true,
+            Scope::Offer(change) => compatible(access, change),
+        },
         ProgressionRequirementBody::Record { record_key, .. } => *record_key == key.to_string(),
-        _ => node.children().iter().any(|c| relevant(c, key, change)),
+        _ => node.children().iter().any(|c| relevant(c, key, scope)),
     }
 }
+pub(in crate::progression) fn tradition(
+    retrieval: &atlas_search::AtlasRetrievalService,
+    request: &ProgressionSubjectRequest,
+    offset: usize,
+) -> AppServiceResult<ProgressionSubjectResult> {
+    if request.visit_scope.is_some()
+        || !choices::valid_offset(offset)
+        || request.key.len() > MAX_BYTES
+    {
+        return Err(invalid());
+    }
+    let tradition = catalog::spell_tradition(&request.key).ok_or_else(invalid)?;
+    if catalog::spell_key(tradition)? != request.key
+        || !retrieval.has_progression_subject(&request.key)?
+    {
+        return Err(invalid());
+    }
+    let key = PoolKey::Spells(tradition);
+    let reader = ChoiceProjection::focused(retrieval, None, false)?;
+    let pools = reader.progression_pools(&reader.catalog, PoolQuery::Pool(&key))?;
+    let visit = Visit::bind(&reader, &key, &pools, None)?;
+    matches_page(&reader, visit, offset, Scope::Tradition, true)
+}
+
 pub(super) fn paths(
     reader: &ChoiceProjection<'_>,
-    mut visit: Visit<'_>,
+    visit: Visit<'_>,
     offset: usize,
+    include_ranks: bool,
 ) -> AppServiceResult<ProgressionSubjectResult> {
     let offer = active(&visit)?;
     let Advancement::Spell(s) = &offer.spell.as_ref().ok_or_else(invalid)?.advancement else {
@@ -142,6 +176,16 @@ pub(super) fn paths(
         Benefit::InnateCantrip { .. } => SpellChange::Innate,
         _ => return Err(invalid()),
     };
+    matches_page(reader, visit, offset, Scope::Offer(change), include_ranks)
+}
+
+fn matches_page(
+    reader: &ChoiceProjection<'_>,
+    mut visit: Visit<'_>,
+    offset: usize,
+    scope: Scope,
+    include_ranks: bool,
+) -> AppServiceResult<ProgressionSubjectResult> {
     let options = reader.build_options(visit.members())?;
     let neighbors = options
         .values()
@@ -162,7 +206,7 @@ pub(super) fn paths(
                 && selected
                     .requirements(&target)
                     .iter()
-                    .any(|r| relevant(r, &key, change))
+                    .any(|r| relevant(r, &key, scope))
             {
                 matches
                     .entry(key.clone())
@@ -170,6 +214,9 @@ pub(super) fn paths(
                     .push(target);
             }
         }
+    }
+    if matches!(scope, Scope::Tradition) && offset > 0 && offset >= matches.len() {
+        return Err(invalid());
     }
     visit.filtered = Some(matches.keys().cloned().collect());
     let mut page = visit.options(reader, offset, false)?;
@@ -193,7 +240,27 @@ pub(super) fn paths(
         }
         targets.insert(key.to_string(), links);
     }
+    let mut ranks = BTreeMap::new();
+    if include_ranks && !page.entries.is_empty() {
+        let keys = page
+            .entries
+            .iter()
+            .map(|e| RecordKey::parse(&e.navigation.record_key).map_err(|_| invalid()))
+            .collect::<AppServiceResult<BTreeSet<_>>>()?;
+        for (key, (_, rank, _, traits)) in reader.spell_facets(&keys)? {
+            let printed = if traits.contains("cantrip") {
+                SpellPathRank::Cantrip
+            } else {
+                SpellPathRank::Ranked { rank }
+            };
+            ranks.insert(key.to_string(), printed);
+        }
+        if ranks.len() != keys.len() {
+            return Err(invalid());
+        }
+    }
     Ok(ProgressionSubjectResult::SpellPaths {
+        ranks,
         options: page,
         targets,
         total: matches.len(),

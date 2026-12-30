@@ -4,7 +4,7 @@ import type {
   ClassCastingView,
   ProgressionLinkView as Link,
 } from "../../generated/atlas";
-import { progressionScroller } from "./progressionScroller";
+import { progressionScroller, progressionScrollBounds } from "./progressionScroller";
 
 export const SpellVisit = createContext<string | undefined>(undefined);
 
@@ -78,7 +78,11 @@ export function useScheduleLayout(compact: boolean) {
     const measure = () => {
       const fits =
         node.clientWidth >=
-        49 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+        (window.matchMedia?.("(pointer: coarse)").matches ? 46 : 44) *
+          Math.max(
+            parseFloat(getComputedStyle(document.documentElement).fontSize),
+            parseFloat(getComputedStyle(node).fontSize),
+          );
       if (fits === wide) return;
       transfer.current =
         !!node.contains(document.activeElement) &&
@@ -94,11 +98,67 @@ export function useScheduleLayout(compact: boolean) {
   useLayoutEffect(() => {
     if (!transfer.current) return;
     transfer.current = false;
-    root.current
-      ?.querySelector<HTMLElement>(
-        ".spell-levels button[aria-pressed=true], .spell-levels input",
-      )
-      ?.focus({ preventScroll: true });
+    const control = root.current?.querySelector<HTMLElement>(
+      ".spell-levels button[aria-pressed=true], .spell-levels input",
+    );
+    if (!control) return;
+    control.focus({ preventScroll: true });
+    // Reflow can move the picker to the opposite end of the schedule.
+    // Wait for reader anchoring and only reveal a displaced focus target.
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement !== control) return;
+      const target = control.closest<HTMLElement>(".spell-picker") ?? control;
+      const pane = progressionScroller(root.current);
+      if (!pane) return;
+      const bounds = progressionScrollBounds(pane);
+      const rect = target.getBoundingClientRect();
+      if (rect.top < bounds.top || rect.bottom > bounds.bottom)
+        target.scrollIntoView({ block: "center" });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [wide]);
+
+  // The selected benefit stays at the foot of a tall pane. For short
+  // panes and wrapped benefits leave it in flow. A focused row (including
+  // Tab navigation) always takes precedence over docking the summary.
+  useLayoutEffect(() => {
+    const node = root.current;
+    const pane = progressionScroller(node);
+    const panel = node?.querySelector<HTMLElement>(".spell-stack .spell-focus");
+    if (!wide || !node || !pane || !panel || typeof ResizeObserver === "undefined")
+      return;
+    const measure = () => {
+      const height = panel.offsetHeight;
+      const bottom =
+        pane === document.scrollingElement
+          ? pane.clientHeight
+          : pane.getBoundingClientRect().bottom;
+      const focused = node.querySelector<HTMLElement>(".spell-matrix :focus");
+      const room =
+        pane.clientHeight > height * 3 &&
+        pane.clientHeight >= 28 * parseFloat(getComputedStyle(node).fontSize);
+      // Sticky offsets use the scrollport padding box. Align the lower
+      // edge with the visible clip, including embedded reader insets.
+      const inset =
+        pane === document.scrollingElement
+          ? "0px"
+          : "-" + getComputedStyle(pane).paddingBlockEnd;
+      node.style.setProperty("--benefit-inset", inset);
+      const covered =
+        focused && focused.getBoundingClientRect().bottom > bottom - height - 8;
+      node.toggleAttribute("data-dock", room && !covered);
+      node.style.setProperty("--benefit-clearance", room ? height + 12 + "px" : "0px");
+    };
+    const observer = new ResizeObserver(measure);
+    observer.observe(panel);
+    observer.observe(pane);
+    node.addEventListener("focusin", measure);
+    measure();
+    return () => {
+      node.removeEventListener("focusin", measure);
+      observer.disconnect();
+      node.removeAttribute("data-dock");
+    };
   }, [wide]);
 
   // Retain just the space the scroller would otherwise lose at its end.

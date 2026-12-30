@@ -1,15 +1,15 @@
 import { useContext, type ReactNode } from "react";
 import { Button } from "antd";
-import { keepPreviousData, useInfiniteQuery } from "@tanstack/react-query";
+import { SpellPrerequisites, useSpellPaths } from "./SpellPrerequisites";
 import type {
   ProgressionGraphLinkView as Connection,
   ProgressionLinkView as Link,
   ClassCastingView,
   SpellSearchScope,
 } from "../../generated/atlas";
-import { boundReferenceMeta } from "../queries/referenceQueries";
+
 import { LoadingStatus } from "../ui/LoadingStatus";
-import { readSubject, invalidProgressionResponse } from "./recordExploreQueries";
+
 import { ClassBrowseLink } from "./ReferenceProfiles";
 import { ListLink, RequirementLink } from "./ProgressionListLinks";
 import { requirementPhrase } from "./progressionRequirementPresentation";
@@ -53,7 +53,7 @@ export function SpellBrowse({
   );
 }
 
-function SpellPaths({
+function GraphSpellPaths({
   scope,
   label,
   current,
@@ -64,26 +64,7 @@ function SpellPaths({
   current: Inspection;
   change: (next: Inspection) => void;
 }) {
-  const query = useInfiniteQuery({
-    queryKey: ["spell-paths", scope],
-    meta: boundReferenceMeta(scope.artifact_generation),
-    retry: false,
-    placeholderData: keepPreviousData,
-    staleTime: Infinity,
-    initialPageParam: 0,
-    queryFn: async ({ signal, pageParam }) => {
-      const { result } = await readSubject(
-        scope.key,
-        scope.artifact_generation,
-        { kind: "spell_paths", offset: pageParam },
-        signal,
-        { scope: scope.visit_scope },
-      );
-      if (result.kind !== "spell_paths") throw invalidProgressionResponse();
-      return { ...result, label };
-    },
-    getNextPageParam: (page) => page.options.next_offset ?? undefined,
-  });
+  const query = useSpellPaths({ scope, label }, "graph");
   const pages = query.data?.pages;
   const previous = query.isPlaceholderData;
   const first = pages?.[0];
@@ -246,7 +227,10 @@ export function SpellRules({
         ),
     );
     return (
-      <div key={key} className="spell-rules">
+      <div
+        key={key}
+        className={renderAction ? "spell-rules" : "spell-rules spell-list-rules"}
+      >
         <ProgressionSubjectLink
           subject={neighbor.subject}
           label={neighbor.label}
@@ -296,6 +280,7 @@ export function SpellProgression({
   const first = links[0];
   if (!first?.step?.spell) return null;
   const identity = JSON.stringify([
+    renderAction ? "graph" : "list",
     generation,
     frame,
     reverse,
@@ -333,12 +318,21 @@ export function SpellProgression({
           const rule =
             spell.source.effect.kind === "rule" ? spell.source.effect.rule : null;
           const access = rule?.pool.kind === "common_or_access";
+          const split =
+            !renderAction &&
+            conditional > 0 &&
+            conditional <= spell.structural_count &&
+            (link.option_count ?? spell.structural_count) === spell.structural_count;
+          const common = spell.structural_count - conditional;
           return (
             <div className="spell-pick">
               <strong>{summary}</strong>
               {terms
                 .filter(
-                  (t) => t !== summary && (!schedule || t !== spell.source.written),
+                  (t) =>
+                    t !== summary &&
+                    (!schedule || t !== spell.source.written) &&
+                    !(split && access && t === spell.access_qualification),
                 )
                 .map((t) => (
                   <div className="spell-key" key={t}>
@@ -349,7 +343,24 @@ export function SpellProgression({
                 <SpellBrowse link={link} generation={generation} />
                 {renderAction?.(link)}
               </div>
-              {conditional > 0 && (
+              {split && (
+                <div className="spell-key">
+                  {access
+                    ? common +
+                      " common " +
+                      (common === 1 ? "spell" : "spells") +
+                      ". " +
+                      (conditional === 1
+                        ? "To choose the other spell, you need access to it."
+                        : "To choose any of the other " +
+                          conditional +
+                          ", you need access to that spell.")
+                    : conditional === 1
+                      ? "1 spell requires learning or discovery."
+                      : conditional + " spells require learning or discovery."}
+                </div>
+              )}
+              {renderAction && conditional > 0 && (
                 <div className="spell-key">
                   {access
                     ? spell.structural_count -
@@ -372,8 +383,12 @@ export function SpellProgression({
                 const label =
                   (current.level != null ? "Level " + current.level + " · " : "") +
                   link.step!.spell!.summary;
+                if (!renderAction)
+                  return (
+                    <SpellPrerequisites key={identity} scope={scope} label={label} />
+                  );
                 return (
-                  <SpellPaths
+                  <GraphSpellPaths
                     key={identity}
                     scope={scope}
                     current={current}

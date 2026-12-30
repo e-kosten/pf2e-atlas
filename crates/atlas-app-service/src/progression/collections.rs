@@ -176,8 +176,11 @@ fn visit_link(
         );
         if matches!(s.effect,atlas_domain::SpellAdvancementEffect::Rule{rule} if rule.pool==atlas_domain::SpellPool::CommonOrAccess)
         {
-            link.qualifications
-                .push("Choose common spells or others you have access to.".into());
+            let clause = String::from("Choose common spells or others you have access to.");
+            if let Some(view) = link.step.as_mut().and_then(|s| s.spell.as_mut()) {
+                view.access_qualification = Some(clause.clone());
+            }
+            link.qualifications.push(clause);
         }
     }
     if let Some(slot) = offer.filter(|o| o.separate_slot) {
@@ -720,7 +723,7 @@ pub(super) fn read(
     let visit = Visit::bind(reader, &key, &pools, request.visit_scope.as_deref())?;
     Ok(match request.read {
         ProgressionSubjectRead::SpellPaths { offset } if choices::valid_offset(offset) => {
-            spell_search::paths(reader, visit, offset)?
+            spell_search::paths(reader, visit, offset, true)?
         }
         ProgressionSubjectRead::ChoiceOverview { paths_only: true }
             if matches!(key, PoolKey::Spells(_)) =>
@@ -734,7 +737,8 @@ pub(super) fn read(
             );
             node.visit_scope.clone_from(&request.visit_scope);
             node.spell_search = None;
-            let Result::SpellPaths { options, total, .. } = spell_search::paths(reader, visit, 0)?
+            let Result::SpellPaths { options, total, .. } =
+                spell_search::paths(reader, visit, 0, false)?
             else {
                 unreachable!()
             };

@@ -113,6 +113,11 @@ pub(super) fn decision(
     )
 }
 
+pub(super) fn book_cadence(picks: u8) -> String {
+    let noun = if picks == 1 { "spell" } else { "spells" };
+    format!("Add {picks} {noun} at each new level from ranks with available slots.")
+}
+
 pub(super) fn collection(
     pool: &PoolKey,
     offer: &PoolOffer,
@@ -239,7 +244,7 @@ pub(super) fn collection(
             }
             cadence = match (rule.trigger, rule.change) {
                 (SpellTrigger::Level, SpellChange::Book) => {
-                    format!("Add {picks} {noun} at each new level from ranks with available slots.")
+                    book_cadence(picks)
                 }
                 (SpellTrigger::OrdinarySlot, SpellChange::Repertoire) => {
                     "Learn spells as ordinary slots increase. Lower-rank spells can be learned heightened.".into()
@@ -275,6 +280,7 @@ pub(super) fn collection(
             return Err(AppServiceError::invalid_request("Unknown spell source."));
         };
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            access_qualification: None,
             schedule_track,
             picks: quantity,
             rank_label,

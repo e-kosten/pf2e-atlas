@@ -21740,6 +21740,9 @@
           },
           "reverse_heading": {
             "$ref": "#/components/schemas/ProgressionOutcomeSection"
+          },
+          "spell_index": {
+            "$ref": "#/components/schemas/SpellIndexView"
           }
         },
         "required": [
@@ -23872,6 +23875,26 @@
       "ProgressionSubjectRead": {
         "oneOf": [
           {
+            "description": "Descriptive prerequisites for the ordinary list. Never accepts a visit.",
+            "properties": {
+              "kind": {
+                "enum": [
+                  "tradition_spell_paths"
+                ],
+                "type": "string"
+              },
+              "offset": {
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "offset",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
             "properties": {
               "kind": {
                 "enum": [
@@ -24132,6 +24155,15 @@
               "options": {
                 "$ref": "#/components/schemas/ProgressionAccessPageView"
               },
+              "ranks": {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/SpellPathRank"
+                },
+                "propertyNames": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
               "targets": {
                 "additionalProperties": {
                   "items": {
@@ -24150,6 +24182,7 @@
               }
             },
             "required": [
+              "ranks",
               "options",
               "targets",
               "total",
@@ -33704,6 +33737,56 @@
         ],
         "type": "string"
       },
+      "SpellIndexSeries": {
+        "properties": {
+          "cadence": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "level": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "maximum": {
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "level",
+          "maximum",
+          "cadence"
+        ],
+        "type": "object"
+      },
+      "SpellIndexView": {
+        "properties": {
+          "section": {
+            "type": "string"
+          },
+          "series": {
+            "$ref": "#/components/schemas/SpellIndexSeries",
+            "description": "Only complete, continuous series can use the supplied cadence."
+          },
+          "summary": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "section",
+          "title",
+          "summary"
+        ],
+        "type": "object"
+      },
       "SpellLimit": {
         "oneOf": [
           {
@@ -34212,6 +34295,10 @@
       },
       "SpellOfferView": {
         "properties": {
+          "access_qualification": {
+            "description": "The access clause among the choice qualifications, when supplied.",
+            "type": "string"
+          },
           "address": {
             "type": "string"
           },
@@ -34369,6 +34456,44 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "SpellPathRank": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cantrip"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "ranked"
+                ],
+                "type": "string"
+              },
+              "rank": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "rank",
               "kind"
             ],
             "type": "object"

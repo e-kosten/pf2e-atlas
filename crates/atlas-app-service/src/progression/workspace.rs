@@ -85,6 +85,17 @@ impl AtlasAppService {
         }
         self.with_retrieval(execution, move |retrieval| {
             let generation = check_generation(retrieval, &request.artifact_generation)?;
+            if let ProgressionSubjectRead::TraditionSpellPaths { offset } = request.read {
+                let result =
+                    super::collections::spell_search::tradition(retrieval, &request, offset)?;
+                return Ok(ProgressionSubjectResponse {
+                    visit_scope: None,
+                    artifact_generation: generation,
+                    canonical_key: None,
+                    key: request.key,
+                    result,
+                });
+            }
             if let Some(result) = super::paths::context(retrieval, &request)? {
                 return Ok(ProgressionSubjectResponse {
                     visit_scope: request.visit_scope,
@@ -192,7 +203,7 @@ pub(super) fn subject_result(
     request: &ProgressionSubjectRequest,
 ) -> AppServiceResult<ProgressionSubjectResult> {
     let key = &request.key;
-    let result = match request.read.clone() {
+    let mut result = match request.read.clone() {
         ProgressionSubjectRead::Overview {} => {
             let visit = graph::subject_visit(retrieval, key, None)?.ok_or_else(not_found)?;
             subject_overview(
@@ -214,6 +225,25 @@ pub(super) fn subject_result(
         },
         _ => return Err(AppServiceError::invalid_request("Expected a requirement.")),
     };
+    if matches!(
+        atlas_record::progression::capability(key),
+        Some(
+            atlas_domain::Capability::Spellcasting { .. }
+                | atlas_domain::Capability::SpellcastingRule
+        )
+    ) {
+        match &mut result {
+            ProgressionSubjectResult::Overview { incoming, .. } => {
+                super::outcomes::index_spells(incoming)?
+            }
+            ProgressionSubjectResult::Connections {
+                direction: ProgressionPathDirection::Incoming,
+                page: incoming,
+                ..
+            } => super::outcomes::index_spells(incoming)?,
+            _ => {}
+        }
+    }
     Ok(result)
 }
 

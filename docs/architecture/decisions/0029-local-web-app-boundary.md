@@ -403,6 +403,22 @@ schedule. Keep unplaced and conditional rules distinct. The generated
 contract identifier covers these additional fields and requires a matching
 client and service. Existing saved data and visit tokens are unaffected.
 
+The progression subject endpoint distinguishes two prerequisite reads.
+`spell_paths` requires a checked spell choice. `tradition_spell_paths`
+takes a canonical, indexed spell-list key and requires an omitted
+`visit_scope`. Explicit null is invalid for this read. Both return
+`spell_paths` with per-spell rank or cantrip identity, named dependents
+and their complete requirements. An invalid offer cannot broaden into
+a tradition lookup. The unscoped read creates no choice actions.
+
+Incoming spellcasting capability routes can include `spell_index` in
+outcome presentation. The service classifies effects and identifies
+comparable series. Preserve each original address and its conditions.
+An offer's optional `access_qualification` identifies which qualification
+a count explanation can replace for the same domain. The generated API
+identifier pairs these additions with the browser. Persisted visits,
+workspace schema and the explicit protocol revision remain unchanged.
+
 Browser native ancestry links carry the pool name in the ancestry mechanism.
 Keep distinct pools and notes visible and retain the full pool name in connection
 details. CLI reads keep the existing pool note. The Finder directory supplies
