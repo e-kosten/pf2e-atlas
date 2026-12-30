@@ -17,7 +17,12 @@ import {
   sectionTitles,
   section as describeSection,
 } from "./progressionSections";
-import { ProgressionOutcomes, SpellPoolLink } from "./ProgressionOutcomes";
+import {
+  isAcquisitionRank,
+  isExcludedStartingSkill,
+  ProgressionOutcomes,
+  SpellPoolLink,
+} from "./ProgressionOutcomes";
 import { ProgressionCasting } from "./ProgressionCasting";
 import type {
   ProgressionAccessOccurrenceView,
@@ -153,6 +158,7 @@ export function useRecordConnections(
   reads: ReturnType<typeof progressionListSelection>["connections"],
   selection: RecordNavigationView,
   context: ProgressionContext,
+  classRecord: boolean,
   optionInstructions?: readonly string[],
 ) {
   const streams = [
@@ -171,9 +177,63 @@ export function useRecordConnections(
         (query.isPending || query.isFetching || query.hasNextPage || query.isError),
     ),
     parts: streams.flatMap((stream) =>
-      connectionParts(stream, context, optionInstructions),
+      connectionParts(stream, context, classRecord, optionInstructions),
     ),
   };
+}
+
+type ConnectionGroup = ReturnType<
+  typeof withOutcomes<ProgressionGraphLinkView>
+>[number];
+
+function classProficiencySections(group: ConnectionGroup) {
+  if (group.outcome !== "proficiencies") return [group];
+
+  const grants = group.grants ?? [];
+  const startingGrants = grants.filter(
+    (grant) =>
+      (grant.grant.steps.length > 0 &&
+        grant.grant.steps.every(
+          (step) =>
+            step.effects.length > 0 &&
+            step.effects.every(
+              (effect) =>
+                effect.kind === "proficiency" &&
+                isAcquisitionRank(step.timing, effect.value.level),
+            ),
+        )) ||
+      isExcludedStartingSkill(grant),
+  );
+  const startingIds = new Set(startingGrants.map(({ id }) => id));
+  const grantIds = new Set(grants.map(({ id }) => id));
+  function isStarting({ route, contribution }: ProgressionGraphLinkView) {
+    if (contribution || route.kind !== "effect") return false;
+    const { grant_id, effect, timing } = route.outcome;
+    if (grant_id && grantIds.has(grant_id)) return startingIds.has(grant_id);
+    // A focused link can arrive before its grant's connection page.
+    return (
+      effect.kind === "proficiency" && isAcquisitionRank(timing, effect.value.level)
+    );
+  }
+  const startingRows = group.rows.filter(isStarting);
+  if (!startingGrants.length && !startingRows.length) return [group];
+  const later = {
+    ...group,
+    key: group.key + "/other",
+    grants: grants.filter(({ id }) => !startingIds.has(id)),
+    rows: group.rows.filter((row) => !isStarting(row)),
+  };
+  const starting = {
+    ...group,
+    title: "Starting proficiencies",
+    grants: startingGrants,
+    rows: startingRows,
+    notes: undefined,
+    starting: true,
+  };
+  return later.grants.length || later.rows.length || later.notes?.length
+    ? [starting, later]
+    : [starting];
 }
 
 function connectionParts(
@@ -187,6 +247,7 @@ function connectionParts(
     retired,
   }: ReturnType<typeof useConnectionRead>,
   context: ProgressionContext,
+  classRecord: boolean,
   optionInstructions?: readonly string[],
 ): ListPart[] {
   const initial =
@@ -243,7 +304,11 @@ function connectionParts(
   if (!groups.length && !query.hasNextPage && !query.error) return [];
   if (!groups.length)
     groups.push({ key: sectionKey, title: heading, kind: sectionKey, rows: [] });
-  return groups.map((group, index) => {
+  const sections =
+    classRecord && direction === "outgoing"
+      ? groups.flatMap(classProficiencySections)
+      : groups;
+  return sections.map((group, index) => {
     const { key, title, rows, notes, grants } = group;
     const captionFor = recordCaptions(
       rows.map((row) => row.neighbor),
@@ -309,6 +374,7 @@ function connectionParts(
             <p key={text}>{text}</p>
           ))}
           <ProgressionOutcomes
+            starting={"starting" in group && group.starting === true}
             partial={partial}
             origin={origin}
             qualification={({ neighbor, route }) =>
@@ -449,7 +515,7 @@ function connectionParts(
               onReference={context.onReference}
             />
           )}
-          {index === groups.length - 1 && (
+          {index === sections.length - 1 && (
             <ProgressionReadStatus
               error={query.error}
               retry={retry}

@@ -10,6 +10,7 @@ import {
 import { expect, test, type Page } from "@playwright/test";
 import type {
   ProgressionGraphPageView,
+  ProgressionView,
   ProgressionSubjectResponse,
 } from "../src/generated/atlas";
 import { atlasPalettes } from "../src/shared/theme/themeDefinitions";
@@ -1389,10 +1390,16 @@ test("shows real class grants and keeps a long exact level together", async ({
 
   await page.getByRole("link", { name: "Back to results", exact: true }).click();
   await page.getByRole("link", { name: "Wizard", exact: true }).click();
-  const training = page.getByRole("region", { name: "Proficiencies" });
+  const training = page.getByRole("region", {
+    name: "Starting proficiencies",
+    exact: true,
+  });
   await expect(
     training.getByRole("link", { name: "Trained in Arcana", exact: true }),
   ).toBeVisible();
+  await expect(
+    training.getByRole("link", { name: "Trained in spellcasting", exact: true }),
+  ).toHaveText("Spellcasting");
   await expect(page.getByRole("heading", { name: "Class archetypes" })).toBeVisible();
 });
 
@@ -2282,43 +2289,102 @@ test("does not carry a pending rules drawer into another Progression visit", asy
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("shows full skill grant names and skips ancestry witness links", async ({
+test("groups fixed proficiencies by family and rank and skips ancestry witness links", async ({
   page,
 }) => {
   await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
   const training = page.getByRole("region", {
-    name: "Proficiencies",
+    name: "Starting proficiencies",
     exact: true,
   });
   await expect(training.getByRole("link")).toHaveText([
-    "Expert in Perception",
-    "Expert in Fortitude saves",
-    "Trained in Reflex saves",
-    "Expert in Will saves",
-    "Trained in simple weapons",
-    "Trained in all martial weapons",
-    "Trained in unarmed attacks",
-    "Trained in unarmored defense",
-    "Trained in light armor",
-    "Trained in medium armor",
-    "Trained in Arcana",
-    "Trained in Nature",
-    "Trained in Occultism",
-    "Trained in Religion",
+    "Perception",
+    "Fortitude",
+    "Reflex",
+    "Will",
+    "Simple weapons",
+    "All martial weapons",
+    "Unarmed attacks",
+    "Unarmored defense",
+    "Light armor",
+    "Medium armor",
+    "Arcana",
+    "Nature",
+    "Occultism",
+    "Religion",
   ]);
   await expect(training.getByText("Grants proficiency")).toHaveCount(0);
-  await training.getByRole("link", { name: "Trained in Occultism" }).click();
+  const perception = page.getByRole("link", {
+    name: "Expert in Perception",
+    exact: true,
+  });
+  const startingChecks = training.getByRole("listitem").first();
+  await expect(startingChecks.getByRole("link")).toHaveText([
+    "Perception",
+    "Fortitude",
+    "Reflex",
+    "Will",
+  ]);
+  await expect(startingChecks.locator(".progression-grant__pair")).toHaveText([
+    "PerceptionExpert",
+    "FortitudeExpert",
+    "ReflexTrained",
+    "WillExpert",
+  ]);
+  await perception.press("Enter");
+  await expect(
+    page.getByRole("heading", { name: "Expert in Perception", level: 1 }),
+  ).toBeVisible();
+  await page.goBack();
+  await expect(perception).toBeFocused();
+
+  const family = (heading: string) =>
+    training.getByRole("listitem").filter({
+      has: page.getByText(heading, { exact: true }),
+    });
+  await expect(family("Weapons").getByRole("link")).toHaveText([
+    "Simple weapons",
+    "All martial weapons",
+    "Unarmed attacks",
+  ]);
+  await expect(family("Defenses").getByRole("link")).toHaveText([
+    "Unarmored defense",
+    "Light armor",
+    "Medium armor",
+  ]);
+  const occultism = page.getByRole("link", {
+    name: "Trained in Occultism",
+    exact: true,
+  });
+  const trained = training.getByRole("listitem").filter({ has: occultism });
+  await expect(trained.getByText("Trained", { exact: true })).toBeVisible();
+  await expect(trained.getByRole("link")).toHaveText([
+    "Arcana",
+    "Nature",
+    "Occultism",
+    "Religion",
+  ]);
+  await occultism.press("Enter");
   await expect(
     page.getByRole("heading", { name: "Trained in Occultism", level: 1 }),
   ).toBeVisible();
 
+  await page.goBack();
+  await expect(occultism).toBeFocused();
+
   await page.goto("/characters/progression?record=backgrounds%3A0FgYkkKv9u8zxWiO");
-  await expect(
-    training.getByRole("link", { name: "Trained in Dreamlands Lore" }),
-  ).toHaveText("Trained in Dreamlands Lore");
-  await expect(training.getByRole("link", { name: "Trained in Diplomacy" })).toHaveText(
-    "Trained in Diplomacy",
-  );
+  const lore = page.getByRole("link", {
+    name: "Trained in Dreamlands Lore",
+    exact: true,
+  });
+  const backgroundGrants = page
+    .getByRole("region", { name: "Proficiencies", exact: true })
+    .getByRole("listitem")
+    .filter({ has: lore });
+  await expect(backgroundGrants.getByRole("link")).toHaveText([
+    "Dreamlands Lore",
+    "Diplomacy",
+  ]);
 
   await page.goto("/characters/progression?q=Irriseni%20Ice-Witch");
   await page.getByRole("link", { name: "Irriseni Ice-Witch", exact: true }).click();
@@ -2330,6 +2396,78 @@ test("shows full skill grant names and skips ancestry witness links", async ({
   await expect(access.getByText("Human ancestry feat pool")).toHaveCount(0);
   await expect(access.getByRole("link", { name: /source|rule/i })).toHaveCount(0);
   await expect(access.getByText("Rule details", { exact: true })).toHaveCount(0);
+});
+
+test("keeps leveled and conditional proficiency grants on their own rows", async ({
+  page,
+}) => {
+  await page.route("**/api/records/progression", async (request) => {
+    const response = await request.fetch();
+    const view: ProgressionView = await response.json();
+    if (view.result.kind !== "graph") return request.fulfill({ response });
+
+    const { links, grants } = view.result.page;
+    for (const { neighbor, route } of links) {
+      if (route.kind !== "effect" || route.outcome.effect.kind !== "proficiency")
+        continue;
+      if (neighbor.label === "Trained in Nature") {
+        route.level = 3;
+        route.outcome.effect.value.level = 3;
+        route.outcome.timing = { trigger: "level", earliest_level: 3 };
+        const grant = grants?.find(({ id }) => id === route.outcome.grant_id);
+        for (const step of grant?.grant.steps ?? []) {
+          step.timing = route.outcome.timing;
+          for (const effect of step.effects) {
+            if (effect.kind === "proficiency") effect.value.level = 3;
+          }
+        }
+      }
+      if (
+        neighbor.label === "Trained in Occultism" ||
+        neighbor.label === "Trained in light armor" ||
+        neighbor.label === "Trained in Reflex saves"
+      ) {
+        route.outcome.condition = {
+          kind: "test",
+          value: { kind: "option", family: "feature", value: "example-feature" },
+        };
+      }
+    }
+    return request.fulfill({ response, json: view });
+  });
+  await page.goto("/characters/progression?record=classes%3AY5GsHqzCzJlKka6x");
+  const training = page.getByRole("region", {
+    name: "Starting proficiencies",
+    exact: true,
+  });
+  const rowFor = (name: string) =>
+    training.getByRole("listitem").filter({
+      has: page.getByRole("link", { name: "Trained in " + name, exact: true }),
+    });
+  await expect(rowFor("Arcana").getByRole("link")).toHaveText(["Arcana", "Religion"]);
+  const later = page.getByRole("region", { name: "Proficiencies", exact: true });
+  await expect(later.getByRole("link")).toHaveText(["Trained in Nature"]);
+  await expect(training.getByRole("link", { name: "Trained in Nature" })).toHaveCount(
+    0,
+  );
+  await expect(rowFor("Occultism").getByRole("link")).toHaveText([
+    "Trained in Occultism",
+  ]);
+  await expect(rowFor("light armor").getByRole("link")).toHaveText([
+    "Trained in light armor",
+  ]);
+  await expect(rowFor("Reflex saves").getByRole("link")).toHaveText([
+    "Trained in Reflex saves",
+  ]);
+  await expect(training.getByRole("listitem").first().getByRole("link")).toHaveText([
+    "Perception",
+    "Fortitude",
+    "Will",
+  ]);
+  await expect(rowFor("unarmored defense").getByRole("link")).toHaveText([
+    "Unarmored defense",
+    "Medium armor",
+  ]);
 });
 
 test("prepares the expired catalog before leaving its class, without preloading members from Results", async ({
@@ -2667,13 +2805,13 @@ test("compact section navigation closes when keyboard focus leaves it", async ({
   const outline = page.getByRole("navigation", { name: "On this page", exact: true });
   const trigger = outline.getByRole("button", { name: "On this page", exact: true });
   await trigger.press("Enter");
-  // Proficiencies arrives with the outcome page, after the class outline.
+  // Starting proficiencies arrives with the outcome page, after the class outline.
   await expect(
-    outline.getByRole("button", { name: "Proficiencies", exact: true }),
+    outline.getByRole("button", { name: "Starting proficiencies", exact: true }),
   ).toBeVisible();
   for (const name of [
     "Advancement by level",
-    "Proficiencies",
+    "Starting proficiencies",
     "Choices",
     "Class archetypes",
   ]) {
