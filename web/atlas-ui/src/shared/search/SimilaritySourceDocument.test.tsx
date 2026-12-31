@@ -180,33 +180,30 @@ it("rejects a source from a different artifact generation", async () => {
   expect(screen.queryByText("Wrong generation source")).toBeNull();
 });
 
-it.each(["record"] as const)(
-  "recovers a changed %s source through the shared section reload instead of retrying an obsolete generation",
-  async () => {
-    const { AtlasApiError } = await import("../../api/atlasApi");
-    const error = new AtlasApiError(409, "The reference collection changed.", {
-      code: "artifact_generation_changed",
-      message: "The reference collection changed.",
-      recoverable_action: "refresh_results",
-    });
-    api.detail.mockRejectedValue(error);
-    const reload = vi.fn();
-    render(
-      <SimilaritySourceDocument
-        seed={seed}
-        generation="old-generation"
-        target={null}
-        active
-        onReloadSections={reload}
-      />,
-      { wrapper },
-    );
-    fireEvent.click(await screen.findByRole("button", { name: "Reload sections" }));
-    expect(reload).toHaveBeenCalledOnce();
-    expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
-    expect(api.detail).toHaveBeenCalledOnce();
-  },
-);
+it("recovers a changed record source through the shared section reload instead of retrying an obsolete generation", async () => {
+  const { AtlasApiError } = await import("../../api/atlasApi");
+  const error = new AtlasApiError(409, "The reference collection changed.", {
+    code: "artifact_generation_changed",
+    message: "The reference collection changed.",
+    recoverable_action: "refresh_results",
+  });
+  api.detail.mockRejectedValue(error);
+  const reload = vi.fn();
+  render(
+    <SimilaritySourceDocument
+      seed={seed}
+      generation="old-generation"
+      target={null}
+      active
+      onReloadSections={reload}
+    />,
+    { wrapper },
+  );
+  fireEvent.click(await screen.findByRole("button", { name: "Reload sections" }));
+  expect(reload).toHaveBeenCalledOnce();
+  expect(screen.queryByRole("button", { name: "Retry" })).toBeNull();
+  expect(api.detail).toHaveBeenCalledOnce();
+});
 
 it("keeps typing focus when a slow section read finishes after the user moves to another control", async () => {
   let finish!: (detail: RecordDetailView) => void;
@@ -293,12 +290,9 @@ it("emphasizes a source only with the matching seed and generation inventory", a
   expect(view.container.querySelector(".comparison-source")).toBeNull();
 });
 
-it.each([
-  { caller: "seed link", embedded: false },
-  { caller: "seed link", embedded: true },
-] as const)(
-  "preserves requested spell rank and exact identity from $caller (embedded=$embedded)",
-  async ({ caller, embedded }) => {
+it.each([{ embedded: false }, { embedded: true }] as const)(
+  "preserves requested spell rank and exact identity from seed link (embedded=$embedded)",
+  async ({ embedded }) => {
     const spellKey = "spells:fireball";
     const target: RecordNavigationView = embedded
       ? {
@@ -311,22 +305,19 @@ it.each([
         }
       : rootNavigation(spellKey);
     // Returning from an embedded spell exercises the Drawer's landing handoff.
-    const landing: RecordNavigationView | undefined =
-      caller === "seed link" && !embedded
-        ? {
-            ...rootNavigation(spellKey),
-            embedded_path: [
-              { collection: "/items", identity: { Stable: "nested-spell" } },
-            ],
-            source_fingerprint: "spell-snapshot",
-          }
-        : undefined;
+    const landing: RecordNavigationView | undefined = !embedded
+      ? {
+          ...rootNavigation(spellKey),
+          embedded_path: [
+            { collection: "/items", identity: { Stable: "nested-spell" } },
+          ],
+          source_fingerprint: "spell-snapshot",
+        }
+      : undefined;
     const reference: import("../../generated/atlas").RecordRelationshipView = {
       ...detailFixture("rules:host", "Host", spellKey).relationships[0],
       destination: {
-        kind: (landing ?? target).embedded_path.length
-          ? "resolved_embedded"
-          : "resolved_record",
+        kind: "resolved_embedded",
         target: landing ?? target,
       },
     };
@@ -381,22 +372,18 @@ it.each([
     );
     fireEvent.click(screen.getByRole("link", { name: "Source seed" }));
     await screen.findByRole("button", { name: /Change rank/ });
-    if (embedded || landing) {
-      fireEvent.click(screen.getByRole("link", { name: "Embedded spell" }));
-      await waitFor(() =>
-        expect(api.detail).toHaveBeenLastCalledWith(
-          expect.objectContaining({
-            record_key: spellKey,
-            embedded_path: (landing ?? target).embedded_path,
-          }),
-          expect.any(AbortSignal),
-        ),
-      );
-      if (landing) {
-        fireEvent.click(
-          await screen.findByRole("link", { name: "Return to Fireball" }),
-        );
-      }
+    fireEvent.click(screen.getByRole("link", { name: "Embedded spell" }));
+    await waitFor(() =>
+      expect(api.detail).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          record_key: spellKey,
+          embedded_path: (landing ?? target).embedded_path,
+        }),
+        expect.any(AbortSignal),
+      ),
+    );
+    if (landing) {
+      fireEvent.click(await screen.findByRole("link", { name: "Return to Fireball" }));
     }
     await screen.findByRole("link", { name: "Open reference full page" });
     const openFullPage = () =>
@@ -455,7 +442,12 @@ it("opens and returns to the addressed page when reading one of its sections", a
   const nav = { ...rootNavigation(key), embedded_path: path };
   const source = { kind: "record" as const, record_key: key, embedded_path: path };
   const sectionNav = { ...nav, field: "/text/content" };
-  const section = { ...part, owners: path, navigation: sectionNav };
+  const section = {
+    ...part,
+    field: "/text/content",
+    owners: path,
+    navigation: sectionNav,
+  };
   api.detail.mockImplementation((request: RecordDetailRequest) => {
     const key = request.record_key;
     const projected = content(
@@ -482,6 +474,14 @@ it("opens and returns to the addressed page when reading one of its sections", a
   expect(screen.queryByRole("button", { name: "Whole document" })).toBeNull();
   view.rerender(presentation({ part: section, visit: 1 }));
   expect(await screen.findByText("Selected page section")).toBeVisible();
+  expect(api.detail).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      record_key: key,
+      fields: ["/text/content"],
+      embedded_path: path,
+    }),
+    expect.any(AbortSignal),
+  );
   await act(async () => atlasRouter.history.back());
   expect(await screen.findByText("Complete page")).toBeVisible();
   await act(async () => atlasRouter.history.forward());

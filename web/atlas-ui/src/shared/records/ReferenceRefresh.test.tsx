@@ -59,7 +59,7 @@ const standaloneHelp: ReferenceHelpView = {
 function setup(help: ReferenceHelpView) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   function Host() {
-    const [draft, setDraft] = useState("Keep unfinished filter");
+    const [draft, setDraft] = useState("");
     return (
       <ReferenceHelpHost generation="g1">
         <div data-testid="host-scroll">
@@ -82,13 +82,19 @@ function setup(help: ReferenceHelpView) {
     </RouterTestContext>,
   );
   const host = screen.getByTestId("host-scroll");
+  fireEvent.change(screen.getByRole("textbox", { name: "Filter draft" }), {
+    target: { value: "Keep unfinished filter" },
+  });
   host.scrollTop = 127;
   const opener = screen.getByRole("link", { name: "Open definition" });
   opener.focus();
   fireEvent.click(opener);
   return { client, opener, host };
 }
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.mocked(getDefinitionDetail).mockReset();
+  vi.mocked(getRecordDetail).mockReset();
+});
 
 it("deliberately refreshes a stale standalone definition into the current generation and preserves its host", async () => {
   let generation = "g1";
@@ -208,6 +214,7 @@ it.each(["changed", "unreadable"] as const)(
       ).toBeDisabled();
     }
     expect(screen.queryByText("Old authored body.")).toBeNull();
+    expect(getDefinitionDetail).toHaveBeenCalled();
     expect(
       vi
         .mocked(getDefinitionDetail)
@@ -263,9 +270,11 @@ it("keeps the complete direct-record address when refresh is refused", async () 
   await act(async () => {
     await client.invalidateQueries({ queryKey: ["record-detail"] });
   });
+  const previousReads = vi.mocked(getRecordDetail).mock.calls.length;
   refuse = true;
   fireEvent.click(await screen.findByRole("button", { name: "Refresh record" }));
   expect(await screen.findByText("Unable to load this record")).toBeVisible();
+  expect(vi.mocked(getRecordDetail).mock.calls.length).toBeGreaterThan(previousReads);
   for (const [request] of vi.mocked(getRecordDetail).mock.calls) {
     const key = request.record_key;
     expect(key).toBe(selection.record_key);

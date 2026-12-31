@@ -123,18 +123,18 @@ it("preserves profile choices, speaker notes and exact supplied help without inv
   expect(screen.getByText("Chosen at creation.")).toBeVisible();
   expect(screen.getByText("Complete ancestry description.")).toBeVisible();
   expect(screen.queryByRole("link", { name: "Custom speech" })).toBeNull();
-  for (const name of [
-    "Medium",
-    "Darkvision",
-    "Strength",
-    "Dexterity",
-    "Common",
-    "Elven",
+  for (const [name, key] of [
+    ["Medium", "size:med"],
+    ["Darkvision", "sense:darkvision"],
+    ["Strength", "ability:str"],
+    ["Dexterity", "ability:dex"],
+    ["Common", "language:common"],
+    ["Elven", "language:elven"],
   ]) {
     const link = screen.getByRole("link", { name });
     fireEvent.click(link);
     expect(onHelp).toHaveBeenLastCalledWith(
-      expect.objectContaining({ definition_key: expect.any(String) }),
+      { ...help, definition_key: key },
       link,
       undefined,
     );
