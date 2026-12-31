@@ -1,10 +1,14 @@
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { deferred } from "../../test/deferred";
+import {
+  encounterParticipant,
+  renderEncounter as render,
+} from "./encounterTestFixtures";
 import { encounterCastingReminders } from "../../api/atlasApi";
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   encounterCastingReminders: vi.fn(),
 }));
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { App } from "antd";
 import {
   EncounterSpellControls,
@@ -13,37 +17,49 @@ import {
 } from "./EncounterSpellControls";
 import { detailFixture, spellFixture } from "../../test/fixtures";
 import type { EncounterParticipantView } from "../../generated/atlas";
-
+type Reminders = Awaited<ReturnType<typeof encounterCastingReminders>>;
+type Detail = ReturnType<typeof detailFixture>;
+beforeEach(() => {
+  vi.mocked(encounterCastingReminders).mockReset();
+});
+function fireball(navigation: Detail["selected"]) {
+  return {
+    navigation,
+    entry_id: "entry",
+    title: "Fireball",
+    expended: null,
+    ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
+  };
+}
+function reminderControls(
+  participant: EncounterParticipantView,
+  detail: Detail,
+  revision = participant.revision,
+) {
+  return (
+    <App>
+      <EncounterSpellControls
+        encounterRevision={revision}
+        encounterRef="encounter"
+        participant={participant}
+        detail={detail}
+        disabled={false}
+        pending={false}
+        onAction={vi.fn()}
+      />
+    </App>
+  );
+}
 it("disables casting at JSON numeric zero and keeps the count visible", () => {
   const detail = detailFixture("actors:caster");
   detail.presentation.body = { kind: "spell", value: spellFixture() };
   detail.selected.spell_rank = 3;
-  const participant = JSON.parse(
-    JSON.stringify({
-      spellcasting: {
-        resources: [
-          {
-            key: "rank3",
-            entry_id: "entry",
-            label: "Rank 3 slots",
-            scope: { kind: "rank", rank: 3 },
-            capacity: 4,
-            remaining: 0,
-            can_undo: true,
-          },
-        ],
-        spells: [
-          {
-            navigation: detail.selected,
-            entry_id: "entry",
-            title: "Fireball",
-            expended: null,
-            ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-          },
-        ],
-      },
-    }),
-  ) as EncounterParticipantView;
+  const empty = resourceParticipant();
+  empty.spellcasting!.spells = [fireball(detail.selected)];
+  empty.spellcasting!.resources = [
+    { ...empty.spellcasting!.resources[0], remaining: 0, can_undo: true },
+  ];
+  const participant: EncounterParticipantView = JSON.parse(JSON.stringify(empty));
   const onAction = vi.fn();
   const { rerender } = render(
     <App>
@@ -63,12 +79,13 @@ it("disables casting at JSON numeric zero and keeps the count visible", () => {
   );
   fireEvent.click(screen.getByRole("button", { name: "Cast" }));
   expect(onAction).not.toHaveBeenCalled();
-  participant.spellcasting!.resources[0].remaining = 4;
+  const full = structuredClone(participant);
+  full.spellcasting!.resources[0].remaining = 4;
   rerender(
     <App>
       <EncounterSpellControls
         encounterRevision={1}
-        participant={participant}
+        participant={full}
         detail={detail}
         disabled={false}
         pending={false}
@@ -86,44 +103,36 @@ it("requests reminders for the chosen rank while casting still requires a resolv
   const detail = detailFixture("actors:caster");
   detail.presentation.body = { kind: "spell", value: spellFixture() };
   const participant = resourceParticipant();
-  participant.spellcasting!.spells = [
-    {
-      navigation: detail.selected,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    },
-  ];
+  participant.spellcasting!.spells = [fireball(detail.selected)];
   vi.mocked(encounterCastingReminders)
-    .mockReset()
+
     .mockResolvedValue({ advisories: [] });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+
   render(
-    <QueryClientProvider client={client}>
-      <App>
-        <EncounterSpellControls
-          encounterRef="encounter"
-          encounterRevision={1}
-          participant={participant}
-          detail={detail}
-          requestedRank={3}
-          disabled={false}
-          pending={false}
-          onAction={vi.fn()}
-        />
-      </App>
-    </QueryClientProvider>,
+    <App>
+      <EncounterSpellControls
+        encounterRef="encounter"
+        encounterRevision={1}
+        participant={participant}
+        detail={detail}
+        requestedRank={3}
+        disabled={false}
+        pending={false}
+        onAction={vi.fn()}
+      />
+    </App>,
   );
 
   expect(screen.getByRole("button", { name: "Cast" })).toBeDisabled();
   await waitFor(() =>
-    expect(encounterCastingReminders).toHaveBeenCalledWith(
+    expect(encounterCastingReminders).toHaveBeenCalledExactlyOnceWith(
       "encounter",
-      expect.objectContaining({ selection: { ...detail.selected, spell_rank: 3 } }),
+      expect.objectContaining({
+        participant_key: "caster",
+        selection: { ...detail.selected, spell_rank: 3 },
+      }),
     ),
   );
-  client.clear();
 });
 
 it("requires the resolved rank to cast even if the authored rank has a resource", () => {
@@ -136,15 +145,7 @@ it("requires the resolved rank to cast even if the authored rank has a resource"
     },
   };
   const participant = resourceParticipant();
-  participant.spellcasting!.spells = [
-    {
-      navigation: detail.selected,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    },
-  ];
+  participant.spellcasting!.spells = [fireball(detail.selected)];
   const onAction = vi.fn();
   render(
     <App>
@@ -202,7 +203,7 @@ it("keeps edits and Restore all local until Done, and Cancel discards them", asy
   });
   fireEvent.click(screen.getByRole("button", { name: "Done" }));
   await waitFor(() =>
-    expect(onAction).toHaveBeenCalledWith(
+    expect(onAction).toHaveBeenCalledExactlyOnceWith(
       {
         kind: "set_entry_resources",
         entry_id: "entry",
@@ -245,30 +246,17 @@ it("preserves a draft and prevents overwrite when the participant revision chang
 });
 
 function resourceParticipant() {
-  return {
+  return encounterParticipant({
     revision: 7,
-    manual_trackers: [],
-    knockout_options: [],
     effective_max_hp: { state: "value", value: 20, adjustment: null },
-    persistent_damage_groups: [],
     track_dying: false,
-    mortality: "alive",
-    base_death_threshold: 4,
     participant_key: "caster",
     display_name: "Caster",
     hp_origin: "derived",
     variant_origin: "default_unadjusted",
     participant_kind: "creature",
     side: "enemy",
-    participant_variant: "normal",
     record_key: "actors:caster",
-    status: "active",
-    temporary_hp: 0,
-    defeated: false,
-    hazard_disabled: false,
-    cast_unavailable_reason: null,
-    hidden: false,
-    conditions: [],
     spellcasting: {
       spells: [],
       resources: [
@@ -292,7 +280,7 @@ function resourceParticipant() {
         },
       ],
     },
-  } as EncounterParticipantView;
+  });
 }
 
 it("restores a shared rank directly while preserving other pools", async () => {
@@ -336,6 +324,7 @@ it("restores a shared rank directly while preserving other pools", async () => {
       7,
     ),
   );
+  expect(onAction).toHaveBeenCalledTimes(2);
 });
 
 it("casts directly once in the existing surface without a second resource action", async () => {
@@ -343,15 +332,7 @@ it("casts directly once in the existing surface without a second resource action
   detail.presentation.body = { kind: "spell", value: spellFixture() };
   detail.selected.spell_rank = 3;
   const participant = resourceParticipant();
-  participant.spellcasting!.spells = [
-    {
-      navigation: detail.selected,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    },
-  ];
+  participant.spellcasting!.spells = [fireball(detail.selected)];
   const onAction = vi.fn().mockResolvedValue(true);
   render(
     <App>
@@ -384,15 +365,7 @@ it("uses catalog identity only when the displayed reference lacks it", async () 
   detail.selected.source_fingerprint = null;
   const canonical = { ...detail.selected, source_fingerprint: "current-source" };
   const participant = resourceParticipant();
-  participant.spellcasting!.spells = [
-    {
-      navigation: canonical,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    },
-  ];
+  participant.spellcasting!.spells = [fireball(canonical)];
   const onAction = vi.fn().mockResolvedValue(true);
   const view = render(
     <App>
@@ -440,15 +413,7 @@ it("retries unavailable reminders without disabling direct Cast and renders only
   detail.presentation.body = { kind: "spell", value: spellFixture() };
   detail.selected.spell_rank = 3;
   const participant = resourceParticipant();
-  participant.spellcasting!.spells = [
-    {
-      navigation: detail.selected,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    },
-  ];
+  participant.spellcasting!.spells = [fireball(detail.selected)];
   vi.mocked(encounterCastingReminders)
     .mockRejectedValueOnce(new Error("Unavailable"))
     .mockResolvedValueOnce({
@@ -461,21 +426,19 @@ it("retries unavailable reminders without disabling direct Cast and renders only
         },
       ],
     });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = render(
-    <QueryClientProvider client={client}>
-      <App>
-        <EncounterSpellControls
-          encounterRevision={1}
-          encounterRef="encounter"
-          participant={participant}
-          detail={detail}
-          disabled={false}
-          pending={false}
-          onAction={vi.fn()}
-        />
-      </App>
-    </QueryClientProvider>,
+
+  render(
+    <App>
+      <EncounterSpellControls
+        encounterRevision={1}
+        encounterRef="encounter"
+        participant={participant}
+        detail={detail}
+        disabled={false}
+        pending={false}
+        onAction={vi.fn()}
+      />
+    </App>,
   );
   expect(await screen.findByText("Reminders unavailable")).toBeVisible();
   expect(screen.getByRole("button", { name: "Cast" })).toBeEnabled();
@@ -485,8 +448,8 @@ it("retries unavailable reminders without disabling direct Cast and renders only
     screen.getByText("Controlled · The controller chooses your actions").parentElement,
   ).toBe(screen.getByText("Check · DC 8 flat check").parentElement);
   expect(screen.queryByText("Choose target geometry")).toBeNull();
-  view.unmount();
-  client.clear();
+  expect(encounterCastingReminders).toHaveBeenCalledTimes(2);
+  expect(screen.queryByText("Reminders unavailable")).toBeNull();
 });
 
 it("retains exact-spell reminders through use-count refresh and shows errors without losing the previous reminder", async () => {
@@ -502,15 +465,7 @@ it("retains exact-spell reminders through use-count refresh and shows errors wit
       state: { kind: "uses", remaining: 2, maximum: 3, interval: "day" },
     },
   ];
-  participant.spellcasting!.spells = [
-    {
-      navigation: detail.selected,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    },
-  ];
+  participant.spellcasting!.spells = [fireball(detail.selected)];
   const initial: Awaited<ReturnType<typeof encounterCastingReminders>> = {
     advisories: [
       {
@@ -520,33 +475,13 @@ it("retains exact-spell reminders through use-count refresh and shows errors wit
       },
     ],
   };
-  let reject: (reason: Error) => void = () => {};
+  const refresh = deferred<Reminders>();
   vi.mocked(encounterCastingReminders)
-    .mockReset()
+
     .mockResolvedValueOnce(initial)
-    .mockImplementationOnce(
-      () =>
-        new Promise((_resolve, fail) => {
-          reject = fail;
-        }),
-    )
+    .mockReturnValueOnce(refresh.promise)
     .mockResolvedValueOnce({ ...initial, advisories: [] });
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = (current: typeof participant) => (
-    <QueryClientProvider client={client}>
-      <App>
-        <EncounterSpellControls
-          encounterRevision={current.revision}
-          encounterRef="encounter"
-          participant={current}
-          detail={detail}
-          disabled={false}
-          pending={false}
-          onAction={vi.fn()}
-        />
-      </App>
-    </QueryClientProvider>
-  );
+  const view = (current: typeof participant) => reminderControls(current, detail);
   const { rerender } = render(view(participant));
   const label = "Stupefied · DC 6 flat check or the spell is disrupted";
   const reminder = await screen.findByText(label);
@@ -564,12 +499,13 @@ it("retains exact-spell reminders through use-count refresh and shows errors wit
   );
   await waitFor(() => expect(encounterCastingReminders).toHaveBeenCalledTimes(2));
   expect(screen.getByText(label)).toBe(reminder);
-  await act(async () => reject(new Error("Unavailable")));
+  await act(async () => refresh.reject(new Error("Unavailable")));
   expect(await screen.findByText("Reminders unavailable")).toBeVisible();
   expect(screen.getByText(label)).toBe(reminder);
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await waitFor(() => expect(screen.queryByText(label)).toBeNull());
-  client.clear();
+  expect(encounterCastingReminders).toHaveBeenCalledTimes(3);
+  expect(screen.queryByText("Reminders unavailable")).toBeNull();
 });
 
 it("retires a stale casting DC after a source option changes even when replacement advice fails", async () => {
@@ -577,15 +513,7 @@ it("retires a stale casting DC after a source option changes even when replaceme
   detail.presentation.body = { kind: "spell", value: spellFixture() };
   detail.selected.spell_rank = 3;
   const participant = resourceParticipant();
-  participant.spellcasting!.spells = [
-    {
-      navigation: detail.selected,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    },
-  ];
+  participant.spellcasting!.spells = [fireball(detail.selected)];
   const option = {
     label: "Incurable Curse",
     navigation: {
@@ -608,9 +536,9 @@ it("retires a stale casting DC after a source option changes even when replaceme
     },
   } satisfies NonNullable<EncounterParticipantView["ability_states"]>[number];
   participant.ability_states = [option];
-  let rejectRefresh: (reason: Error) => void = () => {};
+  const refresh = deferred<Reminders>();
   vi.mocked(encounterCastingReminders)
-    .mockReset()
+
     .mockResolvedValueOnce({
       advisories: [
         {
@@ -620,29 +548,9 @@ it("retires a stale casting DC after a source option changes even when replaceme
         },
       ],
     })
-    .mockImplementationOnce(
-      () =>
-        new Promise((_resolve, reject) => {
-          rejectRefresh = reject;
-        }),
-    );
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = (current: typeof participant) => (
-    <QueryClientProvider client={client}>
-      <App>
-        <EncounterSpellControls
-          encounterRevision={current.revision}
-          encounterRef="encounter"
-          participant={current}
-          detail={detail}
-          disabled={false}
-          pending={false}
-          onAction={vi.fn()}
-        />
-      </App>
-    </QueryClientProvider>
-  );
-  const { rerender, unmount } = render(view(participant));
+    .mockReturnValueOnce(refresh.promise);
+  const view = (current: typeof participant) => reminderControls(current, detail);
+  const { rerender } = render(view(participant));
   const oldText = "Stupefied · DC 6 flat check or the spell is disrupted";
   await screen.findByText(oldText);
   const cast = screen.getByRole("button", { name: "Cast" });
@@ -660,13 +568,11 @@ it("retires a stale casting DC after a source option changes even when replaceme
   );
   expect(screen.queryByText(oldText)).toBeNull();
   await waitFor(() => expect(encounterCastingReminders).toHaveBeenCalledTimes(2));
-  await act(async () => rejectRefresh(new Error("Unavailable")));
+  await act(async () => refresh.reject(new Error("Unavailable")));
   expect(await screen.findByText("Reminders unavailable")).toBeVisible();
   expect(screen.queryByText(oldText)).toBeNull();
   expect(screen.getByRole("button", { name: "Cast" })).toBe(cast);
   expect(cast).toBeEnabled();
-  unmount();
-  client.clear();
 });
 
 it("refreshes condition reminders on the encounter revision without changing the Cast anchor", async () => {
@@ -688,19 +594,10 @@ it("refreshes condition reminders on the encounter revision without changing the
     grabbed,
     { ...grabbed, condition_id: 2, name: "Stupefied", value: 1 },
   ];
-  participant.spellcasting!.spells = [
-    {
-      navigation: detail.selected,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    },
-  ];
-  type Reminders = Awaited<ReturnType<typeof encounterCastingReminders>>;
-  let finishRefresh: (result: Reminders) => void = () => {};
+  participant.spellcasting!.spells = [fireball(detail.selected)];
+  const refresh = deferred<Reminders>();
   vi.mocked(encounterCastingReminders)
-    .mockReset()
+
     .mockResolvedValueOnce({
       advisories: [
         {
@@ -710,29 +607,10 @@ it("refreshes condition reminders on the encounter revision without changing the
         },
       ],
     })
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finishRefresh = resolve;
-        }),
-    );
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const view = (current: typeof participant, revision: number) => (
-    <QueryClientProvider client={client}>
-      <App>
-        <EncounterSpellControls
-          encounterRevision={revision}
-          encounterRef="encounter"
-          participant={current}
-          detail={detail}
-          disabled={false}
-          pending={false}
-          onAction={vi.fn()}
-        />
-      </App>
-    </QueryClientProvider>
-  );
-  const { rerender, unmount } = render(view(participant, 1));
+    .mockReturnValueOnce(refresh.promise);
+  const view = (current: typeof participant, revision: number) =>
+    reminderControls(current, detail, revision);
+  const { rerender } = render(view(participant, 1));
   const oldText = "Grabbed, Stupefied · DC 6 flat check or the spell is disrupted";
   await screen.findByText(oldText);
   const castButton = screen.getByRole("button", { name: "Cast" });
@@ -741,7 +619,7 @@ it("refreshes condition reminders on the encounter revision without changing the
   expect(screen.queryByText(oldText)).toBeNull();
   await waitFor(() => expect(encounterCastingReminders).toHaveBeenCalledTimes(2));
   await act(async () =>
-    finishRefresh({
+    refresh.resolve({
       advisories: [
         {
           source: "condition",
@@ -756,8 +634,6 @@ it("refreshes condition reminders on the encounter revision without changing the
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "Cast" })).toBe(castButton);
   expect(castButton).toBeEnabled();
-  unmount();
-  client.clear();
 });
 
 it.each(["participant", "selection", "generation"])(
@@ -767,13 +643,7 @@ it.each(["participant", "selection", "generation"])(
     detail.presentation.body = { kind: "spell", value: spellFixture() };
     detail.selected.spell_rank = 3;
     const participant = resourceParticipant();
-    const spell = {
-      navigation: detail.selected,
-      entry_id: "entry",
-      title: "Fireball",
-      expended: null,
-      ranks: [{ rank: 3, resource_key: "rank3", unavailable_reason: null }],
-    };
+    const spell = fireball(detail.selected);
     participant.spellcasting!.spells = [spell];
     const initial: Awaited<ReturnType<typeof encounterCastingReminders>> = {
       advisories: [
@@ -781,26 +651,12 @@ it.each(["participant", "selection", "generation"])(
       ],
     };
     vi.mocked(encounterCastingReminders)
-      .mockReset()
+
       .mockResolvedValueOnce(initial)
       .mockImplementationOnce(() => new Promise(() => {}));
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const view = (current: typeof participant, document: typeof detail) => (
-      <QueryClientProvider client={client}>
-        <App>
-          <EncounterSpellControls
-            encounterRevision={1}
-            encounterRef="encounter"
-            participant={current}
-            detail={document}
-            disabled={false}
-            pending={false}
-            onAction={vi.fn()}
-          />
-        </App>
-      </QueryClientProvider>
-    );
-    const { rerender, unmount } = render(view(participant, detail));
+    const view = (current: typeof participant, document: typeof detail) =>
+      reminderControls(current, document, 1);
+    const { rerender } = render(view(participant, detail));
     await screen.findByText("Old · Old participant reminder");
     const selected =
       changed === "selection"
@@ -823,8 +679,13 @@ it.each(["participant", "selection", "generation"])(
     };
     rerender(view(nextParticipant, nextDetail));
     expect(screen.queryByText("Old · Old participant reminder")).toBeNull();
-    unmount();
-    client.clear();
+    expect(screen.getByRole("button", { name: "Cast" })).toBeEnabled();
+    await waitFor(() =>
+      expect(encounterCastingReminders).toHaveBeenNthCalledWith(2, "encounter", {
+        participant_key: nextParticipant.participant_key,
+        selection: selected,
+      }),
+    );
   },
 );
 
@@ -855,5 +716,12 @@ it("keeps a known saved outcome inside the resource editor after its refresh fai
     "Saved, but the encounter could not refresh",
   );
   expect(screen.queryByText("Resource change could not be confirmed")).toBeNull();
-  expect(props.onAction).toHaveBeenCalledOnce();
+  expect(props.onAction).toHaveBeenCalledExactlyOnceWith(
+    {
+      kind: "set_entry_resources",
+      entry_id: "entry",
+      remaining: { rank3: 3, rank4: 3 },
+    },
+    7,
+  );
 });

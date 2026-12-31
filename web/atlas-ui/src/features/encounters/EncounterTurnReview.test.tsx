@@ -69,6 +69,7 @@ function setup() {
 }
 it("shows only the current notification and the ordinary close affordance", () => {
   const { onCancel } = setup();
+  expect(screen.getByText("Condition")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Latest" })).toBeVisible();
   expect(
     screen.queryByRole("combobox", { name: "Outgoing turn" }),
@@ -110,10 +111,14 @@ it("keeps removed participants' original identity and sources accessible without
       />
     </ConfigProvider>,
   );
+  expect(screen.getByRole("heading", { name: "Latest" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Persistent damage" })).toBeNull();
   expect(screen.getByText("Participant removed")).toBeInTheDocument();
   expect(screen.getByText("Persistent Damage · 1d6 fire")).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: /Recover|Apply persistent damage/ }),
+    screen.queryByRole("button", {
+      name: /recovery|^Apply .*damage|clear fire effect|roll fire damage/i,
+    }),
   ).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Close" }));
   expect(onCancel).toHaveBeenCalledOnce();
@@ -216,6 +221,7 @@ it("shows the supplied current Frightened value without guessing an unavailable 
   expect(screen.getByRole("heading", { name: "Frightened 2" })).toBeVisible();
   view.rerender(renderValue(null));
   expect(screen.getByRole("heading", { name: "Frightened" })).toBeVisible();
+  expect(screen.queryByRole("heading", { name: "Frightened 2" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Frightened 0" })).toBeNull();
 });
 
@@ -264,16 +270,19 @@ it("offers optional tracker removal and keeps its confirmed result with focus", 
 
 it("shows the incoming actor and only start reminders during the start phase", () => {
   const { props, view } = setup();
-  view.rerender(
+  const onRemoveTracker = vi.fn().mockResolvedValue(undefined);
+  const incoming = (boundaryKey: string) => (
     <ConfigProvider theme={{ token: { motion: false } }}>
       <EncounterTurnReview
         {...props}
         event="start"
+        boundaryKey={boundaryKey}
         data={{
           ...props.data,
           incoming: {
             ...props.data.outgoing!,
             event: "start",
+            boundary_key: boundaryKey,
             participant_key: "dragon",
             participant_name: "Green Dragon",
             round_number: 3,
@@ -288,10 +297,11 @@ it("shows the incoming actor and only start reminders during the start phase", (
             ],
           },
         }}
-        onRemoveTracker={vi.fn()}
+        onRemoveTracker={onRemoveTracker}
       />
-    </ConfigProvider>,
+    </ConfigProvider>
   );
+  view.rerender(incoming("latest"));
   expect(screen.getByRole("heading", { name: "Green Dragon" })).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Latest" })).toBeNull();
   expect(screen.queryByText("Condition")).toBeNull();
@@ -299,4 +309,12 @@ it("shows the incoming actor and only start reminders during the start phase", (
   expect(
     screen.getByRole("button", { name: "Remove tracker Breath from Green Dragon" }),
   ).toHaveTextContent("Remove");
+  view.rerender(incoming("dragon-start"));
+  fireEvent.click(
+    screen.getByRole("button", { name: "Remove tracker Breath from Green Dragon" }),
+  );
+  expect(onRemoveTracker).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ participant_key: "dragon", tracker_key: "breath" }),
+    "dragon-start",
+  );
 });

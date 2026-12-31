@@ -104,6 +104,7 @@ it("keeps an ungranted reaction visible before the first turn and tracks an expl
   await waitFor(() =>
     expect(onChange).toHaveBeenLastCalledWith({ kind: "spend", resource: "reaction" }),
   );
+  expect(onChange).toHaveBeenCalledTimes(2);
 });
 
 it("keeps a restricted granted reaction focusable without permitting spending", async () => {
@@ -197,6 +198,7 @@ it("spends only on explicit input and retains the recorded allowance and start r
   );
   expect(onChange).not.toHaveBeenCalled();
   const availableAction = screen.getByRole("button", { name: "Spend action 1" });
+  expect(availableAction).toHaveAttribute("aria-pressed", "true");
   expect(availableAction).toHaveClass("ant-btn-color-primary", "ant-btn-variant-solid");
   fireEvent.click(availableAction);
   await waitFor(() =>
@@ -254,6 +256,13 @@ it("keeps an off-turn reaction usable and distinguishes spent stock from a condi
   expect(reaction.querySelector('[data-atlas-action-glyph="reaction"]')).not.toBeNull();
   expect(reaction).toBeEnabled();
   expect(screen.getByText("Cannot react · Stunned")).toBeVisible();
+  fireEvent.click(reaction);
+  await waitFor(() =>
+    expect(onChange).toHaveBeenNthCalledWith(2, {
+      kind: "restore",
+      resource: "reaction",
+    }),
+  );
 });
 it("shows mid-turn Quickened as a forecast rather than another current action", () => {
   const current = value();
@@ -280,6 +289,8 @@ it("shows mid-turn Quickened as a forecast rather than another current action", 
     "aria-pressed",
     "false",
   );
+  expect(screen.getByText("4 actions")).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Spend action 4" })).toBeNull();
   expect(screen.getByText("Next turn")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Spend extra action 1" })).toBeNull();
 });
@@ -348,6 +359,11 @@ it("keeps unavailable actions honest and does not show a successful spend after 
     />,
   );
   expect(screen.getByRole("button", { name: "Spend action 1" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Spend action 1" }));
+  expect(onChange).toHaveBeenCalledExactlyOnceWith({
+    kind: "spend",
+    resource: "action",
+  });
 });
 it("explains a modified allowance without duplicating chip controls or confusing the next turn", async () => {
   const initial = value(),
@@ -436,7 +452,7 @@ it("keeps extra action directly toggleable with its visible restriction and no s
   expect(screen.queryByText("Ordinary remaining")).toBeNull();
 });
 
-it("keeps an unmodified three-action allowance plain while chips spend and restore", () => {
+it("keeps an unmodified three-action allowance plain with enabled Spend and Restore controls", () => {
   const initial = {
     ...value(),
     regular_total: 3,
@@ -516,7 +532,17 @@ it("opens the retained Stunned rules without restoring a cleared condition or sp
   fireEvent.click(link);
   expect(onReference).toHaveBeenCalledWith("conditionitems:dfCMdR4wnpbYNTix", link);
   expect(onChange).not.toHaveBeenCalled();
+  let prevented: boolean | undefined;
+  document.addEventListener(
+    "click",
+    (event) => {
+      prevented = event.defaultPrevented;
+      event.preventDefault();
+    },
+    { once: true },
+  );
   fireEvent.click(link, { ctrlKey: true });
+  expect(prevented).toBe(false);
   expect(onReference).toHaveBeenCalledTimes(1);
 });
 
