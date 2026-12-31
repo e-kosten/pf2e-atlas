@@ -1359,23 +1359,33 @@ mod condition_scope_tests {
         let scope = ConditionScope::SelectedParticipants {
             participant_keys: vec!["observer".into()],
         };
+        let mut accepted = Vec::new();
         for condition in super::super::conditions::condition_catalog().conditions {
-            let accepts = validate_condition_parameters(
+            match validate_condition_parameters(
                 Some(&condition.condition_ref),
                 &scope,
                 &ConditionExtraAction::Unspecified,
-            )
-            .is_ok();
-            assert_eq!(
-                accepts,
-                matches!(
-                    condition.name.as_str(),
-                    "Off-Guard" | "Concealed" | "Hidden" | "Undetected" | "Unnoticed"
+            ) {
+                Ok(()) => accepted.push(condition.name),
+                Err(error) => assert_eq!(
+                    error.into_app_error().code,
+                    AppErrorCode::InvalidRequest,
+                    "{}",
+                    condition.name
                 ),
-                "{}",
-                condition.name
-            );
+            }
         }
+        accepted.sort();
+        assert_eq!(
+            accepted,
+            [
+                "Concealed",
+                "Hidden",
+                "Off-Guard",
+                "Undetected",
+                "Unnoticed"
+            ]
+        );
     }
 }
 
@@ -1435,11 +1445,15 @@ mod immunity_override_tests {
             .iter()
             .find(|condition| condition.name == "Unconscious")
             .unwrap();
-        assert!(
-            validate_condition_subject(&context, Some(&condition.condition_ref), false).is_err()
-        );
-        assert!(validate_condition_subject(&context, Some(&condition.condition_ref), true).is_ok());
         assert_eq!(context.participant.note, None);
+        assert_eq!(
+            validate_condition_subject(&context, Some(&condition.condition_ref), false)
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
+        );
+        validate_condition_subject(&context, Some(&condition.condition_ref), true).unwrap();
     }
 }
 
