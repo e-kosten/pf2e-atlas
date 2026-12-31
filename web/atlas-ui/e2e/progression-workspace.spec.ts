@@ -43,6 +43,16 @@ async function simulateLaterMedicinePage(page: Page) {
       if (view.result.kind !== "overview")
         throw new Error("Expected a subject overview");
       const outgoing = view.result.outgoing;
+      if (
+        !outgoing.dependents
+          .slice(12)
+          .some(
+            ({ navigation }) => navigation.record_key === "feats-srd:qOGD3K8VlQAAjsWy",
+          )
+      )
+        throw new Error(
+          "Expected Intensified Element Stance on the later Medicine page",
+        );
       continuations.set(visit, {
         links: [],
         dependents: outgoing.dependents.slice(12),
@@ -229,6 +239,7 @@ test("regrouping a completed skill keeps the focused occurrence in view", async 
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 700 });
+  const requested = Promise.withResolvers<void>();
   const held = Promise.withResolvers<void>();
   await page.route("**/api/progression/subject", async (route) => {
     const { read } = route.request().postDataJSON();
@@ -236,8 +247,10 @@ test("regrouping a completed skill keeps the focused occurrence in view", async 
       read.kind === "connections" &&
       read.direction === "incoming" &&
       read.offset === 200
-    )
+    ) {
+      requested.resolve();
       await held.promise;
+    }
     await route.continue().catch(() => {});
   });
   try {
@@ -260,6 +273,7 @@ test("regrouping a completed skill keeps the focused occurrence in view", async 
       element.focus({ preventScroll: true });
     });
     await expect(link).toBeFocused();
+    await requested.promise;
     const before = await top();
     held.resolve();
     const heading = page.getByRole("heading", {
@@ -378,19 +392,30 @@ test("keeps earlier relationship facts when a skill continuation adds another ro
     name: "Available through",
     exact: true,
   });
-  const rows = providers.getByRole("listitem");
-  const firstFact = rows.first().getByRole("link").first();
-  await expect(firstFact).toBeVisible();
-  const original = await firstFact.getAttribute("href");
-  expect(original).toBeTruthy();
-  resume.resolve();
+  const expectProviders = async () => {
+    for (const [label, record] of [
+      ["Bones", "classfeatures:IaxmCkdsPlA52spu"],
+      ["Centaur Lore", "feats-srd:tymFMTQHBXwdUoUg"],
+    ] as const) {
+      const link = providers.getByRole("link", { name: label, exact: true });
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute(
+        "href",
+        "/characters/progression?record=" + encodeURIComponent(record),
+      );
+    }
+  };
+  try {
+    await expectProviders();
+  } finally {
+    resume.resolve();
+  }
   await expect(
     page
       .getByRole("region", { name: "Granted by" })
       .getByText("Declares a grant", { exact: true }),
   ).toBeVisible();
-  await expect(firstFact).toBeVisible();
-  expect(await firstFact.getAttribute("href")).toBe(original);
+  await expectProviders();
 });
 
 test("opens short browse directories in one step", async ({ page }) => {
@@ -941,22 +966,22 @@ test("keeps Results visible until a typed graph is ready", async ({ page }) => {
 test("keeps finder text and focus while the first reference generation loads", async ({
   page,
 }) => {
-  let release!: () => void;
-  const ready = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const requested = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
   await page.route("**/api/readiness", async (route) => {
+    requested.resolve();
     const response = await route.fetch();
-    await ready;
+    await release.promise;
     await route.fulfill({ response });
   });
   const finder = page.getByRole("textbox", { name: "Find a progression subject" });
   try {
     await page.goto("/characters/progression", { waitUntil: "domcontentloaded" });
+    await requested.promise;
     await finder.fill("Trained Medicine");
     await expect(finder).toBeFocused();
   } finally {
-    release();
+    release.resolve();
   }
   await expect(page).toHaveURL(/q=Trained\+Medicine$/);
   await expect(finder).toHaveValue("Trained Medicine");
@@ -1128,7 +1153,7 @@ test("opens a scheduled class feat in Progression and returns to the class", asy
   await page.goBack();
   await expect(
     secondLevel.getByRole("link", { name: "Class feat · Level 2" }),
-  ).toBeVisible();
+  ).toBeFocused();
 });
 
 test("browses Adopted Ancestry by ancestry and preserves conditional feat access", async ({
@@ -1170,10 +1195,9 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
       .filter({ hasText: "Current path" })
       .getByRole("link", { name: "Adopted Ancestry", exact: true }),
   ).toHaveCount(1);
-  await expect(choices.getByRole("link", { name: "Elf", exact: true })).toBeVisible();
   await expect(page.getByRole("radio", { name: "Graph" })).toBeEnabled();
   await page.reload();
-  await expect(choices.getByRole("link", { name: "Elf", exact: true })).toBeVisible();
+  await expect(elf).toBeVisible();
   await expect(page.getByRole("link", { name: "View general choice" })).toHaveCount(0);
   await elf.click();
   await expect(page).toHaveURL(/[?&]pool=.+&scope=.+&view=list/);
@@ -1585,8 +1609,12 @@ test("shares first connection reads with the List while keeping their failure lo
     await expect(graph).toHaveCount(0);
     await section.getByRole("button", { name: "Retry", exact: true }).click();
     await expect.poll(() => connectionRequests).toBe(2);
-  } finally {
+    await expect(section.getByRole("alert")).toHaveCount(0);
+    await expect(
+      page.getByRole("heading", { name: "Advancement by level" }),
+    ).toBeVisible();
     expect(reads).not.toContain("feat_groups");
+  } finally {
     releaseConnection.resolve();
   }
 });
@@ -2564,9 +2592,9 @@ test("prepares the expired catalog before leaving its class, without preloading 
   await expect(
     members.getByRole("link", { name: "Eternal Boost", exact: true }),
   ).toBeVisible();
-  await page.clock.fastForward(301_000);
   await page.getByRole("link", { name: "Back to results" }).click();
   await expect(summoner).toBeFocused();
+  await page.clock.fastForward(301_000);
   const requested = Promise.withResolvers<void>();
   const release = Promise.withResolvers<void>();
   let membersRequested = 0;
@@ -2629,10 +2657,10 @@ test("typed continuations retain rows on retryable errors and clear a stale gene
   const record = leads
     .getByRole("link", { name: "Battle Medicine", exact: true })
     .first();
+  const retry = page.getByRole("button", { name: "Retry", exact: true });
+  await expect(retry).toBeVisible();
   await expect(record).toBeVisible();
-
-  await expect(record).toBeVisible();
-  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await retry.click();
   await expect(
     page.getByRole("button", { name: "Refresh reference data" }),
   ).toBeVisible();
@@ -3050,11 +3078,19 @@ test("Back restores a later connection page after the query cache expires", asyn
   await page.getByRole("link", { name: "Search", exact: true }).first().click();
   await expect(page).not.toHaveURL(/characters\/progression/);
   await page.clock.fastForward(305_000);
+  // The opener saves its outgoing pages with the visit. Only the overview
+  // needs to be requested again to restore that saved page after expiry.
+  const restored = page.waitForRequest((request) => {
+    if (!request.url().endsWith("/api/progression/subject")) return false;
+    const { read, key } = request.postDataJSON();
+    return read.kind === "overview" && key.includes('"name":"Medicine"');
+  });
   await page.goBack();
   await expect(
     page.getByRole("heading", { name: "Intensified Element Stance", level: 1 }),
   ).toBeVisible();
   await page.goBack();
+  await restored;
   await expect(opener).toBeFocused();
 });
 
