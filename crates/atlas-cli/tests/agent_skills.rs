@@ -1,14 +1,14 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::Value;
 
 #[test]
 fn doctor_reports_supported_targets() -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-doctor")?;
-    let output = atlas(&root)
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let output = atlas(root)
         .args(["agent", "skills", "doctor", "--json"])
         .output()?;
 
@@ -34,27 +34,15 @@ fn doctor_reports_supported_targets() -> Result<(), Box<dyn std::error::Error>> 
             .any(|target| target["target"] == "agents" && target["scope"] == "global")
     );
 
-    fs::remove_dir_all(root)?;
     Ok(())
 }
 
 #[test]
 fn installs_workspace_skill_and_reports_unchanged_second_run()
 -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-install")?;
-    let first = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--json",
-        ])
-        .output()?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let first = workspace_install(root).output()?;
 
     assert!(first.status.success());
     let skill_dir = root.join(".codex/skills/pf2e-atlas-cli");
@@ -65,32 +53,20 @@ fn installs_workspace_skill_and_reports_unchanged_second_run()
     assert_eq!(result["action"], "install");
     assert_eq!(result["changed"], true);
 
-    let second = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--json",
-        ])
-        .output()?;
+    let second = workspace_install(root).output()?;
     assert!(second.status.success());
     let actual: Value = serde_json::from_slice(&second.stdout)?;
     let result = &ok_data(&actual)["results"][0];
     assert_eq!(result["action"], "unchanged");
     assert_eq!(result["changed"], false);
 
-    fs::remove_dir_all(root)?;
     Ok(())
 }
 
 #[test]
 fn differing_install_requires_force() -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-force")?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
     let skill_dir = root.join(".codex/skills/pf2e-atlas-cli");
     fs::create_dir_all(&skill_dir)?;
     fs::write(skill_dir.join("SKILL.md"), "edited")?;
@@ -99,38 +75,14 @@ fn differing_install_requires_force() -> Result<(), Box<dyn std::error::Error>> 
         r#"{"content_hash":"not-current"}"#,
     )?;
 
-    let output = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--json",
-        ])
-        .output()?;
+    let output = workspace_install(root).output()?;
     assert_eq!(output.status.code(), Some(3));
     let actual: Value = serde_json::from_slice(&output.stdout)?;
     assert_eq!(actual["status"], "error");
     assert_eq!(actual["error"]["code"], "install_failed");
 
-    let forced = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--force",
-            "--json",
-        ])
-        .output()?;
+    assert_eq!(fs::read_to_string(skill_dir.join("SKILL.md"))?, "edited");
+    let forced = workspace_install(root).arg("--force").output()?;
     assert!(forced.status.success());
     let installed_skill = fs::read_to_string(skill_dir.join("SKILL.md"))?;
     assert_eq!(
@@ -140,18 +92,18 @@ fn differing_install_requires_force() -> Result<(), Box<dyn std::error::Error>> 
         )?
     );
 
-    fs::remove_dir_all(root)?;
     Ok(())
 }
 
 #[test]
 fn force_reinstall_replaces_invalid_file_path() -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-invalid-file")?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
     let skill_path = root.join(".codex/skills/pf2e-atlas-cli");
     fs::create_dir_all(skill_path.parent().unwrap())?;
     fs::write(&skill_path, "not a directory")?;
 
-    let doctor = atlas(&root)
+    let doctor = atlas(root)
         .args([
             "agent",
             "skills",
@@ -169,64 +121,28 @@ fn force_reinstall_replaces_invalid_file_path() -> Result<(), Box<dyn std::error
     assert_eq!(target["status"], "installed_invalid");
     assert_eq!(target["action"], "reinstall");
 
-    let blocked = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--json",
-        ])
-        .output()?;
+    let blocked = workspace_install(root).output()?;
     assert_eq!(blocked.status.code(), Some(3));
 
-    let forced = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--force",
-            "--json",
-        ])
-        .output()?;
+    assert_eq!(fs::read_to_string(&skill_path)?, "not a directory");
+    let forced = workspace_install(root).arg("--force").output()?;
     assert!(forced.status.success());
     assert!(skill_path.join("SKILL.md").is_file());
 
-    fs::remove_dir_all(root)?;
     Ok(())
 }
 
 #[test]
 fn edited_installed_file_requires_force_even_when_manifest_matches()
 -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-stale-manifest")?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
     let skill_dir = root.join(".codex/skills/pf2e-atlas-cli");
-    let first = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--json",
-        ])
-        .output()?;
+    let first = workspace_install(root).output()?;
     assert!(first.status.success());
     fs::write(skill_dir.join("SKILL.md"), "locally edited")?;
 
-    let doctor = atlas(&root)
+    let doctor = atlas(root)
         .args([
             "agent",
             "skills",
@@ -244,30 +160,22 @@ fn edited_installed_file_requires_force_even_when_manifest_matches()
     assert_eq!(target["status"], "installed_different");
     assert_eq!(target["action"], "update");
 
-    let reinstall = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--json",
-        ])
-        .output()?;
+    let reinstall = workspace_install(root).output()?;
     assert_eq!(reinstall.status.code(), Some(3));
 
-    fs::remove_dir_all(root)?;
+    assert_eq!(
+        fs::read_to_string(skill_dir.join("SKILL.md"))?,
+        "locally edited"
+    );
     Ok(())
 }
 
 #[test]
 fn doctor_reports_workspace_global_shadowing() -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-shadowing")?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
     for scope in ["workspace", "global"] {
-        let output = atlas(&root)
+        let output = atlas(root)
             .args([
                 "agent", "skills", "install", "--target", "codex", "--scope", scope, "--yes",
                 "--json",
@@ -276,7 +184,7 @@ fn doctor_reports_workspace_global_shadowing() -> Result<(), Box<dyn std::error:
         assert!(output.status.success());
     }
 
-    let output = atlas(&root)
+    let output = atlas(root)
         .args(["agent", "skills", "doctor", "--target", "codex", "--json"])
         .output()?;
     assert!(output.status.success());
@@ -285,7 +193,6 @@ fn doctor_reports_workspace_global_shadowing() -> Result<(), Box<dyn std::error:
     assert_eq!(shadowing.len(), 1);
     assert_eq!(shadowing[0]["target"], "codex");
 
-    fs::remove_dir_all(root)?;
     Ok(())
 }
 
@@ -293,7 +200,8 @@ fn doctor_reports_workspace_global_shadowing() -> Result<(), Box<dyn std::error:
 #[test]
 fn force_install_writes_through_symlinked_skill_directory() -> Result<(), Box<dyn std::error::Error>>
 {
-    let root = temp_dir("atlas-skill-symlink")?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
     let real_skill_dir = root.join("real-skill");
     let link_parent = root.join(".codex/skills");
     let link_skill_dir = link_parent.join("pf2e-atlas-cli");
@@ -302,27 +210,13 @@ fn force_install_writes_through_symlinked_skill_directory() -> Result<(), Box<dy
     fs::write(real_skill_dir.join("old.txt"), "old")?;
     std::os::unix::fs::symlink(&real_skill_dir, &link_skill_dir)?;
 
-    let output = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--force",
-            "--json",
-        ])
-        .output()?;
+    let output = workspace_install(root).arg("--force").output()?;
 
     assert!(output.status.success());
     assert!(link_skill_dir.is_symlink());
     assert!(real_skill_dir.join("SKILL.md").is_file());
     assert!(!real_skill_dir.join("old.txt").exists());
 
-    fs::remove_dir_all(root)?;
     Ok(())
 }
 
@@ -330,28 +224,18 @@ fn force_install_writes_through_symlinked_skill_directory() -> Result<(), Box<dy
 #[test]
 fn symlinked_parent_requires_force_and_reports_resolved_path()
 -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-symlink-parent")?;
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
     let real_codex_dir = root.join("real-codex");
     let link_codex_dir = root.join(".codex");
     fs::create_dir_all(&real_codex_dir)?;
     std::os::unix::fs::symlink(&real_codex_dir, &link_codex_dir)?;
 
-    let blocked = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--json",
-        ])
-        .output()?;
+    let blocked = workspace_install(root).output()?;
     assert_eq!(blocked.status.code(), Some(3));
 
-    let doctor = atlas(&root)
+    assert!(!real_codex_dir.join("skills/pf2e-atlas-cli").exists());
+    let doctor = atlas(root)
         .args([
             "agent",
             "skills",
@@ -375,20 +259,7 @@ fn symlinked_parent_requires_force_and_reports_resolved_path()
             .contains("real-codex")
     );
 
-    let forced = atlas(&root)
-        .args([
-            "agent",
-            "skills",
-            "install",
-            "--target",
-            "codex",
-            "--scope",
-            "workspace",
-            "--yes",
-            "--force",
-            "--json",
-        ])
-        .output()?;
+    let forced = workspace_install(root).arg("--force").output()?;
     assert!(forced.status.success());
     assert!(
         real_codex_dir
@@ -396,7 +267,6 @@ fn symlinked_parent_requires_force_and_reports_resolved_path()
             .is_file()
     );
 
-    fs::remove_dir_all(root)?;
     Ok(())
 }
 
@@ -404,8 +274,9 @@ fn symlinked_parent_requires_force_and_reports_resolved_path()
 #[test]
 fn symlinked_missing_workspace_install_does_not_shadow_global()
 -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-symlink-no-shadow")?;
-    let global = atlas(&root)
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let global = atlas(root)
         .args([
             "agent", "skills", "install", "--target", "codex", "--scope", "global", "--yes",
             "--json",
@@ -418,7 +289,7 @@ fn symlinked_missing_workspace_install_does_not_shadow_global()
     fs::create_dir_all(&real_codex_dir)?;
     std::os::unix::fs::symlink(&real_codex_dir, &link_codex_dir)?;
 
-    let doctor = atlas(&root)
+    let doctor = atlas(root)
         .args(["agent", "skills", "doctor", "--target", "codex", "--json"])
         .output()?;
     assert!(doctor.status.success());
@@ -433,15 +304,15 @@ fn symlinked_missing_workspace_install_does_not_shadow_global()
             .any(|target| target["scope"] == "workspace" && target["status"] == "symlinked")
     );
 
-    fs::remove_dir_all(root)?;
     Ok(())
 }
 
 #[test]
 fn json_errors_cover_missing_confirmation_and_invalid_target()
 -> Result<(), Box<dyn std::error::Error>> {
-    let root = temp_dir("atlas-skill-json-errors")?;
-    let missing_yes = atlas(&root)
+    let temp = tempfile::tempdir()?;
+    let root = temp.path();
+    let missing_yes = atlas(root)
         .args([
             "agent",
             "skills",
@@ -457,7 +328,7 @@ fn json_errors_cover_missing_confirmation_and_invalid_target()
     let actual: Value = serde_json::from_slice(&missing_yes.stdout)?;
     assert_eq!(actual["error"]["code"], "invalid_input");
 
-    let invalid_target = atlas(&root)
+    let invalid_target = atlas(root)
         .args([
             "agent",
             "skills",
@@ -474,7 +345,7 @@ fn json_errors_cover_missing_confirmation_and_invalid_target()
     let actual: Value = serde_json::from_slice(&invalid_target.stdout)?;
     assert_eq!(actual["error"]["code"], "invalid_input");
 
-    fs::remove_dir_all(root)?;
+    assert!(!root.join(".codex/skills/pf2e-atlas-cli").exists());
     Ok(())
 }
 
@@ -541,9 +412,18 @@ fn ok_data(value: &Value) -> &Value {
     &value["data"]
 }
 
-fn temp_dir(name: &str) -> Result<PathBuf, Box<dyn std::error::Error>> {
-    let nanos = SystemTime::now().duration_since(UNIX_EPOCH)?.as_nanos();
-    let path = std::env::temp_dir().join(format!("{name}-{}-{nanos}", std::process::id()));
-    fs::create_dir_all(&path)?;
-    Ok(path)
+fn workspace_install(root: &Path) -> Command {
+    let mut command = atlas(root);
+    command.args([
+        "agent",
+        "skills",
+        "install",
+        "--target",
+        "codex",
+        "--scope",
+        "workspace",
+        "--yes",
+        "--json",
+    ]);
+    command
 }

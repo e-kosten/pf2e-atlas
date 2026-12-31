@@ -275,13 +275,12 @@ mod tests {
     #[test]
     fn unknown_fields_and_unsupported_syntax_fail() {
         for expression in ["missing.field == 2", "defenses.hp.maximum + 3 > 5"] {
-            assert!(
-                build_filter(&FilterOptions {
-                    where_expression: Some(expression.into()),
-                    ..Default::default()
-                })
-                .is_err()
-            );
+            let error = build_filter(&FilterOptions {
+                where_expression: Some(expression.into()),
+                ..Default::default()
+            })
+            .unwrap_err();
+            assert_eq!(error.code, AppErrorCode::FilterInvalid, "{expression}");
         }
     }
     #[test]
@@ -291,30 +290,47 @@ mod tests {
             linked_from_main_entry: vec!["Guardian".into()],
             ..Default::default()
         };
-        let plan = FilterPlan::parse(&options).unwrap();
-        assert_eq!(
-            plan.links
-                .iter()
-                .map(|link| link.reference)
-                .collect::<Vec<_>>(),
-            ["Armor", "Guardian"]
-        );
-        let predicate = plan
-            .finish(vec![
-                RecordKey::parse("actions:aaaaaaaaaaaaaaaa").unwrap();
-                2
-            ])
-            .unwrap();
-        let QueryExpression::AllOf { children } = predicate.unwrap().expression else {
-            panic!("expected AND")
-        };
-        assert!(
-            matches!(&children[0].expression, QueryExpression::Relationship {relationship} if relationship.direction == QueryRelationshipDirection::Incoming && relationship.include_contents)
-        );
-        assert!(
-            matches!(&children[1].expression, QueryExpression::Relationship {relationship} if relationship.direction == QueryRelationshipDirection::Outgoing && !relationship.include_contents)
-        );
-        assert_ne!(children[0].clause_id, children[1].clause_id);
+        let armor = RecordKey::parse("actions:aaaaaaaaaaaaaaaa").unwrap();
+        for guardian in [
+            armor.clone(),
+            RecordKey::parse("actions:bbbbbbbbbbbbbbbb").unwrap(),
+        ] {
+            let plan = FilterPlan::parse(&options).unwrap();
+            assert_eq!(
+                plan.links
+                    .iter()
+                    .map(|link| link.reference)
+                    .collect::<Vec<_>>(),
+                ["Armor", "Guardian"]
+            );
+            let predicate = plan.finish(vec![armor.clone(), guardian.clone()]).unwrap();
+            let QueryExpression::AllOf { children } = predicate.unwrap().expression else {
+                panic!("expected AND")
+            };
+            assert_eq!(children.len(), 2);
+            for (child, key, direction, contents) in [
+                (
+                    &children[0],
+                    &armor,
+                    QueryRelationshipDirection::Incoming,
+                    true,
+                ),
+                (
+                    &children[1],
+                    &guardian,
+                    QueryRelationshipDirection::Outgoing,
+                    false,
+                ),
+            ] {
+                let QueryExpression::Relationship { relationship } = &child.expression else {
+                    panic!("expected relationship for {key}")
+                };
+                assert_eq!(&relationship.selection.record_key, key);
+                assert_eq!(relationship.direction, direction);
+                assert_eq!(relationship.include_contents, contents);
+            }
+            assert_ne!(children[0].clause_id, children[1].clause_id);
+        }
     }
     #[test]
     fn print_filter_does_not_resolve_names() {

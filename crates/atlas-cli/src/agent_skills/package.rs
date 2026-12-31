@@ -233,7 +233,9 @@ mod tests {
     #[test]
     fn bundled_pf2e_skill_is_valid() {
         let package = bundled_skill("pf2e-atlas-cli").expect("skill exists");
-        package.validate().expect("skill validates");
-        assert_eq!(package.info().expect("info").files, vec!["SKILL.md"]);
+        assert_eq!(
+            package.info().expect("valid skill metadata").files,
+            vec!["SKILL.md"]
+        );
     }
 }
