@@ -419,6 +419,9 @@ function ConnectionRows({
             <small>
               {inbound ? "Incoming" : "Outgoing"} ·{" "}
               {connectionStyles[connectionTreatment(edge)].label}
+              {frame.branch &&
+                !frame.branch.shown.relations.has(edge.id) &&
+                " · Outside this branch"}
             </small>
           </span>
         </Button>
@@ -676,6 +679,10 @@ export function ConnectionChooser({
               <div className="progression-graph__source" key={inspectorRowKey(row)}>
                 <span>
                   {label} · Via {row.via}
+                  {frame.branch &&
+                    id &&
+                    !frame.branch.shown.items.has(id) &&
+                    " · Outside this branch"}
                 </span>
                 <Button
                   type="link"

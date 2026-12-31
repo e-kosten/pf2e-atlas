@@ -12,6 +12,9 @@ import {
   quickEntry,
   expectNoQuickEntry,
   closePicker as closeQuick,
+  exploreOpener,
+  exploreMenu,
+  expectExplore,
 } from "./progressionGraph";
 import { renderedContrast } from "./renderedContrast";
 import type { ProgressionSubjectRequest } from "../src/generated/atlas";
@@ -872,7 +875,7 @@ for (const ordered of [
       await expect(
         inspector(page).getByRole("group", { name: "Drawn paths" }).getByRole("button"),
       ).toHaveCount(2);
-      const member = action(page, "Explore from here");
+      const member = await exploreMenu(page);
       await expect(
         inspector(page).getByRole("link", { name: "Aminara", exact: true }),
       ).toHaveCount(0);
@@ -884,7 +887,7 @@ for (const ordered of [
       await expect(b).toHaveAttribute("href", /scope=/);
       expect(await a.getAttribute("href")).not.toBe(await b.getAttribute("href"));
       await page.keyboard.press("Escape");
-      await expect(member).toBeFocused();
+      await expect(exploreOpener(page)).toBeFocused();
       await inspector(page)
         .getByRole("group", { name: "Drawn paths" })
         .getByRole("button", { name: "Vindicator", exact: true })
@@ -1018,7 +1021,7 @@ async function sharedHumanFeats(page: Page, reverse = false) {
   await expect(
     paths.getByRole("button", { name: "Cultural Adaptability", exact: true }),
   ).toBeVisible();
-  await action(page, "Explore from here").click();
+  await (await exploreMenu(page)).click();
   const picker = page.getByRole("dialog", { name: "Choose a path" });
   await expect(picker.getByRole("link")).toHaveCount(2);
   for (const name of ["Human", "Cultural Adaptability"])
@@ -1039,9 +1042,7 @@ test("the supplier chosen after following a shared member survives reload", asyn
   await followPeer(page, "Adapted Cantrip");
   await expect(inspector(page)).toContainText("Through Human");
   await expectPeer(page, "Human feats");
-  await expect(
-    inspector(page).getByRole("link", { name: "Explore from here", exact: true }),
-  ).toHaveAttribute("href", /scope=/);
+  await expectExplore(page, /scope=/);
   await page.reload();
   await expect(
     inspector(page).getByRole("heading", { name: "Adapted Cantrip", exact: true }),

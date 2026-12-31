@@ -56,6 +56,7 @@ export function ProgressionConnectionDetails({
   retry,
   close,
   onScroll,
+  outsideBranch,
   onSelectEndpoint,
   rule,
   actions,
@@ -69,6 +70,7 @@ export function ProgressionConnectionDetails({
   retry: () => void;
   close: () => void;
   onScroll: () => void;
+  outsideBranch?: (id: string) => boolean;
   onSelectEndpoint: (id: string) => void;
   rule?: ReactNode;
   actions?: ReactNode;
@@ -126,11 +128,15 @@ export function ProgressionConnectionDetails({
                   key={id}
                   type="text"
                   size="small"
-                  aria-label={`Locate ${endpoint} in graph`}
+                  aria-label={
+                    outsideBranch?.(id)
+                      ? `Show ${endpoint} in full graph`
+                      : `Locate ${endpoint} in graph`
+                  }
                   icon={<LocateFixed size={14} aria-hidden="true" />}
                   onClick={() => onSelectEndpoint(id)}
                 >
-                  {endpoint}
+                  {outsideBranch?.(id) ? `Show ${endpoint} in full graph` : endpoint}
                 </Button>
               ) : null,
             )}

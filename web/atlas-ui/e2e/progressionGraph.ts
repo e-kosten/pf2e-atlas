@@ -135,3 +135,20 @@ export async function removePeer(page: Page, name: string) {
   if (needsConfirmation) await panel.getByRole("button", { name: /^Remove/ }).click();
   await expect(details).toBeHidden();
 }
+
+export function exploreOpener(page: Page) {
+  return page.locator('button[data-progression-path-trigger="pivot"]:visible');
+}
+export async function exploreMenu(page: Page) {
+  await exploreOpener(page).click();
+  return page.getByRole("menuitem", { name: "Explore from here", exact: true });
+}
+export async function exploreLink(page: Page) {
+  return (await exploreMenu(page)).getByRole("link", { name: "Explore from here" });
+}
+export async function expectExplore(page: Page, href: string | RegExp) {
+  const link = await exploreLink(page);
+  await expect(link).toHaveAttribute("href", href);
+  await link.press("Escape");
+  await expect(link).toBeHidden();
+}

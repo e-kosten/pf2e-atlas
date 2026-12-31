@@ -22,6 +22,7 @@ type Draft = {
   visit: Graph["visitKey"];
   model: NonNullable<Graph["frame"]>["graph"];
   selected: ReadonlySet<string>;
+  anchor?: string;
   opener: HTMLElement;
 };
 
@@ -45,6 +46,7 @@ export function useGraphRemovalMode({
     frame &&
     draft.visit === visitKey &&
     frame.graph === draft.model &&
+    frame.branch?.anchor === draft.anchor &&
     !staleError;
   if (draft && !valid) setDraft(undefined);
   const selected = valid ? draft.selected : undefined;
@@ -90,10 +92,17 @@ export function useGraphRemovalMode({
       if (!frame || batchPending || staleError) return;
       picker.close();
       cancelRemoval();
-      setDraft({ visit: visitKey, model: frame.graph, opener, selected: new Set() });
+      setDraft({
+        visit: visitKey,
+        model: frame.graph,
+        anchor: frame.branch?.anchor,
+        opener,
+        selected: new Set(),
+      });
     },
     check(id: string, checked: boolean) {
-      if (!valid || batchPending) return;
+      if (!valid || batchPending || (frame.branch && !frame.branch.shown.items.has(id)))
+        return;
       const selected = new Set(draft.selected);
       if (checked) selected.add(id);
       else selected.delete(id);

@@ -23,8 +23,10 @@ export function captureWorkspaceOpener(
   const section = key ? client.getQueryData<InfiniteData<unknown>>(key) : undefined;
   const scroller = progressionScroller(pane?.firstElementChild ?? pane);
   // The popover link is destroyed on navigation. Restore its persistent button.
-  const pathTrigger = trigger.closest<HTMLElement>("[data-progression-path-choice]")
-    ?.dataset.progressionPathChoice;
+  const pathTrigger =
+    trigger.dataset.progressionPathTrigger ??
+    trigger.closest<HTMLElement>("[data-progression-path-choice]")?.dataset
+      .progressionPathChoice;
   if (pathTrigger) return { pathTrigger, entry, scroll: scroller?.scrollTop };
   const input = trigger.closest<HTMLElement>("[data-progression-input]")?.dataset
     .progressionInput;

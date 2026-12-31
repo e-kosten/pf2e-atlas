@@ -1,5 +1,5 @@
 import type { ProgressionTarget } from "../../app/progressionLocation";
-import type { Arrival, GraphItem } from "./progressionGraphModel";
+import type { Arrival, GraphItem, GraphPath } from "./progressionGraphModel";
 import { sameTarget } from "./progressionContextQueries";
 import type { GraphVisitSnapshot } from "./progressionGraphSession";
 
@@ -62,6 +62,38 @@ export function unresolvedVisits(saved?: GraphVisitSnapshot) {
     return all.findIndex((a) => sameTarget(arrivalTarget(saved, a), target)) === index;
   });
   if (distinct.length > 1) return distinct;
+}
+
+// An explicit jump may cross between two occurrences of the same card.
+// Do not let the previous arrival win over the chosen connector.
+export function explicitVisit(
+  saved: GraphVisitSnapshot,
+  id: string,
+  path: GraphPath,
+): GraphVisitSnapshot["active"] {
+  const card = saved.frame?.canvas.items.get(id);
+  const evidence = path.evidence;
+  if (path.anchor === id) {
+    const offer =
+      path.inputOffer ??
+      (evidence?.kind === "offer" ? evidence.predecessor : evidence?.step.offer);
+    const arrival = card?.arrivals?.find((a) => a.step.offer === offer);
+    return {
+      anchor: id,
+      path: path.id,
+      target: path.owner,
+      offer: arrival?.step.offer,
+    };
+  }
+  const arrival =
+    evidence && card?.arrivals?.find((a) => a.step.offer === evidence.step.offer);
+  if (!arrival) return;
+  return {
+    anchor: id,
+    offer: arrival.step.offer,
+    target:
+      evidence.kind === "member" ? evidence.target : arrivalTarget(saved, arrival),
+  };
 }
 
 export function followVisit(

@@ -9,6 +9,9 @@ import {
   type RefObject,
 } from "react";
 import { ArrowLeft, Keyboard, Map as MapIcon, Search, Ellipsis } from "lucide-react";
+import { useGraphEdits } from "./progressionGraphEditContext";
+import { BranchControl, GraphExits, type ExitHandle } from "./GraphSteps";
+import { navigationCards as allCards } from "./progressionGraphNavigation";
 import { Dropdown } from "antd";
 import { hasActiveTooltip } from "../ui/AtlasTooltip";
 import { PaneIconButton } from "../ui/actions/PaneAction";
@@ -86,6 +89,13 @@ export function GraphNavigation({
   registerInput: () => void;
   restoreCardFocus: (el: HTMLElement) => void;
 }) {
+  const { graph, navigate, navigationBlocked } = useGraphEdits();
+  const exits = useRef<ExitHandle>(null);
+  const branch = graph.frame?.branch;
+  const catalog = useMemo(
+    () => (branch ? allCards(branch.full.layout) : cards),
+    [branch, cards],
+  );
   const map = useRef<MapIndicator>(null);
   const bounds = useMemo(() => overviewBounds(layout), [layout]);
   const [compact, setCompact] = useState(false);
@@ -188,6 +198,11 @@ export function GraphNavigation({
   function previous() {
     if (!views.previous) return;
     clear();
+    if ("selected" in views.previous) {
+      const previous = views.previous;
+      navigate({ id: previous.selected, anchor: previous.anchor, previous });
+      return;
+    }
     move(views.previous);
     views.pop();
     restoreFocus();
@@ -208,6 +223,10 @@ export function GraphNavigation({
   function choose(id: string) {
     if (!active) return;
     clear();
+    if (branch) {
+      navigate({ id, anchor: id }, active.center);
+      return;
+    }
     select(id);
     const next = camera.current?.read();
     if (next) views.remember(active.center, next.center);
@@ -218,6 +237,7 @@ export function GraphNavigation({
       latest.current = requestAnimationFrame(() => {
         latest.current = undefined;
         map.current?.update(viewport, size);
+        exits.current?.update(viewport, size);
         if (settled && size.width && size.height) {
           setCompact(size.width < 600 || size.height < 310);
           setOverflow((old) => clipped(bounds, viewport, size, old ? 1 : 14));
@@ -328,9 +348,38 @@ export function GraphNavigation({
             <Ellipsis size={17} />
           </button>
         </Dropdown>
+        <BranchControl />
       </div>
+      {!active && !help && !menuOpen && !navigationBlocked && (
+        <GraphExits
+          ref={exits}
+          camera={camera}
+          activeCard={views.activeCard}
+          map={!!visible}
+          restoreFocus={restoreFocus}
+          returnToCard={(id) => {
+            const node = cards.find((c) => c.id === id)?.node;
+            const controls = camera.current;
+            if (!node || !controls) return;
+            const start = controls.read().center;
+            registerInput();
+            controls.preview(node, 0);
+            views.remember(start, controls.read().center);
+            const target = host.current?.querySelector<HTMLButtonElement>(
+              `[data-graph-node="${CSS.escape(id)}"]`,
+            );
+            if (target) restoreCardFocus(target);
+          }}
+        />
+      )}
       {active && (
-        <GraphFind cards={cards} preview={preview} choose={choose} close={close} />
+        <GraphFind
+          cards={catalog}
+          shown={cards}
+          preview={preview}
+          choose={choose}
+          close={close}
+        />
       )}
       {visible && !active && (
         <GraphMinimap
@@ -378,7 +427,15 @@ export function GraphNavigation({
               Click the minimap to jump to a spot. Drag the outline or use the arrow
               keys to move around.
             </p>
-            <p>Previous view takes you back after a jump and keeps your selection.</p>
+            <p>
+              Isolate branch follows the paths through the selected card. Use Upstream
+              or Downstream to visit a connected card. Arrows at the edge point to cards
+              offscreen.
+            </p>
+            <p>
+              Previous view restores your framing. After a branch or connection jump, it
+              also restores your selection.
+            </p>
           </section>
           <section>
             <h3>Keyboard shortcuts</h3>

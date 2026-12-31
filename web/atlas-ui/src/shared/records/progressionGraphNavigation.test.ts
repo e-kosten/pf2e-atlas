@@ -7,6 +7,8 @@ import {
   mapProjection,
   navigationCards,
   neighbor,
+  cuePosition,
+  outsideSide,
   overviewBounds,
   viewAt,
 } from "./progressionGraphNavigation";
@@ -62,10 +64,37 @@ describe("graph navigation", () => {
     const larger = { width: 1200, height: 600 };
     expect(centerOf(viewAt(fit, larger), larger)).toEqual(fit);
   });
+  it("assigns a single physical edge only after the entire scaled card leaves the viewport", () => {
+    const bounds = { width: 200, height: 100 };
+    const side = (x: number, y: number) =>
+      outsideSide(
+        { position: { x, y }, size: { width: 10, height: 10 } },
+        { x: 10, y: 0, zoom: 2 },
+        bounds,
+      );
+    expect(side(-14, 1)).toBeUndefined();
+    expect(side(-16, 1)).toBe("left");
+    expect(side(96, 1)).toBe("right");
+    expect(side(5, -12)).toBe("top");
+    expect(side(5, 52)).toBe("bottom");
+    expect(side(105, 55)).toBe("right");
+    expect(side(105, 56)).toBe("bottom");
+  });
+  it("keeps edge cues clear of the selected card and map", () => {
+    const camera = { x: 0, y: 0, zoom: 1 };
+    expect(cuePosition("left", camera, size, [], false)).toBe(180);
+    expect(cuePosition("left", camera, size, [card("a", 12, 165)], false)).toBeLessThan(
+      140,
+    );
+    expect(
+      cuePosition("bottom", camera, { width: 420, height: 260 }, [], true),
+    ).toBeLessThan(160);
+  });
   it("retains ten distinct jumps and rejects callbacks from a previous drawing", () => {
+    const original = Symbol();
     const { result, rerender } = renderHook(
       ({ visit, drawing }) => useGraphViews(visit, drawing),
-      { initialProps: { visit: "a", drawing: layout } },
+      { initialProps: { visit: "a", drawing: original } },
     );
     const view = (x: number) => ({ x, y: 0, zoom: 1 });
     act(() => {
@@ -88,9 +117,9 @@ describe("graph navigation", () => {
       old.remember(view(2), view(3));
       old.setShowMap(true);
     });
-    rerender({ visit: "a", drawing: layout });
+    rerender({ visit: "a", drawing: original });
     expect(result.current.previous).toEqual(view(2));
-    const drawing = { ...layout };
+    const drawing = Symbol();
     rerender({ visit: "a", drawing });
     act(() => {
       old.remember(view(1), view(9));

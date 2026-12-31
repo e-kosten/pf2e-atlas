@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Arrival, GraphItem, GraphRelation } from "./progressionGraphModel";
 import {
   applyGraphOperation,
+  selectEntry,
   type GraphFrame,
   type GraphVisitSnapshot,
 } from "./progressionGraphTransition";
@@ -76,6 +77,18 @@ const saved: GraphVisitSnapshot = {
 };
 
 describe("reconciling a graph operation with the latest visit", () => {
+  it("rebinds a selected card to the exact chosen path and clears details for the old path", () => {
+    const first = { anchor: member, target, offer: "first", path: "first" };
+    const second = { ...first, offer: "second", path: "second" };
+    const current = { ...saved, active: first };
+    expect(selectEntry(current, member, root).active).toBe(first);
+    const next = selectEntry(current, member, root, routes[1].path, second);
+    expect(next.active).toEqual(second);
+    expect(next.relationship).toBeUndefined();
+    expect(next.bookmark?.entry).toEqual({ inspectorTop: 0 });
+    expect(next.undo).toBe(saved.undo);
+  });
+
   it.each([
     { name: "one provider remains", next: frame(routes.slice(1)), selected: member },
     { name: "last route removed", next: frame([]), selected: pool },

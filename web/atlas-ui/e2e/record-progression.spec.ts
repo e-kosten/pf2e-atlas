@@ -4,6 +4,9 @@ import {
   openQuick,
   drawGraph,
   graphCard,
+  exploreOpener,
+  expectExplore,
+  exploreLink,
 } from "./progressionGraph";
 import {
   catalogOffer,
@@ -1678,33 +1681,42 @@ test("traces one painted connector and preserves the graph view on selection", a
   const canvas = page.locator(".progression-graph__viewport");
   const paths = canvas.locator(".x6-edge path[stroke-width='1.5']");
   await expect(paths).toHaveCount(2);
-  const connectors = await paths.evaluateAll((elements) =>
-    elements.map((element) => {
-      const path = element as SVGPathElement;
-      const edge = path.closest(".x6-edge")!;
-      const { x, y } = path
-        .getPointAtLength(path.getTotalLength() / 2)
-        .matrixTransform(path.getScreenCTM()!);
-      return {
-        x,
-        y,
-        id: edge.getAttribute("data-cell-id"),
-        target: path.dataset.target,
-        path: path.getAttribute("d")!,
-      };
-    }),
-  );
-  const battleToMedic = connectors.find(({ target }) => target === `record:${MEDIC}`)!;
-  const camera = await graphCamera(canvas);
+  const readConnectors = () =>
+    paths.evaluateAll((elements) =>
+      elements.map((element) => {
+        const path = element as SVGPathElement;
+        const edge = path.closest(".x6-edge")!;
+        const { x, y } = path
+          .getPointAtLength(path.getTotalLength() / 2)
+          .matrixTransform(path.getScreenCTM()!);
+        return {
+          x,
+          y,
+          id: edge.getAttribute("data-cell-id"),
+          target: path.dataset.target,
+          path: path.getAttribute("d")!,
+        };
+      }),
+    );
+  const start = (await readConnectors()).find(
+    ({ target }) => target === `record:${MEDIC}`,
+  )!;
+  const beforeDrag = await graphCamera(canvas);
   const highlight = canvas.locator(".progression-graph__selected-connector");
   const card = (await canvas
     .getByRole("button", { name: "Medic Dedication, Level 2", exact: true })
     .boundingBox())!;
   await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
   await page.mouse.down();
-  await page.mouse.move(battleToMedic.x, battleToMedic.y, { steps: 5 });
+  await page.mouse.move(start.x, start.y, { steps: 5 });
   await page.mouse.up();
   await expect(highlight).toHaveCount(0);
+
+  // Dragging a card pans the drawing. Hit-test its new screen position.
+  const camera = await graphCamera(canvas);
+  expect(camera).not.toEqual(beforeDrag);
+  const connectors = await readConnectors();
+  const battleToMedic = connectors.find(({ id }) => id === start.id)!;
 
   // Select just beside the thin visible stroke.
   const pointer = { x: battleToMedic.x + 3, y: battleToMedic.y };
@@ -5869,9 +5881,7 @@ test("keeps the Iruxi fangs choice visible when following the requirement in rev
   await expect(
     inspector.getByRole("heading", { name: "Iruxi Armaments (Fangs)", exact: true }),
   ).toBeVisible();
-  await expect(
-    inspector.getByRole("link", { name: "Explore from here", exact: true }),
-  ).toHaveAttribute("href", /[?&]requirement=/);
+  await expectExplore(page, /[?&]requirement=/);
   const panel = await connections(page);
   await expect(
     panel.getByRole("button", { name: "Details for Iruxi Armaments" }),
@@ -6056,15 +6066,16 @@ test("embedded Graph separates Follow, a new root and a full-page inspection", a
     "href",
     recordHref(BATTLE_MEDICINE),
   );
-  const explore = inspector.getByRole("link", { name: "Explore from here" });
+  const explore = await exploreLink(page);
   await expect(explore).toHaveAttribute("href", /view=graph/);
   await explore.click();
-  await expect(explore).toHaveCount(0);
+  // The menu closes immediately. Its persistent opener goes away when the new subject commits.
+  await expect(exploreOpener(page)).toHaveCount(0);
   await expect(selected).toBeVisible();
   await expect(full).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
   await expect(page).toHaveURL(origin);
   await page.goBack();
-  await expect(explore).toBeVisible();
+  await expect(exploreOpener(page)).toBeFocused();
   await expect(full).toHaveAttribute("href", recordHref(BATTLE_MEDICINE));
   await expect(selected).toBeVisible();
   await full.click();

@@ -1,6 +1,10 @@
 export { prepareProgressionGraph } from "./progressionGraphSession";
 import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import type { ListTarget } from "./ProgressionListLayout";
+import type { GraphJump, JumpBookmark } from "./progressionGraphTransition";
+import { centerOf } from "./progressionGraphNavigation";
+import { isJoin } from "./progressionGraphModel";
+import { GraphSteps } from "./GraphSteps";
 import { useGraphViews } from "./useGraphViews";
 import { useProgressionGraphInspector } from "./useProgressionGraphInspector";
 import { ProgressionPoolLevel } from "./ProgressionLevelPicker";
@@ -15,7 +19,7 @@ import {
   trackProgressionReading,
 } from "./progressionScroller";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { GraphPathChooser } from "./GraphPathChooser";
+
 import { Button, Empty, Segmented } from "antd";
 
 import {
@@ -295,14 +299,18 @@ function GraphWorkspace({
     activeBody,
   );
   const { frame, selected, connector, relationship, layoutRequest } = graph;
-  const views = useGraphViews(visit, frame?.layout);
+  const views = useGraphViews(visit, frame?.reflowRevision ?? frame?.version);
   const [hidden, setHidden] = useState(false);
   const picker = useQuickPicker(graph);
   const generation =
     root.kind === "record" ? root.detail.artifact_generation : root.generation;
   const { selectionKey, upstream, downstream, retryInspection, inspectorFor } =
     useProgressionGraphInspector(graph);
-  const relationshipKey = relationship?.id;
+  const relationshipKey =
+    relationship?.kind === "connector"
+      ? JSON.stringify([relationship.id, relationship.uses])
+      : relationship?.id;
+  const jumping = useDelayedLoading(!!graph.jumpStatus?.pending);
   const layoutPending = layoutRequest?.status === "pending";
   const preparationError =
     graph.staleError ?? (!frame && !layoutPending ? graph.initialError : undefined);
@@ -405,6 +413,7 @@ function GraphWorkspace({
   const {
     registerCameraIntent,
     consumeExpansion,
+    notice,
     expansionOverflow,
     setExpansionOverflow,
     operate,
@@ -421,6 +430,12 @@ function GraphWorkspace({
     pendingTarget,
   });
   const removal = useGraphRemovalMode({ graph, operate, picker, cancelRemoval });
+  useLayoutEffect(() => {
+    if (removal.active || confirmation) graph.cancelJump();
+    const owner = activation?.pending?.trigger;
+    if (owner?.dataset.progressionPathTrigger === "pivot" && !owner.isConnected)
+      activation?.cancel();
+  });
   useLayoutEffect(() => {
     if (!ready) return;
     const panel = activeBody.current;
@@ -442,6 +457,14 @@ function GraphWorkspace({
     const subject = target.subject ?? graph.rootId;
     if (!target.explicit || (!frame.canvas.items.has(subject) && !graph.preview)) {
       pendingTarget.current = undefined;
+      return;
+    }
+    if (
+      frame.branch &&
+      frame.canvas.items.has(subject) &&
+      !frame.branch.shown.items.has(subject)
+    ) {
+      if (!graph.jumpStatus) navigate({ id: subject });
       return;
     }
     if (selected !== subject || relationship) {
@@ -696,8 +719,55 @@ function GraphWorkspace({
     );
   }
 
+  function navigate(command: GraphJump, from?: JumpBookmark["center"]) {
+    const viewport = activeBody.current?.querySelector<HTMLElement>(
+      ".progression-graph__viewport",
+    );
+    const camera = graph.getCamera();
+    if (!frame || !viewport || !camera || removal.active || confirmation) return;
+    registerCameraIntent();
+    const center =
+      from ??
+      centerOf(camera.viewport, {
+        width: viewport.clientWidth,
+        height: viewport.clientHeight,
+      });
+    graph.jump(command, center, (old, revision, boundary) => {
+      if (command.previous) views.pop();
+      else views.rememberJump(old, boundary);
+      const exiting = command.toggle && !command.anchor;
+      const restore =
+        command.previous?.center ?? (exiting ? old.fullCenter : undefined);
+      views.motion.current = {
+        revision,
+        center: restore,
+        relative:
+          command.previous?.anchor && command.previous.anchorPoint
+            ? { id: command.previous.anchor, ...command.previous.anchorPoint }
+            : undefined,
+        id: command.id,
+        focus: !restore || !!command.previous,
+        fit: command.toggle && !!command.anchor,
+      };
+      if (!command.locate) views.setActiveCard(command.id);
+    });
+  }
   function select(id: string, fromCard = false) {
-    if (selected === id && !relationship) return;
+    const item = frame?.canvas.items.get(id);
+    if (
+      fromCard &&
+      frame?.branch &&
+      item &&
+      !isJoin(item) &&
+      frame.branch.anchor !== id
+    ) {
+      navigate({ id, anchor: id });
+      return;
+    }
+    if (selected === id && !relationship) {
+      graph.cancelJump();
+      return;
+    }
     registerCameraIntent();
     entryBeforeConnection.current = undefined;
     returnToConnector.current = undefined;
@@ -786,11 +856,11 @@ function GraphWorkspace({
       return;
     }
     setHidden(false);
-    if (id === connector?.id) return;
+    if (id === connector?.id && !frame?.branch) return;
     registerCameraIntent();
     rememberConnectionOrigin(undefined, origin === "keyboard" ? id : undefined);
     enterConnection.current = origin === "keyboard" ? "keyboard" : undefined;
-    graph.selectConnector(id);
+    graph.selectConnector(id, true);
   }
 
   function focusEndpoint(id: string) {
@@ -909,7 +979,16 @@ function GraphWorkspace({
   const layoutProgress = layoutRequest?.orientation
     ? "Switching layout…"
     : "Arranging graph…";
-  const layoutFeedback = arrangingLayout ? (
+  const layoutFeedback = graph.jumpStatus?.retry ? (
+    <>
+      Couldn’t show branch.{" "}
+      <Button type="link" onClick={graph.jumpStatus.retry}>
+        Retry
+      </Button>
+    </>
+  ) : jumping ? (
+    "Arranging branch…"
+  ) : arrangingLayout ? (
     layoutProgress
   ) : layoutRequest?.status === "failed" ? (
     <>
@@ -918,6 +997,20 @@ function GraphWorkspace({
         Retry
       </Button>
     </>
+  ) : notice ? (
+    notice
+  ) : frame?.branch && frame.branch.anchor !== selected ? (
+    <Button
+      type="link"
+      size="small"
+      disabled={removal.active || !!confirmation}
+      onClick={() => {
+        if (frame.branch)
+          navigate({ id: frame.branch.anchor, anchor: frame.branch.anchor });
+      }}
+    >
+      Return to {frame.canvas.items.get(frame.branch.anchor)?.label}
+    </Button>
   ) : expansionOverflow ? (
     <>
       More entries off screen
@@ -1004,7 +1097,9 @@ function GraphWorkspace({
   const highlight =
     removal.effects ??
     confirmation?.effects ??
-    (!relationship ? supportingPaths(frame.canvas, selected) : undefined);
+    (!relationship
+      ? supportingPaths(frame.branch?.shown ?? frame.canvas, selected)
+      : undefined);
   const { explanation } = graph;
   const branchActions = (
     [
@@ -1048,7 +1143,25 @@ function GraphWorkspace({
           hidden={hidden}
           setHidden={setHidden}
           showInspector={showInspector}
-          undo={graph.undo}
+          undo={
+            graph.undo
+              ? () => {
+                  registerCameraIntent();
+                  const result = graph.undo?.();
+                  const viewport = activeBody.current?.querySelector<HTMLElement>(
+                    ".progression-graph__viewport",
+                  );
+                  if (result?.camera && viewport)
+                    views.motion.current = {
+                      revision: result.revision,
+                      center: centerOf(result.camera.viewport, {
+                        width: viewport.clientWidth,
+                        height: viewport.clientHeight,
+                      }),
+                    };
+                }
+              : undefined
+          }
           relayoutButton={relayoutButton}
           layoutPending={layoutPending}
           requestLayout={requestLayout}
@@ -1070,7 +1183,11 @@ function GraphWorkspace({
       }}
       onSelect={(id) => select(id, true)}
       onSelectConnector={selectConnector}
-      onCameraInput={registerCameraIntent}
+      onCameraInput={() => {
+        graph.cancelJump();
+        views.motion.current = undefined;
+        registerCameraIntent();
+      }}
       onExpansionOverflow={setExpansionOverflow}
       onCamera={(camera, settled) => {
         if (fullscreenActive.current === placement.fullscreen)
@@ -1156,7 +1273,21 @@ function GraphWorkspace({
               onClick={(event) => showReference(event, navigation)}
             />
           )}
-          <CardMenu id={selected} extra={branchActions} />
+          <CardMenu
+            key={JSON.stringify([
+              selected,
+              pivot,
+              graph.activeBinding?.offer,
+              graph.activeBinding?.path,
+              graph.ambiguous?.map((a) => a.step.offer),
+            ])}
+            pivot={pivot || undefined}
+            onPivot={(button) =>
+              graph.rememberBookmark({ entry: snapshotEntry(button) })
+            }
+            id={selected}
+            extra={branchActions}
+          />
         </div>
         {!explanation && (item.identity || item.level != null || item.rank != null) && (
           <div className="progression-graph__meta">
@@ -1173,6 +1304,7 @@ function GraphWorkspace({
               .join(" · ")}
           </div>
         )}
+        {!relationship && !graph.preview && <GraphSteps />}
         <div className="progression-graph__identity-actions">
           {!explanation && <SpellListBrowse action={item.spellSearch} />}
           {item.decision && (
@@ -1190,30 +1322,11 @@ function GraphWorkspace({
               Follow {item.decision.provider.label}
             </Button>
           )}
-          {pivot &&
-            (graph.ambiguous ? (
-              <GraphPathChooser
-                opener="pivot"
-                content={graph.ambiguous.map((a) => (
-                  <ProgressionSubjectLink
-                    key={a.step.offer}
-                    subject={a.target}
-                    mode="graph"
-                    label={item.label}
-                  >
-                    {a.label}
-                  </ProgressionSubjectLink>
-                ))}
-              >
-                <Button size="small" type="link" data-progression-path-trigger="pivot">
-                  Explore from here
-                </Button>
-              </GraphPathChooser>
-            ) : (
-              <ProgressionSubjectLink subject={pivot} mode="graph" label={item.label}>
-                Explore from here
-              </ProgressionSubjectLink>
-            ))}
+          {pivot && graph.preview && (
+            <ProgressionSubjectLink subject={pivot} mode="graph" label={item.label}>
+              Explore from here
+            </ProgressionSubjectLink>
+          )}
           <Button
             ref={backToGraphButton}
             type="text"
@@ -1371,7 +1484,12 @@ function GraphWorkspace({
             retry={graph.retryRelationship}
             close={() => closeConnection()}
             onScroll={onDetailScroll}
-            onSelectEndpoint={focusEndpoint}
+            outsideBranch={(id) => !!frame.branch && !frame.branch.shown.items.has(id)}
+            onSelectEndpoint={(id) =>
+              frame.branch && !frame.branch.shown.items.has(id)
+                ? navigate({ id, locate: true })
+                : focusEndpoint(id)
+            }
             rule={
               originalRule && connector ? (
                 <GraphRequirements
@@ -1430,6 +1548,8 @@ function GraphWorkspace({
             operate,
             readChoice: onReference,
             focusEndpoint,
+            navigate,
+            navigationBlocked: removal.active || !!confirmation,
             inspect: (id) => {
               setHidden(false);
               select(id);

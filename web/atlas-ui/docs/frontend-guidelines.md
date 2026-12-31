@@ -2257,6 +2257,9 @@ frame. Prepare the selected subject and mode before replacing a usable tab
 or view. Cancel preparation on departure.
 
 Titles and **Explore from here** change the subject in the current host.
+On drawn cards keep **Explore from here** in the inspector’s **⋯** menu.
+Use a native link for each distinct source and return focus to the menu
+button after Back. Keep the link in the preview for an undrawn choice.
 Keep native progression destinations and expose a separate Read action for
 each available record. In Explore, **Read document** and sibling tabs stay
 with the original selection. Omit duplicate Read and rules actions when the
@@ -2535,9 +2538,26 @@ find any drawn card, including a single slot or stack member, with **Find in
 graph**. Preview the match without changing selection. Escape restores the
 starting view unless the reader already moved the camera.
 
+Use **Isolate branch** to follow the paths through one drawn card. Keep all
+inputs to a visible ANY or ALL expression for context. Selecting another
+card changes the branch. Inspecting a line or reading a record leaves it
+in place. Count individual cards, including stack members and slots. Use
+the whole drawing for connection details, quick-add and edits. Warn when
+removal affects cards or connections outside the branch. Reveal the full
+graph if the reader removes the branch’s starting card or adds a connection
+that would otherwise be hidden. **Show full graph** returns to the previous
+framing with edits intact.
+
+**Upstream** and **Downstream** visit direct neighbors already drawn. Offer
+a chooser for multiple destinations or distinct source paths. At the edge
+of the canvas, show where visible paths lead offscreen. When the selected
+card itself is offscreen, offer a single way back to it. Find searches the
+whole drawing. Label outside matches and wait for activation to switch branches.
+
 Show the minimap automatically when a wide drawing overflows. Keep the
 toggle available in compact layouts. **Previous view** restores the center
 and zoom before a jump from Find, the minimap, Fit View or Focus selected.
+Branch and relationship jumps also restore the prior selection and path.
 Keep this history through fullscreen and resize. Clear it when the drawing
 or visit changes. Keep edits, Follow navigation and their histories separate.
 

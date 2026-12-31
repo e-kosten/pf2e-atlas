@@ -2,7 +2,13 @@ import type { ProgressionTarget } from "../../app/progressionLocation";
 import { ErrorNotice } from "../feedback/ErrorNotice";
 import { progressionInputElement } from "./progressionPathVisit";
 import { Button } from "antd";
-import { createContext, useContext, useId, type ReactNode } from "react";
+import {
+  createContext,
+  useContext,
+  useId,
+  type RefObject,
+  type ReactNode,
+} from "react";
 import { AtlasLink } from "../../app/AtlasLink";
 import {
   progressionDestination,
@@ -103,7 +109,22 @@ export function BrowseSkillsLink() {
   );
 }
 
+export function SubjectFeedback({ sourceId }: { sourceId: string }) {
+  const context = useContext(ProgressionActivation);
+  const pending = context?.pending;
+  if (!context || pending?.sourceId !== sourceId || !pending.failure) return null;
+  return (
+    <span className="progression-subject-feedback" role="alert">
+      Could not open {pending.label}.{" "}
+      <Button size="small" onClick={context.retry}>
+        {pending.failure.refresh ? "Refresh reference data" : "Retry"}
+      </Button>
+    </span>
+  );
+}
+
 export function ProgressionSubjectLink({
+  opener,
   subject: original,
   visitScope,
   children,
@@ -116,6 +137,7 @@ export function ProgressionSubjectLink({
   focus,
   onActivate,
 }: {
+  opener?: { sourceId: string; trigger: RefObject<HTMLButtonElement | null> };
   subject: ProgressionTarget;
   visitScope?: string;
   children: ReactNode;
@@ -133,8 +155,6 @@ export function ProgressionSubjectLink({
   const effectiveMode = mode ?? context?.mode;
   const link = progressionDestination(subject, effectiveMode, focus);
   const sourceId = useId();
-  const pending = context?.pending;
-  const local = pending && pending.sourceId === sourceId;
   return (
     <>
       <AtlasLink
@@ -154,21 +174,14 @@ export function ProgressionSubjectLink({
             link,
             fromResults,
             openOptions,
-            trigger: event.currentTarget,
-            sourceId,
+            trigger: opener?.trigger.current ?? event.currentTarget,
+            sourceId: opener?.sourceId ?? sourceId,
           });
         }}
       >
         {children}
       </AtlasLink>
-      {local && pending.failure && (
-        <span className="progression-subject-feedback" role="alert">
-          Could not open {pending.label}.{" "}
-          <Button size="small" onClick={context.retry}>
-            {pending.failure.refresh ? "Refresh reference data" : "Retry"}
-          </Button>
-        </span>
-      )}
+      {!opener && <SubjectFeedback sourceId={sourceId} />}
     </>
   );
 }
