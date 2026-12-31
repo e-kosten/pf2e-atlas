@@ -227,11 +227,14 @@
   padding-block: var(--space-control);
   border-block-start: 1px solid var(--line);
 }
-.named-spells[data-single] > .named-spells__row {
+.named-spells[data-stacked] > .named-spells__row {
   grid-template-columns: 1fr;
   padding-block: 0;
   border: 0;
   gap: var(--space-micro);
+}
+.named-spells[data-stacked] > .named-spells__row + .named-spells__row {
+  margin-block-start: var(--space-group);
 }
 .named-spells__legend,
 .named-spells__row > div:last-child {

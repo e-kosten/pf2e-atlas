@@ -1721,8 +1721,22 @@ test("one shared use spans several ranks while separate rank allowances stay ord
 }) => {
   await page.goto(progression("feats-srd:0UhGmal2reVQVhpQ"));
   const spells = page.getByRole("region", { name: "Innate spells" });
-  await expect(spells).toContainText("at will");
-  await expect(spells.getByText(/Choose when casting/)).toHaveCount(1);
+  const rows = spells.locator(".named-spells__row");
+  await expect(rows).toHaveCount(2);
+  await expect(rows.first()).toContainText("at will");
+  await expect(rows.first()).toContainText("Speak with Animals");
+  await expect(rows.first().getByRole("link", { name: /^Speak with /i })).toHaveCount(
+    1,
+  );
+  await expect(rows.last()).toContainText("Choose when casting");
+  await expect(rows.last().getByRole("link", { name: /^Speak with /i })).toHaveCount(3);
+  for (const row of [rows.first(), rows.last()]) {
+    const [label, links] = await row
+      .locator(":scope > div")
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect()));
+    expect(links.left).toBeCloseTo(label.left, 0);
+    expect(links.top).toBeGreaterThanOrEqual(label.bottom);
+  }
   await spells.getByRole("link", { name: "Speak with Plants", exact: true }).click();
   await expect(
     page.getByText("Neighborly Graces", { exact: true }).first(),

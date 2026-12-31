@@ -1,25 +1,62 @@
 import type { ProgressionAccessEntryView as Entry } from "../../generated/atlas";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
+import { routeLevelFact } from "./progressionAccessPresentation";
 import { ReadRecord } from "./ProgressionRelationship";
 import { useAccessPages } from "./useRecordProgressionPages";
 import { rootNavigation } from "./useReferenceReading";
 import { LoadingStatus } from "../ui/LoadingStatus";
 import { Button } from "antd";
 
-export function isNamedSpellChoice(entry: Entry) {
+function isNamedSpellChoice(entry: Entry) {
   const award = entry.routes[0]?.award;
   return (
     entry.routes.length === 1 &&
     !!award?.spell_group &&
     ((!!award.spell_budget && !!award.spell_selection) ||
-      (!award.spell_budget &&
-        !award.spell_selection &&
-        !entry.context.length &&
-        entry.routes[0].qualification?.route_requirements.kind === "covered" &&
-        !entry.routes[0].notes?.some((note) => note !== award.spell_group_note))) &&
+      (!award.spell_budget && !award.spell_selection && simpleGrant(entry))) &&
     !entry.actions?.length
   );
 }
+
+function simpleGrant(entry: Entry) {
+  const route = entry.routes[0];
+  return (
+    !entry.context.length &&
+    route.qualification?.route_requirements.kind === "covered" &&
+    !route.notes?.some((note) => note !== route.award?.spell_group_note)
+  );
+}
+
+// A fixed-grant page belongs to one provider. Keep its automatic spells
+// beside choices of the same kind, without sharing the choice allowance.
+export function namedSpellEntries(entries: readonly Entry[]) {
+  const grouped = new Set(entries.filter(isNamedSpellChoice));
+  const choices = new Set<string>();
+  for (const entry of grouped) {
+    const award = entry.routes[0].award!;
+    const spell = award.receipt.spell;
+    if (spell?.kind === "rule" && award.spell_selection?.pool.kind === "named")
+      choices.add(spell.rule.change.kind);
+  }
+  if (!choices.size) return grouped;
+  for (const entry of entries) {
+    const award = entry.routes[0]?.award;
+    const spell = award?.receipt.spell;
+    if (
+      spell?.kind === "rule" &&
+      choices.has(spell.rule.change.kind) &&
+      award?.receipt.role === "automatic" &&
+      !award.receipt.contributor &&
+      !award.condition &&
+      entry.routes.length === 1 &&
+      !entry.actions?.length &&
+      simpleGrant(entry)
+    )
+      grouped.add(entry);
+  }
+  return grouped;
+}
+
 type Props = { entries: Entry[]; generation: string; pages: string };
 export function NamedSpellChoices(props: Props) {
   const owners = new Set(
@@ -98,10 +135,21 @@ function Choices({ entries, pages }: Props) {
     if (award(group[0]).spell_selection?.pool.kind === "named")
       group.sort((a, b) => a.title.localeCompare(b.title));
   }
+  const mixed = entries.some((entry) => !award(entry).spell_group);
+  function caption(entry: Entry) {
+    const route = entry.routes[0];
+    return (
+      award(entry).spell_group ??
+      [route.label, routeLevelFact(route)].filter(Boolean).join(" · ")
+    );
+  }
   const rows = [...groups.values()].sort(
     ([a], [b]) =>
       (award(a).timing.earliest_level ?? 0) - (award(b).timing.earliest_level ?? 0) ||
-      Number(isCantrip(b)) - Number(isCantrip(a)),
+      Number(isCantrip(b)) - Number(isCantrip(a)) ||
+      (mixed
+        ? Number(!!award(a).spell_selection) - Number(!!award(b).spell_selection)
+        : 0),
   );
   // A common allowance does not imply identical restrictions for its members.
   const conditions = (entry: Entry) =>
@@ -117,7 +165,7 @@ function Choices({ entries, pages }: Props) {
   return (
     <div
       className="named-spells"
-      data-single={rows.length === 1 || undefined}
+      data-stacked={rows.length === 1 || mixed || undefined}
       data-progression-pages={pages}
     >
       {shared && <p>{note}</p>}
@@ -136,7 +184,7 @@ function Choices({ entries, pages }: Props) {
           key={award(group[0]).spell_budget ?? group[0].id}
         >
           <div>
-            <strong>{award(group[0]).spell_group}</strong>
+            <strong>{caption(group[0])}</strong>
             {!shared && <small>{award(group[0]).spell_group_note}</small>}
           </div>
           <div>

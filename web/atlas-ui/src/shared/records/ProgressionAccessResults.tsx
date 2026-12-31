@@ -1,4 +1,4 @@
-import { NamedSpellChoices, isNamedSpellChoice } from "./NamedSpellChoices";
+import { NamedSpellChoices, namedSpellEntries } from "./NamedSpellChoices";
 import { useRouter } from "@tanstack/react-router";
 import { useAccessPages, useOptionPages } from "./useRecordProgressionPages";
 import { useListBranches } from "./useRecordProgressionView";
@@ -618,10 +618,8 @@ export function AccessResults({
     ancestryRoutes ? "ancestry_routes" : pool,
     initialPage,
   );
-  const named = kind === "fixed_grant" ? entries.filter(isNamedSpellChoice) : [];
-  const remaining = named.length
-    ? entries.filter((e) => !isNamedSpellChoice(e))
-    : entries;
+  const named = kind === "fixed_grant" ? namedSpellEntries(entries) : undefined;
+  const remaining = named?.size ? entries.filter((e) => !named.has(e)) : entries;
   const hasEntries = entries.length > 0;
   const captionFor = recordCaptions(
     entries.map((e) => ({ ...e, label: e.title })),
@@ -653,9 +651,9 @@ export function AccessResults({
           hasTiming={() => entries.every((e) => providerComparison(e.routes)?.timing)}
         />
       )}
-      {named.length > 0 && (
+      {!!named?.size && (
         <NamedSpellChoices
-          entries={named}
+          entries={[...named]}
           generation={context.generation}
           pages={pagesKey}
         />
