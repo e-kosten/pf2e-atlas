@@ -6,9 +6,8 @@ use serde_json::{Value, json};
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
-#[test]
-fn grants_are_bounded_and_ambiguous_shapes_are_rejected() {
-    let fixture = json!({
+fn temporary_grant() -> Value {
+    json!({
         "reason": "A test source with a limited choice.",
         "field": "/system/description/value", "clause": "Choose a skill.",
         "digest": "0".repeat(64), "restrictions": [],
@@ -21,7 +20,32 @@ fn grants_are_bounded_and_ambiguous_shapes_are_rejected() {
                 {"rank":"expert","prior":{"comparison":"exact","rank":1}}
             ]}
         }
-    });
+    })
+}
+
+#[test]
+fn symbolic_choices_require_reviewed_arity() {
+    for (picks, distinct, expected) in [
+        (vec!["A"], false, true),
+        (vec!["A", "B"], true, true),
+        (vec!["A", "B"], false, false),
+        (vec!["A", "B", "C"], true, false),
+        (vec!["A"], true, false),
+        (vec!["A", "A"], true, false),
+        (vec![" "], false, false),
+    ] {
+        let mut fixture = temporary_grant();
+        fixture["effect"]["target"] = json!({
+            "kind": "restricted_lore", "picks": picks, "distinct": distinct,
+        });
+        let review: Review = serde_json::from_value(fixture).unwrap();
+        assert_eq!(review.valid(), expected, "{picks:?}, distinct={distinct}");
+    }
+}
+
+#[test]
+fn grants_are_bounded_and_ambiguous_shapes_are_rejected() {
+    let fixture = temporary_grant();
     let valid = |v| serde_json::from_value::<Review>(v).is_ok_and(|r| r.valid());
     assert!(valid(fixture.clone()));
     for (path, replacement) in [

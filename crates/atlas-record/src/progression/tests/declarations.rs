@@ -33,14 +33,12 @@ fn aliases_are_confined_to_the_exact_field_and_move_with_it() {
         rows[2].expression,
         EntryCondition::Test(EntryTest::Unresolved { .. })
     ));
-    assert!(
-        prepare(&["Counterspell", "Counterspell"])
-            .iter()
-            .all(|c| matches!(
-                c.expression,
-                EntryCondition::Test(EntryTest::Unresolved { .. })
-            ))
-    );
+    let repeated = prepare(&["Counterspell", "Counterspell"]);
+    assert_eq!(repeated.len(), 2);
+    assert!(repeated.iter().all(|c| matches!(
+        c.expression,
+        EntryCondition::Test(EntryTest::Unresolved { .. })
+    )));
 }
 
 #[test]

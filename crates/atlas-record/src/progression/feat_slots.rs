@@ -291,7 +291,19 @@ mod tests {
         }
         assert_eq!(
             associations(&[], vec!["RecallKnowledge".into()]),
-            BTreeSet::from(KNOWLEDGE.map(String::from))
+            BTreeSet::from(
+                [
+                    "Arcana",
+                    "Crafting",
+                    "Lore",
+                    "Medicine",
+                    "Nature",
+                    "Occultism",
+                    "Religion",
+                    "Society"
+                ]
+                .map(String::from)
+            )
         );
         assert!(!MENTAL.contains(&"Perception"));
     }
