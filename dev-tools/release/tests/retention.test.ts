@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { nightlyLink, previousNightly } from '../src/nightly-channel.js';
-import { targets } from '../src/release-data.js';
+import { nightlyRef, repoRoot, targets } from '../src/release-data.js';
 import { collectRetentionReport, retentionReport, summarizeRetention } from '../src/retention.js';
 import type { Release } from '../src/release-upload.js';
 
@@ -29,6 +29,14 @@ function channel(body?: string) {
 function statuses(report: ReturnType<typeof retentionReport>) {
   return report.entries.filter((entry) => entry.eligible).map((entry) => entry.id);
 }
+
+test('the Windows upgrade rehearsal predecessor has an explicit retention hold', () => {
+  const script = readFileSync(path.join(repoRoot, 'desktop/qualify-windows.ps1'), 'utf8');
+  const tag = script.match(/^\s*\$priorTag\s*=\s*['"]([^'"]+)['"]/m)?.[1];
+  assert.ok(tag && nightlyRef.test(tag), 'Expected a pinned Windows predecessor nightly');
+  const holds = JSON.parse(readFileSync(path.join(repoRoot, 'dev-tools/release/retention-holds.json'), 'utf8'));
+  assert.ok(holds.some((hold: { tag: string }) => hold.tag === tag), 'Missing retention hold for ' + tag);
+});
 
 test('uses the age and count floor and protects the exact live and previous verified targets', () => {
   const report = retentionReport([
