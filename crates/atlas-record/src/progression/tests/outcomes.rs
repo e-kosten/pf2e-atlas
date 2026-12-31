@@ -618,6 +618,16 @@ fn written_expert_choice_depends_on_deception_for_both_targets() {
         );
         assert_eq!(row.effect.written.as_deref(), Some(span));
     }
+    doc["system"]["rules"] = json!([upgrade("survival", json!(1))]);
+    let independent = read(&doc);
+    assert_eq!(independent.len(), 4);
+    assert!(rows.iter().all(|bound| independent.contains(bound)));
+    assert!(
+        independent
+            .iter()
+            .any(|r| r.effect.subject == skill("Survival") && r.effect.rank == Trained)
+    );
+
     doc["system"]["rules"] = json!([upgrade("stealth", json!(1))]);
     assert!(read(&doc).iter().all(|r| r.effect.rank != Expert));
     doc["system"]["rules"] = json!([]);

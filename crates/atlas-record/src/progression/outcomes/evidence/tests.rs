@@ -514,23 +514,6 @@ fn an_omitted_prior_selection_test_cannot_make_an_option_unrestricted() {
 
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
-fn independent_training_preserves_the_written_prior_rank_choice() {
-    let mut doc = fixture("feats/archetype/rose-warden/level-2/rose-warden-dedication");
-    doc["system"]["rules"] = json!([{"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.survival.rank","value":1}]);
-    let evidence = proficiency_evidence(&record("feats-srd", doc));
-    assert_eq!(evidence.bindings().len(), 4);
-    assert_eq!(
-        evidence
-            .bindings()
-            .iter()
-            .filter(|r| r.effect.rank == Expert && r.effect.eligibility.is_some())
-            .count(),
-        2
-    );
-}
-
-#[test]
-#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_armor_schedules() {
     use ActivationCondition as Condition;
     use atlas_domain::ClassProficiency::{Heavy, Light, Medium, Unarmored};

@@ -195,15 +195,18 @@ fn a_named_choice_can_require_prior_training_in_a_different_skill() {
     }]));
     let rows = e.bindings();
     assert_eq!(rows.len(), 2);
-    for row in rows {
+    for (row, skill) in rows.iter().zip(["Nature", "Arcana"]) {
+        assert_eq!(row.effect.subject, Subject::Skill { name: skill.into() });
         assert!(row.context.availability.is_none());
         assert_eq!(
             row.effect.eligibility,
-            Some(prior(
-                &subject("Nature").unwrap(),
-                GrantComparison::AtLeast,
-                Threshold::Trained
-            ))
+            Some(ActivationCondition::Test(GuardTest::PriorRank {
+                subject: Subject::Skill {
+                    name: "Nature".into()
+                },
+                comparison: GrantComparison::AtLeast,
+                rank: ProficiencyState::Ranked(Rank::Trained),
+            }))
         );
     }
 }

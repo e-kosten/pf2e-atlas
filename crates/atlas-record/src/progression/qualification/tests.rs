@@ -248,21 +248,23 @@ fn normal_entry_distinguishes_a_selected_option_from_a_record_requirement() {
 #[test]
 fn muse_waiver_is_specific_to_selector_and_option() {
     let key = RecordKey::parse("classfeatures:4ripp6EfdVpS0d60").unwrap();
-    let option = |selector| {
+    let option = |selector, record_key| {
         Fact::Test(EntryTest::BuildCondition {
             name_range: Some(TextRange { start: 0, end: 6 }),
             condition: BuildCondition::Selection(SelectionRequirement::ClassOption {
                 selector,
-                option: ConditionReference {
-                    record_key: key.clone(),
-                },
+                option: ConditionReference { record_key },
             }),
             label: "Renamed".into(),
         })
     };
     let needed = clauses(vec![
-        option(SelectedClassOption::BardMuse),
-        option(SelectedClassOption::OracleMystery),
+        option(SelectedClassOption::BardMuse, key.clone()),
+        option(
+            SelectedClassOption::BardMuse,
+            "classfeatures:OtherMuseOption1".parse().unwrap(),
+        ),
+        option(SelectedClassOption::OracleMystery, key.clone()),
         record(&key, PrerequisiteEvidence::QualifiedTitle),
         wisdom(3),
         words(),
@@ -506,6 +508,7 @@ fn two_different_skills_are_required_for_a_distinct_pair() {
     for (other, met) in [
         ("Nature", true),
         ("Occultism", true),
+        ("Religion", true),
         ("Arcana", false),
         ("Crafting", false),
     ] {

@@ -303,19 +303,19 @@ fn matching_primary_does_not_clear_a_missing_sibling() {
 
 #[test]
 fn changed_predicate_and_unseen_or_removed_leads_require_review() {
-    let report = |predicate: &str| {
+    let report = |predicate: &str, grants: Json| {
         Report::from([(
             "test".into(),
             BTreeMap::from([(
                 "test:owner".into(),
                 json!({
                     "sources": inventory(&json!({"description":{"value":"Attain legendary standing in Society."},"rules":[{"path":"system.skills.society.rank","predicate":[predicate]}]})),
-                    "grants":[]
+                    "grants":grants
                 }),
             )]),
         )])
     };
-    let before = report("skill:society:rank:2");
+    let before = report("skill:society:rank:2", json!([]));
     assert!(
         changes(&Report::new(), &before)
             .iter()
@@ -326,7 +326,21 @@ fn changed_predicate_and_unseen_or_removed_leads_require_review() {
             .iter()
             .any(|s| s.contains("lost test:owner /system/rules/0"))
     );
-    assert_eq!(changes(&before, &report("skill:society:rank:3")).len(), 1);
+    assert!(changes(&before, &before).is_empty());
+    for (after, field) in [
+        (report("skill:society:rank:3", json!([])), "/system/rules/0"),
+        (
+            report("skill:society:rank:2", json!([{"key": "society"}])),
+            "resolved grants",
+        ),
+    ] {
+        let diff = changes(&before, &after);
+        assert_eq!(diff.len(), 1);
+        assert!(
+            diff[0].starts_with(&format!("changed test:owner {field}:")),
+            "{diff:?}"
+        );
+    }
 }
 
 // Fingerprint both the source leads and their resolutions per pack. The
