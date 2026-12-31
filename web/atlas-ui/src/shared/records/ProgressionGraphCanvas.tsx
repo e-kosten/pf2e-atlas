@@ -222,7 +222,7 @@ export function ProgressionGraphCanvas({
   const takeExpansion = useEffectEvent(consumeExpansion);
   const reportOverflow = useEffectEvent(onExpansionOverflow);
   const selectedCard = useEffectEvent(() => selected);
-  const selectedConnector = useEffectEvent(() => connector);
+  const selectedConnector = useEffectEvent(() => ({ connector, selectedRelation }));
   const reportVisibleNodes = useEffectEvent(
     (transform: GraphViewport, width: number, height: number) => {
       if (!width || !height) {
@@ -608,9 +608,12 @@ export function ProgressionGraphCanvas({
       const id = selectedCard();
       camera.current?.fit(displayedCard(layout, id));
     } else if (rearranged) {
-      const connector = selectedConnector();
+      const { connector, selectedRelation } = selectedConnector();
       if (connector) {
-        const before = basis.layout.edges.find((edge) => edge.id === connector.id);
+        const before = displayedConnector(
+          basis.layout,
+          selectedRelation ?? connector.id,
+        );
         camera.current?.reorientConnector(before, connector);
       } else {
         const id = selectedCard();
@@ -822,7 +825,7 @@ export function ProgressionGraphCanvas({
         return (
           portal &&
           createPortal(
-            node.data.kind === "group" && node.data.schedule ? (
+            node.data.kind === "group" && node.data.role === "schedule" ? (
               <ProgressionSchedule
                 id={node.id}
                 group={node.data}
@@ -844,16 +847,18 @@ export function ProgressionGraphCanvas({
                 role="group"
                 aria-label={node.data.label}
                 data-connection-focus={
-                  node.id === focusedConnection?.target ? "" : undefined
+                  node.id === focusedConnection?.target ||
+                  node.id === focusedConnection?.source
+                    ? ""
+                    : undefined
                 }
                 style={{ "--choice-columns": node.size.columns ?? 1 } as CSSProperties}
               >
                 <div className="progression-graph__choice-heading">
                   <strong>{node.data.label}</strong>
-                  <RemoveGroupConnections target={node.id} heading />
+                  <RemoveGroupConnections groupId={node.id} heading />
                 </div>
-                {node.data.members.map(({ item, relation }) => {
-                  const id = relation.target;
+                {node.data.members.map(({ id, item, relation }) => {
                   return (
                     <ProgressionCard
                       key={id}
@@ -953,11 +958,10 @@ function ProgressionSchedule({
       <div className="progression-graph__schedule-heading">
         {group.label}
         <span className="progression-graph__by-level">By level</span>
-        <RemoveGroupConnections target={id} heading />
+        <RemoveGroupConnections groupId={id} heading />
       </div>
       <div className="progression-graph__slots">
-        {group.members.map(({ item, relation }) => {
-          const slot = relation.target;
+        {group.members.map(({ id: slot, item, relation }) => {
           const active = selected === slot;
           const endpoint =
             highlight?.has(slot) ||

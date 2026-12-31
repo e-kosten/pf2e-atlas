@@ -52,7 +52,15 @@ describe("expansion framing", () => {
     });
   });
 
-  it("keeps the full reflow in sight if it fits, including older cards", () => {
+  it("keeps a fully visible branch in the gutter steady", () => {
+    const after = { nodes: [anchor, card("new", 4, 230)], edges: [] };
+    expect(frameGraphExpansion(expansion, after, viewport, camera)).toEqual({
+      view: camera,
+      offscreen: false,
+    });
+  });
+
+  it("leaves older cards offscreen when the edited branch is visible", () => {
     const old = card("old", 100, 440);
     const result = frameGraphExpansion(
       { anchor: anchor.id, before: { nodes: [anchor, old], edges: [] } },
@@ -60,7 +68,7 @@ describe("expansion framing", () => {
       viewport,
       camera,
     );
-    expect(result).toEqual({ view: { ...camera, y: -120 }, offscreen: false });
+    expect(result).toEqual({ view: camera, offscreen: false });
   });
 
   it("reveals new slot controls on a narrow canvas without clipping the anchor", () => {
@@ -149,8 +157,12 @@ describe("expansion framing", () => {
       target: stack.id,
       group: {
         kind: "group",
+        role: "answers",
+        endpoint: slot.id,
         label: "Level 1",
-        members: [{ item: { kind: "record", label: "feat" }, relation: offer }],
+        members: [
+          { id: anchor.id, item: { kind: "record", label: "feat" }, relation: offer },
+        ],
       },
     };
     const skill = card("skill", -88, 80);

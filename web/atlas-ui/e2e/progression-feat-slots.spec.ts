@@ -1222,13 +1222,13 @@ test("pans a full level of general feats and adds the prerequisite for Dubious K
   await closeQuick(choices);
 
   const stack = page.getByRole("group", { name: "Level 1 choices", exact: true });
-  await expect(stack.locator("[data-direction-hint=up]")).toHaveCount(20);
-  await expect(stack.locator("[data-direction-hint=down]")).toHaveCount(9);
+  await expect(stack.locator("[data-direction-hint=up]")).toHaveCount(23);
+  await expect(stack.locator("[data-direction-hint=down]")).toHaveCount(5);
   await expect(
     stack.getByRole("button", { name: "Add connections for Incredible Initiative" }),
   ).toHaveCount(0);
   expect(batches).toHaveLength(1);
-  expect(new Set(batches[0]).size).toBe(21);
+  expect(new Set(batches[0]).size).toBe(24);
   expect(rich).toEqual([]);
 
   // Most of the viewport can be occupied by buttons. A drag over a
@@ -1762,4 +1762,58 @@ test("large General feat stacks keep every card reachable and undo as one change
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(visible).toHaveCount(0);
   await expect(card(page, slot)).toHaveCount(1);
+});
+
+test("incoming grant stacks keep the slot steady, filter exact connections and undo one stack cut", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1630, height: 1190 });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const slot = "Fighter · General feat · Level 7",
+    lore = "Additional Lore";
+  await draw(page, lore, slot);
+  const menu = await openQuick(page, lore);
+  await menu.getByRole("button", { name: "Add 58 for Declared grants" }).click();
+  const stack = page.getByRole("group", {
+    name: "Declared grants · Level 1",
+    exact: true,
+  });
+  const members = stack.locator("[data-graph-node]");
+  const other = page.getByRole("group", { name: "Declared grants", exact: true });
+  await expect(members).toHaveCount(43);
+  await expect(other.locator("[data-graph-node]")).toHaveCount(7);
+  await closeQuick(menu);
+  await expect(card(page, slot)).toBeInViewport();
+  const recipient = card(page, lore);
+  const before = (await recipient.boundingBox())!;
+  await draw(page, "Numb to Death", slot);
+  await expect(card(page, "Numb to Death")).toBeInViewport();
+  const after = (await recipient.boundingBox())!;
+  expect(Math.abs(before.x - after.x)).toBeLessThanOrEqual(1);
+  expect(Math.abs(before.y - after.y)).toBeLessThanOrEqual(1);
+  expect(after.height).toBeLessThan((await card(page, slot).boundingBox())!.height * 2);
+  await page
+    .getByRole("button", {
+      name: "Declared grants · Level 1 · Additional Lore · 43 connections",
+    })
+    .press("Enter");
+  const chooser = page.getByRole("dialog", { name: "Connections to Additional Lore" });
+  const filter = chooser.getByRole("textbox");
+  const remove = chooser.getByRole("button", { name: /^Remove connections from/ });
+  await expect(remove).toBeVisible();
+  await filter.fill("Athamaru");
+  await expect(chooser.getByRole("button", { name: /^Details for/ })).toHaveCount(1);
+  await expect(remove).toHaveCount(0);
+  await filter.clear();
+  await remove.click();
+  const prompt = page.getByRole("alertdialog", { name: "Remove from graph" });
+  await prompt.getByRole("button", { name: "Remove 43" }).click();
+  await expect(stack).toHaveCount(0);
+  await expect(other.locator("[data-graph-node]")).toHaveCount(7);
+  for (const name of ["Jotunborn Lore", "Northridge Scholar", lore, "Numb to Death"])
+    await expect(card(page, name)).toHaveCount(1);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  await expect(members).toHaveCount(43);
 });

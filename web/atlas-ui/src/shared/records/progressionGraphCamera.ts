@@ -205,27 +205,19 @@ export function frameGraphExpansion(
   const affected = (id: string) => related.has(id) || !displayedCard(before, id);
   const byExpansion = after.nodes.flatMap((node) => {
     if (node.data.kind !== "group") return affected(node.id) ? [node] : [];
-    const changed = node.data.members.filter(({ relation }) =>
-      affected(relation.target),
-    );
+    const changed = node.data.members.filter(({ id }) => affected(id));
     if (changed.length === node.data.members.length) return [node];
-    return changed.map(({ relation }) => displayedCard(after, relation.target)!);
+    return changed.map(({ id }) => displayedCard(after, id)!);
   });
   if (!byExpansion.length) return;
   const bounds = viewportBounds(viewport);
   const anchorBox = screenBox(nodeBox(origin), view);
-  // A reflow may move a previously visible rail beyond the viewport even
-  // when every card fits. Reveal the entire drawing with the smallest pan.
-  const whole = after.nodes.reduce(
-    (box, node) => union(box, screenBox(nodeBox(node), view)),
-    anchorBox,
-  );
-  if (whole.width <= viewport.width && whole.height <= viewport.height)
-    return { view: revealBox(whole, bounds, view), offscreen: false };
   const region = byExpansion.reduce(
     (box, node) => union(box, screenBox(nodeBox(node), view)),
     anchorBox,
   );
+  const screen = { x: 0, y: 0, ...viewport };
+  if (containsBox(screen, region)) return { view, offscreen: false };
   // If the whole branch fits, let it use the gutter before hiding cards.
   // revealBox centers a region that exceeds the padded bounds on either axis.
   const oversized = region.width > viewport.width || region.height > viewport.height;
@@ -233,7 +225,6 @@ export function frameGraphExpansion(
 
   // A restored or fullscreen camera can leave the card inside the gutter.
   // When the branch cannot fit, pan only if the card itself is clipped.
-  const screen = { x: 0, y: 0, ...viewport };
   let next = containsBox(screen, anchorBox) ? view : revealBox(anchorBox, bounds, view);
   // On a small canvas a tall rail may leave only its edge visible. Use
   // spare space to expose the new controls while keeping the anchor in view.

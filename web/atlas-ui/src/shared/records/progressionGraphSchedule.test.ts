@@ -61,7 +61,7 @@ function project(contents: GraphContents) {
   );
 }
 function rails(drawing: DisplayGraph) {
-  return [...drawing.relations.values()].filter((e) => e.group?.schedule);
+  return [...drawing.relations.values()].filter((e) => e.group?.role === "schedule");
 }
 function railSize(across: boolean): CardSize {
   return {
@@ -168,7 +168,7 @@ describe("Scheduled pick rails", () => {
       const drawing = project(contents);
       const rail = rails(drawing)[0];
       const stack = [...drawing.relations.values()].find(
-        (e) => e.group && !e.group.schedule,
+        (e) => e.group && e.group.role !== "schedule",
       )!;
       const sizes = new Map<string, CardSize>(
         [...contents.items.keys()].map((id) => [id, { width: 150, height: 50 }]),
@@ -191,7 +191,7 @@ describe("Scheduled pick rails", () => {
         ),
       });
       const measured = sizeForGraphLayout(sizes, orientation);
-      const unfolded = separateStacks(drawing, (group) => !group.schedule)!;
+      const unfolded = separateStacks(drawing, (group) => group.role !== "schedule")!;
       for (const candidate of [drawing, unfolded]) {
         const routed = await arrangeDrawing(candidate, measured, {
           anchor: source,

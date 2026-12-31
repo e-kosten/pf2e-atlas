@@ -212,7 +212,8 @@ export function GraphRemovalConfirmation({
   confirmation: NonNullable<ReturnType<typeof useGraphCanvasCommands>["confirmation"]>;
   cancel: () => void;
 }) {
-  const { trigger, effects, run, groupSize } = confirmation;
+  const { trigger, effects, run } = confirmation;
+  const groupSize = confirmation.group?.members.length;
   const description = useId();
   const [placement, setPlacement] =
     useState<ReturnType<typeof removalPlacement>>("top");

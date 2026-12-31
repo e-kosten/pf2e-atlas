@@ -21,6 +21,7 @@ import {
   type GraphModel,
 } from "./progressionGraphModel";
 import type { ProgressionTarget } from "../../app/progressionLocation";
+import { displayedGroupEdge, type DrawnGroup } from "./progressionGraphDisplay";
 import type { GraphFrame } from "./progressionGraphTransition";
 import { inspectorRowNode, type InspectedChoice } from "./progressionGraphInspection";
 
@@ -38,8 +39,76 @@ export type RemovalEdit =
   | { kind: "remove-card"; id: string }
   | { kind: "remove-selection"; id: string; nodes: readonly string[] }
   | { kind: "remove-connection"; id: string; use: string }
-  | { kind: "remove-group"; id: string; uses: readonly string[]; groupSize: number }
+  | GroupRemoval
   | { kind: "remove-reference"; id: string; choice: GraphChoice };
+
+type GroupRemoval = {
+  kind: "remove-group";
+  id: string;
+  groupId: string;
+  role: DrawnGroup["role"];
+  members: readonly string[];
+  uses: readonly string[];
+};
+
+// A visual group is only a guard. Only original occurrences reach cutGraph.
+export function groupRemoval(
+  frame: GraphFrame,
+  groupId: string,
+): GroupRemoval | undefined {
+  const group = displayedGroupEdge(frame.layout, groupId)?.group;
+  if (!group || !frame.canvas.items.has(group.endpoint)) return;
+  const uses = new Set<string>();
+  const members = new Set<string>();
+  for (const { id, relation } of group.members) {
+    const [member, endpoint] =
+      group.role === "providers"
+        ? [relation.source, relation.target]
+        : [relation.target, relation.source];
+    // React Query can share a structurally equal row across layouts.
+    // Check the current relation and its occurrences, never object identity.
+    const live = frame.canvas.relations.get(relation.id);
+    if (
+      member !== id ||
+      endpoint !== group.endpoint ||
+      members.has(id) ||
+      !live ||
+      live.source !== relation.source ||
+      live.target !== relation.target
+    )
+      return;
+    members.add(id);
+    const ids = relationUses(live);
+    if (!ids.length || !sameSet(ids, relationUses(relation))) return;
+    for (const use of ids) uses.add(use);
+  }
+  return {
+    kind: "remove-group",
+    id: group.endpoint,
+    groupId,
+    role: group.role,
+    members: [...members],
+    uses: [...uses],
+  };
+}
+
+function sameSet(a: readonly string[], b: readonly string[]) {
+  const values = new Set(b);
+  return a.length === b.length && a.every((value) => values.has(value));
+}
+
+// Orientation and geometry changes keep the frame version, but can dissolve
+// a small stack. Check the current drawing before preview, execution and retry.
+export function matchesGroup(frame: GraphFrame, edit: GroupRemoval) {
+  const current = groupRemoval(frame, edit.groupId);
+  return (
+    !!current &&
+    current.id === edit.id &&
+    current.role === edit.role &&
+    sameSet(current.members, edit.members) &&
+    sameSet(current.uses, edit.uses)
+  );
+}
 
 export type GraphEdit =
   | RemovalEdit
@@ -224,7 +293,9 @@ export function proposeEdit(frame: GraphFrame, edit: GraphEdit, preview?: GraphI
     case "remove-connection":
       return cutGraph(graph, { uses: [edit.use] });
     case "remove-group":
-      return cutGraph(graph, { uses: edit.uses });
+      return matchesGroup(frame, edit)
+        ? cutGraph(graph, { uses: edit.uses })
+        : undefined;
     case "remove-reference":
       return collapseGraphBranch(graph, id, "down", contents, canvas, [edit.choice]);
     case "collapse-up":

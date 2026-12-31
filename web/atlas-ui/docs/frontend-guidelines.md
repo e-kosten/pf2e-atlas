@@ -2466,11 +2466,24 @@ card names as well as gaps. Update the camera throughout a drag and refresh
 visible branch information when it ends. When a member leaves a stack, frame
 its new connection without counting an existing offer as a new addition.
 
-Share a stroke only for matching relationships from one provider. Activating
-it opens the connections on that stroke. The unfiltered chooser and the
-stack or schedule heading share one **Remove N** command. Resolve the
-current shared edge and its original member connections, including rows
-outside the viewport. An extracted card is outside the stack. A slot with
+Incoming grants can also share space. For example, keep matching automatic
+grants of Additional Lore together. If Returned also grants Diehard on the
+drawing, give Returned a separate card until that extra connection is cut.
+Match the projected grant mechanism, timing, declaration and qualification.
+A provider's printed level cannot establish grant timing. Keep conditional,
+ambiguous and multi-use providers separate. Protect independent roots.
+
+Try measured stack shapes before moving other branches. Preserve the edited
+card's center where routing allows, including when a card enters or leaves a
+stack. Keep zoom steady and pan just enough to reveal the change. Earlier
+branches may stay offscreen until the reader pans or chooses **Fit View**.
+
+Share a stroke for matching answers from one provider or matching grants
+to one recipient. Activating it opens the original connections. Filter by
+the varying endpoint. The unfiltered chooser and the stack or schedule
+heading share one **Remove N** command. Check the current direction,
+common endpoint, members and connection uses again after reflow. Include
+offscreen members and exclude extracted cards. A slot with
 an outgoing branch can still belong to a schedule. In that case distinguish
 the connection count from the cards that will disappear, and keep the
 confirmation by its trigger. One Undo restores the whole change.
