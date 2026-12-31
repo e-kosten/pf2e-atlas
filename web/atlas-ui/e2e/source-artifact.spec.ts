@@ -22,9 +22,9 @@ test("narrow preview restores focus after reopening and keeps checks as plain te
       response.request().method() === "POST",
   );
   await create.getByRole("button", { name: "Create encounter", exact: true }).click();
-  await expect(page).toHaveURL(/\/encounters\/preview-lifecycle-/);
   const { encounter } = await (await created).json();
   try {
+    await expect(page).toHaveURL(/\/encounters\/preview-lifecycle-/);
     await page.getByRole("button", { name: "Add participants", exact: true }).click();
     await page
       .getByRole("menuitem", { name: "Add creature or hazard…", exact: true })
@@ -95,7 +95,10 @@ test("narrow preview restores focus after reopening and keeps checks as plain te
     await hazardPicker
       .locator('[data-record-key="pfs-season-3-bestiary:wun5VzDIMSZCVLuI"]')
       .click();
-    await hazardPicker.getByRole("button", { name: "Add", exact: true }).click();
+    // A fading loading icon can still contribute to the accessible name.
+    const add = hazardPicker.getByRole("button", { name: /^(?:loading )?Add$/ });
+    await expect(add).toBeEnabled();
+    await add.click();
     await expect(
       hazardPicker.getByText("Added 1 × Waking Nightmare.", { exact: true }),
     ).toBeVisible();
@@ -194,7 +197,12 @@ test("roster confirms the original previewed batch after its response is lost", 
     const {
       projected: { prepared_creature_choice: choice },
     } = await (await previewed).json();
-    expect(choice).toBeTruthy();
+    // The printed Elite Prefect already has the adjusted statistics.
+    const eliteKey = "pfs-season-1-bestiary:UyJUEp0asfGDBvYa";
+    expect(choice).toMatchObject({
+      record_key: eliteKey,
+      initial_adjustment: "normal",
+    });
     let firstRequest;
     await page.route(
       "**/participants/record?**",
@@ -231,7 +239,12 @@ test("roster confirms the original previewed batch after its response is lost", 
     expect((await replay).postDataJSON()).toEqual(firstRequest);
     await expect(picker.getByText(/Added 3 ×/)).toBeVisible();
     const after = await (await page.request.get(path)).json();
-    expect(after.participants).toHaveLength(3);
+    expect(after.participants).toMatchObject(
+      Array.from({ length: 3 }, () => ({
+        record_key: eliteKey,
+        participant_variant: "normal",
+      })),
+    );
   } finally {
     expect((await page.request.delete(path)).ok()).toBeTruthy();
   }
@@ -290,7 +303,7 @@ test("record reader preserves a stale encounter addition until the refreshed pre
     const preview = dialog.getByRole("region", {
       name: "Encounter difficulty preview",
     });
-    const add = dialog.getByRole("button", { name: "Add", exact: true });
+    const add = dialog.getByRole("button", { name: /^(?:loading )?Add$/ });
     const initial = previewFor();
     await quantity.fill("2");
     const first = await (await initial).json();
@@ -434,7 +447,9 @@ test("record reader creates an encounter, previews its creature and confirms the
     await retry.click();
     expect((await replay).postDataJSON()).toEqual(original);
     await expect(picker).toBeHidden();
-    expect((await (await page.request.get(path)).json()).participants).toHaveLength(1);
+    expect((await (await page.request.get(path)).json()).participants).toMatchObject([
+      { record_key: recordKey },
+    ]);
   } finally {
     if (path) expect((await page.request.delete(path)).ok()).toBeTruthy();
   }
@@ -554,16 +569,16 @@ test("saved list creation and adding an exact source survive reload", async ({
   );
   await listDialog.getByRole("button", { name: "Create list", exact: true }).click();
   const { list } = await (await created).json();
-  await expect(page).toHaveURL(/\/lists\/browser-list-/);
-  const listUrl = page.url();
-  await expect(
-    page.getByText("Browser List " + suffix, { exact: true }).first(),
-  ).toBeVisible();
-  await page.reload();
-  await expect(
-    page.getByText("Browser List " + suffix, { exact: true }).first(),
-  ).toBeVisible();
   try {
+    await expect(page).toHaveURL(/\/lists\/browser-list-/);
+    const listUrl = page.url();
+    await expect(
+      page.getByText("Browser List " + suffix, { exact: true }).first(),
+    ).toBeVisible();
+    await page.reload();
+    await expect(
+      page.getByText("Browser List " + suffix, { exact: true }).first(),
+    ).toBeVisible();
     await page.goto("/records/pathfinder-bestiary%3ALHHgGSs0ELCR4CYK");
     await page
       .getByRole("button", { name: "Add to list or encounter", exact: true })
@@ -590,9 +605,14 @@ test("saved list creation and adding an exact source survive reload", async ({
       .click();
     await expect(page.getByRole("dialog")).not.toBeVisible();
     await page.goto(listUrl);
-    await expect(page.getByText("Ghoul", { exact: true }).first()).toBeVisible();
+    const ghoul = page.locator(
+      '[data-record-key="pathfinder-bestiary:LHHgGSs0ELCR4CYK"]',
+    );
+    await expect(ghoul).toBeVisible();
+    await expect(ghoul).toContainText("Ghoul");
     await page.reload();
-    await expect(page.getByText("Ghoul", { exact: true }).first()).toBeVisible();
+    await expect(ghoul).toBeVisible();
+    await expect(ghoul).toContainText("Ghoul");
   } finally {
     expect((await page.request.delete(`/api/lists/${list.list_key}`)).ok()).toBe(true);
   }
@@ -958,6 +978,9 @@ test("versions compare complete records and Similar hands off to Search with bro
   await expect(
     page.getByRole("combobox", { name: "Search records", exact: true }),
   ).toHaveValue("dragon");
+  await expect(page).toHaveURL(
+    (url) => url.searchParams.get("q") === "dragon" && !url.searchParams.has("similar"),
+  );
 });
 test("missing keys and malformed selected routes report errors", async ({ page }) => {
   await page.goto("/records/spells-srd%3A0000000000000000");
@@ -966,6 +989,8 @@ test("missing keys and malformed selected routes report errors", async ({ page }
     "This record is not present in the current reference collection.",
   );
   await expect(page.getByRole("button", { name: "Retry", exact: true })).toBeVisible();
+  await page.goto("/records/pathfinder-bestiary%3ALHHgGSs0ELCR4CYK?at=99.invalid");
+  await expect(page.getByRole("alert")).toContainText("This link couldn’t be restored");
   await page.goto("/records/spells-srd%3A0000000000000000?at=99.invalid");
   await expect(page.getByRole("alert")).toContainText("This link couldn’t be restored");
 });
