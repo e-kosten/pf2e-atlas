@@ -196,13 +196,17 @@ mod tests {
         let adjacent = directory.path().join("another-cache");
         fs::create_dir(&stale).unwrap();
         fs::create_dir(&adjacent).unwrap();
+        fs::write(adjacent.join("saved"), "retained").unwrap();
         fs::write(stale.join("partial"), "interrupted extraction").unwrap();
         let staging = SourceStaging::create(directory.path()).unwrap();
         assert_eq!(staging.0, stale);
         assert_eq!(fs::read_dir(&stale).unwrap().count(), 0);
         drop(staging);
         assert!(!stale.exists());
-        assert!(adjacent.is_dir());
+        assert_eq!(
+            fs::read_to_string(adjacent.join("saved")).unwrap(),
+            "retained"
+        );
     }
 
     #[test]
@@ -222,6 +226,11 @@ mod tests {
             .digest();
         fs::create_dir(directory.path().join(".git")).unwrap();
         let actual = SourceInventory::scan(directory.path()).unwrap();
+        assert_eq!(actual.file_count(), 1);
+        assert_eq!(
+            fs::read(directory.path().join("packs/record.json")).unwrap(),
+            contents
+        );
         assert_eq!(actual.digest(), expected);
         fs::write(directory.path().join("packs/record.json"), "different").unwrap();
         let changed = SourceInventory::scan(directory.path()).unwrap();
@@ -248,11 +257,18 @@ mod tests {
             archive.append(&header, io::empty()).unwrap();
             let directory = tempfile::tempdir().unwrap();
             let bytes = archive.into_inner().unwrap();
-            assert!(
-                extract(bytes.as_slice(), "pf2e-pin", directory.path()).is_err(),
-                "{path}"
+            let target = directory.path().join("stage");
+            fs::create_dir(&target).unwrap();
+            let error = extract(bytes.as_slice(), "pf2e-pin", &target)
+                .err()
+                .expect("unsafe archive path");
+            assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{path}");
+            assert_eq!(fs::read_dir(&target).unwrap().count(), 0);
+            assert_eq!(
+                fs::read_dir(directory.path()).unwrap().count(),
+                1,
+                "{path} escaped staging"
             );
-            assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 0);
         }
     }
 }

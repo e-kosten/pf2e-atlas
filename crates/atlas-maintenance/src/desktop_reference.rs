@@ -499,6 +499,15 @@ fn workspace_file_identity(
 mod tests {
     use super::*;
 
+    #[track_caller]
+    fn assert_workspace_changed<T>(result: Result<T, DesktopRefreshError>) {
+        let error = result.err().expect("a stale offer cannot be used");
+        assert!(
+            matches!(&error,DesktopRefreshError::Other(message) if message.contains("workspace changed")),
+            "{error}"
+        );
+    }
+
     fn fixture(revision: &str) -> (tempfile::TempDir, ResolvedAtlasPaths, Workspace) {
         let home = tempfile::tempdir().unwrap();
         let managed = home.path().join("pf2e").join(REFERENCE_SOURCE_COMMIT);
@@ -553,11 +562,17 @@ mod tests {
         let refresh = Refresh::admit(&paths, &workspace, offer.offer.as_deref().unwrap()).unwrap();
         assert_eq!(refresh.configuration.source_root, paths.managed_source_root);
         assert!(refresh.configuration.search_profiles.is_empty());
-        assert_eq!(inspect(&paths).unwrap().generation, offer.generation);
+        let current = inspect(&paths).unwrap();
+        assert_eq!(current.generation, offer.generation);
         assert!(refresh.publication_owner(&paths).is_ok());
-        assert_ne!(refresh.retry_offer(&paths), offer.offer);
-        assert!(refresh.retry_offer(&paths).is_some());
-        assert!(Refresh::admit(&paths, &workspace, offer.offer.as_deref().unwrap()).is_err());
+        let retry = refresh.retry_offer(&paths).expect("current offer");
+        assert_ne!(Some(&retry), offer.offer.as_ref());
+        assert_eq!(Some(retry), current.offer);
+        assert_workspace_changed(Refresh::admit(
+            &paths,
+            &workspace,
+            offer.offer.as_deref().unwrap(),
+        ));
     }
 
     #[test]
@@ -590,7 +605,7 @@ mod tests {
         }
         assert_eq!(inspect(&paths).unwrap().generation, before.generation);
         write_config(&workspace, home.path().join("changed-source"));
-        assert!(set_default(&runtime, &paths, offer, &automatic).is_err());
+        assert_workspace_changed(set_default(&runtime, &paths, offer, &automatic));
     }
 
     #[test]
@@ -604,9 +619,13 @@ mod tests {
         assert_eq!(after.revision, before.revision);
         assert!(!after.managed);
         assert!(after.offer.is_none());
-        assert!(refresh.publication_owner(&paths).is_err());
+        assert_workspace_changed(refresh.publication_owner(&paths));
         assert!(refresh.retry_offer(&paths).is_none());
-        assert!(Refresh::admit(&paths, &workspace, before.offer.as_deref().unwrap()).is_err());
+        assert_workspace_changed(Refresh::admit(
+            &paths,
+            &workspace,
+            before.offer.as_deref().unwrap(),
+        ));
     }
 
     #[cfg(unix)]
@@ -625,7 +644,7 @@ mod tests {
         let refresh = Refresh::admit(&paths, &workspace, before.offer.as_deref().unwrap()).unwrap();
         fs::remove_file(&paths.index_path).unwrap();
         symlink(&other, &paths.index_path).unwrap();
-        assert!(refresh.publication_owner(&paths).is_err());
+        assert_workspace_changed(refresh.publication_owner(&paths));
     }
 
     #[test]
@@ -639,9 +658,13 @@ mod tests {
         std::fs::rename(replacement, workspace.path()).unwrap();
 
         let restored = std::fs::read(workspace.path()).unwrap();
-        assert!(refresh.publication_owner(&paths).is_err());
+        assert_workspace_changed(refresh.publication_owner(&paths));
         assert!(refresh.retry_offer(&paths).is_none());
-        assert!(Refresh::admit(&paths, &workspace, before.offer.as_deref().unwrap()).is_err());
+        assert_workspace_changed(Refresh::admit(
+            &paths,
+            &workspace,
+            before.offer.as_deref().unwrap(),
+        ));
         assert_eq!(std::fs::read(workspace.path()).unwrap(), restored);
 
         let after = inspect(&paths).unwrap();
@@ -656,16 +679,19 @@ mod tests {
         let (_home, paths, workspace) = fixture(REFERENCE_SOURCE_COMMIT);
         let before = inspect(&paths).unwrap();
         let verify_busy = || {
-            let mut outcome = None;
+            let mut outcomes = Vec::new();
             let report = crate::setup::refresh_desktop_reference(
                 &paths,
                 Default::default(),
                 before.offer.as_deref().unwrap(),
                 None,
-                |event| outcome = Some(event),
+                |event| outcomes.push(event),
             );
             assert!(!report.ready);
-            assert!(matches!(outcome, Some(DesktopReferenceOutcome::Busy)));
+            assert!(matches!(
+                outcomes.as_slice(),
+                [DesktopReferenceOutcome::Busy]
+            ));
         };
         {
             let _setup = workspace.setup_guard().unwrap();

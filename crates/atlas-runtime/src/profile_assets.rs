@@ -215,13 +215,16 @@ mod tests {
         let runtime = crate::AtlasRuntime::resolve(crate::AtlasRuntimeOptions {
             overrides: crate::AtlasPathOverrides {
                 embedding_cache_root: Some(directory.path().into()),
+                index_path: Some(directory.path().join("workspace.sqlite")),
                 ..Default::default()
             },
             ..Default::default()
         })
         .unwrap();
         let profile = atlas_index::SourceSearchProfileIdentity::from_spec(
-            atlas_embedding_contract::SEARCH_PROFILES[1],
+            atlas_embedding_contract::profile_for_model(
+                atlas_embedding_contract::EmbeddingModelId::EmbeddingGemma300M,
+            ),
         );
         let rows = runtime.search_profile_readiness(&[profile]);
         assert_eq!(rows.len(), 1);

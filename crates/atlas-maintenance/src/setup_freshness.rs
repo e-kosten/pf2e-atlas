@@ -238,6 +238,10 @@ mod tests {
             expected_entry_count,
             entry_keys_sha256,
         });
+        assert_ne!(
+            first.reference_inputs_identity(),
+            changed.reference_inputs_identity()
+        );
         assert!(source_is_fresh(&first, &published));
         assert!(!source_is_fresh(&changed, &published));
         for old_recipe in ["reference-definitions/v2", "reference-definitions/v3"] {

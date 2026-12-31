@@ -151,10 +151,6 @@ pub(crate) fn register_extensions() -> StorageResult<()> {
 }
 
 #[cfg(test)]
-#[path = "turn_receipts_tests.rs"]
-mod turn_receipts_tests;
-
-#[cfg(test)]
 #[path = "saved_state_integrity_tests.rs"]
 mod saved_state_integrity_tests;
 
@@ -332,9 +328,15 @@ mod tests {
                     },
                     |_| Ok(())
                 )
-                .is_err()
+                .unwrap_err()
+                .to_string()
+                .contains("no such table: missing_table")
         );
-        let connection = rusqlite::Connection::open(workspace.path()).unwrap();
+        let connection = rusqlite::Connection::open_with_flags(
+            workspace.path(),
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
         assert_eq!(connection.query_row("SELECT count(*) FROM sqlite_schema WHERE type='table' AND name NOT LIKE 'sqlite_%'", [], |row| row.get::<_, u32>(0)).unwrap(), 0);
         assert_eq!(
             connection

@@ -281,6 +281,8 @@ mod tests {
         }});
         current["profiles"]["bge-base"]["delta"] = delta.clone();
         assert!(parse_embedding_seed_pins(&current.to_string()).is_ok());
+        current["profiles"]["bge-base"]["delta"]["asset"]["file"]["sha256"] = digest("a").into();
+        assert!(parse_embedding_seed_pins(&current.to_string()).is_err());
         delta["base_sha256"] = digest("c").into();
         current["profiles"]["bge-base"]["delta"] = delta;
         assert!(parse_embedding_seed_pins(&current.to_string()).is_err());
@@ -338,6 +340,11 @@ mod tests {
 
     #[test]
     fn release_download_rejects_unsafe_tag_segments_and_asset_names() {
+        let limit = "a".repeat(128);
+        let too_long = "a".repeat(129);
+        assert!(release_url(&limit, &limit).is_ok());
+        assert!(release_url(&too_long, &limit).is_err());
+        assert!(release_url(&limit, &too_long).is_err());
         for tag in [
             "",
             "/leading",

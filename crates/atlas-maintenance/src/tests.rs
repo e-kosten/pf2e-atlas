@@ -8,6 +8,14 @@ use atlas_runtime::{
 use serde_json::json;
 use std::fs;
 
+fn published_revision(workspace: &atlas_storage::Workspace) -> u64 {
+    workspace
+        .read(WORKSPACE_SCHEMA_VERSION)
+        .unwrap()
+        .reference_revision()
+        .unwrap()
+}
+
 fn source(paths: &ResolvedAtlasPaths) {
     fs::create_dir_all(paths.source_root.join("packs/items")).unwrap();
     fs::create_dir_all(paths.source_root.join("static/lang")).unwrap();
@@ -98,7 +106,8 @@ fn forced_setup_resplits_passages_without_disabling_vector_reuse() {
         .statistics()
         .unwrap();
     let c = rusqlite::Connection::open(&paths.index_path).unwrap();
-    c.execute("UPDATE semantic_locations SET section_id=NULL,chunk_ordinal=NULL,chunk_start=NULL,chunk_end=NULL WHERE location_id=(SELECT min(location_id) FROM semantic_units WHERE unit_kind='passage')", []).unwrap();
+    let changed = c.execute("UPDATE semantic_locations SET section_id=NULL,chunk_ordinal=NULL,chunk_start=NULL,chunk_end=NULL WHERE location_id=(SELECT min(location_id) FROM semantic_units WHERE unit_kind='passage')", []).unwrap();
+    assert_eq!(changed, 1);
     let workspace = atlas_storage::Workspace::at(&paths.index_path).unwrap();
     let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
     assert!(atlas_index::read_reusable_passage_layouts(&read).is_err());
@@ -153,11 +162,7 @@ fn setup_reprepares_known_old_content_policy_but_readers_remain_blocked_until_pu
             .content_interpretation_version
             .clone();
         let workspace = atlas_storage::Workspace::at(&paths.index_path).unwrap();
-        let before = workspace
-            .read(WORKSPACE_SCHEMA_VERSION)
-            .unwrap()
-            .reference_revision()
-            .unwrap();
+        let before = published_revision(&workspace);
         atlas_index::test_support::set_content_interpretation_version(
             &paths.index_path,
             WORKSPACE_SCHEMA_VERSION,
@@ -168,12 +173,12 @@ fn setup_reprepares_known_old_content_policy_but_readers_remain_blocked_until_pu
             !atlas_index::ensure_reference_projections(&workspace, WORKSPACE_SCHEMA_VERSION)
                 .unwrap()
         );
-        assert!(open_reader(&paths.index_path).is_err());
+        assert!(open_reader(&paths.index_path).is_err(), "{previous}");
         let check = crate::setup::ensure_setup(&paths, options(true));
         assert!(!check.ready);
-        assert!(open_reader(&paths.index_path).is_err());
+        assert!(open_reader(&paths.index_path).is_err(), "{previous}");
         let rebuilt = crate::setup::ensure_setup(&paths, options(false));
-        assert!(rebuilt.ready, "{:?}", rebuilt.actions);
+        assert!(rebuilt.ready, "{previous}: {:?}", rebuilt.actions);
         assert!(rebuilt.build.is_some());
         let reader = open_reader(&paths.index_path).unwrap();
         assert_eq!(
@@ -260,14 +265,7 @@ fn setup_chooses_metadata_refresh_or_one_source_publication() {
             revision
         };
         assert!(!crate::setup::ensure_setup(&paths, options(true)).ready);
-        assert_eq!(
-            workspace
-                .read(WORKSPACE_SCHEMA_VERSION)
-                .unwrap()
-                .reference_revision()
-                .unwrap(),
-            before
-        );
+        assert_eq!(published_revision(&workspace), before);
         if action == "source edit" {
             fs::write(
                 paths.source_root.join("packs/items/one.json"),
@@ -279,14 +277,7 @@ fn setup_chooses_metadata_refresh_or_one_source_publication() {
             let config =
                 crate::source_configuration::resolve_configuration(&paths, &options(false), None)
                     .unwrap();
-            assert_eq!(
-                workspace
-                    .read(WORKSPACE_SCHEMA_VERSION)
-                    .unwrap()
-                    .reference_revision()
-                    .unwrap(),
-                before
-            );
+            assert_eq!(published_revision(&workspace), before);
             atlas_ingest::build_artifact(
                 &workspace,
                 WORKSPACE_SCHEMA_VERSION,
@@ -312,15 +303,7 @@ fn setup_chooses_metadata_refresh_or_one_source_publication() {
             assert!(report.ready, "{action}: {:?}", report.actions);
             assert_eq!(report.build.is_some(), action != "metadata", "{action}");
         }
-        assert_eq!(
-            workspace
-                .read(WORKSPACE_SCHEMA_VERSION)
-                .unwrap()
-                .reference_revision()
-                .unwrap(),
-            before + 1,
-            "{action}"
-        );
+        assert_eq!(published_revision(&workspace), before + 1, "{action}");
         assert!(open_reader(&paths.index_path).is_ok());
     }
 }
@@ -350,11 +333,7 @@ fn owned_build_inputs_keep_captured_manifest_and_reject_unconsumed_source_change
         .build(&workspace, WORKSPACE_SCHEMA_VERSION)
         .unwrap();
     assert_eq!(report.source_fingerprint, fingerprint.value);
-    let before = workspace
-        .read(WORKSPACE_SCHEMA_VERSION)
-        .unwrap()
-        .reference_revision()
-        .unwrap();
+    let before = published_revision(&workspace);
     fs::write(&manifest_path, manifest).unwrap();
     let captured = atlas_ingest::CapturedBuildInputs::capture(build_options).unwrap();
     fs::write(
@@ -369,14 +348,7 @@ fn owned_build_inputs_keep_captured_manifest_and_reject_unconsumed_source_change
         error.to_string().contains("source changed after capture"),
         "{error}"
     );
-    assert_eq!(
-        workspace
-            .read(WORKSPACE_SCHEMA_VERSION)
-            .unwrap()
-            .reference_revision()
-            .unwrap(),
-        before
-    );
+    assert_eq!(published_revision(&workspace), before);
     assert_eq!(
         open_reader(&paths.index_path)
             .unwrap()
@@ -452,7 +424,11 @@ fn explicit_setup_freshness_tracks_actual_bytes_and_preserves_locale() {
         r#"{"changed":true}"#,
     )
     .unwrap();
-    assert!(!crate::setup::ensure_setup(&paths, options(true)).ready);
+    let fallback = crate::setup::ensure_setup(&paths, options(true));
+    assert!(!fallback.ready);
+    assert!(fallback.actions.iter().any(
+        |a| a.kind == SetupActionKind::BuildIndex && a.cause == Some(SetupCause::SourceChanged)
+    ));
 }
 #[test]
 fn failed_rebuild_preserves_prior_artifact_and_product_reads_need_no_source() {
@@ -460,14 +436,13 @@ fn failed_rebuild_preserves_prior_artifact_and_product_reads_need_no_source() {
     let paths = paths(dir.path());
     source(&paths);
     assert!(crate::setup::ensure_setup(&paths, options(false)).ready);
+    let key = "items:aaaaaaaaaaaaaaaa".parse().unwrap();
     let (generation, context, record) = {
         let reader = open_reader(&paths.index_path).unwrap();
         (
             reader.artifact_instance().generation(),
             reader.context().clone(),
-            reader
-                .read_source_record(&"items:aaaaaaaaaaaaaaaa".parse().unwrap())
-                .unwrap(),
+            reader.read_source_record(&key).unwrap().unwrap(),
         )
     };
     fs::write(paths.source_root.join("module.json"), "invalid").unwrap();
@@ -483,12 +458,7 @@ fn failed_rebuild_preserves_prior_artifact_and_product_reads_need_no_source() {
         let reader = open_reader(&paths.index_path).unwrap();
         assert_eq!(reader.artifact_instance().generation(), generation);
         assert_eq!(reader.context(), &context);
-        assert_eq!(
-            reader
-                .read_source_record(&"items:aaaaaaaaaaaaaaaa".parse().unwrap())
-                .unwrap(),
-            record
-        );
+        assert_eq!(reader.read_source_record(&key).unwrap().unwrap(), record);
     }
     fs::remove_dir_all(&paths.source_root).unwrap();
     let runtime = AtlasRuntime::resolve(AtlasRuntimeOptions {
@@ -578,7 +548,7 @@ fn stale_progression_recipe_blocks_reference_reads_until_setup_can_retry() {
         atlas_index::PROGRESSION_RECIPE
     );
     let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
-    assert!(read.reference_revision().unwrap() > before);
+    assert_eq!(read.reference_revision().unwrap(), before + 1);
     let kept = atlas_local_state::LocalStateRead::for_local(&read)
         .unwrap()
         .saved_lists()
@@ -612,6 +582,7 @@ fn all_required_model_assets_are_verified_without_inference_or_download() {
     let report = crate::setup::ensure_setup(&paths, explicit.clone());
     assert_eq!(report.search_profiles[0].missing_files.len(), 5);
     assert!(!report.ready);
+    assert!(!paths.embedding_cache_root.exists());
     let config = EmbeddingRuntimeConfig::new(
         atlas_embedding_contract::EmbeddingModelId::BgeBaseEnV15,
         &paths.embedding_cache_root,
@@ -621,6 +592,7 @@ fn all_required_model_assets_are_verified_without_inference_or_download() {
         fs::write(asset.local_path, b"corrupted cached bytes").unwrap();
     }
     let report = crate::setup::ensure_setup(&paths, explicit);
+    assert!(!report.ready);
     assert!(report.search_profiles[0].missing_files.is_empty());
     assert!(
         !report.search_profiles[0].ready,
@@ -701,15 +673,15 @@ fn incompatible_database_is_not_replaced_by_setup() {
     let paths = paths(dir.path());
     source(&paths);
     fs::write(&paths.index_path, b"old incompatible artifact").unwrap();
-    let report = crate::setup::ensure_setup(&paths, options(true));
-    assert!(!report.ready);
-    let report = crate::setup::ensure_setup(&paths, options(false));
-    assert!(!report.ready);
-    assert!(report.build.is_none());
-    assert_eq!(
-        fs::read(&paths.index_path).unwrap(),
-        b"old incompatible artifact"
-    );
+    for check in [true, false] {
+        let report = crate::setup::ensure_setup(&paths, options(check));
+        assert!(!report.ready);
+        assert!(report.build.is_none());
+        assert_eq!(
+            fs::read(&paths.index_path).unwrap(),
+            b"old incompatible artifact"
+        );
+    }
 }
 
 #[test]
@@ -741,7 +713,8 @@ fn invalid_profile_selection_cannot_fetch_assets_or_replace_the_artifact() {
                 .actions
                 .iter()
                 .chain(report.checks.iter())
-                .any(|action| action.status == SetupActionStatus::Failed)
+                .any(|action| action.status == SetupActionStatus::Failed
+                    && action.cause == Some(SetupCause::InvalidInput))
         );
         assert!(
             !report
@@ -754,32 +727,40 @@ fn invalid_profile_selection_cannot_fetch_assets_or_replace_the_artifact() {
     }
 }
 
+fn model_fixture(gemma_only: bool) -> atlas_index::IndexBuildInput {
+    let record = atlas_search::test_support::record(
+        "items",
+        "Item",
+        json!({"_id":"aaaaaaaaaaaaaaaa","name":"One","type":"effect"}),
+    );
+    let mut input = atlas_search::test_support::input_with_both_profiles(vec![record]);
+    if gemma_only {
+        input
+            .context
+            .search_profiles
+            .retain(|p| p.profile_id.as_str() == "embeddinggemma");
+        input
+            .semantic_units
+            .retain(|p| p.profile_id.as_str() == "embeddinggemma");
+    }
+    input
+}
+
 #[test]
 fn omitted_setup_preserves_requested_single_or_both_profiles_before_asset_work() {
     for gemma_only in [false, true] {
         let directory = tempfile::tempdir().unwrap();
         let paths = paths(directory.path());
-        let record = atlas_search::test_support::record(
-            "items",
-            "Item",
-            json!({"_id":"aaaaaaaaaaaaaaaa","name":"One","type":"effect"}),
-        );
-        let mut input = atlas_search::test_support::input_with_both_profiles(vec![record]);
-        if gemma_only {
-            input
-                .context
-                .search_profiles
-                .retain(|p| p.profile_id.as_str() == "embeddinggemma");
-            input
-                .semantic_units
-                .retain(|p| p.profile_id.as_str() == "embeddinggemma");
-        }
+        let input = model_fixture(gemma_only);
         publish_input(&paths.index_path, &input).unwrap();
-        let expected = input
-            .context
-            .search_profiles
-            .iter()
-            .map(|p| p.profile_id.clone())
+        let ids = if gemma_only {
+            vec!["embeddinggemma"]
+        } else {
+            vec!["bge-base", "embeddinggemma"]
+        };
+        let expected = ids
+            .into_iter()
+            .map(atlas_domain::SearchProfileId::new)
             .collect::<Vec<_>>();
         let workspace = atlas_storage::Workspace::at(&paths.index_path).unwrap();
         let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
@@ -848,20 +829,7 @@ fn actual_gemma_only_implicit_default_retains_query_usability_after_disk_assets_
         fs::create_dir_all(file.local_path.parent().unwrap()).unwrap();
         fs::copy(source.model_dir().join(file.source_path), file.local_path).unwrap();
     }
-    let mut input = atlas_search::test_support::input_with_both_profiles(vec![
-        atlas_search::test_support::record(
-            "items",
-            "Item",
-            json!({"_id":"aaaaaaaaaaaaaaaa","name":"One","type":"effect"}),
-        ),
-    ]);
-    input
-        .context
-        .search_profiles
-        .retain(|p| p.profile_id.as_str() == "embeddinggemma");
-    input
-        .semantic_units
-        .retain(|p| p.profile_id.as_str() == "embeddinggemma");
+    let input = model_fixture(true);
     publish_input(&paths.index_path, &input).unwrap();
     let runtime = AtlasRuntime::resolve(AtlasRuntimeOptions {
         overrides: AtlasPathOverrides {
@@ -902,7 +870,7 @@ fn actual_gemma_only_implicit_default_retains_query_usability_after_disk_assets_
     );
     // Preparation validates the native vector against the admitted dimensions.
     assert_eq!(input.context.search_profiles[0].dimensions, 768);
-    let retained_query = runtime.prepare_query(profile, "forest guardian").unwrap();
+    let retained_query = runtime.prepare_query(profile, "coastal dragon").unwrap();
     runtime
         .read_workspace()
         .unwrap()
@@ -936,17 +904,25 @@ fn check_retains_both_missing_model_and_profile_repair_causes() {
             },
         );
         assert_eq!(report.exit_code_class(), SetupExitClass::NotReady);
-        assert_eq!(
-            report.actions.iter().map(|a| a.cause).collect::<Vec<_>>(),
-            [
-                Some(if offline {
-                    SetupCause::Offline
-                } else {
-                    SetupCause::ModelUnavailable
-                }),
-                Some(SetupCause::ProfilesChanged)
-            ]
-        );
+        assert_eq!(report.actions.len(), 2);
+        let model_cause = if offline {
+            SetupCause::Offline
+        } else {
+            SetupCause::ModelUnavailable
+        };
+        for (kind, cause) in [
+            (SetupActionKind::PrepareEmbeddingModel, model_cause),
+            (SetupActionKind::BuildIndex, SetupCause::ProfilesChanged),
+        ] {
+            assert!(
+                report
+                    .actions
+                    .iter()
+                    .any(|a| a.kind == kind && a.cause == Some(cause)),
+                "{:?}",
+                report.actions
+            );
+        }
         assert!(
             open_reader(&paths.index_path)
                 .unwrap()
@@ -973,6 +949,7 @@ fn fresh_omitted_setup_selects_base_without_installing_during_check() {
     assert_eq!(report.search_profiles.len(), 1);
     assert_eq!(report.search_profiles[0].profile_id.as_str(), "bge-base");
     assert!(!paths.embedding_cache_root.exists());
+    assert!(!paths.index_path.exists());
 }
 
 #[test]
@@ -984,8 +961,8 @@ fn incompatible_supplied_source_preserves_published_reference_and_saved_state() 
     assert!(crate::setup::ensure_setup(&paths, options(false)).ready);
     let workspace = atlas_storage::Workspace::at(&paths.index_path).unwrap();
     let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
-    LocalStateWrite::for_local(&write)
-        .unwrap()
+    let state = LocalStateWrite::for_local(&write).unwrap();
+    let list = state
         .saved_lists()
         .create(NewSavedList {
             slug: "keep".into(),
@@ -994,8 +971,7 @@ fn incompatible_supplied_source_preserves_published_reference_and_saved_state() 
             tags: vec![],
         })
         .unwrap();
-    LocalStateWrite::for_local(&write)
-        .unwrap()
+    let encounter = state
         .encounters()
         .create(NewEncounter {
             tags: vec![],
@@ -1006,11 +982,7 @@ fn incompatible_supplied_source_preserves_published_reference_and_saved_state() 
         })
         .unwrap();
     write.commit().unwrap();
-    let before = workspace
-        .read(WORKSPACE_SCHEMA_VERSION)
-        .unwrap()
-        .reference_revision()
-        .unwrap();
+    let before = published_revision(&workspace);
     let manifest = paths.source_root.join("module.json");
     let mismatched = r#"{"id":"pf2e","version":"7.9.1","packs":[]}"#;
     fs::write(&manifest, mismatched).unwrap();
@@ -1030,24 +1002,9 @@ fn incompatible_supplied_source_preserves_published_reference_and_saved_state() 
     }
     let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
     assert_eq!(read.reference_revision().unwrap(), before);
-    assert_eq!(
-        LocalStateRead::for_local(&read)
-            .unwrap()
-            .saved_lists()
-            .list(true)
-            .unwrap()
-            .len(),
-        1
-    );
-    assert_eq!(
-        LocalStateRead::for_local(&read)
-            .unwrap()
-            .encounters()
-            .list()
-            .unwrap()
-            .len(),
-        1
-    );
+    let saved = LocalStateRead::for_local(&read).unwrap();
+    assert_eq!(saved.saved_lists().list(true).unwrap(), vec![list]);
+    assert_eq!(saved.encounters().list().unwrap(), vec![encounter]);
     assert!(atlas_runtime::open_workspace_index(&paths.index_path).is_ok());
 }
 
@@ -1164,19 +1121,12 @@ fn explicit_setup_replaces_prior_model_and_preserves_saved_state() {
     )
     .unwrap();
     assert!(!crate::setup::ensure_setup(&paths, options(false)).ready);
-    assert_eq!(
-        workspace
-            .read(WORKSPACE_SCHEMA_VERSION)
-            .unwrap()
-            .reference_revision()
-            .unwrap(),
-        before
-    );
+    assert_eq!(published_revision(&workspace), before);
     source(&paths);
     let report = crate::setup::ensure_setup(&paths, options(false));
     assert!(report.ready, "{report:?}");
     let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
-    assert!(read.reference_revision().unwrap() > before);
+    assert_eq!(read.reference_revision().unwrap(), before + 1);
     let state = LocalStateRead::for_local(&read).unwrap();
     assert_eq!(state.saved_lists().list(true).unwrap(), vec![list]);
     assert_eq!(state.encounters().list().unwrap(), vec![encounter]);
@@ -1224,18 +1174,12 @@ fn setup_check_plans_missing_glossary_coverage_without_publishing() {
             .any(|action| action.kind == SetupActionKind::BuildIndex
                 && action.status == SetupActionStatus::Planned)
     );
-    assert_eq!(
-        workspace
-            .read(WORKSPACE_SCHEMA_VERSION)
-            .unwrap()
-            .reference_revision()
-            .unwrap(),
-        revision
-    );
+    assert_eq!(published_revision(&workspace), revision);
 
     let rebuilt = crate::setup::ensure_setup(&paths, options(false));
     assert!(rebuilt.ready, "{rebuilt:?}");
     assert!(rebuilt.build.is_some());
+    assert_eq!(published_revision(&workspace), revision + 1);
     let reader = open_reader(&paths.index_path).unwrap();
     assert_eq!(
         reader.reference_coverage(),
