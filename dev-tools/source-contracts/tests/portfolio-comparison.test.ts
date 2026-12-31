@@ -18,7 +18,13 @@ test('admission distinguishes retained partial documents, excluded rules and val
   ]);
   assert.deepEqual(report.counts, {occurrences:4,retained:3,modeled:3,fullyTyped:2,partial:1,rawOnly:1,rejected:0,fidelityFailures:1,diagnostics:2});
   assert.equal(report.byRoot.ChoiceSet.rawOnly,1);
-  assert.equal(report.outcomes.length,3);
+  assert.deepEqual(report.outcomes.map(outcome => outcome.packet), contexts.slice(1));
+  // A retention failure and a fidelity diagnostic each count on their own.
+  for (const [retained, fidelity] of [[false, null], [true, 'lost value']] as const) {
+    const single = admissionResults([contexts[3]], [{ok:true, retained, modeled:true, fidelity, diagnostics:[]}]);
+    assert.equal(single.counts.fidelityFailures, 1);
+    assert.equal(single.outcomes.length, 1);
+  }
   assert.throws(()=>admissionResults(contexts,[]),/count mismatch/);
   const baseline = {sourceDigest:'source',corpusDigest:'corpus',outcomeDigest:report.outcomeDigest,counts:report.counts};
   assert.equal(admissionBaselineMatches(baseline,baseline),true);

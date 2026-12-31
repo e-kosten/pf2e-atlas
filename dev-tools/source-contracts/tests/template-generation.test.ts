@@ -9,6 +9,7 @@ test('template literals retain constraints in parsers and union/tuple guards',()
   assert.match(rust['common.rs'],/pub type Color = String/);
   assert.match(rust['common.rs'],/matches_template\(value, &\["#", ""\]\)/);
   assert.match(rust['common.rs'],/pub type ImagePath = String/);
+  assert.match(rust['common.rs'],/matches_template\(value, &\["", "\.svg"\]\)/);
   assert.match(rust['common.rs'],/matches_template\(value, &\["", "\.png"\]\)/);
   assert.match(rust['common.rs'],/matches_template\(value, &\["Actor\.", "\.Item\.", ""\]\)/);
   assert.match(rust['consumer.rs'],/generated::common::\{[^}]*Color/);
@@ -22,7 +23,9 @@ test('template interpolation support is explicit and rejects unknown domains and
   ] as GraphNode[]) {
     const input=recursiveFixture();input.nodes.push(node);
     input.selection.push({name:'Template',declaration:'Template',valueRef:'Template',module:'consumer',fields:[],deferred:[]});
-    assert.throws(()=>generateRustModules(input),/Unsupported template interpolation|Missing generation node/);
+    assert.ok(node.kind === 'template');
+    const expected = node.parameters[0] === 'Missing' ? /Missing generation node: Missing/ : /Unsupported template interpolation: Template/;
+    assert.throws(()=>generateRustModules(input), expected);
   }
 });
 

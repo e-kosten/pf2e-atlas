@@ -3,15 +3,16 @@ import { execFileSync } from 'node:child_process';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import ts from 'typescript';
 import { conditionSourceInputs } from '../src/generation/condition-definitions.js';
 import { referencePackFolders, referenceSourceFiles, referenceSourceInputs } from '../src/generation/reference-definitions.js';
 import { sourceIdentity } from '../src/discovery/source-identity.js';
 import { assertSourcePin, preparePinnedSource, type SourcePin } from '../src/generation/pinned-source.js';
 
-async function fixture() {
+async function fixture(t: TestContext) {
   const directory = await mkdtemp(path.join(os.tmpdir(), 'atlas pinned source '));
+  t.after(() => rm(directory, { recursive: true, force: true }));
   const source = path.join(directory, 'input');
   for (const relative of ['src', 'types', 'static/lang', 'packs/pf2e/conditions']) await mkdir(path.join(source, relative), { recursive: true });
   for (const [relative, text] of Object.entries({
@@ -39,16 +40,14 @@ async function fixture() {
 }
 
 test('source admission checks bytes, file count and version independently', async t => {
-  const { directory, identity, pin } = await fixture();
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { directory, identity, pin } = await fixture(t);
   assertSourcePin(identity, pin);
   for (const change of [{ source_digest: 'changed' }, { input_file_count: 1 }, { system_version: 'other' }])
     assert.throws(() => assertSourcePin({ ...identity, ...change }, pin), /do not match/);
 });
 
 test('local source is isolated, a warm cache works, and corrupt source never authorizes output', async t => {
-  const { directory, source, pin } = await fixture();
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { directory, source, pin } = await fixture(t);
   const cache = path.join(directory, 'cache');
   const { source: exported } = await preparePinnedSource(pin, cache, source);
   assert.equal((await sourceIdentity(exported)).source_digest, pin.sourceDigest);
@@ -62,14 +61,16 @@ test('local source is isolated, a warm cache works, and corrupt source never aut
 });
 
 test('cold Git acquisition exports the exact pinned commit and reuses it without a remote', async t => {
-  const { directory, source, pin } = await fixture();
-  t.after(() => rm(directory, { recursive: true, force: true }));
-  // Identity is scoped to this disposable test repository; no configuration is written.
+  const { directory, source, pin } = await fixture(t);
+  // Never let a hook's GIT_DIR or GIT_INDEX_FILE redirect fixture commits.
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
   const git = (...args: string[]) => execFileSync('git', ['-C', source,
     '-c', 'user.name=Atlas source fixture', '-c', 'user.email=source-fixture@example.invalid',
-    '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8' }).trim();
+    '-c', 'commit.gpgsign=false', '-c', 'core.hooksPath=/dev/null', ...args], { encoding: 'utf8', env }).trim();
   git('init', '-b', 'main'); git('add', '.'); git('commit', '-m', 'fixture');
   pin.commit = git('rev-parse', 'HEAD'); pin.repository = source;
+  await writeFile(path.join(source, 'src/example.ts'), 'export type Example = number;');
+  git('commit', '-am', 'newer unpinned declaration');
   const cache = path.join(directory, 'cache');
   const { source: exported } = await preparePinnedSource(pin, cache);
   assert.equal((await sourceIdentity(exported)).source_digest, pin.sourceDigest);
@@ -78,16 +79,14 @@ test('cold Git acquisition exports the exact pinned commit and reuses it without
 });
 
 test('condition-pack changes invalidate generation independently of declaration bytes', async t => {
-  const { directory, source, pin, identity } = await fixture();
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { directory, source, pin, identity } = await fixture(t);
   await writeFile(path.join(source, 'packs/pf2e/conditions/fixture.json'), '{"changed":true}');
   assert.equal((await sourceIdentity(source)).source_digest, identity.source_digest);
   await assert.rejects(preparePinnedSource(pin, path.join(directory,'cache'), source), /Condition pack bytes/);
 });
 
 test('glossary pack changes invalidate only the separate reference-source identity', async t => {
-  const { directory, source, pin, identity } = await fixture();
-  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { directory, source, pin, identity } = await fixture(t);
   const cache = path.join(directory, 'cache');
   const pack = 'packs/pf2e/bestiary-ability-glossary-srd/fixture.json';
   const prepared = await preparePinnedSource(pin, cache, source);

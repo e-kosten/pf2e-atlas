@@ -56,9 +56,11 @@ test('generated Rust parses union patches losslessly while enforcing present val
     const results = await sourceProbe({ graph, roots, packets, out: path.join(directory, 'probe'), target: path.join(directory, 'target'),
       input: { source: { system_version: null, source_digest: 'fixture', input_file_count: 1, git_commit: null, git_clean: null }, nodes: graph.nodes,
         selection: [{ name: 'SpellPatch', declaration: reference, valueRef: reference, module: 'patch', fields: [], deferred: [] }] } });
-    assert.deepEqual(results.map(result => result.ok), [true, true, true, true, false, false, false, false, false, true]);
-    assert.ok(results.filter(result => result.ok).every(result => result.ok && result.fidelity === null));
-    const badFormula = results[6];
-    assert.ok(!badFormula.ok); assert.equal(badFormula.error.json_path, '$.heightening.damage["x"].formula');
+    const accepted = { ok: true, fidelity: null };
+    assert.deepEqual(results.map(result => result.ok ? result : result.error.json_path), [
+      accepted, accepted, accepted, accepted,
+      '$.heightening.type', '$.heightening.interval', '$.heightening.damage["x"].formula',
+      '$.array[0]', '$.pair', accepted,
+    ]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });

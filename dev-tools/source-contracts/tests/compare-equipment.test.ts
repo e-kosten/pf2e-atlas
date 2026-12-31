@@ -18,5 +18,6 @@ test('comparison detects lost large integers, presence changes and rejection-pat
     assert.equal(result.counts.equalValues, 0, name);
   }
   assert.equal(compareEquipment([packet], [{ ok: false, path: '$.hp' }], [{ ok: false, path: '$.price' }]).differences.length, 1);
-  assert.throws(() => compareEquipment([packet], [], []), /result count/);
+  assert.throws(() => compareEquipment([packet], [], []), /baseline result count/);
+  assert.throws(() => compareEquipment([packet], [before], []), /generated result count/);
 });

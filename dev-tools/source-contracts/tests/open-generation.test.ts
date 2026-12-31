@@ -48,11 +48,13 @@ test('tuple union kind guards include null as a unit Rust variant for open value
 });
 
 test('open support does not mask unresolved, structured open or unsupported index domains',()=>{
-  for(const node of [
-    {id:'gap',kind:'unsupported',reason:'fixture'}, {id:'gap',kind:'unresolved'},
-    {id:'gap',kind:'open',domain:'unknown',fields:[{name:'field',ref:'primitive:string',optional:false,nullable:false,undefinedAllowed:false,forbidden:false,declaredAt:[]}]},
-    {id:'gap',kind:'object',fields:[],indexSignatures:[{key:'primitive:string',value:'primitive:string',readonly:false},{key:'primitive:number',value:'primitive:string',readonly:false}]},
-  ] as GraphNode[])assert.throws(()=>generateRustModules(input(node)),/Unsupported|unsupported/);
+  const cases: [GraphNode, RegExp][] = [
+    [{id:'gap',kind:'unsupported',reason:'fixture'}, /Unsupported selected construct: gap \(unsupported\)/],
+    [{id:'gap',kind:'unresolved'}, /Unsupported selected construct: gap \(unresolved\)/],
+    [{id:'gap',kind:'open',domain:'unknown',fields:[{name:'field',ref:'primitive:string',optional:false,nullable:false,undefinedAllowed:false,forbidden:false,declaredAt:[]}]}, /Unsupported structured open domain: gap/],
+    [{id:'gap',kind:'object',fields:[],indexSignatures:[{key:'primitive:string',value:'primitive:string',readonly:false},{key:'primitive:number',value:'primitive:string',readonly:false}]}, /Selected index signature is unsupported: gap/],
+  ];
+  for(const [node, expected] of cases) assert.throws(()=>generateRustModules(input(node)), expected);
 });
 
 test('indexed owner identity includes its entry constraints and forbidden member retention',()=>{

@@ -51,7 +51,10 @@ test("missing labels and descriptions are visible and trait/tag identities are s
   assert.equal(item(result, "otherArmorTags", "fire").label, "Fire tag");
   assert.equal(item(result, "otherArmorTags", "fire").description, null);
   assert.equal(catalog(result, "rarityTraits").namespace, "rarity");
-  assert.deepEqual(result.diagnostics.map((entry) => entry.code), ["missing-localization", "missing-localization"]);
+  assert.deepEqual(result.diagnostics.map(({ code, severity, message }) => ({ code, severity, message })), [
+    { code: "missing-localization", severity: "warning", message: "No authored description text for PF2E.MissingDescription" },
+    { code: "missing-localization", severity: "warning", message: "No authored label text for PF2E.MissingLabel" },
+  ]);
 });
 
 test("family evidence distinguishes runtime getter from declaration vocabulary", () => {
@@ -101,7 +104,7 @@ test("repeat output is deterministic and authored changes yield an identifiable 
     fs.writeFileSync(file, JSON.stringify(labels));
   });
   const after = extractTraitCatalog(changed);
-  assert.notEqual(JSON.stringify(before), JSON.stringify(after));
+  assert.equal(item(before, "equipmentTraits", "shared").label, "Override label");
   assert.equal(item(after, "equipmentTraits", "shared").label, "Updated label");
   assert.equal(item(after, "weaponTraits", "shared").label, "Original label");
   assert.equal(item(before, "equipmentTraits", "shared").source.file, item(after, "equipmentTraits", "shared").source.file);
@@ -135,6 +138,6 @@ test("source-only trait key lists are selectors rather than label catalogs", (t)
   const result = extractTraitCatalog(changed);
   assert.equal(result.complete, true);
   assert.equal(result.catalogs.some(entry => entry.name === "nonEffectTraits"), false);
-  assert.equal(catalog(result, "filteredTraits").entries.some(entry => entry.identifier === "fire"), false);
-  assert.ok(catalog(result, "filteredTraits").entries.length > 0);
+  assert.deepEqual(catalog(result, "filteredTraits").entries.map(entry => entry.identifier),
+    ["deadly-2d10", "missing", "shared", "undocumented"]);
 });

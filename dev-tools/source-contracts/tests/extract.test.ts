@@ -24,7 +24,10 @@ test('command writes discoverable failures and strict mode rejects incomplete ex
   assert.equal(discovered.complete, false);
   assert.equal(discovered.type_graph_complete, false);
   assert.equal(discovered.trait_catalog_complete, true);
-  assert.equal(spawnSync(process.execPath, [...args, '--strict']).status, 1);
+  await rm(output, { recursive: true });
+  const strict = spawnSync(process.execPath, [...args, '--strict'], { encoding: 'utf8' });
+  assert.equal(strict.status, 1, strict.stderr);
+  assert.deepEqual(JSON.parse(strict.stdout), discovered);
   const graph = JSON.parse(await readFile(path.join(output, 'type-graph.json'), 'utf8'));
   assert.ok(graph.diagnostics.some(({ code }: { code: string }) => code === 'missing-root'));
   assert.deepEqual(JSON.parse(await readFile(path.join(output, 'summary.json'), 'utf8')), discovered);

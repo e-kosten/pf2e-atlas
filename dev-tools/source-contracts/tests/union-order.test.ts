@@ -64,16 +64,18 @@ test('explicit ordinals retain gaps rather than using the current member positio
 });
 
 test('missing, extra, duplicate and renamed persisted policy entries fail visibly', () => {
-  for (const alter of [
-    (registry: UnionOrderRegistry) => { delete registry.unions[Object.keys(registry.unions)[0]]; },
-    (registry: UnionOrderRegistry) => { registry.unions['a'.repeat(64)] = { members: [] }; },
-    (registry: UnionOrderRegistry) => { Object.values(registry.unions)[0].members.pop(); },
-    (registry: UnionOrderRegistry) => { const arms = Object.values(registry.unions)[0].members; arms[1].ordinal = arms[0].ordinal; },
-    (registry: UnionOrderRegistry) => { const arms = Object.values(registry.unions)[0].members; arms[1].key = arms[0].key; },
-    (registry: UnionOrderRegistry) => { Object.values(registry.unions)[0].members[0].serdeVariant = 'Renamed'; },
-  ]) {
-    const source = fonts(), registry = capture(source); alter(registry);
-    assert.throws(() => generateRustModules(source, { unionOrder: registry }), /union|policy/i);
+  const cases: [string, (registry: UnionOrderRegistry) => void, RegExp][] = [
+    ['missing union', registry => { delete registry.unions[Object.keys(registry.unions)[0]]; }, /Unreviewed union Fonts/],
+    ['extra union', registry => { registry.unions['a'.repeat(64)] = { members: [] }; }, /obsolete entries/],
+    ['missing member', registry => { Object.values(registry.unions)[0].members.pop(); }, /Reviewed union member drift/],
+    ['duplicate ordinal', registry => { const arms = Object.values(registry.unions)[0].members; arms[1].ordinal = arms[0].ordinal; }, /duplicate union member policy/],
+    ['duplicate key', registry => { const arms = Object.values(registry.unions)[0].members; arms[1].key = arms[0].key; }, /duplicate union member policy/],
+    ['renamed variant', registry => { Object.values(registry.unions)[0].members[0].serdeVariant = 'Renamed'; }, /Persisted union variant drift/],
+  ];
+  for (const [label, alter, expected] of cases) {
+    const source = fonts(), registry = capture(source);
+    alter(registry);
+    assert.throws(() => generateRustModules(source, { unionOrder: registry }), expected, label);
   }
 });
 
@@ -115,7 +117,10 @@ test('recursive and anonymous shapes survive graph reidentification without muta
     { id: 'node', name: 'Node', kind: 'object', fields: [field('kind', harm.id), field('children', 'children')], indexSignatures: [] },
     { id: 'root', name: 'Cases', kind: 'union', members: ['node', number.id] }]);
   const registry = capture(source);
-  assert.deepEqual(bodies(generateRustModules(permute(source), { unionOrder: registry })), bodies(generateRustModules(source, { unionOrder: registry })));
+  const changed = permute(source);
+  const before = structuredClone(changed);
+  assert.deepEqual(bodies(generateRustModules(changed, { unionOrder: registry })), bodies(generateRustModules(source, { unionOrder: registry })));
+  assert.deepEqual(changed, before);
 });
 
 test('printer-only generic changes cannot rename a named open variant', () => {

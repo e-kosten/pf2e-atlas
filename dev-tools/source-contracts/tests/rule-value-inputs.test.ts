@@ -8,7 +8,11 @@ test('authored constructor projections retain schema nodes and declaration prove
   const projected = authoredRuleInputs(schema);
   assert.deepEqual(schema, before);
   for (const node of schema.nodes) assert.deepEqual(projected.graph.nodes.find(copy => copy.id === node.id), node);
-  assert.equal(projected.valueChanges.length, 7);
+  assert.deepEqual(projected.valueChanges.map(({ownerRef, field}) => `${ownerRef}.${field}`).sort(), [
+    'BattleFormStrike.baseType',
+    'ChoiceSetAttacks.predicate', 'ChoiceSetConfig.predicate', 'ChoiceSetOwnedItems.predicate',
+    'DamageDiceOverride.damageType', 'DamageDiceOverride.diceNumber', 'DamageDiceOverride.dieSize',
+  ]);
   const config = projected.graph.nodes.find(node => node.id === 'ChoiceSetConfig#authored-input:predicate');
   assert.ok(config?.kind === 'object');
   assert.equal(config.fields.find(field => field.name === 'predicate')!.optional, true);
@@ -16,6 +20,11 @@ test('authored constructor projections retain schema nodes and declaration prove
   assert.ok(damage?.kind === 'object');
   assert.equal(damage.fields.find(field => field.name === 'upgrade')!.ref, 'primitive:boolean');
   assert.equal(damage.fields.find(field => field.name === 'damageType')!.ref, 'primitive:string');
+  assert.equal(damage.fields.find(field => field.name === 'dieSize')!.ref, 'primitive:string');
+  const dice = damage.fields.find(field => field.name === 'diceNumber')!;
+  assert.deepEqual(projected.graph.nodes.find(node => node.id === dice.ref), {
+    id: 'FixtureDiceNumber#authored-expression', kind: 'union', members: ['primitive:string', 'primitive:number'],
+  });
   assert.deepEqual(damage.fields[0].declaredAt, (schema.nodes.find(node => node.id === damage.name) as typeof damage).fields[0].declaredAt);
 });
 
