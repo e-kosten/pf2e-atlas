@@ -104,6 +104,13 @@ pub struct PoolCatalog {
     pub pools: BTreeMap<PoolKey, PoolMembers>,
 }
 
+#[derive(Clone)]
+pub(super) struct PoolProbe {
+    owner: RecordKey,
+    offered: BTreeSet<PoolKey>,
+    memberships: BTreeSet<PoolKey>,
+}
+
 #[derive(Debug, Default)]
 pub struct PoolMembers {
     pub members: BTreeSet<RecordKey>,
@@ -193,6 +200,17 @@ impl PoolMembers {
 }
 
 impl PoolCatalog {
+    pub(super) fn probe_for(&self, owner: &RecordKey) -> PoolProbe {
+        PoolProbe {
+            owner: owner.clone(),
+            offered: self
+                .from_provider(owner)
+                .map(|(key, _)| key.clone())
+                .collect(),
+            memberships: self.memberships(owner).cloned().collect(),
+        }
+    }
+
     pub fn from_provider<'a>(
         &'a self,
         provider: &'a RecordKey,
@@ -265,6 +283,14 @@ impl<'a> Builder<'a> {
         packs: &'a str,
         scope: Scope<'a>,
     ) -> Result<PoolCatalog, IndexError> {
+        #[cfg(any(test, feature = "read-metrics"))]
+        reader.record_progression_read(|m| {
+            if scope.records.is_some() {
+                m.provider_pool_probes += 1;
+            } else {
+                m.provider_pool_loads += 1;
+            }
+        });
         let mut b = Self::new(reader, catalog, packs, scope);
         if b.scope
             .has(|k| matches!(k, PoolKey::Class(_) | PoolKey::Spellshape(_)))
@@ -279,7 +305,7 @@ impl<'a> Builder<'a> {
         if b.scope.has(|k| matches!(k, PoolKey::Archetype(_))) {
             b.archetypes()?;
         }
-        b.facets()?;
+        b.facets(false)?;
         b.decisions()?;
         b.selectors()?;
         if b.scope.has(|k| matches!(k, PoolKey::Spells(_))) {
@@ -340,6 +366,8 @@ impl SqliteIndexReader {
         let Some(packs) = self.family_pack_policy()? else {
             return Ok(PoolCatalog::default());
         };
+        #[cfg(any(test, feature = "read-metrics"))]
+        self.record_progression_read(|m| m.feat_slot_pool_loads += 1);
         let keys = BTreeSet::from([base.clone(), PoolKey::Dedication]);
         let mut b = Builder::new(
             self,
@@ -353,7 +381,7 @@ impl SqliteIndexReader {
         if matches!(base, PoolKey::Class(_)) {
             b.classes()?;
         }
-        b.facets()?;
+        b.facets(matches!(base, PoolKey::General | PoolKey::Skill))?;
         if !matches!(base, PoolKey::General) {
             b.scope.pools = None;
             b.archetypes()?;
@@ -410,6 +438,28 @@ impl SqliteIndexReader {
         }
         Ok(result)
     }
+    // Discover offered and joined collections together. Their full member
+    // lists and offers still use the individual record's catalog.
+    pub(super) fn probe_pools(
+        &self,
+        catalog: &BuildCatalog,
+        packs: Option<&str>,
+        records: &BTreeSet<RecordKey>,
+    ) -> Result<PoolCatalog, IndexError> {
+        let Some(packs) = packs else {
+            return Ok(PoolCatalog::default());
+        };
+        Builder::read(
+            self,
+            catalog,
+            packs,
+            Scope {
+                pools: None,
+                records: Some(records),
+            },
+        )
+    }
+
     pub fn progression_pools(
         &self,
         catalog: &BuildCatalog,
@@ -422,22 +472,15 @@ impl SqliteIndexReader {
             PoolQuery::All => None,
             PoolQuery::Pool(key) => Some(BTreeSet::from([key.clone()])),
             PoolQuery::Record(record) | PoolQuery::Provider(record) => {
-                let roots = BTreeSet::from([record.clone()]);
-                let probe = Builder::read(
-                    self,
-                    catalog,
-                    &packs,
-                    Scope {
-                        pools: None,
-                        records: Some(&roots),
-                    },
-                )?;
-                let mut wanted = probe
-                    .from_provider(record)
-                    .map(|(k, _)| k.clone())
-                    .collect::<BTreeSet<_>>();
+                let probe = match catalog.pool_probe.as_ref() {
+                    Some(probe) if &probe.owner == record => probe.clone(),
+                    _ => self
+                        .probe_pools(catalog, Some(&packs), &BTreeSet::from([record.clone()]))?
+                        .probe_for(record),
+                };
+                let mut wanted = probe.offered;
                 if matches!(query, PoolQuery::Record(_)) {
-                    wanted.extend(probe.memberships(record).cloned());
+                    wanted.extend(probe.memberships);
                 }
                 if wanted.is_empty() {
                     return Ok(PoolCatalog::default());
@@ -464,18 +507,7 @@ impl SqliteIndexReader {
         if keys.is_empty() {
             return Ok(BTreeMap::new());
         }
-        let Some(packs) = self.family_pack_policy()? else {
-            return Ok(BTreeMap::new());
-        };
-        let probe = Builder::read(
-            self,
-            catalog,
-            &packs,
-            Scope {
-                pools: None,
-                records: Some(keys),
-            },
-        )?;
+        let probe = self.probe_pools(catalog, self.family_pack_policy()?.as_deref(), keys)?;
         let mut result = BTreeMap::<_, BTreeSet<_>>::new();
         for (key, pool) in probe.pools {
             for member in pool.members {

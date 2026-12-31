@@ -1,5 +1,9 @@
 import type { RecordNavigationView } from "../../generated/atlas";
-import { readingNavigationForUrl } from "./readingUrlNavigation";
+import { detailFixture, numberFact, spellFixture } from "../../test/fixtures";
+import {
+  matchesReadingSelection,
+  readingNavigationForUrl,
+} from "./readingUrlNavigation";
 
 const root: RecordNavigationView = {
   record_key: "spells:fireball",
@@ -51,4 +55,17 @@ it("retains contextual match rank only for its addressed document", () => {
     8,
   );
   expect(readingNavigationForUrl(navigation, request)).not.toHaveProperty("spell_rank");
+});
+
+it("matches only the spell's default rank when a preview omits rank", () => {
+  const detail = detailFixture(root.record_key);
+  detail.selected = { ...root, spell_rank: 3 };
+  expect(matchesReadingSelection(root, detail)).toBe(false);
+  const value = { ...spellFixture(), base_rank: numberFact(3) };
+  detail.presentation.body = { kind: "spell", value };
+  expect(matchesReadingSelection(root, detail)).toBe(true);
+  expect(matchesReadingSelection({ ...root, field: "different" }, detail)).toBe(false);
+  expect(matchesReadingSelection({ ...root, spell_rank: 5 }, detail)).toBe(false);
+  value.base_rank = numberFact(1);
+  expect(matchesReadingSelection(root, detail)).toBe(false);
 });

@@ -1,0 +1,142 @@
+/* X6 clips the SVG foreignObject. Keep the controls and their focus rings
+   within the measured footprint in both graph directions. */
+.progression-graph__node.progression-graph__schedule {
+  grid-template-rows: max-content max-content;
+  gap: 6px;
+  padding: 6px;
+  color: var(--text);
+  background: var(--panel-elevated);
+  font-size: 0.85rem;
+  --slot-action: 30px;
+  --slot-height: 36px;
+  --slot-width: var(--slot-action);
+}
+.progression-graph__schedule[data-flow="vertical"] {
+  --slot-width: 38px;
+  --slot-height: var(--slot-action);
+}
+.progression-graph__slot .progression-graph__quick {
+  width: var(--slot-width);
+  height: var(--slot-height);
+}
+.progression-graph__slot .progression-graph__quick svg {
+  width: 28px;
+  height: 28px;
+}
+.progression-graph__measure .progression-graph__node.progression-graph__schedule {
+  max-inline-size: none;
+}
+.progression-graph__measure
+  .progression-graph__node.progression-graph__schedule[data-flow="vertical"] {
+  max-inline-size: 8rem;
+}
+.progression-graph__schedule-heading {
+  display: grid;
+  font: inherit;
+  font-weight: 640;
+  line-height: 1.25;
+  padding: 3px 0 3px 4px;
+  border: 0;
+  border-radius: 5px;
+  color: inherit;
+  min-block-size: 26px;
+  overflow-wrap: anywhere;
+}
+.progression-graph__schedule-heading .progression-graph__by-level {
+  grid-area: 2 / 1;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+.progression-graph__slots {
+  display: grid;
+  gap: 5px;
+}
+.progression-graph__schedule[data-flow="horizontal"] .progression-graph__slots {
+  grid-auto-flow: column;
+}
+.progression-graph__schedule[data-flow="wrapped"] .progression-graph__slots {
+  grid-template-columns: repeat(6, auto);
+}
+.progression-graph__slot {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) var(--slot-width);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--panel);
+  grid-template-rows: minmax(var(--slot-height), max-content);
+}
+.progression-graph__slot-level {
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 640;
+  line-height: 1.25;
+  font-variant-numeric: tabular-nums;
+  min-inline-size: var(--slot-action);
+  padding: 3px 5px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+.progression-graph__slot-level:hover {
+  background: var(--panel-elevated);
+}
+.progression-graph__slot[data-selected] {
+  background: var(--selection-bg);
+}
+.progression-graph__slot:is([data-selected], [data-connector-endpoint]) {
+  border-color: var(--selection-border);
+  outline: 2px solid var(--selection-border);
+  outline-offset: -2px;
+}
+.progression-graph__schedule button:focus-visible,
+.progression-graph__slot[data-connection-focus] {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  .progression-graph__node.progression-graph__schedule {
+    --slot-action: 34px;
+  }
+}
+
+.progression-graph__schedule-heading > .progression-graph__remove-group {
+  grid-area: 1 / 2 / 3;
+  justify-self: end;
+  align-self: center;
+}
+.progression-graph__schedule[data-flow="vertical"] .progression-graph__remove-group {
+  grid-area: 3 / 1;
+  justify-self: start;
+}
+.progression-graph__schedule-heading,
+.progression-graph__choice-heading {
+  column-gap: 8px;
+}
+.progression-graph__choice-heading button.progression-graph__remove-group,
+.progression-graph__schedule-heading button.progression-graph__remove-group {
+  /* WebKit paints positioned controls outside the transformed SVG group. */
+  position: static;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 4px;
+  border: 0;
+  white-space: nowrap;
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 500;
+  line-height: 1;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.progression-graph__remove-group.ant-btn:not(:disabled):hover {
+  background: var(--hover);
+  color: var(--text);
+}
+.progression-graph__remove-group:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}

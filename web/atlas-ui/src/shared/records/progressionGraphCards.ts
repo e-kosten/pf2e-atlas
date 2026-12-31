@@ -1,22 +1,75 @@
+import type { DisplayGraph, DisplayItem, DrawnGroup } from "./progressionGraphDisplay";
 import { cardMetadata } from "./progressionGraphPresentation";
 import { Dom, Markup } from "@antv/x6";
-import type { CardSize } from "./progressionGraphLayout";
-import {
-  graphSubject,
-  isJoin,
-  type GraphItem,
-  type GraphContents,
-} from "./progressionGraphModel";
+import type { GraphOrientation } from "./progressionGraphOrientation";
+import type { Box, CardSize } from "./progressionGraphLayout";
+import { graphSubject, isJoin } from "./progressionGraphModel";
 
-export function cardLabel(item: GraphItem) {
+// The removal checkbox and quick-add button are siblings of the card button.
+export function cardIdForControl(control: HTMLElement) {
+  return control
+    .closest("[data-slot], .progression-graph__node")
+    ?.querySelector<HTMLElement>("[data-graph-node]")?.dataset.graphNode;
+}
+
+export function cardLabel(item: DisplayItem) {
   if (item.kind === "all_of") return "ALL";
   if (item.kind === "any_of") return "ANY";
   return item.label;
 }
 
+// A second row is safe only for a schedule without outgoing lines. Each
+// connected pick must have an unobstructed port facing the next layer.
+export function scheduleFlow(group: DrawnGroup, orientation: GraphOrientation) {
+  if (orientation === "left-to-right") return "vertical";
+  return group.members.length > 6 && !group.members.some((m) => m.connected)
+    ? "wrapped"
+    : "horizontal";
+}
+
+function measureRemove(group: DrawnGroup) {
+  const button = document.createElement("button");
+  button.className = "progression-graph__remove-group";
+  const icon = document.createElement("span");
+  icon.style.width = "14px";
+  button.append(icon, "Remove " + group.members.length);
+  return button;
+}
+
+function measureSchedule(
+  node: HTMLElement,
+  group: DrawnGroup,
+  orientation: GraphOrientation,
+) {
+  node.classList.add("progression-graph__schedule");
+  node.dataset.flow = scheduleFlow(group, orientation);
+  const heading = document.createElement("div");
+  heading.className = "progression-graph__schedule-heading";
+  heading.textContent = group.label;
+  const byLevel = document.createElement("span");
+  byLevel.textContent = "By level";
+  byLevel.className = "progression-graph__by-level";
+  heading.append(byLevel, measureRemove(group));
+  node.append(heading);
+  const picks = document.createElement("div");
+  picks.className = "progression-graph__slots";
+  for (const { item, relation } of group.members) {
+    const slot = document.createElement("div");
+    slot.className = "progression-graph__slot";
+    slot.dataset.slot = relation.target;
+    const button = document.createElement("button");
+    button.className = "progression-graph__slot-level";
+    button.textContent = String(item.offerMaximum);
+    slot.append(button);
+    picks.append(slot);
+  }
+  node.append(picks);
+}
+
 export async function measureProgressionCards(
-  graph: GraphContents,
+  graph: DisplayGraph,
   surface: HTMLElement,
+  orientation: GraphOrientation = "left-to-right",
 ) {
   await document.fonts?.ready;
   // WebKit applies page zoom differently to text inside an SVG foreignObject.
@@ -34,12 +87,60 @@ export async function measureProgressionCards(
   const batch = document.createElement("div");
   batch.className = "progression-graph__measure";
   (selectors.foContent as HTMLDivElement).append(batch);
-  const cards = [...graph.items].flatMap(([id, item]) => {
+  // One font-ready pass also measures the ordinary cards as a routing fallback.
+  const items = new Map(graph.items);
+  for (const entry of graph.items.values())
+    if (entry.kind === "group")
+      for (const { item, relation } of entry.members) items.set(relation.target, item);
+  const cards = [...items].flatMap(([id, item]) => {
     if (isJoin(item)) return [];
     const node = document.createElement("div");
     node.className = "progression-graph__node";
     node.dataset.kind = item.kind;
-    if (graphSubject(item)) node.dataset.directions = "";
+    if (item.kind !== "group" && graphSubject(item)) node.dataset.directions = "";
+    if (item.kind === "group" && item.schedule) {
+      measureSchedule(node, item, orientation);
+      batch.append(node);
+      return [{ id, node }];
+    }
+    if (item.kind === "group") {
+      node.className = "progression-graph__choices";
+      const heading = document.createElement("div");
+      heading.className = "progression-graph__choice-heading";
+      const title = document.createElement("strong");
+      title.textContent = item.label;
+      heading.append(title, measureRemove(item));
+      node.append(heading);
+      for (const member of item.members) {
+        const row = document.createElement("div");
+        row.className = "progression-graph__node";
+        row.dataset.member = member.relation.target;
+        if (graphSubject(member.item)) row.dataset.directions = "";
+        const card = document.createElement("button");
+        card.className = "progression-graph__card";
+        const label = document.createElement("span");
+        label.className = "progression-graph__label";
+        label.textContent = member.item.label;
+        card.append(label);
+        row.append(card);
+        node.append(row);
+      }
+      // One font-ready batch. Bound the alternatives even for hundreds of answers.
+      const count = item.members.length;
+      const aspect = (surface.clientWidth || 900) / (surface.clientHeight || 600);
+      const balanced = Math.round(Math.sqrt((count * aspect) / 4));
+      const columns = new Set([
+        1,
+        2,
+        Math.max(1, Math.min(balanced, Math.ceil(count / 3))),
+      ]);
+      return [...columns].map((value) => {
+        const variant = node.cloneNode(true) as HTMLElement;
+        variant.style.setProperty("--choice-columns", String(value));
+        batch.append(variant);
+        return { id, node: variant };
+      });
+    }
     const card = document.createElement("button");
     card.className = "progression-graph__card";
     const label = document.createElement("span");
@@ -60,12 +161,27 @@ export async function measureProgressionCards(
   const host = surface.getClientRects().length ? surface : document.body;
   host.append(svg);
   try {
-    const sizes = new Map<string, CardSize>(
-      cards.map(({ id, node }) => {
-        const { width, height } = node.getBoundingClientRect();
-        return [id, { width: Math.ceil(width), height: Math.ceil(height) }];
-      }),
-    );
+    const sizes = new Map<string, CardSize>();
+    for (const { id, node } of cards) {
+      const { width, height, top, left } = node.getBoundingClientRect();
+      const memberBoxes = new Map<string, Box>();
+      for (const slot of node.querySelectorAll<HTMLElement>(
+        "[data-slot], [data-member]",
+      )) {
+        const key = slot.dataset.slot ?? slot.dataset.member!;
+        const bounds = slot.getBoundingClientRect();
+        const x = bounds.left - left,
+          y = bounds.top - top;
+        memberBoxes.set(key, { x, y, width: bounds.width, height: bounds.height });
+      }
+      const size: CardSize = { width: Math.ceil(width), height: Math.ceil(height) };
+      if (memberBoxes.size) size.memberBoxes = memberBoxes;
+      const columns = node.style.getPropertyValue("--choice-columns");
+      if (columns) size.columns = Number(columns);
+      const first = sizes.get(id);
+      if (first) first.shapes = [...(first.shapes ?? []), size];
+      else sizes.set(id, size);
+    }
     for (const [id, item] of graph.items) {
       if (isJoin(item)) sizes.set(id, { width: 54, height: 24 });
     }

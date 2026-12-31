@@ -1,3 +1,5 @@
+import { quickSections } from "./progressionQuickChoices";
+import { DirectionDemand, loadDirections } from "./progressionDirections";
 export type { GraphBookmark, GraphVisitSnapshot } from "./progressionGraphTransition";
 import type { ProgressionTarget } from "../../app/progressionLocation";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -28,10 +30,27 @@ import { useDelayedLoading } from "../ui/LoadingStatus";
 import { useDesktopTab } from "../../app/DesktopTabContext";
 import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
-import { progressionConnectorsAreClear } from "./progressionGraphConnectors";
+import {
+  editKey,
+  expansionDirection,
+  frameConnectors,
+  proposeEdit,
+  proposalInputs,
+  removalEffects,
+  removableCard,
+  type GraphEdit,
+  type RemovalPlan,
+  type BranchEdit,
+} from "./progressionGraphProposal";
+import { arrangeDrawing } from "./progressionGraphArrangement";
+import {
+  displayGraph,
+  displayedCard,
+  displayedConnector,
+} from "./progressionGraphDisplay";
 import { measureProgressionCards } from "./progressionGraphCards";
 import {
-  layoutProgression,
+  describeRelation,
   type CardSize,
   type LayoutChange,
 } from "./progressionGraphLayout";
@@ -39,16 +58,13 @@ import {
   addGraphChoices,
   branchChoices,
   choiceConnector,
-  choiceConnectors,
   placedPrerequisite,
   canvasProgression,
-  collapseGraphBranch,
   expandGraphBranch,
   graphContents,
   retainFocusedGrants,
   retainContributions,
   graphDirections,
-  hideOtherBranches,
   graphNodeId,
   graphItemId,
   poolCard,
@@ -80,11 +96,16 @@ import {
   type GraphOrientation,
 } from "./progressionGraphOrientation";
 import {
+  completedInspectorSection,
   explainConnection,
   inspectedOption,
+  inspectorGroups,
+  type InspectorSection,
   matchingRelationshipOffers,
   needsOfferRequirements,
   projectConnection,
+  projectQuickConnection,
+  quickConnection,
   resolveChoices,
   type GraphRelationship,
   type InspectedChoice,
@@ -121,31 +142,46 @@ import {
   scanVisits,
 } from "./progressionBranchScan";
 
-export type GraphScope = { key: string; choices: readonly GraphChoice[] };
-
-export type GraphAction =
-  GraphDirection | "collapse-up" | "collapse-down" | "hide" | "unpin";
-
+export type QuickSource = {
+  owner: ProgressionTarget;
+  sections: Map<GraphDirection, InspectorSection[]>;
+  complete: Set<string>;
+  pending: boolean;
+  error?: Error;
+  retry: BranchRead[];
+  ambiguous: boolean;
+};
 export type Operation = { status: "pending" } | { status: "failed"; error: Error };
 
-export type BranchStatus =
-  | { status: "ready" | "inspect" | "exhausted" | "pending" | "checking" }
-  | { status: "failed"; error: Error; confirmed: boolean };
+type BranchStatus = "available" | "checking" | "exhausted";
 
 type Attachment = {
   queue: Promise<void>;
   requests: Map<string, { token: symbol; expanding: boolean }>;
   probing: Set<string>;
+  passive?: Promise<void>;
+  failedDirections: Set<string>;
+  failedRepairs: Set<string>;
   retries: Map<
     string,
-    { subject: string; relationship?: GraphRelationship; read: BranchRead }
+    {
+      subject: string;
+      relationship?: GraphRelationship;
+      previewToken?: symbol;
+      read: BranchRead;
+    }
   >;
   layoutToken?: symbol;
   stale: boolean;
 };
-
-export class GraphClearanceError extends Error {}
-
+export class GraphClearanceError extends Error {
+  constructor(
+    readonly retry?: () => void,
+    readonly expanding = false,
+  ) {
+    super("Could not find a clear layout");
+  }
+}
 type LayoutRequest = {
   orientation?: GraphOrientation;
   status: "pending" | "failed";
@@ -272,15 +308,16 @@ const idle: ReadonlyMap<string, Operation> = new Map();
 
 const concurrentReads = 3;
 
-function actionKey(id: string, action: GraphAction, scope?: GraphScope) {
-  return JSON.stringify([id, action, scope?.key, scope?.choices.map((c) => c.id)]);
-}
-
-function choiceOperationKey(id: string, choice: GraphChoice) {
-  return JSON.stringify([id, choice.id, "choice"]);
+function withoutLayoutFailures(operations: ReadonlyMap<string, Operation>) {
+  const next = new Map(operations);
+  for (const [key, operation] of operations)
+    if (operation.status === "failed" && operation.error instanceof GraphClearanceError)
+      next.delete(key);
+  return next;
 }
 
 export type BranchInspection = {
+  prerequisites?: ReturnType<typeof scanBranch>["prerequisites"];
   rows: InspectedChoice[];
   focused?: ReadonlySet<string>;
   outcomePages?: ProgressionGraphPageView[];
@@ -363,7 +400,21 @@ async function verifyDrawnMembers(
         )
       )
         continue;
-      missing.set(member.path!.answer!, edge.target);
+      // Suppression is per checked offer. A surviving supplier may still
+      // require verification for the same answer on a different visit.
+      const answer = member.path!.answer!;
+      const removed =
+        graph.excluded &&
+        [...graph.excluded.values()].some(
+          ({ source, target, path }) =>
+            source === edge.source &&
+            target === edge.target &&
+            path.answer === answer &&
+            sameTarget(path.owner, owner) &&
+            (path.evidence?.predecessor ?? path.evidence?.step.offer) ===
+              arrival.step.offer,
+        );
+      if (!removed) missing.set(answer, edge.target);
     }
     const ids = [...missing.keys()].sort();
     for (let i = 0; i < ids.length; i += 72) {
@@ -401,7 +452,12 @@ async function verifyDrawnMembers(
       );
       if (answers.size !== slice.length)
         throw new Error("Could not verify every drawn option. Retry this connection.");
-      graph = addGraphChoices(graph, item, verified) ?? graph;
+      graph =
+        addGraphChoices(
+          graph,
+          item,
+          verified.filter((c) => !graph.excluded?.has(c.id)),
+        ) ?? graph;
     }
   }
 
@@ -460,7 +516,12 @@ async function verifyDrawnConsequences(
           c.route.path?.evidence?.predecessor) &&
         drawn.has(c.target),
     );
-    graph = addGraphChoices(graph, item, supported) ?? graph;
+    graph =
+      addGraphChoices(
+        graph,
+        item,
+        supported.filter((c) => !graph.excluded?.has(c.id)),
+      ) ?? graph;
   }
 
   return graph;
@@ -516,7 +577,7 @@ function readRelationship(
   client: QueryClient,
   root: ProgressionGraphRoot,
   projection: ReturnType<typeof projectConnection>,
-  inspection: Map<GraphDirection, BranchInspection>,
+  localChoices: () => GraphChoice[],
 ) {
   const result: RelationshipFacts & {
     reads: BranchRead[];
@@ -535,9 +596,7 @@ function readRelationship(
   }
 
   if (projection.direct) {
-    const choices = graphDirections.flatMap(
-      (direction) => inspection.get(direction)?.rows.map(({ choice }) => choice) ?? [],
-    );
+    const choices = localChoices();
     if (root.kind !== "record" || root.recordRoot) {
       const scan = scanBranch(client, root, target, "up", true, ["graph"]);
       addRead(scan);
@@ -556,35 +615,6 @@ function readRelationship(
   return result;
 }
 
-function fitsShortcut(frame: Frame, item: GraphItem, choices: GraphChoice[]) {
-  if (choices.length > 4) return false;
-  const graph = addGraphChoices(frame.graph, item, choices);
-  if (!graph) return false;
-  const next = canvasProgression(graphContents(graph));
-  let added = 0;
-  for (const id of next.items.keys()) {
-    if (!frame.canvas.items.has(id) && ++added > 8) return false;
-  }
-  return true;
-}
-
-function foldDirection(action: GraphAction) {
-  if (action === "collapse-up") return "up";
-  if (action === "collapse-down") return "down";
-}
-
-function prune(frame: Frame, id: string, action: GraphAction, scope?: GraphScope) {
-  const { graph, contents, canvas } = frame;
-  if (action === "unpin" && scope && canvas.indirect?.has(scope.key)) {
-    const drawnWitnesses = new Set(graph.drawnWitnesses);
-    if (drawnWitnesses.delete(scope.key)) return { ...graph, drawnWitnesses };
-  }
-  const direction = foldDirection(action);
-  if (direction)
-    return collapseGraphBranch(graph, id, direction, contents, canvas, scope?.choices);
-  if (action === "hide") return hideOtherBranches(graph, id, contents, canvas);
-}
-
 async function arrange(
   graph: GraphModel,
   surface: HTMLElement,
@@ -592,39 +622,52 @@ async function arrange(
   current?: Frame,
   id?: string,
   change?: LayoutChange,
+  wider = false,
+  valid?: () => boolean,
 ): Promise<Frame | undefined> {
   const contents = graphContents(graph);
   const canvas = canvasProgression(contents);
+  const origin = current?.origin ?? graph.anchor;
+  const drawing = displayGraph(graph, contents, canvas, origin);
   const sizes = sizeForGraphLayout(
-    await measureProgressionCards(canvas, surface),
+    await measureProgressionCards(drawing, surface, orientation),
     orientation,
   );
-  const anchor = id && canvas.items.has(id) ? id : graph.anchor;
   const previous =
     current?.orientation === orientation ? current.logicalLayout : undefined;
-  async function candidate(placement?: LayoutChange) {
-    const logicalLayout = await layoutProgression(
-      canvas,
-      sizes,
-      previous,
-      anchor,
-      placement,
-    );
-    if (progressionConnectorsAreClear(logicalLayout))
-      return {
-        version: Symbol(),
-        layoutRevision: current?.layoutRevision,
-        orientation,
-        graph,
-        contents,
-        canvas,
-        layout: orientGraphLayout(logicalLayout, orientation),
-        logicalLayout,
-      };
-  }
-  const local = await candidate(change);
-  if (local || !previous || change === "hide") return local;
-  return candidate("reflow");
+  const anchor = id && canvas.items.has(id) ? id : graph.anchor;
+  const viewportElement = surface.querySelector<HTMLElement>(
+    ".progression-graph__viewport",
+  );
+  const w = viewportElement?.clientWidth,
+    h = viewportElement?.clientHeight;
+  const viewport =
+    w && h
+      ? orientation === "top-down"
+        ? { width: w, height: h }
+        : { width: h, height: w }
+      : undefined;
+  const logicalLayout = await arrangeDrawing(drawing, sizes, {
+    anchor,
+    previous,
+    change,
+    viewport,
+    orientation,
+    wider,
+    current: valid,
+  });
+  if (!logicalLayout) return;
+  return {
+    version: Symbol(),
+    origin,
+    layoutRevision: current?.layoutRevision,
+    orientation,
+    graph,
+    contents,
+    canvas,
+    logicalLayout,
+    layout: orientGraphLayout(logicalLayout, orientation),
+  };
 }
 
 function startupIncomingPage(
@@ -794,6 +837,7 @@ export function useProgressionGraph(
   surface: RefObject<HTMLDivElement | null>,
   staged = false,
   initialPage?: ProgressionGraphPageView,
+  activeBody?: RefObject<HTMLDivElement | null>,
 ) {
   const active = useDesktopTab()?.active !== false && !staged;
   const client = useQueryClient();
@@ -843,10 +887,11 @@ export function useProgressionGraph(
       : undefined;
   const evaluatedId = subjectId(activeTarget);
   const selection = saved.relationship;
-  const connector =
-    selection?.kind === "connector"
-      ? frame?.layout.edges.find(({ id }) => id === selection.id)
-      : undefined;
+  const connector = useMemo(() => {
+    if (selection?.kind !== "connector" || !frame) return;
+    const edge = frame.canvas.relations.get(selection.id);
+    if (edge) return describeRelation(frame.canvas, edge);
+  }, [frame, selection]);
   const currentCamera = useRef(saved.camera);
   const priorSelection = useRef({ id: selected, target: evaluatedId });
   const attachment = useRef<Attachment | undefined>(undefined);
@@ -861,6 +906,8 @@ export function useProgressionGraph(
       queue: Promise.resolve(),
       requests: new Map(),
       probing: new Set(),
+      failedDirections: new Set(),
+      failedRepairs: new Set(),
       retries: new Map(),
       stale: !!client.getQueryData<GraphVisitSnapshot>(key)?.staleError,
     };
@@ -945,25 +992,51 @@ export function useProgressionGraph(
     };
   }, [client, initialGraph, key, preferredOrientation, surface, generation, target]);
 
+  const [demand, setDemand] = useState<{
+    id: string;
+    preview?: { key: string; token: symbol };
+  }>();
+  const quickId = demand?.id;
+  const pickerOwner = useMemo(() => {
+    if (!quickId) return;
+    const item =
+      frame?.canvas.items.get(quickId) ?? (quickId === selected ? preview : undefined);
+    const subject = item && graphSubject(item);
+    if (!subject) return;
+    const visit = quickId === selected ? visits.active : followVisit(visits, quickId);
+    return {
+      id: quickId,
+      owner: quickId === selected ? activeTarget : (visit?.target ?? subject),
+      ambiguous: !!unresolvedVisits({ ...visits, selected: quickId, active: visit }),
+    };
+  }, [quickId, frame, selected, preview, visits, activeTarget]);
+  const otherContext = useQuery({
+    ...progressionContextQuery(pickerOwner?.owner ?? activeTarget, generation),
+    enabled: active && !!pickerOwner && pickerOwner.id !== selected,
+    retryOnMount: false,
+  });
+  const details = quickId === selected ? context : otherContext;
+  const { data: pickerData, isPending: pickerPending, error: pickerError } = details;
   const branchState = useMemo(() => {
     const branches = new Map<string, Map<GraphDirection, BranchStatus>>();
     const reads = new Map<string, BranchRead>();
+    const passive = new DirectionDemand(client, generation);
     const inspection = new Map<GraphDirection, BranchInspection>();
-    const shortcuts = new Map<string, GraphChoice[]>();
     const retries = new Map<GraphDirection, BranchRead[]>();
     const result = {
       branches,
       reads,
+      passive,
       inspection,
-      shortcuts,
+      quick: undefined as (QuickSource & { id: string }) | undefined,
       retries,
       cacheVersion,
     };
     if (!frame || staleError) return result;
     const ambiguous = unresolvedVisits(visits);
-    const painted = choiceConnectors(frame.canvas);
-    const priority = new Set([selected, ...visible]);
-    for (const id of new Set([...priority, ...frame.canvas.items.keys()])) {
+    const painted = frameConnectors(frame);
+    const priority = new Set([selected, ...(quickId ? [quickId] : []), ...visible]);
+    for (const id of priority) {
       const item =
         frame.canvas.items.get(id) ?? (id === selected ? preview : undefined);
       if (item?.decision && id === selected) {
@@ -972,7 +1045,9 @@ export function useProgressionGraph(
         inspection.set("down", {
           rows: [...choices.values()].map((choice) => ({
             choice,
-            connector: choiceConnector(painted, choice),
+            connector: frame.graph.excluded?.has(choice.id)
+              ? undefined
+              : choiceConnector(painted, choice),
           })),
           pending: false,
         });
@@ -987,6 +1062,18 @@ export function useProgressionGraph(
       const statuses = new Map<GraphDirection, BranchStatus>();
       branches.set(id, statuses);
       const inspect = id === selected;
+      const source: (QuickSource & { id: string }) | undefined =
+        pickerOwner?.id === id
+          ? {
+              ...pickerOwner,
+              sections: new Map(),
+              complete: new Set(),
+              pending: pickerPending,
+              error: pickerError ?? undefined,
+              retry: [],
+            }
+          : undefined;
+      if (source) result.quick = source;
       const owner = inspect
         ? activeTarget
         : (followVisit(visits, id)?.target ?? graphSubject(item)!);
@@ -996,11 +1083,17 @@ export function useProgressionGraph(
           root,
           item,
           direction,
-          inspect,
+          inspect || !!source,
           owner,
-          inspect ? context.data : undefined,
-          inspect && !!ambiguous,
+          inspect ? context.data : source ? pickerData : undefined,
+          inspect ? !!ambiguous : source?.ambiguous,
           inspect ? visits.active?.offer : undefined,
+          !!source ||
+            (inspect &&
+              (direction === "up" ||
+                selection?.kind === "choice" ||
+                (!!initialPage && id === rootId))),
+          inspect || source ? undefined : passive,
         );
         if (inspect && context.isPending) scan.pending = true;
         if (inspect && context.error) scan.error ??= context.error;
@@ -1032,86 +1125,159 @@ export function useProgressionGraph(
             if (!scan.choices.has(choice.id)) scan.choices.set(choice.id, choice);
           }
         }
-        if (
-          inspect ||
-          [...scan.choices.values()].some(
-            (choice) => choice.kind === "access" && choice.contribution,
+        const resolveRows = (choices: Map<string, GraphChoice>) => {
+          if (
+            inspect ||
+            [...choices.values()].some(
+              (choice) => choice.kind === "access" && choice.contribution,
+            )
           )
-        )
-          retainContributions(
-            frame.canvas,
+            retainContributions(frame.canvas, id, direction, choices, subjectId(owner));
+          if (inspect && direction === "down")
+            retainFocusedGrants(frame.canvas, id, choices);
+
+          return resolveChoices(
             id,
             direction,
-            scan.choices,
-            subjectId(owner),
+            [...choices.values()]
+              .map((candidate) => placedPrerequisite(frame.graph, candidate))
+              .map((choice) => ({
+                choice,
+                connector: frame.graph.excluded?.has(choice.id)
+                  ? undefined
+                  : choiceConnector(painted, choice),
+                via: frame.canvas.indirect?.get(choice.id),
+              })),
           );
-        if (inspect && direction === "down")
-          retainFocusedGrants(frame.canvas, id, scan.choices);
-        const operation = operations.get(actionKey(id, direction));
-        const rows = resolveChoices(
-          id,
-          direction,
-          [...scan.choices.values()]
-            .map((candidate) => placedPrerequisite(frame.graph, candidate))
-            .map((choice) => ({
-              choice,
-              connector: choiceConnector(painted, choice),
-              via: frame.canvas.indirect?.get(choice.id),
-            })),
+        };
+        const rows = resolveRows(scan.choices);
+        if (source) {
+          const options = rows.filter((row) => !isComparison(row.choice));
+          // Use the inspector's section order without fetching another catalog
+          // for each member of a group.
+          const sections = inspectorGroups(id, direction, frame.contents, [], options, {
+            outcomePages: direction === "down" ? scan.outcomePages : undefined,
+          });
+          for (const section of sections) {
+            if (
+              !pickerError &&
+              !pickerPending &&
+              ((!scan.pending && !scan.error) ||
+                // The service returns schedules in full on page zero, even
+                // when the surrounding record connection stream is paged.
+                (section.rows.length > 0 &&
+                  section.rows.every(
+                    (row) =>
+                      "choice" in row &&
+                      row.choice.kind === "access" &&
+                      !!row.choice.scheduleGroup,
+                  )) ||
+                (scan.requirementsComplete && section.kind === "prerequisites") ||
+                (scan.graphComplete &&
+                  owner.kind === "record" &&
+                  section.rows.length &&
+                  section.rows.every(
+                    (row) =>
+                      "choice" in row &&
+                      row.choice.kind === "access" &&
+                      row.choice.memberLevel === undefined &&
+                      !row.choice.supplier,
+                  )))
+            )
+              source.complete.add(section.key);
+          }
+          source.sections.set(
+            direction,
+            scan.pending || scan.error
+              ? sections
+              : sections.map(completedInspectorSection),
+          );
+          source.pending ||= scan.waiting;
+          source.error ??= scan.error;
+          source.retry.push(...scan.retries);
+        }
+        const additional = (row: (typeof rows)[number]) =>
+          !row.connector && !row.represented && !row.via && !isComparison(row.choice);
+        const expandable = rows.filter(additional).map(({ choice }) => choice);
+        // Retain proven cues as the picker or inspector adopts a card.
+        // Only full reads above supply editable rows and directional actions.
+        let available = expandable.some(
+          (choice) =>
+            !(scan.pending || scan.error) ||
+            choice.kind !== "access" ||
+            choice.route.kind !== "offer",
         );
-        const expandable = rows
-          .filter(
-            ({ connector, represented, via, choice }) =>
-              !connector && !represented && !via && !isComparison(choice),
-          )
-          .map(({ choice }) => choice);
+        if (
+          !available &&
+          (inspect || source) &&
+          owner.kind === "record" &&
+          (scan.pending || scan.error)
+        ) {
+          const cached = scanVisits(
+            client,
+            root,
+            item,
+            direction,
+            false,
+            owner,
+            undefined,
+            inspect ? !!ambiguous : source?.ambiguous,
+            inspect ? visits.active?.offer : undefined,
+            false,
+            new DirectionDemand(client, generation),
+          );
+          available = resolveRows(cached.choices).some(
+            (row) =>
+              additional(row) &&
+              (!cached.pending ||
+                row.choice.kind !== "access" ||
+                row.choice.route.kind !== "offer"),
+          );
+        }
         if (inspect) {
           inspection.set(direction, {
             rows,
             focused,
             outcomePages: scan.outcomePages,
+            prerequisites: scan.prerequisites,
             choiceOverview: scan.choiceOverview,
             related: scan.related,
             qualifications: scan.qualifications,
             optionInstructions: scan.optionInstructions,
-            pending: scan.pending,
+            pending: scan.waiting || context.isPending,
             error: scan.error,
           });
           retries.set(direction, scan.retries);
         }
-        if (priority.has(id))
-          for (const read of scan.reads) reads.set(JSON.stringify(read.queryKey), read);
+        for (const read of scan.reads) reads.set(JSON.stringify(read.queryKey), read);
 
-        const key = actionKey(id, direction);
-        const small =
-          expandable.length &&
-          !scan.pending &&
-          !scan.error &&
-          fitsShortcut(frame, item, expandable);
-        if (small) shortcuts.set(key, expandable);
-        if (operation?.status === "pending") statuses.set(direction, operation);
-        else if (operation?.status === "failed")
-          statuses.set(direction, { ...operation, confirmed: true });
-        else if (small) statuses.set(direction, { status: "ready" });
-        else if (expandable.length || scan.error || (scan.pending && rows.length))
-          statuses.set(direction, { status: "inspect" });
-        else
-          statuses.set(direction, {
-            status: scan.pending ? "checking" : "exhausted",
-          });
+        statuses.set(
+          direction,
+          available
+            ? "available"
+            : scan.pending || scan.error
+              ? "checking"
+              : "exhausted",
+        );
       }
     }
     return result;
   }, [
     cacheVersion,
+    generation,
     client,
     frame,
-    operations,
     root,
     selected,
     staleError,
     visible,
+    quickId,
+    pickerOwner,
+    pickerData,
+    pickerPending,
+    pickerError,
     initialPage,
+    selection,
     preview,
     rootId,
     activeTarget,
@@ -1128,7 +1294,7 @@ export function useProgressionGraph(
     if (owner && context.error) invalidate(owner, context.error);
   }, [context.error, invalidate]);
 
-  const { branches, reads, inspection, shortcuts, retries } = branchState;
+  const { branches, reads, passive, inspection, retries } = branchState;
   const selectedInspection =
     selection?.kind === "choice" ? inspection.get(selection.direction) : undefined;
   const currentRow = useMemo(
@@ -1155,17 +1321,103 @@ export function useProgressionGraph(
     );
   }, [client, frame, key, relationship, selection]);
 
-  const projection = useMemo(
-    () =>
-      frame && relationship
-        ? projectConnection(frame.contents, relationship, connector)
-        : undefined,
-    [connector, frame, relationship],
-  );
+  const projection = useMemo(() => {
+    if (!frame || !relationship) return;
+    // A widened offer is a valid reading context before it has a card.
+    // Include it for explanation only, leaving the drawing and Undo alone.
+    const contents = frame.contents;
+    if (
+      preview &&
+      relationship.kind === "choice" &&
+      relationship.subject === selected
+    ) {
+      const items = new Map(contents.items).set(selected, preview);
+      return projectConnection({ ...contents, items }, relationship);
+    }
+    return projectConnection(contents, relationship, connector);
+  }, [connector, frame, preview, relationship, selected]);
   const relationshipState = useMemo(
-    () => readRelationship(client, root, projection, inspection),
+    () =>
+      readRelationship(client, root, projection, () =>
+        graphDirections.flatMap(
+          (direction) =>
+            inspection.get(direction)?.rows.map(({ choice }) => choice) ?? [],
+        ),
+      ),
     [client, inspection, projection, root],
   );
+  // A book may belong to an unselected card. Use that card's exact live
+  // catalog and the same bounded evidence reads as a selected connection.
+  const source = branchState.quick;
+  const quickInputs = useMemo(() => {
+    if (!frame || !quickId) return;
+    const item =
+      frame.canvas.items.get(quickId) ?? (quickId === selected ? preview : undefined);
+    return item && proposalInputs(frame, quickId, item);
+  }, [frame, quickId, selected, preview]);
+  const catalog = useMemo(
+    () =>
+      quickId && source && frame
+        ? quickSections(
+            quickId,
+            source,
+            frame.canvas.items,
+            preview ? { id: selected, item: preview } : undefined,
+          )
+        : [],
+    [frame, preview, quickId, selected, source],
+  );
+  const quickPreview = useMemo(() => {
+    const request = demand?.preview;
+    if (!request || !source || !frame || !quickId) return;
+    const entry = catalog
+      .flatMap((section) => section.entries)
+      .find((row) => row.key === request.key);
+    if (!entry) return;
+    const { direction, row } = entry.addition;
+    const provisional = quickId === selected ? preview : undefined;
+    const { contents } = frame;
+    const projection = projectQuickConnection(
+      provisional
+        ? { ...contents, items: new Map(contents.items).set(quickId, provisional) }
+        : contents,
+      quickId,
+      direction,
+      row,
+    );
+    if (!projection) return;
+    const evidence = readRelationship(client, root, projection, () =>
+      [...source.sections.values()]
+        .flat()
+        .flatMap((section) =>
+          section.rows.flatMap((r) => ("choice" in r ? [r.choice] : [])),
+        ),
+    );
+    const explanation = explainConnection(projection, evidence);
+    const showRule = quickConnection(row) || evidence.offers.length > 0;
+    return {
+      token: request.token,
+      reads: evidence.reads,
+      facts: {
+        direction,
+        explanation: showRule ? explanation : undefined,
+        pending: evidence.pending,
+        error: evidence.error,
+        retry: () => {
+          const owner = attachment.current;
+          if (!owner || owner.stale) return;
+          for (const read of evidence.retries)
+            owner.retries.set(JSON.stringify(read.queryKey), {
+              subject: quickId,
+              previewToken: request.token,
+              read,
+            });
+          refreshCache((n) => n + 1);
+        },
+      },
+    };
+  }, [catalog, client, demand, frame, quickId, root, source, selected, preview]);
+
   const explanation = useMemo(() => {
     if (!projection) return;
     const { offers, requirements, pending, error } = relationshipState;
@@ -1201,12 +1453,16 @@ export function useProgressionGraph(
     const pending = new Map<string, BranchRead>();
     for (const [id, retry] of owner.retries) {
       if (
-        retry.subject === selected &&
-        (!retry.relationship || sameRelationship(retry.relationship, relationship))
+        retry.previewToken
+          ? retry.previewToken === quickPreview?.token
+          : retry.subject === selected &&
+            (!retry.relationship || sameRelationship(retry.relationship, relationship))
       )
         pending.set(id, retry.read);
       else owner.retries.delete(id);
     }
+    for (const read of quickPreview?.reads ?? [])
+      pending.set(JSON.stringify(read.queryKey), read);
     for (const read of relationshipState.reads)
       pending.set(JSON.stringify(read.queryKey), read);
     for (const [id, read] of reads) pending.set(id, read);
@@ -1227,19 +1483,53 @@ export function useProgressionGraph(
             refreshCache((value) => value + 1);
         });
     }
+    // The token identifies the latest layout even after it commits. Only
+    // suspend background reads while a layout is actually in progress.
+    if (owner.probing.size || owner.passive || layoutRequest?.status === "pending")
+      return;
+    const live = () => attachment.current === owner && !owner.stale;
+    const request = passive.next(owner.failedDirections);
+    let job: Promise<unknown> | undefined;
+    if (request.visits.length) {
+      job = loadDirections(client, request, live, owner.failedDirections);
+    } else {
+      for (const [id, read] of passive.repairs) {
+        if (owner.failedRepairs.has(id)) continue;
+        // The query owns successful reads and may evict them while the graph
+        // is still attached. Only failures suppress another automatic attempt.
+        job = read.fetch(client, false).catch((error: unknown) => {
+          owner.failedRepairs.add(id);
+          throw error;
+        });
+        break;
+      }
+    }
+    if (!job) return;
+    owner.passive = job
+      .then(
+        () => {},
+        (error: unknown) => invalidate(owner, error),
+      )
+      .finally(() => {
+        owner.passive = undefined;
+        if (live()) refreshCache((value) => value + 1);
+      });
   }, [
     active,
     client,
     invalidate,
+    layoutRequest?.status,
+    passive,
     reads,
     relationship,
     relationshipState.reads,
+    quickPreview,
     selected,
   ]);
 
   // Removing a branch while comparing two answers only cuts edges for
   // the active answer. A whole-direction action must not consume siblings.
-  const activeCut = useMemo<GraphScope | undefined>(() => {
+  const activeCut = useMemo(() => {
     if (!frame) return;
     const otherPath = [...frame.canvas.relations.values()].some(
       (edge) =>
@@ -1253,25 +1543,18 @@ export function useProgressionGraph(
     const item = frame.canvas.items.get(selected);
     if (!otherPath && (evaluatedId === selected || !item || !graphSubject(item)))
       return;
-    return {
-      key: evaluatedId,
-      choices: inspection.get("down")?.rows.map((row) => row.choice) ?? [],
-    };
+    return inspection.get("down")?.rows.map((row) => row.choice) ?? [];
   }, [frame, selected, evaluatedId, inspection]);
   const pruning = useMemo(() => {
-    const actions = new Set<GraphAction>();
+    const actions = new Map<BranchEdit["kind"], BranchEdit>();
     if (frame && !preview) {
-      for (const action of ["collapse-up", "collapse-down", "hide"] as const) {
-        if (
-          prune(
-            frame,
-            selected,
-            action,
-            action === "collapse-down" ? activeCut : undefined,
-          )
-        )
-          actions.add(action);
-      }
+      const edits: BranchEdit[] = [
+        { kind: "collapse-up", id: selected },
+        { kind: "collapse-down", id: selected, choices: activeCut },
+        { kind: "hide", id: selected },
+      ];
+      for (const edit of edits)
+        if (proposeEdit(frame, edit)) actions.set(edit.kind, edit);
     }
     return actions;
   }, [frame, selected, activeCut, preview]);
@@ -1304,17 +1587,24 @@ export function useProgressionGraph(
   ) {
     const current = client.getQueryData<GraphVisitSnapshot>(key);
     const frame = current?.frame;
-    const node = frame?.layout.nodes.find((candidate) => candidate.id === id);
+    const node = frame && displayedCard(frame.layout, id);
     if (!current || !frame || !node || current.staleError) return;
     const camera = currentCamera.current;
     rememberBookmark({ entry, fullscreenTop });
+    const active = followVisit(current, id, path);
+    // Following an offer opens a new pool visit. It can outlive the route
+    // that opened it. Ordinary selection and comparisons do not do this.
+    const retainPool =
+      active?.target.kind === "pool" &&
+      frame.graph.nodes.has(id) &&
+      !frame.graph.comparisonRoots?.has(id);
     return {
-      frame,
+      frame: retainPool ? { ...frame, graph: { ...frame.graph, support: id } } : frame,
       generation,
       selected: id,
       undo: current.undo,
       poolVisits: rememberPool(current, id),
-      active: followVisit(current, id, path),
+      active,
       camera: camera && {
         ...camera,
         viewport: revealGraphCard(node, viewport, camera.viewport),
@@ -1322,7 +1612,10 @@ export function useProgressionGraph(
       bookmark: {
         fullscreen: current.bookmark?.fullscreen,
         fullscreenTop,
-        entry: { inspectorTop: 0, focus: { control: node.data.label } },
+        entry: {
+          inspectorTop: 0,
+          focus: { control: frame.canvas.items.get(id)?.label ?? node.data.label },
+        },
       },
     } satisfies GraphVisitSnapshot;
   }
@@ -1346,11 +1639,7 @@ export function useProgressionGraph(
 
   function selectConnector(id?: string) {
     client.setQueryData<GraphVisitSnapshot>(key, (old) => {
-      if (
-        !old ||
-        old.staleError ||
-        (id && !old.frame?.layout.edges.some((edge) => edge.id === id))
-      )
+      if (!old || old.staleError || (id && !old.frame?.canvas.relations.has(id)))
         return old;
       const selected = storeRelationship(
         old,
@@ -1457,12 +1746,17 @@ export function useProgressionGraph(
         setLayoutRequest(undefined);
         return;
       }
-      const host = surface.current ?? document.body;
+      const host = activeBody?.current ?? surface.current ?? document.body;
       const [next] = await Promise.all([
         arrange(
           model,
           host,
           orientation ?? before?.orientation ?? preferredOrientation,
+          before,
+          undefined,
+          "reflow",
+          layoutRequest?.status === "failed" || !!initialError,
+          valid,
         ),
         before ? undefined : waitForWidth(host),
       ]);
@@ -1472,8 +1766,15 @@ export function useProgressionGraph(
         ...old,
         generation,
         active: before ? old?.active : { anchor: next.graph.anchor, target },
-        frame: { ...next, layoutRevision: token },
+        // Reflow only changes geometry. Commands queued for this exact
+        // graph and placement still apply after the orientation switch.
+        frame: {
+          ...next,
+          version: before?.version ?? next.version,
+          layoutRevision: token,
+        },
       }));
+      setOperations(withoutLayoutFailures);
       if (orientation) rememberGraphOrientation(orientation);
       setInitialError(undefined);
       setLayoutRequest(undefined);
@@ -1522,34 +1823,39 @@ export function useProgressionGraph(
     if (!owner || owner.stale || root.kind !== "record") return;
     const page = startupIncomingPage(root.detail, await retry());
     if (page && owner === attachment.current && !owner.stale)
-      operate(rootId, "up", beforeCommit, undefined, page);
+      operate({ kind: "incoming", id: rootId, page }, beforeCommit);
   }
 
   function operate(
-    id: string,
-    action: GraphAction,
+    command: GraphEdit | RemovalPlan,
     beforeCommit: (before: Frame, after: Frame) => void,
-    choice?: GraphChoice,
-    incoming?: GraphBranchPage,
-    scope?: GraphScope,
+    wider = false,
   ) {
     const owner = attachment.current;
-    const direction = action === "up" || action === "down" ? action : undefined;
-    const operation = choice
-      ? choiceOperationKey(id, choice)
-      : actionKey(id, action, scope);
-    if (!scope && action === "collapse-down") scope = activeCut;
+    const plan = "edit" in command ? command : undefined;
+    const edit = "edit" in command ? command.edit : command;
+    const { id, kind } = edit;
+    const direction = expansionDirection(edit);
+    const operation = editKey(edit);
     if (!owner || owner.stale || owner.requests.has(operation)) return;
-    const choices = !direction
-      ? undefined
-      : (scope?.choices ?? (choice ? [choice] : shortcuts.get(actionKey(id, action))));
-    if (direction && !choices?.length && !incoming) return;
+    const choices =
+      edit.kind === "add-rows"
+        ? edit.additions.flatMap(({ row }) => row.occurrences ?? [row.choice])
+        : edit.kind === "add" || edit.kind === "draw-line"
+          ? [edit.choice]
+          : undefined;
+    if (choices && !choices.length) return;
+    const cancelExpansions =
+      kind === "remove-card" ||
+      kind === "hide" ||
+      kind === "collapse-up" ||
+      (kind === "collapse-down" && !edit.choices);
 
     const token = Symbol();
     const canceled: string[] = [];
     // A scoped cut runs against the latest queued frame. An earlier expansion
     // may also include choices outside the cut, even on the same connector.
-    if (!direction && !scope) {
+    if (cancelExpansions) {
       for (const [key, request] of owner.requests) {
         if (!request.expanding) continue;
         owner.requests.delete(key);
@@ -1566,7 +1872,16 @@ export function useProgressionGraph(
       attachment.current === owner &&
       !owner.stale &&
       owner.requests.get(operation)?.token === token;
-    const activeOwner = graphReadTarget(client.getQueryData<GraphVisitSnapshot>(key));
+    const issued = client.getQueryData<GraphVisitSnapshot>(key);
+    const activeOwner = graphReadTarget(issued);
+    // A single connection removed without confirmation can follow an
+    // independent queued addition. Whole-card, group and confirmed cuts
+    // must still match the exact drawing the user reviewed.
+    const singleConnection = kind === "remove-connection" && !plan?.effects.wider;
+    const pinned =
+      kind === "add" || kind === "incoming" || singleConnection || kind === "hide"
+        ? undefined
+        : (plan?.version ?? frame?.version);
     const applicable = (latest: GraphVisitSnapshot | undefined, frame: Frame) => {
       if (
         !valid() ||
@@ -1575,8 +1890,22 @@ export function useProgressionGraph(
         latest.frame?.version !== frame.version
       )
         return false;
+      if (pinned && frame.version !== pinned) return false;
+      if (edit.kind === "add-rows") {
+        const visit =
+          (latest.selected ?? rootId) === id ? latest.active : followVisit(latest, id);
+        const resolved = graphInspectionTarget({
+          ...latest,
+          selected: id,
+          active: visit,
+        });
+        return !!resolved && sameTarget(resolved, edit.owner);
+      }
+      // Exact connection cuts are allowed from either endpoint.
       if (
-        !scope &&
+        kind !== "restore" &&
+        kind !== "unpin" &&
+        kind !== "draw-line" &&
         !choices?.some((choice) => choice.kind === "access" && choice.route.path)
       )
         return true;
@@ -1598,27 +1927,26 @@ export function useProgressionGraph(
       if (!frame || !applicable(saved, frame)) return;
       const current = () =>
         applicable(client.getQueryData<GraphVisitSnapshot>(key), frame);
-      const target =
-        frame.canvas.items.get(id) ?? (id === selected ? preview : undefined);
-      if (!target) return;
-      const painted = choiceConnectors(frame.canvas);
-      let graph = incoming
-        ? expandGraphBranch(frame.graph, target, [incoming])
-        : choices
-          ? addGraphChoices(
-              frame.graph,
-              target,
-              choices
-                .map((choice) => placedPrerequisite(frame.graph, choice))
-                .filter((choice) => !choiceConnector(painted, choice)),
-            )
-          : prune(frame, id, action, scope);
+      let graph =
+        plan?.version === frame.version
+          ? plan.graph
+          : proposeEdit(frame, edit, id === selected ? preview : undefined);
       if (!graph) return;
+      // Never silently widen a queued edit that now needs confirmation.
+      if (
+        singleConnection &&
+        frame.version !== (plan?.version ?? issued?.frame?.version) &&
+        removalEffects(frame, graph, id, true).wider
+      )
+        return;
       if (choices?.some((c) => c.kind === "access" && c.route.path?.evidence)) {
         graph = await reconcilePaths(client, root, graph, generation, current);
         if (!current()) return;
       }
       if (preview && id === selected && !frame.canvas.items.has(id)) {
+        // Drawing the widened collection turns the original offer back
+        // into its supplier's branch. Only the separate collection is new.
+        graph.support = frame.graph.anchor;
         graph.comparisonRoots = new Set([
           ...(frame.graph.comparisonRoots ?? [frame.graph.anchor]),
           id,
@@ -1626,15 +1954,44 @@ export function useProgressionGraph(
       }
       const next = await arrange(
         graph,
-        surface.current ?? document.body,
+        activeBody?.current ?? surface.current ?? document.body,
         frame.orientation,
         frame,
         id,
-        direction ?? (action === "hide" ? "hide" : "collapse"),
+        direction ?? (kind === "hide" ? "hide" : "collapse"),
+        wider,
+        current,
       );
       if (!current()) return;
-      if (!next) throw new GraphClearanceError();
+      if (!next) {
+        const retry = () => {
+          const latest = client.getQueryData<GraphVisitSnapshot>(key);
+          if (
+            attachment.current !== owner ||
+            owner.stale ||
+            latest?.frame !== frame ||
+            latest.staleError
+          )
+            return;
+          if (
+            kind !== "add-rows" &&
+            (latest.selected ?? rootId) !== id &&
+            !kind.startsWith("remove-")
+          )
+            return;
+          const target = graphReadTarget(latest);
+          if (
+            kind !== "add-rows" &&
+            activeOwner &&
+            (!target || !sameTarget(activeOwner, target))
+          )
+            return;
+          operate(command, beforeCommit, true);
+        };
+        throw new GraphClearanceError(wider ? undefined : retry, !!direction);
+      }
       beforeCommit(frame, next);
+      setOperations(withoutLayoutFailures);
       const camera = currentCamera.current;
       client.setQueryData<GraphVisitSnapshot>(key, (old) =>
         old && applicable(old, frame)
@@ -1715,6 +2072,8 @@ export function useProgressionGraph(
     select,
     prepareFollow,
     connector,
+    paintedConnector:
+      frame && connector ? displayedConnector(frame.layout, connector.id) : undefined,
     selectConnector,
     selectRelationship,
     relationship,
@@ -1735,13 +2094,29 @@ export function useProgressionGraph(
     bookmark: saved.bookmark,
     rememberBookmark,
     retryInspection,
+    quick: source,
+    quickInputs,
+    quickCatalog: catalog,
+    quickPreview,
+    generation,
+    visitKey: key,
+    prerequisites: inspection.get("up")?.prerequisites,
+    removable: (id: string) => !!frame && removableCard(frame, id),
+    batchPending: [...operations.values()].some((op) => op.status === "pending"),
+    setDemand,
+    lastFailure: [...operations.values()].find((op) => op.status === "failed"),
+    retryQuick: (id: string) => {
+      const owner = attachment.current;
+      if (!owner || owner.stale) return;
+      if (source?.id !== id) return;
+      if (details.error) void details.refetch();
+      for (const read of source.retry)
+        owner.retries.set(JSON.stringify(read.queryKey), { subject: selected, read });
+      refreshCache((n) => n + 1);
+    },
     choiceOperation: (choice: GraphChoice) =>
-      operations.get(choiceOperationKey(selected, choice)),
+      operations.get(editKey({ kind: "add", id: selected, choice, direction: "up" })),
     pruning,
-    operation: (action: GraphAction, scope?: GraphScope) =>
-      operations.get(actionKey(selected, action, scope)),
-    canCollapse: (action: GraphAction, scope: GraphScope) =>
-      !!frame && !!prune(frame, selected, action, scope),
     disclosures: saved.disclosures,
     setDisclosure: (group: string, open: boolean) =>
       client.setQueryData<GraphVisitSnapshot>(

@@ -1,7 +1,40 @@
 import { expect, test, type Page } from "@playwright/test";
 
+import {
+  graphCard as card,
+  openQuick,
+  drawGraph,
+  followPeer,
+  expectPeer,
+  removePeer,
+  detailsPanel,
+  confirmation,
+  quickEntry,
+  closePicker as closeQuick,
+} from "./progressionGraph";
 import { renderedContrast } from "./renderedContrast";
 import type { ProgressionSubjectRequest } from "../src/generated/atlas";
+
+test("a prerequisite drawn between two archetype members also counts from the reverse side", async ({
+  page,
+}) => {
+  const dedication = "Aldori Duelist Dedication";
+  const pool = "Aldori Duelist archetype feats";
+  await page.goto(
+    "/characters/progression?record=feats-srd%3ApI97a5xSg4LbBY1g&view=graph",
+  );
+  await drawGraph(page, pool, dedication);
+  await drawGraph(page, "Aldori Parry", pool);
+  await drawGraph(page, "Aldori Riposte", pool);
+  await drawGraph(page, "Aldori Parry", "Aldori Riposte");
+  const picker = await openQuick(page, "Aldori Parry");
+  await expect(picker.getByText(dedication, { exact: true })).toBeVisible();
+  await expect(picker.getByText("Aldori Riposte", { exact: true })).toHaveCount(0);
+  await closeQuick(page);
+  await page.getByRole("button", { name: "Undo graph change" }).click();
+  const restored = await openQuick(page, "Aldori Parry");
+  await expect(restored.getByText("Aldori Riposte", { exact: true })).toBeVisible();
+});
 
 const ambition = "feats-srd:PodajLVxqYSAqVox";
 const psychic = "feats-srd:OW3W2vMARiojda7e";
@@ -10,14 +43,43 @@ const inspector = (page: Page) =>
   page.getByRole("complementary", { name: "Selected graph entry" });
 const currentPath = (page: Page) =>
   page.getByRole("group", { name: "Current path", exact: true });
-const card = (page: Page, name: string) =>
-  page
-    .locator("[data-graph-node]")
-    .filter({ has: page.getByText(name, { exact: true }) });
 const action = (page: Page, name: string) =>
   inspector(page).getByRole("button", { name, exact: true });
 
+async function preview(page: Page, name: string) {
+  const row = await quickEntry(page, name);
+  await row.getByRole("button", { name: "Preview " + name, exact: true }).click();
+  return page
+    .getByRole("region", { name: "Preview " + name, exact: true })
+    .getByRole("link", {
+      name: "Explore from " + name,
+      exact: true,
+    });
+}
+
+async function readChoice(page: Page, name: string) {
+  const row = await quickEntry(page, name);
+  await row.getByRole("link", { name: "Preview " + name, exact: true }).click();
+  return page
+    .getByRole("dialog", { name, exact: true })
+    .getByRole("link", { name: "Explore from " + name, exact: true });
+}
+
+async function allChoices(page: Page) {
+  const panel = await openQuick(page);
+  await panel.getByRole("textbox").fill("");
+  return panel;
+}
+async function expectLevel(page: Page, n: number) {
+  const panel = await allChoices(page);
+  await expect(
+    panel.getByRole("region", { name: new RegExp("· Level " + n + "$") }),
+  ).toBeVisible();
+  await closeQuick(page);
+}
+
 async function selectInput(page: Page, name: string, value: string) {
+  await closeQuick(page);
   const control = currentPath(page).getByRole("combobox", { name, exact: true });
   await control.click();
   await control.fill(value);
@@ -41,9 +103,12 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
     "/characters/progression?record=" + encodeURIComponent(ambition) + "&view=graph",
   );
   await expect(currentPath(page)).toHaveCount(0);
-  await inspector(page)
-    .getByRole("link", { name: "Choose a class feat", exact: true })
-    .click();
+  await (await preview(page, "Choose a class feat")).click();
+  // Leave the triggering rule mounted while the new graph is prepared.
+  await expect(currentPath(page)).toBeVisible();
+  await expect(
+    page.getByRole("dialog", { name: "Add connections for Natural Ambition" }),
+  ).toBeHidden();
   await chooseClass(page, "Wizard", 5);
   await expect(page).toHaveURL(/[?&]scope=.+&view=graph/);
   await page.reload();
@@ -55,7 +120,7 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
     currentPath(page).getByText("Current path", { exact: true }),
   ).toBeVisible();
   await expect(currentPath(page)).toContainText("Leads to 5 options");
-  await action(page, "Draw Reach Spell in graph").press("Enter");
+  await drawGraph(page, "Reach Spell");
   await expect(reach).toHaveCount(1);
   await expect(reach).toContainText("Wizard");
   await page.getByText("List", { exact: true }).click();
@@ -66,7 +131,7 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
   await expect(currentPath(page)).toContainText("Fighter");
   await expect(reach).toHaveCount(1);
   await expect(charge).toHaveCount(0);
-  await action(page, "Draw Sudden Charge in graph").press("Enter");
+  await drawGraph(page, "Sudden Charge");
   await expect(charge).toContainText("Fighter");
   const paths = inspector(page).getByRole("group", { name: "Drawn paths" });
   const wizard = paths.getByRole("button", { name: /Wizard/ });
@@ -84,19 +149,19 @@ test("a cold scoped Graph can compare classes across List visits and remove eith
   );
   // Switch from keyboard to pointer while the inspector title has focus.
   // The first click must remove exactly that connection.
-  await action(page, "Remove Reach Spell from graph").click();
+  await removePeer(page, "Reach Spell");
   await expect(reach).toHaveCount(0);
   await expect(charge).toHaveCount(1);
   await expect(card(page, "Natural Ambition")).toHaveCount(0);
   await paths.getByRole("button", { name: /Fighter/ }).click();
   await expect(currentPath(page)).toContainText("Leads to 10 options");
-  await expect(action(page, "Follow Sudden Charge in graph")).toBeVisible();
+  await expectPeer(page, "Sudden Charge");
   await expect(source).toHaveCount(1);
 });
 
 async function drawAndFollow(page: Page, name: string) {
-  await action(page, "Draw " + name + " in graph").click();
-  await action(page, "Follow " + name + " in graph").click();
+  await drawGraph(page, name);
+  await followPeer(page, name);
 }
 
 test("entering Graph at a granted skill reuses its member when tracing back through the choice", async ({
@@ -112,15 +177,13 @@ test("entering Graph at a granted skill reuses its member when tracing back thro
     await page.getByRole("link", { name, exact: true }).click();
   await expect(page.getByRole("heading", { name: skill, exact: true })).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
-  await inspector(page)
-    .getByRole("button", { name: /^Class features/ })
-    .click();
+
   await drawAndFollow(page, member);
   await drawAndFollow(page, "Choose a bloodline");
-  await action(page, "Draw Sorcerer Dedication in graph").click();
-  await expect(action(page, "Follow Sorcerer Dedication in graph")).toBeVisible();
-  await action(page, "Follow " + member + " in graph").click();
-  await expect(action(page, "Follow " + skill + " in graph")).toBeVisible();
+  await drawGraph(page, "Sorcerer Dedication");
+  await expectPeer(page, "Sorcerer Dedication");
+  await followPeer(page, member);
+  await expectPeer(page, skill);
   await expect(card(page, member)).toHaveCount(1);
   await expect(card(page, "Sorcerer Dedication")).toHaveCount(1);
 });
@@ -132,23 +195,23 @@ test("editing a shared member keeps the drawing and its skill returns to the edi
   await page.goto(
     "/characters/progression?record=classfeatures%3AD8qtAo2w4jsqjBrM&view=graph",
   );
-  await drawAndFollow(page, "Choose a spellcasting archetype");
-  await drawAndFollow(page, "Psychic Dedication");
+  await drawGraph(page, "Choose a spellcasting archetype");
+  await card(page, "Choose a spellcasting archetype").click();
+  await drawGraph(page, "Psychic Dedication", "Choose a spellcasting archetype");
+  await followPeer(page, "Psychic Dedication");
   await selectInput(page, "Conscious mind", "The Distant Grasp");
   await expect(currentPath(page)).toContainText("The Distant Grasp");
   await expect(currentPath(page)).toContainText("Leads to 9 options");
   await expect(card(page, "Eldritch Trickster")).toHaveCount(1);
-  await action(page, "Draw Telekinetic Projectile in graph").click();
+  await drawGraph(page, "Telekinetic Projectile");
   await expect(card(page, "Telekinetic Projectile")).toHaveCount(1);
   await drawAndFollow(page, "Trained in Occultism");
-  await inspector(page)
-    .getByRole("region", { name: "Available through", exact: true })
-    .getByRole("button", { name: /^Feats ·/ })
-    .click();
-  await action(page, "Follow Psychic Dedication in graph").click();
+
+  await followPeer(page, "Psychic Dedication");
   await expect(currentPath(page)).toContainText("The Distant Grasp");
   await expect(currentPath(page)).toContainText("Leads to 9 options");
-  await expect(action(page, "Follow Telekinetic Projectile in graph")).toBeVisible();
+  await followPeer(page, "First psi cantrip");
+  await expectPeer(page, "Telekinetic Projectile");
   await expect(card(page, "Psychic Dedication")).toHaveCount(1);
   await expect(card(page, "Eldritch Trickster")).toHaveCount(1);
 });
@@ -161,22 +224,34 @@ test("removing a shared supplier retires only its contributed benefit", async ({
     "/characters/progression?record=classes%3AInq4gH3P5PYjSQbD&view=graph",
   );
   const choice = "Choose a conscious mind";
-  await drawAndFollow(page, choice);
-  await action(page, "Draw Psychic Dedication in graph").click();
-  await expect(action(page, "Follow Psychic Dedication in graph")).toBeVisible();
-  await drawAndFollow(page, "The Tangible Dream");
-  await expect(
-    inspector(page).getByRole("region", {
-      name: "Psi Development with The Tangible Dream · Through Psychic Dedication",
-      exact: true,
-    }),
-  ).toBeVisible();
-  for (const via of ["Psychic class spells", "Psi Development"]) {
-    await action(page, "Draw Imaginary Weapon via " + via + " in graph").click();
+  await drawGraph(page, choice);
+  await card(page, choice).click();
+  await drawGraph(page, "Psychic Dedication", choice);
+  await expectPeer(page, "Psychic Dedication");
+  await drawGraph(page, "The Tangible Dream");
+  await card(page, "The Tangible Dream").click();
+  for (const via of [
+    "Psychic class spells",
+    "Psi Development with The Tangible Dream",
+  ]) {
+    const panel = await openQuick(page, "The Tangible Dream");
+    await panel.getByRole("textbox").fill("Imaginary Weapon");
+    const section = panel.getByRole("region", { name: via, exact: true });
+    if (via.startsWith("Psi Development"))
+      await expect(section).toContainText("Psychic Dedication");
+    await section
+      .locator(".progression-graph__next")
+      .filter({ hasText: "Imaginary Weapon" })
+      .click();
+    await expect(panel).toBeVisible();
     await expect(
-      action(page, "Follow Imaginary Weapon via " + via + " in graph"),
-    ).toBeVisible();
+      section
+        .locator(".progression-graph__next")
+        .filter({ hasText: "Imaginary Weapon" }),
+    ).toHaveCount(0);
+    await expect(card(page, "Imaginary Weapon")).toHaveCount(1);
   }
+  await closeQuick(page);
   await expect(card(page, "Psi Development")).toHaveCount(1);
   await card(page, "Second psi cantrip").click();
   const highlighted = page.locator("[data-connector-endpoint]");
@@ -185,15 +260,18 @@ test("removing a shared supplier retires only its contributed benefit", async ({
   ).toHaveCount(1);
   await expect(highlighted.filter({ has: card(page, "Psychic") })).toHaveCount(0);
   await card(page, choice).click();
-  await action(page, "Remove Psychic Dedication from graph").click();
+  await card(page, "Psychic Dedication").press("Delete");
+  const alert = page.getByRole("alertdialog");
+  await expect(alert).toContainText("Psi Development");
+  await expect(alert).toContainText("Second psi cantrip");
+  await expect(alert).toContainText(/Keeps .*Imaginary Weapon/);
+  await alert.getByRole("button", { name: /^Remove/ }).click();
   await expect(card(page, "Psychic Dedication")).toHaveCount(0);
   await expect(card(page, "Psi Development")).toHaveCount(0);
   await expect(card(page, "Second psi cantrip")).toHaveCount(0);
   await expect(card(page, "Imaginary Weapon")).toHaveCount(1);
   await card(page, "The Tangible Dream").click();
-  await expect(
-    action(page, "Follow Imaginary Weapon via Psychic class spells in graph"),
-  ).toBeVisible();
+  await expectPeer(page, "Imaginary Weapon");
   await expect(inspector(page)).not.toContainText("Psi Development");
 });
 
@@ -208,23 +286,26 @@ test("following each first cantrip carries just that decision through the graph"
   await expect(currentPath(page)).toContainText("Leads to 9 options");
   const visit = page.url();
   for (const spell of ["Shield", "Figment"]) {
-    await action(page, "Draw " + spell + " in graph").click();
-    await expect(action(page, "Follow " + spell + " in graph")).toBeVisible();
+    await drawGraph(page, spell);
+    await expect(card(page, spell)).toHaveCount(1);
   }
   for (const [pick, other] of [
     ["Shield", "Figment"],
     ["Figment", "Shield"],
   ]) {
-    await action(page, "Follow " + pick + " in graph").click();
+    await card(page, pick).click();
     const follow = inspector(page).getByRole("link", {
       name: "Continue to Psi Development",
     });
     await follow.click();
     await expect(currentPath(page)).toContainText("Leads to 2 options");
     await expect(currentPath(page)).toContainText(pick);
-    await expect(action(page, "Draw " + other + " in graph")).toBeVisible();
-    await expect(action(page, "Draw " + pick + " in graph")).toHaveCount(0);
-    await expect(action(page, "Draw Imaginary Weapon in graph")).toBeVisible();
+    const panel = await openQuick(page, "Psi Development");
+    await panel.getByRole("textbox").fill("");
+    await expect(panel.getByText(other, { exact: true })).toBeVisible();
+    await expect(panel.getByText(pick, { exact: true })).toHaveCount(0);
+    await expect(panel.getByText("Imaginary Weapon", { exact: true })).toBeVisible();
+    await closeQuick(page);
     await page.goBack();
     await expect(page).toHaveURL(visit);
     await expect(card(page, "Shield")).toHaveCount(1);
@@ -239,21 +320,25 @@ test("following each first cantrip carries just that decision through the graph"
   }
 });
 
-for (const control of ["card", "inspector"]) {
+for (const control of ["category and single additions", "checklist"]) {
   test(
     "Improved Flexibility draws all three immediate destinations from the " + control,
     async ({ page }) => {
       await page.goto(
         "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
       );
-      const expand =
-        control === "card"
-          ? page.getByRole("button", {
-              name: "Expand downstream connections for Improved Flexibility",
-              exact: true,
-            })
-          : action(page, "Draw downstream connections on graph");
-      await expand.click();
+      const panel = await openQuick(page);
+      if (control === "checklist") {
+        await panel.getByRole("button", { name: "Select multiple" }).click();
+        await panel.getByRole("checkbox", { name: "Select Choices" }).check();
+        await panel.getByRole("checkbox", { name: /Ultimate Flexibility/ }).check();
+        await panel.getByRole("button", { name: "Add 3", exact: true }).click();
+      } else {
+        await panel.getByRole("button", { name: "Add 2 for Choices" }).click();
+        await expect(card(page, "First daily feat")).toBeVisible();
+        await expect(panel).toBeVisible();
+        await panel.getByRole("button", { name: /^Ultimate Flexibility/ }).click();
+      }
       for (const name of [
         "First daily feat",
         "Second daily feat",
@@ -319,29 +404,39 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
     ["First daily feat", 69],
     ["Second daily feat", 102],
   ] as const) {
-    await action(page, "Draw " + name + " in graph").click();
+    await drawGraph(page, name);
     await expect(card(page, name)).toContainText("Leads to " + count + " options");
   }
-  await action(page, "Follow Second daily feat in graph").click();
+  await followPeer(page, "Second daily feat");
+  await expect(
+    page.getByRole("dialog", { name: "Add connections for Second daily feat" }),
+  ).toBeVisible();
+  await closeQuick(page);
   // Both offers come from the same record. Their controls must retain
   // the original limits even when the current filter is the same.
-  const offer = (level: number) =>
-    "Improved Flexibility · " +
-    (level === 8 ? "First" : "Second") +
-    " daily feat · Up to level " +
-    level;
-  for (const cap of [8, 14]) {
-    await expect(action(page, "Remove " + offer(cap) + " from graph")).toHaveCount(1);
-    await expect(action(page, "Follow " + offer(cap) + " in graph")).toHaveCount(1);
+  for (const [name, cap] of [
+    ["First daily feat", 8],
+    ["Second daily feat", 14],
+  ] as const) {
+    await expect(card(page, name)).toContainText("Up to level " + cap);
+    await card(page, name).click();
+    await expect(card(page, name)).toHaveAttribute("aria-pressed", "true");
+    await expectPeer(page, "Improved Flexibility");
+    await expect(inspector(page)).toContainText("of " + cap + "th level or lower");
   }
   await limit(3, "At level");
-  const empty = inspector(page).getByRole("region", { name: "Options", exact: true });
-  await expect(empty).toContainText("No options match this level.");
-  await expect(empty.getByRole("combobox", { name: "Feat level" })).toHaveCount(1);
+  await expect(level.getByRole("combobox", { name: "Feat level" })).toHaveCount(1);
+  await expect(inspector(page)).toContainText("No options match this level.");
+  await expect(
+    page.getByRole("button", { name: "Add connections for Second daily feat" }),
+  ).toHaveCount(0);
   await limit(8);
-  await expect(action(page, "Options, Level 8")).toBeVisible();
+  await expectLevel(page, 8);
   await expect(inspector(page)).not.toContainText("No options match this level.");
-  await expect(action(page, "Options, Level 10")).toHaveCount(0);
+  await expect(
+    (await openQuick(page)).getByRole("region", { name: /· Level 10$/ }),
+  ).toHaveCount(0);
+  await closeQuick(page);
   await expect(card(page, "Second daily feat")).toContainText(
     "Up to level 14 · Leads to 102 options",
   );
@@ -352,26 +447,29 @@ test("a wider ordinary pool keeps drawn offers and only Draw adds its own origin
     level.getByText("8", { exact: true }).filter({ visible: true }).first(),
   ).toBeVisible();
   await expect(inspector(page).getByRole("radio", { name: "Up to" })).toBeChecked();
-  await expect(action(page, "Options, Level 8")).toBeVisible();
-  await action(page, "Options, Level 1").click();
-  await action(page, "Draw Sudden Charge in graph").click();
+  await expectLevel(page, 8);
+
+  await drawGraph(page, "Sudden Charge");
   await expect(card(page, "Sudden Charge")).toHaveCount(1);
   await limit(14);
-  await expect(action(page, "Options, Level 14")).toBeVisible();
-  await action(page, "Options, Level 1").click();
-  await expect(action(page, "Follow Sudden Charge in graph")).toBeVisible();
+  await expectLevel(page, 14);
+
+  await expectPeer(page, "Sudden Charge");
   await card(page, "First daily feat").click();
   await expect(
     level.getByText("4", { exact: true }).filter({ visible: true }).first(),
   ).toBeVisible();
   await expect(inspector(page).getByRole("radio", { name: "Up to" })).toBeChecked();
   await limit(16);
-  await expect(action(page, "Options, Level 16")).toBeVisible();
+  await expect(
+    inspector(page).getByRole("heading", { name: "Fighter class feats", exact: true }),
+  ).toBeVisible();
+  await expectLevel(page, 16);
   await expect(card(page, pool)).toHaveCount(0);
   await expect(card(page, "First daily feat")).toHaveCount(1);
   await expect(card(page, "Second daily feat")).toHaveCount(1);
-  await action(page, "Options, Level 1").click();
-  await action(page, "Draw Sudden Charge in graph").click();
+
+  await drawGraph(page, "Sudden Charge");
   await expect(card(page, pool)).toContainText("Leads to 117 options");
   await expect(card(page, pool)).not.toContainText("Up to level");
   // An ordinary browse and the independently assigned second daily feat
@@ -407,36 +505,44 @@ test("a widened pool and its original offer support independent drawing and remo
     await page.goto(
       "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
     );
-    await action(page, "Draw First daily feat in graph").click();
-    await action(page, "Follow First daily feat in graph").click();
+    await drawGraph(page, "First daily feat");
+    await followPeer(page, "First daily feat");
     await Promise.all([context, requested.promise]);
     await expect(
-      inspector(page).getByRole("status", { name: "Checking members…" }),
+      inspector(page).getByRole("status", { name: "Checking connections…" }),
     ).toBeVisible();
-    // A temporary picker would close mid-selection when Options replaces it.
-    await expect(level).toHaveCount(0);
+    // The reader now owns the filter independently while the picker loads.
+    await expect(level).toBeVisible();
   } finally {
     release.resolve();
   }
+  await expect(
+    page.getByRole("dialog", { name: "Add connections for First daily feat" }),
+  ).toBeVisible();
+  await closeQuick(page);
   await level.click();
   await page
     .locator(".ant-select-dropdown:visible")
     .getByRole("option", { name: "Up to level 16", exact: true })
     .click();
-  await expect(action(page, "Options, Level 16")).toBeVisible();
-  await action(page, "Options, Level 1").click();
+  await expect(
+    inspector(page).getByRole("heading", { name: "Fighter class feats", exact: true }),
+  ).toBeVisible();
+  await expectLevel(page, 16);
+
   for (const feat of ["Sudden Charge", "Agile Shield Grip"]) {
-    await action(page, "Draw " + feat + " in graph").click();
+    await drawGraph(page, feat);
     await expect(card(page, feat)).toHaveCount(1);
   }
-  await action(page, "Remove from graph for Options, Level 1").click();
+  await card(page, "Sudden Charge").press("Delete");
+  await card(page, "Agile Shield Grip").press("Delete");
   await expect(card(page, "Agile Shield Grip")).toHaveCount(0);
   await expect(card(page, "Sudden Charge")).toHaveCount(0);
-  await action(page, "Draw Sudden Charge in graph").click();
+  await drawGraph(page, "Sudden Charge");
   await expect(card(page, "Sudden Charge")).toHaveCount(1);
   await expect(card(page, "First daily feat")).toHaveCount(1);
   await card(page, "Improved Flexibility").click();
-  await action(page, "Remove First daily feat from graph").click();
+  await removePeer(page, "First daily feat");
   await expect(card(page, "First daily feat")).toHaveCount(0);
   await expect(card(page, "Fighter class feats")).toHaveCount(1);
   await expect(card(page, "Sudden Charge")).toHaveCount(1);
@@ -450,27 +556,26 @@ test("a selector is the only route from Natural Ambition to its answers", async 
   );
   const reach = card(page, "Reach Spell");
   const selector = "Choose a class feat";
-  await action(page, "Draw " + selector + " in graph").click();
+  await drawGraph(page, selector);
   await expect(card(page, selector)).toHaveCount(1);
-  await expect(action(page, "Draw Reach Spell in graph")).toHaveCount(0);
-  await action(page, "Follow " + selector + " in graph").click();
+  await expect(await quickEntry(page, "Reach Spell")).toHaveCount(0);
+  await closeQuick(page);
+  await followPeer(page, selector);
   await chooseClass(page, "Wizard", 5);
-  await action(page, "Draw Reach Spell in graph").click();
+  await drawGraph(page, "Reach Spell");
   await expect(reach).toHaveCount(1);
-  await expect(action(page, "Options")).toHaveAttribute(
-    "aria-description",
-    "1 of 5 on graph",
-  );
-  await expect(action(page, "Follow Natural Ambition in graph")).toBeVisible();
+  await expect(await allChoices(page)).toContainText("1 of 5 on graph");
+  await closeQuick(page);
+  await expectPeer(page, "Natural Ambition");
   await card(page, "Natural Ambition").click();
-  await action(page, "Remove " + selector + " from graph").click();
+  await removePeer(page, selector);
   await expect(reach).toHaveCount(0);
   await expect(card(page, selector)).toHaveCount(0);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(reach).toHaveCount(1);
-  await action(page, "Follow " + selector + " in graph").click();
+  await followPeer(page, selector);
   await expect(currentPath(page)).toContainText("Wizard");
-  await expect(action(page, "Follow Reach Spell in graph")).toBeVisible();
+  await expectPeer(page, "Reach Spell");
 });
 
 test("Elf draws two genuine collections and the adopted ancestry trace has an intermediate choice", async ({
@@ -480,8 +585,13 @@ test("Elf draws two genuine collections and the adopted ancestry trace has an in
     "/characters/progression?record=ancestries%3APgKmsA2aKdbLU6O0&view=graph",
   );
   await expect(card(page, "Elf")).toHaveAccessibleDescription("Leads to 58 options");
-  await expect(action(page, "Draw Adopted Ancestry in graph")).toHaveCount(0);
-  await action(page, "Draw on graph for Choices").click();
+  await expect(await quickEntry(page, "Adopted Ancestry")).toHaveCount(0);
+  await closeQuick(page);
+  await (
+    await allChoices(page)
+  )
+    .getByRole("button", { name: "Add 2 for Choices" })
+    .click();
   await expect(card(page, "Elf heritages")).toHaveAccessibleDescription(
     "Leads to 8 options",
   );
@@ -490,11 +600,29 @@ test("Elf draws two genuine collections and the adopted ancestry trace has an in
   );
   await expect(card(page, "Ancient Elf")).toHaveCount(0);
   await expect(card(page, "Elven Lore")).toHaveCount(0);
-  await action(page, "Follow Elf feats in graph").click();
+  await followPeer(page, "Elf feats");
   await expect(
     inspector(page).getByRole("link", { name: "Browse all Elf feats", exact: true }),
   ).toHaveCount(0);
-  await action(page, "Draw Adopted Ancestry in graph").click();
+  const adopted = await quickEntry(page, "Adopted Ancestry");
+  const condition = /^Choose a common ancestry or one you have access to/;
+  await expect(adopted).toContainText("Through Choose an ancestry");
+  const book = adopted.getByRole("link", {
+    name: "Preview Adopted Ancestry",
+    exact: true,
+  });
+  await book.click();
+  const rule = page
+    .getByRole("dialog", { name: "Adopted Ancestry", exact: true })
+    .getByRole("region", { name: "Connection rule", exact: true });
+  await expect(
+    rule.getByText("Through Choose an ancestry", { exact: true }),
+  ).toBeVisible();
+  await expect(rule.getByText(condition)).toHaveCount(1);
+  await expect(rule).not.toContainText("Available through");
+  await page.keyboard.press("Escape");
+  await expect(book).toBeFocused();
+  await drawGraph(page, "Adopted Ancestry");
   await expect(card(page, "Choose an ancestry")).toHaveCount(1);
   await expect(card(page, "Elf feats")).toHaveCount(1);
   const edges = page
@@ -510,7 +638,7 @@ test("Elf draws two genuine collections and the adopted ancestry trace has an in
     0,
   );
   await card(page, "Choose an ancestry").click();
-  await expect(action(page, "Follow Elf in graph")).toBeVisible();
+  await expectPeer(page, "Elf feats");
 });
 
 test("Explore draws the restricted Elf feats card as one adopted ancestry answer without drawing its members", async ({
@@ -521,28 +649,35 @@ test("Explore draws the restricted Elf feats card as one adopted ancestry answer
   );
   await page.getByText("Graph", { exact: true }).click();
   const graph = inspector(page);
-  const elf = graph.getByRole("link", { name: "Elf", exact: true });
-  await action(page, "Draw Choose an ancestry in graph").press("Enter");
+  const elf = page.getByRole("link", { name: "Explore from Elf", exact: true });
+  await drawGraph(page, "Choose an ancestry");
   await expect(elf).toHaveCount(0);
-  await action(page, "Follow Choose an ancestry in graph").press("Enter");
+  await followPeer(page, "Choose an ancestry");
+  const book = (await quickEntry(page, "Elf")).getByRole("link", {
+    name: "Preview Elf",
+    exact: true,
+  });
+  await expect(book).toHaveAttribute("href", /^\/records\/ancestries/);
+  await book.click();
   await expect(elf).toHaveAttribute("href", /[?&]pool=.+&scope=.+&view=graph/);
   const destination = await elf.getAttribute("href");
-  await expect(
-    graph.getByRole("link", { name: "Read Elf", exact: true }),
-  ).toHaveAttribute("href", /^\/records\/ancestries/);
+  await page.keyboard.press("Escape");
+  await expect(book).toBeFocused();
   const before = await page.locator("[data-graph-node]").count();
-  await action(page, "Draw Elf in graph").press("Enter");
+  await drawGraph(page, "Elf");
   await expect(card(page, "Elf feats")).toHaveAccessibleDescription(
     "Leads to 50 options",
   );
   await expect(card(page, "Elf")).toHaveCount(0);
   await expect(page.locator("[data-graph-node]")).toHaveCount(before + 1);
-  await expect(action(page, "Follow Elf in graph")).toBeVisible();
-  await action(page, "Follow Elf in graph").press("Enter");
+  await expectPeer(page, "Elf feats");
+  await followPeer(page, "Elf feats");
   await expect(
     graph.getByRole("heading", { name: "Elf feats", exact: true }),
   ).toBeVisible();
-  await expect(graph.getByRole("link", { name: "Elf", exact: true })).toBeVisible();
+  await expect(
+    graph.getByRole("link", { name: "Adopted Ancestry", exact: true }),
+  ).toBeVisible();
   await expect(
     graph.getByRole("link", { name: /View full Elf progression|Browse all Elf feats/ }),
   ).toHaveCount(0);
@@ -580,9 +715,9 @@ for (const host of ["Explore", "Characters"]) {
         }
         const root = page.url();
         for (const name of ["Choose an ancestry", "Elf"]) {
-          await action(page, "Draw " + name + " in graph").click();
+          await drawGraph(page, name);
           if (method === "Follow")
-            await action(page, "Follow " + name + " in graph").click();
+            await followPeer(page, name === "Elf" ? "Elf feats" : name);
           else {
             const nextCard = card(page, name === "Elf" ? "Elf feats" : name);
             await nextCard.press("Enter");
@@ -625,9 +760,7 @@ test("Graph keeps the current drawing through superseded edits and a failed next
   await page.goto(
     "/characters/progression?record=" + encodeURIComponent(ambition) + "&view=graph",
   );
-  await inspector(page)
-    .getByRole("link", { name: "Choose a class feat", exact: true })
-    .click();
+  await (await preview(page, "Choose a class feat")).click();
   await expect(currentPath(page)).toBeVisible();
   const original = page.url();
   const delayed = Promise.withResolvers<void>();
@@ -654,7 +787,7 @@ test("Graph keeps the current drawing through superseded edits and a failed next
   }
   await sent.promise;
   const fighter = page.url();
-  await action(page, "Draw Sudden Charge in graph").click();
+  await drawGraph(page, "Sudden Charge");
   const charge = card(page, "Sudden Charge");
   await expect(charge).toContainText("Fighter");
   const release = Promise.withResolvers<void>();
@@ -680,7 +813,7 @@ test("Graph keeps the current drawing through superseded edits and a failed next
     await expect(page.getByText("Updating Your class…", { exact: true })).toBeVisible();
     await expect(page).toHaveURL(fighter);
     await expect(charge).toContainText("Fighter");
-    await expect(action(page, "Follow Sudden Charge in graph")).toBeVisible();
+    await expectPeer(page, "Sudden Charge");
     await expect(currentPath(page)).toContainText("Leads to 10 options");
   } finally {
     release.resolve();
@@ -691,14 +824,15 @@ test("Graph keeps the current drawing through superseded edits and a failed next
   await expect(charge).toContainText("Fighter");
   await error.getByRole("button", { name: "Retry", exact: true }).click();
   await expect(currentPath(page)).toContainText("Leads to 5 options");
-  await expect(action(page, "Draw Reach Spell in graph")).toBeVisible();
+  await expect(await quickEntry(page, "Reach Spell")).toBeVisible();
+  await closeQuick(page);
   expect(attempts).toHaveLength(2);
   expect(attempts[0].visit_scope).toBe(attempts[1].visit_scope);
   await expect(charge).toContainText("Fighter");
   await page.goBack();
   await expect(page).toHaveURL(fighter);
   await expect(currentPath(page)).toContainText("Leads to 10 options");
-  await expect(action(page, "Follow Sudden Charge in graph")).toBeVisible();
+  await expectPeer(page, "Sudden Charge");
 });
 
 for (const ordered of [
@@ -713,17 +847,20 @@ for (const ordered of [
       await page.goto(
         "/characters/progression?record=feats-srd%3AsmCDaPlpRDA47xjK&view=graph",
       );
-      await action(page, "Draw Choose a deity in graph").click();
-      await action(page, "Follow Choose a deity in graph").click();
+      await drawGraph(page, "Choose a deity");
+      await card(page, "Choose a deity").click();
       for (const provider of ordered) {
         await action(
           page,
-          "Draw " + provider + " and Choose a deity (458 options)",
+          "Compare " + provider + " and Choose a deity · 458 options",
         ).click();
         await expect(card(page, provider)).toBeVisible();
       }
       await card(page, "Choose a deity").filter({ hasText: "458 options" }).click();
-      const member = action(page, "Aminara");
+      await expect(
+        inspector(page).getByRole("group", { name: "Drawn paths" }).getByRole("button"),
+      ).toHaveCount(2);
+      const member = action(page, "Explore from here");
       await expect(
         inspector(page).getByRole("link", { name: "Aminara", exact: true }),
       ).toHaveCount(0);
@@ -736,8 +873,13 @@ for (const ordered of [
       expect(await a.getAttribute("href")).not.toBe(await b.getAttribute("href"));
       await page.keyboard.press("Escape");
       await expect(member).toBeFocused();
-      await member.click();
-      await b.click();
+      await inspector(page)
+        .getByRole("group", { name: "Drawn paths" })
+        .getByRole("button", { name: "Vindicator", exact: true })
+        .click();
+      const explore = await readChoice(page, "Aminara");
+      await expect(explore).toHaveAttribute("href", /scope=/);
+      await explore.click();
       await expect(
         inspector(page).getByRole("heading", { name: "Aminara", exact: true }),
       ).toBeVisible();
@@ -756,22 +898,19 @@ test("a card shortcut reads the selected visit and drawn members keep their depe
   await page.goto(
     "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
   );
-  await action(page, "Draw First daily feat in graph").click();
-  await page
-    .getByRole("button", {
-      name: "Expand prerequisites for First daily feat",
-      exact: true,
-    })
-    .click();
+  await drawGraph(page, "First daily feat");
+  await drawGraph(page, "Combat Flexibility", "First daily feat");
+  await card(page, "Fighter class feats").click();
   await expect(card(page, "Combat Flexibility")).toHaveCount(1);
-  await action(page, "Options, Level 1").click();
-  await action(page, "Draw Double Slice in graph").click();
-  await action(page, "Follow Double Slice in graph").click();
-  await action(page, "Draw Graceful Poise in graph").click();
+
+  await drawGraph(page, "Double Slice", "Fighter class feats");
+  await followPeer(page, "Double Slice");
+  await drawGraph(page, "Graceful Poise");
   await expect(card(page, "Double Slice")).toHaveCount(1);
-  await action(page, "Follow Graceful Poise in graph").click();
-  await action(page, "Follow Double Slice in graph").click();
-  await action(page, "Remove downstream connections from graph").click();
+  await followPeer(page, "Graceful Poise");
+  await followPeer(page, "Double Slice");
+  await action(page, "Actions for Double Slice").click();
+  await page.getByRole("menuitem", { name: "Collapse outgoing branches" }).click();
   await expect(card(page, "Graceful Poise")).toHaveCount(0);
   await expect(card(page, "Double Slice")).toHaveCount(1);
 });
@@ -782,19 +921,19 @@ test("removing one daily offer retains the surviving title, rules and list visit
   await page.goto(
     "/characters/progression?record=classfeatures%3AW2rwudMNcAxs8VoX&view=graph",
   );
-  await action(page, "Draw First daily feat in graph").click();
-  await action(page, "Follow First daily feat in graph").click();
-  await action(page, "Draw Combat Flexibility · Up to level 8 in graph").click();
+  await drawGraph(page, "First daily feat");
+  await followPeer(page, "First daily feat");
+  await expect(
+    page.getByRole("dialog", { name: "Add connections for First daily feat" }),
+  ).toBeVisible();
+  await drawGraph(page, "Combat Flexibility", "First daily feat");
   await expect(card(page, "Fighter class feats")).toHaveCount(1);
-  await action(
-    page,
-    "Remove Improved Flexibility · First daily feat · Up to level 8 from graph",
-  ).click();
+  await removePeer(page, "Improved Flexibility");
   await expect(card(page, "First daily feat")).toHaveCount(0);
   await expect(card(page, "Fighter class feats")).toContainText("Up to level 8");
   await expect(inspector(page)).toContainText("Through Combat Flexibility");
   await expect(inspector(page)).not.toContainText("First daily choice");
-  await action(page, "Remove Combat Flexibility · Up to level 8 from graph").click();
+  await removePeer(page, "Combat Flexibility");
   await expect(card(page, "Combat Flexibility")).toHaveCount(0);
   await expect(card(page, "Fighter class feats")).toContainText(
     "Up to level 8 · Through Combat Flexibility",
@@ -817,62 +956,80 @@ async function sharedHumanFeats(page: Page, reverse = false) {
   await page.goto(
     "/characters/progression?record=" + encodeURIComponent(ambition) + "&view=graph",
   );
-  const human = inspector(page).getByRole("button", {
-    name: /^Draw Human feats.* in graph$/,
-  });
+  const human = (await quickEntry(page, "Human feats")).locator(
+    ".progression-graph__next",
+  );
   await expect(human).toHaveCount(1);
   await human.click();
-  await action(page, "Follow Human feats in graph").click();
-  const follow = action(page, "Follow Natural Ambition in graph");
-  await expect(follow).toBeVisible();
-  if (reverse) await action(page, "Draw Human in graph").click();
-  await action(page, "Draw Cultural Adaptability in graph").click();
-  await expect(action(page, "Remove Cultural Adaptability from graph")).toBeVisible();
+  await expect(human).toBeHidden();
+  await followPeer(page, "Human feats");
+
+  await expectPeer(page, "Natural Ambition");
+  if (reverse) await drawGraph(page, "Human");
+  else {
+    const explore = await readChoice(page, "Adapted Cantrip");
+    // No provider has been chosen yet. The two scoped paths are checked below.
+    await expect(explore).toHaveAttribute(
+      "href",
+      "/characters/progression?record=feats-srd%3AX9tKWtQrAcmn26Nv&view=graph",
+    );
+    await expect(
+      page.getByRole("dialog", { name: "Adapted Cantrip", exact: true }),
+    ).not.toContainText("Available for the immediate pick.");
+    await page.keyboard.press("Escape");
+    await expect(explore).toBeHidden();
+    await drawGraph(page, "Adapted Cantrip", "Human feats");
+    await expect(card(page, "Adapted Cantrip")).toHaveCount(1);
+  }
+  await drawGraph(page, "Cultural Adaptability");
+  await expect(card(page, "Cultural Adaptability")).toBeVisible();
   await expect(
     inspector(page).getByText("Through Cultural Adaptability", { exact: true }),
   ).toHaveCount(0);
   await expect(inspector(page)).not.toContainText("Available for the immediate pick.");
-  if (!reverse) await action(page, "Draw Human in graph").click();
-  await expect(action(page, "Remove Human from graph")).toBeVisible();
-  await expect(action(page, "Follow Cultural Adaptability in graph")).toBeVisible();
+  if (!reverse) await drawGraph(page, "Human");
+  await expect(card(page, "Human")).toBeVisible();
+  await expectPeer(page, "Choose an ancestry");
   await expect(card(page, "Human feats")).toHaveCount(1);
   await expect(card(page, "Human feats")).toContainText("Leads to 42 options");
-  await expect(follow).toBeVisible();
+  await expectPeer(page, "Natural Ambition");
   await page.getByRole("button", { name: "Fit View" }).click();
   await card(page, "Natural Ambition").click();
   await card(page, "Human feats").click();
-  await expect(action(page, "Cultural Adaptability")).toBeVisible();
-  const firstLevel = action(page, "Options, Level 1");
-  if ((await firstLevel.getAttribute("aria-expanded")) === "false")
-    await firstLevel.click();
-  await expect(action(page, "Draw Adapted Cantrip in graph")).toBeVisible();
-  await expect(inspector(page)).not.toContainText("Available for the immediate pick.");
-  return follow;
+  const menu = await openQuick(page, "Human feats");
+  await menu.getByRole("button", { name: "Choose path for Human feats" }).click();
+  await expect(menu).toBeHidden();
+  const paths = inspector(page).getByRole("group", {
+    name: "Drawn paths",
+    exact: true,
+  });
+  await expect(
+    paths.getByRole("button", { name: "Cultural Adaptability", exact: true }),
+  ).toBeVisible();
+  await action(page, "Explore from here").click();
+  const picker = page.getByRole("dialog", { name: "Choose a path" });
+  await expect(picker.getByRole("link")).toHaveCount(2);
+  for (const name of ["Human", "Cultural Adaptability"])
+    await expect(picker.getByRole("link", { name, exact: true })).toHaveAttribute(
+      "href",
+      /scope=/,
+    );
+  await page.keyboard.press("Escape");
+  return paths;
 }
 
 test("the supplier chosen after following a shared member survives reload", async ({
   page,
 }) => {
-  await sharedHumanFeats(page, true);
-  await action(page, "Draw Adapted Cantrip in graph").click();
-  await action(page, "Follow Adapted Cantrip in graph").click();
-  const paths = inspector(page).getByRole("group", { name: "Drawn paths" });
-  const upstream = inspector(page).getByRole("region", {
-    name: "Available through",
-    exact: true,
-  });
-  const follow = action(page, "Follow Human feats in graph");
-  await expect(follow).toHaveCount(1);
-  await upstream.getByRole("button", { name: "Human feats", exact: true }).click();
-  const picker = page.getByRole("dialog", { name: "Choose a path" });
-  await expect(picker.getByRole("link")).toHaveText(["Human", "Cultural Adaptability"]);
-  await page.keyboard.press("Escape");
+  const paths = await sharedHumanFeats(page, true);
   await paths.getByRole("button", { name: "Human", exact: true }).click();
+  await drawGraph(page, "Adapted Cantrip", "Human feats");
+  await followPeer(page, "Adapted Cantrip");
   await expect(inspector(page)).toContainText("Through Human");
-  await expect(follow).toHaveCount(1);
+  await expectPeer(page, "Human feats");
   await expect(
-    upstream.getByRole("link", { name: "Human feats", exact: true }),
-  ).toHaveCount(1);
+    inspector(page).getByRole("link", { name: "Explore from here", exact: true }),
+  ).toHaveAttribute("href", /scope=/);
   await page.reload();
   await expect(
     inspector(page).getByRole("heading", { name: "Adapted Cantrip", exact: true }),
@@ -883,25 +1040,30 @@ test("the supplier chosen after following a shared member survives reload", asyn
 test("a detached member keeps the last remaining source and its terms", async ({
   page,
 }) => {
-  await sharedHumanFeats(page, true);
-  await action(page, "Draw Adapted Cantrip in graph").click();
-  await action(page, "Follow Adapted Cantrip in graph").click();
-  const panel = inspector(page);
-  const sources = panel.getByRole("region", { name: "Available through", exact: true });
-  await panel
-    .getByRole("group", { name: "Drawn paths" })
+  const paths = await sharedHumanFeats(page, true);
+  await paths
     .getByRole("button", { name: "Cultural Adaptability", exact: true })
     .click();
+  await drawGraph(page, "Adapted Cantrip", "Human feats");
+  await followPeer(page, "Adapted Cantrip");
+  const panel = inspector(page);
   await expect(panel).toContainText("Through Cultural Adaptability");
-  await expect(
-    sources.getByRole("link", { name: "Human feats", exact: true }),
-  ).toHaveCount(1);
-  await action(page, "Follow Human feats in graph").click();
-  await action(page, "Remove Human from graph").click();
-  await action(page, "Follow Adapted Cantrip in graph").click();
+  await expectPeer(page, "Human feats");
+  await followPeer(page, "Human feats");
+  await removePeer(page, "Human");
+  await expect(card(page, "Human")).toHaveCount(0);
+  await page
+    .getByRole("list", { name: "Graph connections" })
+    .getByRole("button", { name: /Human feats .*Adapted Cantrip/ })
+    .press("Enter");
+  await detailsPanel(page)
+    .getByRole("button", { name: "Follow Adapted Cantrip in graph" })
+    .click();
   await expect(panel).toContainText("Available for the immediate pick.");
-  await sources
-    .getByRole("button", { name: /Remove from graph for Available through/ })
+  await action(page, "Actions for Adapted Cantrip").click();
+  await page.getByRole("menuitem", { name: "Collapse incoming branches" }).click();
+  await confirmation(page)
+    .getByRole("button", { name: /^Remove/ })
     .click();
   await expect(card(page, "Human feats")).toHaveCount(0);
   await expect(panel).toContainText("Through Cultural Adaptability");
@@ -916,16 +1078,8 @@ test("a detached member keeps the last remaining source and its terms", async ({
 test("a general member trace survives adding and removing a verified supplier", async ({
   page,
 }) => {
-  const follow = await sharedHumanFeats(page);
-  await action(page, "Details for Adapted Cantrip").click();
-  const details = page.getByRole("complementary", {
-    name: "Selected graph connection",
-  });
-  await expect(details).toContainText("Adapted Cantrip");
-  await expect(details).not.toContainText("Available for the immediate pick.");
-  await page.getByRole("button", { name: "Back to graph entry" }).click();
-  await action(page, "Draw Adapted Cantrip in graph").click();
-  await expect(action(page, "Remove Adapted Cantrip from graph")).toBeVisible();
+  await sharedHumanFeats(page);
+  const details = detailsPanel(page);
   await expect(page.locator(".progression-graph__viewport")).not.toHaveAttribute(
     "data-layout-motion",
     "",
@@ -940,23 +1094,38 @@ test("a general member trace survives adding and removing a verified supplier", 
   await expect(immediate).toContainText("Through Cultural Adaptability");
   await expect(details.getByText("Through Human", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Back to graph entry" }).click();
-  await action(page, "Remove Adapted Cantrip from graph").click();
+  await expect(details).toBeHidden();
+  await card(page, "Adapted Cantrip").press("Delete");
+  await confirmation(page)
+    .getByRole("button", { name: /^Remove/ })
+    .click();
   await expect(card(page, "Adapted Cantrip")).toHaveCount(0);
-  await expect(action(page, "Draw Adapted Cantrip in graph")).toBeVisible();
-  await action(page, "Draw Adopted Ancestry in graph").click();
+  await inspector(page)
+    .getByRole("group", { name: "Drawn paths" })
+    .getByRole("button", { name: "Human", exact: true })
+    .click();
+  await expect(await quickEntry(page, "Adapted Cantrip")).toBeVisible();
+  await closeQuick(page);
+  await drawGraph(page, "Adopted Ancestry");
   await expect(card(page, "Choose an ancestry")).toHaveCount(2);
-  await action(page, "Remove Cultural Adaptability from graph").click();
+  await card(page, "Cultural Adaptability").press("Delete");
+  await confirmation(page)
+    .getByRole("button", { name: /^Remove/ })
+    .click();
   await expect(card(page, "Cultural Adaptability")).toHaveCount(0);
   await expect(card(page, "Choose an ancestry")).toHaveCount(1);
-  await expect(action(page, "Follow Adopted Ancestry in graph")).toBeVisible();
-  await action(page, "Remove Adopted Ancestry from graph").click();
-  await expect(action(page, "Remove Human from graph")).toBeVisible();
+  await expectPeer(page, "Choose an ancestry");
+  await card(page, "Adopted Ancestry").press("Delete");
+  await confirmation(page)
+    .getByRole("button", { name: /^Remove/ })
+    .click();
+  await expect(card(page, "Human")).toBeVisible();
   await expect(card(page, "Human feats")).toHaveCount(1);
-  await expect(follow).toBeVisible();
+  await expectPeer(page, "Natural Ambition");
   await expect(card(page, "Natural Ambition")).toHaveCount(1);
-  await action(page, "Remove Human from graph").click();
+  await removePeer(page, "Human");
   await expect(card(page, "Human")).toHaveCount(0);
-  await expect(follow).toBeVisible();
+  await expectPeer(page, "Natural Ambition");
   await expect(card(page, "Natural Ambition")).toHaveCount(1);
 });
 
@@ -966,17 +1135,18 @@ test("a cold scoped member returns through the same pool occurrence", async ({
   await page.goto(
     "/characters/progression?record=ancestries%3APgKmsA2aKdbLU6O0&view=graph",
   );
-  await action(page, "Draw Elf feats in graph").click();
-  await action(page, "Follow Elf feats in graph").click();
-  await action(page, "Options, Level 1").click();
-  const title = inspector(page).getByRole("link", { name: "Elven Lore", exact: true });
+  await drawGraph(page, "Elf feats");
+  await followPeer(page, "Elf feats");
+
+  const title = await readChoice(page, "Elven Lore");
   const url = await title.getAttribute("href");
   expect(url).toContain("scope=");
   await page.goto(url!);
-  await action(page, "Draw Elf feats in graph").click();
-  await action(page, "Follow Elf feats in graph").click();
-  await expect(action(page, "Follow Elven Lore in graph")).toBeVisible();
-  await expect(action(page, "Draw Elven Lore in graph")).toHaveCount(0);
+  await drawGraph(page, "Elf feats");
+  await followPeer(page, "Elf feats");
+  await expectPeer(page, "Elven Lore");
+  await expect(await quickEntry(page, "Elven Lore")).toHaveCount(0);
+  await closeQuick(page);
   await expect(card(page, "Elven Lore")).toHaveCount(1);
   await expect(card(page, "Elf feats")).toHaveCount(1);
 });

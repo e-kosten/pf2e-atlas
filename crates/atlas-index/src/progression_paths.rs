@@ -613,6 +613,8 @@ impl SqliteIndexReader {
         browse_selections: bool,
         choices: Option<&BuildCatalog>,
     ) -> Result<ProgressionPage<ProgressionPathNeighbor>, IndexError> {
+        #[cfg(any(test, feature = "read-metrics"))]
+        self.record_progression_read(|m| m.progression_path_pages += 1);
         let (offset, limit) = window;
         let requested = query_limit(limit)?;
         let mut parameters = Vec::new();

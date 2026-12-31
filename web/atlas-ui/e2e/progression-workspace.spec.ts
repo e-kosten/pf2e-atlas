@@ -1,4 +1,15 @@
 import {
+  closePicker,
+  closeQuick,
+  connections,
+  detailsPanel,
+  drawGraph,
+  followPeer,
+  graphCard,
+  openQuick,
+  quickEntry,
+} from "./progressionGraph";
+import {
   catalogOffer,
   catalogOptions,
   openCatalog,
@@ -12,6 +23,7 @@ import type {
   ProgressionGraphPageView,
   ProgressionView,
   ProgressionSubjectResponse,
+  RecordDetailRequest,
 } from "../src/generated/atlas";
 import { atlasPalettes } from "../src/shared/theme/themeDefinitions";
 import { cssRgb } from "./renderedContrast";
@@ -273,11 +285,16 @@ test("List jumps distinguish the previous and next skill ranks in Graph", async 
   const outline = page.getByRole("navigation", { name: "On this page" });
   const mode = (name: string) =>
     page.getByRole("radio", { name, exact: true }).press("Space");
-  const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-  const toggle = (name: string) => inspector.getByRole("button", { name, exact: true });
+  const picker = page.getByRole("dialog", {
+    name: "Add connections for Expert in Deception",
+  });
+  const toggle = (name: string) =>
+    picker.getByRole("button", { name: new RegExp("^" + name + " ") });
   await mode("Graph");
-  await toggle("Previous rank").click();
-  await toggle("Next rank").click();
+  await openQuick(page);
+  await expect(toggle("Previous rank")).toHaveAttribute("aria-expanded", "false");
+  await expect(toggle("Next rank")).toHaveAttribute("aria-expanded", "false");
+  await closeQuick(picker);
   for (const [section, rank] of [
     ["Next rank", "Master"],
     ["Previous rank", "Trained"],
@@ -286,10 +303,12 @@ test("List jumps distinguish the previous and next skill ranks in Graph", async 
     await outline.getByRole("button", { name: section, exact: true }).click();
     await mode("Graph");
     await expect(toggle(section)).toHaveAttribute("aria-expanded", "true");
+    await expect(toggle(section)).toBeFocused();
     await expect(
-      inspector.getByRole("region", { name: section, exact: true }),
+      picker.getByRole("region", { name: section, exact: true }),
     ).toContainText(rank + " in Deception");
     await toggle(section).click();
+    await closeQuick(picker);
   }
 });
 
@@ -495,7 +514,10 @@ test("Shield has one casting condition from both wordings and its old link", asy
   }
 
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
-  await page.getByRole("button", { name: "Draw on graph for Required by" }).click();
+  const picker = await openQuick(page, "Shield");
+  await picker
+    .getByRole("button", { name: "Add 3 for Required by", exact: true })
+    .click();
   const nodes = page.locator("[data-graph-node]");
   for (const feat of feats)
     await expect(nodes.filter({ hasText: feat })).toHaveCount(1);
@@ -967,16 +989,16 @@ for (const { query, root, target } of [
     await page.getByText("Graph", { exact: true }).click();
     const entry = page.getByRole("complementary", { name: "Selected graph entry" });
     await expect(entry.getByRole("heading", { name: root, exact: true })).toBeVisible();
-    const follow = entry.getByRole("button", {
+    if (root === "Trained in Medicine") {
+      const row = await quickEntry(page, target);
+      await row.getByRole("button", { name: /^Battle Medicine\b/ }).press("Enter");
+      await expect(graphCard(page, target)).toBeVisible();
+    }
+    const menu = await connections(page);
+    const follow = menu.getByRole("button", {
       name: `Follow ${target} in graph`,
       exact: true,
     });
-    const show = entry.getByRole("button", {
-      name: `Draw ${target} in graph`,
-      exact: true,
-    });
-    await expect(follow.or(show)).toBeVisible();
-    if (await show.isVisible()) await show.press("Enter");
 
     const address = page.url();
     await follow.press("Enter");
@@ -984,7 +1006,10 @@ for (const { query, root, target } of [
     await expect(destination).toBeFocused();
     await expect(page).toHaveURL(address);
     await page.goBack();
-    await expect(follow).toBeFocused();
+    await expect(entry.getByRole("heading", { name: root, exact: true })).toBeVisible();
+    await expect(
+      entry.getByRole("button", { name: "Inspect connections" }),
+    ).toBeFocused();
     await page.goForward();
     await expect(destination).toBeVisible();
     await page.getByRole("link", { name: "Back to results", exact: true }).click();
@@ -1026,9 +1051,14 @@ test("browses exact heritage choices and opens the same relationship in both dir
   ).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(inspector.getByRole("group", { name: "Current path" })).toContainText(
+    "Through Dwarf",
+  );
+  const row = await quickEntry(page, "Dwarf heritages");
+  await row.getByRole("button", { name: "Preview Dwarf heritages" }).click();
   await expect(
-    inspector.getByRole("link", { name: "Dwarf heritages", exact: true }),
-  ).toBeVisible();
+    page.getByRole("link", { name: "Explore from Dwarf heritages", exact: true }),
+  ).toHaveAttribute("href", /[?&]pool=.+&scope=.+&view=graph/);
 });
 
 test("opens verified versatile heritage pools directly from the directory", async ({
@@ -1180,23 +1210,20 @@ test("browses Adopted Ancestry by ancestry and preserves conditional feat access
   await expect(elf).toBeFocused();
   await page.getByText("Graph", { exact: true }).click();
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-  const options = inspector.getByRole("region", {
-    name: "Options",
-    exact: true,
-  });
-  await expect(options).toBeVisible();
   await expect(
     inspector.getByRole("heading", { name: "Choose an ancestry", exact: true }).first(),
   ).toBeVisible();
-  await expect(options.getByText(/The GM decides/)).toHaveCount(1);
-  await expect(options.getByRole("link", { name: "Elf", exact: true })).toHaveAttribute(
-    "href",
-    /[?&]pool=.+&scope=.+&view=graph/,
-  );
+  await expect(inspector.getByText(/The GM decides/)).toHaveCount(1);
+  const options = await openQuick(page, "Choose an ancestry");
+  await options.getByRole("textbox").fill("Adapted Cantrip");
+  await expect(options.getByText("No matching connections")).toBeVisible();
+  await options.getByRole("textbox").fill("Elf");
+  const book = options.getByRole("link", { name: "Preview Elf", exact: true });
+  await expect(book).toHaveAttribute("href", /^\/records\/ancestries/);
+  await book.click();
   await expect(
-    options.getByRole("link", { name: "Read Elf", exact: true }),
-  ).toHaveAttribute("href", /^\/records\/ancestries/);
-  await expect(options).not.toContainText("Adapted Cantrip");
+    page.getByRole("link", { name: "Explore from Elf", exact: true }),
+  ).toHaveAttribute("href", /[?&]pool=.+&scope=.+&view=graph/);
 });
 
 test("keeps the selected feat counts with their level pickers at every width", async ({
@@ -1489,11 +1516,14 @@ test("holds a Graph when preparing its List fails and retries in place", async (
   await page.getByText("List", { exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("Unable to load progression");
   await expect(graph).toBeVisible();
-  // Both views have the same offer. The inspector must remain usable
+  // Both views have the same offer. The graph must remain usable
   // while List is unavailable, even after its connections finish loading.
   await expect(
-    page.getByRole("button", { name: "Draw Dwarf heritages in graph" }),
+    (await quickEntry(page, "Dwarf heritages")).getByRole("button", {
+      name: /^Dwarf heritages\b/,
+    }),
   ).toBeVisible();
+  await closePicker(page);
   const list = page.locator(".progression-list-reading");
   await expect(list).toHaveCount(0);
   allowRetry = true;
@@ -1684,24 +1714,36 @@ test("browses Gnome levels independently and draws only the requested groups", a
   await mode("Graph");
   const cards = page.locator("[data-graph-node]");
   const button = (name: string) => page.getByRole("button", { name, exact: true });
-  const level = button("Options");
-  await expect(level).toHaveAttribute("aria-expanded", "true");
+  const level = page.getByRole("complementary", { name: "Selected graph entry" });
+  await expect(level).toContainText("At level 5");
   await expect(cards).toHaveCount(1);
-  await button("Draw Energized Font in graph").click();
+  const picker = await openQuick(page, "Gnome feats");
+  const offers = picker.getByRole("region", { name: "Offers", exact: true });
+  await expect(
+    offers.getByRole("button", { name: "Add 6 for Offers", exact: true }),
+  ).toBeVisible();
+  await offers.getByRole("button", { name: /^Energized Font\b/ }).click();
   await expect(cards).toHaveCount(2);
-  await level.press("Enter");
-  await button("Draw remaining for Options").click();
+  await offers
+    .getByRole("button", { name: "Add 5 for Offers", exact: true })
+    .press("Enter");
   await expect(cards).toHaveCount(7);
-  await level.focus();
-  await expect(page.locator(".progression-graph__highlight-connector")).toHaveCount(6);
+  await expect(offers).toHaveCount(0);
+  await closeQuick(picker);
   await mode("List");
   await expect(feats.getByRole("list", { name: "Level 5" })).toBeVisible();
   await mode("Graph");
-  await expect(level).toHaveAttribute("aria-expanded", "false");
+  await expect(level).toContainText("At level 5");
   await expect(cards).toHaveCount(7);
-  await button("Remove from graph for Options").click();
+  await button("Select cards to remove").click();
+  const checks = page.getByRole("checkbox", { name: /^Select .* for removal$/ });
+  await expect(checks).toHaveCount(6);
+  for (const check of await checks.all()) await check.check();
+  await expect(page.locator(".progression-graph__highlight-connector")).toHaveCount(6);
+  await button("Remove 6").click();
   await expect(cards).toHaveCount(1);
-  await button("Draw members for Options").click();
+  await openQuick(page, "Gnome feats");
+  await offers.getByRole("button", { name: "Add 6 for Offers", exact: true }).click();
   await expect(cards).toHaveCount(7);
 });
 
@@ -1711,22 +1753,30 @@ test("collapsing Gnome heritages keeps a concurrent feat expansion", async ({
   await page.goto(
     "/characters/progression?record=ancestries%3ACYlfsYLJcBOgqKtD&view=graph",
   );
-  const button = (name: string) => page.getByRole("button", { name, exact: true });
-  await button("Draw Gnome heritages in graph").click();
-  const collapse = button("Remove Gnome heritages from graph");
+  await drawGraph(page, "Gnome heritages");
+  const menu = await connections(page);
+  await menu.getByRole("button", { name: "Details for Gnome heritages" }).click();
+  const collapse = detailsPanel(page).getByRole("button", {
+    name: "Remove connection Gnome → Gnome heritages",
+    exact: true,
+  });
   await expect(collapse).toBeVisible();
+  const picker = await openQuick(page, "Gnome");
+  await picker.getByRole("textbox").fill("Gnome feats");
+  const add = picker.getByRole("button", { name: /^Gnome feats\b/ });
   // Start both commands in one turn so the first layout is still in flight.
-  await button("Draw Gnome feats in graph").evaluate(
+  await add.evaluate(
     (expand: HTMLButtonElement, cut: HTMLButtonElement) => {
       expand.click();
       cut.click();
     },
     await collapse.elementHandle(),
   );
+  await expect(graphCard(page, "Gnome feats")).toHaveCount(1);
+  await expect(graphCard(page, "Gnome heritages")).toHaveCount(0);
   await expect(page.locator("[data-graph-node]")).toHaveCount(2);
-  await expect(button("Draw Gnome heritages in graph")).toBeVisible();
-  await expect(button("Gnome feats")).toBeAttached();
-  await expect(button("Energized Font, Level 5")).toHaveCount(0);
+  await expect(await quickEntry(page, "Gnome heritages")).toBeVisible();
+  await expect(graphCard(page, "Energized Font")).toHaveCount(0);
 });
 
 test("the wide standalone graph fills the page and scrolls long routes inside its inspector", async ({
@@ -1739,22 +1789,30 @@ test("the wide standalone graph fills the page and scrolls long routes inside it
   const pane = page.locator(".progression-page__main");
   const canvas = pane.locator(".progression-graph__canvas");
   const inspector = pane.getByRole("complementary", { name: "Selected graph entry" });
-  const offers = inspector.getByRole("region", { name: "Choices", exact: true });
+  const offers = (await openQuick(page, "Gnome")).getByRole("region", {
+    name: "Choices",
+    exact: true,
+  });
   await expect(
-    offers.getByRole("link", { name: "Gnome heritages", exact: true }),
+    offers.getByRole("button", { name: "Preview Gnome heritages", exact: true }),
   ).toBeVisible();
-  await offers
-    .getByRole("button", { name: "Draw Gnome feats in graph", exact: true })
-    .click();
-  await offers
-    .getByRole("button", { name: "Follow Gnome feats in graph", exact: true })
-    .click();
-  const feats = inspector.getByRole("region", { name: "Options", exact: true });
-  await expect(feats.getByRole("heading").first()).toContainText("(34)");
-  await feats.getByRole("button", { name: "Options, Level 1", exact: true }).click();
+  await drawGraph(page, "Gnome feats");
+  await followPeer(page, "Gnome feats");
+  const picker = page.getByRole("dialog", { name: "Add connections for Gnome feats" });
+  const feats = picker.getByRole("region", { name: "Offers", exact: true });
   await expect(
-    feats.getByRole("link", { name: "Animal Accomplice", exact: true }),
+    feats.getByRole("button", { name: "Offers 34 available" }),
+  ).toHaveAttribute("aria-expanded", "true");
+  await feats.getByRole("button", { name: /^Level 1 18 available/ }).click();
+  await expect(
+    feats.getByRole("link", { name: "Preview Animal Accomplice", exact: true }),
   ).toBeVisible();
+  const choices = picker.locator(".progression-graph__next-list");
+  await choices.evaluate((list) => list.scrollTo(0, 120));
+  await expect
+    .poll(() => choices.evaluate((list) => list.scrollTop))
+    .toBeGreaterThan(0);
+  await closeQuick(picker);
   const legend = pane.getByRole("group", { name: "Connection legend" });
   await expect(legend).toBeInViewport({ ratio: 1 });
 
@@ -1765,6 +1823,11 @@ test("the wide standalone graph fills the page and scrolls long routes inside it
   expect(canvasBox.y).toBeCloseTo(inspectorBox.y, 0);
   expect(canvasBox.height).toBeCloseTo(inspectorBox.height, 0);
   expect(legendBox.y + legendBox.height).toBeCloseTo(paneBox.y + paneBox.height, 0);
+  // The long catalog now scrolls in quick-add. A long feat still scrolls in the inspector.
+  await drawGraph(page, "Inventive Offensive", "Gnome feats");
+  await followPeer(page, "Inventive Offensive");
+  await expect(inspector).toContainText("You can jury-rig your weapons");
+  await page.setViewportSize({ width: 1440, height: 620 });
   const routes = inspector.locator(".progression-graph__sections");
   await routes.evaluate((element) => element.scrollBy(0, 120));
   await expect
@@ -1803,7 +1866,10 @@ test("a short requirement graph stacks and leaves room to read routes at enlarge
   await page.getByText("Graph", { exact: true }).click();
 
   const graph = page.getByRole("region", { name: "Progression graph", exact: true });
-  const routes = graph.locator(".progression-graph__sections");
+  await drawGraph(page, "Interweave Dispel");
+  const menu = await connections(page);
+  await menu.getByRole("button", { name: "Details for Interweave Dispel" }).click();
+  const routes = detailsPanel(page).locator(".progression-graph__sections");
   await expect(routes.getByRole("listitem").first()).toBeVisible();
   await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
 
@@ -1820,7 +1886,7 @@ test("a short requirement graph stacks and leaves room to read routes at enlarge
     [
       ".progression-graph__canvas",
       ".progression-graph__inspector",
-      ".progression-graph__sections",
+      ".progression-graph__connection-layer .progression-graph__sections",
     ].map((selector) => {
       const { x, y, height } = root.querySelector(selector)!.getBoundingClientRect();
       return { x, y, height };
@@ -1890,8 +1956,13 @@ test("stacked inline graph leaves room to see and reach its inspector", async ({
   await page.mouse.down();
   await page.mouse.move(panBox.x + 90, panBox.y + 70, { steps: 4 });
   await page.mouse.up();
-  // The page header already owns the root's Read action in the split layout.
-  await expect(inspector.getByRole("link", { name: "Read record" })).toBeHidden();
+  const headerRead = page
+    .getByRole("group", { name: "Subject actions" })
+    .getByRole("link", { name: "Read record" });
+  const read = inspector.getByRole("link", { name: "Read record" });
+  await expect(headerRead).toBeVisible();
+  await expect(read).toBeVisible();
+  await expect(read).toHaveAttribute("href", (await headerRead.getAttribute("href"))!);
   const inspectorLink = inspector
     .locator(".progression-graph__sections")
     .getByRole("link")
@@ -1937,10 +2008,19 @@ test("standalone Graph marks linked requirements within option conditions", asyn
   await page.goto(
     "/characters/progression?record=feats-srd%3AMJg24e9fJd7OASvF&view=graph",
   );
-  await page.getByRole("link", { name: "Medic archetype feats", exact: true }).click();
+  const offer = await quickEntry(page, "Medic archetype feats");
+  await offer.getByRole("button", { name: "Preview Medic archetype feats" }).click();
+  await page.getByRole("link", { name: "Explore from Medic archetype feats" }).click();
+  await expect(graphCard(page, "Medic archetype feats")).toBeVisible();
+  const member = await quickEntry(page, "Holistic Care");
+  await member.getByRole("link", { name: "Preview Holistic Care" }).click();
   const condition = page
-    .locator(".progression-graph__condition")
-    .filter({ hasText: "Trained in Diplomacy and Treat Condition" });
+    .getByRole("dialog", { name: "Holistic Care", exact: true })
+    .getByRole("region", { name: "Connection rule" })
+    .getByRole("listitem")
+    .filter({ hasText: "Also requires" });
+  await expect(condition).toContainText("All of");
+  await expect(condition).toContainText("Trained in Diplomacy");
   const link = condition.getByRole("link", { name: "Treat Condition", exact: true });
   await expect(condition).toHaveCSS("text-decoration-line", "none");
   await expect(link).toHaveCSS("text-decoration-line", "underline");
@@ -2683,8 +2763,10 @@ test("standalone Graph uses a focused read and returning to List reuses its Over
   page,
 }) => {
   const reads: string[] = [];
+  const details: RecordDetailRequest[] = [];
   page.on("request", (request) => {
     const path = new URL(request.url()).pathname;
+    if (path === "/api/records/detail") details.push(request.postDataJSON());
     if (
       path === "/api/records/detail" ||
       decodeURIComponent(path) === "/api/records/classes:YtOm245r8GFSFYeD"
@@ -2712,6 +2794,11 @@ test("standalone Graph uses a focused read and returning to List reuses its Over
   await listOption.press("ArrowRight");
   await expect(page).toHaveURL(/view=graph/);
   await expect(graphOption).toBeFocused();
+  await expect.poll(() => details.length).toBe(1);
+  expect(details[0]).toMatchObject({
+    record_key: "classes:YtOm245r8GFSFYeD",
+    expected_artifact_generation: expect.any(String),
+  });
   await page.keyboard.press("ArrowLeft");
   await expect(listOption).toBeChecked();
   await expect(listOption).toBeFocused();
@@ -2719,10 +2806,12 @@ test("standalone Graph uses a focused read and returning to List reuses its Over
     page.getByRole("heading", { name: "Advancement by level" }),
   ).toBeVisible();
   expect(reads[0]).toBe("overview");
-  expect(reads.slice(1).sort()).toEqual(["graph_root", "incoming records"]);
+  expect(reads.slice(1).sort()).toEqual(["detail", "graph_root", "incoming records"]);
   await page.getByRole("link", { name: "Read record", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "Summoner" })).toBeVisible();
-  expect(reads).toContain("detail");
+  expect(details).toHaveLength(2);
+  expect(details[1].record_key).toBe(details[0].record_key);
+  expect(details[1].expected_artifact_generation).toBeUndefined();
 });
 
 test("a prepared Graph leaves focus on the action the user moved to", async ({
@@ -2913,9 +3002,10 @@ test("a cold Graph opens independently of List and retries incoming records loca
   // A scoped offer is an explicit branch. Retrying the ordinary incoming
   // records must not insert a provider-to-member shortcut.
   await expect(provider).toHaveCount(0);
-  const pool = page.getByRole("button", {
-    name: "Draw Bard class feats · Through Basic Muse's Whispers in graph",
-    exact: true,
+  const choices = await openQuick(page, "Bardic Lore");
+  await choices.getByRole("textbox").fill("Bard class feats");
+  const pool = choices.getByRole("button", {
+    name: /^Bard class feats Through Basic Muse's Whispers ·/,
   });
   await pool.click();
   await expect(
@@ -2935,7 +3025,10 @@ test("a verified equipment subject can open directly in Progression", async ({
   ).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
   await expect(page).toHaveURL(/view=graph/);
-  await expect(page.getByRole("button", { name: /Drained/ }).first()).toBeVisible();
+  await openQuick(page, "Holy Chain");
+  await expect(
+    (await quickEntry(page, "Drained")).locator(".progression-graph__next"),
+  ).toBeVisible();
 });
 
 test("Back restores a later connection page after the query cache expires", async ({
@@ -2972,12 +3065,12 @@ test("shows the declared specialization in List and Graph when the receiving fla
   await page.goto(clown + "&view=list");
   await expect(page.getByText("Comedy (preselected)", { exact: true })).toBeVisible();
   await page.goto(clown + "&view=graph");
-  await page
-    .getByRole("button", { name: "Details for Virtuosic Performer", exact: true })
+  const performer = await openQuick(page);
+  await performer.getByRole("textbox").fill("Virtuosic Performer");
+  await performer
+    .getByRole("link", { name: "Preview Virtuosic Performer", exact: true })
     .press("Enter");
-  const details = page.getByRole("complementary", {
-    name: "Selected graph connection",
-  });
+  const details = page.getByRole("region", { name: "Connection rule" });
   await expect(
     details.getByText("Comedy (preselected)", { exact: true }),
   ).toBeVisible();
@@ -2991,12 +3084,14 @@ test("keeps two evolution conditions distinct within one source section", async 
     await page.goto(
       "/characters/progression?record=heritages%3AWyw1tkO0e199Wm8o&view=graph",
     );
-    await page
-      .getByRole("button", { name: `Details for ${title}`, exact: true })
-      .click();
-    const details = page.getByRole("complementary", {
-      name: "Selected graph connection",
-    });
+    const picker = await openQuick(page);
+    await picker.getByRole("textbox").fill(title);
+    const preview = picker.getByRole("link", { name: "Preview " + title, exact: true });
+    await expect(
+      picker.getByRole("button", { name: /Inspect connection for/ }),
+    ).toHaveCount(0);
+    await preview.click();
+    const details = page.getByRole("region", { name: "Connection rule" });
     await expect(details).toContainText(
       `Granted while you have the ${title} evolution`,
     );
@@ -3121,10 +3216,19 @@ for (const delayed of ["declared_grants", "outcomes"]) {
       const caption = page.getByText("Gain the benefit for your way", { exact: true });
       await expect(caption).toHaveCount(1);
       await page.getByText("Graph", { exact: true }).click();
-      await expect(
-        page.getByRole("button", { name: "Draw Vital Shot in graph" }),
-      ).toBeFocused();
-      await expect(caption).toHaveCount(1);
+      const grants = page.getByRole("dialog", {
+        name: "Add connections for Advanced Deed",
+      });
+      const sniper = grants.getByRole("region", {
+        name: "Advanced Deed with Way of the Sniper",
+      });
+      const shot = sniper.getByRole("button", { name: /^Vital Shot\b/ });
+      await expect(shot).toBeFocused();
+      await expect(shot).toBeInViewport();
+      await expect(grants.getByRole("button", { name: /^Vital Shot\b/ })).toHaveCount(
+        1,
+      );
+      await expect(sniper.locator(caption)).toHaveCount(1);
     } finally {
       release.resolve();
     }

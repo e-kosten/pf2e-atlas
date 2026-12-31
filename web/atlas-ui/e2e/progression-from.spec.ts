@@ -265,40 +265,39 @@ test("List uses native class membership and preserves multiclass level caps", as
   const fighter = "classes:8zn3cD6GSmoo1LW4";
   const basicManeuver = "feats-srd:baD02AcIpU7xUBlD";
   const advancedManeuver = "feats-srd:euWpgjPNcDjeXAWQ";
-  async function providers(record_key: string) {
+  async function membership(record_key: string, printed_level: number) {
     const response = await request.post("/api/records/progression", {
-      data: {
-        record_key,
-        artifact_generation,
-        read: { kind: "access_providers", offset: 0 },
-      },
+      data: { record_key, artifact_generation, read: { kind: "available_through" } },
     });
     expect(response.ok()).toBeTruthy();
     const { result }: ProgressionView = await response.json();
-    if (result.kind !== "access_providers")
-      throw new Error("Expected access providers");
-    return result.page.entries.flatMap(({ routes }) => routes);
+    if (result.kind !== "available_through")
+      throw new Error("Expected available through");
+    const choices = result.choices ?? [];
+    const native = choices.find(({ step }) => step?.provider === fighter);
+    expect(native?.step?.member_routes).toContainEqual(
+      expect.objectContaining({
+        provider: fighter,
+        mechanism: { kind: "class_feat" },
+        printed_level,
+      }),
+    );
+    return { subject: native!.subject, choices };
   }
 
-  const low = await providers("feats-srd:dF1HR6TqyMz03o6F");
-  expect(low.find((route) => route.provider === fighter)).toMatchObject({
-    mechanism: { kind: "class_feat" },
-    printed_level: 2,
+  const low = await membership("feats-srd:dF1HR6TqyMz03o6F", 2);
+  expect(
+    low.choices.find(({ step }) => step?.provider === basicManeuver),
+  ).toMatchObject({
+    role: "pool",
+    subject: low.subject,
+    offer_maximum: 2,
   });
-  expect(low.find((route) => route.provider === basicManeuver)).toMatchObject({
-    mechanism: { kind: "multiclass_feat", selector: { maximum_feat_level: 2 } },
-    printed_level: 2,
-  });
-  const high = await providers("feats-srd:2HoDwBAmPIAoKUVF");
-  expect(high.find((route) => route.provider === fighter)).toMatchObject({
-    mechanism: { kind: "class_feat" },
-    printed_level: 6,
-  });
-  expect(high.find((route) => route.provider === advancedManeuver)).toMatchObject({
-    mechanism: { kind: "multiclass_feat", selector: { maximum_feat_level: null } },
-    printed_level: 6,
-  });
-  expect(high.map(({ provider }) => provider)).not.toContain(basicManeuver);
+  const high = await membership("feats-srd:2HoDwBAmPIAoKUVF", 6);
+  const advanced = high.choices.find(({ step }) => step?.provider === advancedManeuver);
+  expect(advanced).toMatchObject({ role: "pool", subject: high.subject });
+  expect(advanced?.offer_maximum).toBeUndefined();
+  expect(high.choices.map(({ step }) => step?.provider)).not.toContain(basicManeuver);
 });
 
 test("a conditional grant stays opt-in when opening an earlier four-type search", async ({
@@ -409,7 +408,7 @@ test("Saved Lists restores combined connection types beside a Level limit", asyn
 }) => {
   const slug = "progression-filter-" + crypto.randomUUID();
   const created = await page.request.post("/api/lists", {
-    data: { slug, name: "Progression filter check" },
+    data: { slug, name: slug },
   });
   expect(created.ok()).toBeTruthy();
   const { list } = await created.json();
@@ -640,9 +639,12 @@ test("Psi Development and the contributing mind share one editable Search condit
     return { missing, observer };
   });
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
-  await expect(
-    page.getByRole("button", { name: "Draw Imaginary Weapon in graph" }),
-  ).toBeFocused();
+  const choice = page
+    .getByRole("dialog", { name: "Add connections for Psi Development" })
+    .getByRole("region", { name: "Psi Development with The Tangible Dream" })
+    .getByRole("button", { name: /^Imaginary Weapon\b/ });
+  await expect(choice).toBeFocused();
+  await expect(choice).toBeInViewport();
   await page.getByRole("radio", { name: "List", exact: true }).press("Space");
   await expect(selected).toBeVisible();
   expect(

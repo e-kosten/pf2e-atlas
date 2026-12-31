@@ -180,7 +180,20 @@ fn member_origin(
     owner: &RecordKey,
     raw: &str,
 ) -> AppServiceResult<Option<Box<ProgressionChoiceSourceView>>> {
-    if let Some(link) = collections::slots::member_origin(reader, owner, raw)? {
+    origin_for_visit(
+        reader,
+        owner,
+        raw,
+        &mut collections::slots::Origins::default(),
+    )
+}
+fn origin_for_visit(
+    reader: &mut ChoiceProjection<'_>,
+    owner: &RecordKey,
+    raw: &str,
+    origins: &mut collections::slots::Origins,
+) -> AppServiceResult<Option<Box<ProgressionChoiceSourceView>>> {
+    if let Some(link) = origins.resolve(reader, owner, raw)? {
         return Ok(Some(link));
     }
     if let Some(link) = selector::member_origin(reader, owner, raw)? {
@@ -380,10 +393,11 @@ pub(super) fn record(
     reader: &mut ChoiceProjection<'_>,
     key: &RecordKey,
     scope: Option<&str>,
+    origins: &mut collections::slots::Origins,
 ) -> AppServiceResult<Resolution> {
     if !scope.is_some_and(has_inputs) {
         if let Some(raw) = scope
-            && let Some(link) = member_origin(reader, key, raw)?
+            && let Some(link) = origin_for_visit(reader, key, raw, origins)?
         {
             reader.member_origin = Some(link);
             return Ok(Resolution::default());

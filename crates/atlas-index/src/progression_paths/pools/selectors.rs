@@ -52,7 +52,7 @@ impl SqliteIndexReader {
             builder.ancestry()?;
         }
         if other {
-            builder.facets()?;
+            builder.facets(false)?;
         }
         builder.domains(terms)
     }

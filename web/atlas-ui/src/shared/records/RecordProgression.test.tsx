@@ -23,6 +23,8 @@ import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
 import { ContentFields } from "./ContentFields";
 import ProgressionGraph from "./ProgressionGraph";
+import { ProgressionRecordFacts } from "./ProgressionRecordFacts";
+import { recordDetailQueryOptions } from "./recordDetailQuery";
 import { EmbeddedProgression } from "./EmbeddedProgression";
 import { RecordReadingWorkspace } from "./RecordReadingWorkspace";
 import { OpenRecordProgression } from "./recordExploreLocation";
@@ -35,9 +37,19 @@ import {
 import type { ComponentProps } from "react";
 import type { ProgressionGraphCanvas } from "./ProgressionGraphCanvas";
 
+// jsdom has no SVG layout. Give the real arranger positive card measurements.
+vi.mock("./progressionGraphCards", async (original) => ({
+  ...(await original<typeof import("./progressionGraphCards")>()),
+  measureProgressionCards: async ({
+    items,
+  }: import("./progressionGraphDisplay").DisplayGraph) =>
+    new Map([...items.keys()].map((id) => [id, { width: 160, height: 50 }])),
+}));
+
 // The reader interaction tests do not need X6's browser-only SVG canvas.
 vi.mock("./ProgressionGraphCanvas", () => ({
   ignorePointerFocusForTooltip: () => {},
+  restoreGraphCardFocus: (button: HTMLElement) => button.focus(),
   ProgressionGraphCanvas: ({
     orientation,
     layoutControl,
@@ -200,6 +212,99 @@ beforeEach(() => {
   }));
 });
 
+describe("graph record reader", () => {
+  const record = detailFixture(
+    speaker.record_key,
+    "Speaker’s Defense",
+    heritage.record_key,
+  );
+  const clientForReader = () =>
+    new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  function renderReader(client: QueryClient, navigation: RecordNavigationView) {
+    const router = createAtlasRouter(
+      createMemoryHistory({ initialEntries: ["/records/" + speaker.record_key] }),
+    );
+    const onReference = vi.fn();
+    const tree = (selected: RecordNavigationView) => (
+      <QueryClientProvider client={client}>
+        <RouterTestContext router={router}>
+          <ProgressionRecordFacts
+            navigation={selected}
+            generation={record.artifact_generation}
+            requirements={[alternatives]}
+            onReference={onReference}
+          />
+        </RouterTestContext>
+      </QueryClientProvider>
+    );
+    const view = render(tree(navigation));
+    return {
+      onReference,
+      update: (selection: RecordNavigationView) => view.rerender(tree(selection)),
+    };
+  }
+
+  it("reuses exact reader fields and keeps the whole expression and references available", () => {
+    const client = clientForReader();
+    const full = recordDetailQueryOptions(
+      speaker.record_key,
+      speaker,
+      record.artifact_generation,
+      undefined,
+      true,
+    );
+    client.setQueryData(full.queryKey, record);
+    const { onReference } = renderReader(client, speaker);
+    expect(getRecordDetail).not.toHaveBeenCalled();
+    expect(screen.getByText("Any of")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Budding Speaker" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Speaker in Training" })).toBeVisible();
+    const inline = screen.getByRole("link", { name: "Nested Rule" });
+    fireEvent.click(inline);
+    expect(onReference.mock.calls[0].slice(0, 2)).toEqual([
+      heritage.record_key,
+      inline,
+    ]);
+  });
+
+  it("keeps ranks and embedded selections distinct and retries a failed read independently", async () => {
+    const client = clientForReader();
+    const rank = { ...speaker, spell_rank: 3 };
+    const embedded = {
+      ...speaker,
+      embedded_path: [{ collection: "items", identity: { Stable: "action" } }],
+    };
+    client.setQueryData(
+      recordDetailQueryOptions(speaker.record_key, speaker, record.artifact_generation)
+        .queryKey,
+      record,
+    );
+    getRecordDetail
+      .mockResolvedValueOnce({ ...record, selected: rank })
+      .mockRejectedValueOnce(new Error("Offline"))
+      .mockResolvedValueOnce({ ...record, selected: embedded });
+    const { update } = renderReader(client, rank);
+    await screen.findByRole("link", { name: "Nested Rule" });
+    expect(getRecordDetail.mock.calls[0][0]).toMatchObject({
+      record_key: rank.record_key,
+      spell_rank: 3,
+      expected_artifact_generation: record.artifact_generation,
+    });
+    update(embedded);
+    expect(screen.queryByRole("link", { name: "Nested Rule" })).toBeNull();
+    const retry = await screen.findByRole("button", { name: "Retry" });
+    expect(getRecordDetail.mock.calls[1][0]).toMatchObject({
+      record_key: embedded.record_key,
+      embedded_path: embedded.embedded_path,
+      expected_artifact_generation: record.artifact_generation,
+    });
+    expect(screen.getByText("Any of")).toBeVisible();
+    fireEvent.click(retry);
+    expect(await screen.findByRole("link", { name: "Nested Rule" })).toBeVisible();
+    expect(getRecordDetail).toHaveBeenCalledTimes(3);
+  });
+});
+
 function setupGraph(incoming: ProgressionEntryView[] = []) {
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
     switch (request.read.kind) {
@@ -288,11 +393,12 @@ it("opens an access-only graph and inspects the route level separately from the 
     },
   ]);
   expect(await screen.findByTestId("painted-graph")).toBeVisible();
-  const providers = screen.getByRole("region", { name: "Available through" });
-  expect(within(providers).getByText("Offered at level 4")).toBeVisible();
-  expect(within(providers).getByText("Printed level 2")).toBeVisible();
+  expect(
+    screen.queryByRole("region", { name: "Available through" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect connections" }));
   fireEvent.click(
-    within(providers).getByRole("button", { name: "Details for Budding Speaker" }),
+    await screen.findByRole("button", { name: "Details for Budding Speaker" }),
   );
   const inspector = await screen.findByRole("complementary", {
     name: "Selected graph connection",
@@ -326,12 +432,11 @@ it("shows the grant timing, printed target level and choice in graph Details", a
       ],
     },
   ]);
-  const providers = await screen.findByRole("region", { name: "Available through" });
-  expect(within(providers).getByText("Grants at level 11")).toBeVisible();
-  expect(within(providers).getByText("Printed level 3")).toBeVisible();
-  fireEvent.click(
-    within(providers).getByRole("button", { name: "Details for Champion" }),
-  );
+  expect(
+    screen.queryByRole("region", { name: "Available through" }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(await screen.findByRole("button", { name: "Inspect connections" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Details for Champion" }));
   const inspector = await screen.findByRole("complementary", {
     name: "Selected graph connection",
   });

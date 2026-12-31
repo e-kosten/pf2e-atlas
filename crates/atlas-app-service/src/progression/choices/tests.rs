@@ -18,18 +18,21 @@ fn shared_members_count_when_alone_but_always_belong_to_the_decision() {
     let provider = key("feats:provider");
     let choices = BTreeSet::from([key("features:a"), key("features:b")]);
     let mut catalog = BuildCatalog::default();
-    catalog.routes.push(BuildRoute {
-        provider: provider.clone(),
-        decision: Decision {
-            choice: Some(BuildChoice::Muse),
-            mode: Terms::Reduced,
-            picks: 1,
-            via: None,
-            level: None,
-            positions: vec![0],
-        },
-        candidates: choices.clone(),
-    });
+    catalog.routes.push(
+        BuildRoute {
+            provider: provider.clone(),
+            decision: Decision {
+                choice: Some(BuildChoice::Muse),
+                mode: Terms::Reduced,
+                picks: 1,
+                via: None,
+                level: None,
+                positions: vec![0],
+            },
+            candidates: choices.clone(),
+        }
+        .into(),
+    );
     let mut ordinary = BuildOptions {
         elective: choices.clone(),
         ..Default::default()
@@ -298,18 +301,21 @@ fn sibling_routes_round_trip_without_counting_the_same_choice_twice() {
     let provider = key("classes:provider");
     let mut catalog = BuildCatalog::default();
     for position in 0..2 {
-        catalog.routes.push(BuildRoute {
-            provider: provider.clone(),
-            decision: Decision {
-                choice: Some(BuildChoice::Muse),
-                mode: Terms::Standard,
-                positions: vec![position],
-                via: None,
-                picks: 1,
-                level: None,
-            },
-            candidates: BTreeSet::from([key("features:a"), key("features:b")]),
-        });
+        catalog.routes.push(
+            BuildRoute {
+                provider: provider.clone(),
+                decision: Decision {
+                    choice: Some(BuildChoice::Muse),
+                    mode: Terms::Standard,
+                    positions: vec![position],
+                    via: None,
+                    picks: 1,
+                    level: None,
+                },
+                candidates: BTreeSet::from([key("features:a"), key("features:b")]),
+            }
+            .into(),
+        );
     }
     let summary = totals::destinations(&catalog, &provider, None, None);
     assert_eq!(summary.total, 1);
@@ -334,7 +340,9 @@ fn sibling_routes_round_trip_without_counting_the_same_choice_twice() {
         assert!(scope.active(&catalog).is_err());
     }
     // An empty sibling still distinguishes the single available offer.
-    catalog.routes[1].candidates.clear();
+    std::sync::Arc::make_mut(&mut catalog.routes[1])
+        .candidates
+        .clear();
     let only = totals::destinations(&catalog, &provider, None, None);
     assert!(only.direct.is_empty());
     assert_eq!(only.total, 2);
@@ -475,7 +483,7 @@ fn overlapping_local_decisions_retain_distinct_evidence_on_one_member() {
         .find(|r| r.decision.choice.is_none() && !r.candidates.is_empty())
         .unwrap();
     let member = route.candidates.first().unwrap().clone();
-    let mut additional = route.clone();
+    let mut additional = route.as_ref().clone();
     additional.decision.positions = vec![9999];
     let page = candidate_page(
         &projection,

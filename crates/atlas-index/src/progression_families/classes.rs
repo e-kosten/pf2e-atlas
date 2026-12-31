@@ -44,6 +44,8 @@ impl SqliteIndexReader {
     }
 
     pub fn class_schedule(&self, key: &RecordKey) -> Result<Option<ClassSchedule>, IndexError> {
+        #[cfg(any(test, feature = "read-metrics"))]
+        self.record_progression_read(|m| m.class_schedule_reads += 1);
         self.count_statement();
         let mut statement=self.native()?.prepare_cached(
             "SELECT h.advancement_json,c.key_attributes_state,

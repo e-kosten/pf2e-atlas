@@ -58,6 +58,7 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
         "Battle Medicine"
     );
     let generation = &detail["artifact_generation"];
+    check_graph_directions(&fixture, generation).await;
     let (status, grant) = fixture
         .json(
             Method::POST,
@@ -624,4 +625,68 @@ async fn progression_composite_access_uses_the_same_first_pages_as_focused_reads
         assert_eq!(focused["result"]["kind"], section);
         assert_eq!(composite["result"][section], focused["result"]["page"]);
     }
+}
+
+async fn check_graph_directions(fixture: &Fixture, generation: &serde_json::Value) {
+    let path = "/api/progression/graph-directions";
+    let owner = "feats:prerequisite0003";
+    let visits = json!([
+        {"record_key":owner},
+        {"record_key":owner,"visit_scope":"not-a-visit"},
+        {"record_key":"feats:prerequisite9999"},
+        {"record_key":"feats:prerequisite0004"}
+    ]);
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            path,
+            Some(json!({"artifact_generation":generation,"visits":visits})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(&body["artifact_generation"], generation);
+    let rows = body["visits"].as_array().unwrap();
+    assert_eq!(rows.len(), 4);
+    for (i, row) in rows.iter().enumerate() {
+        assert_eq!(row["record_key"], visits[i]["record_key"]);
+        assert_eq!(row["visit_scope"], visits[i]["visit_scope"]);
+    }
+    for row in &rows[1..=2] {
+        assert!(row.get("evidence").is_none(), "{row}");
+    }
+    let first = &rows[0]["evidence"];
+    assert!(!first["prerequisites"].as_array().unwrap().is_empty());
+    assert_eq!(
+        first["required_by"]["entries"][0]["navigation"]["record_key"],
+        "feats:prerequisite0004"
+    );
+    assert_eq!(rows[3]["evidence"]["required_by"]["entries"], json!([]));
+    for direction in ["incoming", "outgoing"] {
+        assert!(first[direction]["links"].is_array());
+        assert!(first[direction].get("grants").is_none());
+    }
+    for invalid in [
+        json!([]),
+        json!([visits[0], visits[0]]),
+        json!([{"record_key":"invalid"}]),
+        json!([{"record_key":owner,"visit_scope":"x".repeat(4097)}]),
+        json!([{"record_key":owner,"bogus":true}]),
+    ] {
+        let (status, response) = fixture
+            .json(
+                Method::POST,
+                path,
+                Some(json!({"artifact_generation":generation,"visits":invalid})),
+            )
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{response}");
+    }
+    let (status, _) = fixture
+        .json(
+            Method::POST,
+            path,
+            Some(json!({"artifact_generation":"stale","visits":visits})),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT);
 }

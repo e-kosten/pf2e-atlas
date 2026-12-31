@@ -196,6 +196,78 @@ pub enum ProgressionPoolId {
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgressionDirectionRequest {
+    pub artifact_generation: String,
+    pub visits: Vec<ProgressionDirectionTarget>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProgressionDirectionTarget {
+    pub record_key: String,
+    #[serde(default)]
+    pub visit_scope: Option<String>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionDirectionResponse {
+    pub artifact_generation: String,
+    pub visits: Vec<ProgressionDirectionVisit>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionDirectionVisit {
+    pub record_key: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub visit_scope: Option<String>,
+    /// Absent for a missing record or rejected binding. Never broaden its scope.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub evidence: Option<ProgressionDirectionEvidence>,
+}
+
+/// An omitted family needs its first page. A present family covers the whole
+/// first page, including empty results. Each independent next_offset indicates
+/// further pages only for that stream, including nested direct options.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+pub struct ProgressionDirectionEvidence {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub prerequisites: Option<Vec<ProgressionRequirementView>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub required_by: Option<ProgressionPageView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub incoming: Option<ProgressionDirectionGraph>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub outgoing: Option<ProgressionDirectionGraph>,
+}
+
+/// Only the witnesses consumed by the graph's occurrence resolver. No outcome
+/// panels, prompts, grants, source notes, section headings or casting details.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ProgressionDirectionGraph {
+    pub links: Vec<ProgressionGraphLinkView>,
+    pub contributions: Vec<ProgressionGraphLinkView>,
+    pub facts: Vec<ProgressionLinkView>,
+    pub record_routes: Vec<ProgressionEntryView>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub decisions: Option<Box<ProgressionDecisionsView>>,
+    pub next_offset: Option<usize>,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ProgressionRequest {

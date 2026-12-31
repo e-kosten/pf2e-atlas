@@ -6,7 +6,11 @@ import { destinationHref, navigateDestination } from "../../app/navigation";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
 import { ConfigProvider, Spin } from "antd";
 import { GitFork, ListTree } from "lucide-react";
-import { recordProgressionDestination } from "../../app/destinations";
+import type { GraphQuickRead } from "./PreparedContent";
+import {
+  progressionDestination,
+  recordProgressionDestination,
+} from "../../app/destinations";
 import { isPrimaryActivation } from "../../app/navigation";
 import { PaneIconLink } from "../ui/actions/PaneAction";
 import { useId, useRef, useState } from "react";
@@ -27,7 +31,11 @@ import { RecordPresentationIdentity } from "./RecordPresentation";
 import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 import { SourceSectionSelectionContext } from "./SourceSectionSelectionContext";
 import { DocumentIdentityHeader } from "./DocumentIdentityHeader";
-import { journalPageNavigation, readingNavigationForUrl } from "./readingUrlNavigation";
+import {
+  journalPageNavigation,
+  matchesReadingSelection,
+  readingNavigationForUrl,
+} from "./readingUrlNavigation";
 import {
   isArtifactGenerationChanged,
   useRejectedReferenceGeneration,
@@ -113,9 +121,27 @@ export function RecordReferenceDrawer({
     navigate();
     (onNavigateAway ?? onClose)();
   };
+  const quickRead =
+    origin?.quickRead &&
+    detail &&
+    !unavailable &&
+    !landing &&
+    destination.kind === "record" &&
+    !error &&
+    detail.artifact_generation === origin.quickRead.generation &&
+    matchesReadingSelection(origin.quickRead.navigation, detail)
+      ? origin.quickRead
+      : undefined;
+  const compact = quickRead?.preview;
+  // The same record can be read in full one step below its compact parent.
   const readingRef = usePreviewReadingPosition(
     definition ?? detail,
-    readingHistory,
+    compact && readingHistory
+      ? {
+          ...readingHistory,
+          address: JSON.stringify([readingHistory.address, origin?.linkKey]),
+        }
+      : readingHistory,
     open,
     landing,
   );
@@ -138,11 +164,38 @@ export function RecordReferenceDrawer({
       },
       target,
     );
+  const fullRecord = (
+    <RecordDetailPane
+      identityInHost
+      readingContext={detail && readingContext}
+      visibleOwnerRecordKey={visibleOwnerRecordKey}
+      showRelated={false}
+      showOwnerReturn={context !== "encounter"}
+      detail={detail}
+      loading={loading}
+      error={error}
+      onRetry={onRetry}
+      onReload={onReload}
+      reloadLabel={reloadLabel}
+      retryLabel={retryActionLabel}
+      onBack={close}
+      backLabel="Close preview"
+      onReference={onReference}
+      onRankChange={onRankChange}
+      landing={landing}
+      onLandingReady={readingRef.onLandingReady}
+      onOwnerReturn={returnToOwner}
+    />
+  );
   return (
     <Drawer
       aria-labelledby={headingId}
       afterOpenChange={(open) => {
         if (open) {
+          // Forward can deliver a cached book before the drawer mounts its
+          // portal. Retry only an outstanding restore, never a live reading.
+          if (compact && readingHistory?.restoringHistory)
+            readingRef.restoreWhenReady();
           const target = heading.current;
           const active = target?.ownerDocument.activeElement;
           if (target && (active === anchor || active?.contains(target)))
@@ -237,6 +290,13 @@ export function RecordReferenceDrawer({
                   secondaryActions={
                     <>
                       {secondaryActions}
+                      {quickRead?.target && detail && onGraphHandoff && (
+                        <QuickExplore
+                          read={quickRead}
+                          detail={detail}
+                          handoff={onGraphHandoff}
+                        />
+                      )}
                       {origin?.kind === "progression-list" &&
                         detail?.progression &&
                         detail.record.record_key !== visibleOwnerRecordKey && (
@@ -322,31 +382,45 @@ export function RecordReferenceDrawer({
           />
         ) : (
           <>
-            <RecordDetailPane
-              identityInHost
-              readingContext={detail && readingContext}
-              visibleOwnerRecordKey={visibleOwnerRecordKey}
-              showRelated={false}
-              showOwnerReturn={context !== "encounter"}
-              detail={detail}
-              loading={loading}
-              error={error}
-              onRetry={onRetry}
-              onReload={onReload}
-              reloadLabel={reloadLabel}
-              retryLabel={retryActionLabel}
-              onBack={close}
-              backLabel="Close preview"
-              onReference={onReference}
-              onRankChange={onRankChange}
-              landing={landing}
-              onLandingReady={readingRef.onLandingReady}
-              onOwnerReturn={returnToOwner}
-            />
+            {compact && detail
+              ? compact({ detail, onReference, fallback: fullRecord })
+              : fullRecord}
           </>
         )}
       </section>
     </Drawer>
+  );
+}
+
+function QuickExplore({
+  read,
+  detail,
+  handoff,
+}: {
+  read: GraphQuickRead;
+  detail: RecordDetailView;
+  handoff: (navigate: () => void) => boolean;
+}) {
+  const router = useRouter();
+  const contextual = useContextualReader();
+  const rejected = useRejectedReferenceGeneration(detail.artifact_generation);
+  if (!read.target || rejected) return null;
+  const destination = progressionDestination(read.target, "graph");
+  return (
+    <PaneIconLink
+      outlined
+      size="middle"
+      label={"Explore from " + read.label}
+      icon={<GitFork size={16} aria-hidden />}
+      href={destinationHref(destination, router)}
+      target={contextual ? "_blank" : undefined}
+      rel={contextual ? "noopener" : undefined}
+      onClick={(event) => {
+        if (!isPrimaryActivation(event)) return;
+        if (handoff(() => void navigateDestination(destination, undefined, router)))
+          event.preventDefault();
+      }}
+    />
   );
 }
 

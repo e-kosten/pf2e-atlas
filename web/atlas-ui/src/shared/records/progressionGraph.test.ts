@@ -34,6 +34,9 @@ import {
   choiceConnectors,
   canvasProgression,
   collapseGraphBranch,
+  sharedReferenceChoices,
+  cutGraph,
+  restoreGraphInput,
   expandGraphBranch,
   graphContents,
   graphAnchor,
@@ -183,6 +186,98 @@ function hide(graph: GraphModel, record: string) {
 function withDependents(view: GraphFixture) {
   return expand(start(view, "Root"), "root", "down", view);
 }
+
+describe("Graph edit support", () => {
+  it("removes an isolated comparison without disturbing the protected root", () => {
+    const graph = startGraph(navigation("root"), [], "Root");
+    const peer = startGraph(navigation("other"), [], "Other");
+    const comparison = {
+      ...graph,
+      nodes: new Map([...graph.nodes, ...peer.nodes]),
+      comparisonRoots: new Set([graph.anchor, peer.anchor]),
+    };
+    const cut = cutGraph(comparison, { node: peer.anchor })!;
+    expect([...graphContents(cut).items.keys()]).toEqual([graph.anchor]);
+    expect(cut.comparisonRoots).toBeUndefined();
+  });
+
+  it("removes only the chosen text occurrence while protecting the collector", () => {
+    const text = {
+      body: { kind: "authored_text" },
+      label: "Animal Companion",
+    } as const;
+    const tree = group(
+      "any_of",
+      "/or",
+      { ...text, path: "/a" },
+      { ...text, path: "/b" },
+    );
+    const graph = startGraph(navigation("root"), [tree], "Root");
+    const item = (path: string) => JSON.stringify([graph.anchor, path]);
+    expect(cutGraph(graph, { nodes: [item("/or"), item("/a")] })).toBeUndefined();
+    const cut = cutGraph(graph, { node: item("/a") })!;
+    expect(graphContents(cut).items.has(item("/a"))).toBe(false);
+    expect(graphContents(cut).items.has(item("/b"))).toBe(true);
+    expect(cut.requirements.get(graph.anchor)).toEqual([tree]);
+    const restored = restoreGraphInput(cut, witnessId(graph.anchor, "/a"))!;
+    expect(graphContents(restored).items).toEqual(graphContents(graph).items);
+    expect(graphContents(restored).relations).toEqual(graphContents(graph).relations);
+  });
+
+  it.each(["all_of", "any_of"] as const)(
+    "preserves authored %s and restores just a hidden input",
+    (kind) => {
+      const expression = group(
+        kind,
+        "/joint",
+        requirement("a", "/0"),
+        requirement("b", "/1"),
+      );
+      const graph = startGraph(navigation("root"), [expression], "Root");
+      expect(cutGraph(graph, { node: "record:root" })).toBeUndefined();
+      const cut = cutGraph(graph, { node: "record:a" })!;
+      expect(graphContents(cut).items.has("record:a")).toBe(false);
+      expect(graphContents(cut).items.has("record:b")).toBe(true);
+      expect(cut.requirements.get("record:root")).toEqual([expression]);
+      const hidden = witnessId("record:root", "/0");
+      expect(cut.hidden?.get(hidden)?.label).toBe("a");
+      expect(cut.hidden?.get(hidden)?.rule).toContain("(a, b)");
+      expect(cardContext(graphContents(cut).items.get("record:root")!)).toContain(
+        "1 hidden input",
+      );
+      const empty = cutGraph(cut, { node: "record:b" })!;
+      expect([...graphContents(empty).items.keys()]).toEqual(["record:root"]);
+      expect(graphContents(empty).relations.size).toBe(0);
+      const later = expand(cut, "root", "down", overview([dependent("more")]));
+      expect(graphContents(later).items.has("record:a")).toBe(false);
+      const restored = restoreGraphInput(later, hidden)!;
+      expect(graphContents(restored).items.has("record:a")).toBe(true);
+      expect(graphContents(restored).items.has("record:more")).toBe(true);
+      expect(graphContents(graph).items.has("record:a")).toBe(true);
+    },
+  );
+  it("preserves a retained subject after Hide and removes only an exclusive branch", () => {
+    const child = (record: string, parent: string) => ({
+      ...dependent(record),
+      requirements: [requirement(parent, "/root")],
+    });
+    const pair = withDependents(overview([dependent("b")]));
+    const three = expand(pair, "b", "down", overview([child("c", "b")]));
+    const four = expand(three, "c", "down", overview([child("d", "c")]));
+    const cut = cutGraph(four, { node: "record:c" })!;
+    expect([...graphContents(cut).items.keys()].sort()).toEqual([
+      "record:b",
+      "record:root",
+    ]);
+    const focused = hide(four, "c");
+    expect(focused.support).toBe("record:c");
+    const after = cutGraph(focused, { node: "record:d" })!;
+    expect([...graphContents(after).items.keys()].sort()).toEqual([
+      "record:b",
+      "record:c",
+    ]);
+  });
+});
 
 describe("Progression graph relationships", () => {
   it("distinguishes an ancestry decision from subsequent access to a feat", () => {
@@ -469,14 +564,17 @@ describe("Progression graph relationships", () => {
     const levels = levelSections(groups[1]);
     expect(levels.map((g) => g.title)).toEqual(["Level 4", "Level 6"]);
     const cut = sectionOptions(levels[0].rows, "down");
-    expect(cut.shown).toBe(1);
+    expect(cut).toMatchObject([{ connector: expect.any(String) }]);
+    const cutChoices = cut.flatMap((row) =>
+      "choice" in row ? (row.occurrences ?? [row.choice]) : [],
+    );
     const next = collapseGraphBranch(
       graph,
       graph.anchor,
       "down",
       drawn,
       drawn,
-      cut.choices,
+      cutChoices,
     )!;
     const edge = [...graphContents(next).relations.values()][0];
     expect(edge.access?.map((route) => route.id)).toEqual(["b"]);
@@ -488,7 +586,7 @@ describe("Progression graph relationships", () => {
         "down",
         graphContents(next),
         graphContents(next),
-        cut.choices,
+        cutChoices,
       ),
     ).toBeUndefined();
   });
@@ -707,45 +805,8 @@ describe("Progression graph relationships", () => {
     expect(focused.grants).toEqual(page.grants);
     expect(focused.rows).toHaveLength(1);
     const owner = contents.items.get(id)!;
-    const details = inspectorRowPresentation(focused.rows[0], owner, "down", focused);
+    const details = inspectorRowPresentation(focused.rows[0], owner, "down");
     expect(details.facts).toContain("If already trained.");
-    const displayed = {
-      ...focused,
-      grants: [{ ...page.grants![0], notes: ["If already trained."] }],
-    };
-    expect(
-      inspectorRowPresentation(focused.rows[0], owner, "down", displayed).facts,
-    ).not.toContain("If already trained.");
-    expect(
-      inspectorRowPresentation(focused.rows[0], owner, "up", displayed).facts,
-    ).toContain("If already trained.");
-    const anotherChoice = {
-      ...focused,
-      grants: [
-        {
-          ...displayed.grants[0],
-          grant: { ...displayed.grants[0].grant, key: "another" },
-        },
-      ],
-    };
-    expect(
-      inspectorRowPresentation(focused.rows[0], owner, "down", anotherChoice).facts,
-    ).toContain("If already trained.");
-    const scoped = {
-      ...focused,
-      grants: [
-        {
-          ...page.grants![0],
-          summary: undefined,
-          browse_skills: false,
-          destinations: ["expert"],
-          notes: ["If already trained."],
-        },
-      ],
-    };
-    expect(
-      inspectorRowPresentation(focused.rows[0], owner, "down", scoped).facts,
-    ).toContain("If already trained.");
 
     // An inherited table can fold the earlier rank out of the unconnected
     // overview. The exact path remains inspectable from the reverse page.
@@ -780,9 +841,9 @@ describe("Progression graph relationships", () => {
     const connected = inspect(connector);
     expect(connected.rows).toHaveLength(1);
     expect(connected.rows[0]).toMatchObject({ connector, choice: { route } });
-    expect(
-      inspectorRowPresentation(connected.rows[0], owner, "down", connected).facts,
-    ).toEqual([]);
+    expect(inspectorRowPresentation(connected.rows[0], owner, "down").facts).toContain(
+      "If already trained.",
+    );
   });
 
   it("keeps repeated member offers distinct on the same inverse pool edge", () => {
@@ -822,8 +883,7 @@ describe("Progression graph relationships", () => {
       choices.map((choice) => ({ choice })),
       "up",
     );
-    expect(options).toMatchObject({ total: 1, rowCount: 1 });
-    expect(options.choices).toHaveLength(2);
+    expect(options).toMatchObject([{ occurrences: choices }]);
     const first = addGraphChoices(model, item, [choices[0]])!;
     const drawn = choiceConnectors(graphContents(first));
     expect(choiceConnector(drawn, choices[0])).toBeDefined();
@@ -857,14 +917,12 @@ describe("Progression graph relationships", () => {
       choices.map((choice, i) => ({ choice, connector: i ? "visible" : undefined })),
       "up",
     );
-    expect(result).toMatchObject({ total: 2, shown: 1 });
-    expect(result.choices).toHaveLength(3);
-    expect(result.display).toHaveLength(2);
-    expect(result.display[0]).toMatchObject({
+    expect(result).toHaveLength(2);
+    expect(result[0]).toMatchObject({
       occurrences: choices.slice(0, 2),
       connector: undefined,
     });
-    expect(result.display[1]).toMatchObject({
+    expect(result[1]).toMatchObject({
       choice: choices[2],
       connector: "visible",
     });
@@ -1553,6 +1611,12 @@ describe("Progression graph relationships", () => {
     const first = witnessId("record:medic", trained.path);
     const second = witnessId("record:medic", battle.path);
     const third = witnessId("record:battle", child.path);
+    const singleUse = cutGraph(model, { uses: [third] })!;
+    expect(graphContents(singleUse).items.has(training)).toBe(true);
+    const withoutTraining = cutGraph(model, { node: training })!;
+    expect(graphContents(withoutTraining).items.has(training)).toBe(false);
+    expect(graphContents(withoutTraining).items.has("record:battle")).toBe(true);
+    expect(new Set(withoutTraining.hidden?.keys())).toEqual(new Set([first, third]));
     expect(connectors.has(first)).toBe(false);
     expect(canvas.indirect?.get(first)).toBe("battle");
     expect(canvas.relations.get(connectors.get(second)!)).toMatchObject({
@@ -2139,6 +2203,39 @@ describe("qualified graph visits", () => {
     expect(choiceConnector(choiceConnectors(drawn), reverse)).toBeTruthy();
   });
 
+  it("uses the same authored prerequisite in both directions for a shared pool member card", () => {
+    const leaf = requirement("parry", "/parry");
+    const model = startGraph(navigation("riposte"), [leaf], "Riposte");
+    const contents = graphContents(model);
+    const parry = {
+      ...contents.items.get("record:parry")!,
+      displayKey: "record:parry",
+      target: { kind: "record" as const, record_key: "parry", visit_scope: "duelist" },
+    };
+    const [dependent] = branchChoices(parry, {
+      kind: "required_by",
+      page: {
+        entries: [
+          {
+            navigation: navigation("riposte"),
+            title: "Riposte",
+            requirements: [leaf],
+            witnesses: [{ path: leaf.path, alternative: false }],
+          },
+        ],
+      },
+    });
+    expect(choiceConnector(choiceConnectors(contents), dependent)).toBeDefined();
+    const reverse = addGraphChoices(startGraphForItem(parry), parry, [dependent])!;
+    const [prerequisite] = branchChoices(model.nodes.get(model.anchor)!, {
+      kind: "prerequisites",
+      prerequisites: [leaf],
+    });
+    expect(
+      choiceConnector(choiceConnectors(graphContents(reverse)), prerequisite),
+    ).toBeDefined();
+  });
+
   it.each([
     [false, false],
     [true, false],
@@ -2217,13 +2314,19 @@ describe("qualified graph visits", () => {
         [a, first, second],
         [b, second, first],
       ] as const) {
+        const shared = [...contents.relations.values()]
+          .filter((edge) => edge.source === graphItemId(item))
+          .flatMap((edge) => sharedReferenceChoices(both, contents, edge));
+        expect(shared.map((c) => c.label)).toEqual(
+          reference ? ["Ritual Researcher"] : [],
+        );
         const pruned = collapseGraphBranch(
           both,
           graphItemId(item)!,
           "down",
           contents,
           canvasProgression(contents),
-          [choice],
+          reference ? shared : [choice],
         )!;
         const connectors = choiceConnectors(graphContents(pruned));
         expect(choiceConnector(connectors, choice)).toBeUndefined();
@@ -2430,22 +2533,23 @@ describe("qualified graph visits", () => {
         "up",
       );
     };
-    expect(reverse(drawn)).toMatchObject({
-      total: 1,
-      shown: 1,
-      choices: [{ id: throughClass.id }],
-    });
+    expect(reverse(drawn)).toMatchObject([
+      { choice: { id: throughClass.id }, connector: expect.any(String) },
+    ]);
     const both = addGraphChoices(one, general, [ordinary])!;
     const contents = graphContents(both);
     const decisions = [...contents.items.values()].filter((item) => item.decision);
     expect(decisions).toHaveLength(2);
     const comparison = reverse(contents);
-    expect(comparison).toMatchObject({ total: 2, shown: 2 });
+    expect(comparison).toMatchObject([
+      { connector: expect.any(String) },
+      { connector: expect.any(String) },
+    ]);
     const inputs = contributionSections({
       kind: "contributes_to",
       title: "Contributes to",
       key: "awards",
-      rows: comparison.display,
+      rows: comparison,
     });
     expect(inputs.map(({ rows }) => rows.length)).toEqual([1, 1]);
     const remaining = collapseGraphBranch(
@@ -2648,12 +2752,9 @@ describe("qualified offers on a shared drawing", () => {
     const base = startGraphForItem(owner);
     const drawing = addGraphChoices(base, owner, [destination])!;
     expect(graphContents(drawing).items.size).toBe(2);
-    expect(sectionOptions([{ choice: destination }], "down")).toMatchObject({
-      total: 1,
-      rowCount: 1,
-      shown: 0,
-      choices: [destination],
-    });
+    expect(sectionOptions([{ choice: destination }], "down")).toEqual([
+      { choice: destination },
+    ]);
     const [via] = branchChoices(destination.item, {
       kind: "graph",
       subject: pool,
@@ -2737,7 +2838,7 @@ describe("qualified offers on a shared drawing", () => {
     expect(measured.edges[0].ariaLabel).toContain("Fighter");
   });
 
-  it("keeps both slot actions usable after the first satisfies the distinct feat count", () => {
+  it("keeps both slot actions distinct after the first is drawn", () => {
     const entry = option("first");
     entry.routes.push(offer("second", "ambition", "reach", 14));
     entry.actions.push({ ...entry.actions[0], witness: "second" });
@@ -2759,9 +2860,10 @@ describe("qualified offers on a shared drawing", () => {
       [{ choice: actions[0], connector: "first" }, { choice: actions[1] }],
       "down",
     );
-    expect(rows).toMatchObject({ total: 1, shown: 1 });
-    expect(rows.display).toHaveLength(2);
-    expect(rows.choices.map((choice) => choice.id)).toEqual(actions.map((c) => c.id));
+    expect(rows).toEqual([
+      { choice: actions[0], connector: "first" },
+      { choice: actions[1] },
+    ]);
   });
 
   it("draws the member's actual pool destination and keeps Read on the original record", () => {
@@ -2806,7 +2908,7 @@ describe("qualified offers on a shared drawing", () => {
     expect(graphItemId(choice.item)).toBe(
       subjectId({ ...target, visit_scope: "adopted" }),
     );
-    expect(sectionOptions([{ choice }], "down").total).toBe(1);
+    expect(sectionOptions([{ choice }], "down")).toHaveLength(1);
     const [member, next] = branchChoices(choice.item, {
       kind: "graph",
       subject: target,
@@ -2889,8 +2991,7 @@ describe("qualified offers on a shared drawing", () => {
     expect(levels.map((group) => group.title)).toEqual(["Level 12", "Level 14"]);
     expect(choices[1].item.level).toBe(12);
     expect(
-      inspectorRowPresentation(levels[1].rows[0], shadowcaster, "down", levels[1])
-        .facts,
+      inspectorRowPresentation(levels[1].rows[0], shadowcaster, "down").facts,
     ).toContain("Printed level 12");
   });
 

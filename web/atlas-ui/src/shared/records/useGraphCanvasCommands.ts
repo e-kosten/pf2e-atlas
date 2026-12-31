@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
+import {
+  planRemoval,
+  expansionDirection,
+  type GraphEdit,
+  type RemovalPlan,
+} from "./progressionGraphProposal";
+import { cardIdForControl } from "./progressionGraphCards";
+import { displayedCard } from "./progressionGraphDisplay";
 import { restoreGraphCardFocus } from "./ProgressionGraphCanvas";
 import type { ListTarget } from "./ProgressionListLayout";
-import type { GraphChoice, GraphDirection } from "./progressionGraphModel";
-import type {
-  GraphAction,
-  GraphScope,
-  useProgressionGraph,
-} from "./progressionGraphSession";
+import type { useProgressionGraph } from "./progressionGraphSession";
 import type { GraphFrame } from "./progressionGraphTransition";
 import type { ExpansionFraming } from "./progressionGraphCamera";
 import { accessSection } from "./progressionSections";
@@ -17,19 +20,19 @@ type GraphSession = ReturnType<typeof useProgressionGraph>;
 // focus only if the control disappeared and the reader has not moved elsewhere.
 export function useGraphCanvasCommands({
   graph,
+  onPickerAdd,
   activeBody,
   inspectorHeading,
   fullscreenActive,
   fullscreen,
-  select,
   pendingTarget,
 }: {
   graph: GraphSession;
+  onPickerAdd: (version: symbol, feedback: string) => void;
   activeBody: RefObject<HTMLDivElement | null>;
   inspectorHeading: RefObject<HTMLHeadingElement | null>;
   fullscreenActive: RefObject<boolean>;
   fullscreen: boolean;
-  select: (id: string) => void;
   pendingTarget: RefObject<
     (ListTarget & { subject?: string; keepCardFocus?: boolean }) | undefined
   >;
@@ -43,8 +46,7 @@ export function useGraphCanvasCommands({
   const focusBeforeChange = useRef<{
     element: HTMLElement;
     card?: string;
-    group?: string;
-    direction?: GraphDirection;
+    picker?: string;
   }>(null);
 
   useEffect(() => {
@@ -55,31 +57,40 @@ export function useGraphCanvasCommands({
       focusBeforeChange.current = null;
       return;
     }
-    if (focus.element.isConnected) return;
+    if (focus.element.isConnected && !focus.picker) return;
     focusBeforeChange.current = null;
-    const card =
-      focus.card &&
-      [
-        ...(activeBody.current?.querySelectorAll<HTMLButtonElement>(
-          "[data-graph-node]",
-        ) ?? []),
-      ].find((node) => node.dataset.graphNode === focus.card);
-    const action = focus.direction
-      ? inspectorHeading.current
-          ?.closest("aside")
-          ?.querySelector<HTMLButtonElement>(`[data-expand="${focus.direction}"]`)
-      : null;
-    const groupAction =
-      focus.group &&
-      activeBody.current?.querySelector<HTMLButtonElement>(
-        `[data-group-key="${CSS.escape(focus.group)}"] button`,
+    const body = activeBody.current;
+    if (
+      focus.picker &&
+      body?.querySelector(`[data-picker="${CSS.escape(focus.picker)}"]`)
+    )
+      return;
+    // A picker lives in a portal. After committing, prefer its exact opener
+    // even when a member moved out of its group or into a slot schedule.
+    const opener =
+      focus.picker &&
+      body?.querySelector<HTMLButtonElement>(
+        `[data-quick-for="${CSS.escape(focus.picker)}"]`,
       );
+    if (opener) {
+      restoreGraphCardFocus(opener);
+      return;
+    }
+    // A removed canvas card has no opener. Stay in the drawing, including
+    // when the inspector is hidden and the selection is inside a group.
+    const id =
+      frame && (focus.picker || focus.card)
+        ? ((focus.picker && displayedCard(frame.layout, focus.picker)?.id) ??
+          (focus.card && displayedCard(frame.layout, focus.card)?.id) ??
+          displayedCard(frame.layout, graph.selected)?.id ??
+          frame.graph.anchor)
+        : undefined;
+    const card =
+      id &&
+      body?.querySelector<HTMLButtonElement>(`[data-graph-node="${CSS.escape(id)}"]`);
     if (card) restoreGraphCardFocus(card);
-    else
-      (groupAction || action || inspectorHeading.current)?.focus({
-        preventScroll: true,
-      });
-  }, [frame, graph.branches, activeBody, inspectorHeading]);
+    else inspectorHeading.current?.focus({ preventScroll: true });
+  }, [frame, graph.selected, graph.branches, activeBody, inspectorHeading]);
 
   function registerCameraIntent() {
     cameraIntent.current++;
@@ -126,77 +137,121 @@ export function useGraphCanvasCommands({
       queueExpansion(graph.rootId, intent, before, after);
     });
   }
-  function operate(
-    id: string,
-    action: GraphAction,
-    trigger: HTMLElement,
-    choice?: GraphChoice,
-    scope?: GraphScope,
-  ) {
-    if (trigger.hasAttribute("data-direction")) select(id);
-    const expanding = action === "up" || action === "down";
+  const [confirmation, setConfirmation] = useState<{
+    version: symbol;
+    effects: RemovalPlan["effects"];
+    groupSize?: number;
+    run: () => void;
+    trigger: HTMLElement;
+  }>();
+  function closeConfirmation(trigger?: HTMLElement) {
+    setConfirmation(undefined);
+    // Restore the opener before the edit snapshots focus. If the edit
+    // removes that control, the regular card/inspector fallback takes over.
+    trigger?.focus({ preventScroll: true });
+  }
+  function operate(command: GraphEdit | RemovalPlan, trigger: HTMLElement) {
+    if (!frame) return;
+    if ("edit" in command) {
+      if (command.version === frame.version) apply(command, trigger);
+      return;
+    }
+    switch (command.kind) {
+      case "add-rows":
+      case "draw-line":
+      case "add":
+      case "incoming":
+      case "restore":
+      case "unpin":
+      case "hide":
+        apply(command, trigger);
+        return;
+    }
+    const plan = planRemoval(frame, command);
+    if (!plan) return;
+    if (plan.effects.wider) {
+      setConfirmation({
+        effects: plan.effects,
+        groupSize: command.kind === "remove-group" ? command.groupSize : undefined,
+        version: plan.version,
+        trigger,
+        run: () => {
+          closeConfirmation(trigger);
+          apply(plan, trigger);
+        },
+      });
+      return;
+    }
+    apply(plan, trigger);
+  }
+  function apply(command: GraphEdit | RemovalPlan, trigger: HTMLElement) {
+    const edit = "edit" in command ? command.edit : command;
+    const { id } = edit;
+    const direction = expansionDirection(edit);
+    const expanding = !!direction;
     if (!expanding) registerCameraIntent();
     const intent = cameraIntent.current;
     const hadFocus = document.activeElement === trigger;
-    graph.operate(
-      id,
-      action,
-      (before, after) => {
-        if (expanding) queueExpansion(id, intent, before, after);
-        // Drawing a focused incoming member opens its exact group. Keep a
-        // bulk draw across unrelated groups on the original subject.
-        const focusedChoice =
-          choice ?? (scope?.choices.length === 1 ? scope.choices[0] : undefined);
-        if (
-          intent === cameraIntent.current &&
-          action === "up" &&
-          focusedChoice?.kind === "access" &&
-          focusedChoice.contribution &&
-          after.canvas.items.has(focusedChoice.source)
-        ) {
-          const { contribution, source, route } = focusedChoice;
-          pendingTarget.current = {
-            subject: source,
-            section: accessSection(route, false, focusedChoice.fromLink).key,
-            focus: {
-              decision: contribution.decision_id,
-              group: contribution.group_id,
-              member: route.id,
-            },
-            explicit: true,
-          };
-          return;
-        }
-        const active = document.activeElement;
-        const focused =
-          active === document.body && hadFocus
-            ? trigger
-            : active instanceof HTMLElement
-              ? active
-              : undefined;
-        if (!focused || !activeBody.current?.contains(focused)) return;
-        const card = focused
-          .closest(".progression-graph__node")
-          ?.querySelector<HTMLButtonElement>("[data-graph-node]");
-        if (focused === trigger && trigger.hasAttribute("data-direction") && card) {
-          restoreGraphCardFocus(card);
-          return;
-        }
-        const fold = focused.dataset.collapse;
-        focusBeforeChange.current = {
-          element: focused,
-          group: focused.closest<HTMLElement>("[data-group-key]")?.dataset.groupKey,
-          card: card?.dataset.graphNode,
-          direction: fold === "up" || fold === "down" ? fold : undefined,
+    graph.operate(command, (before, after) => {
+      if (expanding) queueExpansion(id, intent, before, after);
+      if (edit.kind === "add-rows") {
+        const { additions } = edit;
+        onPickerAdd(
+          after.version,
+          additions.length === 1
+            ? "Added " + additions[0].row.choice.label
+            : "Added " + additions.length + " connections",
+        );
+      }
+      // Drawing a focused incoming member opens its exact group. Keep a
+      // bulk draw across unrelated groups on the original subject.
+      const focusedChoice =
+        edit.kind === "add" || edit.kind === "draw-line"
+          ? edit.choice
+          : edit.kind === "add-rows" && edit.additions.length === 1
+            ? edit.additions[0].row.choice
+            : undefined;
+      if (
+        intent === cameraIntent.current &&
+        (edit.kind !== "add-rows" || graph.selected === id) &&
+        direction === "up" &&
+        focusedChoice?.kind === "access" &&
+        focusedChoice.contribution &&
+        after.canvas.items.has(focusedChoice.source)
+      ) {
+        const { contribution, source, route } = focusedChoice;
+        pendingTarget.current = {
+          subject: source,
+          section: accessSection(route, false, focusedChoice.fromLink).key,
+          focus: {
+            decision: contribution.decision_id,
+            group: contribution.group_id,
+            member: route.id,
+          },
+          explicit: true,
         };
-      },
-      choice,
-      undefined,
-      scope,
-    );
+        return;
+      }
+      const active = document.activeElement;
+      const focused =
+        active === document.body && hadFocus
+          ? trigger
+          : active instanceof HTMLElement
+            ? active
+            : undefined;
+      if (!focused || !activeBody.current?.contains(focused)) return;
+      const picker = focused.closest<HTMLElement>("[data-picker]")?.dataset.picker;
+      focusBeforeChange.current = {
+        element: focused,
+        picker,
+        card: picker || edit.kind === "remove-group" ? id : cardIdForControl(focused),
+      };
+    });
   }
 
   return {
+    confirmation: confirmation?.version === frame?.version ? confirmation : undefined,
+    cancelRemoval: () => closeConfirmation(confirmation?.trigger),
     registerCameraIntent,
     consumeExpansion,
     expansionOverflow,

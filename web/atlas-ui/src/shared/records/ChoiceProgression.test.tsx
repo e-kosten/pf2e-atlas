@@ -1,3 +1,5 @@
+import { QuickAdd } from "./ProgressionGraphEdits";
+import type { GraphLayout } from "./progressionGraphLayout";
 import {
   InfiniteQueryObserver,
   QueryClient,
@@ -48,9 +50,25 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getProgression: vi.fn(),
 }));
 
+// jsdom has no SVG layout. Give the real arranger positive card measurements.
+vi.mock("./progressionGraphCards", async (original) => ({
+  ...(await original<typeof import("./progressionGraphCards")>()),
+  measureProgressionCards: async ({
+    items,
+  }: import("./progressionGraphDisplay").DisplayGraph) =>
+    new Map([...items.keys()].map((id) => [id, { width: 160, height: 50 }])),
+}));
+
 vi.mock("./ProgressionGraphCanvas", () => ({
   ignorePointerFocusForTooltip: () => {},
-  ProgressionGraphCanvas: () => <div data-testid="painted-graph" />,
+  restoreGraphCardFocus: (button: HTMLElement) => button.focus(),
+  ProgressionGraphCanvas: ({ layout }: { layout: GraphLayout }) => (
+    <div data-testid="painted-graph">
+      {layout.nodes.map(({ id, data }) => (
+        <QuickAdd id={id} label={data.label} key={id} />
+      ))}
+    </div>
+  ),
 }));
 
 const generation = "test";
@@ -328,11 +346,25 @@ it("offers later paths in the graph inspector without a mounted List", async () 
   setup("one", subject, "graph");
   await screen.findByTestId("painted-graph", {}, { timeout: 5000 });
   expect(
-    await screen.findByRole("button", { name: /Draw Avenger and Choose a deity/ }),
+    screen.queryByRole("button", { name: "More sources" }),
+  ).not.toBeInTheDocument();
+  expect(
+    await screen.findByRole("button", { name: /Compare Avenger and Choose a deity/ }),
   ).toBeVisible();
-  expect(screen.getAllByRole("button", { name: "Draw Cleric in graph" })).toHaveLength(
-    1,
+  expect(
+    screen.queryByRole("button", { name: /Compare Cleric/ }),
+  ).not.toBeInTheDocument();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Add connections for Choose a deity" }),
   );
+  const picker = await screen.findByRole("dialog", {
+    name: "Add connections for Choose a deity",
+  });
+  fireEvent.click(within(picker).getByRole("button", { name: /^Offered by/ }));
+  expect(
+    await within(picker).findAllByRole("button", { name: /^Cleric/ }),
+  ).toHaveLength(1);
+  expect(screen.queryByRole("button", { name: /^Avenger/ })).not.toBeInTheDocument();
   expect(screen.queryByText("Other paths")).toBeNull();
 });
 

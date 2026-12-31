@@ -52,6 +52,35 @@ describe("expansion framing", () => {
     });
   });
 
+  it("keeps the full reflow in sight if it fits, including older cards", () => {
+    const old = card("old", 100, 440);
+    const result = frameGraphExpansion(
+      { anchor: anchor.id, before: { nodes: [anchor, old], edges: [] } },
+      { nodes: [anchor, old, card("new", 100, 240)], edges: [] },
+      viewport,
+      camera,
+    );
+    expect(result).toEqual({ view: { ...camera, y: -120 }, offscreen: false });
+  });
+
+  it("reveals new slot controls on a narrow canvas without clipping the anchor", () => {
+    const rail = card("rail", 330, -85, 128);
+    rail.size.height = 540;
+    rail.size.memberBoxes = new Map([
+      ["slot", { x: 4, y: 50, width: 120, height: 36 }],
+    ]);
+    const result = frameGraphExpansion(
+      expansion,
+      { nodes: [anchor, rail], edges: [] },
+      viewport,
+      camera,
+    )!;
+    expect(result.view.x + anchor.position.x).toBeGreaterThanOrEqual(0);
+    expect(result.view.x + rail.position.x).toBeLessThan(viewport.width);
+    expect(result.view.zoom).toBe(1);
+    expect(result.offscreen).toBe(true);
+  });
+
   it("moves the smallest distance on each clipped axis at the input zoom", () => {
     const after = { nodes: [anchor, card("new", -32, 404)], edges: [] };
     const result = frameGraphExpansion(expansion, after, viewport, {
@@ -101,6 +130,38 @@ describe("expansion framing", () => {
       view: { ...camera, x: -108 },
       offscreen: true,
     });
+  });
+
+  it("frames the new prerequisite when a feat leaves a stack far from its slot", () => {
+    const slot = card("slot", -580, 120);
+    const stack = card("level 1", 20, 220);
+    const offer: ProgressionEdge = {
+      id: "offer",
+      source: slot.id,
+      target: anchor.id,
+      alternative: false,
+      arrow: true,
+      ariaLabel: "slot offers feat",
+    };
+    const stem: ProgressionEdge = {
+      ...offer,
+      id: "stem",
+      target: stack.id,
+      group: {
+        kind: "group",
+        label: "Level 1",
+        members: [{ item: { kind: "record", label: "feat" }, relation: offer }],
+      },
+    };
+    const skill = card("skill", -88, 80);
+    const requirement = { ...offer, id: "requires", source: skill.id };
+    const result = frameGraphExpansion(
+      { anchor: anchor.id, before: { nodes: [slot, stack], edges: [stem] } },
+      { nodes: [slot, stack, anchor, skill], edges: [offer, requirement] },
+      viewport,
+      camera,
+    );
+    expect(result).toEqual({ view: { ...camera, x: 100 }, offscreen: false });
   });
 
   it("includes existing endpoints of a new edge and ignores unrelated cards", () => {

@@ -2271,21 +2271,22 @@ order and available width. Show the active subject on a pivot, another
 inspector selection or in fullscreen. Avoid repeating the reader title
 when it already identifies the subject.
 
-On List comparison rows and Graph inspector rows, show the service’s positive
-`option_count` alongside the level as **Leads to 1 option** or **Leads to 5
-options**. Keep it visible before and after drawing. A card shows its own
-forward count, even if it was drawn from an upstream relationship. Keep
-section progress separate. Measure card metadata in the same layout used on
-the live canvas. Keep the count in the accessible description and the title
-in the accessible name.
+Show the service’s positive `option_count` as **Leads to 1 option** or
+**Leads to 5 options**. Keep it beside the level in List. In Graph quick-add,
+give it its own line below the metadata and above **Also adds**, including
+in checklist mode. Keep that text searchable. Omit the line for zero or
+absent counts. The count is independent of section progress and the path
+to the card. A full card shows its own count. Compact cards can omit this
+line. Keep the count in the accessible description and the title in the
+accessible name.
 
 Preserve `visit_scope` across links, view switches, history, loading and
 pagination in both hosts. A choice can have different candidates or benefits
 under different sources. Keep the sources together under **Available
 through**. List names the destination and identifies the current path.
-Graph offers Draw and Follow beside each provider, with an explicit
-comparison action for a different pool. Keep its title and Read link
-separate. Preserve authored intermediate features.
+In Graph, add a provider from quick-add and follow an existing provider
+from Connections. Keep comparison actions for different pools explicit.
+Preserve authored intermediate features.
 
 Use the service's comparison keys to share a card while retaining each
 exact read and the steps that support its outcomes. Show a source on the
@@ -2374,11 +2375,50 @@ prepared views, later pages and retries readable. Never infer that a
 pending section is empty or show a final count before all contributors finish.
 
 Open embedded Progression at its final width so the toolbar, List anchors
-and Graph camera agree on the layout from the first frame. In the inspector,
-keep drawn relationships available. Group newly discovered rows and actions
-by direction on first display, releasing partial results at the same feedback
-delay or on error. Keep individual actions usable during slower reads.
-Preserve the visible row’s position when a late group or action arrives.
+and Graph camera agree on the layout from the first frame. The inspector
+explains the selected entry or connection. Place the Connections, Read
+and menu icons beside the wrapping title when available. Keep publication
+with type and level. Pair the current path with its supplied exits, such
+as **Through Fighter** and **View all sources**. Keep the full prerequisite
+expression visible, including alternatives that have yet to be drawn.
+Use the card’s plus to browse missing connections in either direction.
+Indicate available directions along the drawing axis. Keep quick-add in
+place through compatible reads and successful additions, even when its
+card moves. Preserve the filter, scroll and keyboard position. Load further
+pages automatically and show partial results after the feedback delay
+or on error. Preserve visible rows and allow retry.
+
+Place the branching-arrow toggle beside search. Its **Leads to options**
+tooltip describes a filter on the positive counts shown in this picker.
+Combine it with text search without changing the slot visit. Keep it
+available while pressed, even with zero matches. Group actions apply to
+the remaining matches after all contributing pages arrive. Count hidden
+checks and keep them available in **Show selected**.
+
+The row and plus add a connection. Offer one book to preview the exact
+choice. In the [reference drawer](#in-place-reference-reading), reuse
+the inspector’s record facts and include any distinct rule for that choice.
+Keep the rule separate from printed prerequisites. Keep the full page and
+nested references accessible. For a decision without a document, show
+its rule in the picker with **Back**. Keep the list mounted and inactive
+under either preview. Restore both filters, expansion, scroll and focus on
+return. Escape during a pending read cancels that read first.
+
+Keep **Explore from** tied to the opening row’s exact progression destination.
+For example, reading Elf can lead to Elf feats for a particular ancestry
+choice. Show that action only on the matching record and rank. A nested
+reference has its own identity.
+
+After the camera settles, batch visible record visits through the
+[direction read](../../../docs/architecture/decisions/0029-local-web-app-boundary.md#browserbackend-compatibility).
+Resolve those witnesses against the latest drawing with the same branch
+and occurrence logic as quick-add. Cache facts by generation and exact
+visit. Recompute the cues when a connection changes or Undo restores it.
+Give explicit reads priority and publish each batch together. A verified
+full page takes precedence. Only an incomplete first page can trigger a
+background repair, one at a time. Leave continuations to active exploration.
+Keep the plus usable while availability is uncertain. Hide it only when
+both directions are exhausted.
 
 Use the shared feat browser for all four feat families. Start a new visit at
 Any level, keep the exact and unlisted selections distinct, and restore the
@@ -2404,11 +2444,47 @@ List and the selected Graph entry share section keys and level semantics.
 The incoming **Granted by** section in List can appear as **Declared grants**
 in Graph when every occurrence is a declaration.
 Use the real pool for heritage-specific feats. Preserve distinct offers, grants
-and prerequisites when they share a connector. Group controls browse the rows
-independently of the canvas. Attach each heading and its disclosure to the
-controlled rows. Only enable bulk actions once every contributing page is
-available. **Remove from graph** removes the selected relationships and detached
-branches while keeping shared paths and complete prerequisite expressions.
+and prerequisites when they share a connector. In quick-add, let a section action
+add the remaining matching entries. Show that action only when all
+contributing pages are available. Use the checklist for a custom set.
+Identify additional inputs for the combined selection across both
+directions. Use the same proposed edit for the preview and the queued
+commit. If the graph changes, require a fresh preview unless a single
+connection can still be removed without wider effects. Commit each batch
+with one Undo.
+
+When a fan of equivalent terminal answers needs space, lay out the named
+cards in a compact stack. Keep each card selectable and independently
+addressable by keyboard, quick-add, trace and removal. For example, drawing
+Dueling Riposte gives Dueling Parry its own path. Once its last extra use
+goes away, it can share space with its siblings again. Determine eligibility
+from all actual uses, including independent providers. Keep scheduled slots
+distinct with their own timing, controls and outgoing ports. Measure and
+paint the same card bounds in either direction. Reveal the requested member
+even when the stack extends past the viewport. Allow dragging from stacked
+card names as well as gaps. Update the camera throughout a drag and refresh
+visible branch information when it ends. When a member leaves a stack, frame
+its new connection without counting an existing offer as a new addition.
+
+Share a stroke only for matching relationships from one provider. Activating
+it opens the connections on that stroke. The unfiltered chooser and the
+stack or schedule heading share one **Remove N** command. Resolve the
+current shared edge and its original member connections, including rows
+outside the viewport. An extracted card is outside the stack. A slot with
+an outgoing branch can still belong to a schedule. In that case distinguish
+the connection count from the cards that will disappear, and keep the
+confirmation by its trigger. One Undo restores the whole change.
+
+Removing a connection preserves independently supported cards. Removing
+a card cuts every drawn use of that card and any branches left without
+support. When pruning after a cut or collapse, follow only visible
+inputs. A hidden input cannot keep a disconnected branch on the graph.
+Protect the starting card even when another card is selected.
+Offer the same removal rule in the menu and checklist for records, slots,
+pools, named decisions and prerequisite conditions. ANY and ALL join
+related inputs and have no removal checkbox. Explain wider effects beside
+the action before committing. Keep authored prerequisites intact and let
+the reader restore hidden inputs from the surviving entry.
 
 Show **Also requires** for proven additional conditions on a direct
 relationship. Keep alternative and uncertain cases in full. Graph uses
@@ -2420,7 +2496,7 @@ Carry a List jump into the matching Graph section when both views share
 that section. A jump to Choices, Options or Facts stays in List. Keep the
 committed feat level with the visit in both views. Restore the inspector
 disclosures, selection and camera when returning to an existing drawing.
-Highlight drawn group members on hover and keyboard focus.
+Keep the selected path visible during keyboard focus and hover.
 Keep the same actions available on touch screens. When the drawing and
 inspector stack, let the host scroll both together. Restore the active row
 and its control when returning from details or changing orientation.

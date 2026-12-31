@@ -118,12 +118,18 @@ fn audit_feat_slots() {
         .unwrap();
     let entry = &page.entries[0];
     let scope = entry.actions[0].visit_scope.as_deref().unwrap();
+    let mut origins = Origins::default();
     assert!(
-        member_origin(&mut reader, &record(&entry.navigation.record_key), scope)
+        origins
+            .resolve(&mut reader, &record(&entry.navigation.record_key), scope)
             .unwrap()
             .is_some()
     );
-    assert!(member_origin(&mut reader, &feat("bCWieNDC1CD35tin"), scope).is_err());
+    assert!(
+        origins
+            .resolve(&mut reader, &feat("bCWieNDC1CD35tin"), scope)
+            .is_err()
+    );
     let skill = visit(&reader, "rogue", SkillFeat, 3);
     assert_eq!(skill.pools.pools[&PoolKey::Skill].members.len(), 349);
     let choices = skill.choices(&reader, &normal).unwrap();

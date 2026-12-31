@@ -10,6 +10,14 @@ use atlas_record::progression::ProgressionRecord;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl AtlasRetrievalService {
+    pub fn direction_catalogs(
+        &self,
+        keys: &[RecordKey],
+        ancestry: bool,
+    ) -> Result<BTreeMap<RecordKey, atlas_index::BuildCatalog>, SearchError> {
+        Ok(self.index.direction_catalogs(keys, ancestry)?)
+    }
+
     pub fn build_catalog(
         &self,
         providers: Option<&BTreeSet<RecordKey>>,
@@ -304,6 +312,14 @@ impl AtlasRetrievalService {
         keys: &[RecordKey],
     ) -> Result<BTreeMap<RecordKey, atlas_index::PrerequisiteBranches>, SearchError> {
         Ok(self.index.prerequisite_branches(keys)?)
+    }
+
+    pub fn first_prerequisite_pages(
+        &self,
+        keys: &[RecordKey],
+        limit: usize,
+    ) -> Result<BTreeMap<RecordKey, ProgressionPage<PrerequisiteDependent>>, SearchError> {
+        Ok(self.index.prerequisite_pages(keys, 0, limit)?)
     }
 
     pub fn read_prerequisite_dependents(

@@ -8125,100 +8125,6 @@ export interface ProgressionDecisionsView {
   scheduled?: ProgressionDecisionsViewScheduled;
 }
 
-export interface ProgressionDirectoryEntryView {
-  /**
-     * Class key attributes or a distinct archetype feat title, excluding the ordinary dedication name.
-     * @nullable
-     */
-  detail?: string | null;
-  explorable: boolean;
-  /** @minimum 0 */
-  heritage_count: number;
-  journal?: RecordNavigationView | null;
-  node: ProgressionSubjectView;
-  /** @nullable */
-  source?: string | null;
-}
-
-export interface ProgressionDirectoryGroupView {
-  entries: ProgressionDirectoryEntryView[];
-  key: string;
-  label: string;
-}
-
-export interface ProgressionEntryView {
-  actions?: ProgressionLinkView[];
-  condensable_match?: string;
-  facts?: ProgressionLinkView[];
-  has_prerequisite_dependents?: boolean;
-  identity?: ProgressionRecordIdentityView;
-  /** @minimum 0 */
-  level?: number;
-  navigation: RecordNavigationView;
-  /** @minimum 0 */
-  option_count?: number;
-  qualifications?: string[];
-  requirements: ProgressionRequirementView[];
-  routes?: ProgressionAccessOccurrenceView[];
-  title: string;
-  visit_scope?: string;
-  witnesses: ProgressionWitnessView[];
-}
-
-export type ProgressionFamilyDetails = {
-  advancement: ClassAdvancementView;
-  explorable_features: string[];
-  journal?: RecordNavigationView | null;
-  kind: 'class';
-} | {
-  kind: 'ancestry';
-} | {
-  kind: 'heritage';
-  parent?: ProgressionSubjectView | null;
-  versatile: boolean;
-} | {
-  kind: 'archetype';
-} | {
-  kind: 'other';
-};
-
-export type ProgressionFinderInput = {
-  kind: 'search';
-  text: string;
-} | {
-  category: ProgressionBrowseCategory;
-  kind: 'browse';
-};
-
-export interface ProgressionFinderRequest {
-  artifact_generation: string;
-  input: ProgressionFinderInput;
-  /** @minimum 0 */
-  offset: number;
-}
-
-export type ProgressionMatchView = {
-  /** @nullable */
-  description?: string | null;
-  kind: 'subject';
-  node: ProgressionSubjectView;
-} | {
-  kind: 'skill';
-  label: string;
-  ranks: ProgressionSubjectView[];
-};
-
-export interface ProgressionFinderView {
-  artifact_generation: string;
-  directory?: ProgressionDirectoryGroupView[];
-  matches: ProgressionMatchView[];
-  /**
-     * @minimum 0
-     * @nullable
-     */
-  next_offset?: number | null;
-}
-
 /**
  * Stable grouping identity, independent of the labels rendered to readers.
  */
@@ -8254,26 +8160,6 @@ export const ProgressionOutcomeSectionKind = {
 export interface ProgressionOutcomeSection {
   kind: ProgressionOutcomeSectionKind;
   label: string;
-}
-
-export interface ProgressionInheritanceView {
-  /** Earlier steps covered by an effective rank remain available as graph routes. */
-  folded_routes: string[];
-  source: ProgressionSubjectView;
-  /** A single subject moves out of the table header into its caption. */
-  subject?: string;
-}
-
-export interface ProgressionGrantView {
-  browse_skills: boolean;
-  destinations: string[];
-  grant: Grant;
-  heading: ProgressionOutcomeSection;
-  id: string;
-  inheritance?: ProgressionInheritanceView;
-  notes: string[];
-  summary?: string;
-  table?: ProgressionGrantTableView;
 }
 
 export type ProgressionOutcomeLayout = {
@@ -8373,6 +8259,185 @@ export interface ProgressionGraphLinkView {
   contribution?: ProgressionContributionView;
   neighbor: ProgressionSubjectView;
   route: ProgressionPathAccessView;
+}
+
+export interface ProgressionEntryView {
+  actions?: ProgressionLinkView[];
+  condensable_match?: string;
+  facts?: ProgressionLinkView[];
+  has_prerequisite_dependents?: boolean;
+  identity?: ProgressionRecordIdentityView;
+  /** @minimum 0 */
+  level?: number;
+  navigation: RecordNavigationView;
+  /** @minimum 0 */
+  option_count?: number;
+  qualifications?: string[];
+  requirements: ProgressionRequirementView[];
+  routes?: ProgressionAccessOccurrenceView[];
+  title: string;
+  visit_scope?: string;
+  witnesses: ProgressionWitnessView[];
+}
+
+/**
+ * Only the witnesses consumed by the graph's occurrence resolver. No outcome
+ * panels, prompts, grants, source notes, section headings or casting details.
+ */
+export interface ProgressionDirectionGraph {
+  contributions: ProgressionGraphLinkView[];
+  decisions?: ProgressionDecisionsView;
+  facts: ProgressionLinkView[];
+  links: ProgressionGraphLinkView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_offset?: number | null;
+  record_routes: ProgressionEntryView[];
+}
+
+/**
+ * Referenced definitions, keyed by provider and ordered by producer.
+ */
+export type ProgressionPageViewPrompts = {[key: string]: Prompt[]};
+
+export interface ProgressionPageView {
+  entries: ProgressionEntryView[];
+  /** @minimum 0 */
+  next_offset?: number;
+  /** Referenced definitions, keyed by provider and ordered by producer. */
+  prompts?: ProgressionPageViewPrompts;
+}
+
+/**
+ * An omitted family needs its first page. A present family covers the whole
+ * first page, including empty results. Each independent next_offset indicates
+ * further pages only for that stream, including nested direct options.
+ */
+export interface ProgressionDirectionEvidence {
+  incoming?: ProgressionDirectionGraph;
+  outgoing?: ProgressionDirectionGraph;
+  prerequisites?: ProgressionRequirementView[];
+  required_by?: ProgressionPageView;
+}
+
+export interface ProgressionDirectionTarget {
+  record_key: string;
+  /** @nullable */
+  visit_scope?: string | null;
+}
+
+export interface ProgressionDirectionRequest {
+  artifact_generation: string;
+  visits: ProgressionDirectionTarget[];
+}
+
+export interface ProgressionDirectionVisit {
+  /** Absent for a missing record or rejected binding. Never broaden its scope. */
+  evidence?: ProgressionDirectionEvidence;
+  record_key: string;
+  visit_scope?: string;
+}
+
+export interface ProgressionDirectionResponse {
+  artifact_generation: string;
+  visits: ProgressionDirectionVisit[];
+}
+
+export interface ProgressionDirectoryEntryView {
+  /**
+     * Class key attributes or a distinct archetype feat title, excluding the ordinary dedication name.
+     * @nullable
+     */
+  detail?: string | null;
+  explorable: boolean;
+  /** @minimum 0 */
+  heritage_count: number;
+  journal?: RecordNavigationView | null;
+  node: ProgressionSubjectView;
+  /** @nullable */
+  source?: string | null;
+}
+
+export interface ProgressionDirectoryGroupView {
+  entries: ProgressionDirectoryEntryView[];
+  key: string;
+  label: string;
+}
+
+export type ProgressionFamilyDetails = {
+  advancement: ClassAdvancementView;
+  explorable_features: string[];
+  journal?: RecordNavigationView | null;
+  kind: 'class';
+} | {
+  kind: 'ancestry';
+} | {
+  kind: 'heritage';
+  parent?: ProgressionSubjectView | null;
+  versatile: boolean;
+} | {
+  kind: 'archetype';
+} | {
+  kind: 'other';
+};
+
+export type ProgressionFinderInput = {
+  kind: 'search';
+  text: string;
+} | {
+  category: ProgressionBrowseCategory;
+  kind: 'browse';
+};
+
+export interface ProgressionFinderRequest {
+  artifact_generation: string;
+  input: ProgressionFinderInput;
+  /** @minimum 0 */
+  offset: number;
+}
+
+export type ProgressionMatchView = {
+  /** @nullable */
+  description?: string | null;
+  kind: 'subject';
+  node: ProgressionSubjectView;
+} | {
+  kind: 'skill';
+  label: string;
+  ranks: ProgressionSubjectView[];
+};
+
+export interface ProgressionFinderView {
+  artifact_generation: string;
+  directory?: ProgressionDirectoryGroupView[];
+  matches: ProgressionMatchView[];
+  /**
+     * @minimum 0
+     * @nullable
+     */
+  next_offset?: number | null;
+}
+
+export interface ProgressionInheritanceView {
+  /** Earlier steps covered by an effective rank remain available as graph routes. */
+  folded_routes: string[];
+  source: ProgressionSubjectView;
+  /** A single subject moves out of the table header into its caption. */
+  subject?: string;
+}
+
+export interface ProgressionGrantView {
+  browse_skills: boolean;
+  destinations: string[];
+  grant: Grant;
+  heading: ProgressionOutcomeSection;
+  id: string;
+  inheritance?: ProgressionInheritanceView;
+  notes: string[];
+  summary?: string;
+  table?: ProgressionGrantTableView;
 }
 
 /**
@@ -8504,19 +8569,6 @@ export type ProgressionPoolId = {
 export interface ProgressionPoolPageView {
   page: ProgressionAccessPageView;
   pool: ProgressionPoolId;
-}
-
-/**
- * Referenced definitions, keyed by provider and ordered by producer.
- */
-export type ProgressionPageViewPrompts = {[key: string]: Prompt[]};
-
-export interface ProgressionPageView {
-  entries: ProgressionEntryView[];
-  /** @minimum 0 */
-  next_offset?: number;
-  /** Referenced definitions, keyed by provider and ordered by producer. */
-  prompts?: ProgressionPageViewPrompts;
 }
 
 export type ProgressionRulesView = {
@@ -13094,6 +13146,41 @@ return fetchGenerated<ProgressionFinderView>(getFindProgressionSubjectsUrl(),
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
     body: JSON.stringify(progressionFinderRequest)
+  }
+);}
+
+
+
+export const getProgressionGraphDirectionsUrl = () => {
+
+
+
+
+  return `/api/progression/graph-directions`
+}
+
+export const progressionGraphDirections = async (progressionDirectionRequest: ProgressionDirectionRequest, options?: Parameters<typeof fetchGenerated>[1]): Promise<ProgressionDirectionResponse> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return fetchGenerated<ProgressionDirectionResponse>(getProgressionGraphDirectionsUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(progressionDirectionRequest)
   }
 );}
 

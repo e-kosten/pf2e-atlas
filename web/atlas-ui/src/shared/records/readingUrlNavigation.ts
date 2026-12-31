@@ -1,5 +1,23 @@
 import type { RecordDetailView, RecordNavigationView } from "../../generated/atlas";
 
+import { sameSelection } from "../filters/linkPredicates";
+
+// Selecting a spell without an explicit rank resolves to its base rank.
+// Only that default is interchangeable with the unranked request.
+export function matchesReadingSelection(
+  request: RecordNavigationView,
+  { selected, presentation: { body } }: RecordDetailView,
+) {
+  const baseRank = body.kind === "spell" ? body.value.base_rank.value : undefined;
+  if (
+    request.spell_rank == null &&
+    baseRank != null &&
+    selected.spell_rank === baseRank
+  )
+    return sameSelection({ ...request, spell_rank: baseRank }, selected);
+  return sameSelection(request, selected);
+}
+
 export function readingNavigationForUrl(
   selected: RecordNavigationView,
   request?: {

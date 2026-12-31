@@ -6,7 +6,7 @@ import {
   progressionScrollTarget,
 } from "./progressionScroller";
 
-type InspectorFocus = { row?: string; group?: string; control: string };
+type InspectorFocus = { row?: string; control: string };
 export type InspectorPosition = {
   inspectorTop?: number;
   outerTop?: number;
@@ -21,13 +21,8 @@ function inspectorOwner(panel: HTMLElement) {
 function focusIdentity(element: HTMLElement): InspectorFocus {
   return {
     row: element.closest<HTMLElement>("[data-inspector-row]")?.dataset.inspectorRow,
-    group: element.closest<HTMLElement>("[data-group-key]")?.dataset.groupKey,
     control:
       element.dataset.inspectorAction ??
-      (element.matches(".progression-graph__choice-navigation")
-        ? "navigate"
-        : undefined) ??
-      (element.matches(".progression-graph__choice-info") ? "details" : undefined) ??
       element.getAttribute("href") ??
       element.getAttribute("aria-label") ??
       element.textContent?.trim() ??
@@ -42,16 +37,9 @@ function findInspectorControl(owner: Element, focus: InspectorFocus) {
       return (
         inspectorOwner(element) === owner &&
         identity.row === focus.row &&
-        (focus.row != null || identity.group === focus.group) &&
         identity.control === focus.control
       );
     },
-  );
-}
-
-function rowHeading(row: HTMLElement) {
-  return (
-    row.querySelector<HTMLElement>(":scope > .progression-graph__choice-heading") ?? row
   );
 }
 
@@ -63,7 +51,7 @@ function readingPosition(
   const owner = progressionScrollOwner(panel);
   const { top, bottom } = progressionScrollBounds(owner);
   const visible = (row: HTMLElement) => {
-    const bounds = rowHeading(row).getBoundingClientRect();
+    const bounds = row.getBoundingClientRect();
     return bounds.bottom > top + 1 && bounds.top < bottom;
   };
   // A new group can land between the first visible row and the followed
@@ -79,7 +67,7 @@ function readingPosition(
     row: anchor?.dataset.inspectorRow
       ? {
           id: anchor.dataset.inspectorRow,
-          offset: rowHeading(anchor).getBoundingClientRect().top - top,
+          offset: anchor.getBoundingClientRect().top - top,
         }
       : undefined,
   };
@@ -120,7 +108,7 @@ export function useInspectorBookmark(
     if (!restore.current) return;
     function tryRestore() {
       const saved = restore.current;
-      if (!panel || !saved || !panel.clientHeight) return;
+      if (!panel || !saved || !panel.getClientRects().length) return;
       const row =
         saved.row &&
         panel.querySelector<HTMLElement>(
@@ -131,7 +119,7 @@ export function useInspectorBookmark(
       const top =
         row && saved.row
           ? pane.scrollTop +
-            rowHeading(row).getBoundingClientRect().top -
+            row.getBoundingClientRect().top -
             progressionScrollBounds(pane).top -
             saved.row.offset
           : pane === panel

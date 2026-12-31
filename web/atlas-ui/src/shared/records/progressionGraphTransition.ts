@@ -12,12 +12,16 @@ import {
   type GraphModel,
   type GraphPath,
 } from "./progressionGraphModel";
+import { relationUses } from "./progressionGraphModel";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 import { followVisit } from "./progressionGraphVisit";
 import type { InspectorPosition } from "./progressionInspectorBookmark";
 
 export type GraphFrame = {
+  origin?: string;
+  /** Identity of the editable graph. */
   version: symbol;
+  /** Geometry-only changes leave pending edits on the same graph valid. */
   layoutRevision?: symbol;
   orientation: GraphOrientation;
   graph: GraphModel;
@@ -27,6 +31,13 @@ export type GraphFrame = {
   logicalLayout: GraphLayout;
 };
 export type GraphBookmark = {
+  quick?: {
+    id: string;
+    filter: string;
+    leadsOnly: boolean;
+    top: number;
+    expanded: readonly string[];
+  };
   fullscreen?: boolean;
   fullscreenTop?: number;
   returnConnector?: string;
@@ -152,11 +163,13 @@ export function applyGraphOperation(
   const relationship = saved.relationship;
   const connectorLost =
     relationship?.kind === "connector" &&
-    !next.layout.edges.some(
-      (edge) =>
-        edge.id === relationship.id &&
-        edge.access === before.canvas.relations.get(edge.id)?.access,
-    );
+    (() => {
+      const prior = before.canvas.relations.get(relationship.id);
+      const current = next.canvas.relations.get(relationship.id);
+      if (!current || !prior) return true;
+      const uses = new Set(relationUses(current));
+      return relationUses(prior).some((id) => !uses.has(id));
+    })();
   const updated =
     nextSelected === selected && !connectorLost
       ? saved

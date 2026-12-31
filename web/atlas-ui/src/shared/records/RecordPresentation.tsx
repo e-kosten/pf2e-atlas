@@ -50,7 +50,7 @@ import { PreparedContent, type RecordReferenceHandler } from "./PreparedContent"
 import { useReferenceRecordNavigation } from "./ReferenceHelp";
 import { SpellReference } from "./SpellReference";
 import { PhysicalReference } from "./PhysicalReference";
-import { ActionCost } from "./ActionCost";
+import { ActionCost, hasActionGlyph } from "./ActionCost";
 import { CreatureReference } from "./CreatureReference";
 import type { ActorEncounterContent } from "./ActorEncounterLayout";
 import { HazardReference } from "./HazardReference";
@@ -265,9 +265,7 @@ export function RecordIdentity({
       title={
         <>
           {identity?.title ?? "Reference"}{" "}
-          {actionCost?.state === "value" && actionCost.value?.glyph && (
-            <ActionCost fact={actionCost} />
-          )}
+          {actionCost && hasActionGlyph(actionCost) && <ActionCost fact={actionCost} />}
         </>
       }
       classification={classification}
@@ -833,11 +831,7 @@ export function RecordPresentation({
               Boolean(body.value.frequency.value?.repeats_description) &&
               descriptions.some((field) => field.body.kind === "html")
             }
-            hideCost={
-              hasIdentity &&
-              body.value.action_cost.state === "value" &&
-              Boolean(body.value.action_cost.value?.glyph)
-            }
+            hideCost={hasIdentity && hasActionGlyph(body.value.action_cost)}
           />
           {body.value.spell_effect && (
             <SpellEffectPreview view={body.value.spell_effect} />

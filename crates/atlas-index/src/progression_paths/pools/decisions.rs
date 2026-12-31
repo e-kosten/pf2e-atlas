@@ -47,7 +47,7 @@ impl Builder<'_> {
         })
     }
 
-    pub(super) fn facets(&mut self) -> Result<(), IndexError> {
+    pub(super) fn facets(&mut self, slot_roles: bool) -> Result<(), IndexError> {
         for (member, data) in self.catalog.members.iter() {
             if !self.scope.includes(member) {
                 continue;
@@ -109,7 +109,11 @@ impl Builder<'_> {
         } else {
             ""
         };
-        let sql = super::super::choices::local_domains_sql(focus, true);
+        let sql = if slot_roles {
+            super::super::choices::slot_roles_sql()
+        } else {
+            super::super::choices::local_domains_sql(focus, true)
+        };
         let roots = serde_json::to_string(&self.scope.records)?;
         self.reader.count_statement();
         let mut stmt = self.reader.native()?.prepare_cached(&sql)?;

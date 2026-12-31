@@ -1,3 +1,4 @@
+import { drawGraph, graphCard, openQuick, closeQuick } from "./progressionGraph";
 import { expect, test } from "@playwright/test";
 import { catalogOffer, openCatalog } from "./progressionCatalog";
 import type { ProgressionRequest, ProgressionView } from "../src/generated/atlas";
@@ -648,35 +649,21 @@ test("an open grant keeps only the selected skill route in Graph", async ({ page
   ).toHaveCount(1);
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const entry = page.getByRole("complementary", { name: "Selected graph entry" });
-  await entry
-    .getByRole("region", { name: "Available through a skill choice", exact: true })
-    .getByRole("button", { name: /^Feats ·/ })
-    .click();
-  await entry
-    .getByRole("button", {
-      name: "Draw Memory of Skill in graph",
-      exact: true,
-    })
-    .click();
-  await entry
-    .getByRole("button", {
-      name: "Follow Memory of Skill in graph",
-      exact: true,
-    })
-    .click();
+  await drawGraph(page, "Memory of Skill", "Expert in Deception");
+  await graphCard(page, "Memory of Skill").click();
   const skills = entry.getByRole("region", { name: "Proficiencies", exact: true });
   await expect(skills.getByRole("link", { name: "Browse skills" })).toHaveCount(1);
   await expect(skills.getByText("The benefit lasts for 1 minute.")).toHaveCount(1);
+  const picker = await openQuick(page, "Memory of Skill");
+  await picker.getByRole("textbox").fill("Acrobatics");
+  await expect(picker.getByText("No matching connections")).toBeVisible();
+  await closeQuick(picker);
+  await entry.getByRole("button", { name: "Inspect connections" }).click();
+  const connections = page.getByRole("dialog", { name: "Connections", exact: true });
   await expect(
-    skills.getByRole("button", { name: /Draw .* in Acrobatics/ }),
-  ).toHaveCount(0);
-  await expect(
-    skills.getByRole("button", {
-      name: "Follow Expert in Deception in graph",
-      exact: true,
-    }),
+    connections.getByRole("button", { name: "Follow Expert in Deception in graph" }),
   ).toBeVisible();
-  await skills
+  await connections
     .getByRole("button", { name: "Details for Expert in Deception", exact: true })
     .click();
   const details = page.getByRole("complementary", {
@@ -876,10 +863,10 @@ test("Animist keeps one reading edge across prerequisite, access, grant, schedul
   await expect(table).toBeVisible();
   await expect(list.locator("[data-list-section]")).toHaveText([
     "Prerequisites",
-    /^Available through/,
     "Proficiencies",
     /^Required by/,
     /^Choices/,
+    /^Available through/,
   ]);
   const widths = [1440, 820, 390, 320, 1440];
   for (const width of widths) {

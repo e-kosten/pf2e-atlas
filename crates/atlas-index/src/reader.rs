@@ -29,6 +29,12 @@ pub struct SourceReadMetrics {
     pub selector_catalog_rows: usize,
     pub selector_slot_queries: usize,
     pub selector_slot_rows: usize,
+    pub native_ancestry_scans: usize,
+    pub class_schedule_reads: usize,
+    pub feat_slot_pool_loads: usize,
+    pub provider_pool_probes: usize,
+    pub provider_pool_loads: usize,
+    pub progression_path_pages: usize,
     pub knn_queries: usize,
     pub sql_statements: usize,
     pub source_body_decodes: usize,
@@ -116,7 +122,7 @@ impl SqliteIndexReader {
     }
 
     #[cfg(any(test, feature = "read-metrics"))]
-    pub(crate) fn record_selector_read(&self, update: impl FnOnce(&mut SourceReadMetrics)) {
+    pub(crate) fn record_progression_read(&self, update: impl FnOnce(&mut SourceReadMetrics)) {
         let mut metrics = self.read_metrics.get();
         update(&mut metrics);
         self.read_metrics.set(metrics);

@@ -157,31 +157,52 @@ impl SqliteIndexReader {
         offset: usize,
         limit: usize,
     ) -> Result<ProgressionPage<PrerequisiteDependent>, IndexError> {
+        Ok(self
+            .prerequisite_pages(std::slice::from_ref(key), offset, limit)?
+            .remove(key)
+            .unwrap_or_else(|| page(Vec::new(), limit)))
+    }
+
+    /// Apply the bound to each requested prerequisite, retaining each leaf's
+    /// authored order even when a dependent refers to more than one key.
+    pub fn prerequisite_pages(
+        &self,
+        keys: &[RecordKey],
+        offset: usize,
+        limit: usize,
+    ) -> Result<BTreeMap<RecordKey, ProgressionPage<PrerequisiteDependent>>, IndexError> {
         let requested = query_limit(limit)?;
         self.count_statement();
-        let mut statement = self.native()?.prepare_cached(
-            "SELECT r.key, json_group_array(e.occurrence_path ORDER BY e.ordinal)
-            FROM records target
-            JOIN progression_edges e ON e.source_record_id=target.record_id OR e.referenced_record_id=target.record_id
-            JOIN records r ON r.record_id=e.target_record_id
-            WHERE target.key=?1 AND e.kind='prerequisite'
-            GROUP BY r.record_id
-            ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key
-            LIMIT ?2 OFFSET ?3",
+        let mut statement=self.native()?.prepare_cached(
+            "SELECT input.value, pair.value ->> 0, pair.value ->> 1
+             FROM json_each(?1) input CROSS JOIN json_each((
+               SELECT json_group_array(json_array(key,json(paths))) FROM (
+                 SELECT r.key, json_group_array(e.occurrence_path ORDER BY e.ordinal) paths
+                 FROM records target
+                 JOIN progression_edges e ON e.source_record_id=target.record_id OR e.referenced_record_id=target.record_id
+                 JOIN records r ON r.record_id=e.target_record_id
+                 WHERE target.key=input.value AND e.kind='prerequisite'
+                 GROUP BY r.record_id
+                 ORDER BY r.level IS NULL, r.level, r.name_lookup_key, r.key
+                 LIMIT ?2 OFFSET ?3
+               )
+             )) pair ORDER BY input.key,pair.key"
         )?;
-        let rows = statement.query_map(params![key.to_string(), requested, offset,], |row| {
-            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-        })?;
-        let entries = rows
-            .map(|row| {
-                let (key, paths) = row?;
-                Ok(PrerequisiteDependent {
-                    record_key: indexed_key(key)?,
-                    leaf_paths: serde_json::from_str(&paths)?,
-                })
-            })
-            .collect::<Result<Vec<_>, IndexError>>()?;
-        Ok(page(entries, limit))
+        let mut rows = statement.query(params![serde_json::to_string(keys)?, requested, offset])?;
+        let mut result = BTreeMap::<_, Vec<_>>::new();
+        while let Some(row) = rows.next()? {
+            result
+                .entry(indexed_key(row.get(0)?)?)
+                .or_default()
+                .push(PrerequisiteDependent {
+                    record_key: indexed_key(row.get(1)?)?,
+                    leaf_paths: serde_json::from_str(&row.get::<_, String>(2)?)?,
+                });
+        }
+        Ok(result
+            .into_iter()
+            .map(|(key, entries)| (key, page(entries, limit)))
+            .collect())
     }
 
     pub fn read_ancestry_feat_pool(

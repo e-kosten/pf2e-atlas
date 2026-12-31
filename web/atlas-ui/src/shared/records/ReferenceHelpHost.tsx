@@ -7,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import {
+  ReferenceDrawerVisible,
   ReferenceHelpProvider,
   useReferenceHelpHandler,
   useReferenceRecordNavigation,
@@ -105,7 +106,9 @@ function ReferenceHelpSession({
       onReference={preview.open}
       generation={generation}
     >
-      {children}
+      <ReferenceDrawerVisible value={preview.showDrawer}>
+        {children}
+      </ReferenceDrawerVisible>
       {createElement(Drawer, {
         preview,
         primaryCopy,

@@ -87,6 +87,33 @@ fn collections_are_independent_of_offers_and_selector_limits() {
     );
     assert!(pools.pools[&PoolKey::General].offers.is_empty());
     let dwarf = PoolKey::Ancestry("dwarf".into());
+    reader.reset_read_metrics();
+    let directions = reader
+        .direction_catalogs(&[origin.clone(), overlap.clone()], false)
+        .unwrap();
+    let member = &directions[&overlap];
+    let joined = reader
+        .progression_pools(member, PoolQuery::Record(&overlap))
+        .unwrap();
+    assert!(joined.pools.keys().eq(pools.pools.keys()));
+    assert!(
+        reader
+            .progression_pools(member, PoolQuery::Provider(&overlap))
+            .unwrap()
+            .pools
+            .is_empty()
+    );
+    let provider = reader
+        .progression_pools(&directions[&origin], PoolQuery::Provider(&origin))
+        .unwrap();
+    assert_eq!(provider.pools.keys().collect::<Vec<_>>(), [&dwarf]);
+    assert_eq!(reader.read_metrics().provider_pool_probes, 1);
+    // A different owner cannot reuse the member's empty provider result.
+    let other = reader
+        .progression_pools(member, PoolQuery::Provider(&origin))
+        .unwrap();
+    assert!(other.pools.keys().eq(provider.pools.keys()));
+    assert_eq!(reader.read_metrics().provider_pool_probes, 2);
     let pool = reader
         .progression_pools(&catalog, PoolQuery::Pool(&dwarf))
         .unwrap();

@@ -5,6 +5,19 @@ import type {
   ProgressionSubjectResponse,
 } from "../src/generated/atlas";
 
+import {
+  connections,
+  detailsPanel,
+  graphCard,
+  openQuick,
+  drawGraph,
+  followPeer,
+  expectPeer,
+  removePeer,
+  quickEntry,
+  closePicker,
+} from "./progressionGraph";
+
 const cleric = "feats-srd:smCDaPlpRDA47xjK";
 const paragon = "feats-srd:m7KjpkAAh9PptJsY";
 const bard = "feats-srd:dIH771mt4PcVTyAs";
@@ -26,6 +39,12 @@ test("Ancestral Paragon keeps the picker in place when it is also visible at the
   await expect(path).toContainText("Leads to 531 options");
   await expect(field).toBeInViewport();
   const pane = page.locator(".progression-page__main");
+  // Wait for the list to finish filling before measuring scroll on this tall viewport.
+  await expect(
+    page
+      .getByRole("navigation", { name: "On this page" })
+      .getByRole("button", { name: "Options", exact: true }),
+  ).toHaveAccessibleDescription("531");
   await pane.evaluate((el) => {
     el.scrollTop = 100;
   });
@@ -165,7 +184,18 @@ for (const mode of ["list", "graph", "explore"] as const) {
               "&view=" +
               mode,
       );
-      await link(page, "Choose an ancestry feat").click();
+      if (mode === "graph") {
+        const picker = await openQuick(page, "Ancestral Paragon");
+        await picker
+          .getByRole("button", { name: "Preview Choose an ancestry feat", exact: true })
+          .click();
+        await picker
+          .getByRole("link", {
+            name: "Explore from Choose an ancestry feat",
+            exact: true,
+          })
+          .click();
+      } else await link(page, "Choose an ancestry feat").click();
       const path = page.getByRole("group", { name: "Current path", exact: true });
       const field = path.getByRole("button", {
         name: "Ancestry feat access",
@@ -249,14 +279,12 @@ test("a member’s trained skill returns to the same grant in List and Graph", a
 
   await page.getByText("Graph", { exact: true }).click();
   const inspector = page.locator(".progression-graph__inspector");
-  const action = (name: string) => inspector.getByRole("button", { name, exact: true });
-  await action("Draw " + skill + " in graph").click();
-  await action("Follow " + skill + " in graph").click();
+  await drawGraph(page, skill);
+  await followPeer(page, skill);
   await expect(
     inspector.getByRole("heading", { name: skill, exact: true }),
   ).toBeVisible();
-  await inspector.getByRole("button", { name: /^Class features/ }).click();
-  await action("Follow " + bloodline + " in graph").click();
+  await followPeer(page, bloodline);
   await expect(
     inspector.getByRole("heading", { name: bloodline, exact: true }),
   ).toBeVisible();
@@ -441,11 +469,8 @@ test("Explore preserves a scoped choice, flat option rows and its restricted Gra
   await expect(
     page.locator(".progression-graph__card").filter({ hasText: "Enigma" }),
   ).toContainText("Leads to 8 options");
-  await expect(
-    page
-      .locator(".progression-graph__inspector")
-      .getByRole("link", { name: "Bardic Lore", exact: true }),
-  ).toBeVisible();
+  await expect(await quickEntry(page, "Bardic Lore")).toBeVisible();
+  await closePicker(page);
   await page.getByText("List", { exact: true }).click();
   await expect(
     page.getByText("Through Bard Dedication", { exact: true }),
@@ -582,8 +607,10 @@ test("Champion causes keep their source when widening a deity path in Graph", as
   const panel = page.getByRole("complementary", { name: "Selected graph entry" });
   const widen = panel.getByRole("link", { name: "View all causes", exact: true });
   await expect(panel).toContainText("Causes available with Sarenrae.");
-  await expect(panel).toContainText("Requires holy sanctification.");
-  await expect(panel).not.toContainText("Desecration");
+  const causes = await openQuick(page, "Choose a cause");
+  await expect(causes).toContainText("Requires holy sanctification.");
+  await expect(causes).not.toContainText("Desecration");
+  await closePicker(page);
   await expect(panel.getByRole("button", { name: "Deity", exact: true })).toHaveCount(
     0,
   );
@@ -593,28 +620,28 @@ test("Champion causes keep their source when widening a deity path in Graph", as
     new URL(all!.replace("view=list", "view=graph"), restricted).href,
   );
   await expect(panel).toContainText("Through Champion Dedication");
-  await expect(panel).toContainText("Desecration");
-  await expect(panel).toContainText("Requires unholy sanctification.");
+  await openQuick(page, "Choose a cause");
+  await expect(causes).toContainText("Desecration");
+  await expect(causes).toContainText("Requires unholy sanctification.");
+  await closePicker(page);
   await expect(widen).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(restricted);
   await expect(widen).toBeVisible();
   await expect(panel).toContainText("Causes available with Sarenrae.");
-  await expect(panel).not.toContainText("Desecration");
+  await openQuick(page, "Choose a cause");
+  await expect(causes).not.toContainText("Desecration");
 
   const cards = page.locator("[data-graph-node]");
   const drawnChoice = cards.filter({ hasText: "Choose a cause" });
   const provider = "Through Champion Dedication";
   await expect(drawnChoice).toContainText(provider);
-  await panel
-    .getByRole("button", { name: "Draw on graph for Options", exact: true })
-    .click();
+  await causes.getByRole("button", { name: "Add 5 for Offers", exact: true }).click();
+  await closePicker(page);
   await expect(cards).toHaveCount(6);
   await expect(cards.filter({ hasText: provider })).toHaveCount(1);
   await expect(drawnChoice).toContainText(provider);
-  await panel
-    .getByRole("button", { name: "Draw Champion Dedication in graph", exact: true })
-    .click();
+  await drawGraph(page, "Champion Dedication");
   await expect(cards).toHaveCount(7);
   await expect(cards.filter({ hasText: provider })).toHaveCount(0);
   await expect(panel).toContainText(provider);
@@ -644,7 +671,13 @@ test("a scoped requirement keeps its fact and filtered choices across List and G
   await expect(page.getByText(rule, { exact: true })).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
   await expect(page).toHaveURL(url.replace("view=list", "view=graph"));
-  await expect(provider).toHaveAttribute("href", /choice=.+&scope=.+&view=graph/);
+  await expectPeer(page, "Choose a deity");
+  await graphCard(page, "Choose a deity").press("Enter");
+  await expect(link(page, "Explore from here")).toHaveAttribute(
+    "href",
+    /choice=.+&scope=.+&view=graph/,
+  );
+  await graphCard(page, "Worship an individual deity").press("Enter");
   await expect(page.locator(".progression-graph__inspector")).toContainText(rule);
   await page.getByText("List", { exact: true }).click();
   await expect(page).toHaveURL(url);
@@ -803,25 +836,15 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expect(root).toContainText("Leads to 7 options");
   await expect(root).toHaveAccessibleName("Cleric Dedication, Level 2");
   await expect(root).toHaveAccessibleDescription("Leads to 7 options");
-  const decision = panel.getByRole("link", { name: "Choose a deity", exact: true });
-  await expect(decision.locator("xpath=ancestor::li[1]")).toContainText(
-    "Leads to 476 options",
-  );
-  await expect(
-    panel.getByRole("button", { name: "Current deity", exact: true }),
-  ).toHaveCount(0);
-  await expect(panel.locator("[data-inspector-direction]").first()).toHaveAttribute(
-    "data-inspector-direction",
-    "up",
-  );
-  await expect(panel.getByText("Leads to 476 options", { exact: true })).toHaveCount(1);
-  await expect(panel.getByRole("link", { name: "Deities", exact: true })).toHaveCount(
-    0,
-  );
+  const menu = await openQuick(page);
+  const decision = await quickEntry(page, "Choose a deity");
+  await expect(decision).toContainText("Leads to 476 options");
+  await expect(decision).toContainText("Also adds Deity (Cleric)");
+  await expect(menu.getByText("Current deity", { exact: true })).toHaveCount(0);
+  await expect(menu.getByText("Leads to 476 options", { exact: true })).toHaveCount(1);
+  await expect(menu.getByText("Deities", { exact: true })).toHaveCount(0);
   const original = page.url();
-  await page
-    .getByRole("button", { name: "Draw Choose a deity in graph", exact: true })
-    .click();
+  await drawGraph(page, "Choose a deity");
   await expect(cards.filter({ hasText: "Choose a deity" })).toContainText(
     "Leads to 476 options",
   );
@@ -829,31 +852,19 @@ test("Graph compares destinations before drawing, follows a decision and switche
     "Through Cleric Dedication",
   );
   await expect(cards.filter({ hasText: "Aakriti" })).toHaveCount(0);
-  await page
-    .getByRole("button", { name: "Follow Choose a deity in graph", exact: true })
-    .click();
+  await followPeer(page, "Deity (Cleric)");
+  await followPeer(page, "Choose a deity");
   await expect(page).toHaveURL(original);
-  await expect(
-    panel.getByRole("link", { name: "Aakriti", exact: true }),
-  ).toBeInViewport();
-  await expect(
-    panel.getByRole("button", { name: /^Show Cleric Dedication via Deity/ }),
-  ).toBeInViewport();
-  await expect(
-    panel.getByRole("button", {
-      name: "Follow Cleric Dedication in graph",
-      exact: true,
-    }),
-  ).toBeVisible();
-  await expect(
-    panel.getByRole("button", { name: "Draw Cleric Dedication in graph" }),
-  ).toHaveCount(0);
-  await expect(panel.getByRole("link", { name: "Torag", exact: true })).toBeAttached({
-    timeout: 25000,
-  });
+  await expect(panel).toContainText("Through Cleric Dedication");
+  await expect(panel).toContainText("via Deity (Cleric)");
+  await expectPeer(page, "Deity (Cleric)");
+  await expect(await quickEntry(page, "Aakriti")).toBeInViewport();
+  await expect(await quickEntry(page, "Torag")).toBeVisible({ timeout: 25000 });
+  await expect(await quickEntry(page, "Cleric Dedication")).toHaveCount(0);
+  await closePicker(page);
   await expect(panel.getByText("Other paths")).toHaveCount(0);
   await panel
-    .getByRole("button", { name: "Draw Avenger and Choose a deity (458 options)" })
+    .getByRole("button", { name: "Compare Avenger and Choose a deity · 458 options" })
     .click();
   await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(2);
   await expect(
@@ -864,10 +875,12 @@ test("Graph compares destinations before drawing, follows a decision and switche
   ).toHaveCount(1);
   await expect(cards.filter({ hasText: "Aminara" })).toHaveCount(0);
   await expect(page).toHaveURL(original);
-  await panel.getByRole("button", { name: "Remove Avenger from graph" }).click();
+  await graphCard(page, "Choose a deity").filter({ hasText: "458 options" }).click();
+  await removePeer(page, "Avenger");
   await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(1);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(cards.filter({ hasText: "Choose a deity" })).toHaveCount(2);
+  await graphCard(page, "Choose a deity").filter({ hasText: "476 options" }).click();
   await link(page, "Explore from here").click();
   await expect(page).toHaveURL(/choice=.+&scope=.+&view=graph/);
   const route = page.url();
@@ -899,12 +912,14 @@ test("the Elf title opens the feat pool and the book reads the ancestry", async 
   );
   await page.getByText("Graph", { exact: true }).click();
   const panel = page.locator(".progression-graph__inspector");
-  const draw = panel.getByRole("button", { name: "Draw Elf in graph", exact: true });
-  await expect(draw.locator("xpath=ancestor::li[1]")).toContainText(
-    "Leads to 50 options",
+  const draw = await quickEntry(page, "Elf");
+  await expect(draw).toContainText("Leads to 50 options");
+  await expect(draw.getByRole("link", { name: "Preview Elf" })).toHaveAttribute(
+    "href",
+    /^\/records\/ancestries:/,
   );
-  await draw.click();
-  await panel.getByRole("button", { name: "Follow Elf in graph", exact: true }).click();
+  await drawGraph(page, "Elf");
+  await followPeer(page, "Elf feats");
   await expect(
     panel.getByRole("heading", { name: "Elf feats", exact: true }),
   ).toBeVisible();
@@ -917,11 +932,14 @@ test("the Elf title opens the feat pool and the book reads the ancestry", async 
   ).toContainText("Leads to 50 options");
   await expect(panel).not.toContainText("Browse all Elf feats");
   await expect(panel).not.toContainText("View full Elf progression");
-  await panel.getByRole("link", { name: "Elf", exact: true }).click();
+  const ancestry = await quickEntry(page, "Elf");
+  await ancestry.getByRole("link", { name: "Preview Elf", exact: true }).click();
+  await link(page, "Explore from Elf").click();
   await expect(page).toHaveURL(/record=ancestries[^&]+&view=graph/);
-  await expect(panel).toContainText("Elf heritages");
-  await expect(panel).toContainText("Elf feats");
-  await expect(panel).not.toContainText("Ancient Elf");
+  const elf = await openQuick(page, "Elf");
+  await expect(elf).toContainText("Elf heritages");
+  await expect(elf).toContainText("Elf feats");
+  await expect(elf).not.toContainText("Ancient Elf");
   await expect(panel).not.toContainText("Unable to load");
 });
 
@@ -945,22 +963,20 @@ test("a deity keeps the exact reverse sources and residual requirements on the g
   await expect(link(page, "Worship an individual deity")).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
   const panel = page.locator(".progression-graph__inspector");
-  await expect(
-    panel.getByRole("link", { name: "Forge-Blessed Shot", exact: true }),
-  ).toBeVisible();
+  await expect(await quickEntry(page, "Forge-Blessed Shot")).toBeVisible();
+  await closePicker(page);
   await panel
     .getByRole("link", { name: "Worship an individual deity", exact: true })
     .click();
   await expect(
-    panel
-      .getByRole("link", { name: "Mortal Herald Dedication", exact: true })
-      .locator("xpath=ancestor::li[1]"),
-  ).toContainText("Master in Religion or Crafting for this deity.");
-  const action = (name: string) => panel.getByRole("button", { name, exact: true });
-  await action("Draw Mortal Herald Dedication in graph").click();
-  await action("Follow Mortal Herald Dedication in graph").click();
-  await expect(action("Draw Worship an individual deity in graph")).toHaveCount(0);
-  await action("Follow Worship an individual deity in graph").click();
+    panel.getByRole("heading", { name: "Worship an individual deity", exact: true }),
+  ).toBeVisible();
+  const mortal = await quickEntry(page, "Mortal Herald Dedication");
+  await expect(mortal).toContainText("Master in Religion or Crafting for this deity.");
+  await drawGraph(page, "Mortal Herald Dedication");
+  await followPeer(page, "Mortal Herald Dedication");
+  await expect(graphCard(page, "Worship an individual deity")).toHaveCount(1);
+  await followPeer(page, "Worship an individual deity");
   await expect(
     panel.getByRole("heading", { name: "Worship an individual deity", exact: true }),
   ).toBeVisible();
@@ -980,25 +996,46 @@ test("removing a general Enigma branch preserves the drawn Bard Dedication refer
   ).toBeVisible();
   await page.getByText("Graph", { exact: true }).click();
   const panel = page.locator(".progression-graph__inspector");
-  const act = (name: string) => panel.getByRole("button", { name, exact: true });
   const enigma = page
     .locator(".progression-graph__card")
     .filter({ hasText: "Enigma" })
     .filter({ hasText: /Leads to [78] options/ });
-  await act("Draw Ritual Researcher in graph").click();
-  await act("Draw Bardic Lore in graph").click();
-  await act("Follow Bardic Lore in graph").click();
-  await act("Draw Enigma in graph").click();
-  await act("Follow Enigma in graph").click();
-  await expect(enigma).toHaveCount(2);
-  await act("Draw Ritual Researcher in graph").click();
-  await expect(act("Follow Ritual Researcher in graph")).toBeVisible();
-  await act("Remove from graph for Required by").click();
-  await expect(act("Draw Ritual Researcher in graph")).toBeVisible();
-  await expect(enigma).toHaveCount(2);
+  await drawGraph(page, "Ritual Researcher");
+  await drawGraph(page, "Bardic Lore");
+  await graphCard(page, "Bardic Lore").click();
+  await drawGraph(page, "Enigma");
+  await followPeer(page, "Enigma");
   await expect(
-    page.locator(".progression-graph__card").filter({ hasText: "Ritual Researcher" }),
-  ).toHaveCount(1);
+    panel.getByRole("heading", { name: "Enigma", exact: true }),
+  ).toBeVisible();
+  await expect(enigma).toHaveCount(2);
+  await drawGraph(page, "Ritual Researcher");
+  const remove = detailsPanel(page).getByRole("button", {
+    name: "Remove connection for Ritual Researcher",
+    exact: true,
+  });
+  for (const peer of ["Enigma muse", "Enigma"]) {
+    if (peer === "Enigma") await followPeer(page, "Enigma muse");
+    const linked = await connections(page);
+    await linked
+      .getByRole("button", { name: "Details for " + peer, exact: true })
+      .first()
+      .click();
+    await remove.click();
+    // Bardic Lore can still use this connector after the exact clause is cut.
+    await expect(remove).toBeHidden();
+    if (peer === "Enigma muse") {
+      await expect(detailsPanel(page)).toBeHidden();
+      await expect(await quickEntry(page, "Ritual Researcher")).toBeVisible();
+      await closePicker(page);
+    }
+    await expect(enigma).toHaveCount(2);
+    await expect(
+      page.locator(".progression-graph__card").filter({ hasText: "Ritual Researcher" }),
+    ).toHaveCount(1);
+    await page.getByRole("button", { name: "Undo graph change" }).click();
+    await expect(remove).toBeVisible();
+  }
 });
 
 test("one deity selection has one chain and ordinary references stay navigable", async ({
@@ -1009,16 +1046,15 @@ test("one deity selection has one chain and ordinary references stay navigable",
     "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=graph",
   );
   const inspector = page.getByRole("complementary", { name: "Selected graph entry" });
-  const action = (name: string) => inspector.getByRole("button", { name, exact: true });
   async function follow(name: string) {
-    await action("Draw " + name + " in graph").click();
-    await action("Follow " + name + " in graph").click();
+    await drawGraph(page, name);
+    await followPeer(page, name);
     await expect(
       inspector.getByRole("heading", { name, exact: true }).first(),
     ).toBeVisible();
   }
-  await expect(action("Draw Choose a deity in graph")).toBeVisible();
-  await expect(action("Draw Aminara in graph")).toHaveCount(0);
+  await expect(await quickEntry(page, "Choose a deity")).toBeVisible();
+  await expect(await quickEntry(page, "Aminara")).toHaveCount(0);
   await follow("Choose a deity");
   await follow("Aminara");
   await expect(
@@ -1037,7 +1073,7 @@ test("one deity selection has one chain and ordinary references stay navigable",
     0,
   );
   await follow("Aminara as your deity");
-  await expect(action("Draw Aminara in graph")).toHaveCount(0);
+  await expectPeer(page, "Aminara");
   await expect(
     inspector.getByRole("link", { name: "View Aminara progression", exact: true }),
   ).toBeVisible();
@@ -1058,25 +1094,29 @@ test("a shared member keeps verified effects, one List path and independently re
   const smaller = question.filter({ hasText: "458 options" });
   const larger = question.filter({ hasText: "476 options" });
   const draw = async (name: string) => {
-    await action("Draw " + name + " in graph").click();
-    await action("Follow " + name + " in graph").click();
+    await drawGraph(page, name);
+    await followPeer(page, name);
     await expect(
       panel.getByRole("heading", { name, exact: true }).first(),
     ).toBeVisible();
   };
-  await draw("Choose a deity");
+  await drawGraph(page, "Choose a deity");
   await expect(card("Deity (Cleric)")).toHaveCount(1);
-  await action("Draw Avenger and Choose a deity (458 options)").click();
+  await card("Choose a deity").click();
+  await action("Compare Avenger and Choose a deity · 458 options").click();
   await expect(smaller).toHaveCount(1);
-  await action("Draw Vindicator and Choose a deity (458 options)").click();
-  await expect(card("Vindicator")).toHaveCount(1);
-  await expect(question).toHaveCount(2);
   await smaller.click();
   await draw("Aminara");
-  const nature = action("Draw Trained in Nature in graph");
-  await expect(nature.locator("xpath=ancestor::li[1]")).toContainText(
-    "Through Avenger",
+  await expect(panel).toContainText("Through Avenger");
+  await expect(await quickEntry(page, "Trained in Nature")).toContainText(
+    "If already trained, choose another skill instead.",
   );
+  await closePicker(page);
+  await larger.click();
+  await action("Compare Vindicator and Choose a deity · 458 options").click();
+  await expect(card("Vindicator")).toHaveCount(1);
+  await expect(question).toHaveCount(2);
+  await card("Aminara").click();
   await panel.getByRole("button", { name: "Explore from here", exact: true }).click();
   const picker = page.getByRole("dialog", { name: "Choose a path" });
   const paths = picker.getByRole("link");
@@ -1104,12 +1144,14 @@ test("a shared member keeps verified effects, one List path and independently re
   await draw("Trained in Nature");
   await expect(card("Trained in Nature")).toContainText("Through Avenger");
   await smaller.click();
-  await action("Remove Avenger from graph").click();
+  await removePeer(page, "Avenger");
   await expect(card("Trained in Nature")).toHaveCount(0);
   await expect(card("Aminara")).toHaveCount(1);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(card("Trained in Nature")).toContainText("Through Avenger");
   await larger.click();
+  await expect(larger).toHaveAttribute("aria-pressed", "true");
+  await closePicker(page);
   await draw("Aminara");
   await expect(card("Aminara")).toHaveCount(1);
   await expect(
@@ -1133,26 +1175,32 @@ test("a second source supports already drawn choices through the next shared poo
     "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=graph",
   );
   const panel = page.getByRole("complementary", { name: "Selected graph entry" });
-  const action = (name: string) => panel.getByRole("button", { name, exact: true });
   const card = (name: string) =>
     page
       .locator("[data-graph-node]")
       .filter({ has: page.getByText(name, { exact: true }) });
   const draw = async (name: string) => {
-    await action("Draw " + name + " in graph").click();
-    await action("Follow " + name + " in graph").click();
+    await drawGraph(page, name);
+    await followPeer(page, name);
     await expect(
       panel.getByRole("heading", { name, exact: true }).first(),
     ).toBeVisible();
   };
   await draw("Choose a deity");
-  await action("Draw Champion in graph").click();
-  await expect(action("Remove Champion from graph")).toBeVisible();
+  await drawGraph(page, "Champion");
+  await expect(card("Champion")).toHaveCount(1);
+  await expect(
+    page.getByRole("button", { name: /Champion offers Deity \(Champion\)/ }),
+  ).toHaveCount(1);
   await draw("Aminara");
   await draw("Choose a cause");
-  await action("Draw Grandeur in graph").click();
+  await drawGraph(page, "Grandeur");
   await expect(card("Grandeur")).toHaveCount(1);
   await card("Choose a deity").click();
+  await panel
+    .getByRole("group", { name: "Drawn paths" })
+    .getByRole("button", { name: "Deity (Champion)", exact: true })
+    .click();
   let reject = true;
   await page.route("**/api/progression/subject", async (route) => {
     const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
@@ -1170,13 +1218,20 @@ test("a second source supports already drawn choices through the next shared poo
       },
     });
   });
-  await action("Draw Champion Dedication in graph").click();
-  const retry = action("Retry drawing Champion Dedication in graph");
-  await expect(retry).toBeVisible();
+  const entry = await quickEntry(page, "Champion Dedication");
+  const retry = entry.locator(".progression-graph__next");
+  await retry.click();
+  await expect.poll(() => reject).toBe(false);
+  await expect(retry).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: /Champion Dedication offers Deity \(Champion\)/ }),
+  ).toHaveCount(0);
   await expect(card("Choose a cause")).not.toContainText("Champion Dedication");
   await expect(card("Grandeur")).toHaveCount(1);
   await retry.click();
-  await expect(action("Remove Champion Dedication from graph")).toBeVisible();
+  await expect(retry).toHaveCount(0);
+  await closePicker(page);
+  await expect(card("Champion Dedication")).toHaveCount(1);
   await expect(card("Choose a cause")).toHaveCount(1);
   await card("Choose a cause").click();
   await page.getByText("List", { exact: true }).click();
@@ -1189,8 +1244,18 @@ test("a second source supports already drawn choices through the next shared poo
   ).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(chooser).toBeHidden();
-  await card("Choose a deity").click();
-  await action("Remove Champion from graph").click();
+  await card("Deity (Champion)").press("Enter");
+  await (
+    await connections(page)
+  )
+    .getByRole("button", { name: "Details for Champion", exact: true })
+    .click();
+  await detailsPanel(page)
+    .getByRole("button", { name: "Remove connection Available through", exact: true })
+    .click();
+  const confirm = page.getByRole("alertdialog");
+  await expect(confirm).toBeVisible();
+  await confirm.getByRole("button", { name: /^Remove/ }).click();
   await expect(card("Choose a cause")).toContainText("Through Champion Dedication");
   await expect(card("Grandeur")).toHaveCount(1);
   await expect(card("Justice")).toHaveCount(0);
@@ -1205,19 +1270,18 @@ test("later choice pages and a scoped reverse visit keep a single selection", as
   test.setTimeout(60000);
   await page.setViewportSize({ width: 1580, height: 980 });
   const root = "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=";
-  const panel = page.getByRole("complementary", { name: "Selected graph entry" });
-  const action = (name: string) => panel.getByRole("button", { name, exact: true });
   const card = (name: string) =>
     page
       .locator("[data-graph-node]")
       .filter({ has: page.getByText(name, { exact: true }) });
   await page.goto(root + "graph");
-  await action("Draw Choose a deity in graph").click();
+  await drawGraph(page, "Choose a deity");
   await expect(card("Choose a deity")).toHaveCount(1);
-  await expect(action("Draw Torag in graph")).toHaveCount(0);
-  await action("Follow Choose a deity in graph").click();
-  await action("Draw Torag in graph").click({ timeout: 25000 });
-  await expect(action("Follow Torag in graph")).toBeVisible();
+  await expect(card("Torag")).toHaveCount(0);
+  await followPeer(page, "Choose a deity");
+  await expect(await quickEntry(page, "Torag")).toBeVisible({ timeout: 25000 });
+  await drawGraph(page, "Torag");
+  await expectPeer(page, "Torag");
   await expect(card("Torag")).toHaveCount(1);
   const edges = page
     .getByRole("list", { name: "Graph connections" })
@@ -1234,7 +1298,7 @@ test("later choice pages and a scoped reverse visit keep a single selection", as
   expect(href).toContain("scope=");
   await page.goto(href!.replace("view=list", "view=graph"));
   await expect(card("Aminara")).toHaveCount(1);
-  await action("Draw Choose a deity in graph").click();
+  await drawGraph(page, "Choose a deity");
   await expect(card("Choose a deity")).toHaveCount(1);
   await expect(card("Aminara")).toHaveCount(1);
   await expect(
@@ -1355,34 +1419,36 @@ test("the Graph title and drawn choice card reveal the same offer without moving
   test.setTimeout(60_000);
   const root = "/characters/progression?record=feats-srd%3AihN8gkHSdPG9Trte&view=graph";
   const panel = page.getByRole("complementary", { name: "Selected graph entry" });
-  const jump = panel.getByRole("button", {
-    name: "Show Adopted Ancestry in Available through",
-  });
-  const first = panel.getByRole("link", { name: "Anadi", exact: true });
+  const through = panel.getByRole("link", { name: "Adopted Ancestry", exact: true });
+  const checkOffer = async () => {
+    await expect(through).toBeInViewport();
+    await expect(panel.getByText(/The GM decides/)).toHaveCount(1);
+    const first = await quickEntry(page, "Anadi");
+    await expect(first).toBeInViewport();
+    await closePicker(page);
+  };
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(root);
-  await panel
-    .getByRole("link", { name: "Choose an ancestry", exact: true })
+  const choice = await quickEntry(page, "Choose an ancestry");
+  await choice
+    .getByRole("button", { name: "Preview Choose an ancestry" })
     .press("Enter");
-  await expect(jump).toBeInViewport();
-  await expect(first).toBeInViewport();
-  await expect(panel.getByText(/The GM decides/)).toHaveCount(1);
-  await jump.press("Enter");
-  await expect(
-    panel.getByText("Available through", { exact: true }).first(),
-  ).toBeInViewport();
+  const explore = link(page, "Explore from Choose an ancestry");
+  await expect(explore).toHaveAttribute("href", /choice=.+&scope=.+&view=graph/);
+  await explore.press("Enter");
+  await expect(page).toHaveURL(/choice=.+&scope=.+&view=graph/);
+  await checkOffer();
+  await through.press("Enter");
+  await expect(page).toHaveURL(root);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(root);
-  await panel.getByRole("button", { name: "Draw Choose an ancestry in graph" }).click();
-  const card = page
-    .locator("[data-graph-node]")
-    .filter({ hasText: "Choose an ancestry" });
+  await drawGraph(page, "Choose an ancestry");
+  const card = graphCard(page, "Choose an ancestry");
   await expect(card).toHaveCount(1);
-  await expect(first).toHaveCount(0);
+  await expect(through).toHaveCount(0);
   await card.press("Enter");
-  await expect(first).toBeInViewport();
-  await expect(jump).toBeInViewport();
   await expect(card).toBeFocused();
+  await checkOffer();
 });
 
 for (const move of [false, true])
@@ -1395,27 +1461,37 @@ for (const move of [false, true])
       await page.setViewportSize({ width: 390, height: 844 });
       const panel = page.getByRole("complementary", { name: "Selected graph entry" });
       const release = Promise.withResolvers<void>();
+      const pending = Promise.withResolvers<void>();
       await page.route("**/api/progression/subject", async (route) => {
         const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
-        if (read.kind === "choice_options" && read.offset === 144)
+        if (read.kind === "choice_options" && read.offset === 144) {
+          pending.resolve();
           await release.promise;
+        }
         await route.continue();
       });
       await page.goto(
         "/characters/progression?record=classfeatures%3AehL7mnkqxN5wIkgu&view=graph",
       );
-      const source = panel.getByRole("button", {
-        name: "Show Deity (Champion) in Available through",
+      const source = panel.getByRole("link", { name: "Deity (Champion)", exact: true });
+      const menu = page.getByRole("dialog", {
+        name: "Add connections for Choose a deity",
       });
-      const first = panel.getByRole("link", { name: "Aakriti", exact: true });
+      const first = menu.getByText("Aakriti", { exact: true });
       try {
-        await panel
-          .getByRole("button", { name: "Draw Choose a deity in graph", exact: true })
-          .click();
-        await panel
-          .getByRole("button", { name: "Follow Choose a deity in graph", exact: true })
-          .click();
+        await drawGraph(page, "Choose a deity");
+        await followPeer(page, "Choose a deity");
         await expect(source).toBeInViewport();
+        await openQuick(page);
+        await pending.promise;
+        const offers = menu.getByRole("button", { name: /^Offers/ });
+        await expect(offers).toBeVisible();
+        if ((await offers.getAttribute("aria-expanded")) === "false")
+          await offers.click();
+        const level = menu.getByRole("button", { name: /^Level not listed/ });
+        await expect(level).toBeVisible();
+        if ((await level.getAttribute("aria-expanded")) === "false")
+          await level.click();
         await expect(first).toBeInViewport();
         if (move) {
           await first.hover();
@@ -1425,16 +1501,15 @@ for (const move of [false, true])
       } finally {
         release.resolve();
       }
-      await expect(panel.getByRole("link", { name: "Torag", exact: true })).toBeVisible(
-        {
-          timeout: 25000,
-        },
-      );
+      await expect(menu.getByText("Torag", { exact: true })).toBeVisible({
+        timeout: 25000,
+      });
       if (move) {
         await expect(first).not.toBeInViewport();
       } else {
-        await expect(source).toBeInViewport();
         await expect(first).toBeInViewport();
       }
+      await closePicker(page);
+      await expect(source).toBeInViewport();
     },
   );

@@ -6,6 +6,10 @@ import type { GraphRelation, GraphItem } from "./progressionGraphModel";
 export function cardContext(item: GraphItem) {
   return [
     cardType(item),
+    item.hiddenInputs &&
+      (item.hiddenInputs === 1
+        ? "1 hidden input"
+        : item.hiddenInputs + " hidden inputs"),
     item.offerMaximum != null ? "Up to level " + item.offerMaximum : undefined,
     item.distinction ?? (!item.omitSourceOnCard && item.visitLabel),
   ]

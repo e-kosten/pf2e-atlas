@@ -5,6 +5,7 @@ import {
   compactPoints,
   connectorTarget,
   edgeStyle,
+  onFace,
   type Box,
   type GraphLayout,
   type GraphPoint,
@@ -65,10 +66,36 @@ function inflatedBox({ x, y, width, height }: Box) {
   return new Rectangle(x, y, width, height).inflate(edgeStyle.strokeWidth / 2);
 }
 
-export function progressionConnectorsAreClear({ nodes, edges }: GraphLayout) {
+export function progressionConnectorsAreClear(layout: GraphLayout) {
+  return !connectorConflict(layout);
+}
+
+function faceAt(endpoint: GraphPoint, outside: GraphPoint) {
+  if (outside.x !== endpoint.x) return outside.x < endpoint.x ? "left" : "right";
+  return outside.y < endpoint.y ? "up" : "down";
+}
+
+export function connectorConflict({ nodes, edges }: GraphLayout) {
   const boxes = new Map(
     nodes.map(({ id, position, size }) => [id, { ...position, ...size }]),
   );
+  const placed: Box[] = [];
+  for (const box of boxes.values()) {
+    const { x, y, width, height } = box;
+    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0)
+      return { reason: "invalid box", edges: [] };
+    if (
+      placed.some(
+        (b) =>
+          x < b.x + b.width &&
+          x + width > b.x &&
+          y < b.y + b.height &&
+          y + height > b.y,
+      )
+    )
+      return { reason: "overlapping boxes", edges: [] };
+    placed.push(box);
+  }
   const paths = edges
     .map((edge) => {
       const route = edge.data?.route ?? [];
@@ -76,7 +103,14 @@ export function progressionConnectorsAreClear({ nodes, edges }: GraphLayout) {
       const legs = points
         .slice(1)
         .map((point, index) => [points[index], point] as const);
-      if (!legs.length || legs.some(([a, b]) => a.x !== b.x && a.y !== b.y)) return;
+      if (
+        !boxes.has(edge.source) ||
+        !boxes.has(edge.target) ||
+        !legs.length ||
+        points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)) ||
+        legs.some(([a, b]) => a.x !== b.x && a.y !== b.y)
+      )
+        return;
       const path = paintedPath(edge)!;
       const painted = paintedLines(path);
       if (!painted.length) return;
@@ -91,47 +125,53 @@ export function progressionConnectorsAreClear({ nodes, edges }: GraphLayout) {
       };
     })
     .filter((path) => path !== undefined);
-  if (paths.length !== edges.length) return false;
+  if (paths.length !== edges.length) {
+    const valid = new Set(paths.map((p) => p.edge.id));
+    return {
+      reason: "missing route",
+      edges: edges.filter((e) => !valid.has(e.id)).map((e) => e.id),
+    };
+  }
 
   const cardBounds = [...boxes].map(([id, box]) => [id, inflatedBox(box)] as const);
   for (const [index, { edge, legs, painted, straight, approach }] of paths.entries()) {
+    const [start, next] = legs[0];
+    const [before, end] = legs[legs.length - 1];
+    const source = boxes.get(edge.source)!;
+    const side = faceAt(end, before);
+    if (
+      !onFace(start, source, faceAt(start, next)) ||
+      !onFace(end, boxes.get(edge.target)!, side)
+    )
+      return { reason: "detached endpoint", edges: [edge.id] };
     if (
       cardBounds.some(
         ([id, box]) =>
           id !== edge.source && id !== edge.target && intersects(painted, box),
       )
     )
-      return false;
+      return { reason: "card", edges: [edge.id] };
 
+    if (edge.fromRow && intersects(painted.slice(1), inflatedBox(source)))
+      return { reason: "group row", edges: [edge.id] };
     if (edge.arrow) {
-      if (approach < minimumPaintedApproach) return false;
-      const [before, end] = legs[legs.length - 1];
-      const side =
-        before.x < end.x
-          ? "left"
-          : before.x > end.x
-            ? "right"
-            : before.y < end.y
-              ? "up"
-              : "down";
-      const envelope = inflatedBox(
-        arrowheadBox(boxes.get(edge.target)!, side, edge.data?.targetOffset),
+      if (approach < minimumPaintedApproach)
+        return { reason: "short approach", edges: [edge.id] };
+      // The route already includes the exact fan offset in the current axes.
+      const envelope = inflatedBox(arrowheadBox(end, side));
+      const peer = paths.find(
+        (other) => edge.id !== other.edge.id && intersects(other.painted, envelope),
       );
-      if (
-        paths.some(
-          (other) => edge.id !== other.edge.id && intersects(other.painted, envelope),
-        )
-      )
-        return false;
+      if (peer) return { reason: "arrowhead", edges: [edge.id, peer.edge.id] };
     }
 
     for (const other of paths.slice(index + 1)) {
-      if (edge.source === other.edge.source) continue;
+      if ((edge.fromRow ?? edge.source) === (other.edge.fromRow ?? other.edge.source))
+        continue;
       if (straight.some((leg) => other.straight.some((peer) => shareTrack(leg, peer))))
-        return false;
+        return { reason: "shared track", edges: [edge.id, other.edge.id] };
     }
   }
-  return true;
 }
 
 function intersects(lines: Line[], box: Rectangle) {
