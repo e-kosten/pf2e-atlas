@@ -324,25 +324,35 @@ mod tests {
     fn mixed_pools_preserve_sides_and_arithmetic() {
         let r = fixed("(1d8 + 1d6 + 4) * 2", vec![8, 6]);
         assert_eq!(r.total, 36);
-        let RollExpression::Binary {
-            operator: RollOperator::Multiply,
-            left,
-            ..
-        } = r.expression
-        else {
-            panic!()
+        let die = |sides, value| RollExpression::Dice {
+            dice: vec![DieOutcome {
+                sides,
+                value,
+                kept: true,
+            }],
+            total: value,
         };
-        let RollExpression::Binary { left, .. } = *left else {
-            panic!()
+        let binary = |operator, left, right, total| RollExpression::Binary {
+            operator,
+            left: Box::new(left),
+            right: Box::new(right),
+            total,
         };
-        let RollExpression::Binary { left, right, .. } = *left else {
-            panic!()
-        };
-        assert!(
-            matches!(*left,RollExpression::Dice{ref dice,..} if dice[0].sides==8 && dice[0].value==8)
+        let pool = binary(RollOperator::Add, die(8, 8), die(6, 6), 14);
+        let modified = binary(
+            RollOperator::Add,
+            pool,
+            RollExpression::Number { value: 4 },
+            18,
         );
-        assert!(
-            matches!(*right,RollExpression::Dice{ref dice,..} if dice[0].sides==6 && dice[0].value==6)
+        assert_eq!(
+            r.expression,
+            binary(
+                RollOperator::Multiply,
+                modified,
+                RollExpression::Number { value: 2 },
+                36
+            )
         );
     }
     #[test]
@@ -380,35 +390,60 @@ mod tests {
         assert!(dice.validate_outcome(&expected).is_ok());
         let mut wrong_total = expected.clone();
         wrong_total.total += 1;
-        assert!(dice.validate_outcome(&wrong_total).is_err());
+        assert!(matches!(
+            dice.validate_outcome(&wrong_total),
+            Err(DiceError::ResultShape)
+        ));
+        fn discarded(outcome: &mut RollOutcome) -> &mut DieOutcome {
+            let RollExpression::Binary { left, .. } = &mut outcome.expression else {
+                panic!("expected a subtraction");
+            };
+            let RollExpression::Dice { dice: faces, .. } = left.as_mut() else {
+                panic!("expected a dice pool");
+            };
+            &mut faces[0]
+        }
+        let mut invalid_face = expected.clone();
+        discarded(&mut invalid_face).value = 0;
+        assert!(matches!(
+            dice.validate_outcome(&invalid_face),
+            Err(DiceError::ResultShape)
+        ));
         let mut wrong_keep = expected;
-        let RollExpression::Binary { left, .. } = &mut wrong_keep.expression else {
-            panic!("expected a subtraction");
-        };
-        let RollExpression::Dice { dice: faces, .. } = left.as_mut() else {
-            panic!("expected a dice pool");
-        };
-        faces[0].kept = true;
-        assert!(dice.validate_outcome(&wrong_keep).is_err());
+        discarded(&mut wrong_keep).kept = true;
+        assert!(matches!(
+            dice.validate_outcome(&wrong_keep),
+            Err(DiceError::ResultShape)
+        ));
     }
 
     #[test]
     fn rejects_unbounded_unsupported_and_unsafe_before_rolling() {
+        for formula in ["201d6", "100d6+101d6", "1000000*1000000", "1d1001"] {
+            assert!(
+                matches!(prepare(formula), Err(DiceError::Limit)),
+                "{formula}"
+            );
+        }
+        for formula in ["1d6!", "4d6dh1", "dF"] {
+            assert!(
+                matches!(prepare(formula), Err(DiceError::Unsupported)),
+                "{formula}"
+            );
+        }
+        for formula in ["d6/0", "d6/(d2-1)"] {
+            assert!(
+                matches!(prepare(formula), Err(DiceError::Invalid(_))),
+                "{formula}"
+            );
+        }
         for formula in [
-            "201d6",
-            "100d6+101d6",
             "1d0",
             "0d6",
-            "1d6!",
             "1d6r1",
-            "4d6dh1",
             "2d20kh3",
-            "d6/0",
-            "d6/(d2-1)",
-            "1000000*1000000",
             "@actor.level",
             "d6[fire]",
-            "dF",
             "d{1,2}",
             "d6 garbage",
         ] {
@@ -429,6 +464,7 @@ mod tests {
             ("2d6", "1d6", Some(Greater)),
             ("1d4", "1d6", Some(Less)),
             ("1d6+2", "2+1d6", Some(Equal)),
+            ("1d6+1d8", "1d8+1d6", Some(Equal)),
             ("1d12", "2d6", None),
             ("1d6+2", "1d8", None),
             ("2d20kh1", "1d20", None),
@@ -439,7 +475,10 @@ mod tests {
                 "{a} versus {b}"
             );
         }
-        assert_eq!(prepare("2d6+3").unwrap().bounds(), (5, 15));
+        let pool = prepare("2d6+3").unwrap();
+        assert_eq!(pool.bounds(), (5, 15));
+        assert_eq!(pool.additive_average(), Some(10.0));
+        assert_eq!(prepare("2d20kh1").unwrap().additive_average(), None);
     }
 }
 
