@@ -1,6 +1,6 @@
 import { renderWithAtlas as render } from "../../test/render";
 import { fireEvent, screen, within } from "@testing-library/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
 import { expect, it, vi } from "vitest";
 import { RollTableReading } from "./RollTableReading";
 import { knownFact, unavailableFact } from "../../test/fixtures";
@@ -10,6 +10,11 @@ vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
   ...api,
 }));
+
+beforeEach(() => {
+  api.getEmbeddedReading.mockReset();
+  api.rollTable.mockReset();
+});
 
 const parent: RecordNavigationView = {
   record_key: "tables:one",
@@ -84,20 +89,16 @@ it.each([
     });
     const onReference = vi.fn();
     render(
-      <QueryClientProvider
-        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-      >
-        <RollTableReading
-          context={{ generation: "generation", parent }}
-          selection={parent}
-          onReference={onReference}
-          table={{
-            roll_note: "Reference rolls may repeat; results are not consumed.",
-            formula: knownFact("1d20"),
-            results: knownFact([row]),
-          }}
-        />
-      </QueryClientProvider>,
+      <RollTableReading
+        context={{ generation: "generation", parent }}
+        selection={parent}
+        onReference={onReference}
+        table={{
+          roll_note: "Reference rolls may repeat; results are not consumed.",
+          formula: knownFact("1d20"),
+          results: knownFact([row]),
+        }}
+      />,
     );
     const link = await screen.findByRole("link", { name: label });
     expect(link).toHaveAttribute("href", "/records/items:staff");
@@ -105,11 +106,7 @@ it.each([
     expect(screen.getByRole("columnheader", { name: "Result" })).toBeVisible();
     expect(screen.queryByText("Open record")).not.toBeInTheDocument();
     fireEvent.click(link);
-    expect(onReference).toHaveBeenCalledWith(
-      "items:staff",
-      expect.any(HTMLElement),
-      target,
-    );
+    expect(onReference).toHaveBeenCalledWith("items:staff", link, target);
     expect(api.getEmbeddedReading).toHaveBeenCalledTimes(1);
     expect(api.getEmbeddedReading.mock.calls[0][0].selection).toEqual({
       kind: "table_results",
@@ -191,18 +188,16 @@ it("keeps unavailable names readable and shows a named roll beyond the loaded pa
   });
   const onReference = vi.fn();
   render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RollTableReading
-        selection={parent}
-        context={{ generation: "generation", parent }}
-        onReference={onReference}
-        table={{
-          roll_note: "Rolls may repeat.",
-          formula: knownFact("3"),
-          results: knownFact([missing, potion, rolled]),
-        }}
-      />
-    </QueryClientProvider>,
+    <RollTableReading
+      selection={parent}
+      context={{ generation: "generation", parent }}
+      onReference={onReference}
+      table={{
+        roll_note: "Rolls may repeat.",
+        formula: knownFact("3"),
+        results: knownFact([missing, potion, rolled]),
+      }}
+    />,
   );
   const table = within(screen.getByRole("table"));
   expect(await table.findByText("Lost Staff")).toBeVisible();
@@ -247,19 +242,17 @@ it.each([
       next: null,
     });
     render(
-      <QueryClientProvider client={new QueryClient()}>
-        <RollTableReading
-          selection={parent}
-          context={{ generation: "generation", parent }}
-          onReference={vi.fn()}
-          table={{
-            roll_note: "Rolls may repeat.",
-            formula: formula ? knownFact(formula) : unavailableFact("missing"),
-            results:
-              availability === "value" ? knownFact([]) : unavailableFact(availability),
-          }}
-        />
-      </QueryClientProvider>,
+      <RollTableReading
+        selection={parent}
+        context={{ generation: "generation", parent }}
+        onReference={vi.fn()}
+        table={{
+          roll_note: "Rolls may repeat.",
+          formula: formula ? knownFact(formula) : unavailableFact("missing"),
+          results:
+            availability === "value" ? knownFact([]) : unavailableFact(availability),
+        }}
+      />,
     );
     expect(await screen.findByText(emptyText)).toBeVisible();
     const roll = screen.getByRole("button", { name: "Roll" });

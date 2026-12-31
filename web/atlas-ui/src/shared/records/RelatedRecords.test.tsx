@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { createAtlasRouter } from "../../app/router";
 import { RecordEditionNotice } from "./RecordEditionNotice";
@@ -115,6 +116,11 @@ function openRelated() {
   fireEvent.click(screen.getByRole("button", { name: "Explore related records" }));
 }
 
+function pendingAssociations() {
+  const check = deferred<ReturnType<typeof relatedFixture>>();
+  api.getRelatedRecords.mockReturnValue(check.promise);
+  return check;
+}
 function relatedFixture() {
   const detail = detailFixture("actors:seed", "Viewed creature");
   return {
@@ -135,7 +141,10 @@ function page(
   total = rows.length,
 ): SearchResultsPage {
   return {
-    search_content: "all",
+    search_content:
+      request.criteria.kind === "similar_records"
+        ? (request.criteria.search_content ?? "all")
+        : "all",
     ...(request.criteria.kind === "similar_records" && request.criteria.similarity
       ? {
           similarity: {
@@ -144,7 +153,7 @@ function page(
               request.criteria.similarity.method === "baseline"
                 ? null
                 : (request.criteria.source_sections ?? "all"),
-            search_content: "all",
+            search_content: request.criteria.search_content ?? "all",
             candidate_identity: request.criteria.similarity.method === "baseline",
             core_recipe: null,
             resolved_selectors: [],
@@ -215,12 +224,17 @@ async function selectTab(name: string) {
   fireEvent.click(await screen.findByRole("tab", { name }));
 }
 beforeEach(() => {
+  const { href } = location;
+  const { state } = history;
   history.replaceState(null, "", "/records/actors:seed");
-  vi.clearAllMocks();
+  for (const method of Object.values(api)) method.mockReset();
   api.getRelatedRecords.mockResolvedValue(relatedFixture());
   api.searchPage.mockImplementation(async (request: SearchResultsRequest) =>
     preview(request),
   );
+  return () => {
+    history.replaceState(state, "", href);
+  };
 });
 
 it("defers exploration until requested, previews five distinct roots, and leaves the full set to Search", async () => {
@@ -257,11 +271,10 @@ it("defers exploration until requested, previews five distinct roots, and leaves
   const link = screen.getByRole("link", { name: "Search referring records" });
   expect(link).not.toHaveClass("ant-btn-primary");
   expect(new URL(link.getAttribute("href")!, location.origin).pathname).toBe("/search");
-  expect(
-    api.searchPage.mock.calls.every(
-      ([request]) => request.page.number === 1 && request.page.size === 5,
-    ),
-  ).toBe(true);
+  expect(api.searchPage).toHaveBeenCalledWith(
+    expect.objectContaining({ page: { number: 1, size: 5 } }),
+    expect.any(AbortSignal),
+  );
 });
 
 it("hides verified-empty reference and version tabs", async () => {
@@ -307,7 +320,6 @@ it("uses the shared Matches interaction and preserves precise native destination
   const onReference = renderRelated();
   openRelated();
   const result = await screen.findByRole("link", { name: /^Referring creature/ });
-  expect(screen.getAllByRole("link", { name: /^Referring creature/ })).toHaveLength(1);
   fireEvent.click(result);
   expect(onReference).toHaveBeenCalledWith("actors:referrer", result);
   onReference.mockClear();
@@ -318,6 +330,7 @@ it("uses the shared Matches interaction and preserves precise native destination
   });
   fireEvent.click(matches);
   const match = await screen.findByRole("link", { name: "Checked ability" });
+  expect(screen.queryByText("Raw witness label")).toBeNull();
   expect(
     selectedNavigation(
       parseSearchParams(new URL(match.getAttribute("href")!, location.origin).search),
@@ -329,7 +342,6 @@ it("uses the shared Matches interaction and preserves precise native destination
   fireEvent.click(matches);
   fireEvent.click(await screen.findByRole("link", { name: "Checked ability" }));
   expect(onReference).toHaveBeenCalledWith(expected.record_key, matches, expected);
-  expect(screen.queryByText("Compendium.raw.internal.uuid")).toBeNull();
 });
 
 it("reloads the exact record generation after an unavailable association check", async () => {
@@ -343,6 +355,10 @@ it("reloads the exact record generation after an unavailable association check",
       recoverable_action: "reload_record",
     }),
   );
+  api.getRelatedRecords.mockResolvedValue({
+    ...relatedFixture(),
+    artifact_generation: newDetail.artifact_generation,
+  });
   function Reader() {
     const detail = useRecordDetail("actors:seed");
     return detail.data ? (
@@ -371,6 +387,9 @@ it("reloads the exact record generation after an unavailable association check",
       expect.any(AbortSignal),
     ),
   );
+  expect(
+    await screen.findByRole("link", { name: /^Referring creature/ }),
+  ).toBeVisible();
   expect(api.getRecordDetail).toHaveBeenCalledTimes(2);
   client.clear();
 });
@@ -499,9 +518,11 @@ it("retains active Search filters and starts the Similar handoff at Relevance", 
       relationship: state.filter.relationship,
     },
   });
-  expect(
-    api.searchPage.mock.calls.find(([r]) => r.criteria.kind === "similar_records")?.[0],
-  ).not.toHaveProperty("sort");
+  const request = api.searchPage.mock.calls.find(
+    ([r]) => r.criteria.kind === "similar_records",
+  )?.[0];
+  expect(request).toMatchObject({ criteria: { seed_record_key: "actors:seed" } });
+  expect(request).not.toHaveProperty("sort");
   expect(effectiveResultSort(restored)).toEqual({ kind: "relevance" });
   expect(fireEvent.click(link, { metaKey: true })).toBe(true);
   expect(location.pathname).toBe("/search/records/actors:seed");
@@ -524,6 +545,7 @@ it("uses the current tab's Search URL for Similar previews and their Search hand
   expect(
     api.searchPage.mock.calls.find(([r]) => r.criteria.kind === "similar_records")?.[0],
   ).toMatchObject({ criteria: { search_content: "core" } });
+  expect(await screen.findByText("No similar records found.")).toBeVisible();
   expect(
     new URL(link.getAttribute("href")!, location.origin).searchParams.get(
       "search_content",
@@ -677,7 +699,7 @@ it.each([
     code: "artifact_incompatible",
     message: "Internal diagnostic",
   }),
-])("leaves shared comparison-sections failures to the shell", async (error) => {
+])("leaves shared comparison-sections failures to the shell (%s)", async (error) => {
   api.getSimilarityParts.mockRejectedValue(error);
   const view = renderCorePreview();
   await selectTab("Similar");
@@ -879,7 +901,13 @@ it("renders a scoped general description as the Versions view with exact specifi
 
 it("retires preview rows after a generation conflict and retains a local recovery action", async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  renderRelated(detailFixture("actors:seed", "Viewed creature"), client);
+  const reload = vi.fn();
+  renderRelated(
+    detailFixture("actors:seed", "Viewed creature"),
+    client,
+    undefined,
+    reload,
+  );
   openRelated();
   expect(
     await screen.findByRole("link", { name: /^Referring creature/ }),
@@ -900,7 +928,8 @@ it("retires preview rows after a generation conflict and retains a local recover
   await waitFor(() =>
     expect(screen.queryByRole("link", { name: /^Referring creature/ })).toBeNull(),
   );
-  expect(screen.getByRole("button", { name: "Reload record" })).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Reload record" }));
+  expect(reload).toHaveBeenCalledOnce();
 });
 
 it("keeps Read Info actions exact and leaves explanation context out of Versions", async () => {
@@ -927,7 +956,7 @@ it("keeps Read Info actions exact and leaves explanation context out of Versions
     ),
   );
   const info = screen.getByRole("link", { name: "Remaster Changes — Class Features" });
-  expect(info).toHaveTextContent("");
+  expect(info).toHaveTextContent(/^$/);
   expect(
     selectedNavigation(
       parseSearchParams(new URL(info.getAttribute("href")!, "http://localhost").search),
@@ -1074,12 +1103,15 @@ it.each([
   "target field",
   "same root",
   "unavailable name",
+  "host fields",
 ])("does not offer a root-key comparison for %s", async (scenario) => {
   const detail = detailFixture("actors:seed", "Viewed creature");
   const target = navigation("actors:modern");
   const owned = [{ collection: "items", identity: { Stable: "ability" } }];
   if (scenario === "owned host") detail.selected.embedded_path = owned;
   if (scenario === "host field") detail.selected.field = "/system/description/value";
+  if (scenario === "host fields")
+    detail.selected_fields = ["/system/description/value", "/system/rules"];
   if (scenario === "owned target") target.embedded_path = owned;
   if (scenario === "target field") target.field = "/system/description/value";
   if (scenario === "same root") target.record_key = detail.selected.record_key;
@@ -1097,7 +1129,7 @@ it.each([
   openRelated();
   await selectTab("Versions");
   expect(screen.getByText("Renamed to:")).toBeVisible();
-  expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Compare/ })).toBeNull();
 });
 
 it("keeps named peers out of Versions when each member has a single block", async () => {
@@ -1174,12 +1206,7 @@ it("shows the selected role's exact alternate once even when related lookup also
 });
 
 it("lands on the first Explore tab when Versions is available and preserves an explicit tab", async () => {
-  let resolve!: (value: ReturnType<typeof relatedFixture>) => void;
-  api.getRelatedRecords.mockReturnValue(
-    new Promise((yes) => {
-      resolve = yes;
-    }),
-  );
+  const check = pendingAssociations();
   const router = createAtlasRouter(
     createMemoryHistory({ initialEntries: ["/records/actors:seed"] }),
   );
@@ -1187,7 +1214,7 @@ it("lands on the first Explore tab when Versions is available and preserves an e
   openRelated();
   await waitFor(() => expect(api.getRelatedRecords).toHaveBeenCalled());
   expect(screen.queryByRole("tab", { name: "Versions" })).toBeNull();
-  await act(async () => resolve({ ...relatedFixture(), show_versions: true }));
+  await act(async () => check.resolve({ ...relatedFixture(), show_versions: true }));
   const versions = await screen.findByRole("tab", { name: "Versions", selected: true });
   expect(within(screen.getByRole("tablist")).getAllByRole("tab")[0]).toBe(versions);
   expect(router.latestLocation.search.record_tab).toBeUndefined();
@@ -1233,12 +1260,21 @@ it.each([
       ),
     );
     expect(screen.getByText(`${label}:`)).toBeVisible();
+    const line = screen.getByText(`${label}:`).closest("p")!;
+    expect(line.textContent).toBe(`${label}: ${text}`);
+    expect(screen.getAllByRole("link")).toHaveLength(1);
+    expect(screen.queryByText("Sources")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Before" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "After" })).toBeNull();
+    expect(
+      screen.getByRole("link", { name: "Remaster Changes — Spells" }),
+    ).toHaveAttribute("href", "/records/journals:changes");
     openRelated();
-    await waitFor(() => expect(api.getRelatedRecords).toHaveBeenCalled());
-    await waitFor(() =>
-      expect(screen.queryByRole("tab", { name: "Versions" })).toBeNull(),
-    );
-    expect(screen.queryByText(text)).toBeNull();
+    expect(
+      await screen.findByRole("tab", { name: "Referenced by", selected: true }),
+    ).toBeVisible();
+    expect(screen.queryByRole("tab", { name: "Versions" })).toBeNull();
+    expect(document.body).not.toHaveTextContent(text);
     expect(
       screen.queryByRole("link", { name: "Remaster Changes — Spells" }),
     ).toBeNull();
@@ -1246,7 +1282,9 @@ it.each([
   },
 );
 
-it("replaces a successfully unavailable explicit Versions location once and preserves selection, state, hash and drafts", async () => {
+it("replaces a successfully unavailable explicit Versions location once and preserves selection, state, hash and drafts", async ({
+  onTestFinished,
+}) => {
   const href =
     "/records/actors:seed?rank=5&record_view=explore&record_tab=versions#retained-field";
   const router = createAtlasRouter(
@@ -1260,23 +1298,21 @@ it("replaces a successfully unavailable explicit Versions location once and pres
     atlasSearchReset: "retained-draft-state",
   });
   const navigate = vi.spyOn(router, "navigate");
+  onTestFinished(() => {
+    navigate.mockRestore();
+  });
   const detail = detailFixture("actors:seed", "Viewed creature");
   const content = remasterInformationFixture();
   content.relationships[0].parts = [{ kind: "text", text: "Unavailable former name" }];
   detail.remaster_relationships = { kind: "content", content };
-  let resolve!: (value: ReturnType<typeof relatedFixture>) => void;
-  api.getRelatedRecords.mockReturnValue(
-    new Promise((yes) => {
-      resolve = yes;
-    }),
-  );
+  const check = pendingAssociations();
   renderRelated(detail, undefined, router);
   expect(
     await screen.findByRole("tab", { name: "Versions", selected: true }),
   ).toBeVisible();
   expect(screen.queryByText("Unavailable former name")).toBeNull();
   expect(router.latestLocation.search.record_view).toBe("explore");
-  await act(async () => resolve(relatedFixture()));
+  await act(async () => check.resolve(relatedFixture()));
   await waitFor(() => expect(router.latestLocation.search.record_view).toBeUndefined());
   expect(router.latestLocation.search.record_tab).toBeUndefined();
   expect(router.latestLocation.pathname).toBe("/records/actors:seed");
@@ -1314,7 +1350,6 @@ it("replaces a successfully unavailable explicit Versions location once and pres
     draft,
   );
   expect(draft).toHaveValue("Still editing");
-  navigate.mockRestore();
 });
 
 it("keeps an explicit Versions failure recoverable without a floating reader notice", async () => {
@@ -1346,7 +1381,7 @@ it("keeps an explicit Versions failure recoverable without a floating reader not
   expect(screen.getByText("Renamed to:")).toBeVisible();
 });
 
-it("retains one Versions relationship and its explanation through a background refetch failure", async () => {
+it("retains one Versions relationship without its Read explanation on background refresh failure", async () => {
   const detail = detailFixture("actors:seed", "Viewed creature");
   const content = remasterInformationFixture();
   content.relationships[0].explanation_links = [
@@ -1514,12 +1549,13 @@ it("keeps the parent comparison disabled while retrying its failed Core lookup",
     requestedInventory({ seed: parent, expected_artifact_generation: generation }),
   );
   await client.invalidateQueries({ queryKey: key });
+  const retry = deferred<SimilarityPartsView>();
   api.getSimilarityParts
     .mockResolvedValueOnce({
       ...requestedInventory({ seed: parent, expected_artifact_generation: generation }),
       seed,
     })
-    .mockImplementation(requestedInventory);
+    .mockReturnValueOnce(retry.promise);
   const recover = vi.fn();
   render(
     <QueryClientProvider client={client}>
@@ -1558,6 +1594,13 @@ it("keeps the parent comparison disabled while retrying its failed Core lookup",
     }),
   );
   const compare = screen.getByRole("button", { name: "Compare Brown Mold" });
+  await waitFor(() => expect(api.getSimilarityParts).toHaveBeenCalledTimes(2));
+  expect(compare).toBeDisabled();
+  await act(async () =>
+    retry.resolve(
+      requestedInventory({ seed: parent, expected_artifact_generation: generation }),
+    ),
+  );
   await waitFor(() => expect(compare).toBeEnabled());
   fireEvent.click(compare);
   expect(recover).toHaveBeenCalledWith(

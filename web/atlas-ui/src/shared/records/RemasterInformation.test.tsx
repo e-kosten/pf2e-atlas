@@ -21,7 +21,8 @@ it("renders projected explanation destinations as inline named Info actions with
   const explanation = screen.getByRole("link", { name: "Remaster Changes — Spells" });
   expect(explanation.getAttribute("href")).toContain("/records/journals:changes");
   expect(explanation.getAttribute("href")).toContain("at=");
-  expect(explanation).toHaveTextContent("");
+  expect(explanation).toHaveTextContent(/^$/);
+  expect(explanation.closest("p")).not.toBeNull();
   expect(explanation.closest("p")).toBe(screen.getByText("Renamed to:").closest("p"));
   expect(screen.queryByText("Remaster Changes — Spells")).toBeNull();
   fireEvent.click(explanation, { metaKey: true });
@@ -31,43 +32,6 @@ it("renders projected explanation destinations as inline named Info actions with
   expect(screen.queryByText("Sources")).toBeNull();
   expect(screen.queryByRole("button", { name: "Compare" })).toBeNull();
 });
-
-it.each([
-  ["Former name", "Magic Missile"],
-  ["Replaces", "Remove Curse, Remove Disease, and Neutralize Poison"],
-  ["Merged from", "Aasimar, Aphorite, Ganzi, and Tiefling"],
-])(
-  "keeps %s as one plain-name fact and one supplied journal explanation",
-  (label, text) => {
-    const content = remasterInformationFixture();
-    content.relationships[0] = {
-      ...content.relationships[0],
-      label,
-      parts: [{ kind: "text", text }],
-      explanation_links: [
-        {
-          label: "Remaster Changes — Spells",
-          navigation: rootNavigation("journals:changes"),
-        },
-      ],
-    };
-    render(
-      <RemasterInformation
-        category={{ kind: "content", content }}
-        onReference={vi.fn()}
-      />,
-    );
-    const line = screen.getByText(`${label}:`).closest("p")!;
-    expect(line.textContent).toBe(`${label}: ${text}`);
-    expect(screen.getAllByRole("link")).toHaveLength(1);
-    expect(
-      screen.getByRole("link", { name: "Remaster Changes — Spells" }),
-    ).toHaveAttribute("href", "/records/journals:changes");
-    expect(screen.queryByText("Sources")).toBeNull();
-    expect(screen.queryByRole("heading", { name: "Before" })).toBeNull();
-    expect(screen.queryByRole("heading", { name: "After" })).toBeNull();
-  },
-);
 
 it("retains exact current destinations, distinct projected scopes and bounded information", () => {
   const content = remasterInformationFixture();
@@ -125,19 +89,24 @@ it.each([
     kind: "error" as const,
     error: { code: "record_not_found" as const, message: "Unavailable" },
   },
-])("keeps source state local beside readable owned rules: $kind", (category) => {
-  render(
-    <>
-      <p>Owned rules remain readable.</p>
-      <SourceRemasterInformation category={category} onReference={vi.fn()} />
-    </>,
+])("renders source-entry availability and recovery for $kind", (category) => {
+  const retry = vi.fn();
+  const { container } = render(
+    <SourceRemasterInformation
+      category={category}
+      onReference={vi.fn()}
+      onReload={retry}
+    />,
   );
-  expect(screen.getByText("Owned rules remain readable.")).toBeVisible();
+  if (category.kind === "empty") expect(container).toBeEmptyDOMElement();
   expect(screen.queryByRole("link")).toBeNull();
   if (category.kind === "unavailable")
     expect(screen.getByText(category.reason)).toBeVisible();
-  if (category.kind === "error")
+  if (category.kind === "error") {
     expect(
       screen.getByText(/Source-entry remaster information could not be checked/),
     ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(retry).toHaveBeenCalledOnce();
+  }
 });

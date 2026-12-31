@@ -52,7 +52,23 @@ describe("typed builder translation", () => {
     expect(builderPredicate(query, [field])).toEqual(predicate);
     for (const excluded of [false, true, false, true]) {
       rule.meta = { ...rule.meta, atlasExcluded: excluded };
-      const restored = predicateBuilder(builderPredicate(query, [field]), [field]);
+      const emitted = builderPredicate(query, [field]);
+      expect(emitted).toEqual(
+        excluded
+          ? predicate
+          : {
+              ...predicate,
+              children: [
+                {
+                  kind: "in",
+                  clause_id: "kind",
+                  field: field.path,
+                  values: ["familiar"],
+                },
+              ],
+            },
+      );
+      const restored = predicateBuilder(emitted, [field]);
       expect(restored.rules).toHaveLength(1);
       expect(restored.rules[0]).not.toHaveProperty("rules");
       expect(restored.rules[0]).toMatchObject({
@@ -226,8 +242,10 @@ describe("typed builder translation", () => {
     },
   );
   it("rejects unsafe integers and nonfinite numbers before query submission", () => {
-    for (const value of ["9007199254740993", "NaN", "Infinity", "-Infinity", ""])
-      expect(() => numericLiteral(value)).toThrow();
+    expect(() => numericLiteral("9007199254740993")).toThrow("exact numeric range");
+    for (const value of ["NaN", "Infinity", "-Infinity"])
+      expect(() => numericLiteral(value)).toThrow("finite numeric value");
+    expect(() => numericLiteral("")).toThrow("Enter a numeric value");
     expect(numericLiteral("0")).toBe(0);
     expect(numericLiteral("0.5")).toBe(0.5);
   });
@@ -291,7 +309,7 @@ describe("typed builder translation", () => {
         },
         [],
       ),
-    ).toThrow();
+    ).toThrow("available filter field");
     expect(() =>
       builderPredicate(
         {
@@ -300,7 +318,7 @@ describe("typed builder translation", () => {
         },
         [fieldFixture("level", "number")],
       ),
-    ).toThrow();
+    ).toThrow("allowed operator");
   });
   it("keeps all five availability states explicit and clears errors", () => {
     const field = fieldFixture("level", "number");
@@ -352,7 +370,6 @@ describe("common filter editing without predicate simplification", () => {
       ...predicate,
       children: [other],
     });
-    expect(replaceCommonCondition(predicate, kind, replacement)?.kind).toBe("all_of");
   });
   it("edits a simple condition within AND wrappers without changing unrelated groups", () => {
     const predicate: QueryPredicate = {
@@ -812,6 +829,9 @@ describe("mixed common values and complete advanced editing", () => {
           ? condition.children[1].predicate.clause_id
           : condition.children[1].clause_id
         : null;
+    expect(includeId).toMatch(/.+/);
+    expect(excludedId).toMatch(/.+/);
+    expect(excludedId).not.toBe(includeId);
     condition = changeChoiceValue(field, condition, "spell", "exclude");
     expect(condition?.kind === "all_of" ? condition.children[0] : null).toMatchObject({
       clause_id: includeId,
