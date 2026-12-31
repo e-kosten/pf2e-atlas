@@ -441,6 +441,14 @@ mod tests {
             assert_eq!(targets(&request).is_ok(), i < MAX_VISITS);
         }
         request.visits.pop();
+        request.visits[1].visit_scope = Some("scope-0".into());
+        assert!(targets(&request).is_err(), "duplicate record and scope");
+        request.visits[1].visit_scope = Some("x".repeat(4096));
+        targets(&request).unwrap();
+        request.visits[1].visit_scope.as_mut().unwrap().push('x');
+        assert!(targets(&request).is_err());
+        request.visits[1].visit_scope = Some("scope-1".into());
+        targets(&request).unwrap();
         for row in &mut request.visits {
             row.visit_scope
                 .as_mut()

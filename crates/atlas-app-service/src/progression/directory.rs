@@ -394,7 +394,7 @@ mod tests {
     fn class_read_and_family_share_the_checked_roster_and_chapter() {
         use atlas_app_model::{ClassFeatureKind, RecordBodyView};
         use atlas_record::progression::class_sources::{CLASSES, JOURNAL_SHA256};
-        use atlas_search::test_support::{input, open_input_fixture, record};
+        use atlas_search::test_support::record;
         use serde_json::json;
 
         let sources = ["cleric", "kineticist", "witch"]
@@ -438,13 +438,7 @@ mod tests {
         }
         records.push(record("classes","Item",json!({"_id":"TestCustom000001","name":"Custom","type":"class","system":{"classFeatLevels":{"value":[1]}}})));
         records.push(record("classfeatures","Item",json!({"_id":"TestDoctrine0001","name":"Doctrine","type":"feat","system":{"category":"classfeature","level":{"value":2}}})));
-        let mut data = input(records, false);
-        data.context.reference_preparation = Some(super::super::graph_preparation());
-        let hash = data.context.preparation_sha256().unwrap();
-        for entry in &mut data.records {
-            entry.preparation_context_hash.clone_from(&hash);
-        }
-        let (retrieval, _artifact) = open_input_fixture(data).unwrap();
+        let (retrieval, _artifact) = super::super::open_graph_fixture(records);
         let custom = "classes:TestCustom000001".parse().unwrap();
         assert!(!retrieval.record_has_progression(&custom).unwrap());
         assert!(
@@ -518,11 +512,14 @@ mod tests {
                         .features
                         .value
                         .unwrap();
-                    assert_eq!(
-                        slots.iter().filter(|slot| slot.receipt.is_some()).count(),
-                        3
-                    );
-                    assert_ne!(slots[0].receipt, slots[1].receipt);
+                    let receipts = slots
+                        .iter()
+                        .filter_map(|slot| slot.receipt.as_ref())
+                        .collect::<Vec<_>>();
+                    assert_eq!(receipts.len(), 3);
+                    assert_ne!(receipts[0], receipts[1]);
+                    assert_ne!(receipts[0], receipts[2]);
+                    assert_ne!(receipts[1], receipts[2]);
                 }
                 "witch" => assert_eq!(
                     read.casting_choice.unwrap().label,
