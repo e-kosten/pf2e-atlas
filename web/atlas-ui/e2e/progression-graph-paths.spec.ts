@@ -27,7 +27,18 @@ test("a prerequisite drawn between two archetype members also counts from the re
   await drawGraph(page, pool, dedication);
   await drawGraph(page, "Aldori Parry", pool);
   await drawGraph(page, "Aldori Riposte", pool);
+  // Find can only see drawn cards. Finding a card in the other branch
+  // selects it without adding its still-undrawn prerequisite relationship.
+  await closeQuick(page);
+  const previous = page.getByRole("button", { name: "Previous view" });
+  await card(page, "Aldori Parry").press("/");
+  const find = page.getByRole("textbox", { name: "Find drawn cards" });
+  await find.fill("Aldori Riposte");
+  await find.press("Enter");
+  await expect(card(page, "Aldori Riposte")).toHaveAttribute("aria-pressed", "true");
+  await expect(previous).toBeEnabled();
   await drawGraph(page, "Aldori Parry", "Aldori Riposte");
+  await expect(previous).toBeDisabled();
   const picker = await openQuick(page, "Aldori Parry");
   await expect(picker.getByText(dedication, { exact: true })).toBeVisible();
   await expect(picker.getByText("Aldori Riposte", { exact: true })).toHaveCount(0);

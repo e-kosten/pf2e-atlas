@@ -1,6 +1,7 @@
 export { prepareProgressionGraph } from "./progressionGraphSession";
 import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import type { ListTarget } from "./ProgressionListLayout";
+import { useGraphViews } from "./useGraphViews";
 import { useProgressionGraphInspector } from "./useProgressionGraphInspector";
 import { ProgressionPoolLevel } from "./ProgressionLevelPicker";
 import { ProgressionControls } from "./progressionContext";
@@ -294,6 +295,7 @@ function GraphWorkspace({
     activeBody,
   );
   const { frame, selected, connector, relationship, layoutRequest } = graph;
+  const views = useGraphViews(visit, frame?.layout);
   const [hidden, setHidden] = useState(false);
   const picker = useQuickPicker(graph);
   const generation =
@@ -1031,6 +1033,8 @@ function GraphWorkspace({
 
   const canvas = (
     <ProgressionGraphCanvas
+      views={views}
+      dedicated={!!workspace || placement.fullscreen}
       layout={layout}
       orientation={frame.orientation}
       frameVersion={frame.version}

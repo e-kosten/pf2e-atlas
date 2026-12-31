@@ -7,6 +7,7 @@ import { graphSubject, isJoin } from "./progressionGraphModel";
 
 // The removal checkbox and quick-add button are siblings of the card button.
 export function cardIdForControl(control: HTMLElement) {
+  if (control.closest(".progression-graph__remove-group")) return;
   return control
     .closest("[data-slot], .progression-graph__node")
     ?.querySelector<HTMLElement>("[data-graph-node]")?.dataset.graphNode;

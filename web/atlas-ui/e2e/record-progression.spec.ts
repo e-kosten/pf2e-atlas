@@ -1,4 +1,10 @@
-import { closeQuick, openQuick, drawGraph, graphCard } from "./progressionGraph";
+import {
+  graphCamera,
+  closeQuick,
+  openQuick,
+  drawGraph,
+  graphCard,
+} from "./progressionGraph";
 import {
   catalogOffer,
   catalogOptions,
@@ -173,13 +179,6 @@ function graphConnection(scope: Page | Locator, name: RegExp) {
   return scope
     .getByRole("list", { name: "Graph connections" })
     .getByRole("button", { name });
-}
-
-function graphCamera(canvas: Locator) {
-  return canvas.locator(".x6-graph-svg-viewport").evaluate((drawing) => {
-    const { a, e, f } = new DOMMatrix(drawing.getAttribute("transform") ?? undefined);
-    return { zoom: a, x: e, y: f };
-  });
 }
 
 function drawingFits(canvas: Locator) {
@@ -6383,5 +6382,113 @@ test("Read cancels an embedded pending tab even when returning to the same visit
     ).toBeVisible();
   } finally {
     release.resolve();
+  }
+});
+
+test("routes wheel input to the reader or the fullscreen camera and honors the next scroll preference", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1100, height: 580 });
+  await page.goto(
+    `/records/${WERECREATURE}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+  );
+  const canvas = page.locator(".progression-graph__viewport:visible");
+  const root = graphCard(page, "Werecreature Dedication");
+  await root.hover();
+  const before = await graphCamera(canvas);
+  const y = async () => (await canvas.boundingBox())!.y;
+  const start = await y();
+  await page.mouse.wheel(0, 80);
+  await expect.poll(y).toBeLessThan(start);
+  expect(await graphCamera(canvas)).toEqual(before);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  await page.setViewportSize({ width: 1440, height: 860 });
+  await button("Open fullscreen graph").click();
+  await root.hover();
+  const full = await graphCamera(canvas);
+  const top = await y();
+  await page.mouse.wheel(32, -60);
+  await expect
+    .poll(() => graphCamera(canvas))
+    .toEqual({ ...full, x: full.x - 32, y: full.y + 60 });
+  expect(await y()).toBe(top);
+  await button("Graph controls and shortcuts").click();
+  const help = page.getByRole("dialog", { name: "Graph controls and shortcuts" });
+  await help.getByRole("radio", { name: /Mouse/ }).check();
+  await page.keyboard.press("Escape");
+  await expect(help).toBeHidden();
+  await expect(button("Graph controls and shortcuts")).toBeFocused();
+  const bounds = (await canvas.boundingBox())!;
+  const from = await graphCamera(canvas);
+  await page.mouse.move(bounds.x + 70, bounds.y + 86);
+  await page.mouse.wheel(0, -60);
+  await expect
+    .poll(async () => (await graphCamera(canvas)).zoom)
+    .toBeGreaterThan(from.zoom);
+  const zoomed = await graphCamera(canvas);
+  expect((70 - zoomed.x) / zoomed.zoom).toBeCloseTo((70 - from.x) / from.zoom, 0);
+  expect((86 - zoomed.y) / zoomed.zoom).toBeCloseTo((86 - from.y) / from.zoom, 0);
+  await button("Find in graph").click();
+  const input = page.getByRole("textbox", { name: "Find drawn cards" });
+  await input.fill("werecreature");
+  await input.press("Shift+Tab");
+  await expect(button("Graph controls and shortcuts")).toBeFocused();
+  const hint = page.getByRole("tooltip", { name: "Graph controls and shortcuts" });
+  await expect(hint).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(hint).toBeHidden();
+  await expect(input).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(input).toBeHidden();
+  await expect.poll(() => graphCamera(canvas)).toEqual(zoomed);
+  await expect(button("Previous view")).toBeDisabled();
+});
+
+test("one finger scrolls the reader and two fingers pinch the embedded graph", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 390, height: 650 },
+    reducedMotion: "reduce",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(
+      `/records/${WERECREATURE}?record_view=explore&record_tab=progression&record_progression_view=graph`,
+    );
+    const canvas = page.locator(".progression-graph__viewport");
+    await expect(graphCard(page, "Werecreature Dedication")).toBeVisible();
+    await canvas.evaluate((el) => el.scrollIntoView({ block: "center" }));
+    const bounds = (await canvas.boundingBox())!;
+    const x = bounds.x + bounds.width / 2,
+      y = bounds.y + bounds.height / 2;
+    const session = await context.newCDPSession(page);
+    const send = (
+      type: "touchStart" | "touchMove" | "touchEnd",
+      ...touchPoints: { x: number; y: number }[]
+    ) => session.send("Input.dispatchTouchEvent", { type, touchPoints });
+    const start = await graphCamera(canvas);
+    await send("touchStart", { x: x - 32, y }, { x: x + 32, y });
+    await send("touchMove", { x: x - 39, y }, { x: x + 39, y });
+    await send("touchMove", { x: x - 50, y }, { x: x + 50, y });
+    await send("touchEnd");
+    await expect
+      .poll(async () => (await graphCamera(canvas)).zoom)
+      .toBeGreaterThan(start.zoom);
+    const zoomed = await graphCamera(canvas);
+    expect((await canvas.boundingBox())!.y).toBe(bounds.y);
+    await send("touchStart", { x, y });
+    for (let i = 1; i <= 6; i++) await send("touchMove", { x, y: y - 14 * i });
+    await send("touchEnd");
+    await expect
+      .poll(async () => (await canvas.boundingBox())!.y)
+      .toBeLessThan(bounds.y - 20);
+    expect(await graphCamera(canvas)).toEqual(zoomed);
+  } finally {
+    await context.close();
   }
 });

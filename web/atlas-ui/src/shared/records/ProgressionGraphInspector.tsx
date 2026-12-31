@@ -448,9 +448,11 @@ function ConnectionRows({
 export function RemoveGroupConnections({
   groupId,
   heading = false,
+  tabIndex,
 }: {
   groupId: string;
   heading?: boolean;
+  tabIndex?: number;
 }) {
   const { graph, operate } = useGraphEdits();
   const removal = useGraphRemoval();
@@ -469,6 +471,7 @@ export function RemoveGroupConnections({
     <Button
       type="text"
       size="small"
+      tabIndex={tabIndex}
       className={heading ? "progression-graph__remove-group" : undefined}
       disabled={removal?.active || graph.batchPending || !!graph.staleError}
       aria-label={heading ? "Remove " + count + " " + name : "Remove " + name}

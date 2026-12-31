@@ -1,3 +1,4 @@
+import { useGraphInputMode } from "./graphInputPreference";
 import { Graph } from "@antv/x6";
 import { cardHost, cardShape } from "./progressionGraphCardHosts";
 import { zoomTransform } from "d3-zoom";
@@ -15,6 +16,7 @@ import {
   useId,
   useImperativeHandle,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type CSSProperties,
@@ -55,6 +57,18 @@ import {
 } from "./progressionGraphCamera";
 import { cardIdForControl, cardLabel, scheduleFlow } from "./progressionGraphCards";
 import { connectorGeometry, connectorMayCross } from "./progressionGraphConnectors";
+import {
+  GraphNavigation,
+  type NavigationActions,
+  type NavigationCamera,
+} from "./GraphNavigation";
+import type { GraphViews } from "./useGraphViews";
+import {
+  navigationCards,
+  neighbor,
+  centerOf,
+  viewAt,
+} from "./progressionGraphNavigation";
 import { graphSubject } from "./progressionGraphModel";
 import { cardContext, connectionStyles } from "./progressionGraphPresentation";
 import type { GraphOrientation } from "./progressionGraphOrientation";
@@ -72,7 +86,7 @@ export type ProgressionCanvasActions = {
 };
 
 export type ConnectorSelectionOrigin = "pointer" | "keyboard";
-type CameraActions = {
+type CameraActions = NavigationCamera & {
   fit: (initial?: ProgressionNode) => void;
   by: (factor: number) => void;
   reveal: (node: ProgressionNode) => void;
@@ -88,7 +102,6 @@ type CameraActions = {
     before: ProgressionEdge | undefined,
     after: ProgressionEdge,
   ) => void;
-  settle: () => void;
 };
 
 const restoringFocus = new WeakSet<Element>();
@@ -106,6 +119,8 @@ const motionTime = 180;
 const viewportStyle = { "--progression-motion": `${motionTime}ms` } as CSSProperties;
 
 export function ProgressionGraphCanvas({
+  dedicated,
+  views,
   layout,
   orientation,
   frameVersion,
@@ -130,6 +145,8 @@ export function ProgressionGraphCanvas({
 }: {
   follow: FollowGraphEntry;
   selectedRelation?: string;
+  dedicated: boolean;
+  views: GraphViews;
   layout: GraphLayout;
   orientation: GraphOrientation;
   frameVersion: symbol;
@@ -150,6 +167,8 @@ export function ProgressionGraphCanvas({
   onCameraInput: () => void;
   onExpansionOverflow: (offscreen: boolean) => void;
 }) {
+  const mode = useGraphInputMode();
+  const input = useEffectEvent(() => ({ dedicated, mode }));
   const host = useRef<HTMLDivElement>(null);
   const drawing = useRef<HTMLDivElement>(null);
   const graph = useRef<Graph>(null);
@@ -167,12 +186,22 @@ export function ProgressionGraphCanvas({
   const graphControls = useRef<HTMLDivElement>(null);
   const focusedControl = useRef<HTMLButtonElement>(null);
   const skipConnectionReveal = useRef(false);
+  const cards = useMemo(() => navigationCards(layout), [layout]);
+  const { activeCard, setActiveCard } = views;
+  const current =
+    cards.find((card) => card.id === activeCard) ??
+    cards.find((card) => card.id === selected) ??
+    cards[0];
   const [rovingId, setRovingId] = useState<string>();
   const [focusedEdgeId, setFocusedEdgeId] = useState<string>();
   const [firstVisibleEdgeId, setFirstVisibleEdgeId] = useState<string>();
   const [portals, setPortals] = useState(new Map<string, HTMLElement>());
   const saveCamera = useEffectEvent(onCamera);
-  const registerInput = useEffectEvent(onCameraInput);
+  const navigation = useRef<NavigationActions>(null);
+  const registerInput = useEffectEvent(() => {
+    navigation.current?.interrupt();
+    onCameraInput();
+  });
   const [line, setLine] = useState<{
     edge: ProgressionEdge;
     version: symbol;
@@ -313,6 +342,7 @@ export function ProgressionGraphCanvas({
       element,
       instance,
       drawing: () => renderedGraph.current,
+      input,
       registerInput: () => registerInput(),
       selectConnector: (id, point) => selectConnector(id, "pointer", point),
       reportCamera,
@@ -325,6 +355,7 @@ export function ProgressionGraphCanvas({
       if (painted) {
         const viewport = { x: transform.x, y: transform.y, zoom: transform.k };
         saveCamera({ viewport, painted }, settled);
+        navigation.current?.report(viewport, viewportSize(), settled);
       }
       // Keep the camera current during a gesture, but only rebuild branch
       // availability and the keyboard entry point once movement ends.
@@ -378,11 +409,47 @@ export function ProgressionGraphCanvas({
       if (next.x !== view.x || next.y !== view.y) move(next);
     }
     camera.current = {
+      read() {
+        const size = viewportSize(),
+          viewport = currentView();
+        return { viewport, size, center: centerOf(viewport, size) };
+      },
+      position(center, live) {
+        const view = viewAt(center, viewportSize());
+        if (live) move(view, true);
+        else restore(view);
+      },
+      preview(node, height) {
+        const size = viewportSize();
+        const view = focusGraphCard(node, {
+          ...size,
+          height: Math.max(1, size.height - height),
+        });
+        restore(view);
+      },
       fit,
       by,
       reveal(node) {
         const view = currentView();
-        translate(view, revealGraphCard(node, viewportSize(), view));
+        const size = viewportSize();
+        let next = revealGraphCard(node, size, view);
+        // Keyboard navigation should not put a focused card under the map.
+        const map =
+          element.parentElement?.querySelector<SVGSVGElement>(".progression-map");
+        if (map && map.checkVisibility({ visibilityProperty: true })) {
+          const corner = map.getBoundingClientRect();
+          const host = element.getBoundingClientRect();
+          const right = next.x + (node.position.x + node.size.width) * next.zoom;
+          const bottom = next.y + (node.position.y + node.size.height) * next.zoom;
+          if (right > corner.left - host.left && bottom > corner.top - host.top) {
+            next = revealGraphCard(
+              node,
+              { ...size, height: Math.max(1, corner.top - host.top) },
+              next,
+            );
+          }
+        }
+        translate(view, next);
       },
       focus(node) {
         restore(focusGraphCard(node, viewportSize()));
@@ -458,6 +525,7 @@ export function ProgressionGraphCanvas({
         }
         previousSize = size;
       }
+      navigation.current?.report(currentView(), size, true);
       refreshVisibility();
     }
     // The heading buttons are portaled into X6. Listen on the DOM viewport
@@ -491,12 +559,18 @@ export function ProgressionGraphCanvas({
         translate(view, next);
       }
     }
+    function trackActiveCard({ target }: FocusEvent) {
+      const id = target instanceof HTMLElement && cardIdForControl(target);
+      if (id) setActiveCard(id);
+    }
+    element.addEventListener("focusin", trackActiveCard);
     element.addEventListener("focusin", revealHeading);
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
     const edges = renderedEdges.current;
     return () => {
+      element.removeEventListener("focusin", trackActiveCard);
       element.removeEventListener("focusin", revealHeading);
       detach();
       observer.disconnect();
@@ -509,7 +583,7 @@ export function ProgressionGraphCanvas({
       edges.clear();
       instance.dispose();
     };
-  }, []);
+  }, [setActiveCard]);
 
   useLayoutEffect(() => {
     const instance = graph.current!;
@@ -742,12 +816,96 @@ export function ProgressionGraphCanvas({
     }
   }
 
-  function adjustCamera(action: (controls: CameraActions) => void) {
+  function adjustCamera(action: (controls: CameraActions) => void, jump = false) {
     const controls = camera.current;
     if (!controls) return;
+    navigation.current?.interrupt();
     onCameraInput();
+    const from = controls.read().center;
     action(controls);
+    if (jump) views.remember(from, controls.read().center);
   }
+  function fit() {
+    adjustCamera((controls) => controls.fit(), true);
+  }
+  function focusSelected() {
+    adjustCamera((controls) => {
+      if (connector) controls.focusConnector(connector, layout);
+      else {
+        const node = displayedCard(layout, selected);
+        if (node) controls.focus(node);
+      }
+    }, true);
+  }
+  function cardButton(id: string) {
+    return host.current?.querySelector<HTMLButtonElement>(
+      `[data-graph-node="${CSS.escape(id)}"]`,
+    );
+  }
+  function choose(id: string) {
+    const button = cardButton(id);
+    if (!button) return;
+    restoreGraphCardFocus(button);
+    onSelect(id);
+  }
+
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    const { target, key } = event;
+    if (
+      event.defaultPrevented ||
+      event.isComposing ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.altKey ||
+      (event.shiftKey && key !== "+") ||
+      !(target instanceof HTMLButtonElement)
+    )
+      return;
+    if (target.closest("[data-card-menu-open]")) return;
+    const id = target.dataset.graphNode;
+    if (!id && !target.dataset.graphConnection && !target.dataset.quickFor) return;
+    if (id && (key.startsWith("Arrow") || key === "[" || key === "]")) {
+      event.preventDefault();
+      const next = neighbor(cards, id, key);
+      if (next) cardButton(next)?.focus({ preventScroll: true });
+      return;
+    }
+    if (event.repeat && key !== "+" && key !== "-") return;
+    switch (key.toLowerCase()) {
+      case "a": {
+        if (!id) return;
+        host.current
+          ?.querySelector<HTMLButtonElement>(`[data-quick-for="${CSS.escape(id)}"]`)
+          ?.click();
+        break;
+      }
+      case "0":
+        fit();
+        break;
+      case "f":
+        focusSelected();
+        break;
+      case "m":
+        navigation.current?.toggleMap();
+        break;
+      case "/":
+        navigation.current?.openFind();
+        break;
+      case "+":
+      case "-":
+        adjustCamera((c) => c.by(key === "+" ? 1.2 : 1 / 1.2));
+        break;
+      default:
+        return;
+    }
+    event.preventDefault();
+  });
+  useLayoutEffect(() => {
+    const viewport = host.current!;
+    const handle = (event: KeyboardEvent) => onKey(event);
+    viewport.addEventListener("keydown", handle);
+    return () => viewport.removeEventListener("keydown", handle);
+  }, []);
 
   return (
     <>
@@ -772,29 +930,35 @@ export function ProgressionGraphCanvas({
             <PaneIconButton
               label="Fit View"
               icon={<Maximize size={15} />}
-              onClick={() => adjustCamera((controls) => controls.fit())}
+              onClick={fit}
             />
             <PaneIconButton
               label="Focus selected"
               icon={<LocateFixed size={15} />}
-              onClick={() =>
-                adjustCamera((controls) => {
-                  if (connector) {
-                    controls.focusConnector(connector, layout);
-                  } else {
-                    const node = displayedCard(layout, selected);
-                    if (node) controls.focus(node);
-                  }
-                })
-              }
+              onClick={focusSelected}
             />
           </div>
           {layoutControl}
+          <GraphNavigation
+            ref={navigation}
+            host={host}
+            camera={camera}
+            views={views}
+            dedicated={dedicated}
+            cards={cards}
+            selected={selected}
+            layout={layout}
+            connector={connector}
+            select={choose}
+            registerInput={onCameraInput}
+            restoreCardFocus={restoreGraphCardFocus}
+          />
         </div>
         {toolbar}
       </div>
       <div
         className="progression-graph__viewport"
+        data-dedicated={dedicated || undefined}
         data-orientation={orientation}
         ref={host}
         style={viewportStyle}
@@ -863,6 +1027,8 @@ export function ProgressionGraphCanvas({
               <ProgressionSchedule
                 id={node.id}
                 group={node.data}
+                activeCard={current?.id}
+                tabIndex={current?.group === node.id ? 0 : -1}
                 orientation={orientation}
                 selected={selected}
                 highlight={highlight?.nodes}
@@ -872,6 +1038,7 @@ export function ProgressionGraphCanvas({
                 onSelect={onSelect}
                 reveal={(id) => {
                   const slot = displayedCard(layout, id);
+                  onCameraInput();
                   if (slot) camera.current?.reveal(slot);
                 }}
               />
@@ -890,13 +1057,18 @@ export function ProgressionGraphCanvas({
               >
                 <div className="progression-graph__choice-heading">
                   <strong>{node.data.label}</strong>
-                  <RemoveGroupConnections groupId={node.id} heading />
+                  <RemoveGroupConnections
+                    groupId={node.id}
+                    heading
+                    tabIndex={current?.group === node.id ? 0 : -1}
+                  />
                 </div>
                 {node.data.members.map(({ id, item, relation }) => {
                   return (
                     <ProgressionCard
                       key={id}
                       compact
+                      tabIndex={current?.id === id ? 0 : -1}
                       node={{
                         id,
                         data: item,
@@ -926,6 +1098,7 @@ export function ProgressionGraphCanvas({
               </div>
             ) : (
               <ProgressionCard
+                tabIndex={current?.id === node.id ? 0 : -1}
                 node={{ id: node.id, data: node.data, ariaLabel: node.ariaLabel }}
                 selected={selected === node.id}
                 endpoint={
@@ -961,6 +1134,8 @@ export function ProgressionGraphCanvas({
 function ProgressionSchedule({
   id,
   group,
+  activeCard,
+  tabIndex,
   orientation,
   selected,
   highlight,
@@ -972,6 +1147,8 @@ function ProgressionSchedule({
 }: {
   id: string;
   group: DrawnGroup;
+  activeCard?: string;
+  tabIndex: number;
   orientation: GraphOrientation;
   selected: string;
   highlight?: Set<string>;
@@ -992,11 +1169,12 @@ function ProgressionSchedule({
       <div className="progression-graph__schedule-heading">
         {group.label}
         <span className="progression-graph__by-level">By level</span>
-        <RemoveGroupConnections groupId={id} heading />
+        <RemoveGroupConnections groupId={id} heading tabIndex={tabIndex} />
       </div>
       <div className="progression-graph__slots">
         {group.members.map(({ id: slot, item, relation }) => {
           const active = selected === slot;
+          const order = slot === activeCard ? 0 : -1;
           const endpoint =
             highlight?.has(slot) ||
             connector?.fromRow === slot ||
@@ -1012,6 +1190,7 @@ function ProgressionSchedule({
               onFocus={(event) => {
                 if (
                   event.currentTarget.contains(event.target) &&
+                  !restoringFocus.has(event.target) &&
                   event.target.matches(":focus-visible")
                 )
                   reveal(slot);
@@ -1021,6 +1200,7 @@ function ProgressionSchedule({
                 <button
                   type="button"
                   className="progression-graph__slot-level"
+                  tabIndex={order}
                   data-graph-node={slot}
                   title={item.label}
                   aria-label={item.label}
@@ -1030,8 +1210,8 @@ function ProgressionSchedule({
                   {item.offerMaximum}
                 </button>
               </CardMenu>
-              <QuickAdd id={slot} label={item.label} />
-              <GraphRemovalCheck id={slot} label={item.label} />
+              <QuickAdd tabIndex={order} id={slot} label={item.label} />
+              <GraphRemovalCheck tabIndex={order} id={slot} label={item.label} />
             </div>
           );
         })}
@@ -1043,6 +1223,7 @@ function ProgressionSchedule({
 function ProgressionCard({
   node: { id, ariaLabel, data },
   compact = false,
+  tabIndex,
   selected,
   endpoint,
   connectionFocus,
@@ -1050,6 +1231,7 @@ function ProgressionCard({
   onFocus,
 }: {
   compact?: boolean;
+  tabIndex: number;
   node: { id: string; ariaLabel: string; data: GraphItem };
   selected: boolean;
   endpoint: boolean;
@@ -1067,7 +1249,7 @@ function ProgressionCard({
       data-kind={data.kind}
       onFocus={(event) => {
         if (
-          event.target instanceof HTMLButtonElement &&
+          event.target instanceof HTMLElement &&
           event.currentTarget.contains(event.target)
         )
           onFocus?.(event);
@@ -1081,6 +1263,7 @@ function ProgressionCard({
         <button
           type="button"
           className="progression-graph__card"
+          tabIndex={tabIndex}
           data-graph-node={id}
           aria-label={ariaLabel}
           aria-describedby={summary ? descriptionId : undefined}
@@ -1104,10 +1287,10 @@ function ProgressionCard({
           )}
         </button>
       </CardMenu>
-      <GraphRemovalCheck id={id} label={data.label} />
+      <GraphRemovalCheck tabIndex={tabIndex} id={id} label={data.label} />
       {hasDirections && (
         <div className="progression-graph__directions">
-          <QuickAdd id={id} label={data.label} />
+          <QuickAdd tabIndex={tabIndex} id={id} label={data.label} />
         </div>
       )}
     </div>

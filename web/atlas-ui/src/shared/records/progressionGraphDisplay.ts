@@ -514,6 +514,12 @@ function displayIndex(layout: GraphLayout) {
   return index;
 }
 
+export function drawnCards(layout: GraphLayout) {
+  return [...displayIndex(layout).cards.values()].filter(
+    (node): node is ProgressionNode & { data: GraphItem } => node.data.kind !== "group",
+  );
+}
+
 export function displayedCard(layout: GraphLayout, id: string) {
   return displayIndex(layout).cards.get(id);
 }

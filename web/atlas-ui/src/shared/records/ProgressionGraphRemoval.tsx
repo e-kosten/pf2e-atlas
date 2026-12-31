@@ -127,7 +127,15 @@ export function GraphRemovalButton() {
   );
 }
 
-export function GraphRemovalCheck({ id, label }: { id: string; label: string }) {
+export function GraphRemovalCheck({
+  id,
+  label,
+  tabIndex,
+}: {
+  id: string;
+  label: string;
+  tabIndex: number;
+}) {
   const mode = useGraphRemoval();
   if (!mode?.active || !mode.eligible(id)) return null;
   return (
@@ -139,6 +147,7 @@ export function GraphRemovalCheck({ id, label }: { id: string; label: string }) 
           WebKit. Keep the check and its native hit target in one box. */}
       <input
         type="checkbox"
+        tabIndex={tabIndex}
         checked={!!mode.selected?.has(id)}
         disabled={mode.pending}
         aria-label={"Select " + label + " for removal"}

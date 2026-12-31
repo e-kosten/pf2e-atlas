@@ -67,10 +67,11 @@ export function CardMenu({
 }) {
   const { graph, operate } = useGraphEdits();
   const { frame } = graph;
+  const removal = useGraphRemoval();
   const [card, setCard] = useState<HTMLButtonElement>();
   const trigger = useRef<HTMLDivElement>(null);
   const item = frame?.canvas.items.get(id);
-  if (!frame || !item) return children;
+  if (!frame || !item || removal?.active) return children;
   const allowRemove = graph.removable(id);
   const entries = [
     ...extra.map(({ key, label }) => ({ key, label })),
@@ -92,6 +93,7 @@ export function CardMenu({
     items: entries,
     onClick: ({ key }: { key: string }) => {
       const element = card ?? trigger.current?.querySelector("button");
+      if (card) card.focus({ preventScroll: true });
       if (element) run(key, element);
     },
   };
@@ -112,6 +114,7 @@ export function CardMenu({
     <>
       <div
         className="progression-graph__card-menu"
+        data-card-menu-open={card ? "" : undefined}
         onClickCapture={card ? () => setCard(undefined) : undefined}
         onContextMenu={(event) => {
           event.preventDefault();
@@ -150,12 +153,23 @@ export function CardMenu({
       {card && (
         <Dropdown
           open
+          // eslint-disable-next-line jsx-a11y/no-autofocus -- Arrow keys belong to the menu the user just opened.
+          autoFocus
           onOpenChange={(open) => {
             if (!open) setCard(undefined);
           }}
           trigger={["click"]}
           getPopupContainer={host}
-          menu={menu}
+          menu={{
+            ...menu,
+            onKeyDown: (event) => {
+              if (event.key !== "Escape") return;
+              event.preventDefault();
+              event.stopPropagation();
+              setCard(undefined);
+              card.focus({ preventScroll: true });
+            },
+          }}
         >
           <GraphActionAnchor anchor={card} />
         </Dropdown>
@@ -164,7 +178,15 @@ export function CardMenu({
   );
 }
 
-export function QuickAdd({ id, label }: { id: string; label: string }) {
+export function QuickAdd({
+  id,
+  label,
+  tabIndex,
+}: {
+  id: string;
+  label: string;
+  tabIndex?: number;
+}) {
   const { graph, picker, focusEndpoint } = useGraphEdits();
   const descriptionId = useId();
   const removal = useGraphRemoval();
@@ -185,6 +207,7 @@ export function QuickAdd({ id, label }: { id: string; label: string }) {
     <>
       <button
         className="progression-graph__quick"
+        tabIndex={tabIndex}
         data-quick-for={id}
         type="button"
         ref={button}

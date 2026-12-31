@@ -6,6 +6,7 @@ import {
   drawGraph,
   followPeer,
   graphCard,
+  graphCamera,
   openQuick,
   quickEntry,
 } from "./progressionGraph";
@@ -3270,3 +3271,90 @@ for (const delayed of ["declared_grants", "outcomes"]) {
     }
   });
 }
+
+test("navigation keeps focus across toolbar widths and restores the camera after fullscreen", async ({
+  page,
+}) => {
+  await page.goto(
+    "/characters/progression?record=classes%3A8zn3cD6GSmoo1LW4&view=graph",
+  );
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const canvas = page.locator(".progression-graph__viewport:visible");
+  const help = "Graph controls and shortcuts";
+  const more = button("Graph navigation");
+  await button(help).focus();
+  await page.setViewportSize({ width: 390, height: 720 });
+  await expect(more).toBeFocused();
+  await more.press("Enter");
+  await expect(page.getByRole("menuitem", { name: "Find in graph" })).toBeFocused();
+  await page.keyboard.press("ArrowDown");
+  await expect(page.getByRole("menuitem", { name: "Show minimap" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: help }).click();
+  const dialog = page.getByRole("dialog", { name: help });
+  await expect(dialog).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toBeHidden();
+  await expect(more).toBeFocused();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await expect(button("Find in graph")).toBeFocused();
+  const root = graphCard(page, "Fighter");
+  await root.hover();
+  const initial = await graphCamera(canvas);
+  await page.mouse.wheel(42, 63);
+  await expect
+    .poll(() => graphCamera(canvas))
+    .toEqual({ ...initial, x: initial.x - 42, y: initial.y - 63 });
+  await button("Focus selected").click();
+  const previous = button("Previous view");
+  await expect(previous).toBeEnabled();
+  await button("Open fullscreen graph").click();
+  await expect(previous).toBeEnabled();
+  await previous.click();
+  await expect(previous).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(button("Open fullscreen graph")).toBeVisible();
+  await expect
+    .poll(() => graphCamera(canvas))
+    .toEqual({ ...initial, x: initial.x - 42, y: initial.y - 63 });
+});
+
+test("a short touch workspace keeps navigation and graph actions in two rows", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await browser.newContext({
+    baseURL,
+    hasTouch: true,
+    isMobile: true,
+    viewport: { width: 320, height: 550 },
+    reducedMotion: "reduce",
+  });
+  try {
+    const page = await context.newPage();
+    await page.goto(
+      "/characters/progression?record=classes%3A8zn3cD6GSmoo1LW4&view=graph",
+    );
+    const button = (name: string) => page.getByRole("button", { name, exact: true });
+    const top = async (name: string) => (await button(name).boundingBox())!.y;
+    await expect(button("Graph navigation")).toBeVisible();
+    expect(
+      Math.abs((await top("Graph navigation")) - (await top("Zoom In"))),
+    ).toBeLessThan(4);
+    expect(
+      Math.abs((await top("Open fullscreen graph")) - (await top("Jump to details"))),
+    ).toBeLessThan(4);
+    await button("Graph navigation").tap();
+    await page.getByRole("menuitem", { name: "Show minimap" }).tap();
+    const map = page.getByRole("group", { name: "Graph minimap" });
+    await expect(map).toBeInViewport({ ratio: 0.98 });
+    await map.tap({ position: { x: 15, y: 15 } });
+    await button("Graph navigation").tap();
+    await page.getByRole("menuitem", { name: "Hide minimap" }).tap();
+    await expect(map).toBeHidden();
+  } finally {
+    await context.close();
+  }
+});
