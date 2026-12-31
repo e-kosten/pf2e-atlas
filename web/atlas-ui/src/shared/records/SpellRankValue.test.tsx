@@ -71,9 +71,15 @@ describe("SpellRankValue", () => {
     const marker = screen.getByRole("button", {
       name: /Heightening details for Damage: 10d6 fire/,
     });
-    marker.focus();
-    fireEvent.mouseEnter(marker);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    vi.useFakeTimers();
+    try {
+      marker.focus();
+      fireEvent.mouseEnter(marker);
+      await act(() => vi.advanceTimersByTimeAsync(500));
+      expect(screen.queryByRole("dialog")).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
     fireEvent.click(marker);
     expect(await screen.findByRole("dialog")).toHaveTextContent("6d6 fire");
     const explanation = screen.getByRole("dialog");

@@ -46,6 +46,7 @@ it("explains changed source statistics while keeping unchanged facts and qualifi
     </ConfigProvider>,
   );
   expect(screen.getByText("Use your own modifier if higher.")).toBeVisible();
+  expect(screen.getByText("30 feet")).toBeVisible();
   expect(screen.queryByRole("button", { name: /Speed/ })).toBeNull();
   fireEvent.click(
     screen.getByRole("button", {
@@ -75,7 +76,11 @@ it("does not substitute zero or apply an explanation to an unavailable fact", ()
   expect(screen.queryByText("0")).toBeNull();
 });
 it("keeps an unavailable rank preview distinct from an empty collection", () => {
-  render(
+  const view = render(<SpellEffectPreview view={{ ...preview, facts: [] }} />);
+  expect(
+    screen.getByRole("region", { name: "Rank 4 statistics" }),
+  ).toBeEmptyDOMElement();
+  view.rerender(
     <SpellEffectPreview
       view={{
         ...preview,
@@ -85,7 +90,7 @@ it("keeps an unavailable rank preview distinct from an empty collection", () => 
     />,
   );
   expect(screen.getByRole("status")).toHaveTextContent(
-    "Rank 4 statistics unavailable.",
+    "Rank 4 statistics unavailable. The choice depends on the caster's conditions.",
   );
 });
 

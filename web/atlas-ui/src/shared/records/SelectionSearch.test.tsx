@@ -1,5 +1,5 @@
 import { renderWithAtlas as render } from "../../test/render";
-import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { SearchProfileProvider } from "../../test/SearchProfileProvider";
 import { navigateDestination } from "../../app/navigation";
 import { SelectionSearch } from "./SelectionSearch";
@@ -11,15 +11,22 @@ vi.mock("../../app/navigation", async (importOriginal) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const original = Object.getOwnPropertyDescriptor(Range.prototype, "getClientRects");
   // JSDOM supplies ranges and selection, but no text layout.
   Object.defineProperty(Range.prototype, "getClientRects", {
     configurable: true,
     value: () => [new DOMRect(40, 100, 120, 20)],
   });
+  return () => {
+    if (original) Object.defineProperty(Range.prototype, "getClientRects", original);
+    else Reflect.deleteProperty(Range.prototype, "getClientRects");
+  };
 });
 afterEach(() => {
   cleanup();
   window.getSelection()?.removeAllRanges();
+  vi.useRealTimers();
 });
 
 function preview(dialog = false) {
@@ -34,6 +41,7 @@ function preview(dialog = false) {
       <div contentEditable suppressContentEditableWarning>
         Editable draft
       </div>
+      <p>End of reading</p>
     </article>
   );
   return render(
@@ -63,8 +71,16 @@ function select(element: Element, end = element) {
     document.dispatchEvent(new Event("selectionchange"));
   });
 }
-const searchAction = () => screen.findByRole("link", { name: "Search Atlas" });
-const settled = () => act(() => new Promise((resolve) => setTimeout(resolve, 230)));
+// Advance past the reader's selection debounce without waiting on wall time.
+async function settled(ms = 230) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+async function searchAction() {
+  await settled();
+  return screen.getByRole("link", { name: "Search Atlas" });
+}
 
 it("keeps native Find matches quiet and offers the same text when selected by hand", async () => {
   preview();
@@ -145,14 +161,13 @@ it("waits for the drag to finish and replaces the query on a later selection", a
   fireEvent.pointerUp(document);
   await searchAction();
   select(screen.getByRole("heading", { name: "Reference" }));
-  await waitFor(() =>
-    expect(
-      new URL(
-        screen.getByRole("link", { name: "Search Atlas" }).getAttribute("href")!,
-        "http://localhost",
-      ).searchParams.get("q"),
-    ).toBe("Reference"),
-  );
+  await settled();
+  expect(
+    new URL(
+      screen.getByRole("link", { name: "Search Atlas" }).getAttribute("href")!,
+      "http://localhost",
+    ).searchParams.get("q"),
+  ).toBe("Reference");
 });
 
 it.each(["Outside reading", "Editable draft"])(
@@ -170,6 +185,12 @@ it.each(["Outside reading", "Editable draft"])(
 it("ignores a selection crossing reading scopes or an editable control", async () => {
   preview();
   select(screen.getByText("Fire & ice?"), screen.getByText("Outside reading"));
+  await settled();
+  expect(screen.queryByRole("link", { name: "Search Atlas" })).not.toBeInTheDocument();
+  select(screen.getByText("End of reading"), screen.getByText("Outside reading"));
+  await settled();
+  expect(screen.queryByRole("link", { name: "Search Atlas" })).not.toBeInTheDocument();
+  select(screen.getByRole("heading"), screen.getByText("End of reading"));
   await settled();
   expect(screen.queryByRole("link", { name: "Search Atlas" })).not.toBeInTheDocument();
   select(screen.getByRole("heading"), screen.getByText("Editable draft"));
@@ -236,11 +257,10 @@ it.each(["scroll", "resize", "pointerdown", "clear"])(
       act(() => window.getSelection()?.removeAllRanges());
       fireEvent(document, new Event("selectionchange"));
     }
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("link", { name: "Search Atlas" }),
-      ).not.toBeInTheDocument(),
-    );
+    await settled();
+    expect(
+      screen.queryByRole("link", { name: "Search Atlas" }),
+    ).not.toBeInTheDocument();
   },
 );
 
@@ -254,21 +274,20 @@ it("offers no action in disabled reading content and hides an existing action wh
   article.removeAttribute("data-selection-search-disabled");
   select(screen.getByText("Fire & ice?"));
   await searchAction();
-  act(() => article.setAttribute("data-selection-search-disabled", "true"));
-  await waitFor(() =>
-    expect(
-      screen.queryByRole("link", { name: "Search Atlas" }),
-    ).not.toBeInTheDocument(),
-  );
+  await act(async () => {
+    article.setAttribute("data-selection-search-disabled", "true");
+  });
+  expect(screen.queryByRole("link", { name: "Search Atlas" })).not.toBeInTheDocument();
 });
 
 it("positions the initial action after a reader's queued layout scroll", async () => {
   preview();
   select(screen.getByText("Fire & ice?"));
   fireEvent.scroll(screen.getByRole("article"));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  await settled(120);
   fireEvent.scroll(screen.getByRole("article"));
-  await act(() => new Promise((resolve) => setTimeout(resolve, 120)));
+  await settled(120);
+  expect(screen.queryByRole("link", { name: "Search Atlas" })).not.toBeInTheDocument();
   fireEvent.scroll(screen.getByRole("article"));
   expect(await searchAction()).toBeInTheDocument();
 });
