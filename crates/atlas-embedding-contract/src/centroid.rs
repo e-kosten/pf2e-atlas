@@ -60,17 +60,9 @@ mod tests {
             [0.1, 0.9, -0.2],
             [-0.8, 0.7, 0.2],
         ];
-        // Independent frozen recipe: normalize each ordered chunk in f64, sum,
-        // then normalize the ordered sum. Repeated chunks keep their full weight.
-        let mut sum = [0f64; 3];
-        for v in vectors {
-            let norm = v.iter().map(|x| f64::from(*x).powi(2)).sum::<f64>().sqrt();
-            for i in 0..3 {
-                sum[i] += f64::from(v[i]) / norm;
-            }
-        }
-        let norm = sum.iter().map(|x| x * x).sum::<f64>().sqrt();
-        let expected = sum.map(|x| ((x / norm) as f32).to_bits());
+        // Reference bits computed with 80-digit precision from the f32 inputs.
+        // Each unit vector contributes once per occurrence, including repeats.
+        let expected = [0x3e3c_c815, 0x3f7a_4a0e, 0xbdce_201e];
         let mut accumulator = super::NormalizedCentroid::new(3).unwrap();
         for v in vectors {
             accumulator.push(&v).unwrap();

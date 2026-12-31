@@ -117,6 +117,14 @@ fn changed_text_context_and_attribution_miss_published_layouts() {
     let original = plain(&text, "Root");
     let previous = layouts(&prepare_embedding_section(&tokenizer, original).unwrap());
     let changed_text = format!("{text}changed");
+    let html = |digest| PassageSection::Html {
+        text: &text,
+        context: "Root",
+        prepared_html_sha256: digest,
+        selection_version: "test/v1",
+        section_ordinal: 4,
+        label: Some("Fever"),
+    };
     for section in [
         plain(&changed_text, "Root"),
         plain(&text, "Renamed root / pack / localized name"),
@@ -134,14 +142,7 @@ fn changed_text_context_and_attribution_miss_published_layouts() {
             section_ordinal: 5,
             label: Some("Fever"),
         },
-        PassageSection::Html {
-            text: &text,
-            context: "Root",
-            prepared_html_sha256: "changed-html",
-            selection_version: "test/v1",
-            section_ordinal: 4,
-            label: Some("Fever"),
-        },
+        html("changed-html"),
     ] {
         assert!(
             reuse_embedding_section(&tokenizer, section, &previous)
@@ -149,6 +150,13 @@ fn changed_text_context_and_attribution_miss_published_layouts() {
                 .is_none()
         );
     }
+    let published = layouts(&prepare_embedding_section(&tokenizer, html("original-html")).unwrap());
+    assert!(!published.is_empty());
+    assert!(
+        reuse_embedding_section(&tokenizer, html("changed-html"), &published)
+            .unwrap()
+            .is_none()
+    );
 }
 
 #[test]
@@ -456,6 +464,10 @@ fn actual_bge_batches_reuse_preserves_attribution_and_utf8() {
         *label = Some("A separately attributed occurrence".to_owned());
     }
     assert_ne!(duplicate.address, units[0].address);
+    assert_eq!(
+        PreparedNativeInput::from(duplicate.clone()).descriptor(),
+        PreparedNativeInput::from(units[0].clone()).descriptor()
+    );
     units.push(duplicate);
     // Attribution remains with the metadata occurrences. The numerical runner
     // receives the one distinct missing input selected by the ingest owner.
@@ -516,7 +528,10 @@ fn lazy_runner_needs_no_assets_until_actual_missing_inference() {
     ));
     assert!(!wrong_runner.is_loaded());
     assert!(
-        runner.infer(&batch, |_| Ok(())).is_err(),
+        matches!(
+            runner.infer(&batch, |_| Ok(())),
+            Err(EmbeddingError::ModelLoadFailed { .. })
+        ),
         "missing input must load verified assets"
     );
     assert_eq!(runner.inferred_inputs(), 0);

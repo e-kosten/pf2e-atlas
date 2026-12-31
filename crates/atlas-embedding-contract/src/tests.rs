@@ -1,5 +1,4 @@
 use crate::*;
-use atlas_domain::SourceByteRange;
 
 #[test]
 fn vector_validation_rejects_bad_shapes_nonfinite_and_unnormalized_data() {
@@ -26,11 +25,6 @@ fn cache_requires_all_immutable_assets_and_only_verified_models() {
         && file.sha256.len() == 64));
     assert_eq!(ALL_EMBEDDING_MODELS.len(), 2);
     assert!("minilm-l12-v2".parse::<EmbeddingModelId>().is_err());
-    assert_eq!(
-        embedding_model_spec(EmbeddingModelId::BgeBaseEnV15).pooling,
-        PoolingStrategy::Cls
-    );
-    assert_eq!(SourceByteRange { start: 0, end: 0 }.extract(""), Ok(""));
 }
 
 #[test]

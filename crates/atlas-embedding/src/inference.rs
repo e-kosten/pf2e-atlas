@@ -572,6 +572,7 @@ mod compatibility_tests {
                     embedder.embed_documents(&texts)
                 }
                 .unwrap();
+                assert_eq!(batch.len(), texts.len(), "{model:?} query={queries}");
                 for (text, batched) in texts.iter().zip(batch) {
                     let single = if queries {
                         embedder.embed_query(text)
@@ -579,6 +580,7 @@ mod compatibility_tests {
                         embedder.embed_document(text)
                     }
                     .unwrap();
+                    assert_eq!(single.len(), 768);
                     assert_eq!(single.len(), batched.len());
                     for (left, right) in single.iter().zip(batched) {
                         assert!(

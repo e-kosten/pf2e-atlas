@@ -508,7 +508,14 @@ records:
         file.tags[1].applicability.any_of[0]
             .foundry_record_types
             .push("futureFamily".into());
-        assert!(super::validate_catalog_file(&file).is_err());
+        assert!(matches!(
+            super::validate_catalog_file(&file),
+            Err(TagValidationError::DuplicateFoundryRecordType {
+                foundry_record_type,
+                clause_index: 0,
+                ..
+            }) if foundry_record_type == "futureFamily"
+        ));
     }
 
     #[test]
@@ -548,15 +555,13 @@ records:
 
         assert_eq!(assignments.records.len(), 2);
         assert_eq!(assignments.records[0].tags.len(), 1);
+        let assigned = &assignments.records[0].tags[0];
+        assert_eq!(assigned.tag_id.as_str(), "problem.counteract_magic");
+        assert_eq!(assigned.evidence.len(), 3);
         assert!(assignments.records[1].tags.is_empty());
-    }
 
-    #[test]
-    fn validates_assignments_against_catalog() {
         let catalog = TagCatalog::new(catalog_file_from_str(CATALOG).expect("catalog parses"))
             .expect("catalog validates");
-        let assignments = assignment_file_from_str(ASSIGNMENTS).expect("assignments parse");
-
         validate_assignments_against_catalog(&assignments, &catalog)
             .expect("assignments reference known tags");
     }
@@ -566,13 +571,11 @@ records:
         let second_catalog = CATALOG
             .replace("problem.counteract_magic", "problem.remove_affliction")
             .replace("Counteract Magic", "Remove Affliction")
-            .replace("counteract_magic", "remove_affliction")
             .replace(
                 "equipment.party_support.defense",
                 "equipment.party_support.mobility",
             )
-            .replace("Defensive Party Support", "Mobility Party Support")
-            .replace("defense_support", "mobility_support");
+            .replace("Defensive Party Support", "Mobility Party Support");
         let catalog = TagCatalog::from_files([
             catalog_file_from_str(CATALOG).expect("first catalog parses"),
             catalog_file_from_str(&second_catalog).expect("second catalog parses"),

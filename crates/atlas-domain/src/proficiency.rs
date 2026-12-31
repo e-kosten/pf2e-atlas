@@ -177,10 +177,18 @@ mod tests {
             Some(ProficiencyState::Untrained)
         );
         assert_eq!(ProficiencyState::Untrained.earned(), None);
-        for n in 1..=4 {
-            let rank = ProficiencyState::from_value(n).unwrap().earned().unwrap();
+        for (n, rank) in [
+            (1, ProficiencyRank::Trained),
+            (2, ProficiencyRank::Expert),
+            (3, ProficiencyRank::Master),
+            (4, ProficiencyRank::Legendary),
+        ] {
+            assert_eq!(
+                ProficiencyState::from_value(n).unwrap().earned(),
+                Some(rank)
+            );
             assert_eq!(rank.value(), n as u8);
-            assert_eq!(rank.preceding().value(), rank.value() - 1);
+            assert_eq!(rank.preceding().value(), n as u8 - 1);
         }
         assert_eq!(ProficiencyState::from_value(5), None);
     }
