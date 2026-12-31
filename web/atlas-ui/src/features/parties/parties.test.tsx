@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { AtlasApiError } from "../../api/apiError";
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,7 +11,7 @@ import {
   within,
 } from "@testing-library/react";
 import { App, ConfigProvider } from "antd";
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { EncounterAddMenu } from "../encounters/EncounterAddMenu";
 import { RouterTestContext } from "../../test/router";
 import { DesktopTabContext, type DesktopTabRuntime } from "../../app/DesktopTabContext";
@@ -44,9 +45,12 @@ const party = {
   ],
 };
 function wrapper({ children }: { children: ReactNode }) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
+  const [client] = useState(
+    () =>
+      new QueryClient({
+        defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+      }),
+  );
   return (
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>
@@ -73,8 +77,7 @@ beforeEach(() => {
   api.getPartyRosters.mockResolvedValue({ parties: [party] });
 });
 afterEach(cleanup);
-it("adds the whole chosen party in one click without a modal or subset fields", async () => {
-  const onAdd = vi.fn().mockResolvedValue(undefined);
+function renderPartyMenu(onAdd: () => Promise<void>) {
   render(
     <EncounterAddMenu
       encounterRevision={9}
@@ -85,6 +88,11 @@ it("adds the whole chosen party in one click without a modal or subset fields", 
     />,
     { wrapper },
   );
+}
+
+it("adds the whole chosen party in one click without a modal or subset fields", async () => {
+  const onAdd = vi.fn().mockResolvedValue(undefined);
+  renderPartyMenu(onAdd);
   expect(api.getPartyRosters).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Add participants" }));
   const item = await screen.findByRole("menuitem", { name: /Campaign.*Aster, Bram/ });
@@ -106,23 +114,9 @@ it("adds the whole chosen party in one click without a modal or subset fields", 
   );
 });
 it("prevents duplicate additions while the write and refresh remain pending", async () => {
-  let finish!: () => void;
-  const onAdd = vi.fn(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  render(
-    <EncounterAddMenu
-      encounterRevision={9}
-      onAddCreature={vi.fn()}
-      onAddPc={vi.fn()}
-      disabled={false}
-      onAdd={onAdd}
-    />,
-    { wrapper },
-  );
+  const write = deferred<void>();
+  const onAdd = vi.fn(() => write.promise);
+  renderPartyMenu(onAdd);
   fireEvent.click(screen.getByRole("button", { name: "Add participants" }));
   const item = await screen.findByRole("menuitem", { name: /Campaign.*Aster, Bram/ });
   await waitFor(() => expect(item).not.toHaveAttribute("aria-disabled", "true"));
@@ -130,31 +124,31 @@ it("prevents duplicate additions while the write and refresh remain pending", as
   fireEvent.click(item);
   expect(onAdd).toHaveBeenCalledTimes(1);
   expect(screen.getByRole("button", { name: "Add participants" })).toBeDisabled();
-  finish();
+  write.resolve();
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Add participants" })).toBeEnabled(),
   );
 });
 it("offers a local read retry when parties cannot load", async () => {
   api.getPartyRosters.mockRejectedValueOnce(new Error("Offline"));
-  render(
-    <EncounterAddMenu
-      encounterRevision={9}
-      onAddCreature={vi.fn()}
-      onAddPc={vi.fn()}
-      disabled={false}
-      onAdd={vi.fn()}
-    />,
-    { wrapper },
-  );
+  const onAdd = vi.fn();
+  renderPartyMenu(onAdd);
   fireEvent.click(screen.getByRole("button", { name: "Add participants" }));
   fireEvent.click(
     await screen.findByRole("menuitem", { name: "Parties could not load. Retry" }),
   );
   await waitFor(() => expect(api.getPartyRosters).toHaveBeenCalledTimes(2));
+  expect(onAdd).not.toHaveBeenCalled();
 });
 
-it("retains the new party name after a failed save and retries the empty roster", async () => {
+it("retains the new party name after a failed save and retries the empty roster", async ({
+  onTestFinished,
+}) => {
+  const { state } = history;
+  const { href } = location;
+  onTestFinished(() => {
+    history.replaceState(state, "", href);
+  });
   api.createParty
     .mockRejectedValueOnce(new Error("Unavailable"))
     .mockResolvedValue({ party_key: "party" });
@@ -173,7 +167,9 @@ it("retains the new party name after a failed save and retries the empty roster"
   expect(name).toHaveValue("My group");
   fireEvent.click(within(dialog).getByRole("button", { name: "Create party" }));
   await waitFor(() => expect(api.createParty).toHaveBeenCalledTimes(2));
-  expect(api.createParty).toHaveBeenLastCalledWith({ name: "My group", members: [] });
+  for (const call of api.createParty.mock.calls)
+    expect(call).toEqual([{ name: "My group", members: [] }]);
+  await waitFor(() => expect(dialog).not.toBeInTheDocument());
 });
 
 it("updates only selected characters during level review", async () => {
@@ -313,19 +309,11 @@ it("keeps one party directory and creation control while the selected roster cha
   api.getParty.mockImplementation(async (key: string) =>
     rosters.find((p) => p.party_key === key),
   );
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  function StableWrapper({ children }: { children: ReactNode }) {
-    return (
-      <QueryClientProvider client={client}>
-        <RouterTestContext>{children}</RouterTestContext>
-      </QueryClientProvider>
-    );
-  }
   const view = render(
     <PartiesWorkspace>
       <PartiesPage />
     </PartiesWorkspace>,
-    { wrapper: StableWrapper },
+    { wrapper },
   );
   const directory = await screen.findByRole("navigation", { name: "Parties" });
   const create = screen.getByRole("button", { name: "New party" });
@@ -349,6 +337,7 @@ it("keeps one party directory and creation control while the selected roster cha
   );
   expect(await screen.findByText("No characters in this party yet.")).toBeVisible();
   expect(screen.getByRole("navigation", { name: "Parties" })).toBe(directory);
+  expect(screen.getByRole("button", { name: "New party" })).toBe(create);
   expect(within(directory).getByRole("link", { name: /Second group/ })).toHaveAttribute(
     "aria-current",
     "page",
@@ -419,6 +408,7 @@ it("restores each desktop tab's own directory after leaving and remounting Parti
   const selectors = directories.map((directory) =>
     directory.querySelector("ul")!.getAttribute("data-scroll-restoration-id"),
   );
+  expect(selectors).toEqual([expect.stringMatching(/\S/), expect.stringMatching(/\S/)]);
   expect(new Set(selectors).size).toBe(2);
   const activeList = directories[1].querySelector("ul")!;
   expect(document.querySelector(`[data-scroll-restoration-id="${selectors[1]}"]`)).toBe(
