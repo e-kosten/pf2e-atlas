@@ -1860,7 +1860,8 @@ pub struct SpellOfferView {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionStepView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    // The router registers the shared offer once instead of traversing its rules for every link.
+    #[cfg_attr(feature = "openapi", schema(no_recursion, nullable = false))]
     pub spell: Option<Box<SpellOfferView>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
