@@ -363,6 +363,42 @@ fn earlier_speaker_narrows_named_awards_without_a_second_picker() {
         assert!(list.direct_options.is_none());
         let mut expected = expected.to_vec();
         expected.sort();
+        let ProgressionResult::Pool(pool) = atlas.record(
+            source,
+            scope.as_deref(),
+            ProgressionRead::Pool {
+                pool: ProgressionPoolId::Access {
+                    access_pool: ProgressionAccessPoolKind::FixedGrants,
+                },
+                offset: 0,
+                include_entry_requirements: true,
+            },
+        ) else {
+            panic!()
+        };
+        assert!(pool.page.next_offset.is_none());
+        let mut members = Vec::new();
+        let mut budgets = std::collections::BTreeSet::new();
+        for route in pool.page.entries.iter().flat_map(|row| &row.routes) {
+            let spell = route.target.as_str();
+            members.push(spell);
+            let award = route.award.as_ref().unwrap();
+            budgets.insert(award.spell_budget.as_ref().unwrap());
+            let title = award.spell_group.as_ref().unwrap();
+            assert!(title.starts_with("Choose 1 ·"), "{title}");
+            let tradition = if green.contains(&spell) {
+                "Primal"
+            } else {
+                "Divine"
+            };
+            assert!(
+                route.notes.iter().any(|note| note == tradition),
+                "{route:?}"
+            );
+        }
+        assert_eq!(budgets.len(), 1);
+        members.sort();
+        assert_eq!(members, expected);
         for page in [
             list.outgoing.unwrap(),
             atlas.graph(source, scope.as_deref(), Outgoing),

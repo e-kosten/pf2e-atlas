@@ -4,7 +4,11 @@ use atlas_domain::{
     DivineFont, PsiCantripRole, Receipt, ReceiptRole, SourceRecordSummary, SpellBenefit,
 };
 
-pub(super) fn group(receipt: &Receipt, timing: atlas_domain::OutcomeTiming) -> Option<String> {
+pub(super) fn group(
+    receipt: &Receipt,
+    timing: atlas_domain::OutcomeTiming,
+    member_tradition: bool,
+) -> Option<String> {
     let SpellBenefit::Rule { rule } = receipt.spell? else {
         return None;
     };
@@ -48,6 +52,7 @@ pub(super) fn group(receipt: &Receipt, timing: atlas_domain::OutcomeTiming) -> O
     if let Some(choice) = choice {
         let tradition = rule
             .tradition()
+            .filter(|_| !member_tradition)
             .map_or(String::new(), |t| format!("{t:?} · "));
         let rank = match (rule.limit, rule.cast_rank) {
             (

@@ -197,8 +197,17 @@ pub(super) fn project<'a, 'r>(
                 {
                     route.notes.push(format!("Available if {text}."));
                 }
+                let member_tradition = receipt.receipt.spell.and_then(|_| {
+                    atlas_record::progression::SpellAdvancementPreparation::member_tradition(
+                        &provider, &target,
+                    )
+                });
+                if let Some(tradition) = member_tradition {
+                    route.notes.push(format!("{tradition:?}"));
+                }
                 route.award = Some(Box::new(award_view(
                     receipt,
+                    member_tradition.is_some(),
                     &page.summaries,
                     &provider,
                     facts,
@@ -347,6 +356,7 @@ pub(super) fn spell_class(provider: &RecordKey) -> Option<&'static str> {
 
 fn award_view(
     award: &Award,
+    member_tradition: bool,
     records: &BTreeMap<RecordKey, atlas_domain::SourceRecordSummary>,
     provider: &RecordKey,
     facts: &[proof::normal::Support],
@@ -389,7 +399,7 @@ fn award_view(
         .as_ref()
         .and_then(|s| super::steps::key(s.budget()).ok());
     ProgressionAwardView {
-        spell_group: spells::group(receipt, award.timing),
+        spell_group: spells::group(receipt, award.timing, member_tradition),
         spell_group_note: spell_selection
             .as_ref()
             .and_then(|s| match s.pool {

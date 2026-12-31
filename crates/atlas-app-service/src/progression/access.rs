@@ -1040,12 +1040,21 @@ fn grant_page<'a>(
     let direction = SourceRelationshipDirection::Outgoing;
     // A schedule can name a target several times in one slot. Group by
     // destination and level before paging, retaining every declaration.
-    let mut rows = grants
-        .map(|grant| AccessRow::grant(grant, direction))
-        .collect::<Vec<_>>();
-    if rows.is_empty() {
+    let mut grants = grants.peekable();
+    if grants.peek().is_none() {
         return Err(unavailable());
     }
+    // The pool still exists if a prior answer removes its last member.
+    // Filter receipts before grouping and paging, just as the graph does.
+    let mut rows = grants
+        .filter(|grant| {
+            projection
+                .graph
+                .contributions
+                .is_none_or(|filter| filter.permits_receipt(&grant.award.receipt))
+        })
+        .map(|grant| AccessRow::grant(grant, direction))
+        .collect::<Vec<_>>();
     rows.sort_by(|a, b| {
         (a.level.unwrap_or(u8::MAX), a.record, &a.id).cmp(&(
             b.level.unwrap_or(u8::MAX),

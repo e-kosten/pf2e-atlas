@@ -257,6 +257,11 @@ pub(super) fn mysteries() -> Option<std::collections::BTreeMap<RecordKey, Vec<St
     )
 }
 impl SpellAdvancementPreparation {
+    /// These traditions belong to individual alternatives, not the shared pick.
+    pub fn member_tradition(provider: &RecordKey, spell: &RecordKey) -> Option<SpellTradition> {
+        source(provider)?.members.get(spell)?.tradition
+    }
+
     /// Resolve the base acquisition feature by the same selector that guards
     /// its lists. A dedication never supplies the class's full schedule.
     pub fn casting_provider(
