@@ -171,9 +171,9 @@ impl SqliteIndexReader {
                 Advancement::Capability(c) if matches!(c.target, Capability::SpellList { .. }) => {}
                 Advancement::Spell(s) => match s.effect {
                     Benefit::RepertoireAdditions { .. } | Benefit::SpellbookAdditions { .. }
-                        if s.archetype.is_some() && occurrence.condition.is_none() =>
+                        if s.archetype.is_some() =>
                     {
-                        additions.push((provider, s));
+                        additions.push((provider, s, &occurrence.condition));
                         continue;
                     }
                     Benefit::Rule { rule } if rule.is_list_pick() => {}
@@ -194,7 +194,7 @@ impl SqliteIndexReader {
             rules.push((provider, PoolSource::Spell { part, step, effect }, spell));
         }
         // A slot by itself never creates a pick. Match only a unique ongoing
-        // addition for the same archetype, casting mode and tradition.
+        // addition at the declared supplier with the same entry, guard, mode and tradition.
         rules.retain_mut(|(provider, _, spell)| {
             let Advancement::Spell(slot) = &spell.advancement else {
                 return true;
@@ -202,12 +202,19 @@ impl SqliteIndexReader {
             if !matches!(slot.effect, Benefit::SpellSlot { .. }) {
                 return true;
             }
-            let mut matched = additions.iter().filter(|(_, s)| {
-                s.archetype == slot.archetype
+            let Some(owner) =
+                atlas_record::progression::SpellAdvancementPreparation::supplier(provider)
+            else {
+                return false;
+            };
+            let mut matched = additions.iter().filter(|(source, s, guard)| {
+                source == owner
+                    && **guard == spell.condition
+                    && s.archetype == slot.archetype
                     && s.mode == slot.mode
                     && s.tradition == slot.tradition
             });
-            let Some((source, addition)) = matched.next() else {
+            let Some((source, addition, _)) = matched.next() else {
                 return false;
             };
             if matched.next().is_some() {

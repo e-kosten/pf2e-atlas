@@ -6578,7 +6578,26 @@
     "name": "Expert Bard Spellcasting",
     "kind": "spontaneous_archetype",
     "source_hash": "10753adec833e1dfc1712c0ce8dfba8cc9ebb8326ee504b5c82661852a2e103c",
-    "threshold": 12
+    "threshold": 12,
+    "supplier": "feats-srd:NSyzjkDdQU2A75mX"
+  },
+  "feats-srd:10W1pS3GeyBkie1o": {
+    "name": "Master Necromancer Spellcasting",
+    "source_hash": "fd97055130f221edae12bb2f8b5c50ca7c5364eb38c7130fb08aa8e92f024065",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:Tt6WVxyR4YjmvZLO",
+      "track": "dirge",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
+      "restriction": "Add spells of the new rank or lower to your dirge.",
+      "linked": true
+    }
   },
   "feats-srd:1Yo3FD5HKJpGbQFD": {
     "name": "True Channel Spell",
@@ -6588,6 +6607,163 @@
     "tradition": "divine",
     "mode": "prepared"
   },
+  "feats-srd:1k5PZAYth8u4Fqyr": {
+    "name": "Expert Sorcerer Spellcasting",
+    "source_hash": "705d58703c308c651aff5ea85a60d244a3b3287f4312aa0b543a1e6538fca69c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:5UQagWB13Z8xR5Z6",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:AvfswILmh3BwNbyR",
+      "selector": "bloodline",
+      "restriction": "Your bloodline determines the tradition and can supply additional choices.",
+      "linked": true
+    }
+  },
+  "feats-srd:218WeRqUqdnguRdS": {
+    "name": "Master Druid Spellcasting",
+    "source_hash": "971cf46496564ca1423bcaa162f1787e9fdb9d5017661965837ea09ee74f5e2c",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:vhw3n86TEs6laopA",
+      "track": "prepare",
+      "traditions": [
+        "primal"
+      ],
+      "phase": "master",
+      "linked": true
+    }
+  },
+  "feats-srd:2UogDoEJ2M2tQFxn": {
+    "name": "Expert Spellcasting",
+    "source_hash": "dc1b8845a09043e9fcaf03eb0bc1d0d2528005d31a303a18789d08967dd38269",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:I2DGiMcof703Cnjc",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:B5f7eCAC3ZEmlR9h",
+      "restriction": "Use the tradition matching your pervasive magic trait.",
+      "linked": true
+    }
+  },
+  "feats-srd:4jl3w1ojlsnYVNZs": {
+    "name": "Master Red Mantis Magic",
+    "source_hash": "1c570378ae79d905e279aad63edb2d065b8c63fa9553a6dcf0ce2bb54f5b0b60",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:UuPZ7drPBnSmI8Eo",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "master",
+      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school.",
+      "linked": false
+    }
+  },
+  "feats-srd:5MG4dBTsFZVbHcX7": {
+    "name": "Basic Eldritch Archer Spellcasting",
+    "source_hash": "4eaede1869432d8f48a9085f05121a3adf11ce5af60746591296eb3d6eeb51a1",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:oyLkqhDGwGGj40ME",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
+      "restriction": "If you lack spell slots, choose a cantrip requiring a spell attack. Existing spellcasting uses its own tradition.",
+      "linked": true
+    }
+  },
+  "feats-srd:5NWZct5OvSiVvMn8": {
+    "name": "Master Cathartic Spellcasting",
+    "source_hash": "4f62b23b37e5c39c78300d73080961ea65e13e73f956656257ce26c231dd8b7c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:dkuY22d3yLUBcqhq",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:fVP8jX7yRUpyrcVO",
+      "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
+      "linked": true
+    }
+  },
+  "feats-srd:5UQagWB13Z8xR5Z6": {
+    "name": "Sorcerer Dedication",
+    "source_hash": "53df560eeb0e42e100fdf41d8fd73f54bfa1c3e40aa0d1d6977eb993210b4715",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:5UQagWB13Z8xR5Z6",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:AvfswILmh3BwNbyR",
+      "selector": "bloodline",
+      "restriction": "Your bloodline determines the tradition and can supply additional choices.",
+      "cantrips": 2
+    }
+  },
+  "feats-srd:5hFFM5TmhKYSQwtG": {
+    "name": "Animist Dedication",
+    "source_hash": "bb5dbf9a81396d9c96a464579c6e9fc88bec9c02da8487cdad12d6df118eeb69",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:5hFFM5TmhKYSQwtG",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "entry",
+      "restriction": "Your bonded apparition’s spells are also available to prepare.",
+      "cantrips": 2
+    }
+  },
   "feats-srd:5hUj7glY8YnO5sBI": {
     "name": "Advanced School Spell",
     "source_hash": "2593f520fb867438b6f5e35e1b7c6a94bd4ffd2efea512ef085c8c6700f35f16",
@@ -6596,11 +6772,182 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "feats-srd:6RjilN93bgy34y3H": {
+    "name": "Basic Red Mantis Magic",
+    "source_hash": "ae5f38d8d0214fbc414c2f060e19a8ce5a76b1273097cb5f1329affd78d5b853",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:UuPZ7drPBnSmI8Eo",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "basic",
+      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school.",
+      "linked": false,
+      "cantrips": 2
+    }
+  },
+  "feats-srd:6kz7FPdxDrsPiNti": {
+    "name": "Master Eldritch Archer Spellcasting",
+    "source_hash": "d52f565243b90cbfd719d559497b66b9272e70a68fb277eb7ab30e94b3e63223",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:oyLkqhDGwGGj40ME",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
+      "restriction": "If you lack spell slots, choose a cantrip requiring a spell attack. Existing spellcasting uses its own tradition.",
+      "linked": true
+    }
+  },
+  "feats-srd:6qNRVKwbnX381jVj": {
+    "name": "Master Beast Gunner Spellcasting",
+    "source_hash": "97a565384d8c2854251883acc05cc59f9e4406f5136113c3d578b69e9cff7913",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:L1gD3VMD5X9JNJzE",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "primal"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:gtHTr77BkK4CckEH",
+      "linked": true
+    }
+  },
+  "feats-srd:7ycF0fgSw1ovUPit": {
+    "name": "Basic Oracle Spellcasting",
+    "source_hash": "394d8d547aa318577de2c88aaa00f6150d55179f24f6512d77b30454479bfb88",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:OUNj8nXTHwGcEdlh",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:7ycF0fgSw1ovUPit",
+      "restriction": "Your mystery’s granted spells can qualify.",
+      "linked": true
+    }
+  },
+  "feats-srd:81pD03pQup9sPzXv": {
+    "name": "Snowcaster",
+    "source_hash": "0a6121e7f139296136f122d2ecf1b198927c8d9ed20cb16d0a2b370f0c90dc3c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:j2XKVhDuhdcI15kD",
+      "track": "repertoire",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:81pD03pQup9sPzXv",
+      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
+      "linked": false
+    }
+  },
+  "feats-srd:9oLtfp28J5DQfiIS": {
+    "name": "Prolific Prophet Spellcasting",
+    "source_hash": "6ec4aadc0212c82726796cb238bbbb3dd3e5b93d32c2734d81856795e3b8195a",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:OGCb4N1RL0w6JkR8",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "breadth",
+      "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
+      "restriction": "If you already cast from spell slots, check the existing casting branch."
+    }
+  },
   "feats-srd:A7ofsoPva0UtjqrX": {
     "name": "Cantrip Expansion",
     "kind": "expansion",
     "source_hash": "4372af8b88e737519a8a4177f547a9d6c8888b22c216731e403b62ee8364ebab",
     "threshold": 2
+  },
+  "feats-srd:AJRWIcBGCIxXG0RS": {
+    "name": "Master Magus Spellcasting",
+    "source_hash": "d8ca41ac226a80727a3254cae9cedb1bb7676c99f3d22fd64fd3331416da7b5a",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:TxKWgxor49xntDlU",
+      "track": "book",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
+      "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
+      "linked": true
+    }
+  },
+  "feats-srd:AvfswILmh3BwNbyR": {
+    "name": "Basic Sorcerer Spellcasting",
+    "source_hash": "4450413345b52632abd18e7d84ddc55eddb6a720a33b1c4084d84f82c820542c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:5UQagWB13Z8xR5Z6",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:AvfswILmh3BwNbyR",
+      "selector": "bloodline",
+      "restriction": "Your bloodline determines the tradition and can supply additional choices.",
+      "linked": true
+    }
+  },
+  "feats-srd:B5f7eCAC3ZEmlR9h": {
+    "name": "Basic Spellcasting",
+    "source_hash": "a8d111a674b9c3a57dcb8bf0b2863eff9d0592f48467866bf2f9e2ff63076c47",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:I2DGiMcof703Cnjc",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:B5f7eCAC3ZEmlR9h",
+      "restriction": "Use the tradition matching your pervasive magic trait.",
+      "linked": true
+    }
   },
   "feats-srd:C2PmqTxQgWGTHluf": {
     "name": "Studious Adept",
@@ -6621,6 +6968,43 @@
     "source_hash": "4d92cc4763c33e3addb22251f942239adf52c4512bb514239ebc428cad520bbd",
     "threshold": 8
   },
+  "feats-srd:EcyPTxSwtdqrOtxY": {
+    "name": "Bloodrager Dedication",
+    "source_hash": "0d8ee9fb23575567a89c9f3f398d158d3ce2e29232e83e7e510dace4ff35e51c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:EcyPTxSwtdqrOtxY",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
+      "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
+      "cantrips": 2
+    }
+  },
+  "feats-srd:EwXyc7vjIDpIDtc2": {
+    "name": "Basic Necromancer Spellcasting",
+    "source_hash": "22f444269f5de9e4acff70a9764567091395bd62660d0093a408f2edb407714b",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:Tt6WVxyR4YjmvZLO",
+      "track": "dirge",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
+      "restriction": "Add spells of the new rank or lower to your dirge.",
+      "linked": true
+    }
+  },
   "feats-srd:FCzfh8QHMo7QJpAM": {
     "name": "Spellbook Prodigy",
     "kind": "prodigy",
@@ -6629,6 +7013,158 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "feats-srd:FtO8DjjMLBtWiRhZ": {
+    "name": "Expert Oracle Spellcasting",
+    "source_hash": "dd6afa8ec076087eac0f5abeb8969a12f3aded97fb5fe94035277819ac29c7d0",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:OUNj8nXTHwGcEdlh",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:7ycF0fgSw1ovUPit",
+      "restriction": "Your mystery’s granted spells can qualify.",
+      "linked": true
+    }
+  },
+  "feats-srd:GChkYVGsDVimNB40": {
+    "name": "Infernal Pactbreaker Dedication",
+    "source_hash": "cfef37cdd91c89491dfa26ec5080684bfe07eb3ff8d46f640f74438997985ad8",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:GChkYVGsDVimNB40",
+      "track": "book",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:aUQg6y0Q1sbpreoZ",
+      "restriction": "Your contract folio functions as a spellbook.",
+      "cantrips": 4
+    }
+  },
+  "feats-srd:GoFebeHcKrYfLhRj": {
+    "name": "Expert Necromancer Spellcasting",
+    "source_hash": "dc1bac3e6fd706e7108cba3f622d29b24a066fee0849867481e646860583d427",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:Tt6WVxyR4YjmvZLO",
+      "track": "dirge",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
+      "restriction": "Add spells of the new rank or lower to your dirge.",
+      "linked": true
+    }
+  },
+  "feats-srd:I2DGiMcof703Cnjc": {
+    "name": "Cantrip Casting",
+    "source_hash": "4ba8263d14cedfba540527ecb166be6553e04d09bfd3a97b81096736ef1ef529",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:I2DGiMcof703Cnjc",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:B5f7eCAC3ZEmlR9h",
+      "restriction": "Use the tradition matching your pervasive magic trait.",
+      "cantrips": 2
+    }
+  },
+  "feats-srd:IZFw3Do0kBdgwZX0": {
+    "name": "Expert Cathartic Spellcasting",
+    "source_hash": "c8994c57a87b04d2d82469e11684a390c788ed1bdff87ea89c70ba04e4d8c6bf",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:dkuY22d3yLUBcqhq",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:fVP8jX7yRUpyrcVO",
+      "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
+      "linked": true
+    }
+  },
+  "feats-srd:Iqlv8dQHGweSNW7V": {
+    "name": "Exultant Blood Magic",
+    "source_hash": "6af8bdca450731c0b2101253f5654657417aed8411f65726e599e9b822a46f14",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:EcyPTxSwtdqrOtxY",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
+      "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
+      "linked": true,
+      "extra_slots": true
+    }
+  },
+  "feats-srd:JmHHdGC1p53BBedu": {
+    "name": "Expert Magus Spellcasting",
+    "source_hash": "36d0b350f821899c1e8d1105a24b6058f9fe3f336fe5a7401153d61d1544c263",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:TxKWgxor49xntDlU",
+      "track": "book",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
+      "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
+      "linked": true
+    }
+  },
+  "feats-srd:L1gD3VMD5X9JNJzE": {
+    "name": "Beast Gunner Dedication",
+    "source_hash": "9e5e9f0401e9329f4e9102ac724621bc26c1097000b77b2899420afd038c3b4e",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 6,
+    "path": {
+      "entry": "feats-srd:L1gD3VMD5X9JNJzE",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "primal"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:gtHTr77BkK4CckEH",
+      "cantrips": 1
+    }
   },
   "feats-srd:LAHiW98iPJKplFyK": {
     "name": "Infinite Possibilities",
@@ -6639,17 +7175,162 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "feats-srd:LLhVVhDPv9Z8Kd1k": {
+    "name": "Surging Blood Magic",
+    "source_hash": "ffca15e5ff0461132729c1ddce0514155ae4f21ba117a403ad3b4c24ce5278b8",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:EcyPTxSwtdqrOtxY",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
+      "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
+      "linked": true
+    }
+  },
+  "feats-srd:NAgaDfwUSjPAon4o": {
+    "name": "Master Spellcasting",
+    "source_hash": "9dff351e8870daa4f499a20a5edd32eb87bd69c666480e0c18cc8ca49e6c7414",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:I2DGiMcof703Cnjc",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:B5f7eCAC3ZEmlR9h",
+      "restriction": "Use the tradition matching your pervasive magic trait.",
+      "linked": true
+    }
+  },
   "feats-srd:NSyzjkDdQU2A75mX": {
     "name": "Basic Bard Spellcasting",
     "kind": "spontaneous_archetype",
     "source_hash": "e88c7699ffcc4286072ecf768588ac5f6c5ec7a75ef24b504597ef043b941ad4",
-    "threshold": 4
+    "threshold": 4,
+    "supplier": "feats-srd:NSyzjkDdQU2A75mX"
+  },
+  "feats-srd:OGCb4N1RL0w6JkR8": {
+    "name": "Prophet of Kalistrade Dedication",
+    "source_hash": "5e088357d1ab04552a8682dddefdb621ab736f92e2854e2da1ab5e9b8e7b5ce1",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:OGCb4N1RL0w6JkR8",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
+      "restriction": "If you already cast from spell slots, check the existing casting branch.",
+      "cantrips": 2
+    },
+    "spells": [
+      "spells-srd:Qw3fnUlaUbnn7ipC",
+      "spells-srd:OhD2Z6rIGGD5ocZA"
+    ],
+    "printed_ranks": [
+      0,
+      0
+    ],
+    "roles": [
+      {
+        "kind": "cantrip_choice"
+      },
+      {
+        "kind": "cantrip_choice"
+      }
+    ]
+  },
+  "feats-srd:OUNj8nXTHwGcEdlh": {
+    "name": "Oracle Dedication",
+    "source_hash": "0be78b70fc8eb8357c9bb2e482b9130506cac0ce6fc09a3d02b0adc74ae3d910",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:OUNj8nXTHwGcEdlh",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:7ycF0fgSw1ovUPit",
+      "restriction": "Your mystery’s granted spells can qualify.",
+      "cantrips": 2
+    }
+  },
+  "feats-srd:OW3W2vMARiojda7e": {
+    "name": "Psychic Dedication",
+    "source_hash": "11d28f3ad5c494ad769c1aa4285f97bf363479713814243f148142e1a01bf2c7",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:OW3W2vMARiojda7e",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:ePKe13FzKWaQqLo6",
+      "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
+      "cantrips": 0
+    }
+  },
+  "feats-srd:PLTOCEAvqBS05pZu": {
+    "name": "Expert Cleric Spellcasting",
+    "source_hash": "ea6631c0ccf10f685ee3e49388f2ee158013a12a429908cc63a4295928423d3c",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:smCDaPlpRDA47xjK",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "expert",
+      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
+      "linked": true
+    }
   },
   "feats-srd:PMckhnGYMyiwUNiL": {
     "name": "Master Wizard Spellcasting",
     "kind": "prepared_archetype",
     "source_hash": "ee04a290b3a07922a98cad3608f9e18610372f294cce953e567b17a26bcf9b08",
-    "threshold": 18
+    "threshold": 18,
+    "supplier": "feats-srd:SHUfHzElHZPXJFiP"
+  },
+  "feats-srd:PNG7e39mEhq1MorG": {
+    "name": "Basic Druid Spellcasting",
+    "source_hash": "d24c71e2af91a372fc94c85a665733dd840cebc3f39a24babe911409d2dc2dd9",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:vhw3n86TEs6laopA",
+      "track": "prepare",
+      "traditions": [
+        "primal"
+      ],
+      "phase": "basic",
+      "linked": true
+    }
   },
   "feats-srd:Pat4H0VbmApblZxc": {
     "name": "Otherworldly Magic",
@@ -6657,11 +7338,258 @@
     "source_hash": "8dbfc466ffeff63c50733aa15ed1e2f61213e5c1b7d651bd305379fdcc20ba8a",
     "threshold": 1
   },
+  "feats-srd:Ps2uQGJbRhAVu2Zx": {
+    "name": "Basic Hedge Mage Spellcasting",
+    "source_hash": "9d4814fcc90686441d59ab464ce34703c7a5207acc2312a7aa6b42442abc7087",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:R8yrfP6GDYT7gb0z",
+      "track": "keepsake",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:Ps2uQGJbRhAVu2Zx",
+      "restriction": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
+      "linked": true
+    }
+  },
+  "feats-srd:Px476getOIltCeg7": {
+    "name": "Expert Rivethun Spellcasting",
+    "source_hash": "543f5099559457a4e4e5a1ab1934147da4daefb9a80692b251e1eaa559a76cb7",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:uiX2xS6vTBRBjxdA",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:vqSLlUdEvkAPJIQM",
+      "restriction": "Your bonded apparition can supply additional options.",
+      "linked": true
+    }
+  },
+  "feats-srd:PzbfpOQXOjpUWKkL": {
+    "name": "Master Psychic Spellcasting",
+    "source_hash": "004adc38b8f6ed3e4a36fdb9c93450169387583e2672618a83a1ee3ae9a7e11c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:OW3W2vMARiojda7e",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:ePKe13FzKWaQqLo6",
+      "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
+      "linked": true
+    }
+  },
+  "feats-srd:QRqs9NIWeh0ONRSP": {
+    "name": "Rising Blood Magic",
+    "source_hash": "c1be12077b50561a1f050d5f2d70924f7430eaedb62cc2417397a9e8e8c32369",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:EcyPTxSwtdqrOtxY",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
+      "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
+      "linked": true
+    }
+  },
+  "feats-srd:QxsVOQ9lD2hMaVFu": {
+    "name": "Master Pactbreaker Spellcasting",
+    "source_hash": "ee77410f93f40b75cdeda073c33971c14c32132118aca0e3a171de2f95535bb8",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:GChkYVGsDVimNB40",
+      "track": "book",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:aUQg6y0Q1sbpreoZ",
+      "restriction": "Your contract folio functions as a spellbook.",
+      "linked": false
+    }
+  },
+  "feats-srd:R8yrfP6GDYT7gb0z": {
+    "name": "Hedge Mage Dedication",
+    "source_hash": "e8f8a75ef7398754f381757d04853f2ab5fc69eca63b7e24d7aafc8d37e684cb",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:R8yrfP6GDYT7gb0z",
+      "track": "keepsake",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:Ps2uQGJbRhAVu2Zx",
+      "restriction": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
+      "cantrips": 4
+    }
+  },
+  "feats-srd:RJmnFuaGLXfhX3It": {
+    "name": "Expert Psychic Spellcasting",
+    "source_hash": "16aeba9fb2c5f7c1e9d07ef2954e891d4a9982fe062efa00b7de26e636d5186c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:OW3W2vMARiojda7e",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:ePKe13FzKWaQqLo6",
+      "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
+      "linked": true
+    }
+  },
   "feats-srd:SHUfHzElHZPXJFiP": {
     "name": "Basic Wizard Spellcasting",
     "kind": "prepared_archetype",
     "source_hash": "4109283b26a99d482313e49939acf2212ce0827cc4bdf811cfc2b4dbadbdea19",
-    "threshold": 4
+    "threshold": 4,
+    "supplier": "feats-srd:SHUfHzElHZPXJFiP"
+  },
+  "feats-srd:SwzPqEsLzZpNufvm": {
+    "name": "Summoner Dedication",
+    "source_hash": "1ba4ecd5a5d8be734ecf5a22b3322fa708823a6e1ad8e094557d88deeda75a88",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:SwzPqEsLzZpNufvm",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:YY7wmYQ9ccAO8fut",
+      "selector": "eidolon",
+      "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
+      "cantrips": 0
+    }
+  },
+  "feats-srd:Tt6WVxyR4YjmvZLO": {
+    "name": "Necromancer Dedication",
+    "source_hash": "03a5cd4e0c18be96442a12427b6cb5692c931be0fef19b97f567255212640469",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:Tt6WVxyR4YjmvZLO",
+      "track": "dirge",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
+      "restriction": "Add spells of the new rank or lower to your dirge.",
+      "cantrips": 4
+    }
+  },
+  "feats-srd:TxKWgxor49xntDlU": {
+    "name": "Magus Dedication",
+    "source_hash": "cae59061fcb0178042f5c968300da52319f4a624df95c841d9247992ef2a7ba9",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:TxKWgxor49xntDlU",
+      "track": "book",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
+      "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
+      "cantrips": 4
+    }
+  },
+  "feats-srd:UfuYHdozZD586RWd": {
+    "name": "Bloodline Breadth",
+    "source_hash": "fdf6675d98cd8bb054d5030b11a4391fd0a42156fdc19d1e52a4f5547892a59b",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:5UQagWB13Z8xR5Z6",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "breadth",
+      "supplier": "feats-srd:AvfswILmh3BwNbyR",
+      "selector": "bloodline",
+      "restriction": "Your bloodline determines the tradition and can supply additional choices."
+    }
+  },
+  "feats-srd:UrFeYPLjbWNYMpYA": {
+    "name": "Expert Animist Spellcasting",
+    "source_hash": "cb35927c8ed277bc9ec486c7b4bf7a9295015a28cbe1b8acecf4fe67f222eb1b",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:5hFFM5TmhKYSQwtG",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "expert",
+      "restriction": "Your bonded apparition’s spells are also available to prepare.",
+      "linked": false
+    }
+  },
+  "feats-srd:UuPZ7drPBnSmI8Eo": {
+    "name": "Red Mantis Assassin Dedication",
+    "source_hash": "703155bb5b3cf7bd32c35eeb3f42be7463c535139781d7171e1feb5eb8535a88",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:UuPZ7drPBnSmI8Eo",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "entry",
+      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school.",
+      "cantrips": 0
+    }
   },
   "feats-srd:Ux9cBtDRP92EM6rl": {
     "name": "Mind Over Matter",
@@ -6680,10 +7608,158 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "feats-srd:WXEOriht1LBz55R0": {
+    "name": "Master Animist Spellcasting",
+    "source_hash": "24fd4fb8d28bf7636c3d67c214e5ff7eb3151322b1b0af7fdcd842d5339f536a",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:5hFFM5TmhKYSQwtG",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "master",
+      "restriction": "Your bonded apparition’s spells are also available to prepare.",
+      "linked": false
+    }
+  },
+  "feats-srd:WqAgDITfHmh1uGSm": {
+    "name": "Master Rivethun Spellcasting",
+    "source_hash": "fddd3994051a1cf46a505a195cd3c05ed34caf226ca22f8d2257af9d004c0878",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:uiX2xS6vTBRBjxdA",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:vqSLlUdEvkAPJIQM",
+      "restriction": "Your bonded apparition can supply additional options.",
+      "linked": true
+    }
+  },
+  "feats-srd:Wz0LLKjEi8GfKloV": {
+    "name": "Patron's Breadth",
+    "source_hash": "6924ad5fdcbd820f5feb01d8bcbc275ced1e4e89e14669c7f7843dddcafb6635",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:y0vdu6DGhKKElmE6",
+      "track": "familiar",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "breadth",
+      "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
+      "selector": "patron",
+      "restriction": "Your patron determines the tradition. Your familiar learns these spells."
+    }
+  },
+  "feats-srd:X2JzoRXHhhz5o4P4": {
+    "name": "Expert Prophet Spellcasting",
+    "source_hash": "d00898a8fb0b90a4dada363d48067f04cc5f67a867536c2503d1ce2186636b86",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:OGCb4N1RL0w6JkR8",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
+      "restriction": "If you already cast from spell slots, check the existing casting branch.",
+      "linked": true
+    }
+  },
+  "feats-srd:XRIWWrXfghsQce4S": {
+    "name": "Divine Breadth",
+    "source_hash": "d6c2c754249c3ff648eaafa41d4e1eac6ef2b3f7742a3eb98c7397092f0ccf44",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:smCDaPlpRDA47xjK",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "breadth",
+      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font."
+    }
+  },
+  "feats-srd:YMrcnO2l3mA71ohM": {
+    "name": "Frozen Breadth",
+    "source_hash": "f7f7c95d653f6a873b4cbfd52fb063e7279dfdc42ad632a96f5e46418afc268f",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:j2XKVhDuhdcI15kD",
+      "track": "repertoire",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "breadth",
+      "supplier": "feats-srd:81pD03pQup9sPzXv",
+      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify."
+    }
+  },
+  "feats-srd:YY7wmYQ9ccAO8fut": {
+    "name": "Basic Summoner Spellcasting",
+    "source_hash": "08c0abe18f3319dbc8d0810cf08c29ae7f26fb9d0421d6e89646be1749a13976",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:SwzPqEsLzZpNufvm",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:YY7wmYQ9ccAO8fut",
+      "selector": "eidolon",
+      "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
+      "linked": true,
+      "cantrips": 2
+    }
+  },
   "feats-srd:Yvxr1Q2TslWiKqqi": {
     "name": "Occult Breadth",
     "source_hash": "4a300d905999ca5d491a9fd1516ae5dc94a4f8d7a5df3599353f38ba58fd90e9",
     "kind": "breadth"
+  },
+  "feats-srd:ZkGhDEpqe7fzJuSr": {
+    "name": "Master Oracle Spellcasting",
+    "source_hash": "163e74d42a57553182a388607ecefa51fd2ced0148445a484e75bb686c66375b",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:OUNj8nXTHwGcEdlh",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:7ycF0fgSw1ovUPit",
+      "restriction": "Your mystery’s granted spells can qualify.",
+      "linked": true
+    }
   },
   "feats-srd:a1TSGGsA6b5gjP3H": {
     "name": "Reprepare Spell",
@@ -6703,17 +7779,220 @@
     "tradition": "occult",
     "mode": "repertoire"
   },
+  "feats-srd:aUQg6y0Q1sbpreoZ": {
+    "name": "Basic Pactbreaker Spellcasting",
+    "source_hash": "8c660c7483aa3d2f27a4429b7c316690cfe2e03fbd8d9319cde49bc79eddb7d4",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:GChkYVGsDVimNB40",
+      "track": "book",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:aUQg6y0Q1sbpreoZ",
+      "restriction": "Your contract folio functions as a spellbook.",
+      "linked": false
+    }
+  },
+  "feats-srd:bc6tcXSzakyCbQsS": {
+    "name": "Master Cleric Spellcasting",
+    "source_hash": "56423f7c1057a017ba9c173abb17a5a25ecc07ef3b2be61ee2ebb179b2b4ad4a",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:smCDaPlpRDA47xjK",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "master",
+      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
+      "linked": true
+    }
+  },
+  "feats-srd:bzKBUK6CH8tuLCfo": {
+    "name": "Expert Red Mantis Magic",
+    "source_hash": "2f69c11e456042c124421e834f20b9bbd0c6d08a256b12286789c2ef26ce82e3",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:UuPZ7drPBnSmI8Eo",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "expert",
+      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school.",
+      "linked": false
+    }
+  },
+  "feats-srd:cppQZwnuoXqX8mgF": {
+    "name": "Vernai Training",
+    "source_hash": "06b4483d55e92c87879a329bc56ed84618c87521177c6533c6037fde34ac4b52",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:UuPZ7drPBnSmI8Eo",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "breadth",
+      "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school."
+    }
+  },
   "feats-srd:dIH771mt4PcVTyAs": {
     "name": "Bard Dedication",
     "kind": "spontaneous_archetype",
     "source_hash": "6d8fd465c32ddfdcf96a7589a655cf673a186ada5e5536b449140b056c285f26",
     "threshold": 2
   },
+  "feats-srd:dkuY22d3yLUBcqhq": {
+    "name": "Cathartic Mage Dedication",
+    "source_hash": "54a7b5f73a9b3fca355b11ac205b10b6797e6fc9f4341ff21bfb5f15c3110a6c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:dkuY22d3yLUBcqhq",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:fVP8jX7yRUpyrcVO",
+      "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
+      "cantrips": 1
+    }
+  },
   "feats-srd:eJNzP21lFPV3zWkm": {
     "name": "Master Bard Spellcasting",
     "kind": "spontaneous_archetype",
     "source_hash": "8e21e5697aae81baf80fc94bf08335b0f5cd66599c48e7347b805ec5a16e352f",
-    "threshold": 18
+    "threshold": 18,
+    "supplier": "feats-srd:NSyzjkDdQU2A75mX"
+  },
+  "feats-srd:ePKe13FzKWaQqLo6": {
+    "name": "Basic Psychic Spellcasting",
+    "source_hash": "956362102636fb4b8bfedd224498ead2aba6e5543c8120b3f7f4c385a26c9377",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:OW3W2vMARiojda7e",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:ePKe13FzKWaQqLo6",
+      "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
+      "linked": true
+    }
+  },
+  "feats-srd:eoEYZJNdmvA5GfyK": {
+    "name": "Expert Eldritch Archer Spellcasting",
+    "source_hash": "66edef375fa6e6217bead4515321883fe815ac69c57ebd162d13b9841253055b",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:oyLkqhDGwGGj40ME",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
+      "restriction": "If you lack spell slots, choose a cantrip requiring a spell attack. Existing spellcasting uses its own tradition.",
+      "linked": true
+    }
+  },
+  "feats-srd:eshvpnN9gTXXqwRd": {
+    "name": "Expert Pactbreaker Spellcasting",
+    "source_hash": "89e6a216133b8f1cad1592c66fd5820ede00be65909a94d791caced17b7ac340",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:GChkYVGsDVimNB40",
+      "track": "book",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:aUQg6y0Q1sbpreoZ",
+      "restriction": "Your contract folio functions as a spellbook.",
+      "linked": false
+    }
+  },
+  "feats-srd:fVP8jX7yRUpyrcVO": {
+    "name": "Basic Cathartic Spellcasting",
+    "source_hash": "62736849c620df1b7aa39bcdee7b25e3362bf49538b1caa5ed2cc4b3d2a5a5c6",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:dkuY22d3yLUBcqhq",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:fVP8jX7yRUpyrcVO",
+      "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
+      "linked": true
+    }
+  },
+  "feats-srd:gc24C5CyWgqn1Lbl": {
+    "name": "Basic Cleric Spellcasting",
+    "source_hash": "960efedc7d961cd2b542807b66c726b685ef96a361d0aed7690f1f25dbb6f383",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:smCDaPlpRDA47xjK",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "basic",
+      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
+      "linked": true
+    }
+  },
+  "feats-srd:gtHTr77BkK4CckEH": {
+    "name": "Basic Beast Gunner Spellcasting",
+    "source_hash": "816d46dfd6f2da3252574f09c579bdadb3bbfcb075014e3187aca4eef6e428dc",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:L1gD3VMD5X9JNJzE",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "primal"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:gtHTr77BkK4CckEH",
+      "linked": true
+    }
   },
   "feats-srd:hT4INKGtly4QY8KN": {
     "name": "Domain Initiate",
@@ -6727,12 +8006,150 @@
     "name": "Expert Wizard Spellcasting",
     "kind": "prepared_archetype",
     "source_hash": "213b890603dc5c3b87f9d54bf7119e84ed2fb6de45993728a9350ec0c667ebe3",
-    "threshold": 12
+    "threshold": 12,
+    "supplier": "feats-srd:SHUfHzElHZPXJFiP"
+  },
+  "feats-srd:i7ibUqJCl1GXRFEa": {
+    "name": "Master Witch Spellcasting",
+    "source_hash": "bebbf95f6fcad89079ef017815f5f39c6195c83a2313451bcf783a4cac434755",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:y0vdu6DGhKKElmE6",
+      "track": "familiar",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
+      "selector": "patron",
+      "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
+      "linked": true
+    }
+  },
+  "feats-srd:j2XKVhDuhdcI15kD": {
+    "name": "First Frost",
+    "source_hash": "5aef6ac104ccd7371cea25c80eccb3f136b8abc757b6e38e7d6c93d43fee5b98",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:j2XKVhDuhdcI15kD",
+      "track": "repertoire",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:81pD03pQup9sPzXv",
+      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
+      "cantrips": 0
+    },
+    "spells": [
+      "spells-srd:IxhGEKl63R4QBvkj",
+      "spells-srd:WFSazGLCUuPsBv1p"
+    ],
+    "printed_ranks": [
+      0,
+      0
+    ],
+    "roles": [
+      {
+        "kind": "fixed_cantrip"
+      },
+      {
+        "kind": "fixed_cantrip"
+      }
+    ]
   },
   "feats-srd:jNDjLsqpq13RqzD4": {
     "name": "Studious Magic",
     "source_hash": "0c7ad5d488d63081bd3c49f2e636d3658636373c593bd33f340f981a6d743800",
     "kind": "studious"
+  },
+  "feats-srd:kICMuqy8BckRyN6p": {
+    "name": "Expert Hedge Mage Spellcasting",
+    "source_hash": "3760482ccd3ba28e96cfadcbace1b980c0d3f5487ce11102dd65b4216fec95a4",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:R8yrfP6GDYT7gb0z",
+      "track": "keepsake",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:Ps2uQGJbRhAVu2Zx",
+      "restriction": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
+      "linked": true
+    }
+  },
+  "feats-srd:kPsJIz19viZy8YjO": {
+    "name": "Master Summoner Spellcasting",
+    "source_hash": "4612483c94af6a4631ebd35b7947c0e14998df6c33c8a7ab45afaadd23e40fb8",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:SwzPqEsLzZpNufvm",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:YY7wmYQ9ccAO8fut",
+      "selector": "eidolon",
+      "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
+      "linked": true
+    }
+  },
+  "feats-srd:kaQToQHbAXuQOnlO": {
+    "name": "Master Hedge Mage Spellcasting",
+    "source_hash": "9f963566fe99bcdb9f67c522fbb12296739f7cc7d0fe6eacc9a951e8316797d7",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:R8yrfP6GDYT7gb0z",
+      "track": "keepsake",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:Ps2uQGJbRhAVu2Zx",
+      "restriction": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
+      "linked": true
+    }
+  },
+  "feats-srd:l64p70oQ6a3AtMq9": {
+    "name": "Basic Animist Spellcasting",
+    "source_hash": "2913bf1e98b0172425e00a42c6be3a3dd65bc3492fdfe24259511ca9ca21267d",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:5hFFM5TmhKYSQwtG",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "basic",
+      "restriction": "Your bonded apparition’s spells are also available to prepare.",
+      "linked": false
+    }
   },
   "feats-srd:lMlfoY76xIP9GD2F": {
     "name": "Gifted Power",
@@ -6742,11 +8159,252 @@
     "tradition": "divine",
     "mode": "repertoire"
   },
+  "feats-srd:llDw5DqnB4LbIUCV": {
+    "name": "Expert Snowcasting",
+    "source_hash": "b041188e9b3aa14a9bd6210d9a6c54e2941ee65e6c925a7c30b4e2e7e359b3ab",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:j2XKVhDuhdcI15kD",
+      "track": "repertoire",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:81pD03pQup9sPzXv",
+      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
+      "linked": true
+    }
+  },
+  "feats-srd:lx8Wt813qavwLISv": {
+    "name": "Expert Beast Gunner Spellcasting",
+    "source_hash": "c1fbd5cc12404cd55c8f3f947e64e162136f9283402a72f44211343d4ac02294",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:L1gD3VMD5X9JNJzE",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "primal"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:gtHTr77BkK4CckEH",
+      "linked": true
+    }
+  },
+  "feats-srd:mWbIoWKDi1wANHDZ": {
+    "name": "Basic Prophet Spellcasting",
+    "source_hash": "986c08324a03f857ca6f340ed74ee0feb464ce3e22b9a6f7ec06bc31b12e7361",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:OGCb4N1RL0w6JkR8",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
+      "restriction": "If you already cast from spell slots, check the existing casting branch.",
+      "linked": true
+    }
+  },
+  "feats-srd:nU5Pow4HMzoDHa8Z": {
+    "name": "Basic Witch Spellcasting",
+    "source_hash": "261c41d49959dbbc4389dfd91c157effcd680b9f8da33fe3c8e559fd3af32c7f",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:y0vdu6DGhKKElmE6",
+      "track": "familiar",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
+      "selector": "patron",
+      "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
+      "linked": true
+    }
+  },
+  "feats-srd:niKCBA11zzgGT1PU": {
+    "name": "Primal Breadth",
+    "source_hash": "9752478c527bac41774fa23f13cae0877b0f32de790f94ada1ecfc8d891017dc",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:vhw3n86TEs6laopA",
+      "track": "prepare",
+      "traditions": [
+        "primal"
+      ],
+      "phase": "breadth"
+    }
+  },
+  "feats-srd:oIfCpkpH0Jb1mzj9": {
+    "name": "Basic Magus Spellcasting",
+    "source_hash": "9caf55b6973c0819f2052091a01b3c8a3672930af52807d65fadf8513e57cef5",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 6,
+    "path": {
+      "entry": "feats-srd:TxKWgxor49xntDlU",
+      "track": "book",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
+      "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
+      "linked": true
+    }
+  },
   "feats-srd:oQ6EZRFXbHWCx08C": {
     "name": "Wizard Dedication",
     "kind": "prepared_archetype",
     "source_hash": "efe489fe33c156fbc04f48365de66e6a8e7969852d9a0a516f4ec306968e184e",
     "threshold": 2
+  },
+  "feats-srd:oyLkqhDGwGGj40ME": {
+    "name": "Eldritch Archer Dedication",
+    "source_hash": "cafeff26d25eb56e3fe5aa9378ffc808bc40ea3f79734bb9429703330146b3d0",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 6,
+    "path": {
+      "entry": "feats-srd:oyLkqhDGwGGj40ME",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
+      "restriction": "If you lack spell slots, choose a cantrip requiring a spell attack. Existing spellcasting uses its own tradition.",
+      "cantrips": 1
+    }
+  },
+  "feats-srd:phD0PbElkEeldZ2U": {
+    "name": "Master Sorcerer Spellcasting",
+    "source_hash": "abaa90b8b5a4a0142a9fc97afac7f1a0f8f068b5d859866e04255005e52c98b7",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:5UQagWB13Z8xR5Z6",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:AvfswILmh3BwNbyR",
+      "selector": "bloodline",
+      "restriction": "Your bloodline determines the tradition and can supply additional choices.",
+      "linked": true
+    }
+  },
+  "feats-srd:rmmqfzs9XYR9XDok": {
+    "name": "Apparition Magic",
+    "source_hash": "e20c4bfbc9cffd70615ebbed69e0178962fe708a17e5b7b0cd5207b23de19cac",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:5hFFM5TmhKYSQwtG",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "breadth",
+      "restriction": "Your bonded apparition’s spells are also available to prepare."
+    }
+  },
+  "feats-srd:s6y6JzPW2K8k4m8k": {
+    "name": "Expert Summoner Spellcasting",
+    "source_hash": "c1fec281ecdd9816f80acd76ffa84270d306e6c48b63a9373226647eb48423c6",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:SwzPqEsLzZpNufvm",
+      "track": "repertoire",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:YY7wmYQ9ccAO8fut",
+      "selector": "eidolon",
+      "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
+      "linked": true
+    }
+  },
+  "feats-srd:saEwTvJuiemEIfLm": {
+    "name": "Expert Druid Spellcasting",
+    "source_hash": "7b183b244857ddecba186290af7825940e83f3b24a48cefa3f1ad0b661b246cd",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:vhw3n86TEs6laopA",
+      "track": "prepare",
+      "traditions": [
+        "primal"
+      ],
+      "phase": "expert",
+      "linked": true
+    }
+  },
+  "feats-srd:smCDaPlpRDA47xjK": {
+    "name": "Cleric Dedication",
+    "source_hash": "82f9cafde8362fe26dd61b0d761fd8fc6088f5d26f37c6d929b9cb6be1773349",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:smCDaPlpRDA47xjK",
+      "track": "prepare",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "entry",
+      "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
+      "cantrips": 2
+    }
+  },
+  "feats-srd:syxJQ48bxE8NY91a": {
+    "name": "Master Snowcasting",
+    "source_hash": "b393f79db93e9b101eb9294477b216e0b75696dd6d2eeb9cb3aa8996b64e1119",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:j2XKVhDuhdcI15kD",
+      "track": "repertoire",
+      "traditions": [
+        "arcane"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:81pD03pQup9sPzXv",
+      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
+      "linked": true
+    }
   },
   "feats-srd:tP26mgaFPpr6df1i": {
     "name": "Archwizard's Might",
@@ -6764,6 +8422,80 @@
     "tradition": "divine",
     "mode": "prepared"
   },
+  "feats-srd:uiX2xS6vTBRBjxdA": {
+    "name": "Rivethun Involutionist Dedication",
+    "source_hash": "308b5e1f745494ed26715f473e58f363d2d8125a638987b9ebd352ca0725a25c",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:uiX2xS6vTBRBjxdA",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:vqSLlUdEvkAPJIQM",
+      "restriction": "Your bonded apparition can supply additional options.",
+      "cantrips": 2
+    }
+  },
+  "feats-srd:vhw3n86TEs6laopA": {
+    "name": "Druid Dedication",
+    "source_hash": "a929abc9c1d06e9af1be7f9ccd52c529026af457cb69cc31e805e9ed0188f1c6",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:vhw3n86TEs6laopA",
+      "track": "prepare",
+      "traditions": [
+        "primal"
+      ],
+      "phase": "entry",
+      "cantrips": 2
+    }
+  },
+  "feats-srd:vqSLlUdEvkAPJIQM": {
+    "name": "Basic Rivethun Spellcasting",
+    "source_hash": "86fd3863d1c8facaf34f6213007f656588a9a00b16f81cb3533fbaa4a67e633e",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 4,
+    "path": {
+      "entry": "feats-srd:uiX2xS6vTBRBjxdA",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "basic",
+      "supplier": "feats-srd:vqSLlUdEvkAPJIQM",
+      "restriction": "Your bonded apparition can supply additional options.",
+      "linked": true
+    }
+  },
+  "feats-srd:x7vMKBSrxXmfs5C2": {
+    "name": "Expert Witch Spellcasting",
+    "source_hash": "5d577ec9891814f8faa5887981eeafe05496bfa203f3e717af99e8c256f459a7",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 12,
+    "path": {
+      "entry": "feats-srd:y0vdu6DGhKKElmE6",
+      "track": "familiar",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "expert",
+      "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
+      "selector": "patron",
+      "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
+      "linked": true
+    }
+  },
   "feats-srd:xhuXpOFOxDpJgngm": {
     "name": "Perfect Encore",
     "source_hash": "c25f7830d43c98bdf500f2703d37504819bfb663cc1d3c74560e5d400a9d0a2e",
@@ -6772,6 +8504,45 @@
     "tradition": "occult",
     "mode": "repertoire"
   },
+  "feats-srd:y0vdu6DGhKKElmE6": {
+    "name": "Witch Dedication",
+    "source_hash": "88aa4531cb404a2332275dbeb0cd8bbe1a55bf774b18a381242fe4d86b901c8d",
+    "kind": "path",
+    "mode": "prepared",
+    "threshold": 2,
+    "path": {
+      "entry": "feats-srd:y0vdu6DGhKKElmE6",
+      "track": "familiar",
+      "traditions": [
+        "arcane",
+        "divine",
+        "occult",
+        "primal"
+      ],
+      "phase": "entry",
+      "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
+      "selector": "patron",
+      "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
+      "cantrips": 2
+    }
+  },
+  "feats-srd:y4Cws9vZj3Bf9uqH": {
+    "name": "Mysterious Breadth",
+    "source_hash": "95b727f8f215d2ecd48eb00beed59ff03726303b5465d523d8ff0a4e23c41dec",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 8,
+    "path": {
+      "entry": "feats-srd:OUNj8nXTHwGcEdlh",
+      "track": "repertoire",
+      "traditions": [
+        "divine"
+      ],
+      "phase": "breadth",
+      "supplier": "feats-srd:7ycF0fgSw1ovUPit",
+      "restriction": "Your mystery’s granted spells can qualify."
+    }
+  },
   "feats-srd:yZ7EcM9CLddZz8Hl": {
     "name": "Versatile Font",
     "source_hash": "5c560d7df98c073cd4ae8b3bf222c6216799c2892ea6e64c574682b727816a00",
@@ -6779,6 +8550,24 @@
     "class_name": "Cleric",
     "tradition": "divine",
     "mode": "prepared"
+  },
+  "feats-srd:zQazwiELy8Vhb1tS": {
+    "name": "Master Prophet Spellcasting",
+    "source_hash": "13b5f946dc289bf394860c77a12df397d3a068d92106302d57157b8d28277428",
+    "kind": "path",
+    "mode": "repertoire",
+    "threshold": 18,
+    "path": {
+      "entry": "feats-srd:OGCb4N1RL0w6JkR8",
+      "track": "repertoire",
+      "traditions": [
+        "occult"
+      ],
+      "phase": "master",
+      "supplier": "feats-srd:mWbIoWKDi1wANHDZ",
+      "restriction": "If you already cast from spell slots, check the existing casting branch.",
+      "linked": true
+    }
   },
   "journals:kzxu2dI7tFxv6Ix6": {
     "name": "Classes",

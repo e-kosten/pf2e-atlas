@@ -1462,6 +1462,68 @@ export type SpellLimit = {
 } | {
   kind: 'requires_attunement';
 } | {
+  kind: 'fixed_cantrip';
+} | {
+  kind: 'cantrip_choice';
+} | {
+  kind: 'order';
+} | {
+  kind: 'conflux';
+} | {
+  kind: 'studious_spell';
+} | {
+  kind: 'grave';
+} | {
+  kind: 'link';
+} | {
+  kind: 'hex_choice';
+} | {
+  kind: 'hex';
+} | {
+  kind: 'familiar_choice';
+} | {
+  kind: 'gift';
+} | {
+  kind: 'bloodline';
+} | {
+  kind: 'advanced_bloodline';
+} | {
+  kind: 'greater_bloodline';
+} | {
+  kind: 'dirge';
+} | {
+  kind: 'familiar';
+} | {
+  kind: 'fey_gift';
+} | {
+  kind: 'destroy_thrall';
+} | {
+  kind: 'primary_apparition';
+} | {
+  kind: 'psi_recovery';
+} | {
+  kind: 'attuned_signature';
+} | {
+  kind: 'mystery_gift';
+} | {
+  kind: 'initial_revelation';
+} | {
+  kind: 'advanced_revelation';
+} | {
+  kind: 'greater_revelation';
+} | {
+  kind: 'divine_access';
+} | {
+  kind: 'font_permission';
+} | {
+  kind: 'mystery_slot';
+} | {
+  kind: 'domain_spell';
+} | {
+  kind: 'advanced_domain';
+} | {
+  kind: 'apparition_slot';
+} | {
   kind: 'disputed';
 };
 
@@ -1536,6 +1598,8 @@ export type SpellTrigger = {
   kind: 'retraining';
 } | {
   kind: 'attunement';
+} | {
+  kind: 'dispersal';
 } | {
   kind: 'cast';
 } | {
@@ -4257,6 +4321,8 @@ export interface SpellOfferView {
   /** @minimum 0 */
   structural_count: number;
   summary: string;
+  /** Mutually exclusive views of one casting schedule, never additional picks. */
+  tradition_branch?: string;
   trigger?: SpellAdvancement;
   via?: RecordKey;
 }

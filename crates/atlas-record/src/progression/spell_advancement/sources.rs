@@ -69,10 +69,13 @@ pub(super) enum Kind {
     Attunement,
     Incarnation,
     PreparedTenth,
+    Path,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::progression) struct SourceRule {
+    pub(super) path: Option<super::paths::Path>,
+    pub supplier: Option<RecordKey>,
     pub name: String,
     pub class_name: Option<String>,
     pub mode: Option<CastingMode>,
@@ -304,6 +307,7 @@ impl SourceRule {
         };
         if let Some(&role) = self.roles.get(index) {
             let (change, level) = match role {
+                Limit::CantripChoice | Limit::FixedCantrip => (Change::Repertoire, self.threshold?),
                 Limit::StudiousSpell => (
                     Change::Book,
                     *[7, 11, 13].get(index.checked_sub(self.spells.len().checked_sub(3)?)?)?,
@@ -334,7 +338,10 @@ impl SourceRule {
             } else {
                 listed
             };
-            let amount = if matches!(role, Limit::HexChoice | Limit::FamiliarChoice) {
+            let amount = if matches!(
+                role,
+                Limit::HexChoice | Limit::FamiliarChoice | Limit::CantripChoice
+            ) {
                 choose(1)
             } else {
                 Amount::Add { count: 1 }

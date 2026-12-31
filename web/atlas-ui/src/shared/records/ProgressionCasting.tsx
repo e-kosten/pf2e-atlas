@@ -245,7 +245,7 @@ type Detail = (
 
 export function ProgressionCasting({
   schedule,
-  links = [],
+  links: alternatives = [],
   identity,
   compact = false,
   onReference,
@@ -268,6 +268,14 @@ export function ProgressionCasting({
     open = onReference ?? inherited;
   const { root, wide, retain } = useScheduleLayout(compact || !schedule);
   const [saved, save] = useSpellInspection(identity);
+  const branches = Array.from(
+    new Set(alternatives.flatMap((l) => l.step?.spell?.tradition_branch ?? [])),
+  ).sort();
+  const branch =
+    saved?.branch && branches.includes(saved.branch) ? saved.branch : branches[0];
+  const links = alternatives.filter(
+    (l) => !l.step?.spell?.tradition_branch || l.step.spell.tradition_branch === branch,
+  );
   const id = useId();
   const levels = [
     ...new Set([
@@ -292,7 +300,7 @@ export function ProgressionCasting({
   };
   function change(next: Inspection) {
     retain();
-    save(next);
+    save({ branch, ...next });
   }
   function inspect(n: number | null) {
     if (n !== level) change({ level: n });
@@ -400,6 +408,18 @@ export function ProgressionCasting({
       data-schedule-length={!compact ? levels.length : undefined}
       className={"spell-offer" + (schedule ? " progression-casting" : "")}
     >
+      {branches.length > 1 && (
+        <div className="spell-line">
+          <strong>Explore a tradition</strong>
+          <Select
+            aria-label="Explore a tradition"
+            value={branch}
+            popupMatchSelectWidth={false}
+            options={branches.map((value) => ({ value, label: value }))}
+            onChange={(value) => change({ level, branch: value })}
+          />
+        </div>
+      )}
       <div className={stacked ? "spell-stack" : undefined}>
         {showMatrix && (
           <div className="spell-levels spell-matrix">

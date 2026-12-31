@@ -11,6 +11,7 @@ export const SpellVisit = createContext<string | undefined>(undefined);
 export type Inspection = {
   level: number | null;
   offer?: string;
+  branch?: string;
 };
 
 export function milestone(link: Link, schedule?: ClassCastingView | null) {

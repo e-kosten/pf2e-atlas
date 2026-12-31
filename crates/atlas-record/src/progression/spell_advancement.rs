@@ -18,6 +18,16 @@ use scraper::{Html, Selector};
 pub(super) mod sources;
 pub(super) const DECLARATIONS: &str = include_str!("spell_advancement/sources.json");
 mod benefits;
+mod paths;
+type Milestones = (&'static [(Option<u8>, u8)], u8);
+fn milestones(level: u8) -> Milestones {
+    match level {
+        4 => (&[(None, 1), (Some(6), 2), (Some(8), 3)], 1),
+        12 => (&[(None, 4), (Some(14), 5), (Some(16), 6)], 2),
+        18 => (&[(None, 7), (Some(20), 8)], 3),
+        _ => unreachable!("only reviewed phases have a schedule"),
+    }
+}
 impl SpellAdvancementPreparation {
     /// Each class resolves the same localization keys to different acquisition terms.
     pub fn verify_repertoire<'a>(
@@ -236,6 +246,11 @@ impl SpellAdvancementPreparation {
         let Some(level) = reviewed.threshold else {
             return Default::default();
         };
+        if let (Some(path), Some(mode)) = (&reviewed.path, reviewed.mode)
+            && feat_facts(record).is_some_and(|(n, _, _, _)| n == level)
+        {
+            return path.grants(self, record, level, mode);
+        }
         let origin = match reviewed.kind {
             sources::Kind::PreparedArchetype => Source::Prepared,
             sources::Kind::SpontaneousArchetype => Source::Repertoire,
@@ -315,12 +330,13 @@ impl SpellAdvancementPreparation {
         grants: &mut Vec<Grant>,
         unresolved: &mut Vec<SpellAdvancement>,
     ) {
-        let (tier, slots, signature): (&str, &[(Option<u8>, u8)], u8) = match level {
-            4 => ("Basic", &[(None, 1), (Some(6), 2), (Some(8), 3)], 1),
-            12 => ("Expert", &[(None, 4), (Some(14), 5), (Some(16), 6)], 2),
-            18 => ("Master", &[(None, 7), (Some(20), 8)], 3),
+        let tier = match level {
+            4 => "Basic",
+            12 => "Expert",
+            18 => "Master",
             _ => return,
         };
+        let (slots, signature) = milestones(level);
         let heading = format!("{tier} Spellcasting Feat");
         let grant = format!("You gain the {heading} benefits.");
         if !content.text.starts_with(&grant) {
@@ -361,7 +377,13 @@ impl SpellAdvancementPreparation {
         heading: &str,
     ) -> Option<(SpellScheduleEvidence, String)> {
         let journal = self.journal.as_ref()?;
-        let [link] = content.references.as_slice() else {
+        let fragment = crate::source_record::foundry_slug(heading);
+        let mut links = content.references.iter().filter(|l| {
+            l.authored_target
+                .split_once('#')
+                .is_some_and(|(_, tail)| tail == fragment)
+        });
+        let (Some(link), None) = (links.next(), links.next()) else {
             return None;
         };
         let ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode { key, owners }) =
@@ -369,7 +391,6 @@ impl SpellAdvancementPreparation {
         else {
             return None;
         };
-        let fragment = crate::source_record::foundry_slug(heading);
         if !link.visible
             || link.kind != ContentReferenceKind::Uuid
             || key != &journal.locator.record

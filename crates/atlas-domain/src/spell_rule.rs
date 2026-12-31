@@ -89,7 +89,7 @@ terms!(SpellLimit {
     SameRankIncludingCantrip, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
     TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, PriorSelection,
     SignatureVersions, SameRankInputs { maximum_increase: u8 }, OneSlotOnly,
-    FocusCap { maximum: u8 }, RequiresAttunement, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,
+    FocusCap { maximum: u8 }, RequiresAttunement, FixedCantrip, CantripChoice, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,
     PrimaryApparition, PsiRecovery, AttunedSignature, MysteryGift, InitialRevelation,
     AdvancedRevelation, GreaterRevelation, DivineAccess, FontPermission, MysterySlot,
     DomainSpell, AdvancedDomain, ApparitionSlot, Disputed

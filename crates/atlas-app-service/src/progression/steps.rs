@@ -291,7 +291,16 @@ pub(super) fn collection(
         else {
             return Err(AppServiceError::invalid_request("Unknown spell source."));
         };
+        let tradition_branch = source
+            .tradition
+            .filter(|_| {
+                atlas_record::progression::SpellAdvancementPreparation::varies_by_tradition(
+                    provider,
+                )
+            })
+            .map(|t| format!("{t:?}"));
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            tradition_branch,
             graph: None,
             access_qualification: None,
             schedule_track,

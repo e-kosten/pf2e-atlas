@@ -270,6 +270,7 @@ impl Benefits<'_> {
             )
         }
         match src.kind {
+            Path=>{},
             Wizard | Bard | Casting => {
                 if let Some(table) = table {
                     for tradition in src.traditions(){
