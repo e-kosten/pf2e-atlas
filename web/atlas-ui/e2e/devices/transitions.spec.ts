@@ -26,10 +26,16 @@ test("four primary destinations remain readable and usable at narrow widths", as
           await view.evaluate((link) => {
             const label = document.createRange();
             label.selectNodeContents(link);
-            return Array.from(label.getClientRects()).every((rect) =>
-              [rect.left + 1, rect.right - 1].every((x) =>
-                link.contains(document.elementFromPoint(x, rect.top + rect.height / 2)),
-              ),
+            const rects = Array.from(label.getClientRects());
+            return (
+              rects.length > 0 &&
+              rects.every((rect) =>
+                [rect.left + 1, rect.right - 1].every((x) =>
+                  link.contains(
+                    document.elementFromPoint(x, rect.top + rect.height / 2),
+                  ),
+                ),
+              )
             );
           }),
         ).toBe(true);
@@ -202,9 +208,9 @@ test("sparse desktop Search keeps filter actions beside the criteria", async ({
     clear.boundingBox(),
     query.boundingBox(),
   ]);
-  expect(advancedBox!.x - (linksBox!.x + linksBox!.width)).toBeCloseTo(
-    clearBox!.x - (advancedBox!.x + advancedBox!.width),
-  );
+  const gap = advancedBox!.x - (linksBox!.x + linksBox!.width);
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeCloseTo(clearBox!.x - (advancedBox!.x + advancedBox!.width));
   expect(queryBox!.width).toBeGreaterThan(300);
 });
 
@@ -254,7 +260,7 @@ test("missing query assets leave a repairable text search and usable filter brow
   page,
 }) => {
   await page.goto(`/search?filter=${creatureFilter}`);
-  await expect(page.locator("[data-record-key]").first()).toBeVisible();
+  await expect(page.locator(`[data-record-key="${sentinel}"]`)).toBeVisible();
   await page.getByRole("combobox", { name: "Search records" }).fill("lantern sentinel");
   await page.getByRole("combobox", { name: "Search records" }).press("Enter");
   await expect(
@@ -269,10 +275,15 @@ test("missing query assets leave a repairable text search and usable filter brow
   );
   await page.getByRole("combobox", { name: "Search records" }).fill("");
   await page.getByRole("combobox", { name: "Search records" }).press("Enter");
+  await expect(page.getByRole("combobox", { name: "Search records" })).toHaveValue("");
+  await expect(page).toHaveURL(
+    (url) => !url.searchParams.has("q") && !url.searchParams.has("filter"),
+  );
+  await expect(page.locator("[data-record-key]")).toHaveCount(0);
   await page.getByRole("button", { name: "Edit Kind filter", exact: true }).click();
   await page.getByRole("button", { name: /^Kind: Creature, neutral;/ }).click();
   await page.keyboard.press("Escape");
-  await expect(page.locator("[data-record-key]").first()).toBeVisible();
+  await expect(page.locator(`[data-record-key="${sentinel}"]`)).toBeVisible();
 });
 test("short landscape filter popovers keep their footer reachable by pointer", async ({
   page,
@@ -376,6 +387,9 @@ test("replacing the reference library restarts only the open vocabulary page", a
     ),
     input.fill("test"),
   ]);
+  await expect(
+    menu.getByRole("button", { name: /^Traits: Test before update, neutral/ }),
+  ).toBeVisible();
   changed = true;
   await menu.getByRole("button", { name: "More values" }).click();
   await expect(

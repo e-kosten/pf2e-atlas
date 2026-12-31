@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("macOS Settings scrolls long content below the pane selector", async ({
   page,

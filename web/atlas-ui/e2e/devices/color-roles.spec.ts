@@ -28,7 +28,10 @@ test("primary and destructive actions keep separate ink and safe focus through a
       await expect(button).toHaveCSS("color", rgb(pair.text));
       expect(await renderedContrast(button)).toBeGreaterThanOrEqual(4.5);
       expect(await renderedContrast(button, "edge")).toBeGreaterThanOrEqual(3);
-      if (info.project.use.hasTouch) return;
+      const fill = await button.evaluate(
+        (node) => getComputedStyle(node).backgroundColor,
+      );
+      if (info.project.use.hasTouch) return fill;
       await button.hover();
       await expect(button).toHaveCSS("background-color", rgb(pair.hover));
       expect(await renderedContrast(button)).toBeGreaterThanOrEqual(4.5);
@@ -42,12 +45,14 @@ test("primary and destructive actions keep separate ink and safe focus through a
         await page.mouse.move(0, 0);
         await page.mouse.up();
       }
+      return fill;
     };
-    await check("Create list", atlasPalettes[scheme].action);
+    const primary = await check("Create list", atlasPalettes[scheme].action);
     await page.keyboard.press("Escape");
     const keep = dialog.getByRole("button", { name: "Keep editing" });
     await expect(keep).toBeFocused();
-    await check("Discard", atlasPalettes[scheme].destructive);
+    const destructive = await check("Discard", atlasPalettes[scheme].destructive);
+    expect(destructive).not.toBe(primary);
     if (scheme === "light") await activate(keep, info);
     else
       await activate(
@@ -279,6 +284,12 @@ test("HP keeps an edge at both extremes and solid bonus points beside the curren
           const temp = meter.locator(".encounter-hp-meter__temporary");
           await expect(temp).toHaveCSS("background-color", rgb(hp.temporary));
           await expect(temp).toHaveCSS("background-image", "none");
+          const bonus = (await temp.boundingBox())!;
+          const currentFill = (await meter
+            .locator(".encounter-hp-meter__current")
+            .boundingBox())!;
+          expect(bonus.width).toBeGreaterThan(0);
+          expect(bonus.x).toBeCloseTo(currentFill.x + currentFill.width, 0);
           await expect
             .poll(() => temp.evaluate((el) => getComputedStyle(el).boxShadow))
             .toContain(rgb(surface));

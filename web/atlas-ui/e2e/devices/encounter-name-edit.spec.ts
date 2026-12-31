@@ -131,7 +131,7 @@ for (const width of [1440, 390, 320]) {
         page.getByRole("heading", { name: longName, exact: true }),
       ).toBeVisible();
     } finally {
-      await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+      expect((await page.request.delete(path)).ok()).toBe(true);
     }
   });
 }

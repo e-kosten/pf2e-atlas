@@ -90,20 +90,30 @@ test("a records-only workspace supports Search, trait browse and the list picker
     data: { name: `Keyword test list ${info.project.name}`, slug, tags: [] },
   });
   expect(created.ok()).toBe(true);
-  await page.goto(`/lists/${slug}`);
-  await activate(page.getByRole("button", { name: "Add records", exact: true }), info);
-  const picker = page.getByRole("dialog", { name: "Add records", exact: true });
-  const pickerQuery = picker.getByRole("searchbox", { name: "Search records" });
-  await pickerQuery.fill("Atlas Sentinel");
-  await pickerQuery.press("Enter");
-  await activate(picker.locator(`[data-record-key="${sentinel}"]`), info);
-  await activate(picker.getByRole("button", { name: "Add", exact: true }), info);
-  await expect(
-    picker.getByRole("status").filter({ hasText: "Added to list." }),
-  ).toBeVisible();
-  await activate(picker.getByRole("button", { name: "Cancel", exact: true }), info);
-  await expect(picker).toBeHidden();
-  await expect(page.getByText("Atlas Sentinel", { exact: true }).first()).toBeVisible();
+  const { list } = await created.json();
+  try {
+    await page.goto(`/lists/${slug}`);
+    await activate(
+      page.getByRole("button", { name: "Add records", exact: true }),
+      info,
+    );
+    const picker = page.getByRole("dialog", { name: "Add records", exact: true });
+    const pickerQuery = picker.getByRole("searchbox", { name: "Search records" });
+    await pickerQuery.fill("Atlas Sentinel");
+    await pickerQuery.press("Enter");
+    await activate(picker.locator(`[data-record-key="${sentinel}"]`), info);
+    await activate(picker.getByRole("button", { name: "Add", exact: true }), info);
+    await expect(
+      picker.getByRole("status").filter({ hasText: "Added to list." }),
+    ).toBeVisible();
+    await activate(picker.getByRole("button", { name: "Cancel", exact: true }), info);
+    await expect(picker).toBeHidden();
+    await expect(
+      page.getByText("Atlas Sentinel", { exact: true }).first(),
+    ).toBeVisible();
+  } finally {
+    expect((await page.request.delete(`/api/lists/${list.list_key}`)).ok()).toBe(true);
+  }
 });
 
 test("inline record links work without stored vectors", async ({ page }, info) => {
@@ -527,44 +537,49 @@ test("keeps newer search text in the Add records picker", async ({ page }, info)
     data: { name: `Picker draft test ${info.project.name}`, slug, tags: [] },
   });
   expect(created.ok()).toBe(true);
-  await page.goto(`/lists/${slug}`);
-  const add = page.getByRole("button", { name: "Add records", exact: true });
-  await activate(add, info);
-  const picker = page.getByRole("dialog", { name: "Add records", exact: true });
-  const query = picker.getByRole("searchbox", { name: "Search records" });
-  await expect(picker.locator("[data-record-key]").first()).toBeVisible();
-  await query.fill("Atlas Sentinel");
-  const readiness = await holdResponse(page, "**/api/readiness");
-  const matches = (request: Request) =>
-    request.url().endsWith("/api/search/page") &&
-    request.postDataJSON().criteria.query === "Atlas Sentinel";
-  const requests: Request[] = [];
-  page.on("request", (request) => {
-    if (matches(request)) requests.push(request);
-  });
-  const searched = page.waitForResponse((response) => matches(response.request()));
+  const { list } = await created.json();
   try {
-    await query.press("Enter");
-    await readiness.arrived;
-    expect(await query.inputValue()).toBe("Atlas Sentinel");
-    expect(requests).toHaveLength(0);
-    await query.fill("unfinished picker draft");
-  } finally {
-    readiness.release();
-  }
-  const response = await searched;
-  expect(response.ok()).toBe(true);
-  const { page: resultPage } = await response.json();
-  await expect(
-    picker.getByText(`${resultPage.total} records`, { exact: true }),
-  ).toBeVisible();
-  await expect(picker.locator(`[data-record-key="${sentinel}"]`)).toBeVisible();
-  await expect(query).toHaveValue("unfinished picker draft");
+    await page.goto(`/lists/${slug}`);
+    const add = page.getByRole("button", { name: "Add records", exact: true });
+    await activate(add, info);
+    const picker = page.getByRole("dialog", { name: "Add records", exact: true });
+    const query = picker.getByRole("searchbox", { name: "Search records" });
+    await expect(picker.locator("[data-record-key]").first()).toBeVisible();
+    await query.fill("Atlas Sentinel");
+    const readiness = await holdResponse(page, "**/api/readiness");
+    const matches = (request: Request) =>
+      request.url().endsWith("/api/search/page") &&
+      request.postDataJSON().criteria.query === "Atlas Sentinel";
+    const requests: Request[] = [];
+    page.on("request", (request) => {
+      if (matches(request)) requests.push(request);
+    });
+    const searched = page.waitForResponse((response) => matches(response.request()));
+    try {
+      await query.press("Enter");
+      await readiness.arrived;
+      expect(await query.inputValue()).toBe("Atlas Sentinel");
+      expect(requests).toHaveLength(0);
+      await query.fill("unfinished picker draft");
+    } finally {
+      readiness.release();
+    }
+    const response = await searched;
+    expect(response.ok()).toBe(true);
+    const { page: resultPage } = await response.json();
+    await expect(
+      picker.getByText(`${resultPage.total} records`, { exact: true }),
+    ).toBeVisible();
+    await expect(picker.locator(`[data-record-key="${sentinel}"]`)).toBeVisible();
+    await expect(query).toHaveValue("unfinished picker draft");
 
-  await activate(picker.getByRole("button", { name: "Cancel", exact: true }), info);
-  await expect(picker).toBeHidden();
-  await activate(add, info);
-  await expect(query).toHaveValue("");
+    await activate(picker.getByRole("button", { name: "Cancel", exact: true }), info);
+    await expect(picker).toBeHidden();
+    await activate(add, info);
+    await expect(query).toHaveValue("");
+  } finally {
+    expect((await page.request.delete(`/api/lists/${list.list_key}`)).ok()).toBe(true);
+  }
 });
 
 test("an exact journal page opens from its result with explanations hidden", async ({
@@ -612,6 +627,9 @@ test("an exact journal page opens from its result with explanations hidden", asy
     (url) => url.pathname.startsWith("/search/records/") && url.searchParams.has("at"),
   );
   expect(readUrl(new URL(page.url()))).toEqual(target);
+  await expect(
+    page.getByRole("region", { name: "Search matches", exact: true }),
+  ).toHaveCount(0);
   await page.goBack();
   await expect(page).toHaveURL(resultsUrl);
   await expect(link).toBeVisible();

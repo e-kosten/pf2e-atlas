@@ -156,6 +156,7 @@ test("saved-list controls stay local and retain search while clearing structured
       .getByRole("region", { name: "Record preview" })
       .filter({ visible: true });
     const before = wide ? await reader.boundingBox() : null;
+    if (wide) expect(before).not.toBeNull();
     await activate(filters, info);
     await expect(panel).toBeVisible();
     if (before) {
@@ -695,6 +696,7 @@ test("directory row actions stay reachable at phone width and retain focus after
       await expect(edit).toBeFocused();
       if (sample.route === "/lists") {
         const cells = page.getByRole("row").filter({ has: edit }).getByRole("cell");
+        await expect(cells.first()).toBeVisible();
         for (const cell of await cells.all())
           await expect(cell).toHaveCSS("vertical-align", "top");
       }
@@ -886,6 +888,13 @@ test(
       await expect(results.getByText("2 records", { exact: true })).toBeVisible();
       await expect(results.locator(`[data-record-key="${sentinel}"]`)).toBeVisible();
       await expect(original).toBeVisible();
+      await expect(
+        results.getByRole("button", { name: "Sort: Name ↓", exact: true }),
+      ).toBeVisible();
+      await expect(results.locator("[data-record-key]").first()).toHaveAttribute(
+        "data-record-key",
+        offGuard,
+      );
     } finally {
       release.resolve();
       await page.request.delete(`/api/lists/${list.list_key}`);

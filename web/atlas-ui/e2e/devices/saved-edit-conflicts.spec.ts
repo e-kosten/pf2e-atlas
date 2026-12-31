@@ -54,6 +54,9 @@ test("two tabs saving the same note finish without review", async ({
     await replaceMarkdown(right.draft, text);
     await expect.poll(() => markdownSource(right.draft)).toBe(text);
     await right.region.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(
+      right.region.getByRole("button", { name: "Edit", exact: true }),
+    ).toBeVisible();
     await expect(right.region.getByText(text, { exact: true })).toBeVisible();
     const staleSave = page.waitForResponse(
       (response) =>
@@ -112,6 +115,9 @@ test("reorder in the same list view preserves an open note draft and both saves"
     await expect.poll(() => markdownSource(draft)).toBe("Edited after opening");
     await region.getByRole("button", { name: "Save", exact: true }).click();
     await expect(
+      region.getByRole("button", { name: "Edit", exact: true }),
+    ).toBeVisible();
+    await expect(
       region.getByText("Edited after opening", { exact: true }),
     ).toBeVisible();
     const saved = await page.request.post(`/api/lists/${slug}/filter`, { data: {} });
@@ -148,6 +154,9 @@ test("same-note saves from two tabs require explicit conflict resolution", async
     await replaceMarkdown(left.draft, draftText);
     await replaceMarkdown(right.draft, savedText);
     await right.region.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(
+      right.region.getByRole("button", { name: "Edit", exact: true }),
+    ).toBeVisible();
     await expect(
       right.region.getByText("Other tab saved").filter({ visible: true }),
     ).toBeVisible();

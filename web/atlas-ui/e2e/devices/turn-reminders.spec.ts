@@ -98,8 +98,9 @@ test("allowing a restricted reaction retains keyboard focus without spending it"
     await expect(
       page.getByRole("button", { name: "Restore reaction", exact: true }),
     ).toBeFocused();
+    expect(resourceActions).toEqual(["grant_reaction", "spend"]);
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -199,6 +200,7 @@ for (const outcome of [
       expect(detail.current_turn_participant_key).toBe(incoming.participant_key);
       const original = await (await page.request.get(`${path}/turn-review`)).json();
       let boundary = original.outgoing.boundary_key;
+      expect(boundary).toMatch(/\S/);
       const advancedRevision = detail.revision;
       if (outcome === "roll") {
         await reminders.getByText("Table results", { exact: true }).click();
@@ -228,6 +230,11 @@ for (const outcome of [
         advancedRevision,
       );
       await page.reload();
+      await expect(
+        page
+          .getByRole("button", { name: "Next turn", exact: true })
+          .filter({ visible: true }),
+      ).toBeEnabled();
       await expect(reminders).not.toBeVisible();
       await expect(
         page.getByRole("button", { name: "Outgoing turn reminders", exact: true }),
@@ -265,6 +272,7 @@ for (const outcome of [
         await page.request.get(`${path}/turn-review`)
       ).json();
       expect(currentReview.outgoing.round_number).toBe(2);
+      expect(currentReview.outgoing.boundary_key).toMatch(/\S/);
       expect(currentReview.outgoing.boundary_key).not.toBe(boundary);
       boundary = currentReview.outgoing.boundary_key;
       await expect(
@@ -317,6 +325,7 @@ for (const outcome of [
         expect(response.ok()).toBeTruthy();
         const receipt = await response.json();
         if (outcome === "roll") {
+          expect(receipt.roll).toBeDefined();
           expect(receipt.roll).not.toBeNull();
           await expect(page.locator(".atlas-roll").last()).toBeVisible();
         } else {
@@ -407,7 +416,7 @@ for (const outcome of [
       ).json();
       expect(result.recovery_results).toEqual([]);
     } finally {
-      await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+      expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
     }
   });
 }
@@ -518,7 +527,7 @@ test("missing initiative explains how to start a turn from the roster", async ({
     await initiative.press("Enter");
     await expect(start).toBeEnabled();
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -627,7 +636,7 @@ test("single source exposes edit and remove without disclosure or phone overflow
       )
       .toBe(0);
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -664,11 +673,12 @@ test("expired condition removal reports failure and retries without an uncaught 
     const actor = detail.participants.find(
       (p: { display_name: string }) => p.display_name === "Outgoing hero",
     );
-    await page.request.post(`${path}/turn`, {
+    const started = await page.request.post(`${path}/turn`, {
       data: {
         participant_key: actor.participant_key,
       },
     });
+    expect(started.ok()).toBe(true);
     detail = await (await page.request.get(path)).json();
     const catalog = await (
       await page.request.get(
@@ -743,7 +753,7 @@ test("expired condition removal reports failure and retries without an uncaught 
     ).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -885,7 +895,7 @@ test("real turn counts retain explanations and guard an explicit action", async 
     ).toBe(1);
     await noPageOverflow(page);
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -974,7 +984,7 @@ for (const recovery of ["Reset encounter", "Rest overnight"] as const) {
       ).toBeVisible();
       const before = await (await page.request.get(`${path}/turn-review`)).json();
       expect(before.outgoing.participant_key).toBe(actor.participant_key);
-      expect(before.outgoing.reminders).not.toEqual([]);
+      expect(before.outgoing.reminders.length).toBeGreaterThan(0);
       expect(before.outgoing.boundary_key).toBeTruthy();
       await activate(
         reminders.getByRole("button", { name: "Close", exact: true }).last(),
@@ -1020,7 +1030,7 @@ for (const recovery of ["Reset encounter", "Rest overnight"] as const) {
       ).toHaveCount(0);
       await noPageOverflow(page);
     } finally {
-      await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+      expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
     }
   });
 }
@@ -1219,7 +1229,9 @@ for (const boundary of ["start", "end"] as const) {
         name: "Turn reminders",
         exact: true,
       });
+      const summary = page.locator(".encounter-roster__turn-summary");
       if (boundary === "end") {
+        await expect(summary).toHaveText("Round 1 · Tracker owner’s turn");
         await expect(notification).not.toBeVisible();
         await advance();
       }
@@ -1236,6 +1248,11 @@ for (const boundary of ["start", "end"] as const) {
       let detail = await (await page.request.get(path)).json();
       expect(detail.participants[0].manual_trackers[0].remaining_rounds).toBe(0);
       await advance();
+      await expect(summary).toHaveText(
+        boundary === "start"
+          ? "Round 2 · Tracker owner’s turn"
+          : "Round 3 · Tracker owner’s turn",
+      );
       await expect(notification).not.toBeVisible();
       await activate(page.getByRole("button", { name: "Restart Countdown" }), info);
       await advance();

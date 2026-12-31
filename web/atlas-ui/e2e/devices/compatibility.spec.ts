@@ -3,6 +3,11 @@ import { expect, test } from "./fixtures";
 test("startup mismatch reloads the same URL once and recovers from a matching backend", async ({
   page,
 }) => {
+  const navigations: string[] = [];
+  page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+      navigations.push(request.url());
+  });
   let handshakes = 0;
   await page.route("**/api/compatibility", async (route) => {
     handshakes++;
@@ -19,14 +24,18 @@ test("startup mismatch reloads the same URL once and recovers from a matching ba
     page.getByRole("heading", { name: "Encounters", exact: true }),
   ).toBeVisible();
   expect(handshakes).toBe(2);
+  expect(navigations).toEqual([page.url(), page.url()]);
   await expect(page).toHaveURL(/\/encounters$/);
 });
 
 test("persistent mismatch stops after one automatic reload without feature requests", async ({
   page,
 }) => {
+  let navigations = 0;
   const apiRequests: string[] = [];
   page.on("request", (request) => {
+    if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+      navigations++;
     if (new URL(request.url()).pathname.startsWith("/api/"))
       apiRequests.push(new URL(request.url()).pathname);
   });
@@ -40,10 +49,13 @@ test("persistent mismatch stops after one automatic reload without feature reque
   await page.goto("/encounters");
   await expect.poll(() => apiRequests.length).toBe(2);
   await expect(page.getByRole("alert")).toContainText("Atlas versions don’t match");
+  expect(navigations).toBe(2);
   expect(apiRequests).toEqual(["/api/compatibility", "/api/compatibility"]);
   await page.getByRole("button", { name: "Reload page" }).click();
   await expect.poll(() => apiRequests.length).toBe(3);
   await expect(page.getByRole("alert")).toContainText("Atlas versions don’t match");
+  expect(navigations).toBe(3);
+  expect(apiRequests).toEqual(Array(3).fill("/api/compatibility"));
 });
 
 test("a mismatch during use preserves an unsaved form and never replays its mutation", async ({
