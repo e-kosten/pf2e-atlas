@@ -30,12 +30,12 @@ export function useGraphViews(visit: string, boundary?: symbol) {
   }
   return {
     motion,
-    rememberJump(view: JumpBookmark) {
-      setTrail((old) =>
-        old.visit === visit && old.boundary === boundary
-          ? { ...old, views: [...old.views.slice(-9), view] }
-          : old,
-      );
+    rememberJump(view: JumpBookmark, committedBoundary: symbol) {
+      setTrail((old) => {
+        if (old.visit !== visit) return old;
+        const prior = old.boundary === committedBoundary ? old.views.slice(-9) : [];
+        return { visit, boundary: committedBoundary, views: [...prior, view] };
+      });
     },
     showMap,
     setShowMap,

@@ -758,6 +758,20 @@ function rebaseCenter(
     : center;
 }
 
+function sameBinding(a: GraphVisitSnapshot["active"], b: GraphVisitSnapshot["active"]) {
+  return (
+    a === b ||
+    !!(
+      a &&
+      b &&
+      a.anchor === b.anchor &&
+      a.offer === b.offer &&
+      a.path === b.path &&
+      sameTarget(a.target, b.target)
+    )
+  );
+}
+
 // Only compare projections of the same immutable full frame.
 function sameProjection(a: Frame["canvas"], b: Frame["canvas"]) {
   if (a.items.size !== b.items.size || a.relations.size !== b.relations.size)
@@ -1771,7 +1785,7 @@ export function useProgressionGraph(
   function jump(
     command: GraphJump,
     center: JumpBookmark["center"],
-    commit: (saved: JumpBookmark, revision: symbol) => void,
+    commit: (saved: JumpBookmark, revision: symbol, boundary: symbol) => void,
   ) {
     const owner = attachment.current;
     if (!owner || owner.stale || !frame) return;
@@ -1794,20 +1808,32 @@ export function useProgressionGraph(
       )
         return;
       if (
+        old.generation !== generation ||
+        current.branch?.anchor !== frame.branch?.anchor ||
+        (old.selected ?? current.graph.anchor) !== selected ||
+        !sameBinding(old.active, saved.active)
+      )
+        return;
+      // A queued edit or reflow invalidates a saved view, but a new request
+      // to visit a surviving card still applies to the resulting drawing.
+      const changedDrawing =
         current.version !== frame.version ||
-        current.reflowRevision !== frame.reflowRevision ||
-        current.branch?.anchor !== frame.branch?.anchor
-      )
-        return;
-      if (
-        path &&
-        ![...current.canvas.relations.values()].some(
-          (e) =>
-            (e.target === id || e.source === id) &&
-            e.access?.some((r) => r.path?.id === path.id),
+        current.reflowRevision !== frame.reflowRevision;
+      if (previous && changedDrawing) return;
+      let resolved = path;
+      if (path) {
+        resolved = undefined;
+        for (const edge of current.canvas.relations.values()) {
+          if (edge.target !== id && edge.source !== id) continue;
+          resolved = edge.access?.find((r) => r.path?.id === path.id)?.path;
+          if (resolved) break;
+        }
+        if (
+          !resolved ||
+          !sameBinding(explicitVisit(saved, id, path), explicitVisit(old, id, resolved))
         )
-      )
-        return;
+          return;
+      }
       if (command.from) {
         const from = command.from;
         if ((old.selected ?? current.graph.anchor) !== from.id) return;
@@ -1825,6 +1851,9 @@ export function useProgressionGraph(
         )
           return;
       }
+      const origin = changedDrawing
+        ? rebaseCenter(frame.layout, current.layout, center, selected)
+        : center;
       const base = fullFrame(current);
       let next: Frame | undefined = base;
       if (anchor === current.branch?.anchor) next = current;
@@ -1841,7 +1870,7 @@ export function useProgressionGraph(
             base,
             anchor,
             shown,
-            previous?.fullCenter ?? prior?.center ?? center,
+            previous?.fullCenter ?? prior?.center ?? origin,
             activeBody?.current ?? surface.current ?? document.body,
             valid,
           );
@@ -1859,8 +1888,8 @@ export function useProgressionGraph(
           previous.relationship,
         );
       } else if (!locate && !command.toggle) {
-        const binding = path && explicitVisit(latest, id, path);
-        changed = selectEntry(latest, id, root, path, binding);
+        const binding = resolved && explicitVisit(latest, id, resolved);
+        changed = selectEntry(latest, id, root, resolved, binding);
       }
       if (
         !next.branch &&
@@ -1873,7 +1902,7 @@ export function useProgressionGraph(
       commit(
         {
           anchorPoint: priorAnchor ? nodeCenter(priorAnchor) : undefined,
-          center,
+          center: origin,
           anchor: current.branch?.anchor,
           fullCenter: current.branch?.center,
           active: latest.active,
@@ -1881,6 +1910,7 @@ export function useProgressionGraph(
           relationship: latest.relationship,
         },
         token,
+        current.reflowRevision ?? current.version,
       );
       client.setQueryData<GraphVisitSnapshot>(key, {
         ...changed,

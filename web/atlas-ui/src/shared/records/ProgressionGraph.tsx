@@ -732,9 +732,9 @@ function GraphWorkspace({
         width: viewport.clientWidth,
         height: viewport.clientHeight,
       });
-    graph.jump(command, center, (old, revision) => {
+    graph.jump(command, center, (old, revision, boundary) => {
       if (command.previous) views.pop();
-      else views.rememberJump(old);
+      else views.rememberJump(old, boundary);
       const exiting = command.toggle && !command.anchor;
       const restore =
         command.previous?.center ?? (exiting ? old.fullCenter : undefined);

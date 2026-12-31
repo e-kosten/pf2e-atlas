@@ -13,6 +13,7 @@ import type {
   ProgressionRequirementView,
   ProgressionView,
 } from "../../generated/atlas";
+import { deferred } from "../../test/deferred";
 import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
 import {
@@ -1331,10 +1332,7 @@ it.each(["selection", "reflow", "retry", "new jump"])(
     const graph = runGraph(graphRoot());
     const current = () => graph.result.current;
     const place = vi.spyOn(arrangement, "arrangeDrawing");
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const gate = deferred<void>();
     try {
       await waitFor(() => expect(current().frame).toBeDefined());
       const root = current().selected;
@@ -1353,7 +1351,7 @@ it.each(["selection", "reflow", "retry", "new jump"])(
       const commit = vi.fn();
       const start = (id: string) => current().jump({ id, anchor: id }, center, commit);
       place.mockClear().mockImplementationOnce(async () => {
-        await gate;
+        await gate.promise;
         return undefined;
       });
       act(() => start(first));
@@ -1365,7 +1363,7 @@ it.each(["selection", "reflow", "retry", "new jump"])(
         if (interrupt === "selection") current().select(second);
         if (interrupt === "reflow") current().requestLayout();
         if (interrupt === "new jump") start(second);
-        release();
+        gate.resolve();
       });
       if (interrupt === "retry") {
         await waitFor(() => expect(current().jumpStatus?.retry).toBeDefined());
@@ -1392,7 +1390,85 @@ it.each(["selection", "reflow", "retry", "new jump"])(
       act(() => current().undo!());
       await waitFor(() => expect(current().frame?.canvas.items.size).toBe(2));
     } finally {
-      release();
+      gate.resolve();
+      place.mockRestore();
+      graph.close();
+    }
+  },
+);
+
+it.each(["add", "reflow", "previous"])(
+  "validates a branch jump after work ahead of it in the queue (%s)",
+  async (scenario) => {
+    getProgression.mockImplementation(emptyBranch);
+    const graph = runGraph(graphRoot());
+    const current = () => graph.result.current;
+    const real = arrangement.arrangeDrawing;
+    const place = vi.spyOn(arrangement, "arrangeDrawing");
+    const gate = deferred<void>();
+    try {
+      await waitFor(() => expect(current().frame).toBeDefined());
+      const root = current().selected;
+      const leaf = (n: number) => rootNavigation("feats:OptionRecord000" + n);
+      const add = (id: string, n: number) =>
+        current().operate(
+          { kind: "add", id, direction: "down", choice: offer(id, leaf(n)) },
+          () => {},
+        );
+      act(() => {
+        add(root, 1);
+        add(root, 2);
+      });
+      await waitFor(() => expect(current().frame?.canvas.items.size).toBe(3));
+      const first = "record:" + leaf(1).record_key;
+      const center = { x: 40, y: 50, zoom: 1 };
+      act(() => current().jump({ id: first, anchor: first }, center, vi.fn()));
+      await waitFor(() => expect(current().frame?.branch?.anchor).toBe(first));
+      const before = current().frame!;
+      const entered = deferred<void>();
+      place.mockImplementationOnce(async (...args) => {
+        entered.resolve();
+        await gate.promise;
+        return real(...args);
+      });
+      act(() => {
+        if (scenario === "reflow") current().requestLayout();
+        else add(first, 3);
+      });
+      await entered.promise;
+      const commit = vi.fn();
+      act(() =>
+        current().jump(
+          scenario === "previous"
+            ? { id: root, previous: { selected: root, center } }
+            : {
+                id: root,
+                anchor: root,
+                from: { id: first, direction: "up", projected: true },
+              },
+          center,
+          commit,
+        ),
+      );
+      expect(current().frame).toBe(before);
+      gate.resolve();
+      await waitFor(() => expect(current().frame).not.toBe(before));
+      await waitFor(() => expect(current().jumpStatus).toBeUndefined());
+      expect(current().frame?.canvas.items.size).toBe(scenario === "reflow" ? 3 : 4);
+      if (scenario === "previous") {
+        expect(commit).not.toHaveBeenCalled();
+        expect(current().frame?.branch?.anchor).toBe(first);
+      } else {
+        await waitFor(() => expect(current().frame?.branch?.anchor).toBe(root));
+        expect(current().selected).toBe(root);
+        expect(commit).toHaveBeenCalledExactlyOnceWith(
+          expect.objectContaining({ selected: first, anchor: first }),
+          expect.any(Symbol),
+          current().frame!.reflowRevision ?? current().frame!.version,
+        );
+      }
+    } finally {
+      gate.resolve();
       place.mockRestore();
       graph.close();
     }
