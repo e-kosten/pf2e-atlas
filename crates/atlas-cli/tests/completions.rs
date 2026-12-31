@@ -1,19 +1,7 @@
 use std::process::Command;
 
 #[test]
-fn completions_register_live_bash_completion_and_offer_product_commands() {
-    let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
-        .args(["completions", "bash"])
-        .output()
-        .expect("atlas completions should run");
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let script = String::from_utf8_lossy(&output.stdout);
-    assert!(script.contains("_atlas"));
-    assert!(script.contains("ATLAS_COMPLETE"));
+fn live_completion_offers_product_commands() {
     let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
         .env("ATLAS_COMPLETE", "zsh")
         .env("_CLAP_COMPLETE_INDEX", "1")
@@ -74,6 +62,9 @@ fn generated_completion_scripts_delegate_to_the_filtered_live_tree() {
         assert!(output.status.success());
         let script = String::from_utf8(output.stdout).unwrap();
         assert!(script.contains("ATLAS_COMPLETE"), "{shell}");
+        if shell == "bash" {
+            assert!(script.contains("_atlas"));
+        }
         assert!(!script.contains("build-info"), "{shell}");
     }
 }

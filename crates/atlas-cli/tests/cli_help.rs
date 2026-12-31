@@ -41,7 +41,11 @@ fn command_surface_uses_catalog_cel_and_retires_normalized_flags() {
         "characters",
         "parties",
     ] {
-        assert!(root.contains(name));
+        assert!(
+            root.lines()
+                .any(|line| line.split_whitespace().next() == Some(name)),
+            "{name}"
+        );
     }
     for name in ["trait", "tags", "build-info"] {
         assert!(
@@ -81,17 +85,6 @@ fn command_surface_uses_catalog_cel_and_retires_normalized_flags() {
         "--linked-from-main-entry",
     ] {
         assert!(search.contains(flag));
-    }
-    for old in [
-        "--metric",
-        "--references",
-        "--referenced-by",
-        "--filter-json",
-        "--include-raw",
-        "--fusion",
-        "--min-price",
-    ] {
-        assert!(!search.contains(old), "retired flag is advertised: {old}");
     }
     assert!(help(&["index", "build"]).contains("--locale"));
     assert!(help(&["setup"]).contains("--locale"));
@@ -172,27 +165,48 @@ fn profile_flags_support_both_builtins_and_reject_retired_or_conflicting_options
         assert!(text.contains("--search-profile"));
         assert!(!text.contains("--embedding-model"));
     }
-    for args in [
-        vec!["setup", "--no-embeddings", "--search-profile", "bge-base"],
-        vec![
-            "index",
-            "build",
+    let home = tempfile::tempdir().unwrap();
+    let unused = home.path();
+    for (args, diagnostic) in [
+        (
+            &[
+                "setup",
+                "--check",
+                "--offline",
+                "--no-embeddings",
+                "--search-profile",
+                "bge-base",
+            ][..],
             "--no-embeddings",
-            "--search-profile",
-            "embeddinggemma",
-        ],
-        vec!["search", "--search-profile", "bge-small"],
-        vec!["search", "--embedding-model", "bge-base-en-v1.5"],
+        ),
+        (
+            &[
+                "index",
+                "build",
+                "--no-embeddings",
+                "--search-profile",
+                "embeddinggemma",
+            ],
+            "--no-embeddings",
+        ),
+        (&["search", "--search-profile", "bge-small"], "bge-small"),
+        (
+            &["search", "--embedding-model", "bge-base-en-v1.5"],
+            "--embedding-model",
+        ),
     ] {
         let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
+            .env("HOME", unused)
+            .env("LOCALAPPDATA", unused)
             .args(args)
             .output()
             .unwrap();
-        assert!(!output.status.success());
-        assert!(!String::from_utf8_lossy(&output.stderr).contains("panicked"));
+        assert_eq!(output.status.code(), Some(2), "{args:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(stderr.contains(diagnostic), "{args:?}: {stderr}");
+        assert!(!stderr.contains("panicked"));
     }
     // Check mode avoids setup writes or source fetching while parsing repeated flags.
-    let unused = std::env::temp_dir().join(format!("atlas-profile-args-{}", std::process::id()));
     let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
         .args([
             "setup",
@@ -213,13 +227,14 @@ fn profile_flags_support_both_builtins_and_reject_retired_or_conflicting_options
         .output()
         .unwrap();
     let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(
-        response["data"]["search_profiles"]
-            .as_array()
-            .unwrap()
-            .len(),
-        2
-    );
+    let profiles = response["data"]["search_profiles"].as_array().unwrap();
+    assert_eq!(profiles.len(), 2);
+    for id in ["bge-base", "embeddinggemma"] {
+        assert!(
+            profiles.iter().any(|profile| profile["profile_id"] == id),
+            "{profiles:?}"
+        );
+    }
 }
 
 #[test]
@@ -249,6 +264,7 @@ fn conflicting_record_navigation_is_rejected_before_reading_an_artifact() {
 }
 #[test]
 fn retired_flags_fail_instead_of_becoming_a_broader_query() {
+    let search = help(&["search"]);
     for flag in [
         "--metric",
         "--references",
@@ -258,13 +274,19 @@ fn retired_flags_fail_instead_of_becoming_a_broader_query() {
         "--fusion",
         "--min-price",
     ] {
+        assert!(!search.contains(flag), "retired flag is advertised: {flag}");
         let o = Command::new(env!("CARGO_BIN_EXE_atlas"))
             .args(["search", flag, "x", "--json"])
             .output()
             .unwrap();
-        assert!(!o.status.success());
+        assert_eq!(o.status.code(), Some(2), "{flag}");
         let json: serde_json::Value = serde_json::from_slice(&o.stdout).unwrap();
         assert_eq!(json["status"], "error");
+        assert_eq!(json["error"]["code"], "invalid_input", "{flag}");
+        assert!(
+            json["error"]["message"].as_str().unwrap().contains(flag),
+            "{json}"
+        );
     }
 }
 

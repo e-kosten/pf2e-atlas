@@ -217,12 +217,14 @@ fn one_character_read_selects_lossless_equipment_and_exports_original_source() {
     ];
     f.data(&args);
     assert_eq!(fs::read(&output).unwrap(), fs::read(&path).unwrap());
+    fs::write(&output, b"already here").unwrap();
     assert_eq!(
         f.run(&[&args[..], &["--json"]].concat()).status.code(),
         Some(2)
     );
-    assert_eq!(fs::read(&output).unwrap(), fs::read(&path).unwrap());
+    assert_eq!(fs::read(&output).unwrap(), b"already here");
     let human = f.run(&["characters", "show", &key, "--section", "equipment"]);
+    assert!(human.status.success());
     let text = String::from_utf8(human.stdout).unwrap();
     assert!(text.contains("Quantity: 2") && text.contains("Rope") && text.contains("Backpack"));
 
@@ -497,7 +499,7 @@ fn party_context_drives_encounter_and_saved_loot_planning_with_replay_guards() {
     assert_eq!(planned["participants"].as_array().unwrap().len(), 3);
     assert_eq!(planned["difficulty"]["pc_count"], 2);
     assert_eq!(planned["difficulty"]["party_level"], 8);
-    f.data(&[
+    let search = f.data(&[
         "search",
         "Rope",
         "--retrieval",
@@ -505,18 +507,21 @@ fn party_context_drives_encounter_and_saved_loot_planning_with_replay_guards() {
         "--kind",
         "all_equipment",
     ]);
+    let rope = search["rows"][0]["record"]["record_key"].as_str().unwrap();
+    assert_eq!(rope, "equipment:rope000000000001");
     f.data(&["lists", "create", "Party loot", "--slug", "party-loot"]);
     f.data(&[
         "lists",
         "add",
         "party-loot",
         "--record",
-        "equipment:rope000000000001",
+        rope,
         "--note",
         "Extra rope for the current party loadout.",
     ]);
     let loot = f.data(&["lists", "show", "party-loot"]);
     assert_eq!(loot["items"].as_array().unwrap().len(), 1);
+    assert_eq!(loot["items"][0]["record_key"], rope);
     let stale = f.run(&[
         "parties",
         "remove",
@@ -663,7 +668,15 @@ fn invalid_selection_and_changed_source_fail_before_mutation_and_stdin_is_bounde
         "--json",
     ]);
     assert_eq!(bad.status.code(), Some(2));
-    let mut args = vec![
+    let error: Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_request");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--section abilities")
+    );
+    let args = vec![
         "characters",
         "import",
         "-",
@@ -686,17 +699,30 @@ fn invalid_selection_and_changed_source_fail_before_mutation_and_stdin_is_bounde
         .stdin
         .take()
         .unwrap()
-        .write_all(b"{\"changed\":true}")
+        .write_all(
+            fs::read_to_string(&path)
+                .unwrap()
+                .replace("Mira", "Miri")
+                .as_bytes(),
+        )
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(2));
+    let error: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_request");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("changed after preview")
+    );
     assert!(
         f.data(&["characters", "list"])["characters"]
             .as_array()
             .unwrap()
             .is_empty()
     );
-    args = vec!["characters", "preview", "-", "--json"];
+    let args = vec!["characters", "preview", "-", "--json"];
     let mut child = f
         .command(&args)
         .stdin(Stdio::piped())
