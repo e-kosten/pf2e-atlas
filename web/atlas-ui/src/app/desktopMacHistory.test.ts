@@ -71,7 +71,7 @@ it("requests the exact native return after the blocker and retries a lost finish
       !lostStatus &&
       request.action === "status" &&
       window.location.pathname === "/search" &&
-      routerHistory.location.pathname === "/lists"
+      history?.location.pathname === "/lists"
     ) {
       lostStatus = true;
       throw new Error("status reply lost");

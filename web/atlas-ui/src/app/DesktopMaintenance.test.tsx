@@ -223,6 +223,7 @@ it("preserves the exact PowerShell command for manual copy and clipboard retry",
     .fn()
     .mockRejectedValueOnce(new Error("Clipboard denied"))
     .mockResolvedValue(undefined);
+  const previous = Object.getOwnPropertyDescriptor(navigator, "clipboard");
   Object.defineProperty(navigator, "clipboard", {
     configurable: true,
     value: { writeText },
@@ -241,7 +242,8 @@ it("preserves the exact PowerShell command for manual copy and clipboard retry",
     expect(screen.getByRole("button", { name: "Copy command" })).toBe(copy);
     expect(screen.queryByRole("alert")).toBeNull();
   } finally {
-    Reflect.deleteProperty(navigator, "clipboard");
+    if (previous) Object.defineProperty(navigator, "clipboard", previous);
+    else Reflect.deleteProperty(navigator, "clipboard");
   }
 });
 

@@ -225,6 +225,8 @@ it.each(["0", "-1", "1.5", "oops", "4294967296"])(
 );
 
 it("retains the full accepted page-size range", () => {
+  expect(canonicalRouteSearch("search", { limit: "0" })).toEqual({});
+  expect(canonicalRouteSearch("search", { limit: "1" })).toEqual({ limit: "1" });
   expect(canonicalRouteSearch("search", { limit: "5" })).toEqual({ limit: "5" });
   expect(canonicalRouteSearch("search", { limit: "100" })).toEqual({ limit: "100" });
   expect(canonicalRouteSearch("search", { limit: "101" })).toEqual({});

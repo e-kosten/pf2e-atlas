@@ -267,10 +267,11 @@ describe("source-backed API transport", () => {
       artifact_generation: "generation-a",
       values: {
         total_values: 1,
-        options: [{ value: "fire" }],
         selected_values: ["absent"],
       },
     });
+    if (result.kind !== "vocabulary") throw new Error("Expected vocabulary");
+    expect(result.values.options).toEqual([{ value: "fire" }]);
     expect(JSON.parse(fetchMock.mock.calls[0][1].body)).not.toHaveProperty("context");
   });
   it("preserves unavailable count outcomes and actual HTTP failures", async () => {
@@ -815,8 +816,13 @@ describe("source-backed API transport", () => {
     const controller = new AbortController();
     const detail = detailFixture("actors:ghoul", "Ghoul");
     respond(detail);
-    const { field: _field, ...address } = detail.selected;
-    const request = { ...address, fields: ["system.description.value"] };
+    const request = {
+      record_key: "actors:ghoul",
+      embedded_path: [{ collection: "/items", identity: { Stable: "claw" } }],
+      fields: ["system.description.value"],
+      passage: { kind: "identity" as const },
+      source_fingerprint: "checked",
+    };
     await getRecordDetail(request, controller.signal);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(fetchMock.mock.calls[0][0]).toContain("/api/records/detail");
@@ -855,14 +861,9 @@ describe("source-backed API transport", () => {
         controller.signal,
       ),
     ).toEqual(applicability);
-    expect(fetchMock.mock.calls.map((call) => call[1].signal)).toEqual([
-      controller.signal,
-      controller.signal,
-      controller.signal,
-      controller.signal,
-    ]);
-    controller.abort();
-    expect(fetchMock.mock.calls.every((call) => call[1].signal.aborted)).toBe(true);
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    for (const [, init] of fetchMock.mock.calls)
+      expect(init.signal).toBe(controller.signal);
   });
   it("preserves finite semantic real numbers and rejects unsafe authored/effective values", async () => {
     const detail = detailFixture("actors:ghoul", "Ghoul");
@@ -1032,6 +1033,12 @@ describe("source-backed API transport", () => {
     await expect(filterSavedList("research", {}, controller.signal)).rejects.toBe(
       aborted,
     );
+    const cause = new TypeError("network unavailable");
+    fetchMock.mockRejectedValueOnce(cause);
+    await expect(filterSavedList("research", {})).rejects.toMatchObject({
+      write: false,
+      cause,
+    });
   });
   it("preserves useful saved-list CRUD requests", async () => {
     respond({ items: [] });
@@ -1104,7 +1111,9 @@ describe("source-backed API transport", () => {
         headers: { [API_CONTRACT_HEADER]: API_CONTRACT },
       }),
     );
-    await expect(getReadiness()).rejects.toBeInstanceOf(AtlasApiError);
+    const read = getReadiness();
+    await expect(read).rejects.toBeInstanceOf(AtlasApiError);
+    await expect(read).rejects.toMatchObject({ status: 200, message: "broken" });
   });
 });
 
@@ -1145,17 +1154,16 @@ it("normalizes saved HP decisions and sends guarded resolution without another H
   };
   respond({ encounter_key: "test" });
   await api.resolveEncounterHpLifecycle("test", request);
+  expect(fetchMock).toHaveBeenCalledTimes(2);
   expect(fetchMock).toHaveBeenLastCalledWith(
     "/api/encounters/test/hp-lifecycle/resolve",
-    expect.objectContaining({
-      method: "POST",
-      body: JSON.stringify({
-        ...request,
-        expected_encounter_revision: 7,
-        context: { ...context, keep_current_initiative: true },
-      }),
-    }),
+    expect.objectContaining({ method: "POST" }),
   );
+  expect(JSON.parse(fetchMock.mock.calls[1][1].body)).toEqual({
+    ...request,
+    expected_encounter_revision: 7,
+    context: { ...context, keep_current_initiative: true },
+  });
 });
 it("reads persistent total and one shared Hardness deduction from the server", async () => {
   const api = await import("./atlasApi");
@@ -1406,7 +1414,7 @@ it("normalizes the executable persistent-damage groups returned by turn review",
   expect(review.damage_groups[0].sources[0].recovery_dc).toBe(15);
 });
 
-it("normalizes persistent Add/Edit choices without losing source identity", async () => {
+it("preserves both source identities in the persistent damage addition preview", async () => {
   const api = await import("./atlasApi");
   respond({
     encounter_key: "test",
@@ -1453,10 +1461,10 @@ it("normalizes persistent Add/Edit choices without losing source identity", asyn
     maximum_before: null,
     maximum_after: null,
   });
-  expect(result.persistent_precedence?.sources[1].source).toEqual({
-    kind: "existing",
-    condition_id: 45,
-  });
+  expect(result.persistent_precedence?.sources.map(({ source }) => source)).toEqual([
+    { kind: "edited" },
+    { kind: "existing", condition_id: 45 },
+  ]);
 });
 
 it("normalizes reviewed and recorded protection facts", async () => {
@@ -1490,7 +1498,7 @@ it("normalizes reviewed and recorded protection facts", async () => {
           amount: 0,
           roll: null,
           table_resolved: false,
-          protection,
+          protection: { immune: false, weakness: 0, resistance: 5 },
         },
       ],
     },
@@ -1502,9 +1510,9 @@ it("normalizes reviewed and recorded protection facts", async () => {
     protection: { immune: true, weakness: 2, resistance: 3 },
   });
   expect(review.damage_result?.groups[0].protection).toEqual({
-    immune: true,
-    weakness: 2,
-    resistance: 3,
+    immune: false,
+    weakness: 0,
+    resistance: 5,
   });
 });
 
@@ -1631,29 +1639,28 @@ it("normalizes prepared damage and recovery without changing their recorded iden
     dc: 15,
     success: false,
   });
-  expect(fetchMock).toHaveBeenLastCalledWith(
+  expect(fetchMock).toHaveBeenCalledOnce();
+  expect(fetchMock).toHaveBeenCalledWith(
     "/api/encounters/encounter/persistent-preparation",
-    expect.objectContaining({
-      method: "POST",
-      body: JSON.stringify({
-        request_id: "draft",
-        expected_encounter_revision: 7,
-        participant_key: "actor",
-        boundary_key: "boundary",
-        artifact_generation: "generation",
-        groups: [
-          {
-            episode_id: "fire",
-            damage: {
-              kind: "prepared",
-              draft: { context, source_condition_id: 9, roll },
-            },
-          },
-        ],
-        recovery: null,
-      }),
-    }),
+    expect.objectContaining({ method: "POST" }),
   );
+  expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual({
+    request_id: "draft",
+    expected_encounter_revision: 7,
+    participant_key: "actor",
+    boundary_key: "boundary",
+    artifact_generation: "generation",
+    groups: [
+      {
+        episode_id: "fire",
+        damage: {
+          kind: "prepared",
+          draft: { context, source_condition_id: 9, roll },
+        },
+      },
+    ],
+    recovery: null,
+  });
 });
 
 it.each([0, 2, null])(
@@ -1691,7 +1698,7 @@ it.each([0, 2, null])(
         participant_key: "actor",
         before: 3,
         after: 1,
-        stunned_after: remainder === null ? null : Number(remainder),
+        stunned_after: remainder,
       },
     ]);
   },

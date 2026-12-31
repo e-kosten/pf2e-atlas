@@ -90,7 +90,6 @@ it.each([
   { scope: "YQ" },
   { record: "a:b", scope: "_" },
   { choice: "YQ", scope: ["YQ", "YQ"] },
-  { choice: "YQ", scope: "a".repeat(6000) },
 ])("rejects conflicting or damaged paths %j", (search) => {
   expect(progressionLocation(search)).toEqual({ invalid: true });
 });
@@ -106,7 +105,11 @@ it("bounds both opaque pool keys and answers in decoded UTF-8 bytes", () => {
   expect(() => progressionSearch({ ...target, visit_scope: longest + "x" })).toThrow(
     RangeError,
   );
-  expect(progressionLocation({ ...search, pool: btoa("a".repeat(4097)) })).toEqual({
+  const oversized = btoa("a".repeat(4097)).replace(/=+$/, "");
+  expect(progressionLocation({ ...search, pool: oversized })).toEqual({
+    invalid: true,
+  });
+  expect(progressionLocation({ choice: "YQ", scope: "a".repeat(6000) })).toEqual({
     invalid: true,
   });
 });

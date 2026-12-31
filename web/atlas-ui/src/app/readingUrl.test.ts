@@ -109,18 +109,18 @@ function compressed(value: unknown) {
 }
 
 it.each([
-  null,
-  {},
-  ["a-second-record-key"],
-  [[["/items", -1]]],
-  [[["/items", 0.5]]],
-  [[null]],
-  [null, 4],
-  [null, null, ["h", "v1", 0, null, 8, 2, "html", "text"]],
-  [null, null, null, null, 8],
-  [Array.from({ length: 33 }, () => ["/items", "stable-id"])],
-  [null, "x".repeat(513)],
-])("rejects malformed or out-of-bounds selected address %j", (value) => {
+  ["null", null],
+  ["object", {}],
+  ["second record key", ["a-second-record-key"]],
+  ["negative index", [[["/items", -1]]]],
+  ["fractional index", [[["/items", 0.5]]]],
+  ["null step", [[null]]],
+  ["numeric field", [null, 4]],
+  ["reversed passage bytes", [null, null, ["h", "v1", 0, null, 8, 2, "html", "text"]]],
+  ["rank outside focus", [null, null, null, null, 8]],
+  ["too many steps", [Array.from({ length: 33 }, () => ["/items", "stable-id"])]],
+  ["long field", [null, "x".repeat(513)]],
+])("rejects invalid selected address: %s", (_reason, value) => {
   expect(() => decodeReadingAddress(compressed(value), root.record_key, false)).toThrow(
     "couldn’t be restored",
   );
@@ -133,16 +133,28 @@ it("rejects unsupported, damaged, and oversized payloads", () => {
   expect(() => decodeReadingAddress("1.%", root.record_key, false)).toThrow(
     "couldn’t be restored",
   );
-  expect(() =>
-    decodeReadingAddress("1." + "a".repeat(16_384), root.record_key, false),
-  ).toThrow("couldn’t be restored");
-  expect(() =>
-    decodeReadingAddress(
-      compressed([null, "x".repeat(65_536)]),
-      root.record_key,
-      false,
-    ),
-  ).toThrow("couldn’t be restored");
+  // Each path is valid apart from one size limit. Distinct characters
+  // compress poorly, while escaped control characters expand in JSON.
+  const varied = [
+    Array.from({ length: 16 }, (_, i) => [
+      "/items",
+      Array.from({ length: 512 }, (_, j) =>
+        String.fromCharCode(0x4000 + i * 512 + j),
+      ).join(""),
+    ]),
+  ];
+  const escaped = [Array.from({ length: 22 }, () => ["/items", "\u0001".repeat(512)])];
+  const encoded = compressed(varied);
+  const expanded = compressed(escaped);
+  expect(JSON.stringify(varied).length).toBeLessThan(65_536);
+  expect(encoded.length).toBeGreaterThan(16_384);
+  expect(JSON.stringify(escaped).length).toBeGreaterThan(65_536);
+  expect(expanded.length).toBeLessThan(16_384);
+  for (const value of [encoded, expanded]) {
+    expect(() => decodeReadingAddress(value, root.record_key, false)).toThrow(
+      "couldn’t be restored",
+    );
+  }
 });
 
 it("decodes an independently authored compact address, including zero rank and byte offsets", () => {

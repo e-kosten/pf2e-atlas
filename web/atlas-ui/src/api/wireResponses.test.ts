@@ -146,12 +146,14 @@ it("converts the shared serialized presentation nested in a participant response
 });
 
 it.each([false, true])(
-  "routes ordinary record detail conversion through GET/POST (selection=%s)",
+  "posts record detail and preserves runtime facts (explicit selection=%s)",
   async (selected) => {
     respond(wire.record_detail);
-    const detail = await getRecordDetail(
-      selected ? detailRequest : { record_key: actorKey },
-    );
+    const request = selected ? detailRequest : { record_key: actorKey };
+    const detail = await getRecordDetail(request);
+    expect(fetchMock).toHaveBeenCalledOnce();
+    expect(fetchMock.mock.calls[0][1].method).toBe("POST");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body)).toEqual(request);
     expect(detail.record.record_key).toBe(actorKey);
     expectRuntimePresentation(detail.presentation);
   },

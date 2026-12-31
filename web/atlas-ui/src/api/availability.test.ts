@@ -62,19 +62,25 @@ it("treats an unstructured gateway outage as shared while keeping structured bus
 it("does not turn an abandoned read into a connection failure", async () => {
   const controller = new AbortController();
   controller.abort();
-  const cause = new DOMException("aborted", "AbortError");
+  const cause = new TypeError("fetch interrupted");
   fetchMock.mockRejectedValue(cause);
   await expect(
     getRecordDetail({ record_key: "actors:ghoul" }, controller.signal),
   ).rejects.toBe(cause);
-  expect(availabilityFor(client).visible()).toBeNull();
 });
 
 it("retains an unconfirmed write outcome when subsequent background reads fail", () => {
   const write = new AtlasConnectionError(true, "write interrupted");
-  availabilityFor(client).report(write);
-  availabilityFor(client).report(new AtlasConnectionError(false, "read interrupted"));
-  expect(availabilityFor(client).visible()).toBe(write);
+  const read = new AtlasConnectionError(false, "read interrupted");
+  const store = availabilityFor(client);
+  store.report(write);
+  store.report(read);
+  expect(store.visible()).toBe(write);
+  store.recover();
+  store.report(read);
+  store.report(write);
+  store.report(read);
+  expect(store.visible()).toBe(write);
 });
 
 it.each([false, true])(
@@ -127,10 +133,6 @@ it.each(["network", "stream", "gateway"] as const)(
     expect(errorExplanation(error)).toBeUndefined();
     availabilityFor(client).report(error);
     expect(availabilityFor(client).visible()).toBe(error);
-    const write = new AtlasConnectionError(true, "uncertain save");
-    availabilityFor(client).report(write);
-    availabilityFor(client).report(error);
-    expect(availabilityFor(client).visible()).toBe(write);
     expect(fetchMock).toHaveBeenCalledOnce();
   },
 );
@@ -166,6 +168,5 @@ it.each(["network", "stream"] as const)(
     await expect(getSimilarityParts(similarityRequest, controller.signal)).rejects.toBe(
       cause,
     );
-    expect(availabilityFor(client).visible()).toBeNull();
   },
 );

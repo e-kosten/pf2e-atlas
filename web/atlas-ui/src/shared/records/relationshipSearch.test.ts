@@ -84,6 +84,9 @@ it("opens a filtered Explore search from a record with the current model", () =>
   expect(
     decodeSearchStateFromParams(
       new URLSearchParams(stringifySearchParams(route.search)),
-    ).ranking,
-  ).toBe("score");
+    ),
+  ).toMatchObject({
+    ranking: "score",
+    filter: { kind: "boolean_constant", value: false },
+  });
 });
