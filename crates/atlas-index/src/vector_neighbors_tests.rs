@@ -19,6 +19,7 @@ fn admitted_neighbor_hydration_does_not_reopen_native_vector_data() {
         limit: 1024,
     };
     let (expected, neighbors) = reader.vector_candidates_with_neighbors(request).unwrap();
+    assert!(!expected.is_empty());
     // Deny subsequent native SQL access in this connection, after real admission
     // and KNN. TEMP shadowing changes no persisted vector data or generation.
     // The cold path must still touch native storage; hydration must not.
@@ -75,6 +76,15 @@ fn native_and_rehydrated_batches_preserve_macro_empty_scope_and_request_errors()
             keys: Some(keys),
             ..request
         };
+        let error = reader
+            .hydrate_vector_neighbors(request, &neighbors)
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("retained neighbors have missing or unexpected members"),
+            "{error}"
+        );
         let (cold, neighbors) = reader.vector_candidates_with_neighbors(request).unwrap();
         assert!(cold.is_empty());
         assert!(
@@ -147,7 +157,10 @@ fn retained_neighbors_do_not_bypass_incompatible_schema_admission() {
             |_| Ok(()),
         )
         .unwrap();
-    assert!(crate::test_support::open_reader(&path).is_err());
+    assert!(matches!(crate::test_support::open_reader(&path),
+        Err(IndexError::Storage(atlas_storage::StorageError::Schema {expected, actual}))
+         if expected == crate::test_support::TEST_WORKSPACE_SCHEMA_VERSION && actual == expected + 1
+    ));
     assert!(neighbors.allocated_bytes() > 0);
 }
 

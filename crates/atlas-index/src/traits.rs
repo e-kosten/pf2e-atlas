@@ -302,23 +302,13 @@ mod tests {
         let hash = input.context.preparation_sha256().unwrap();
         for source in &mut input.records {
             source.preparation_context_hash = hash.clone();
-            let label = &input
-                .packs
-                .iter()
-                .find(|p| p.pack_id == source.record.key().pack().as_str())
-                .unwrap()
-                .label;
-            let selection = atlas_record::source_record::select_record_search(
-                &source.record,
-                &source.content,
-                input.context.audience,
-                label,
-                &input.context.used_trait_labels,
-            )
-            .unwrap();
-            input
-                .lexical_units
-                .extend(crate::project_lexical_units(&selection, &[]));
+        }
+        crate::foundation_tests::synchronize_fixture_terms(input);
+    }
+    fn owner(collection: &str, id: &str) -> OwnedContentLocator {
+        OwnedContentLocator {
+            collection: collection.into(),
+            identity: atlas_domain::OwnedContentIdentity::Stable(id.into()),
         }
     }
     fn definition(input: &crate::IndexBuildInput, id: &str) -> TraitDefinition {
@@ -574,7 +564,11 @@ mod tests {
                 params![json, crate::codec::sha256(json.as_bytes())],
             )
             .unwrap();
-        assert!(crate::classify_reference_upgrade(write.connection()).is_err());
+        assert!(
+            matches!(crate::classify_reference_upgrade(write.connection()),
+                Err(IndexError::Unsupported(message)) if message.contains("unsupported trait policy trait-definition-centroid/v99")
+            )
+        );
     }
     #[test]
     fn trait_memberships_preserve_nameless_spell_and_nested_subitem_owners() {
@@ -593,13 +587,23 @@ mod tests {
             .trait_memberships(&TraitKey::new("custom-tool").unwrap(), 20, 0)
             .unwrap();
         assert_eq!(total, 1);
-        assert_eq!(members[0].owners.len(), 1);
+        assert_eq!(
+            members[0].owners,
+            [owner("/system/subitems", "eeeeeeeeeeeeeeee")]
+        );
         assert_eq!(members[0].source_label.as_deref(), Some("Attached Tool"));
         let (members, total) = reader
             .trait_memberships(&TraitKey::new("custom-spell").unwrap(), 20, 0)
             .unwrap();
         assert_eq!(total, 1);
-        assert_eq!(members[0].owners.len(), 3);
+        assert_eq!(
+            members[0].owners,
+            [
+                owner("/system/subitems", "eeeeeeeeeeeeeeee"),
+                owner("/system/subitems", "ffffffffffffffff"),
+                owner("/system/spell", "gggggggggggggggg"),
+            ]
+        );
         assert!(members[0].source_label.is_none());
     }
 
@@ -630,27 +634,7 @@ mod tests {
             "Actor",
             json!({"_id":"aaaaaaaaaaaaaaaa","name":"Dragon Guard","type":"npc","system":{"details":{"level":{"value":9}},"traits":{"value":["dragon"]}},"items":[{"_id":"eeeeeeeeeeeeeeee","name":"Unknown Breath","type":"action","system":{"traits":{"value":["custom-unknown"]},"description":{"value":"Breath"}}}]}),
         );
-        input.records[0].preparation_context_hash = input.context.preparation_sha256().unwrap();
-        input.lexical_units.clear();
-        for source in &input.records {
-            let label = &input
-                .packs
-                .iter()
-                .find(|p| p.pack_id == source.record.key().pack().as_str())
-                .unwrap()
-                .label;
-            let selection = atlas_record::source_record::select_record_search(
-                &source.record,
-                &source.content,
-                input.context.audience,
-                label,
-                &input.context.used_trait_labels,
-            )
-            .unwrap();
-            input
-                .lexical_units
-                .extend(crate::project_lexical_units(&selection, &[]));
-        }
+        refresh_fixture(&mut input);
         crate::test_support::publish_input(&path, &input).unwrap();
         let reader = crate::test_support::open_reader(&path).unwrap();
         assert_eq!(
@@ -664,7 +648,7 @@ mod tests {
         assert!(reader.trait_definition(&unknown).unwrap().is_none());
         let (embedded, total) = reader.trait_memberships(&unknown, 1, 0).unwrap();
         assert_eq!(total, 1);
-        assert_eq!(embedded[0].owners.len(), 1);
+        assert_eq!(embedded[0].owners, [owner("/items", "eeeeeeeeeeeeeeee")]);
         assert_eq!(embedded[0].record.key, root[0].record.key);
         assert!(
             reader

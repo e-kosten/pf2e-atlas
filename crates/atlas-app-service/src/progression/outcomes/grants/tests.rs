@@ -164,17 +164,15 @@ fn position_assignments_require_matching_domains_and_keep_other_guards() {
             "Choose from Crafting and Society. Increase one trained skill to expert and a different expert skill to master."
         )
     );
-    assert_eq!(
-        describe_conditions(
-            &feat(),
-            &only(&first),
-            false,
-            &assigned_increases(&only(&first)).unwrap().covered,
-            &Default::default()
-        )
-        .len(),
-        1
+    let notes = describe_conditions(
+        &feat(),
+        &only(&first),
+        false,
+        &assigned_increases(&only(&first)).unwrap().covered,
+        &Default::default(),
     );
+    assert_eq!(notes.len(), 1);
+    assert!(notes[0].contains("Vindicator"), "{notes:?}");
     mixed.effects.pop();
     assert_eq!(
         assigned_increases(&only(&mixed.grant())).unwrap().value,
@@ -219,6 +217,11 @@ fn fixed_awards_survive_open_picks_in_either_order() {
         scope: atlas_domain::ReplacementScope::Whole,
     });
     let note = replacement_summary(&only(&pair.grant())).unwrap().value;
+    pair.effects.reverse();
+    assert_eq!(
+        replacement_summary(&only(&pair.grant())).unwrap().value,
+        note
+    );
     assert!(note.find("Option 1").unwrap() < note.find("Option 2").unwrap());
 }
 #[test]
@@ -486,9 +489,8 @@ fn named_choices_share_an_acquisition_test_on_the_original_skill() {
         format!("{when}, choose Deception or Stealth to become an expert in.")
     );
     assert!(wording(&group, false).1.is_empty());
-    for branch in &group.effects {
+    for (branch, name) in group.effects.iter().zip(["Deception", "Stealth"]) {
         let focused = branch.focused();
-        let name = subject(&branch.effect.subject);
         assert_eq!(focused, [format!("{when}, you can choose {name}.")]);
     }
 
@@ -587,7 +589,15 @@ fn joint_options_keep_all_routes_including_a_skill_shared_by_both_options() {
     assert_eq!(table.columns, ["Choice", "Trained skill", "Trained Lore"]);
     assert_eq!(table.rows.len(), 2);
     assert_eq!(table.rows[1].cells[0].text, "Second");
-    assert_eq!(table.rows[1].cells[1].route_id.as_deref(), Some("2"));
+    assert_eq!(
+        table
+            .rows
+            .iter()
+            .flat_map(|row| row.cells.iter().skip(1))
+            .map(|cell| cell.route_id.as_deref())
+            .collect::<Vec<_>>(),
+        [Some("0"), Some("1"), Some("2"), Some("3")]
+    );
     assert_eq!(table.rows[1].cells[2].text, "Sailing Lore");
     group.effects[2].effect.producer = Some(3);
     assert!(bundled_options(&only(&group.grant()), &Routes(vec![])).is_none());
@@ -1062,7 +1072,7 @@ fn consumed_terms_belong_to_one_role_and_one_occurrence() {
         [trained.clone(), feature("divine-defense")],
         [feature("divine-defense"), trained.clone()],
     ] {
-        second.effect.eligibility = Some(Guard::All(terms.into()));
+        second.effect.eligibility = Some(Guard::All(terms.clone().into()));
         let choice = choice(1, vec![offered.clone(), second.clone()]);
         let decision = choice.grant();
         let table = comparison(&only(&decision), &Routes(Vec::new())).unwrap();
@@ -1075,10 +1085,10 @@ fn consumed_terms_belong_to_one_role_and_one_occurrence() {
         let mut invalid = choice.clone();
         invalid.effects.push(invalid.effects[0].clone());
         assert!(comparison(&only(&invalid.grant()), &Routes(Vec::new())).is_none());
-        assert_eq!(
-            branch_conditions(&only(&invalid.grant()).effects[1], &table.covered).len(),
-            2
-        );
+        let untouched = branch_conditions(&only(&invalid.grant()).effects[1], &table.covered);
+        assert_eq!(untouched.len(), 2);
+        assert!(untouched.contains(&(GuardRole::Eligibility, Guard::All(terms.into()))));
+        assert!(untouched.contains(&(GuardRole::Activation, test.clone())));
     }
 }
 
@@ -1358,6 +1368,20 @@ fn skill_lore_and_feat_links_follow_the_selected_option_in_either_order() {
     );
     assert_eq!(shown.rows[0].cells[0].route_id.as_deref(), Some("route-0"));
     assert_eq!(shown.rows[1].cells[1].route_id.as_deref(), Some("route-3"));
+    let mut reversed = paired.clone();
+    reversed.steps.reverse();
+    let reordered = render(&reversed).unwrap();
+    for (index, row) in reordered.rows.iter().enumerate() {
+        let original = &shown.rows[1 - index];
+        assert_eq!(row.cells[2], original.cells[2]);
+        for position in 0..2 {
+            assert_eq!(row.cells[position].text, original.cells[position].text);
+            assert_eq!(
+                row.cells[position].route_id,
+                Some(format!("route-{}", 2 * index + position))
+            );
+        }
+    }
     paired.steps[0].effects.pop();
     let partial = render(&paired).unwrap();
     assert_eq!(partial.rows[0].cells[2].text, "—");
@@ -1445,27 +1469,28 @@ fn armor_threshold_comes_from_the_prepared_guard() {
     let mut trained = subject_award(category(Light), OutcomeSelection::Fixed);
     let mut expert = trained.clone();
     expert.effect.rank = rank;
-    expert.activation = Some(Guard::Any(vec![Guard::All(vec![
-        Guard::Test(GuardTest::ClassFeatureRank {
-            class: None,
-            subject: category(Unarmored),
-            rank,
-        }),
-        Guard::Test(GuardTest::Level {
-            comparison: GrantComparison::AtLeast,
-            level: 15,
-        }),
-    ])]));
-    let mut alternatives = choice(0, vec![expert.clone(), trained.clone()]);
-    assert_eq!(
-        tables::armor_training_level(&only(&alternatives.grant())),
-        Some(15)
-    );
-    alternatives.effects.reverse();
-    assert_eq!(
-        tables::armor_training_level(&only(&alternatives.grant())),
-        Some(15)
-    );
+    for threshold in [13, 15] {
+        expert.activation = Some(Guard::Any(vec![Guard::All(vec![
+            Guard::Test(GuardTest::ClassFeatureRank {
+                class: None,
+                subject: category(Unarmored),
+                rank,
+            }),
+            Guard::Test(GuardTest::Level {
+                comparison: GrantComparison::AtLeast,
+                level: threshold,
+            }),
+        ])]));
+        for effects in [
+            vec![expert.clone(), trained.clone()],
+            vec![trained.clone(), expert.clone()],
+        ] {
+            assert_eq!(
+                tables::armor_training_level(&only(&choice(0, effects).grant())),
+                Some(threshold)
+            );
+        }
+    }
     trained.effect.subject = Subject::Skill {
         name: "Deception".into(),
     };
