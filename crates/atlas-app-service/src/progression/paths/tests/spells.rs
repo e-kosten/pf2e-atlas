@@ -90,7 +90,14 @@ fn graph_moves_list_acquisitions_to_rank_choices_and_keeps_the_verified_activity
 fn reverse(atlas: &Atlas, entry: &ProgressionAccessEntryView, provider: &str, notes: &[String]) {
     let key = &entry.navigation.record_key;
     let incoming = graph(atlas, key, Incoming);
-    assert_eq!(list(atlas, key).available_through.choices, incoming.choices);
+    let overview = list(atlas, key);
+    assert!(
+        overview
+            .available_through
+            .choices
+            .iter()
+            .all(|l| l.step.as_ref().is_none_or(|s| s.spell.is_none()))
+    );
     let step = entry.actions.first().unwrap();
     let scoped = atlas.graph(key, step.visit_scope.as_deref(), Incoming);
     let links = scoped.decisions.unwrap().choices;
@@ -98,6 +105,30 @@ fn reverse(atlas: &Atlas, entry: &ProgressionAccessEntryView, provider: &str, no
     let link = &links[0];
     assert_eq!(link.step.as_ref().unwrap().provider, provider);
     assert_eq!(link.witness, step.witness);
+    assert!(
+        overview
+            .spell_lists
+            .iter()
+            .any(|list| list.subject == link.subject
+                && list.visit_scope.is_none()
+                && list.step.is_none()),
+        "{key} {:?}",
+        overview.spell_lists
+    );
+    let ProgressionResult::Overview(traced) = atlas.record(
+        key,
+        step.visit_scope.as_deref(),
+        ProgressionRead::Overview {
+            include_entry_requirements: true,
+            include_ancestry_evidence: true,
+            include_first_pool: false,
+            include_workspace_header: true,
+        },
+    ) else {
+        unreachable!()
+    };
+    assert_eq!(traced.available_through.choices, links);
+    assert!(traced.spell_lists.is_empty());
     assert!(
         incoming
             .choices

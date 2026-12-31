@@ -860,6 +860,10 @@ pub struct ProgressionOutcomePresentation {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub spell_placement: Option<SpellPlacement>,
+    /// Alternative tradition of a single declared path, including capacity-only paths.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub spell_branch: Option<String>,
 }
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -872,6 +876,13 @@ pub enum SpellPlacement {
     Replacement,
     Capacity,
     Change,
+    /// One row of a capacity schedule. Totals and increases have different columns.
+    SlotSchedule {
+        timing: String,
+        column: String,
+        value: String,
+        terms: Vec<String>,
+    },
     InitialPool {
         text: String,
     },
@@ -1606,6 +1617,9 @@ pub enum ProgressionResult {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ProgressionOverviewView {
+    /// Unscoped list membership, separate from actual acquisition routes.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spell_lists: Vec<ProgressionLinkView>,
     /// Class schedule, heritage parent or family classification for a List visit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]

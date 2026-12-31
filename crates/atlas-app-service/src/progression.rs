@@ -516,7 +516,7 @@ fn record_page(
         choices::attach_spell_offers(retrieval, &key, &mut result)?;
     }
     if options.list_page || ranked {
-        outcomes::spells::place(retrieval, &key, &mut result, ranked)?;
+        outcomes::spells::place(retrieval, &key, display_level(&record), &mut result, ranked)?;
     }
     let mut prerequisite_branches = options
         .include_prerequisite_branches
@@ -665,6 +665,7 @@ fn overview(
         .then(|| workspace_header(retrieval, record))
         .transpose()?;
     Ok(ProgressionOverviewView {
+        spell_lists: vec![],
         family: None,
         choices: Vec::new(),
         facts: Vec::new(),

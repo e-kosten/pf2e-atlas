@@ -83,6 +83,7 @@ const sections = all<SectionKind>()(
   "companion_sources",
   "granted_by",
   "conditional_grants",
+  "spell_lists",
   "class_archetype_dedication",
   "class_features",
   "fixed_grants",
@@ -500,6 +501,7 @@ it("places all the acquisition routes after forward relationships in List", () =
     "companion_sources",
     "granted_by",
     "conditional_grants",
+    "spell_lists",
   );
   const input = [...sections].reverse().map((kind) => section(kind, "Same"));
   expect(orderListSections(input, false).map((v) => v.kind)).toEqual(expected);

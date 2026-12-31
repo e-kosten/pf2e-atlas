@@ -8720,6 +8720,12 @@ export type SpellPlacement = {
 } | {
   kind: 'change';
 } | {
+  column: string;
+  kind: 'slot_schedule';
+  terms: string[];
+  timing: string;
+  value: string;
+} | {
   kind: 'initial_pool';
   text: string;
 } | {
@@ -8735,6 +8741,8 @@ export interface ProgressionOutcomePresentation {
   /** @minimum 0 */
   order: number;
   reverse_heading: ProgressionOutcomeSection;
+  /** Alternative tradition of a single declared path, including capacity-only paths. */
+  spell_branch?: string;
   /**
      * Normal outgoing List placement only. The original effect and evidence
      * remain available for addressed visits and other consumers.
@@ -9180,6 +9188,8 @@ export interface ProgressionOverviewView {
   prerequisites: ProgressionRequirementView[];
   qualifications?: string[];
   required_by: ProgressionPageView;
+  /** Unscoped list membership, separate from actual acquisition routes. */
+  spell_lists?: ProgressionLinkView[];
   workspace_header?: ProgressionWorkspaceHeaderView;
 }
 

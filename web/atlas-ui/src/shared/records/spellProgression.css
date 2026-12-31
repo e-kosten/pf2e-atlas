@@ -40,7 +40,7 @@
   gap: var(--space-micro);
 }
 .spell-picker .ant-select {
-  inline-size: 7.75rem;
+  inline-size: 10rem;
 }
 .spell-focus {
   background: var(--panel);
@@ -199,7 +199,7 @@
     padding: var(--space-control);
   }
   .spell-picker .ant-select {
-    inline-size: 6.7rem;
+    inline-size: min(10rem, calc(100cqi - 7rem));
   }
   .spell-line {
     gap: var(--space-micro);
@@ -236,6 +236,10 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-control) var(--space-group);
+}
+.named-spells__row a.ant-typography {
+  font-size: var(--reading-body-size, 1rem);
+  font-weight: 600;
 }
 .named-spells__row small {
   display: block;
@@ -418,7 +422,36 @@
   line-height: 1.5;
   margin: 0;
 }
-.spell-changes > p + p {
+.spell-list-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-control) var(--space-group);
+}
+.spell-list-links a.ant-typography {
+  font-size: inherit;
+}
+.spell-capacity table {
+  inline-size: min(100%, 27rem);
+  margin-block: var(--space-control);
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+.spell-capacity :is(th, td) {
+  text-align: start;
+  padding: var(--space-micro) var(--space-control);
+  border-block-end: 1px solid var(--line);
+}
+.spell-capacity thead {
+  background: var(--panel-subtle);
+  color: var(--muted);
+}
+.spell-capacity tbody th {
+  font-weight: inherit;
+}
+.spell-capacity p {
+  margin: 0;
+}
+.spell-changes > * + * {
   margin-block-start: var(--space-control);
 }
 .spell-changes > p > a.ant-typography {

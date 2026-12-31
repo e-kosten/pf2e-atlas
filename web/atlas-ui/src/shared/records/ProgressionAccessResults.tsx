@@ -668,7 +668,7 @@ export function AccessResults({
           state={
             kind === "access_providers" ||
             (kind === "fixed_grant" &&
-              entries.some((e) => e.routes.some((r) => r.award?.spell_group)))
+              remaining.some((e) => e.routes.some((r) => r.award?.spell_budget)))
               ? {
                   scope: pagesKey,
                   expanded: context.expandedBranches,

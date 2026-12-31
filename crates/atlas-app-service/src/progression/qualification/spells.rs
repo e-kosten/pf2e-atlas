@@ -8,16 +8,45 @@ pub(super) fn group(receipt: &Receipt, timing: atlas_domain::OutcomeTiming) -> O
     let SpellBenefit::Rule { rule } = receipt.spell? else {
         return None;
     };
-    let count = rule.picks()?;
+    use atlas_domain::{SpellChange as Change, SpellLimit as Limit};
+    let level = timing.earliest_level?;
+    if rule.change == Change::Preparation {
+        match rule.limit {
+            Limit::FontPermission => return Some(format!("Font spells · Level {level}")),
+            Limit::BothFonts => return Some(format!("Either font · Level {level}")),
+            _ => {}
+        }
+    }
+    let series = series_note(receipt);
+    let count = rule.picks();
     let rank = match rule.listed_rank {
         atlas_domain::SpellRank::Cantrip => "Cantrips".to_owned(),
         atlas_domain::SpellRank::Exact { rank } => format!("Rank {rank}"),
         _ => return None,
     };
-    Some(format!(
-        "{rank} · Level {} · Choose {count}",
-        timing.earliest_level?
-    ))
+    if series.is_some() && count.is_none() {
+        return Some(format!("{rank} · Level {level}"));
+    }
+    Some(format!("{rank} · Level {level} · Choose {}", count?))
+}
+
+const ATTUNED: &str = "Spells from this apparition are signature spells while attuned. Dispersal removes this source.";
+
+pub(super) fn series_note(receipt: &Receipt) -> Option<String> {
+    use atlas_domain::{SpellChange as Change, SpellLimit as Limit};
+    let SpellBenefit::Rule { rule } = receipt.spell? else {
+        return None;
+    };
+    match (rule.change, rule.limit) {
+        (Change::Repertoire, Limit::AttunedSignature) => Some(ATTUNED.into()),
+        (Change::Repertoire, Limit::MysteryGift) => {
+            Some("Your mystery adds these spells to your repertoire.".into())
+        }
+        (Change::Repertoire, Limit::Gift) => {
+            Some("Your bloodline adds these spells to your repertoire.".into())
+        }
+        _ => None,
+    }
 }
 
 pub(super) fn describe(
@@ -89,7 +118,7 @@ pub(crate) fn summary(
                 Repertoire => {
                     let title = match rule.limit {
                         AttunedSignature => {
-                            notes.push("While attuned, this is a signature spell. Dispersal removes this source.".into());
+                            notes.push(ATTUNED.into());
                             "Apparition repertoire"
                         }
                         Gift => "Bloodline gift",
@@ -129,7 +158,11 @@ pub(crate) fn summary(
                     } else {
                         "once per day"
                     };
-                    let text = format!("{tr}innate spell · {frequency}");
+                    let text = if tr.is_empty() {
+                        format!("Innate spell · {frequency}")
+                    } else {
+                        format!("{tr}innate spell · {frequency}")
+                    };
                     match rule.cast_rank {
                         Exact { rank } => ranked(&mut notes, &text, rank),
                         HalfLevelUp => format!("{text} · Heightens with level"),

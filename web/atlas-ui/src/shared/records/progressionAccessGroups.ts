@@ -65,7 +65,7 @@ function category({ route, identity }: AccessItem) {
         dedication: mechanism.selector.dedication,
       };
     case "fixed_grant":
-      if (route.award?.spell_group)
+      if (route.award?.spell_group && route.award.spell_budget)
         return {
           key: "spell:" + (route.award.spell_budget ?? route.id),
           title: [route.award.spell_group, route.award.spell_group_note]

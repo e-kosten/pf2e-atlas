@@ -3,7 +3,7 @@ import { SpellSources } from "./SpellProgression";
 import { useRecordProgressionView } from "./useRecordProgressionView";
 import { progressionContextQuery } from "./progressionContextQueries";
 import { ProgressionPathSections } from "./progressionContext";
-import { ListLinks, Qualifications } from "./ProgressionListLinks";
+import { ListLink, ListLinks, Qualifications } from "./ProgressionListLinks";
 import { useFirstListPage } from "./progressionListReads";
 import { progressionScroller } from "./progressionScroller";
 import {
@@ -370,6 +370,18 @@ function ProgressionList({
     }
   }
   const fixed = layout.sections.map(fixedSection).filter((part) => part !== undefined);
+  const lists = data.result.spell_lists;
+  if (lists?.length)
+    fixed.push({
+      ...describeSection("spell_lists"),
+      body: (
+        <div className="spell-list-links">
+          {lists.map((link) => (
+            <ListLink key={link.witness} link={link} />
+          ))}
+        </div>
+      ),
+    });
   if (facts?.length)
     fixed.push({
       ...describeSection("facts"),

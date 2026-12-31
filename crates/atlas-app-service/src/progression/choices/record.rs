@@ -286,7 +286,11 @@ impl RecordChoices<'_> {
         } else {
             PoolQuery::Provider(self.key)
         };
-        let offers = RecordOffers::load(self.reader, query)?;
+        let mut offers = RecordOffers::load(self.reader, query)?;
+        let decisions = self.outgoing(&offers)?;
+        if view.family.is_some() && self.reader.member_origin.is_none() && self.binding.is_none() {
+            view.spell_lists = offers.take_spell_lists(self.reader, self.key)?;
+        }
         view.available_through.choices = self.incoming(Some(&offers))?;
         if let Some(header) = &mut view.workspace_header {
             header.selection = self.selection()?;
@@ -294,7 +298,6 @@ impl RecordChoices<'_> {
             header.has_progression =
                 header.has_progression || available(&self.reader.catalog, self.key);
         }
-        let decisions = self.outgoing(&offers)?;
         view.choices = decisions.choices;
         view.facts = decisions.facts;
         view.qualifications = decisions.qualifications;

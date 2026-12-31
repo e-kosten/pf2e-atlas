@@ -348,15 +348,18 @@ fn award_view(
         .and_then(|s| super::steps::key((&s.owner, &s.field, s.pool, s.rank, s.amount)).ok());
     ProgressionAwardView {
         spell_group: spells::group(receipt, award.timing),
-        spell_group_note: spell_selection.as_ref().and_then(|s| match s.pool {
-            atlas_domain::SpellPool::CurriculumAndBranch => {
-                Some("Each allowance covers the trunk and your chosen branch together.".into())
-            }
-            atlas_domain::SpellPool::CurriculumAndSin => {
-                Some("Each allowance covers the school and your chosen sin together.".into())
-            }
-            _ => None,
-        }),
+        spell_group_note: spell_selection
+            .as_ref()
+            .and_then(|s| match s.pool {
+                atlas_domain::SpellPool::CurriculumAndBranch => {
+                    Some("Each allowance covers the trunk and your chosen branch together.".into())
+                }
+                atlas_domain::SpellPool::CurriculumAndSin => {
+                    Some("Each allowance covers the school and your chosen sin together.".into())
+                }
+                _ => None,
+            })
+            .or_else(|| spells::series_note(receipt)),
         spell_selection,
         spell_budget,
         spell_class: receipt

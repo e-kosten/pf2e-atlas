@@ -897,7 +897,9 @@ test("a sparse archetype starts on acquisition without assigning a class level",
     section.getByRole("link", { name: "Read Basic Wizard Spellcasting" }),
   ).toHaveCount(1);
   for (const rank of [1, 2, 3])
-    await expect(section).toContainText("1 rank-" + rank + " spell slot.");
+    await expect(
+      section.getByRole("cell", { name: "1 rank-" + rank + " slot", exact: true }),
+    ).toBeVisible();
   await expect(section.getByRole("button", { name: "Previous level" })).toBeDisabled();
   const next = section.getByRole("button", { name: "Next level" });
   await next.click();
@@ -930,18 +932,95 @@ test("the selected row and its details heading are reachable in a short window",
   await expect(row).toBeInViewport({ ratio: 1 });
 });
 
-test("Fireball starts at its first applicable Wizard level on the reverse path", async ({
+test("a general spell visit keeps named sources separate from spell lists", async ({
   page,
 }) => {
   await page.goto(progression("spells-srd:sxQZ6yqTn0czJxVd"));
-  const source = page
-    .locator(".spell-offer")
-    .filter({ hasText: "Available levels" })
-    .first();
-  await expect(source).toContainText("Level 5");
-  await expect(source.getByRole("button", { name: "Previous level" })).toBeDisabled();
-  await source.getByRole("button", { name: "Next level" }).click();
-  await expect(source).toContainText("Level 6");
+  const lists = page.locator(".spell-list-links");
+  await expect(
+    page.getByRole("link", { name: "School of Battle Magic", exact: true }),
+  ).toBeVisible();
+  await expect(lists).toContainText("Arcane spells");
+  await expect(lists).toContainText("Primal spells");
+  await expect(page.locator(".spell-offer")).toHaveCount(0);
+  await lists.getByText("Arcane spells").click();
+  await expect(
+    page.getByRole("heading", { name: "Arcane spells", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Wizard Spellcasting", { exact: true }).first(),
+  ).toBeVisible();
+});
+
+test("Divine Font keeps one qualification and shows totals beside linked permissions", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:gblTFUOgolqFS9v4"));
+  const capacity = page.locator(".spell-capacity");
+  await expect(capacity.getByRole("columnheader")).toHaveText([
+    "Level",
+    "Total font slots",
+  ]);
+  await expect(capacity.getByRole("rowheader")).toHaveText(["1", "5", "15"]);
+  await expect(capacity.getByRole("cell")).toHaveText(["4", "5", "6"]);
+  await expect(capacity.locator("p")).toHaveCount(1);
+  await expect(capacity).toContainText("If both are allowed, choose one");
+  for (const name of ["Heal", "Harm"])
+    await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Heal", exact: true }).click();
+  await expect(page.getByText("Divine Font", { exact: true }).first()).toBeVisible();
+  await expect(page.getByText(/Requires deity permission/).first()).toBeVisible();
+  await expect(page.locator(".spell-offer")).toHaveCount(0);
+});
+
+test("apparition contributions share terms, with a separate primary vessel", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:M3q0KIyuMvSgUZH7"));
+  const roster = page.locator(".named-spells");
+  await expect(roster.locator(".named-spells__row")).toHaveCount(10);
+  await expect(roster.getByText(/Dispersal removes/)).toHaveCount(1);
+  await expect(roster.getByRole("link", { name: "Mist", exact: true })).toBeVisible();
+  await expect(page.getByText(/While this apparition is primary/)).toBeVisible();
+});
+
+test("class-specific acquisition keeps the right scope and shared benefits", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:iXwqJyBsjJNrKJae"));
+  const offer = page.locator(".spell-offer").first();
+  await expect(offer).toContainText("Choose 1 rank-1 occult spell");
+  await expect(offer).not.toContainText("As a psychic");
+  await expect(offer).toContainText("retrain repertoire spells");
+  await page.goto(progression("feats-srd:Wz0LLKjEi8GfKloV"));
+  await expect(
+    page.getByText(/one additional slot at each archetype rank/i),
+  ).toHaveCount(1);
+  await page.goto(progression("feats-srd:gc24C5CyWgqn1Lbl"));
+  await expect(page.locator(".spell-capacity")).toContainText("no divine font");
+  await expect(page.locator(".spell-offer")).toHaveCount(0);
+});
+
+test("same-rank alternatives identify the class and retain its own terms", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:A7ofsoPva0UtjqrX"));
+  const choices = page.locator(".spell-choices");
+  await choices.getByRole("button", { name: "Bard", exact: true }).click();
+  await expect(page.locator(".spell-pick")).toContainText("bard cantrips");
+  await choices.getByRole("button", { name: "Psychic", exact: true }).click();
+  await expect(page.locator(".spell-pick")).toContainText("As a psychic");
+});
+
+test("a display-only reference keeps the spell and its actual grant distinct", async ({
+  page,
+}) => {
+  await page.goto(progression("familiar-abilities:ReIgBsaM95BTvHpN"));
+  await expect(page.getByRole("heading", { name: /^References/ })).toBeVisible();
+  await expect(page.getByText(/Familiar casts Heal on you/)).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Grants", exact: true })).toHaveCount(
+    0,
+  );
 });
 
 test("a delayed tradition read keeps sources in place and shows complete named paths", async ({

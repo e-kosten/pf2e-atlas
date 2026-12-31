@@ -69,6 +69,37 @@ impl RecordOffers {
             .extend(catalog::titles(reader, keys)?);
         Ok(Self(pools))
     }
+    // Only the general List read uses these references. A traced visit retains
+    // its exact occurrence, and the Graph can still explore alternatives.
+    pub(in crate::progression) fn take_spell_lists(
+        &mut self,
+        reader: &ChoiceProjection<'_>,
+        member: &RecordKey,
+    ) -> AppServiceResult<Vec<ProgressionLinkView>> {
+        let keys: Vec<_> = self
+            .0
+            .memberships(member)
+            .filter(|key| matches!(key, PoolKey::Spells(_)))
+            .cloned()
+            .collect();
+        keys.into_iter()
+            .map(|key| {
+                self.0.pools.remove(&key);
+                Ok(ProgressionLinkView {
+                    role: ProgressionLinkRole::Reference,
+                    subject: subject(&key)?,
+                    title: catalog::title(reader, &key)?,
+                    witness: encode("list:", &(member, &key))?,
+                    proposition: None,
+                    step: None,
+                    offer_maximum: None,
+                    visit_scope: None,
+                    option_count: None,
+                    qualifications: vec![],
+                })
+            })
+            .collect()
+    }
     pub(in crate::progression) fn covers(&self, route: &BuildRoute) -> bool {
         self.0
             .from_provider(&route.provider)

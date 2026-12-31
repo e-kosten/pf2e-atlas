@@ -318,9 +318,23 @@ export function ProgressionCasting({
   const showMatrix = wide && !!schedule;
   const hasDetail = links.length > 0;
   const stacked = showMatrix && hasDetail;
+  // Class alternatives can have identical counts, traditions and ranks.
+  // Use the class names only if they distinguish every visible offer.
+  const classes = active.map((link) => {
+    const condition = link.step?.spell?.condition;
+    if (
+      condition?.kind !== "test" ||
+      condition.value.kind !== "option" ||
+      condition.value.family !== "class"
+    )
+      return;
+    const name = condition.value.value;
+    return name.charAt(0).toUpperCase() + name.slice(1);
+  });
+  const byClass = classes.every(Boolean) && new Set(classes).size === active.length;
   const choices = active.length > 1 && (
     <div className="spell-choices">
-      {active.map((l) => {
+      {active.map((l, index) => {
         const s = l.step!.spell!;
         return (
           <Button
@@ -329,15 +343,17 @@ export function ProgressionCasting({
             aria-pressed={l === selected}
             onClick={() => change({ level, offer: l.step!.offer })}
           >
-            {isCantrip(l) && s.picks != null
-              ? "Cantrips · " + s.picks
-              : level === 1 &&
-                  active.length === 2 &&
-                  active.some(isCantrip) &&
-                  s.picks != null &&
-                  s.rank_label === "1"
-                ? "Rank 1 · " + s.picks
-                : s.summary}
+            {byClass
+              ? classes[index]
+              : isCantrip(l) && s.picks != null
+                ? "Cantrips · " + s.picks
+                : level === 1 &&
+                    active.length === 2 &&
+                    active.some(isCantrip) &&
+                    s.picks != null &&
+                    s.rank_label === "1"
+                  ? "Rank 1 · " + s.picks
+                  : s.summary}
           </Button>
         );
       })}

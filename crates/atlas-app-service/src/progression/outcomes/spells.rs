@@ -17,6 +17,7 @@ use atlas_search::AtlasRetrievalService;
 pub(in crate::progression) fn place(
     retrieval: &AtlasRetrievalService,
     provider: &RecordKey,
+    provider_level: Option<u8>,
     result: &mut ProgressionResult,
     graph: bool,
 ) -> AppServiceResult<()> {
@@ -45,7 +46,19 @@ pub(in crate::progression) fn place(
         let Some(spell) = spell_effect(&outcome.effect) else {
             continue;
         };
-        let mut placement = classify(spell);
+        let branch = match &outcome.condition {
+            Some(atlas_domain::Condition::Test(atlas_domain::GuardTest::Capability {
+                test: atlas_domain::CapabilityGuard::ClassTradition { tradition, source },
+            })) if spell.archetype.is_some() && spell.tradition == Some(*tradition) => {
+                Some(super::tradition_source(*source))
+            }
+            _ => None,
+        };
+        let mut placement = if graph {
+            classify(spell)
+        } else {
+            capacity_row(provider_level, spell, branch).unwrap_or_else(|| classify(spell))
+        };
         // The first Graph page carries all of the rank choices. Later effect
         // pages must not reintroduce individual acquisition occurrences.
         if graph
@@ -73,6 +86,7 @@ pub(in crate::progression) fn place(
             };
             activity.clone_from(reference);
         }
+        outcome.presentation.spell_branch = branch.map(str::to_owned);
         outcome.presentation.spell_placement = Some(placement);
     }
     Ok(())
@@ -86,6 +100,62 @@ fn spell_effect(effect: &Effect) -> Option<&SpellAdvancement> {
         return None;
     };
     Some(spell)
+}
+
+fn capacity_row(
+    provider_level: Option<u8>,
+    spell: &SpellAdvancement,
+    branch: Option<&str>,
+) -> Option<Place> {
+    let (column, value, terms, level) = match spell.effect {
+        Benefit::SpellSlot { rank, count } => {
+            let noun = if count == 1 { "slot" } else { "slots" };
+            // The prepared slot text can carry an extra restriction. Elide
+            // only the exact generated lead already rendered by the row.
+            // Older journal-backed rows contain the whole reference passage.
+            let lead = format!("Gain one rank-{rank} slot.");
+            let limit = spell
+                .written
+                .strip_prefix(&lead)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .filter(|_| branch != Some("patron"));
+            (
+                "Slots gained",
+                format!("{count} rank-{rank} {noun}"),
+                limit.into_iter().map(str::to_owned).collect(),
+                spell.level,
+            )
+        }
+        Benefit::Rule {
+            rule:
+                SpellRule {
+                    change: Change::Capacity,
+                    amount: Amount::Total { count },
+                    limit: Limit::FontPermission,
+                    slot_rank: Rank::Highest { offset: 0 },
+                    pool: Pool::Named,
+                    duration: Duration::Lasting,
+                    trigger: Trigger::Acquisition,
+                    ..
+                },
+        } => {
+            let terms = "Use these additional slots at your highest cleric spell rank for Heal or Harm, as your deity permits. If both are allowed, choose one. Only divine intervention can change that choice.";
+            (
+                "Total font slots",
+                count.to_string(),
+                vec![terms.to_owned()],
+                spell.level.or(provider_level),
+            )
+        }
+        _ => return None,
+    };
+    Some(Place::SlotSchedule {
+        timing: level.map_or_else(|| "On acquisition".to_owned(), |level| level.to_string()),
+        column: column.to_owned(),
+        value,
+        terms,
+    })
 }
 
 fn classify(spell: &SpellAdvancement) -> Place {

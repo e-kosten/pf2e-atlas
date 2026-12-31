@@ -941,7 +941,30 @@ pub(super) fn change_notes(
         }
         Advancement::Spell(s) => {
             let note = match s.effect {
-                Spell::Rule { .. } => s.written.clone(),
+                Spell::Rule { rule } => {
+                    if rule.learned_rank == atlas_domain::SpellRank::Cantrip
+                        && rule.change == atlas_domain::SpellChange::Familiar
+                        && rule.limit == atlas_domain::SpellLimit::None
+                        && rule.pool == atlas_domain::SpellPool::Common
+                        && s.archetype.is_some()
+                        && let (Some(count), Some(t)) = (rule.picks(), s.tradition)
+                    {
+                        let noun = if count == 1 { "cantrip" } else { "cantrips" };
+                        format!(
+                            "Choose {count} common {} {noun} for your familiar.",
+                            t.as_str()
+                        )
+                    } else if let Some(count) = rule.picks()
+                        && rule.learned_rank == atlas_domain::SpellRank::Cantrip
+                    {
+                        s.written.replace(
+                            "cantrip(s)",
+                            if count == 1 { "cantrip" } else { "cantrips" },
+                        )
+                    } else {
+                        s.written.clone()
+                    }
+                }
                 Spell::SpellbookCantrips { count } => {
                     format!("Add {count} common arcane cantrips of your choice to your spellbook.")
                 }
@@ -956,16 +979,39 @@ pub(super) fn change_notes(
                     };
                     format!("Prepare {count} {noun}{from} each day.")
                 }
+                Spell::SlotCapacity {
+                    increase: 1,
+                    except_highest_ranks: 2,
+                } if (s.mode == Some(atlas_domain::CastingMode::Repertoire)
+                    && s.archetype.is_some())
+                    || matches!(
+                        condition,
+                        Some(atlas_domain::Condition::Test(
+                            atlas_domain::GuardTest::Capability {
+                                test: atlas_domain::CapabilityGuard::ClassTradition {
+                                    source: atlas_domain::ClassTraditionSource::Patron,
+                                    ..
+                                }
+                            }
+                        ))
+                    ) =>
+                {
+                    "Gain one additional slot at each archetype rank except the two highest.".into()
+                }
+                Spell::SpellbookAdditions { count } | Spell::RepertoireAdditions { count } => s
+                    .written
+                    .replace("spell(s)", if count == 1 { "spell" } else { "spells" }),
                 Spell::RepertoireCantrips { .. }
-                | Spell::SpellbookAdditions { .. }
-                | Spell::RepertoireAdditions { .. }
                 | Spell::InnateCantrip { .. }
                 | Spell::SlotCapacity { .. }
                 | Spell::UnresolvedSchedule => s.written.clone(),
                 Spell::SpellSlot { rank, count } => format!("{count} rank-{rank} spell slot."),
-                Spell::SignatureSpell { ordinal } => {
-                    format!("Choose signature spell {ordinal} from your repertoire.")
-                }
+                Spell::SignatureSpell { ordinal } => match ordinal {
+                    1 => "Choose your first signature spell from this repertoire.".into(),
+                    2 => "Choose your second signature spell from this repertoire.".into(),
+                    3 => "Choose your third signature spell from this repertoire.".into(),
+                    _ => s.written.clone(),
+                },
             };
             if let Some(atlas_domain::Condition::Test(atlas_domain::GuardTest::Option {
                 family: atlas_domain::GrantOption::Class,
@@ -973,6 +1019,8 @@ pub(super) fn change_notes(
                 ..
             })) = condition
                 && value == "psychic"
+                && matches!(s.effect, Spell::RepertoireCantrips { count: 2 })
+                && s.tradition == Some(atlas_domain::SpellTradition::Occult)
             {
                 notes.push("As a psychic, add two occult cantrips to your repertoire.".into());
             } else {

@@ -21744,6 +21744,10 @@
           "reverse_heading": {
             "$ref": "#/components/schemas/ProgressionOutcomeSection"
           },
+          "spell_branch": {
+            "description": "Alternative tradition of a single declared path, including capacity-only paths.",
+            "type": "string"
+          },
           "spell_placement": {
             "$ref": "#/components/schemas/SpellPlacement",
             "description": "Normal outgoing List placement only. The original effect and evidence\nremain available for addressed visits and other consumers."
@@ -21922,6 +21926,13 @@
           },
           "required_by": {
             "$ref": "#/components/schemas/ProgressionPageView"
+          },
+          "spell_lists": {
+            "description": "Unscoped list membership, separate from actual acquisition routes.",
+            "items": {
+              "$ref": "#/components/schemas/ProgressionLinkView"
+            },
+            "type": "array"
           },
           "workspace_header": {
             "$ref": "#/components/schemas/ProgressionWorkspaceHeaderView"
@@ -35366,6 +35377,40 @@
               }
             },
             "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "description": "One row of a capacity schedule. Totals and increases have different columns.",
+            "properties": {
+              "column": {
+                "type": "string"
+              },
+              "kind": {
+                "enum": [
+                  "slot_schedule"
+                ],
+                "type": "string"
+              },
+              "terms": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "timing": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "timing",
+              "column",
+              "value",
+              "terms",
               "kind"
             ],
             "type": "object"

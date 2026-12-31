@@ -298,9 +298,24 @@ function connectionParts(
       ...(contributions.length
         ? [{ ...describeSection("contributes_to"), rows: contributions }]
         : []),
-      ...groupedSections(links, ({ route }) =>
-        accessSection(route, direction === "incoming"),
-      ),
+      ...groupedSections(links, ({ route, neighbor }) => {
+        const incoming = direction === "incoming";
+        const section = accessSection(route, incoming);
+        // A display-only declaration is a source reference. Keep its
+        // passage visible without suggesting a second award of the spell.
+        if (
+          route.kind === "declared_grant" &&
+          route.award?.receipt.role === "display_only" &&
+          (incoming ? context.parent : neighbor)?.identity?.spell_rank != null
+        ) {
+          return {
+            ...section,
+            key: section.key + "/references",
+            title: incoming ? "Referenced by" : "References",
+          };
+        }
+        return section;
+      }),
     ],
     pages ?? [],
     direction === "outgoing" ? optionInstructions : undefined,

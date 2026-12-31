@@ -10,9 +10,13 @@ export function isNamedSpellChoice(entry: Entry) {
   const award = entry.routes[0]?.award;
   return (
     entry.routes.length === 1 &&
-    !!award?.spell_budget &&
-    !!award.spell_group &&
-    !!award.spell_selection &&
+    !!award?.spell_group &&
+    ((!!award.spell_budget && !!award.spell_selection) ||
+      (!award.spell_budget &&
+        !award.spell_selection &&
+        !entry.context.length &&
+        entry.routes[0].qualification?.route_requirements.kind === "covered" &&
+        !entry.routes[0].notes?.some((note) => note !== award.spell_group_note))) &&
     !entry.actions?.length
   );
 }
@@ -63,9 +67,29 @@ function ExtendedChoices({ owner, ...props }: Props & { owner: string }) {
 
 function Choices({ entries, pages }: Props) {
   const groups = new Map<string, Entry[]>();
+  function isCantrip(entry: Entry) {
+    const award = entry.routes[0].award!;
+    const spell = award.receipt.spell;
+    return (
+      award.spell_selection?.rank.kind === "cantrip" ||
+      (spell?.kind === "rule" && spell.rule.listed_rank.kind === "cantrip")
+    );
+  }
   const award = (entry: Entry) => entry.routes[0].award!;
   for (const e of entries) {
-    const key = award(e).spell_budget!;
+    // Only declared selections share a budget. Fixed awards share a display
+    // row only for the same provider, effect, qualification and timing.
+    const { provider, award: grant } = e.routes[0];
+    const key =
+      grant!.spell_budget ??
+      JSON.stringify([
+        provider,
+        grant!.condition,
+        grant!.receipt.field,
+        grant!.receipt.spell,
+        grant!.timing,
+        grant!.spell_group,
+      ]);
     const group = groups.get(key) ?? [];
     group.push(e);
     groups.set(key, group);
@@ -73,8 +97,7 @@ function Choices({ entries, pages }: Props) {
   const rows = [...groups.values()].sort(
     ([a], [b]) =>
       (award(a).timing.earliest_level ?? 0) - (award(b).timing.earliest_level ?? 0) ||
-      Number(award(b).spell_selection?.rank.kind === "cantrip") -
-        Number(award(a).spell_selection?.rank.kind === "cantrip"),
+      Number(isCantrip(b)) - Number(isCantrip(a)),
   );
   const note = award(entries[0]).spell_group_note;
   const shared = note && entries.every((e) => award(e).spell_group_note === note);
@@ -89,7 +112,10 @@ function Choices({ entries, pages }: Props) {
         </div>
       )}
       {rows.map((group) => (
-        <div className="named-spells__row" key={award(group[0]).spell_budget}>
+        <div
+          className="named-spells__row"
+          key={award(group[0]).spell_budget ?? group[0].id}
+        >
           <div>
             <strong>{award(group[0]).spell_group}</strong>
             {!shared && <small>{award(group[0]).spell_group_note}</small>}
