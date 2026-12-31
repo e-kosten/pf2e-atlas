@@ -505,8 +505,8 @@ mod tests {
             ],
         };
         assert_eq!(running_role(&original, &selection).unwrap(), Role::Original);
+        assert!(running_role(Path::new("/Atlas/unknown.sqlite"), &selection).is_err());
         selection.workspaces[1].path.clone_from(&original);
         assert!(running_role(&original, &selection).is_err());
-        assert!(running_role(Path::new("/Atlas/unknown.sqlite"), &selection).is_err());
     }
 }

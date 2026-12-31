@@ -317,12 +317,18 @@ fn failed_preflight_and_bad_receipts_preserve_the_existing_server() {
     let mut fixture = Fixture::new();
     let (first, index) = fixture.app("first", "ok");
     fixture.start(&first, &index);
+    let before = fixture.report().unwrap();
+    let running_binary = before["selected_build"]["running_binary"].as_str().unwrap();
     let (bad, index) = fixture.app("bad", "preflight-failure");
     let starts = fixture.starts();
     let failed = fixture.refresh(&bad, &index);
     assert!(!failed.status.success());
     assert!(String::from_utf8_lossy(&failed.stdout).contains("Atlas check failed"));
     assert_eq!(fixture.html(), "<html>first</html>");
+    assert_eq!(
+        fixture.report().unwrap()["selected_build"]["running_binary"],
+        running_binary
+    );
     let (next, index) = fixture.app("next", "ok");
     let receipt = fixture.checkout.join("bad-receipt.json");
     fs::write(
@@ -342,6 +348,10 @@ fn failed_preflight_and_bad_receipts_preserve_the_existing_server() {
         .unwrap();
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("Build receipt does not match"));
+    assert_eq!(
+        fixture.report().unwrap()["selected_build"]["running_binary"],
+        running_binary
+    );
     assert_eq!(fixture.starts(), starts);
     assert_eq!(fixture.html(), "<html>first</html>");
 }
