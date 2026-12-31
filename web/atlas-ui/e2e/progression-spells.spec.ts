@@ -79,9 +79,16 @@ test("cantrip pools open editable Search with the relevant tradition and rarity"
       kind: "all_of",
       children: [
         { kind: "in", field: "kind", values: ["cantrip"] },
-        { kind: "compare", field: "spell.focus", value: false },
-        { kind: "set_match", field: "spell.traditions", values: [tradition] },
-        ...(common ? [{ kind: "compare", field: "rarity", value: "common" }] : []),
+        { kind: "compare", field: "spell.focus", op: "eq", value: false },
+        {
+          kind: "set_match",
+          field: "spell.traditions",
+          op: "includes_any",
+          values: [tradition],
+        },
+        ...(common
+          ? [{ kind: "compare", field: "rarity", op: "eq", value: "common" }]
+          : []),
       ],
     });
     await expect(
@@ -121,6 +128,7 @@ test("the primal list connects fixed and conditional providers and owns the brow
   const ways = page.getByRole("region", { name: "Available through", exact: true });
   const providers = ways.getByRole("listitem");
   await expect(providers).toHaveCount(4);
+  await expect(providers.filter({ hasText: "Druid Spellcasting" })).toBeVisible();
   await expect(providers.filter({ hasText: "Druid Spellcasting" })).not.toContainText(
     "If your",
   );
@@ -141,8 +149,13 @@ test("the primal list connects fixed and conditional providers and owns the brow
     kind: "all_of",
     children: [
       { kind: "in", field: "kind", values: ["cantrip", "spell"] },
-      { kind: "compare", field: "spell.focus", value: false },
-      { kind: "set_match", field: "spell.traditions", values: ["primal"] },
+      { kind: "compare", field: "spell.focus", op: "eq", value: false },
+      {
+        kind: "set_match",
+        field: "spell.traditions",
+        op: "includes_any",
+        values: ["primal"],
+      },
     ],
   });
   await expect(
@@ -532,6 +545,7 @@ test("named spell routes preserve the source of access and independent ranks", a
   await expect(devotion.filter({ hasText: "Touch of the Void" })).toContainText(
     "must allow harm",
   );
+  await expect(devotion.filter({ hasText: "Shields of the Spirit" })).toBeVisible();
   await expect(devotion.filter({ hasText: "Shields of the Spirit" })).not.toContainText(
     "must allow",
   );
