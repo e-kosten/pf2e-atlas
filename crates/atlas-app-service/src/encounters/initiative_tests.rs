@@ -77,79 +77,69 @@ fn request(options: InitiativeOptionsView) -> RollInitiativeRequest {
     }
 }
 #[test]
-fn changed_generation_rejects_without_mutation_and_saved_receipt_recovers() {
-    let a = fixture("a");
-    let key = encounter(&a);
-    let original = request(a.worker.encounter_initiative_options(&key).unwrap());
-    let b = &a;
-    let mut changed = input(
-        vec![record(
-            "actors",
-            "Actor",
-            json!({
-                "_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Guard","system":{"details":{"level":{"value":5}},"attributes":{"adjustment":null,"hp":{"max":60}},"perception":{"mod":13},"abilities":{"dex":{"mod":3}},"skills":{}}
-            }),
-        )],
-        false,
-    );
-    changed.context.source_revision = Some("b".into());
-    let hash = changed.context.preparation_sha256().unwrap();
-    for record in &mut changed.records {
-        record.preparation_context_hash = hash.clone();
-    }
-    crate::test_support::publish_input(a.worker.workspace_path(), &changed).unwrap();
-    let before = b
+fn initiative_rejects_stale_generation_and_turn_without_mutating_the_roster() {
+    let f = fixture("a");
+    let key = encounter(&f);
+    let original = request(f.worker.encounter_initiative_options(&key).unwrap());
+
+    let publish = |revision: &str| {
+        let mut changed = input(
+            vec![record(
+                "actors",
+                "Actor",
+                json!({
+                    "_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Guard","system":{"details":{"level":{"value":5}},"attributes":{"adjustment":null,"hp":{"max":60}},"perception":{"mod":13},"abilities":{"dex":{"mod":3}},"skills":{}}
+                }),
+            )],
+            false,
+        );
+        changed.context.source_revision = Some(revision.into());
+        let hash = changed.context.preparation_sha256().unwrap();
+        for record in &mut changed.records {
+            record.preparation_context_hash = hash.clone();
+        }
+        crate::test_support::publish_input(f.worker.workspace_path(), &changed).unwrap();
+    };
+    let saved = || {
+        f.worker
+            .with_state(|session| {
+                Ok(session
+                    .local_state()?
+                    .encounters()
+                    .get_with_participants(&key)?
+                    .unwrap())
+            })
+            .unwrap()
+    };
+    publish("b");
+    let before = saved();
+    let error = f
         .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?)
-        })
-        .unwrap()
-        .unwrap();
-    let error = b
-        .worker
-        .roll_encounter_initiative(&key, original.clone())
+        .roll_encounter_initiative(&key, original)
         .unwrap_err()
         .into_app_error();
     assert_eq!(error.code, AppErrorCode::ArtifactGenerationChanged);
-    let after = b
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?)
-        })
-        .unwrap()
-        .unwrap();
-    assert_eq!(
-        serde_json::to_value(before).unwrap(),
-        serde_json::to_value(after).unwrap()
-    );
-    let current = request(a.worker.encounter_initiative_options(&key).unwrap());
-    a.worker
+    assert_eq!(saved(), before);
+    let current = request(f.worker.encounter_initiative_options(&key).unwrap());
+    f.worker
         .roll_encounter_initiative(&key, current.clone())
         .unwrap();
-    let stale = a
+    let committed = saved();
+    let stale = f
         .worker
         .roll_encounter_initiative(&key, current.clone())
         .unwrap_err()
         .into_app_error();
     assert_eq!(stale.code, AppErrorCode::EncounterTurnConflict);
-    changed.context.source_revision = Some("c".into());
-    let hash = changed.context.preparation_sha256().unwrap();
-    for record in &mut changed.records {
-        record.preparation_context_hash = hash.clone();
-    }
-    crate::test_support::publish_input(a.worker.workspace_path(), &changed).unwrap();
-    let stale = a
+    assert_eq!(saved(), committed);
+    publish("c");
+    let stale = f
         .worker
         .roll_encounter_initiative(&key, current)
         .unwrap_err()
         .into_app_error();
     assert_eq!(stale.code, AppErrorCode::ArtifactGenerationChanged);
+    assert_eq!(saved(), committed);
 }
 
 #[test]

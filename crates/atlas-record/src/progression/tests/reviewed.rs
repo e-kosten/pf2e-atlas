@@ -277,11 +277,13 @@ fn unavailable_champion_cause_retains_its_authored_qualifier() {
 #[test]
 fn a_whole_title_cannot_replace_a_reviewed_casting_requirement() {
     let catalog = prerequisite_mappings().unwrap();
+    let mut exercised = false;
     for (key, claims) in &catalog.records {
         for claim in claims {
             if claim.require.is_some() || !claim.clause.starts_with("ability to cast ") {
                 continue;
             }
+            exercised = true;
             let written = claim.clause.as_str();
             let owner = feat("feats-srd", key.id().as_str(), "Owner", &[written]);
             let alias =
@@ -308,6 +310,7 @@ fn a_whole_title_cannot_replace_a_reviewed_casting_requirement() {
             }
         }
     }
+    assert!(exercised, "missing reviewed ability-to-cast aliases");
 }
 
 #[test]

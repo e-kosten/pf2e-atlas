@@ -106,11 +106,23 @@ fn simultaneous_types_enter_dying_once_and_retry_does_not_repeat_damage() {
         result.groups.iter().map(|group| group.amount).sum::<i64>(),
         7
     );
+    assert_eq!(result.total, 7);
+    assert_eq!(result.groups.len(), 2);
+    assert_eq!(
+        result
+            .groups
+            .iter()
+            .find(|g| g.damage_type == "acid")
+            .unwrap()
+            .amount,
+        3
+    );
     let fire = result
         .groups
         .iter()
         .find(|group| group.damage_type == "fire")
         .unwrap();
+    assert_eq!(fire.amount, 4);
     let after = snapshot(&f, &key);
     let selected = after.participants[0]
         .conditions
@@ -141,11 +153,25 @@ fn invalid_group_or_stale_revision_is_atomic() {
     let before = snapshot(&f, &key);
     let mut request = batch(&f, &key, &participant);
     request.groups.pop();
-    assert!(f.worker.apply_persistent_damage(&key, request).is_err());
+    assert_eq!(
+        f.worker
+            .apply_persistent_damage(&key, request)
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
     assert_eq!(snapshot(&f, &key), before);
     let mut request = batch(&f, &key, &participant);
     request.expected_encounter_revision -= 1;
-    assert!(f.worker.apply_persistent_damage(&key, request).is_err());
+    assert_eq!(
+        f.worker
+            .apply_persistent_damage(&key, request)
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::EncounterTurnConflict
+    );
     assert_eq!(snapshot(&f, &key), before);
 }
 
@@ -159,7 +185,14 @@ fn a_fresh_request_id_cannot_apply_the_same_boundary_twice() {
     let after = snapshot(&f, &key);
     let mut second = batch(&f, &key, &participant);
     second.request_id = "different-request-same-boundary".into();
-    assert!(f.worker.apply_persistent_damage(&key, second).is_err());
+    assert_eq!(
+        f.worker
+            .apply_persistent_damage(&key, second)
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::EncounterTurnConflict
+    );
     assert_eq!(snapshot(&f, &key), after);
     let review = f
         .worker
@@ -325,21 +358,30 @@ fn typed_protections_preserve_missing_hardness_and_source_exceptions() {
             .as_deref(),
         Some("Immune to bleed")
     );
+    assert_eq!(
+        groups
+            .iter()
+            .map(|g| g.damage_type.as_str())
+            .collect::<Vec<_>>(),
+        ["acid", "bleed", "fire"]
+    );
     assert!(
         groups
             .iter()
             .filter(|group| group.damage_type != "bleed")
             .all(|group| group.immunity_note.is_none())
     );
+    let without_record = super::persistent_damage::group_views(
+        &bleeding,
+        &bleeding,
+        None,
+        super::rules::source_conditions::SourceConditions::empty(),
+    );
+    assert_eq!(without_record.len(), 3);
     assert!(
-        super::persistent_damage::group_views(
-            &bleeding,
-            &bleeding,
-            None,
-            super::rules::source_conditions::SourceConditions::empty()
-        )
-        .iter()
-        .all(|group| group.immunity_note.is_none())
+        without_record
+            .iter()
+            .all(|group| group.immunity_note.is_none())
     );
 
     let hazard = record("hazard", serde_json::json!({}));
@@ -350,7 +392,8 @@ fn typed_protections_preserve_missing_hardness_and_source_exceptions() {
             super::rules::source_conditions::SourceConditions::empty(),
             "fire"
         )
-        .is_err()
+        .unwrap_err()
+        .contains("Hardness")
     );
     let conditional = record(
         "npc",
@@ -363,7 +406,8 @@ fn typed_protections_preserve_missing_hardness_and_source_exceptions() {
             super::rules::source_conditions::SourceConditions::empty(),
             "fire"
         )
-        .is_err()
+        .unwrap_err()
+        .contains("fire exceptions")
     );
 }
 
@@ -600,6 +644,33 @@ fn source_statue_damage(
     }
 }
 
+fn prepare_statue_fire(
+    f: &FixtureWorker,
+    key: &str,
+    request: &ApplyPersistentDamageRequest,
+    id: &str,
+) -> PreparedPersistentDamageView {
+    let fire = request
+        .groups
+        .iter()
+        .find(|g| g.episode_id == "statue-fire")
+        .unwrap();
+    f.worker
+        .prepare_persistent_damage(
+            key,
+            PreparePersistentDamageRequest {
+                request_id: id.into(),
+                expected_encounter_revision: request.expected_encounter_revision,
+                participant_key: request.participant_key.clone(),
+                boundary_key: None,
+                artifact_generation: request.artifact_generation.clone(),
+                groups: vec![fire.clone()],
+                recovery: None,
+            },
+        )
+        .unwrap()
+}
+
 fn switch_source_petrified_off(f: &FixtureWorker, key: &str) {
     let detail = f.worker.encounter(key).unwrap();
     let participant = &detail.participants[0];
@@ -668,21 +739,7 @@ fn source_petrified_protects_prepared_damage_and_the_final_packet_once() {
         .unwrap();
     assert!(review.episodes.iter().any(|episode| episode.episode_id == "statue-bleed" && matches!(&episode.damage_resolution, PersistentDamageResolutionView::Known { protection } if protection.immune)));
     let mut request = source_statue_damage(&f, &key, &participant);
-    let prepared = f
-        .worker
-        .prepare_persistent_damage(
-            &key,
-            PreparePersistentDamageRequest {
-                request_id: "prepare-source-statue-fire".into(),
-                expected_encounter_revision: before.encounter.revision,
-                participant_key: participant.clone(),
-                boundary_key: None,
-                artifact_generation: request.artifact_generation.clone(),
-                groups: vec![request.groups[0].clone()],
-                recovery: None,
-            },
-        )
-        .unwrap();
+    let prepared = prepare_statue_fire(&f, &key, &request, "prepare-source-statue-fire");
     assert_eq!(
         (prepared.damage.total, prepared.damage.hardness_absorbed),
         (2, 8)
@@ -758,21 +815,11 @@ fn source_petrified_off_preserves_damage_and_temporary_petrified_has_the_same_pr
 fn prepared_persistent_damage_revalues_source_petrified_after_switching_off() {
     let (f, _artifact, key, participant) = source_petrified_fixture(Some(true));
     let mut request = source_statue_damage(&f, &key, &participant);
-    let prepared = f
-        .worker
-        .prepare_persistent_damage(
-            &key,
-            PreparePersistentDamageRequest {
-                request_id: "prepare-before-switching-off".into(),
-                expected_encounter_revision: request.expected_encounter_revision,
-                participant_key: participant.clone(),
-                boundary_key: None,
-                artifact_generation: request.artifact_generation.clone(),
-                groups: vec![request.groups[0].clone()],
-                recovery: None,
-            },
-        )
-        .unwrap();
+    let prepared = prepare_statue_fire(&f, &key, &request, "prepare-before-switching-off");
+    assert_eq!(
+        (prepared.damage.total, prepared.damage.hardness_absorbed),
+        (2, 8)
+    );
     switch_source_petrified_off(&f, &key);
     request.expected_encounter_revision = snapshot(&f, &key).encounter.revision;
     request.groups[0].damage = damage_draft(&prepared, &request.groups[0].episode_id);
@@ -1107,9 +1154,13 @@ fn late_recovery_never_clears_a_new_same_type_episode() {
         f.worker.recover_persistent_damage(&key, manual).unwrap(),
         result
     );
+    assert!(!snapshot(&f,&key).participants[0].conditions.iter().any(|c|{
+        matches!(&c.parameters, ConditionParameters::PersistentDamage {episode_id, ..} if episode_id == "new-fire")
+    }));
 }
+
 #[test]
-fn late_damage_uses_frozen_due_formulas_and_not_new_episode_values() {
+fn outgoing_review_keeps_frozen_formula_but_table_damage_uses_active_sources() {
     let (f, key, participant) = fixture();
     let boundary = outgoing_boundary(&f, &key, &participant);
     let mut request = batch(&f, &key, &participant);
@@ -1120,7 +1171,14 @@ fn late_damage_uses_frozen_due_formulas_and_not_new_episode_values() {
         .unwrap();
     assert_eq!(due.round_number, 1);
     assert_eq!(snapshot(&f, &key).encounter.round_number, 2);
-    let fire=snapshot(&f,&key).participants[0].conditions.iter().find(|c|matches!(&c.parameters,ConditionParameters::PersistentDamage{damage_type,..} if damage_type=="fire")).unwrap().condition_id;
+    let saved = snapshot(&f, &key);
+    let fire_id = |formula: &str| {
+        saved.participants[0].conditions.iter().find(|c| {
+        matches!(&c.parameters, ConditionParameters::PersistentDamage {damage_type, formula:value, ..} if damage_type=="fire" && value==formula)
+    }).unwrap().condition_id
+    };
+    let fire = fire_id("4");
+    let remaining = fire_id("2");
     f.worker
         .with_write(|session| {
             session
@@ -1150,6 +1208,14 @@ fn late_damage_uses_frozen_due_formulas_and_not_new_episode_values() {
         .apply_persistent_damage(&key, request.clone())
         .unwrap();
     assert_eq!(result.total, 7);
+    let applied = result
+        .groups
+        .iter()
+        .find(|g| g.damage_type == "fire")
+        .unwrap();
+    assert_eq!(applied.source_condition_id, remaining);
+    assert!(applied.table_resolved);
+    assert_eq!(applied.amount, 4);
     assert_eq!(
         f.worker.apply_persistent_damage(&key, request).unwrap(),
         result
@@ -1211,6 +1277,10 @@ fn partial_persistent_reminder_round_trips_without_joining_automation_then_can_b
             )
         })
         .unwrap();
+    assert_eq!(
+        reminder.note.as_deref(),
+        Some("Burning until the blessing ends")
+    );
     let saved = snapshot(&f, &key);
     assert!(
         matches!(&saved.participants[0].conditions.iter().find(|c| c.condition_id == reminder.condition_id).unwrap().parameters,
@@ -1312,6 +1382,7 @@ fn persistent_edits_preserve_or_admit_episode_identity_without_browser_authority
         .iter()
         .find(|row| row.condition_id == source.condition_id)
         .unwrap();
+    assert_eq!(edited.note.as_deref(), Some("new note"));
     assert!(
         matches!(&edited.parameters, ConditionParameters::PersistentDamage { episode_id, recovery: PersistentRecovery::Standard, .. } if episode_id == "episode-fire")
     );
@@ -1380,18 +1451,33 @@ fn table_clear_needs_no_dc_source_choice_or_damage_and_cannot_repeat_damage() {
 fn outgoing_clear_preserves_later_fire_sources_and_excludes_ended_fire_from_damage() {
     let (f, key, participant) = fixture();
     let boundary = outgoing_boundary(&f, &key, &participant);
-    f.worker.with_write(|session| {
-        let mut later = snapshot(&f, &key).participants[0].conditions.iter().find(|source|
-            matches!(&source.parameters,ConditionParameters::PersistentDamage {damage_type,..} if damage_type == "fire")).unwrap().clone();
-        later.condition_id = 0;
-        if let ConditionParameters::PersistentDamage {formula, ..} = &mut later.parameters { *formula = "99".into(); }
-        session.local_state()?.encounters().add_condition(atlas_local_state::AddEncounterParticipantCondition {
-            participant_key: participant.clone(), condition_key: later.condition_key, name: later.name, value: None,
-            source_participant_key: None, scope: Default::default(), extra_action: Default::default(), immunity_override:false,
-            parameters:later.parameters, origin:None, duration:None, note:Some("After turn".into()),
-        })?;
-        Ok(())
-    }).unwrap();
+    f.worker
+        .with_write(|session| {
+            session.local_state()?.encounters().add_condition(
+                atlas_local_state::AddEncounterParticipantCondition {
+                    participant_key: participant.clone(),
+                    condition_key: Some("conditionitems:lDVqvLKA6eF3Df60".into()),
+                    name: "Persistent Damage".into(),
+                    value: None,
+                    source_participant_key: None,
+                    scope: Default::default(),
+                    extra_action: Default::default(),
+                    immunity_override: false,
+                    parameters: ConditionParameters::PersistentDamage {
+                        formula: "99".into(),
+                        damage_type: "fire".into(),
+                        multiplier: DamageMultiplier::Normal,
+                        recovery: PersistentRecovery::Standard,
+                        episode_id: "episode-fire".into(),
+                    },
+                    origin: None,
+                    duration: None,
+                    note: Some("After turn".into()),
+                },
+            )?;
+            Ok(())
+        })
+        .unwrap();
     let request = RecoverPersistentDamageRequest {
         resolution: PersistentRecoveryResolution::Clear,
         boundary_key: Some(boundary.clone()),
@@ -1656,13 +1742,28 @@ fn persistent_precedence_is_atomic_and_retains_both_ambiguous_fallback_pairs() {
     let mut higher = request("higher-pair", "4d6");
     // Reject duplicate/missing members without changing the recorded state.
     let revision = higher.expected_encounter_revision;
-    higher.decisions.persistent_precedence = Some(vec![Choice::Edited, Choice::Edited]);
-    assert!(
-        f.worker
+    for invalid in [
+        vec![Choice::Edited, Choice::Edited],
+        vec![
+            Choice::Edited,
+            Choice::Edited,
+            Choice::Existing { condition_id: d12 },
+            Choice::Existing {
+                condition_id: lower_d6,
+            },
+        ],
+    ] {
+        higher.decisions.persistent_precedence = Some(invalid);
+        let error = f
+            .worker
             .add_encounter_participant_condition(&key, &participant, higher.clone())
-            .is_err()
-    );
-    assert_eq!(snapshot(&f, &key).encounter.revision, revision);
+            .unwrap_err();
+        assert!(
+            error.app_error().message.contains("exactly once"),
+            "{error}"
+        );
+        assert_eq!(snapshot(&f, &key).encounter.revision, revision);
+    }
     higher.decisions.persistent_precedence = Some(vec![
         Choice::Existing {
             condition_id: higher_d12,
@@ -1764,7 +1865,7 @@ fn persistent_precedence_is_atomic_and_retains_both_ambiguous_fallback_pairs() {
 fn stale_recovery_cannot_clear_an_episode() {
     let (f, key, participant) = fixture();
     let before = snapshot(&f, &key);
-    assert!(
+    assert_eq!(
         f.worker
             .recover_persistent_damage(
                 &key,
@@ -1779,7 +1880,10 @@ fn stale_recovery_cannot_clear_an_episode() {
                     dc_override: Some(1),
                 }
             )
-            .is_err()
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::EncounterTurnConflict
     );
     assert_eq!(snapshot(&f, &key), before);
 }
@@ -1958,22 +2062,31 @@ fn prepared_rolls_keep_shared_hardness_and_reject_changed_subjects() {
             .is_err()
     );
     assert_eq!(snapshot(&f, &key), before);
-    for change in [
-        |draft: &mut PersistentDamageDraft| draft.context.participant_key = "another actor".into(),
-        |draft: &mut PersistentDamageDraft| draft.context.round_number += 1,
-        |draft: &mut PersistentDamageDraft| {
-            draft.context.record_key = Some("actors:wrong-record".into());
-        },
-        |draft: &mut PersistentDamageDraft| draft.source_condition_id += 1,
-        |draft: &mut PersistentDamageDraft| draft.roll.formula = "5+5".into(),
-        |draft: &mut PersistentDamageDraft| draft.roll.total += 1,
-    ] {
+    type DraftMutation = fn(&mut PersistentDamageDraft);
+    let mutations: [(&str, DraftMutation); 6] = [
+        ("participant", |d| {
+            d.context.participant_key = "another actor".into()
+        }),
+        ("round", |d| d.context.round_number += 1),
+        ("record", |d| {
+            d.context.record_key = Some("actors:wrong-record".into())
+        }),
+        ("condition", |d| d.source_condition_id += 1),
+        ("formula", |d| d.roll.formula = "5+5".into()),
+        ("total", |d| d.roll.total += 1),
+    ];
+    for (field, change) in mutations {
         let mut invalid = request.clone();
         let PersistentDamageInput::Prepared { draft } = &mut invalid.groups[0].damage else {
             panic!("expected a browser draft");
         };
         change(draft);
-        assert!(f.worker.apply_persistent_damage(&key, invalid).is_err());
+        let error = f.worker.apply_persistent_damage(&key, invalid).unwrap_err();
+        assert_eq!(
+            error.app_error().code,
+            AppErrorCode::InvalidRequest,
+            "{field}: {error}"
+        );
         assert_eq!(snapshot(&f, &key), before);
     }
     let result = f
@@ -1998,11 +2111,25 @@ fn prepared_rolls_keep_shared_hardness_and_reject_changed_subjects() {
         panic!("expected a browser draft");
     };
     draft.roll.total += 1;
-    assert!(f.worker.apply_persistent_damage(&key, mismatch).is_err());
+    let error = f
+        .worker
+        .apply_persistent_damage(&key, mismatch)
+        .unwrap_err();
+    assert!(
+        error.app_error().message.contains("different intent"),
+        "{error}"
+    );
     let mut stale = request;
     stale.request_id = "different-boundary-request".into();
     stale.expected_encounter_revision = snapshot(&f, &key).encounter.revision;
-    assert!(f.worker.apply_persistent_damage(&key, stale).is_err());
+    assert_eq!(
+        f.worker
+            .apply_persistent_damage(&key, stale)
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::EncounterTurnConflict
+    );
 }
 
 #[test]
@@ -2168,9 +2295,9 @@ fn independent_drafts_allow_only_one_damage_application_per_boundary() {
         (apply.join().unwrap(), other.join().unwrap())
     });
     assert_ne!(applied_first.is_ok(), applied_second.is_ok());
-    let (winner, result) = match applied_first {
-        Ok(result) => (first, result),
-        Err(_) => (second, applied_second.unwrap()),
+    let (winner, result, expected_dc) = match applied_first {
+        Ok(result) => (first, result, 0),
+        Err(_) => (second, applied_second.unwrap(), 100),
     };
     assert_eq!(
         f.worker.apply_persistent_damage(&key, winner).unwrap(),
@@ -2182,6 +2309,9 @@ fn independent_drafts_allow_only_one_damage_application_per_boundary() {
         .unwrap();
     assert_eq!(review.damage_result, Some(result));
     assert_eq!(review.recovery_results.len(), 1);
+    let recovery = &review.recovery_results[0];
+    assert_eq!(recovery.dc, Some(expected_dc));
+    assert_eq!(recovery.success, expected_dc == 0);
 }
 
 #[test]
@@ -2252,11 +2382,13 @@ fn uncertain_petrified_does_not_silently_use_ordinary_mortality() {
     let (f, _artifact, key, participant) = source_petrified_fixture(None);
     let before = f.worker.encounter(&key).unwrap();
     let request = serde_json::from_value(json!({"request_id":"unknown-statue","expected_revision":before.participants[0].revision,"action":{"kind":"damage","amount":"60"}})).unwrap();
-    assert!(
-        f.worker
-            .apply_encounter_hp_action(&key, &participant, request)
-            .is_err()
-    );
+    let prior = snapshot(&f, &key);
+    let error = f
+        .worker
+        .apply_encounter_hp_action(&key, &participant, request)
+        .unwrap_err();
+    assert!(error.app_error().message.contains("Petrified"), "{error}");
+    assert_eq!(snapshot(&f, &key), prior);
     assert_eq!(snapshot(&f, &key).participants[0].current_hp, Some(60));
 }
 
@@ -2333,6 +2465,15 @@ fn source_condition_spend_matches_live_permissions_and_preserves_corrections() {
             .update_turn_resources(&key, &participant, correction)
             .unwrap();
         let corrected = f.worker.encounter(&key).unwrap();
+        let stock = corrected.participants[0].turn_resources.as_ref().unwrap();
+        assert_eq!(
+            if resource == TurnResourceKind::Reaction {
+                stock.reactions_remaining
+            } else {
+                stock.regular_remaining
+            },
+            Some(0)
+        );
         f.worker
             .update_turn_resources(
                 &key,
@@ -2502,10 +2643,25 @@ fn encounter_portability_resumes_outgoing_review_without_repeating_committed_dam
         repeated.participant_key.clone_from(copy_participant);
         repeated.boundary_key = Some(after.boundary_key);
         repeated.expected_encounter_revision = restored.revision;
+        assert_eq!(restored.participants[0].current_hp, Some(0));
         assert!(
             worker
-                .apply_persistent_damage(&copy.encounter_key, repeated)
+                .apply_persistent_damage(&copy.encounter_key, repeated.clone())
                 .is_err()
+        );
+        // The fire episode ended. Retry with only the active group to reach the imported claim.
+        repeated.groups.retain(|g| g.episode_id == "episode-acid");
+        let error = worker
+            .apply_persistent_damage(&copy.encounter_key, repeated)
+            .unwrap_err();
+        assert_eq!(
+            error.app_error().code,
+            AppErrorCode::EncounterTurnConflict,
+            "{error}"
+        );
+        assert_eq!(
+            worker.encounter(&copy.encounter_key).unwrap().participants[0].current_hp,
+            Some(0)
         );
         assert_eq!(
             worker.encounter(&copy.encounter_key).unwrap().revision,
