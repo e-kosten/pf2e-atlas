@@ -263,30 +263,16 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
     );
     let mut update = super::tests::update(participant);
     update.participant_variant = Some(EncounterParticipantVariantView::Elite);
-    {
-        let participant_key = participant.participant_key.clone();
-        f.worker
-            .update_encounter_participant(&encounter.slug, &participant_key, update)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    f.worker
+        .update_encounter_participant(&encounter.slug, &participant.participant_key, update)
+        .unwrap();
     f.worker
         .add_encounter_participant_condition(
             &encounter.slug,
             &participant.participant_key,
             AddEncounterParticipantConditionRequest {
                 expected_reference_revision: None,
-                request_id: format!(
-                    "fixture-reference_tests-130-{}",
-                    f.worker.encounter(&encounter.slug).unwrap().revision
-                ),
+                request_id: crate::test_support::next_request_id(),
                 event_intent: Default::default(),
                 decisions: Default::default(),
                 expected_encounter_revision: f.worker.encounter(&encounter.slug).unwrap().revision,
@@ -389,38 +375,40 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
     );
     let mut foreign = request("eeeeeeeeeeeeeeee");
     foreign.selection.address.record_key = "equipment:oooooooooooooooo".into();
-    assert!(
-        f.worker
-            .encounter_reference(
-                &encounter.slug,
-                &participant.participant_key,
-                foreign,
-                false
-            )
-            .unwrap_err()
-            .to_string()
-            .contains("does not belong")
-    );
-    assert!(
-        f.worker
-            .encounter_reference(
-                &encounter.slug,
-                "missing-participant",
-                request("eeeeeeeeeeeeeeee"),
-                false
-            )
-            .is_err()
-    );
-    assert!(
-        f.worker
-            .encounter_reference(
-                &encounter.slug,
-                &participant.participant_key,
-                request("missing-owner"),
-                false
-            )
-            .is_err()
-    );
+    let error = f
+        .worker
+        .encounter_reference(
+            &encounter.slug,
+            &participant.participant_key,
+            foreign,
+            false,
+        )
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
+    assert!(error.message.contains("does not belong"));
+    let error = f
+        .worker
+        .encounter_reference(
+            &encounter.slug,
+            "missing-participant",
+            request("eeeeeeeeeeeeeeee"),
+            false,
+        )
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::EncounterParticipantNotFound);
+    let error = f
+        .worker
+        .encounter_reference(
+            &encounter.slug,
+            &participant.participant_key,
+            request("missing-owner"),
+            false,
+        )
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
     let root = f
         .worker
         .encounter_reference(
@@ -455,31 +443,29 @@ fn selected_reference_preserves_local_documents_and_composes_current_participant
 }
 
 #[test]
-fn restarted_encounter_reference_requires_reload_when_only_full_build_context_changes() {
-    let service = |revision: &'static str| {
-        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-            1,
-            16,
-            move || {
-                let mut built = input(
-                    vec![record(
-                        "actors",
-                        "Actor",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Stable actor","system":{"details":{"level":{"value":5}},"attributes":{"adjustment":null,"ac":{"value":22},"hp":{"max":60}}},"items":[{"_id":"bbbbbbbbbbbbbbbb","type":"action","name":"Stable ability","system":{"description":{"value":"<p>Unchanged ability prose.</p>"}}}]}),
-                    )],
-                    false,
-                );
-                built.context.source_revision = Some(revision.into());
-                let generation = built.context.preparation_sha256()?;
-                for record in &mut built.records {
-                    record.preparation_context_hash = generation.clone();
-                }
-                Ok(prepare_input_fixture(built)?)
-            },
-        ))
+fn encounter_reference_requires_reload_when_only_full_build_context_changes() {
+    let build = |revision: &str| {
+        let mut built = input(
+            vec![record(
+                "actors",
+                "Actor",
+                json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Stable actor","system":{"details":{"level":{"value":5}},"attributes":{"adjustment":null,"ac":{"value":22},"hp":{"max":60}}},"items":[{"_id":"bbbbbbbbbbbbbbbb","type":"action","name":"Stable ability","system":{"description":{"value":"<p>Unchanged ability prose.</p>"}}}]}),
+            )],
+            false,
+        );
+        built.context.source_revision = Some(revision.into());
+        let generation = built.context.preparation_sha256().unwrap();
+        for record in &mut built.records {
+            record.preparation_context_hash = generation.clone();
+        }
+        built
     };
-    let a = service("revision-a");
-    let encounter = a
+    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        16,
+        move || Ok(prepare_input_fixture(build("revision-a"))?),
+    ));
+    let encounter = fixture
         .worker
         .create_encounter(CreateEncounterRequest {
             tags: vec![],
@@ -489,7 +475,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
         })
         .unwrap()
         .encounter;
-    let current = a
+    let current = fixture
         .worker
         .add_encounter_record_participant(
             &encounter.slug,
@@ -502,7 +488,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
                 initiative: None,
             },
         )
-        .and_then(|receipt| a.worker.encounter(&receipt.encounter_key))
+        .and_then(|receipt| fixture.worker.encounter(&receipt.encounter_key))
         .unwrap();
     let generation_a = current.artifact_generation.unwrap();
     let participant_key = current.participants[0].participant_key.clone();
@@ -528,33 +514,20 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
         }
         .into_selection(),
     };
-    let selected_a = a
+    let selected_a = fixture
         .worker
         .encounter_reference(&encounter.slug, &participant_key, request_a.clone(), false)
         .unwrap();
     assert_eq!(selected_a.presentation.identity.title, "Stable ability");
-    let fingerprint_a = a
+    let fingerprint_a = fixture
         .worker
         .with_retrieval(&crate::ReadExecutionContext::uncancellable(), |r| {
             Ok(r.source_fingerprint().to_owned())
         })
         .unwrap();
-    let mut updated = input(
-        vec![record(
-            "actors",
-            "Actor",
-            json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Stable actor","system":{"details":{"level":{"value":5}},"attributes":{"adjustment":null,"ac":{"value":22},"hp":{"max":60}}},"items":[{"_id":"bbbbbbbbbbbbbbbb","type":"action","name":"Stable ability","system":{"description":{"value":"<p>Unchanged ability prose.</p>"}}}]}),
-        )],
-        false,
-    );
-    updated.context.source_revision = Some("revision-b".into());
-    let hash = updated.context.preparation_sha256().unwrap();
-    for record in &mut updated.records {
-        record.preparation_context_hash = hash.clone();
-    }
-    crate::test_support::publish_input(a.worker.workspace_path(), &updated).unwrap();
-    let b = &a;
-    let (generation_b, fingerprint_b) = b
+    crate::test_support::publish_input(fixture.worker.workspace_path(), &build("revision-b"))
+        .unwrap();
+    let (generation_b, fingerprint_b) = fixture
         .worker
         .with_retrieval(&crate::ReadExecutionContext::uncancellable(), |r| {
             r.reset_read_metrics();
@@ -567,7 +540,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
     let lookup_encounter = encounter.slug.clone();
     let lookup_participant = participant_key.clone();
     let lookup_request = request_a.clone();
-    let (error, metrics) = b
+    let (error, metrics) = fixture
         .worker
         .with_workspace(
             &crate::ReadExecutionContext::uncancellable(),
@@ -603,10 +576,10 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
         "generation conflict is rejected before selecting the owned document",
     );
 
-    let refreshed = b.worker.encounter(&encounter.slug).unwrap();
+    let refreshed = fixture.worker.encounter(&encounter.slug).unwrap();
     let mut request_b = request_a;
     request_b.artifact_generation = refreshed.artifact_generation.unwrap();
-    let selected_b = b
+    let selected_b = fixture
         .worker
         .encounter_reference(&encounter.slug, &participant_key, request_b.clone(), false)
         .unwrap();
@@ -619,7 +592,7 @@ fn restarted_encounter_reference_requires_reload_when_only_full_build_context_ch
     request_b.selection.address.owners[0].identity =
         atlas_domain::OwnedContentIdentity::SnapshotLocal { index: 0 };
     request_b.selection.address.source_fingerprint = Some("old-source-fingerprint".into());
-    let navigation_error = b
+    let navigation_error = fixture
         .worker
         .encounter_reference(&encounter.slug, &participant_key, request_b, false)
         .unwrap_err()
@@ -731,7 +704,12 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     };
     let old = get_roll(&selected);
     assert!(old.encounter.is_some());
-    assert!(f.worker.roll_content(old.clone()).is_ok());
+    assert_eq!(
+        f.worker.roll_content(old.clone()).unwrap().components[0]
+            .outcome
+            .formula,
+        "4d6"
+    );
     let owner = |collection: &str, id: &str| atlas_domain::OwnedContentLocator {
         collection: collection.into(),
         identity: atlas_domain::OwnedContentIdentity::Stable(id.into()),
@@ -751,7 +729,10 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     assert!(forged.encounter.is_some());
     assert!(f.worker.roll_content(forged.clone()).is_ok());
     forged.encounter.as_mut().unwrap().participant_revision += 1;
-    assert!(f.worker.roll_content(forged).is_err());
+    assert_eq!(
+        f.worker.roll_content(forged).unwrap_err().app_error().code,
+        AppErrorCode::InvalidRequest
+    );
 
     item.selection
         .address
@@ -823,8 +804,9 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     f.worker
         .update_encounter_participant(&encounter.slug, &participant.participant_key, update)
         .unwrap();
-    assert!(
-        f.worker.roll_content(old).is_err(),
+    assert_eq!(
+        f.worker.roll_content(old).unwrap_err().app_error().code,
+        AppErrorCode::InvalidRequest,
         "changed participant revision cannot reuse its old offer"
     );
     let updated = f
@@ -859,6 +841,7 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
         "1d6"
     );
     let outcome = f.worker.roll_content(get_roll(&updated)).unwrap();
+    assert_eq!(outcome.components[0].outcome.formula, "3d6");
     assert!((3..=18).contains(&outcome.components[0].outcome.total));
     let addressed = f
         .worker
@@ -946,16 +929,17 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
     assert!(text.contains("DC 7 flat check"));
     assert!(!text.contains("your stupefied value"));
     request.condition_id = Some(condition.condition_id + 999);
-    assert!(
-        f.worker
-            .encounter_reference(
-                &encounter.slug,
-                &participant.participant_key,
-                request,
-                false
-            )
-            .is_err()
-    );
+    let error = f
+        .worker
+        .encounter_reference(
+            &encounter.slug,
+            &participant.participant_key,
+            request,
+            false,
+        )
+        .unwrap_err()
+        .into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
     let generic = f
         .worker
         .record_detail("conditionitems:e1XGnhKNSQIm5IXg")
@@ -1010,7 +994,15 @@ fn contextual_reference_uses_current_actor_level_and_effective_condition_value()
         )
         .unwrap();
     assert_eq!(damage_label(&fallback).as_deref(), Some("4d6"));
-    assert!(f.worker.roll_content(get_roll(&fallback)).is_ok());
+    assert_eq!(
+        f.worker
+            .roll_content(get_roll(&fallback))
+            .unwrap()
+            .components[0]
+            .outcome
+            .formula,
+        "4d6"
+    );
 }
 
 #[test]
@@ -1175,11 +1167,9 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
             .collect::<Vec<_>>()
     };
     let static_entry = fields(f.worker.embedded_reading(reading.clone()).unwrap());
-    assert!(
-        get_checks(&static_entry.content)
-            .iter()
-            .all(Option::is_none)
-    );
+    let authored_checks = get_checks(&static_entry.content);
+    assert_eq!(authored_checks.len(), 7);
+    assert!(authored_checks.iter().all(Option::is_none));
     let selected_reading = |revision| EncounterEmbeddedReadingRequest {
         expected_encounter_revision: revision,
         reading: reading.clone(),
@@ -1256,6 +1246,7 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
     );
     assert!(adjusted[3].2.as_ref().unwrap().label.is_none());
     let checks = get_checks(&active.content);
+    assert_eq!(checks.len(), authored_checks.len());
     let first = checks[0].as_ref().unwrap();
     assert_eq!(first.label.as_deref(), Some("DC 26 basic Will save"));
     assert_eq!(first.values[0].printed, 28);
@@ -1286,7 +1277,7 @@ fn inline_dcs_follow_the_checked_participant_and_preserve_authored_checks() {
         get_checks(&clean.content)[0].as_ref().unwrap().values[0].effective,
         Some(28)
     );
-    let elite_checks = get_checks(&read(elite).content);
+    let elite_checks = get_checks(&elite_reading.content);
     let elite_dc = elite_checks[0].as_ref().unwrap();
     assert_eq!(elite_dc.values[0].effective, Some(28));
     assert_eq!(

@@ -262,7 +262,9 @@ mod tests {
         assert_eq!(CONTEXT_DECODES.replace(0), 1);
         let key = input.records[1].record.key();
         for _ in 0..2 {
-            reader.read_layouts(&[key; 128]).unwrap();
+            let layouts = reader.read_layouts(&[key; 128]).unwrap();
+            assert_eq!(layouts.len(), 128);
+            assert!(layouts.iter().all(|layout| !layout.is_empty()));
             assert_eq!(CONTEXT_DECODES.replace(0), 1);
         }
         // A different physical representation of the same context is valid
@@ -401,6 +403,7 @@ mod tests {
         let (admissions, connections) =
             count_workspace_connections(|| reader.read_admissions(&keys)).unwrap();
         let admissions = admissions.unwrap();
+        assert_eq!(admissions.len(), keys.len());
         assert_eq!(connections, 1);
         for (admission, record) in admissions.iter().zip(&records) {
             assert_eq!(
@@ -456,11 +459,15 @@ mod tests {
         reader.context = None;
         let (records, connections) =
             count_workspace_connections(|| reader.read_records(&[key; 128])).unwrap();
-        assert!(records.unwrap().iter().all(Option::is_none));
+        let records = records.unwrap();
+        assert_eq!(records.len(), 128);
+        assert!(records.iter().all(Option::is_none));
         assert_eq!(connections, 0);
         let (layouts, connections) =
             count_workspace_connections(|| reader.read_layouts(&[key; 128])).unwrap();
-        assert!(layouts.unwrap().iter().all(Vec::is_empty));
+        let layouts = layouts.unwrap();
+        assert_eq!(layouts.len(), 128);
+        assert!(layouts.iter().all(Vec::is_empty));
         assert_eq!(connections, 0);
         let (records, connections) =
             count_workspace_connections(|| reader.read_records(&[key; 129])).unwrap();

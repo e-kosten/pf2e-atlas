@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -91,15 +92,26 @@ it.each(["pristine", "same level", "cleared target", "empty selection"])(
       await screen.findByRole("dialog", { name: "Set character levels" }),
     );
     const level = dialog.getByRole("spinbutton", { name: "New level" });
-    if (scenario === "same level") fireEvent.change(level, { target: { value: "7" } });
+    if (scenario === "same level") {
+      fireEvent.change(level, { target: { value: "7" } });
+      expect(dialog.getByRole("status")).toHaveTextContent(
+        "The selected characters already have this level.",
+      );
+    }
     if (scenario === "cleared target") {
       fireEvent.change(level, { target: { value: "8" } });
+      expect(
+        dialog.getByRole("button", { name: "Set 2 characters to level 8" }),
+      ).toBeEnabled();
       fireEvent.change(level, { target: { value: "" } });
     }
     if (scenario === "empty selection") {
       fireEvent.change(level, { target: { value: "8" } });
       fireEvent.click(dialog.getByRole("checkbox", { name: "Aster" }));
       fireEvent.click(dialog.getByRole("checkbox", { name: "Bram" }));
+      expect(dialog.getByRole("status")).toHaveTextContent(
+        "Select a character to update.",
+      );
     }
     expect(dialog.getByRole("button", { name: "Set character levels" })).toBeDisabled();
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
@@ -150,7 +162,10 @@ it.each(["-", "1."])(
     fireEvent.change(level, { target: { value: text } });
     fireEvent.keyUp(level, { key: text.slice(-1) });
     expect(level).toHaveValue(text);
-    fireEvent.keyDown(level, { key: "Enter" });
+    expect(fireEvent.keyDown(level, { key: "Enter" })).toBe(false);
+    expect(dialog.getByRole("alert")).toHaveTextContent(
+      "Use a whole number from 1 to 20.",
+    );
     expect(level).toHaveValue(text);
     expect(dialog.getByRole("button", { name: "Set character levels" })).toBeDisabled();
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
@@ -168,12 +183,8 @@ it.each(["-", "1."])(
 );
 
 it("keeps a submitted level edit open until its write completes", async () => {
-  let finish!: (value: PartyView) => void;
-  api.updateParty.mockReturnValue(
-    new Promise<PartyView>((resolve) => {
-      finish = resolve;
-    }),
-  );
+  const write = deferred<PartyView>();
+  api.updateParty.mockReturnValue(write.promise);
   const close = vi.fn();
   render(<SetPartyLevels party={party} onClose={close} />, { wrapper });
   const dialog = within(
@@ -190,6 +201,25 @@ it("keeps a submitted level edit open until its write completes", async () => {
   );
   expect(dialog.queryByRole("button", { name: "Close" })).toBeNull();
   expect(close).not.toHaveBeenCalled();
-  finish(party);
+  expect(api.updateParty).toHaveBeenCalledExactlyOnceWith("p", {
+    expected_revision: 3,
+    reviewed: [],
+    edit: {
+      kind: "set_levels",
+      updates: [
+        { character_key: "a", expected_character_revision: 2, level: 8 },
+        { character_key: "b", expected_character_revision: 5, level: 8 },
+      ],
+    },
+  });
+  write.resolve({
+    ...party,
+    revision: 4,
+    members: party.members.map((member) => ({
+      ...member,
+      level: 8,
+      character_revision: member.character_revision + 1,
+    })),
+  });
   await waitFor(() => expect(close).toHaveBeenCalledOnce());
 });

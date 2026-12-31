@@ -100,6 +100,7 @@ describe("reconciling a graph operation with the latest visit", () => {
     { offer: "first", path: "first", retained: false },
     { offer: "second", path: "first", retained: false },
     { offer: "second", path: "second", retained: true },
+    { offer: "first", path: "second", retained: false },
   ])(
     "checks offer $offer and path $path independently on a surviving card",
     ({ offer, path, retained }) => {

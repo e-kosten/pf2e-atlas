@@ -208,9 +208,7 @@ fn prepared_spell_occurrences_reuse_known_spells_and_keep_unlinked_spells() {
 
 #[test]
 fn checked_prepared_only_spells_share_owned_items_by_caster_and_rank() {
-    use atlas_search::test_support::{
-        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
-    };
+    use atlas_search::test_support::{input, open_input_fixture, record};
 
     let mut index = input(
         vec![record(
@@ -225,17 +223,10 @@ fn checked_prepared_only_spells_share_owned_items_by_caster_and_rank() {
         )],
         false,
     );
-    let (expected_entry_count, entry_keys_sha256) =
-        reference_inventory_identity(std::iter::empty()).unwrap();
-    index.context.reference_preparation = Some(ReferencePreparation {
-        source_package: Some("pf2e".into()),
-        pack_systems: [("spells".into(), Some("pf2e".into()))].into(),
-        recipe: "test/v1".into(),
-        input_hash: hash(b"normalization-spell-test"),
-        coverage: atlas_search::ReferenceCoverage::Complete,
-        expected_entry_count,
-        entry_keys_sha256,
-    });
+    index.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"normalization-spell-test",
+        &[("spells", "pf2e")],
+    ));
     let (retrieval, _artifact) = open_input_fixture(index).unwrap();
     let source = json!({
         "success": true,
@@ -427,9 +418,7 @@ fn imported_equipment_material_formats_only_admitted_values() {
 
 #[test]
 fn imported_strikes_and_owned_items_agree_on_valid_dice() {
-    use atlas_search::test_support::{
-        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
-    };
+    use atlas_search::test_support::{input, open_input_fixture, record};
 
     let mut index = input(
         vec![record(
@@ -442,17 +431,10 @@ fn imported_strikes_and_owned_items_agree_on_valid_dice() {
         )],
         false,
     );
-    let (expected_entry_count, entry_keys_sha256) =
-        reference_inventory_identity(std::iter::empty()).unwrap();
-    index.context.reference_preparation = Some(ReferencePreparation {
-        source_package: Some("pf2e".into()),
-        pack_systems: [("equipment".into(), Some("pf2e".into()))].into(),
-        recipe: "test/v1".into(),
-        input_hash: hash(b"weapon-dice-test"),
-        coverage: atlas_search::ReferenceCoverage::Complete,
-        expected_entry_count,
-        entry_keys_sha256,
-    });
+    index.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"weapon-dice-test",
+        &[("equipment", "pf2e")],
+    ));
     let (retrieval, _artifact) = open_input_fixture(index).unwrap();
     let raw = json!({"success":true,"build":{"name":"Martial","level":4,"weapons":[
         {"name":"Warhammer","display":"Uncounted","die":"d8","str":"Greater Striking","damageType":"B","damageBonus":3},
@@ -534,7 +516,9 @@ fn imported_strikes_and_owned_items_agree_on_valid_dice() {
             "{label}"
         );
     }
-    for (index, item) in model.actor.items.as_value().unwrap().iter().enumerate() {
+    let owned = model.actor.items.as_value().unwrap();
+    assert_eq!(owned.len(), 9);
+    for (index, item) in owned.iter().enumerate() {
         let ItemSourcePF2e::WeaponSource(weapon) = item else {
             panic!("expected weapon");
         };
@@ -551,9 +535,7 @@ fn imported_strikes_and_owned_items_agree_on_valid_dice() {
 fn checked_recipe_links_skip_sheet_measurements_and_keep_report_facts() {
     use super::super::import_report::ImportExport;
     use atlas_app_model::{CharacterSection, SheetFactRole, SheetGroupKind};
-    use atlas_search::test_support::{
-        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
-    };
+    use atlas_search::test_support::{input, open_input_fixture, record};
 
     let mut index = input(
         vec![
@@ -584,17 +566,10 @@ fn checked_recipe_links_skip_sheet_measurements_and_keep_report_facts() {
         ],
         false,
     );
-    let (expected_entry_count, entry_keys_sha256) =
-        reference_inventory_identity(std::iter::empty()).unwrap();
-    index.context.reference_preparation = Some(ReferencePreparation {
-        source_package: Some("pf2e".into()),
-        pack_systems: [("equipment".into(), Some("pf2e".into()))].into(),
-        recipe: "test/v1".into(),
-        input_hash: hash(b"recipe-link-test"),
-        coverage: atlas_search::ReferenceCoverage::Complete,
-        expected_entry_count,
-        entry_keys_sha256,
-    });
+    index.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"recipe-link-test",
+        &[("equipment", "pf2e")],
+    ));
     let (retrieval, _artifact) = open_input_fixture(index).unwrap();
     let raw = json!({"success":true, "build":{"name":"Alchemist","level":4,"formula":[{
         "type":"general","known":["Backpack","Sturdy Shield","Healing Potion","Backpack","Unknown recipe"]
@@ -666,9 +641,7 @@ fn checked_recipe_links_skip_sheet_measurements_and_keep_report_facts() {
 #[test]
 fn an_equipment_name_cannot_supply_a_definition_for_an_imported_container() {
     use atlas_app_model::{SheetFactRole, SheetGroupKind};
-    use atlas_search::test_support::{
-        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
-    };
+    use atlas_search::test_support::{input, open_input_fixture, record};
 
     let mut index = input(
         vec![
@@ -691,17 +664,10 @@ fn an_equipment_name_cannot_supply_a_definition_for_an_imported_container() {
         ],
         false,
     );
-    let (expected_entry_count, entry_keys_sha256) =
-        reference_inventory_identity(std::iter::empty()).unwrap();
-    index.context.reference_preparation = Some(ReferencePreparation {
-        source_package: Some("pf2e".into()),
-        pack_systems: [("equipment".into(), Some("pf2e".into()))].into(),
-        recipe: "test/v1".into(),
-        input_hash: hash(b"normalization-container-test"),
-        coverage: atlas_search::ReferenceCoverage::Complete,
-        expected_entry_count,
-        entry_keys_sha256,
-    });
+    index.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"normalization-container-test",
+        &[("equipment", "pf2e")],
+    ));
     let (retrieval, _artifact) = open_input_fixture(index).unwrap();
     let source = json!({"success": true, "build": {
         "name": "Scout", "level": 1, "feats": [], "specials": [], "spellCasters": [],
@@ -750,9 +716,7 @@ fn an_equipment_name_cannot_supply_a_definition_for_an_imported_container() {
 
 #[test]
 fn checked_shield_definition_does_not_supply_owned_durability_or_carry_state() {
-    use atlas_search::test_support::{
-        ReferencePreparation, hash, input, open_input_fixture, record, reference_inventory_identity,
-    };
+    use atlas_search::test_support::{input, open_input_fixture, record};
 
     let mut index = input(
         vec![record(
@@ -772,17 +736,10 @@ fn checked_shield_definition_does_not_supply_owned_durability_or_carry_state() {
         )],
         false,
     );
-    let (expected_entry_count, entry_keys_sha256) =
-        reference_inventory_identity(std::iter::empty()).unwrap();
-    index.context.reference_preparation = Some(ReferencePreparation {
-        source_package: Some("pf2e".into()),
-        pack_systems: [("equipment".into(), Some("pf2e".into()))].into(),
-        recipe: "test/v1".into(),
-        input_hash: hash(b"normalization-test"),
-        coverage: atlas_search::ReferenceCoverage::Complete,
-        expected_entry_count,
-        entry_keys_sha256,
-    });
+    index.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"normalization-test",
+        &[("equipment", "pf2e")],
+    ));
     let (retrieval, _artifact) = open_input_fixture(index).unwrap();
     let sheet = read_sheet(
         &json!({

@@ -144,6 +144,18 @@ fn missing_marker_roundtrips_old_context_and_does_not_change_preparation_or_sele
             &source.preparation_context_hash,
         )
         .unwrap();
+        assert_eq!(
+            original.len(),
+            selection
+                .fields
+                .iter()
+                .map(|field| field.sections.len())
+                .sum::<usize>()
+        );
+        assert_eq!(
+            original.is_empty(),
+            source.record.key().to_string() == "items:dddddddddddddddd"
+        );
         assert!(
             !original
                 .iter()
@@ -166,6 +178,7 @@ fn profile_specific_ranges_share_whole_sections_without_collapsing_locations() {
     let mut input = sample();
     let gemma = atlas_domain::SearchProfileId::new("embeddinggemma");
     let old = std::mem::take(&mut input.semantic_units);
+    let mut split_sections = 0;
     for unit in old {
         if unit.profile_id != gemma || matches!(unit.address, SourcePassageAddress::Identity {}) {
             input.semantic_units.push(unit);
@@ -173,6 +186,7 @@ fn profile_specific_ranges_share_whole_sections_without_collapsing_locations() {
         }
         let length = range_mut(&mut unit.address.clone()).unwrap().end;
         let middle = length / 2;
+        split_sections += 1;
         for (ordinal, range) in [
             (
                 0,
@@ -203,7 +217,18 @@ fn profile_specific_ranges_share_whole_sections_without_collapsing_locations() {
     let workspace = Workspace::at(&path).unwrap();
     assert!(!ensure_reference_projections(&workspace, TEST_WORKSPACE_SCHEMA_VERSION).unwrap());
     let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    assert!(read.connection().query_row("SELECT EXISTS(SELECT 1 FROM semantic_locations WHERE section_id IS NOT NULL GROUP BY section_id,chunk_ordinal HAVING count(*)>1)",[],|r|r.get::<_,bool>(0)).unwrap());
+    assert!(split_sections > 0);
+    let overlap_count: usize = read
+        .connection()
+        .query_row(
+            "SELECT count(*) FROM (SELECT section_id FROM semantic_locations
+         WHERE section_id IS NOT NULL GROUP BY section_id
+         HAVING count(*)=3 AND sum(chunk_ordinal=0)=2 AND sum(chunk_ordinal=1)=1)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(overlap_count, split_sections);
     let reader = SqliteIndexReader::from_session(read).unwrap();
     for profile in &input.context.search_profiles {
         let keys = input
@@ -236,16 +261,52 @@ fn profile_specific_ranges_share_whole_sections_without_collapsing_locations() {
 }
 #[test]
 fn published_passages_and_neighbor_hydration_reject_unavailable_sections_and_identity_ordinals() {
-    for corruption in [
-        "missing section",
-        "identity ordinal",
-        "range",
-        "location root",
-        "section root",
-        "identity section",
+    let input = sample();
+    let (_directory, path) = crate::foundation_tests::build(&input);
+    let keys = input
+        .records
+        .iter()
+        .map(|r| r.record.key().clone())
+        .collect::<Vec<_>>();
+    for (case, sql) in [
+        ("intact", None),
+        (
+            "missing section",
+            Some(
+                "UPDATE temp.semantic_locations SET section_id=NULL,chunk_ordinal=NULL,chunk_start=NULL,chunk_end=NULL WHERE location_id IN(SELECT location_id FROM semantic_units WHERE unit_kind='passage')",
+            ),
+        ),
+        (
+            "identity ordinal",
+            Some(
+                "UPDATE temp.semantic_locations SET chunk_ordinal=1 WHERE location_id IN(SELECT location_id FROM semantic_units WHERE unit_kind='identity')",
+            ),
+        ),
+        (
+            "range",
+            Some(
+                "UPDATE temp.semantic_locations SET chunk_end=9223372036854775807 WHERE section_id IS NOT NULL",
+            ),
+        ),
+        (
+            "location root",
+            Some(
+                "UPDATE temp.semantic_locations SET record_id=(SELECT max(record_id) FROM records)+1 WHERE section_id IS NOT NULL",
+            ),
+        ),
+        (
+            "section root",
+            Some(
+                "UPDATE temp.selected_sections SET record_id=(SELECT max(record_id) FROM records)+1",
+            ),
+        ),
+        (
+            "identity section",
+            Some(
+                "UPDATE temp.semantic_locations SET section_id=(SELECT min(section_id) FROM selected_sections) WHERE location_id IN(SELECT location_id FROM semantic_units WHERE unit_kind='identity')",
+            ),
+        ),
     ] {
-        let input = sample();
-        let (_directory, path) = crate::foundation_tests::build(&input);
         let reader = open_reader(&path).unwrap();
         let query = validate_query(&QueryPredicate::boolean(true)).unwrap();
         let request = SourceVectorCandidateRequest {
@@ -259,42 +320,36 @@ fn published_passages_and_neighbor_hydration_reject_unavailable_sections_and_ide
         };
         let (_, neighbors) = reader.vector_candidates_with_neighbors(request).unwrap();
         let c = reader.workspace_session().connection();
-        c.execute_batch("PRAGMA ignore_check_constraints=ON;")
-            .unwrap();
-        // TEMP tables shadow only this admitted bounded session. They model
-        // corruption without changing publication identity or durable fixtures.
+        // Each reader owns its TEMP tables. The artifact stays unchanged across cases.
         c.execute_batch(
-            "CREATE TEMP TABLE semantic_locations AS SELECT * FROM main.semantic_locations",
+            "CREATE TEMP TABLE semantic_locations AS SELECT * FROM main.semantic_locations;
+             CREATE TEMP TABLE selected_sections AS SELECT * FROM main.selected_sections;",
         )
         .unwrap();
-        match corruption {
-            "missing section"=>c.execute_batch("UPDATE temp.semantic_locations SET section_id=NULL,chunk_ordinal=NULL,chunk_start=NULL,chunk_end=NULL WHERE location_id IN(SELECT location_id FROM semantic_units WHERE unit_kind='passage')").unwrap(),
-            "identity ordinal"=>c.execute_batch("UPDATE temp.semantic_locations SET chunk_ordinal=1 WHERE location_id IN(SELECT location_id FROM semantic_units WHERE unit_kind='identity')").unwrap(),
-            "location root"=>c.execute_batch("UPDATE temp.semantic_locations SET record_id=(SELECT max(record_id) FROM records)+1 WHERE section_id IS NOT NULL").unwrap(),
-            "section root"=>c.execute_batch("CREATE TEMP TABLE selected_sections AS SELECT * FROM main.selected_sections; UPDATE temp.selected_sections SET record_id=(SELECT max(record_id) FROM records)+1").unwrap(),
-            "identity section"=>c.execute_batch("UPDATE temp.semantic_locations SET section_id=(SELECT min(section_id) FROM selected_sections) WHERE location_id IN(SELECT location_id FROM semantic_units WHERE unit_kind='identity')").unwrap(),
-            _=>c.execute_batch("UPDATE temp.semantic_locations SET chunk_end=9223372036854775807 WHERE section_id IS NOT NULL").unwrap()
+        if let Some(sql) = sql {
+            assert!(c.execute(sql, []).unwrap() > 0, "{case}");
         }
-
-        assert!(reader.vector_candidates(request).is_err(), "{corruption}");
-        assert!(
+        let invalid = sql.is_some();
+        assert_eq!(
+            reader.vector_candidates(request).is_err(),
+            invalid,
+            "{case} candidate"
+        );
+        assert_eq!(
             reader
                 .hydrate_vector_neighbors(request, &neighbors)
                 .is_err(),
-            "{corruption}"
+            invalid,
+            "{case} hydration"
         );
-        let keys = input
-            .records
-            .iter()
-            .map(|r| r.record.key().clone())
-            .collect::<Vec<_>>();
-        assert!(
+        assert_eq!(
             reader
                 .similarity_units(request.profile, &keys, SearchContentScope::All, true, 1000)
                 .is_err(),
-            "{corruption}"
+            invalid,
+            "{case} units"
         );
-        assert!(
+        assert_eq!(
             reader
                 .similarity_candidates(SourceSimilarityCandidateRequest {
                     profile: request.profile,
@@ -305,11 +360,16 @@ fn published_passages_and_neighbor_hydration_reject_unavailable_sections_and_ide
                     comparison_key: None,
                     content_scope: SearchContentScope::All,
                     include_identity: true,
-                    limit: 1000
+                    limit: 1000,
                 })
                 .is_err(),
-            "{corruption}"
+            invalid,
+            "{case} similarity"
         );
-        assert!(crate::validate_reference(c).is_err(), "{corruption}");
+        assert_eq!(
+            crate::validate_reference(c).is_err(),
+            invalid,
+            "{case} audit"
+        );
     }
 }

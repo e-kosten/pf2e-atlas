@@ -328,100 +328,77 @@ fn character_options_effect_condition_and_deity_borrow_authoritative_facts() {
 
 #[test]
 fn missing_null_and_invalid_ancestors_propagate() {
-    for system in [json!({}), Value::Null, json!("wrong")] {
-        let s = source("spell", system.clone());
+    for (system, expected) in [
+        (json!({}), FieldAvailability::Missing),
+        (Value::Null, FieldAvailability::Null),
+        (
+            json!("wrong"),
+            FieldAvailability::Invalid {
+                source_path: "$.system".into(),
+            },
+        ),
+    ] {
+        let s = source("spell", system);
         let i = item(&s);
-        let fields = [
-            i.spell_casting_time().availability(),
-            i.spell_area_size().availability(),
-            i.spell_focus().availability(),
-            i.spell_damage().availability(),
-        ];
-        for field in fields {
-            match &system {
-                Value::Null => assert_eq!(field, super::super::FieldAvailability::Null),
-                Value::String(_) => assert!(matches!(
-                    field,
-                    super::super::FieldAvailability::Invalid { .. }
-                )),
-                _ => assert_eq!(field, super::super::FieldAvailability::Missing),
-            }
+        for (name, actual) in [
+            ("casting time", i.spell_casting_time().availability()),
+            ("area size", i.spell_area_size().availability()),
+            ("focus", i.spell_focus().availability()),
+            ("damage", i.spell_damage().availability()),
+        ] {
+            assert_eq!(actual, expected, "{name}");
         }
     }
 }
 
 #[test]
 fn shared_item_level_and_physical_capabilities_have_explicit_applicability() {
-    for family in [
-        "action",
-        "affliction",
-        "ammo",
-        "ancestry",
-        "armor",
-        "background",
-        "book",
-        "campaignFeature",
-        "class",
-        "condition",
-        "consumable",
-        "backpack",
-        "deity",
-        "effect",
-        "equipment",
-        "feat",
-        "heritage",
-        "kit",
-        "lore",
-        "melee",
-        "shield",
-        "spell",
-        "spellcastingEntry",
-        "treasure",
-        "weapon",
+    use FieldAvailability::{NotApplicable as NA, Value as V};
+    // Level, physical properties (bulk, size, price), usage, ancestry size.
+    for (family, [level, physical, usage, ancestry_size]) in [
+        ("ammo", [V, V, V, NA]),
+        ("backpack", [V, V, V, NA]),
+        ("book", [V, V, V, NA]),
+        ("consumable", [V, V, V, NA]),
+        ("equipment", [V, V, V, NA]),
+        ("weapon", [V, V, V, NA]),
+        ("armor", [V, V, NA, NA]),
+        ("shield", [V, V, NA, NA]),
+        ("treasure", [V, V, NA, NA]),
+        ("affliction", [V, NA, NA, NA]),
+        ("campaignFeature", [V, NA, NA, NA]),
+        ("effect", [V, NA, NA, NA]),
+        ("feat", [V, NA, NA, NA]),
+        ("ancestry", [NA, NA, NA, V]),
+        ("action", [NA, NA, NA, NA]),
+        ("background", [NA, NA, NA, NA]),
+        ("class", [NA, NA, NA, NA]),
+        ("condition", [NA, NA, NA, NA]),
+        ("deity", [NA, NA, NA, NA]),
+        ("heritage", [NA, NA, NA, NA]),
+        ("kit", [NA, NA, NA, NA]),
+        ("lore", [NA, NA, NA, NA]),
+        ("melee", [NA, NA, NA, NA]),
+        ("spell", [NA, NA, NA, NA]),
+        ("spellcastingEntry", [NA, NA, NA, NA]),
     ] {
         let s = source(
             family,
             json!({"level":{"value":4},"bulk":{"value":0},"size":"med","price":{"value":{}},"usage":{"value":"held-in-one-hand"}}),
         );
         let i = item(&s);
-        let physical = matches!(
-            family,
-            "ammo"
-                | "armor"
-                | "book"
-                | "consumable"
-                | "backpack"
-                | "equipment"
-                | "shield"
-                | "treasure"
-                | "weapon"
-        );
-        let level =
-            physical || matches!(family, "affliction" | "campaignFeature" | "effect" | "feat");
-        assert_eq!(i.item_level().value().is_some(), level, "{family} level");
+        assert_eq!(i.item_level().availability(), level, "{family} level");
+        assert_eq!(i.physical_bulk().availability(), physical, "{family} bulk");
+        assert_eq!(i.physical_size().availability(), physical, "{family} size");
         assert_eq!(
-            i.physical_bulk().value().is_some(),
-            physical,
-            "{family} bulk"
-        );
-        assert_eq!(
-            i.physical_size().value().is_some(),
-            physical,
-            "{family} size"
-        );
-        assert_eq!(
-            i.physical_price_per_item_cp().value().is_some(),
+            i.physical_price_per_item_cp().availability(),
             physical,
             "{family} price"
         );
+        assert_eq!(i.physical_usage().availability(), usage, "{family} usage");
         assert_eq!(
-            i.physical_usage().value().is_some(),
-            physical && !matches!(family, "armor" | "shield" | "treasure"),
-            "{family} usage"
-        );
-        assert_eq!(
-            i.ancestry_size().value().is_some(),
-            family == "ancestry",
+            i.ancestry_size().availability(),
+            ancestry_size,
             "{family} ancestry size"
         );
     }
@@ -497,8 +474,14 @@ fn consumable_damage_preserves_authored_kind_type_and_unavailable_states() {
         "consumable",
         json!({"damage":{"kind":"unknown", "type":"unknown"}}),
     );
-    assert!(item(&invalid).consumable_damage_kind().value().is_none());
-    assert!(item(&invalid).consumable_damage_type().value().is_none());
+    assert!(matches!(
+        item(&invalid).consumable_damage_kind(),
+        SourceFieldView::Invalid(_)
+    ));
+    assert!(matches!(
+        item(&invalid).consumable_damage_type(),
+        SourceFieldView::Invalid(_)
+    ));
     let other = source("equipment", json!({}));
     assert_eq!(
         item(&other).consumable_damage_kind(),

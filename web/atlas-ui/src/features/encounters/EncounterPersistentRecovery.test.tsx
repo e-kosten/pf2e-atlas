@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { renderWithAtlas as render } from "../../test/render";
 import { ConfigProvider } from "antd";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -43,11 +44,15 @@ function setup(current = group, mode: "explicit" | "end_turn" = "explicit") {
   fireEvent.click(screen.getByRole("button", { name: "Roll Fire recovery" }));
   return { onRecover, onResult };
 }
-it("rolls recovery without requiring a table result and preserves the episode identity", async () => {
+it("rolls the selected episode and locks the recovered result in the popover", async () => {
   const { onRecover, onResult } = setup();
-  fireEvent.click(await screen.findByRole("button", { name: "Roll" }));
+  expect(await screen.findByRole("spinbutton", { name: "Recovery DC" })).toHaveValue(
+    "15",
+  );
+  expect(screen.queryByRole("button", { name: "Succeeded" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Roll" }));
   await waitFor(() =>
-    expect(onRecover).toHaveBeenCalledWith({
+    expect(onRecover).toHaveBeenCalledExactlyOnceWith({
       resolution: "roll",
       mode: "explicit",
       boundary_key: null,
@@ -57,15 +62,7 @@ it("rolls recovery without requiring a table result and preserves the episode id
       dc_override: null,
     }),
   );
-  expect(onResult).toHaveBeenCalledWith(receipt);
-});
-it("keeps recovery results inside the popover and offers no separate table-success flow", async () => {
-  setup();
-  expect(await screen.findByRole("spinbutton", { name: "Recovery DC" })).toHaveValue(
-    "15",
-  );
-  expect(screen.queryByRole("button", { name: "Succeeded" })).not.toBeInTheDocument();
-  fireEvent.click(screen.getByRole("button", { name: "Roll" }));
+  expect(onResult).toHaveBeenCalledExactlyOnceWith(receipt);
   await screen.findByText("Recovered · DC 15");
   expect(screen.getByRole("button", { name: "Roll" })).toBeDisabled();
   expect(screen.getByRole("spinbutton", { name: "Recovery DC" })).toHaveValue("15");
@@ -152,13 +149,8 @@ it.each([true, false])(
 
 it("preserves a focus destination chosen while end-turn recovery is pending", async () => {
   const { onRecover } = setup(group, "end_turn");
-  let resolve!: (result: PersistentRecoveryResultView) => void;
-  onRecover.mockImplementationOnce(
-    () =>
-      new Promise((done) => {
-        resolve = done;
-      }),
-  );
+  const read = deferred<PersistentRecoveryResultView>();
+  onRecover.mockReturnValueOnce(read.promise);
   const roll = await screen.findByRole("button", { name: /^Roll$/ });
   roll.focus();
   fireEvent.click(roll);
@@ -166,16 +158,14 @@ it("preserves a focus destination chosen while end-turn recovery is pending", as
   render(<button>Another task</button>);
   const outside = screen.getByRole("button", { name: "Another task" });
   outside.focus();
-  resolve({ ...receipt, dc: 0 });
+  read.resolve({ ...receipt, dc: 0 });
   await screen.findByRole("button", { name: "View Fire recovery" });
   expect(outside).toHaveFocus();
 });
 
 it("waits for the canonical update to enable the retained result before restoring focus", async () => {
-  let resolve!: (result: PersistentRecoveryResultView) => void;
-  const onRecover = vi.fn(
-    () => new Promise<PersistentRecoveryResultView>((done) => (resolve = done)),
-  );
+  const read = deferred<PersistentRecoveryResultView>();
+  const onRecover = vi.fn(() => read.promise);
   const content = (pending: boolean) => (
     <ConfigProvider theme={{ token: { motion: false } }}>
       <EncounterPersistentRecovery
@@ -198,7 +188,7 @@ it("waits for the canonical update to enable the retained result before restorin
   fireEvent.click(roll);
   await waitFor(() => expect(onRecover).toHaveBeenCalledTimes(1));
   view.rerender(content(true));
-  resolve(receipt);
+  read.resolve(receipt);
   const result = await screen.findByRole("button", { name: "View Fire recovery" });
   expect(result).toBeDisabled();
   expect(result).not.toHaveFocus();
@@ -273,6 +263,10 @@ it("replaces a failed roll request error after a successful table clear", async 
   onRecover.mockResolvedValueOnce({ ...receipt, dc: null });
   fireEvent.click(screen.getByRole("button", { name: "Clear effect" }));
   await waitFor(() => expect(screen.getByText("Recovered")).toBeVisible());
+  expect(onRecover).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ resolution: "clear", episode_id: "fire-episode" }),
+  );
   expect(screen.queryByText("Couldn’t confirm the roll.")).toBeNull();
 });
 

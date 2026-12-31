@@ -791,6 +791,7 @@ fn suggested_variants_report_ambiguity_without_alias_or_pair_evidence() {
     };
     assert_eq!(result.variants.len(), 3);
     assert!(result.ambiguous);
+    assert_eq!(result.evidence.len(), 3);
     assert!(
         result
             .evidence
@@ -849,6 +850,7 @@ fn suggested_physical_variants_require_known_category_and_reuse_seed_body() {
         result.ambiguous,
         "incompatible suggestion must remain explicit"
     );
+    assert_eq!(result.evidence.len(), 2);
     assert!(
         result
             .evidence
@@ -918,19 +920,24 @@ fn real_ghoul_fever_and_soul_degradation_open_exact_owned_and_gm_sources() {
     );
     let soul = search(&mut service, "\"Soul Degradation\"");
     assert_eq!(soul.records.len(), 1);
-    let witness = soul.records[0]
-        .matches
-        .iter()
-        .find(|w| w.location.field.as_deref() == Some("/system/description/gm"))
-        .unwrap();
     assert_eq!(
-        soul.records[0].matches[0].location.field.as_deref(),
+        soul.records[0].record.key.to_string(),
+        "campaign-effects:Rzlo3kvFUavFQJ3S"
+    );
+    let witness = &soul.records[0].matches[0];
+    assert_eq!(
+        witness.location.field.as_deref(),
         Some("/system/description/gm"),
         "actual heading definition precedes the public mention"
     );
-    assert!(
-        matches!(&witness.preview, Some(atlas_record::source_record::SourceMatchPreview::Text { blocks, .. }) if blocks.iter().any(|block| block.contains("Curse 7")))
-    );
+    assert_eq!(witness.label.as_deref(), Some("Soul Degradation (Curse 7)"));
+    let Some(atlas_record::source_record::SourceMatchPreview::Text { blocks, truncated }) =
+        &witness.preview
+    else {
+        panic!("expected the GM definition excerpt");
+    };
+    assert_eq!(blocks, &["rare", "curse", "magical"]);
+    assert!(*truncated);
     let locator = atlas_record::source_content::SourceContentLocator {
         record: soul.records[0].record.key.clone(),
         owners: witness.location.owners.clone(),
@@ -1019,7 +1026,9 @@ fn displayed_html_witnesses_use_one_bounded_cache_batch_and_no_body_decode() {
     compact_request.mode = RetrievalMode::Fts;
     compact_request.result_detail = atlas_domain::SearchResultDetail::Compact;
     let compact = service.search_text(compact_request).unwrap();
+    assert_eq!(compact.records.len(), result.records.len());
     for (shown, full) in compact.records.iter().zip(&result.records) {
+        assert_eq!(shown.record.key, full.record.key);
         let selected = full.matches.iter().find(|w| w.preview.is_some()).unwrap();
         assert_eq!(shown.matches.len(), 1);
         assert_eq!(shown.matches[0].location, selected.location);
@@ -1359,7 +1368,9 @@ fn optional_discovery_is_analyzed_before_embedding_and_preserves_actual_errors()
                 context
             })
             .unwrap(),
-        atlas_domain::QueryFacetOutcome::Unavailable { .. }
+        atlas_domain::QueryFacetOutcome::Unavailable {
+            reason: atlas_domain::FacetUnavailableReason::NonConjunctiveContext
+        }
     ));
     let error = service
         .discover_filter_counts(DiscoverFilterCountsRequest {

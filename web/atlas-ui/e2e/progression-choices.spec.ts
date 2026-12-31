@@ -15,6 +15,7 @@ import {
   expectPeer,
   removePeer,
   quickEntry,
+  expectNoQuickEntry,
   closePicker,
 } from "./progressionGraph";
 
@@ -209,7 +210,19 @@ for (const mode of ["list", "graph", "explore"] as const) {
       await field.click();
       await expect(popup.getByText("Aiuvarin", { exact: true })).toBeVisible();
       const start = await field.boundingBox();
+      // Graph pages members when quick-add opens. The other two views
+      // continue paging behind the active ancestry field.
+      const nextPage =
+        mode !== "graph" &&
+        page.waitForResponse((response) => {
+          if (!response.url().endsWith("/api/progression/subject") || !response.ok())
+            return false;
+          const { read }: ProgressionSubjectRequest = response.request().postDataJSON();
+          return read.kind === "choice_options" && read.offset > 0;
+        });
       later.resolve();
+      if (nextPage) await (await nextPage).finished();
+      await expect(popup).toBeVisible();
       await expect
         .poll(async () => Math.abs((await field.boundingBox())!.y - start!.y))
         .toBeLessThan(8);
@@ -860,7 +873,7 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expectPeer(page, "Deity (Cleric)");
   await expect(await quickEntry(page, "Aakriti")).toBeInViewport();
   await expect(await quickEntry(page, "Torag")).toBeVisible({ timeout: 25000 });
-  await expect(await quickEntry(page, "Cleric Dedication")).toHaveCount(0);
+  await expectNoQuickEntry(page, "Cleric Dedication");
   await closePicker(page);
   await expect(panel.getByText("Other paths")).toHaveCount(0);
   await panel
@@ -1054,7 +1067,7 @@ test("one deity selection has one chain and ordinary references stay navigable",
     ).toBeVisible();
   }
   await expect(await quickEntry(page, "Choose a deity")).toBeVisible();
-  await expect(await quickEntry(page, "Aminara")).toHaveCount(0);
+  await expectNoQuickEntry(page, "Aminara");
   await follow("Choose a deity");
   await follow("Aminara");
   await expect(
@@ -1359,6 +1372,7 @@ test("a shared decision loads its own members and remembers manual reading on re
   await expect(later).toBeInViewport();
   await expect(title).not.toBeInViewport();
   await page.reload();
+  await expect(title).toBeVisible();
   await expect(title).not.toBeFocused();
 });
 

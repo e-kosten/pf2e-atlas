@@ -25,7 +25,14 @@ fn requires_explicit_scenarios_and_preserves_subset_flags() {
         "--build-revision",
         "0000000000000000000000000000000000000000",
     ];
-    assert!(Command::try_parse_from(base).is_err());
+    let error_kind = |args: Vec<&str>| Command::try_parse_from(args).err().unwrap().kind();
+    assert_eq!(
+        error_kind(base.to_vec()),
+        clap::error::ErrorKind::MissingRequiredArgument
+    );
+    let mut both = base.to_vec();
+    both.extend(["--all-scenarios", "--scenario", "dev-h01"]);
+    assert_eq!(error_kind(both), clap::error::ErrorKind::ArgumentConflict);
     let mut input = base.to_vec();
     input.extend([
         "--scenario",
@@ -60,15 +67,31 @@ fn separates_admission_recall_from_returned_overlap_and_unknown_denominators() {
     );
     assert_eq!(value["candidate_admission_recall_at10"], 1.0);
     assert_eq!(value["returned_top10_agreement"], 0.5);
-    assert!(recall(&[a], None, &[b], true)["candidate_admission_recall_at10"].is_null());
-    assert!(recall(&[], Some(&admitted), &[], true)["returned_top10_agreement"].is_null());
-    assert!(recall(&admitted.into_iter().collect::<Vec<_>>(),None,&[],false)["returned_top10_agreement"].is_null());
+    let no_pool = recall(std::slice::from_ref(&a), None, &[b], true);
+    assert_eq!(
+        no_pool.get("candidate_admission_recall_at10"),
+        Some(&serde_json::Value::Null)
+    );
+    assert_eq!(no_pool["returned_top10_agreement"], 0.0);
+    for invalid in [
+        recall(&[], Some(&admitted), &[], true),
+        recall(&[a], Some(&admitted), &[], false),
+    ] {
+        assert_eq!(invalid["valid"], false);
+        for key in [
+            "candidate_admission_recall_at10",
+            "returned_top10_agreement",
+        ] {
+            assert_eq!(invalid.get(key), Some(&serde_json::Value::Null));
+        }
+    }
 }
 #[test]
 fn reports_nearest_rank_percentiles_and_no_empty_latency() {
     let samples = (1..=20).rev().map(f64::from).collect::<Vec<_>>();
     assert_eq!(percentile(&samples, 0.95), Some(19.0));
     assert_eq!(percentile(&samples, 0.5), Some(10.0));
+    assert_eq!(percentile(&samples[..19], 0.95), Some(20.0));
     assert_eq!(percentile(&[], 0.95), None);
 }
 
@@ -130,16 +153,18 @@ fn rejects_changed_frozen_input_before_opening_a_workspace() {
     .unwrap();
     let SimilarityCommand::Evaluate(options) = command.args.command;
     assert!(super::model::load(&options).is_ok());
-    let mut manifest = std::fs::OpenOptions::new()
-        .append(true)
-        .open(&options.manifest)
-        .unwrap();
-    use std::io::Write;
-    manifest.write_all(b"\n").unwrap();
-    assert!(
-        super::model::load(&options)
-            .err()
-            .unwrap()
-            .contains("frozen input changed")
-    );
+    for (path, name) in [
+        (&options.manifest, "manifest.json"),
+        (&options.corpus, "corpus.json"),
+    ] {
+        let original = std::fs::read(path).unwrap();
+        let mut changed = original.clone();
+        changed.push(b'\n');
+        std::fs::write(path, changed).unwrap();
+        assert_eq!(
+            super::model::load(&options).err().unwrap(),
+            format!("frozen input changed: {name}")
+        );
+        std::fs::write(path, original).unwrap();
+    }
 }

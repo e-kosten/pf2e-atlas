@@ -130,6 +130,15 @@ mod tests {
     use atlas_search::test_support::{prepare_source_fixture, record};
     use serde_json::json;
 
+    fn assert_invalid_roll(worker: &super::AtlasAppService, request: super::ContentRollOffer) {
+        let error = worker.roll_content(request).unwrap_err();
+        assert_eq!(
+            error.app_error().code,
+            atlas_app_model::AppErrorCode::InvalidRequest,
+            "{error}"
+        );
+    }
+
     #[test]
     fn inline_damage_floors_typed_groups_before_the_total() {
         let different =
@@ -182,6 +191,7 @@ mod tests {
         else {
             panic!("html")
         };
+        assert_eq!(controls.len(), 7);
         let ContentControlKindView::Damage {
             roll: Some(request),
             ..
@@ -221,20 +231,20 @@ mod tests {
             ));
             let mut invalid = request.clone();
             invalid.ordinal = control.ordinal;
-            assert!(fixture.worker.roll_content(invalid).is_err());
+            assert_invalid_roll(&fixture.worker, invalid);
         }
         let mut old_policy = request.clone();
         old_policy.content_interpretation_version = "foundry-content/v10".into();
-        assert!(fixture.worker.roll_content(old_policy).is_err());
+        assert_invalid_roll(&fixture.worker, old_policy);
         let mut stale = request.clone();
         stale.source_fingerprint = "old".into();
-        assert!(fixture.worker.roll_content(stale).is_err());
+        assert_invalid_roll(&fixture.worker, stale);
         let mut changed = request.clone();
         changed.authored_formula = "100d100[fire]".into();
-        assert!(fixture.worker.roll_content(changed).is_err());
+        assert_invalid_roll(&fixture.worker, changed);
         let mut missing = request.clone();
         missing.source.field = "/not-content".into();
-        assert!(fixture.worker.roll_content(missing).is_err());
+        assert_invalid_roll(&fixture.worker, missing);
     }
     #[test]
     fn inline_modes_roll_the_checked_formula_and_reject_command_or_source_changes() {
@@ -269,6 +279,7 @@ mod tests {
         else {
             panic!("html")
         };
+        assert_eq!(controls.len(), 7);
         for (index, mode) in ["r", "gmr", "br"].iter().enumerate() {
             let ContentControlKindView::Command {
                 roll: Some(request),
@@ -285,10 +296,10 @@ mod tests {
             assert!((5..=15).contains(&result.components[0].outcome.total));
             let mut changed = request.clone();
             changed.authored_command = Some("different".into());
-            assert!(fixture.worker.roll_content(changed).is_err());
+            assert_invalid_roll(&fixture.worker, changed);
             let mut changed = request.clone();
             changed.source_fingerprint = "stale".into();
-            assert!(fixture.worker.roll_content(changed).is_err());
+            assert_invalid_roll(&fixture.worker, changed);
             for unrollable in controls.iter().skip(3) {
                 assert!(matches!(
                     unrollable.control,
@@ -296,7 +307,7 @@ mod tests {
                 ));
                 let mut changed = request.clone();
                 changed.ordinal = unrollable.ordinal;
-                assert!(fixture.worker.roll_content(changed).is_err());
+                assert_invalid_roll(&fixture.worker, changed);
             }
         }
     }

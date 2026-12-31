@@ -42,6 +42,8 @@ fn fixture_http_server() {
         }
         let body = if first.contains(" /api/readiness ") {
             &readiness
+        } else if mode == "wrong-served-ui" {
+            "<html>mismatched</html>"
         } else {
             &html
         };
@@ -69,6 +71,9 @@ impl Fixture {
         let checkout = temporary.path().canonicalize().unwrap();
         assert!(
             Command::new("git")
+                .env_clear()
+                .env("PATH", std::env::var_os("PATH").unwrap())
+                .env("HOME", &checkout)
                 .args(["init", "--quiet"])
                 .arg(&checkout)
                 .status()
@@ -109,6 +114,9 @@ impl Fixture {
             "missing-profiles" => json!({"status":"ready"}),
             "malformed-profiles" => json!({"status":"ready","search_profiles":{}}),
             "empty-profiles" => json!({"status":"ready","search_profiles":[]}),
+            "mixed-profiles" => {
+                json!({"status":"ready","search_profiles":[{"usable":true},{"usable":false}]})
+            }
             "unusable-profile" => json!({"status":"ready","search_profiles":[{"usable":false}]}),
             _ => json!({"status":"ready","search_profiles":[{"usable":true}]}),
         };
@@ -126,8 +134,8 @@ while [ "$#" -gt 0 ]; do
 done
 if [ "$phase" = check ]; then
  case '{mode}' in
- slow-probe) echo $$ > .atlas/check-pid; exec sleep 60;;
- preflight-failure|ledger-failure) exit 2;;
+ slow-probe) echo $$ > .atlas/check-pid.tmp; mv .atlas/check-pid.tmp .atlas/check-pid; exec sleep 60;;
+ preflight-failure) exit 2;;
  esac
  cat '{name}.proof'
  exit
@@ -235,12 +243,18 @@ exec "$ATLAS_PREVIEW_TEST_EXECUTABLE" --exact fixture_http_server --ignored --no
             .collect()
     }
     fn html(&self) -> String {
-        ureq::get(format!("http://127.0.0.1:{}/", self.port))
-            .call()
-            .unwrap()
-            .body_mut()
-            .read_to_string()
-            .unwrap()
+        ureq::Agent::new_with_config(
+            ureq::Agent::config_builder()
+                .proxy(None)
+                .timeout_global(Some(Duration::from_secs(3)))
+                .build(),
+        )
+        .get(format!("http://127.0.0.1:{}/", self.port))
+        .call()
+        .unwrap()
+        .body_mut()
+        .read_to_string()
+        .unwrap()
     }
 }
 impl Drop for Fixture {
@@ -264,6 +278,7 @@ fn refresh_keeps_url_and_table_edits_and_retires_the_previous_runtime_copy() {
     fixture.start(&first, &index);
     let old = fixture.report().unwrap();
     let old_runtime = PathBuf::from(old["selected_build"]["running_binary"].as_str().unwrap());
+    assert!(old_runtime.is_file());
     let (second, index) = fixture.app("second", "ok");
     let output = fixture.refresh(&second, &index);
     assert!(
@@ -277,10 +292,8 @@ fn refresh_keeps_url_and_table_edits_and_retires_the_previous_runtime_copy() {
     let starts = fixture.starts();
     assert_eq!(starts.len(), 2, "one initial server and one replacement");
     assert!(starts.iter().all(|start| start.1 == fixture.port));
-    assert_ne!(
-        report["selected_build"]["instance"],
-        old["selected_build"]["instance"]
-    );
+    assert_eq!(old["selected_build"]["instance"], "first");
+    assert_eq!(report["selected_build"]["instance"], "second");
     assert_eq!(
         fs::read(fixture.checkout.join(".atlas/workspace.sqlite")).unwrap(),
         b"table edits stay here"
@@ -304,9 +317,18 @@ fn failed_preflight_and_bad_receipts_preserve_the_existing_server() {
     let mut fixture = Fixture::new();
     let (first, index) = fixture.app("first", "ok");
     fixture.start(&first, &index);
+    let before = fixture.report().unwrap();
+    let running_binary = before["selected_build"]["running_binary"].as_str().unwrap();
     let (bad, index) = fixture.app("bad", "preflight-failure");
-    assert!(!fixture.refresh(&bad, &index).status.success());
+    let starts = fixture.starts();
+    let failed = fixture.refresh(&bad, &index);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stdout).contains("Atlas check failed"));
     assert_eq!(fixture.html(), "<html>first</html>");
+    assert_eq!(
+        fixture.report().unwrap()["selected_build"]["running_binary"],
+        running_binary
+    );
     let (next, index) = fixture.app("next", "ok");
     let receipt = fixture.checkout.join("bad-receipt.json");
     fs::write(
@@ -325,6 +347,12 @@ fn failed_preflight_and_bad_receipts_preserve_the_existing_server() {
         .output()
         .unwrap();
     assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stdout).contains("Build receipt does not match"));
+    assert_eq!(
+        fixture.report().unwrap()["selected_build"]["running_binary"],
+        running_binary
+    );
+    assert_eq!(fixture.starts(), starts);
     assert_eq!(fixture.html(), "<html>first</html>");
 }
 
@@ -356,31 +384,40 @@ fn concurrent_refreshes_are_serialized_and_never_mix_artifacts() {
     let mut fixture = Fixture::new();
     let (first, index) = fixture.app("first", "ok");
     fixture.start(&first, &index);
-    let (a, index_a) = fixture.app("a", "ok");
-    let (b, index_b) = fixture.app("b", "ok");
-    let mut a = fixture
-        .command("refresh")
-        .arg("--binary")
-        .arg(a)
-        .arg("--frontend-index")
-        .arg(index_a)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut b = fixture
-        .command("refresh")
-        .arg("--binary")
-        .arg(b)
-        .arg("--frontend-index")
-        .arg(index_b)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    assert!(a.wait().unwrap().success());
-    assert!(b.wait().unwrap().success());
-    assert!(["<html>a</html>", "<html>b</html>"].contains(&fixture.html().as_str()));
+    let refresh = |name| {
+        let (binary, index) = fixture.app(name, "ok");
+        fixture
+            .command("refresh")
+            .arg("--binary")
+            .arg(binary)
+            .arg("--frontend-index")
+            .arg(index)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let a = refresh("a");
+    let b = refresh("b");
+    for (name, request) in [("a", a), ("b", b)] {
+        let output = request.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(report["selected_build"]["instance"], name);
+        assert_eq!(
+            report["selected_build"]["frontend_sha256"],
+            digest(format!("<html>{name}</html>").as_bytes())
+        );
+    }
+    let starts = fixture.starts();
+    assert_eq!(starts.len(), 3);
+    let last = &starts[2].0;
+    assert!(matches!(last.as_str(), "a" | "b"));
+    assert_eq!(
+        fixture.report().unwrap()["selected_build"]["instance"],
+        last.as_str()
+    );
+    assert_eq!(fixture.html(), format!("<html>{last}</html>"));
 }
 
 #[test]
@@ -410,7 +447,10 @@ fn foreign_listener_and_stale_receipts_never_authorize_process_control() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    assert!(!fixture.command("stop").output().unwrap().status.success());
+    assert_eq!(fixture.report().unwrap()["state"], "failed");
+    let stop = fixture.command("stop").output().unwrap();
+    assert!(!stop.status.success());
+    assert!(String::from_utf8_lossy(&stop.stdout).contains("No managed preview owns"));
     assert_eq!(listener.local_addr().unwrap().port(), fixture.port);
     assert!(fixture.checkout.join(".atlas/workspace.sqlite").exists());
 }
@@ -420,11 +460,25 @@ fn mismatched_served_ui_is_rejected_and_previous_preview_returns() {
     let mut fixture = Fixture::new();
     let (first, index) = fixture.app("first", "ok");
     fixture.start(&first, &index);
+    let starts = fixture.starts();
     let (next, index) = fixture.app("next", "ok");
     fs::write(&index, "<html>another build</html>").unwrap();
     let output = fixture.refresh(&next, &index);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stdout).contains("Served UI does not match"));
+    assert_eq!(fixture.html(), "<html>first</html>");
+    assert_eq!(fixture.starts(), starts);
+    let (bad, index) = fixture.app("different", "wrong-served-ui");
+    let output = fixture.refresh(&bad, &index);
+    assert!(!output.status.success());
+    let report = fixture.report().unwrap();
+    assert_eq!(report["outcome"]["previous_build_restored"], true);
+    assert!(
+        report["outcome"]["replacement_error"]
+            .as_str()
+            .unwrap()
+            .contains("Served UI does not match")
+    );
     assert_eq!(fixture.html(), "<html>first</html>");
 }
 
@@ -497,14 +551,13 @@ fn incomplete_profile_preflight_never_stops_or_restarts_the_working_preview() {
     let (first, index) = fixture.app("first", "ok");
     fixture.start(&first, &index);
     let before = fixture.report().unwrap();
-    let log = fixture.checkout.join(".atlas/dev-preview/server.log");
-    let original_log = fs::read(&log).unwrap();
+    let starts = fixture.starts();
     for mode in [
         "missing-profiles",
         "malformed-profiles",
         "empty-profiles",
         "unusable-profile",
-        "ledger-failure",
+        "mixed-profiles",
     ] {
         let (binary, index) = fixture.app(mode, mode);
         let output = fixture.refresh(&binary, &index);
@@ -516,8 +569,8 @@ fn incomplete_profile_preflight_never_stops_or_restarts_the_working_preview() {
             "{mode}"
         );
         assert_eq!(
-            fs::read(&log).unwrap(),
-            original_log,
+            fixture.starts(),
+            starts,
             "{mode}: a stable-port replacement or rollback must never have started"
         );
     }
@@ -525,13 +578,10 @@ fn incomplete_profile_preflight_never_stops_or_restarts_the_working_preview() {
 
 #[test]
 fn capabilities_do_not_require_an_existing_checkout_or_workspace() {
+    let temp = tempfile::tempdir().unwrap();
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
-        .args([
-            "baseline",
-            "capabilities",
-            "--checkout",
-            "/atlas-nonexistent-checkout",
-        ])
+        .args(["baseline", "capabilities", "--checkout"])
+        .arg(temp.path().join("absent"))
         .output()
         .expect("capability command");
     assert!(output.status.success());
@@ -602,7 +652,11 @@ fn interrupting_preflight_reaps_the_check_and_owned_launcher() {
 
 #[test]
 fn bad_worker_identity_and_bad_health_restore_the_previous_snapshot() {
-    for mode in ["foreign-worker", "bad-health", "bad-instance"] {
+    for (mode, reason) in [
+        ("foreign-worker", "worker differs"),
+        ("bad-health", "unavailable search profiles"),
+        ("bad-instance", "no worker identity"),
+    ] {
         let mut fixture = Fixture::new();
         let (first, index) = fixture.app("first", "ok");
         fixture.start(&first, &index);
@@ -612,6 +666,13 @@ fn bad_worker_identity_and_bad_health_restore_the_previous_snapshot() {
         assert_eq!(
             fixture.report().unwrap()["outcome"]["previous_build_restored"],
             true,
+            "{mode}"
+        );
+        assert!(
+            fixture.report().unwrap()["outcome"]["replacement_error"]
+                .as_str()
+                .unwrap()
+                .contains(reason),
             "{mode}"
         );
         assert_eq!(fixture.html(), "<html>first</html>");
@@ -629,4 +690,8 @@ fn failed_rollback_leaves_the_supervisor_available_and_reports_both_failures() {
     assert_eq!(report["state"], "failed");
     assert!(report["outcome"]["replacement_error"].is_string());
     assert!(report["outcome"]["restore_error"].is_string());
+    let (fresh, index) = fixture.app("fresh", "ok");
+    let restored = fixture.refresh(&fresh, &index);
+    assert!(restored.status.success(), "{restored:?}");
+    assert_eq!(fixture.html(), "<html>fresh</html>");
 }

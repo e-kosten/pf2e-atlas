@@ -28,7 +28,7 @@ import {
   waitForReferenceDrawer,
 } from "./reading";
 
-test("browse controls share one desktop toolbar above independently scrollable panes", async ({
+test("browse controls align over both desktop panes and retain focus on narrow return", async ({
   page,
 }, info) => {
   test.skip(info.project.name !== "desktop-chromium", "Desktop split layout");
@@ -87,17 +87,21 @@ test("narrow Results and browser Back return through the same reader entry", asy
   await page.goto("/search?similar=browser-rules:rule000000000001");
   const row = page.locator(".reference-results [data-record-key]").first();
   const back = page.getByRole("button", { name: "Results", exact: true });
+  const key = await row.getAttribute("data-record-key");
+  expect(key).toBeTruthy();
   await activate(row, info);
   await expect(back).toBeVisible();
 
   await page.goBack();
   await expect(row).toBeVisible();
   await expect(row).toHaveAttribute("aria-current", "true");
+  await expect(row).toHaveAttribute("data-record-key", key!);
   await expect(row).toBeFocused();
   await page.goForward();
   await expect(back).toBeVisible();
 
   await activate(back, info);
+  await expect(row).toHaveAttribute("data-record-key", key!);
   await expect(row).toBeFocused();
   await page.goForward();
   await expect(back).toBeVisible();
@@ -298,6 +302,10 @@ test("variant comparison bounds complete documents on wide screens and stays rea
     await noPageOverflow(page);
     const panes = dialog.locator(".record-comparison > .detail-panel");
     await expect(panes).toHaveCount(2);
+    await expect(panes).toContainText([
+      "A warm light traces the warded creature",
+      "The lantern flashes twice",
+    ]);
     if (page.viewportSize()!.width <= 720) {
       const flow = await panes.evaluateAll((nodes) =>
         nodes.map((node) => ({
@@ -390,10 +398,12 @@ test("both list creation forms accept Unicode display names and use their return
     await dialog.getByRole("textbox", { name: /Name$/ }).fill("森林");
     const first = createResponse();
     await activate(dialog.getByRole("button", { name: "Create list" }), info);
-    const { list: directoryList } = (await (
-      await first
-    ).json()) as SavedListCreationView;
+    const directoryResponse = await first;
+    expect(directoryResponse.ok()).toBe(true);
+    const { list: directoryList } =
+      (await directoryResponse.json()) as SavedListCreationView;
     created.push(directoryList.list_key);
+    expect(directoryList.name).toBe("森林");
     await expect(page).toHaveURL(
       (url) => url.pathname === `/lists/${directoryList.slug}`,
     );
@@ -410,10 +420,12 @@ test("both list creation forms accept Unicode display names and use their return
     await tags.press("Escape");
     const second = createResponse();
     await activate(dialog.getByRole("button", { name: "Create & add" }), info);
-    const { list: recordList, attachment } = (await (
-      await second
-    ).json()) as SavedListCreationView;
+    const recordResponse = await second;
+    expect(recordResponse.ok()).toBe(true);
+    const { list: recordList, attachment } =
+      (await recordResponse.json()) as SavedListCreationView;
     created.push(recordList.list_key);
+    expect(recordList.name).toBe("海");
     expect(attachment?.outcome).toBe("added");
     expect(directoryList.slug).not.toBe(recordList.slug);
     await expect(dialog).toBeHidden();
@@ -475,7 +487,7 @@ test("a long saved-list choice stays bounded through a pending and failed Add", 
         const field = await dialog
           .locator(".record-destination-picker__select")
           .boundingBox();
-        return choice && field ? field.width - choice.width : Infinity;
+        return choice && field ? Math.abs(field.width - choice.width) : Infinity;
       })
       .toBeLessThan(48);
     if (info.project.use.hasTouch) {
@@ -555,7 +567,7 @@ test("a long saved-list choice stays bounded through a pending and failed Add", 
     ).toHaveLength(0);
   } finally {
     release();
-    await page.request.delete(`/api/lists/${list.list_key}`);
+    expect((await page.request.delete(`/api/lists/${list.list_key}`)).ok()).toBe(true);
   }
 });
 
@@ -592,6 +604,9 @@ test("compact filter links reload and unreadable links reset to empty idle Searc
   await expect(notice).toHaveCount(0);
 
   await page.reload();
+  await expect(
+    page.getByRole("combobox", { name: "Search records", exact: true }),
+  ).toHaveValue("");
   await expect(title).toHaveCount(0);
   await expect(notice).toHaveCount(0);
   expect(new URL(page.url()).searchParams.has("filter")).toBe(false);
@@ -967,9 +982,7 @@ test("a quick range keeps typing local until the current toolbar is ready", asyn
       })
       .toMatchObject({
         kind: "all_of",
-        children: expect.arrayContaining([
-          expect.objectContaining({ ...firstBound, value: 12 }),
-        ]),
+        children: [kind, { ...firstBound, value: 12 }],
       });
     await expect(minimum).toBeFocused();
   } finally {
@@ -1132,7 +1145,8 @@ test("closing a reference with a feature-action tooltip preserves the owner view
   );
   await expect(drawer).toBeHidden();
   await expect(link).toBeFocused();
-  const widths = await page.evaluate(() => {
+  const widths = await page.evaluate(async () => {
+    await new Promise(requestAnimationFrame);
     const probe = (
       window as typeof window & {
         referenceTransition: { running: boolean; widths: number[] };
@@ -1145,6 +1159,7 @@ test("closing a reference with a feature-action tooltip preserves the owner view
     body: JSON.stringify(widths),
     contentType: "application/json",
   });
+  expect(widths.length).toBeGreaterThan(1);
   expect(Math.max(...widths)).toBe(widths[0]);
   expect(Math.min(...widths)).toBe(widths[0]);
   await expect.poll(readPosition).toEqual(position);
@@ -1776,7 +1791,8 @@ test("encounter roster, repeated Add, settings focus and HP intents survive narr
     }
     await expect(page.getByLabel("HP summary", { exact: true })).toBeVisible();
     const back = page.getByRole("button", { name: "Back to roster", exact: true });
-    if (await back.isVisible()) {
+    if (page.viewportSize()!.width < 768) {
+      await expect(back).toBeVisible();
       await expect(
         page.getByRole("button", { name: "Start turn", exact: true }),
       ).toBeEnabled();
@@ -1932,7 +1948,8 @@ test("encounter roster, repeated Add, settings focus and HP intents survive narr
     await expect(page.getByLabel("HP summary", { exact: true })).toHaveText("34/40");
     if ((page.viewportSize()?.width ?? 1440) >= 768)
       await page.setViewportSize({ width: 320, height: 700 });
-    if (await back.isVisible()) await expectParticipantWidth(page);
+    await expect(back).toBeVisible();
+    await expectParticipantWidth(page);
     await noPageOverflow(page);
   } finally {
     expect((await page.request.delete(path)).ok()).toBeTruthy();
@@ -2070,6 +2087,9 @@ test("named parties add everyone directly and archive views stay separate", asyn
     await expect(page.locator("[data-participant-key]")).toHaveCount(3);
     await page.reload();
     await expect(page.locator("[data-participant-key]")).toHaveCount(3);
+    await expect(
+      page.locator("[data-participant-key]").filter({ hasText: "Dain" }),
+    ).toHaveCount(0);
     await activate(page.getByRole("button", { name: "Encounter actions" }), info);
     await activate(page.getByRole("menuitem", { name: "Archive encounter" }), info);
     await activate(page.getByRole("button", { name: "Encounter actions" }), info);
@@ -2133,6 +2153,7 @@ test("list entry notes stay beneath the reader and removal confirms in place", a
     await reader.evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
+    expect(await reader.evaluate((node) => node.scrollTop)).toBeGreaterThan(0);
     const after = await footer.boundingBox();
     expect(Math.abs(after!.y - before!.y)).toBeLessThan(2);
     await activate(footer.getByRole("button", { name: "Edit", exact: true }), info);
@@ -2215,33 +2236,48 @@ test(
   "list-index query and included/excluded tags survive reload and copied links",
   { tag: "@engine" },
   async ({ page, context }) => {
-    const prefix = `url-index-${Date.now()}`;
+    const suffixId = Date.now();
+    const prefix = `url-index-${suffixId}`;
     const created: string[] = [];
     try {
       for (const [suffix, tags] of [
         ["keep", ["review"]],
         ["hide", ["review", "retired"]],
+        ["untagged", []],
+        ["unrelated", ["review"]],
       ] as const) {
         const response = await page.request.post("/api/lists", {
-          data: { slug: `${prefix}-${suffix}`, name: `${prefix} ${suffix}`, tags },
+          data: {
+            slug: `${prefix}-${suffix}`,
+            name:
+              suffix === "unrelated"
+                ? `Other directory entry ${suffixId}`
+                : `${prefix} ${suffix}`,
+            tags,
+          },
         });
         expect(response.ok()).toBeTruthy();
         const { list } = await response.json();
         created.push(list.list_key);
       }
       await page.goto(`/lists?q=${prefix}&tag=review&exclude_tag=retired`);
-      await expect(page.locator(`a[href="/lists/${prefix}-keep"]`)).toBeVisible();
-      await expect(page.locator(`a[href="/lists/${prefix}-hide"]`)).toHaveCount(0);
-      await expect(
-        page.getByRole("textbox", { name: "Search saved lists" }),
-      ).toHaveValue(prefix);
+      const expectFilteredLists = async (view: Page) => {
+        await expect(
+          view.getByRole("textbox", { name: "Search saved lists" }),
+        ).toHaveValue(prefix);
+        await expect(view.locator(`a[href="/lists/${prefix}-keep"]`)).toBeVisible();
+        for (const suffix of ["hide", "untagged", "unrelated"])
+          await expect(
+            view.locator(`a[href="/lists/${prefix}-${suffix}"]`),
+          ).toHaveCount(0);
+      };
+      await expectFilteredLists(page);
       const copied = page.url();
       await page.reload();
-      await expect(page.locator(`a[href="/lists/${prefix}-keep"]`)).toBeVisible();
+      await expectFilteredLists(page);
       const other = await context.newPage();
       await other.goto(copied);
-      await expect(other.locator(`a[href="/lists/${prefix}-keep"]`)).toBeVisible();
-      await expect(other.locator(`a[href="/lists/${prefix}-hide"]`)).toHaveCount(0);
+      await expectFilteredLists(other);
       await other.close();
     } finally {
       for (const key of created) await page.request.delete(`/api/lists/${key}`);

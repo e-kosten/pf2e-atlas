@@ -363,19 +363,23 @@ mod tests {
     }
 
     #[test]
-    fn multiple_switches_retain_literal_authored_labels() {
-        assert_eq!(
-            views(&["First star used", "Second star used"])
-                .iter()
-                .map(|ability| ability.label.as_str())
-                .collect::<Vec<_>>(),
-            ["First star used", "Second star used"]
-        );
-    }
-
-    #[test]
-    fn single_switch_keeps_its_owning_ability_label() {
-        assert_eq!(views(&["One star used"])[0].label, "Aeon Stars");
+    fn switch_count_determines_whether_to_use_the_ability_or_literal_labels() {
+        for (input, expected) in [
+            (&["One star used"][..], &["Aeon Stars"][..]),
+            (
+                &["First star used", "Second star used"][..],
+                &["First star used", "Second star used"][..],
+            ),
+        ] {
+            assert_eq!(
+                views(input)
+                    .iter()
+                    .map(|ability| ability.label.as_str())
+                    .collect::<Vec<_>>(),
+                expected,
+                "switches: {input:?}"
+            );
+        }
     }
     fn declaration_fixture() -> Value {
         json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Original",
@@ -448,6 +452,15 @@ mod tests {
         let mut changed = declaration_fixture();
         changed["items"][0]["system"]["rules"][1]["alterations"] =
             json!([{"mode":"override","property":"badge-value","value":2}]);
+        let grant_only = prepared(changed.clone(), "new");
+        assert_eq!(grant_only.options[0].state(&participant), (false, None));
+        assert_eq!(grant_only.uses[0].remaining(&participant), 0);
+        let mut capacity = declaration_fixture();
+        capacity["items"][0]["system"]["frequency"]["max"] = json!(4);
+        let capacity_only = prepared(capacity, "new");
+        assert_eq!(capacity_only.options[0].state(&participant), (true, None));
+        assert_eq!(capacity_only.uses[0].remaining(&participant), 2);
+
         changed["items"][0]["system"]["frequency"]["max"] = json!(4);
         changed["items"][0]["system"]["frequency"]["value"] = json!(4);
         let current = prepared(changed, "new");
@@ -477,10 +490,12 @@ mod tests {
         };
         let mut changed = declaration_fixture();
         changed["items"][0]["system"]["rules"][0]["value"] = json!(true);
+        let current = prepared(changed, "new");
         assert_eq!(
-            prepared(changed, "new").options[0].state(&participant),
-            (false, None)
+            current.options[0].state(&super::super::numerical_tests::participant()),
+            (true, None)
         );
+        assert_eq!(current.options[0].state(&participant), (false, None));
     }
     #[test]
     fn changed_choice_membership_resets_selection_but_labels_do_not() {

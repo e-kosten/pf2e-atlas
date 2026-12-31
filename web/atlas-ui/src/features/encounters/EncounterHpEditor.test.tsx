@@ -1,37 +1,20 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { EncounterHpEditor } from "./EncounterHpEditor";
-import type { EncounterParticipantView } from "../../generated/atlas";
-const current: EncounterParticipantView = {
-  revision: 1,
-  manual_trackers: [],
-  knockout_options: [],
-  effective_max_hp: { state: "value", value: 25, adjustment: null },
-  persistent_damage_groups: [],
-  track_dying: false,
-  mortality: "alive",
-  base_death_threshold: 4,
-  participant_key: "a",
-  display_name: "Mage",
-  hp_origin: "explicit",
-  variant_origin: "explicit",
-  participant_kind: "creature",
-  side: "enemy",
-  participant_variant: "normal",
-  status: "active",
-  current_hp: 20,
-  max_hp: 25,
-  temporary_hp: 2,
-  defeated: false,
-  hazard_disabled: false,
-  cast_unavailable_reason: null,
-  hidden: false,
-  conditions: [],
-};
-it("sends one atomic raw correction for all edited fields and Cancel does not write", async () => {
-  const onAction = vi.fn().mockResolvedValue(true);
-  const onCommitted = vi.fn();
-  const onCancel = vi.fn();
+import { encounterParticipant } from "./encounterTestFixtures";
+function setup(onAction = vi.fn().mockResolvedValue(true)) {
+  const current = encounterParticipant({
+    track_dying: false,
+    participant_key: "a",
+    display_name: "Mage",
+    participant_kind: "creature",
+    side: "enemy",
+    current_hp: 20,
+    max_hp: 25,
+    temporary_hp: 2,
+  });
+  const onCommitted = vi.fn(),
+    onCancel = vi.fn();
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
       <EncounterHpEditor
@@ -44,6 +27,10 @@ it("sends one atomic raw correction for all edited fields and Cancel does not wr
       />
     </ConfigProvider>,
   );
+  return { onAction, onCommitted, onCancel };
+}
+it("sends one atomic raw correction for all edited fields and Cancel does not write", async () => {
+  const { onAction, onCommitted, onCancel } = setup();
   fireEvent.change(screen.getByLabelText("Current HP"), {
     target: { value: " 20 - 3 " },
   });
@@ -66,17 +53,7 @@ it("sends one atomic raw correction for all edited fields and Cancel does not wr
 });
 
 it("allows clearing temporary HP while leaving untouched fields out of the correction", async () => {
-  const onAction = vi.fn().mockResolvedValue(true);
-  render(
-    <EncounterHpEditor
-      current={current}
-      disabled={false}
-      pending={false}
-      onAction={onAction}
-      onCommitted={vi.fn()}
-      onCancel={vi.fn()}
-    />,
-  );
+  const { onAction } = setup();
   fireEvent.change(screen.getByLabelText("Temporary HP"), { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
@@ -88,18 +65,7 @@ it("allows clearing temporary HP while leaving untouched fields out of the corre
 });
 
 it("closes an untouched form without writing and preserves explicit same-value intent", async () => {
-  const onAction = vi.fn().mockResolvedValue(true);
-  const onCancel = vi.fn();
-  render(
-    <EncounterHpEditor
-      current={current}
-      disabled={false}
-      pending={false}
-      onAction={onAction}
-      onCommitted={vi.fn()}
-      onCancel={onCancel}
-    />,
-  );
+  const { onAction, onCancel } = setup();
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onCancel).toHaveBeenCalledOnce());
   expect(onAction).not.toHaveBeenCalled();
@@ -114,23 +80,19 @@ it("closes an untouched form without writing and preserves explicit same-value i
   );
 });
 it("keeps the raw correction after failure and empty current is explicit unknown", async () => {
-  const onAction = vi.fn().mockRejectedValue(new Error("Invalid formula"));
-  const onCommitted = vi.fn();
-  render(
-    <EncounterHpEditor
-      current={current}
-      disabled={false}
-      pending={false}
-      onAction={onAction}
-      onCommitted={onCommitted}
-      onCancel={vi.fn()}
-    />,
+  const { onAction, onCommitted } = setup(
+    vi.fn().mockRejectedValue(new Error("Invalid formula")),
   );
   fireEvent.change(screen.getByLabelText("Current HP"), {
     target: { value: "2 + bad" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(onAction).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(onAction).toHaveBeenCalledExactlyOnceWith({
+      kind: "set_values",
+      current: { input: "2 + bad" },
+    }),
+  );
   expect(screen.getByLabelText("Current HP")).toHaveValue("2 + bad");
   expect(onCommitted).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Current HP"), { target: { value: "" } });

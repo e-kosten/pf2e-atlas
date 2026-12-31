@@ -241,7 +241,11 @@ fn mismatched_preparation_stamp_is_rejected_before_published_state_changes() {
     drop(read);
     let mut bad = input;
     bad.records[1].preparation_context_hash = "0".repeat(64);
-    assert!(publish_input(&path, &bad).is_err());
+    let error = publish_input(&path, &bad).unwrap_err();
+    assert!(
+        error.to_string().contains("source/preparation hash"),
+        "{error}"
+    );
     let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
     assert_eq!(read.reference_revision().unwrap(), revision);
     assert_eq!(stable_rows(read.connection()), before);

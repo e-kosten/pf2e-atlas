@@ -399,10 +399,7 @@ mod tests {
     use atlas_foundry_model::{
         FoundryDocumentSource, SourceContext, admit_document_source, generated::ActorSourcePF2e,
     };
-    use atlas_search::test_support::{
-        FixtureArtifact, ReferencePreparation, hash, input, open_input_fixture, record,
-        reference_inventory_identity,
-    };
+    use atlas_search::test_support::{FixtureArtifact, input, open_input_fixture, record};
     use serde_json::{Value, json};
 
     use super::*;
@@ -452,17 +449,10 @@ mod tests {
                 .collect(),
             false,
         );
-        let (expected_entry_count, entry_keys_sha256) =
-            reference_inventory_identity(std::iter::empty()).unwrap();
-        fixture.context.reference_preparation = Some(ReferencePreparation {
-            source_package: Some("pf2e".into()),
-            pack_systems: [("sf-equipment".into(), Some("sf2e".into()))].into(),
-            recipe: "test/v1".into(),
-            input_hash: hash(b"character-formula-test"),
-            coverage: atlas_search::ReferenceCoverage::Complete,
-            expected_entry_count,
-            entry_keys_sha256,
-        });
+        fixture.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+            b"character-formula-test",
+            &[("sf-equipment", "sf2e")],
+        ));
         open_input_fixture(fixture).unwrap()
     }
 
@@ -585,10 +575,13 @@ mod tests {
         let rows = group_rows(&groups, SheetSectionKind::Inventory, "Known formulas");
         assert_eq!(rows.len(), formulas.len());
         for (_, name, id) in formulas {
-            assert!(rows.iter().any(|row| row.label == name
-                && row.navigation.as_ref().is_some_and(|navigation| {
-                    navigation.record_key == format!("equipment-srd:{id}")
-                })));
+            assert!(
+                rows.iter().any(|row| row.label == name
+                    && row.navigation.as_ref().is_some_and(|navigation| {
+                        navigation.record_key == format!("equipment-srd:{id}")
+                    })),
+                "missing {name} ({id})"
+            );
         }
         assert!(!serde_json::to_string(rows).unwrap().contains("deletable"));
 

@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
 import { validateDesktopUpdater } from '../src/desktop-updater.js';
 import { writeUpdaterFixture } from './release-fixtures.js';
-import { publicAssetNames, sha256, windowsInstaller } from '../src/release-data.js';
+import { publicAssetNames, windowsInstaller } from '../src/release-data.js';
 
 test('desktop update feeds bind both packages to the dated release before publication', async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'atlas-update-release-'));
@@ -27,12 +28,13 @@ test('desktop update feeds bind both packages to the dated release before public
       const descriptor = name + '.transition.json';
       for (const asset of [name, descriptor, descriptor + '.sig']) assert.ok(published.has(asset), asset);
       const transition = JSON.parse(readFileSync(path.join(directory, descriptor), 'utf8'));
-      assert.equal(transition.sha256, await sha256(path.join(directory, name)));
+      assert.equal(transition.sha256, createHash('sha256').update(readFileSync(path.join(directory, name))).digest('hex'));
       assert.equal(transition.asset, name);
     }
 
     writeFileSync(path.join(directory, windowsInstaller), 'other package');
     assert.throws(() => validateDesktopUpdater(tag, directory), /Invalid desktop transition descriptor/);
+    writeFileSync(path.join(directory, windowsInstaller), 'package fixture');
     rmSync(path.join(directory, windowsInstaller + '.sig'));
     assert.throws(() => validateDesktopUpdater(tag, directory), /Missing desktop update asset/);
   } finally {

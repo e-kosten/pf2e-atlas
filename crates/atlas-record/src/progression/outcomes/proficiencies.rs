@@ -451,12 +451,21 @@ mod tests {
         let outcomes = proficiency_evidence(&provider).bindings();
         assert_eq!(outcomes.len(), 6);
         for (i, stages) in outcomes.as_chunks::<2>().0.iter().enumerate() {
+            let category = [Light, Medium, Heavy][i];
+            for (stage, rank) in stages
+                .iter()
+                .zip([ProficiencyRank::Trained, ProficiencyRank::Expert])
+            {
+                assert_eq!(stage.effect.subject, Subject::ClassCategory { category });
+                assert_eq!(stage.effect.rank, rank);
+                assert_eq!(stage.effect.selection, OutcomeSelection::Automatic);
+            }
+            assert!(stages[0].effect.eligibility.is_some());
             assert_eq!(stages[0].effect.level, None);
             assert_eq!(stages[1].effect.level, Some(13));
             assert_eq!(stages[0].effect.option, Some(i));
             assert_eq!(stages[0].effect.option, stages[1].effect.option);
             assert_eq!(stages[0].effect.eligibility, stages[1].effect.eligibility);
-            assert_eq!(stages[0].effect.selection, OutcomeSelection::Automatic);
         }
     }
 

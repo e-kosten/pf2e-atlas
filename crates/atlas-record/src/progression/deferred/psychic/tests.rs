@@ -365,7 +365,15 @@ fn pinned_development_withholds_only_the_unsupported_input() {
         *changed.get_mut(owner).unwrap().pointer_mut(path).unwrap() = replacement;
         assert!(awards(&changed, None).is_empty(), "{owner} {path}");
     }
-    assert_eq!(awards(&items, Some(WEAPON)).len(), 2);
+    let remaining_targets = |items: &Inventory, duplicate| {
+        let mut keys = awards(items, duplicate)
+            .into_iter()
+            .map(|row| row.receipt.target.to_string())
+            .collect::<Vec<_>>();
+        keys.sort();
+        keys
+    };
+    assert_eq!(remaining_targets(&items, Some(WEAPON)), [FIGMENT, SHIELD]);
     for (field, value) in [
         ("slug", json!("astral-rain")),
         ("traits", json!({"value":["psychic"]})),
@@ -373,14 +381,18 @@ fn pinned_development_withholds_only_the_unsupported_input() {
     ] {
         let mut changed = items.clone();
         changed.get_mut(WEAPON).unwrap()["system"][field] = value;
-        assert_eq!(awards(&changed, None).len(), 2, "{field}");
+        assert_eq!(
+            remaining_targets(&changed, None),
+            [FIGMENT, SHIELD],
+            "{field}"
+        );
     }
     let mut collision = items[WEAPON].clone();
     collision["_id"] = json!("OtherWeapon00001");
     items.insert("spells-srd:OtherWeapon00001".into(), collision);
-    assert_eq!(awards(&items, None).len(), 2);
+    assert_eq!(remaining_targets(&items, None), [FIGMENT, SHIELD]);
     items.remove(WEAPON);
-    assert_eq!(awards(&items, None).len(), 2);
+    assert_eq!(remaining_targets(&items, None), [FIGMENT, SHIELD]);
 }
 
 fn class_slot() -> BTreeMap<RecordKey, Option<u8>> {
@@ -583,6 +595,13 @@ fn pinned_psychic_inputs_are_independent_and_do_not_expand_traits() {
     let slots = class_slot();
     let counts = |items: &Inventory| {
         let all = prepare(items, None).finish(&slots);
+        for rows in all.values() {
+            assert!(
+                !rows
+                    .iter()
+                    .any(|row| row.receipt.target.id().as_str() == "OtherSpell000001")
+            );
+        }
         [DREAM, PARALLEL, DEDICATION, DEVELOPMENT]
             .map(|key| all.get(&RecordKey::parse(key).unwrap()).map_or(0, Vec::len))
     };

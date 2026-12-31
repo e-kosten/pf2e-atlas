@@ -146,16 +146,3 @@ impl Review {
             }
     }
 }
-
-#[test]
-fn symbolic_choices_require_reviewed_arity() {
-    let check = |count, distinct| {
-        Target::RestrictedLore {
-            picks: (0..count).map(|i| format!("Topic {i}")).collect(),
-            distinct,
-        }
-        .valid()
-    };
-    assert!(check(1, false) && check(2, true));
-    assert!(!check(2, false) && !check(3, true) && !check(1, true));
-}

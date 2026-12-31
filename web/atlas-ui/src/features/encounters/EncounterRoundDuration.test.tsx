@@ -39,7 +39,7 @@ it("saves an explicitly changed round duration in seconds", async () => {
   });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
-    expect(onSave).toHaveBeenCalledWith({
+    expect(onSave).toHaveBeenCalledExactlyOnceWith({
       round_duration_seconds: { expected: 6, value: 30 },
     }),
   );
@@ -63,5 +63,8 @@ it("keeps the current duration visible and omits it from unrelated edits", async
   });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onSave).toHaveBeenCalledTimes(1));
+  expect(onSave).toHaveBeenCalledWith({
+    name: { expected: "Clock encounter", value: "Renamed" },
+  });
   expect(onSave.mock.calls[0][0]).not.toHaveProperty("round_duration_seconds");
 });

@@ -354,27 +354,29 @@ fn deity_condition_replay_allows_authored_abstention_but_rejects_reversed_polari
         Some(clause)
     ));
 
-    let mut tampered = replayed.requirements[0].clone();
-    let EntryCondition::Test(EntryTest::BuildCondition {
-        condition,
-        name_range,
-        ..
-    }) = &mut tampered.expression
-    else {
-        panic!("expected a typed deity exclusion");
-    };
-    *condition = BuildCondition::Divine(DivineRequirement::Worships {
-        deity: ConditionReference {
-            record_key: deity.record.key().clone(),
-        },
-    });
-    *name_range = Some(TextRange { start: 20, end: 27 });
-    assert!(!validates_clause(
-        &tampered,
-        &replayed.requirements[0],
-        &owner.content,
-        Some(clause)
-    ));
+    for range in [None, Some(TextRange { start: 20, end: 27 })] {
+        let mut tampered = replayed.requirements[0].clone();
+        let EntryCondition::Test(EntryTest::BuildCondition {
+            condition,
+            name_range,
+            ..
+        }) = &mut tampered.expression
+        else {
+            panic!("expected a typed deity exclusion");
+        };
+        *condition = BuildCondition::Divine(DivineRequirement::Worships {
+            deity: ConditionReference {
+                record_key: deity.record.key().clone(),
+            },
+        });
+        *name_range = range;
+        assert!(!validates_clause(
+            &tampered,
+            &replayed.requirements[0],
+            &owner.content,
+            Some(clause)
+        ));
+    }
 }
 
 #[test]
@@ -415,9 +417,16 @@ fn casting_abstention_requires_the_exact_written_operand_and_other_branch() {
     let EntryCondition::Any(children) = &mut stored.requirements[0].expression else {
         panic!("expected the existing partial alternative");
     };
+    let original = children.clone();
+    children[0] = EntryCondition::Test(EntryTest::Unresolved {
+        text: "Charisma +2".into(),
+    });
+    assert!(!replay(&stored));
+    let mut children = original;
     children[1] = EntryCondition::Test(EntryTest::Unresolved {
         text: "fireball".into(),
     });
+    stored.requirements[0].expression = EntryCondition::Any(children);
     assert!(!replay(&stored));
     stored.requirements[0].expression = EntryCondition::Test(EntryTest::Unresolved {
         text: clause.into(),
@@ -866,10 +875,15 @@ fn progression_from_projects_class_selections_only_in_search() {
     }
 }
 
-fn pinned_input(files: &[(&str, &str)], drift: bool) -> crate::IndexBuildInput {
+fn pinned_input(
+    files: &[(&str, &str)],
+    changed_description: Option<&str>,
+) -> crate::IndexBuildInput {
     let (mut input, hash) = progression_fixture(BTreeMap::new());
-    let pin =
-        std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap()).join("packs/pf2e");
+    let pin = std::path::PathBuf::from(
+        std::env::var_os("ATLAS_PF2E_SOURCE").expect("set ATLAS_PF2E_SOURCE to the pinned source"),
+    )
+    .join("packs/pf2e");
     for &(pack, file) in files {
         let kind = if pack == "journals" {
             "JournalEntry"
@@ -884,20 +898,16 @@ fn pinned_input(files: &[(&str, &str)], drift: bool) -> crate::IndexBuildInput {
                 declared_path: format!("packs/{pack}"),
             });
         }
-        let bytes = std::fs::read(pin.join(format!("{file}.json"))).unwrap();
+        let bytes = std::fs::read(pin.join(format!("{file}.json")))
+            .unwrap_or_else(|error| panic!("{file}: {error}"));
         let mut source: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        if drift
-            && (pack == "actionspf2e"
-                || matches!(
-                    file,
-                    "feats/skill/level-1/additional-lore" | "class-features/combat-flexibility"
-                ))
-        {
+        let changed = changed_description == Some(file);
+        if changed {
             source["system"]["description"]["value"] = json!("<p>Changed action.</p>");
         }
         let mut prepared = record(pack, kind, source);
         // Class slots and casting features bind the original source bytes.
-        if pack == "classes" || (pack == "classfeatures" && !drift) {
+        if pack == "classes" || (pack == "classfeatures" && !changed) {
             prepared.content_hash = crate::codec::sha256(&bytes);
         }
         prepared.preparation_context_hash.clone_from(&hash);
@@ -930,7 +940,7 @@ fn class_slot_preparation_retains_familiar_acquisition_routes() {
         } else {
             &sources[1..]
         };
-        let (_dir, path) = build(&pinned_input(files, false));
+        let (_dir, path) = build(&pinned_input(files, None));
         let reader = crate::test_support::open_reader(&path).unwrap();
         if with_class {
             let schedule = reader.class_schedule(&witch).unwrap().unwrap();
@@ -972,7 +982,7 @@ fn all_selector_pools_support_compound_paged_membership() {
             ("classfeatures", "class-features/combat-flexibility"),
             ("classfeatures", "class-features/improved-flexibility"),
         ],
-        false,
+        None,
     );
     let (_dir, path) = build(&input);
     let reader = crate::test_support::open_reader(&path).unwrap();
@@ -1014,7 +1024,21 @@ fn all_selector_pools_support_compound_paged_membership() {
     }
     let indirect = |i: usize| format!("progression_from('{}',{roles},'indirect')", providers[i].0);
     let query = crate::query::parse_where(&format!("{} || {}", indirect(0), indirect(1))).unwrap();
-    reader.eligible_keys(&query, None, order, 0, 25).unwrap();
+    let combined = reader
+        .eligible_keys(&query, None, order.clone(), 0, 25)
+        .unwrap();
+    let mut expected = BTreeSet::new();
+    for provider in 0..2 {
+        let branch = crate::query::parse_where(&indirect(provider)).unwrap();
+        expected.extend(
+            reader
+                .eligible_keys(&branch, None, order.clone(), 0, 25)
+                .unwrap()
+                .keys,
+        );
+    }
+    assert_eq!(combined.keys.len(), expected.len());
+    assert_eq!(combined.keys.into_iter().collect::<BTreeSet<_>>(), expected);
     assert_eq!(reader.read_metrics().source_body_decodes, 0);
 }
 
@@ -1029,9 +1053,10 @@ fn improved_flexibility_needs_both_checked_descriptions() {
     ];
     let provider = "classfeatures:W2rwudMNcAxs8VoX".parse().unwrap();
     for (sources, drift, expected) in [
-        (&files[..], false, true),
-        (&files[1..], false, false),
-        (&files[..], true, false),
+        (&files[..], None, true),
+        (&files[1..], None, false),
+        (&files[..], Some(files[0].1), false),
+        (&files[..], Some(files[1].1), false),
     ] {
         let (_dir, path) = build(&pinned_input(sources, drift));
         let reader = crate::test_support::open_reader(&path).unwrap();
@@ -1079,7 +1104,7 @@ fn grants_page_atomically_and_reverse_prioritizes_named_sources() {
                 "feats/archetype/pathfinder-agent/pathfinder-agent-dedication",
             ),
         ],
-        false,
+        None,
     );
     let (_dir, path) = build(&input);
     let reader = crate::test_support::open_reader(&path).unwrap();
@@ -1131,12 +1156,16 @@ fn grants_page_atomically_and_reverse_prioritizes_named_sources() {
             .read_outcome_paths(None, Some(&target), offset, 1)
             .unwrap()
     };
-    assert_eq!(reverse(0).entries[0].record, named);
-    assert!(!reverse(0).entries[0].broad_only);
-    assert!(reverse(1).entries[0].broad_only);
-    assert!(reverse(1).has_more);
-    assert_eq!(reverse(2).entries[0].record, broad);
-    assert!(!reverse(2).has_more);
+    for (offset, record, broad_only, more) in [
+        (0, named, false, true),
+        (1, agent, true, true),
+        (2, broad, true, false),
+    ] {
+        let page = reverse(offset);
+        assert_eq!(page.entries[0].record, record);
+        assert_eq!(page.entries[0].broad_only, broad_only);
+        assert_eq!(page.has_more, more);
+    }
 }
 
 #[test]
@@ -1165,7 +1194,7 @@ fn shared_prompts_survive_one_entry_reads_without_sibling_training() {
             ("feats-srd", "feats/skill/level-1/group-impression"),
             ("feats-srd", "feats/skill/level-1/charming-liar"),
         ],
-        false,
+        None,
     );
     let (_dir, path) = build(&input);
     let stargazer: RecordKey = "backgrounds:HWOGbaRGXazklBMT".parse().unwrap();
@@ -1332,7 +1361,7 @@ fn pinned_schedule_replay_checks_journal_admission() {
         ("journals", "journals/archetypes"),
     ];
     for (present, admitted) in [(true, true), (false, false), (true, false)] {
-        let mut input = pinned_input(if present { &files } else { &files[..1] }, false);
+        let mut input = pinned_input(if present { &files } else { &files[..1] }, None);
         if present && !admitted {
             input
                 .context
@@ -1379,6 +1408,14 @@ fn pinned_schedule_replay_checks_journal_admission() {
     }
 }
 
+fn lore_subject(name: &str, rank: atlas_domain::ProficiencyRank) -> String {
+    atlas_record::progression::skill_rank_subject_key(
+        atlas_domain::ProficiencySubject::Lore { name: name.into() },
+        rank,
+    )
+    .unwrap()
+}
+
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_linked_evidence_refresh_replays_both_directions() {
@@ -1394,27 +1431,17 @@ fn pinned_linked_evidence_refresh_replays_both_directions() {
         ("actionspf2e", "actions/skill/decipher-writing"),
     ];
     let owner: RecordKey = "feats-srd:lyD6eXl4wc7Pq61q".parse().unwrap();
-    let original = pinned_input(&files, false);
+    let original = pinned_input(&files, None);
     let (_dir, path) = build(&original);
-    let target = {
-        let reader = crate::test_support::open_reader(&path).unwrap();
-        let page = reader
-            .read_outcome_paths(Some(&owner), None, 0, 10)
-            .unwrap();
-        page.entries
-            .iter()
-            .find(|e| e.subject.contains("expert"))
-            .unwrap()
-            .subject
-            .clone()
-    };
+    let target = lore_subject("Loremaster Lore", atlas_domain::ProficiencyRank::Expert);
+    let trained = lore_subject("Loremaster Lore", atlas_domain::ProficiencyRank::Trained);
     let check = |db: &std::path::Path, supported: bool| {
         crate::validate_artifact(db).unwrap();
         let reader = crate::test_support::open_reader(db).unwrap();
         let page = reader
             .read_outcome_paths(Some(&owner), None, 0, 10)
             .unwrap();
-        assert!(page.entries.iter().any(|e| e.subject.contains("trained")));
+        assert!(page.entries.iter().any(|e| e.subject == trained));
         assert_eq!(page.entries.iter().any(|e| e.subject == target), supported);
         assert!(!page.diagnostics.is_empty());
         let reverse = reader
@@ -1430,8 +1457,8 @@ fn pinned_linked_evidence_refresh_replays_both_directions() {
     };
     check(&path, true);
     for (input, supported) in [
-        (pinned_input(&files, true), false),
-        (pinned_input(&files[..2], false), false),
+        (pinned_input(&files, Some(files[2].1)), false),
+        (pinned_input(&files[..2], None), false),
         (original, true),
     ] {
         crate::test_support::publish_input(&path, &input).unwrap();
@@ -1452,24 +1479,23 @@ fn linked_lore_refresh_includes_written_only_and_matching_automation() {
         ("feats-srd", "feats/ancestry/catfolk/level-1/catfolk-lore"),
         ("feats-srd", "feats/skill/level-1/additional-lore"),
     ];
-    let original = pinned_input(&files, false);
+    let original = pinned_input(&files, None);
     let (_dir, path) = build(&original);
-    let targets = ["feats-srd:3urmaBBJ1obyU90b", "feats-srd:eqBWab1J5Be24YAl"].map(|id| {
+    let targets = [
+        ("feats-srd:3urmaBBJ1obyU90b", "Hunting Lore"),
+        ("feats-srd:eqBWab1J5Be24YAl", "Catfolk Lore"),
+    ]
+    .map(|(id, name)| {
         let key: RecordKey = id.parse().unwrap();
+        let subject = lore_subject(name, atlas_domain::ProficiencyRank::Expert);
         let reader = crate::test_support::open_reader(&path).unwrap();
         let page = reader.read_outcome_paths(Some(&key), None, 0, 50).unwrap();
-        let subject = page
-            .entries
-            .iter()
-            .find(|e| e.subject.contains("expert") && e.subject.contains("Lore"))
-            .unwrap()
-            .subject
-            .clone();
+        assert!(page.entries.iter().any(|e| e.subject == subject), "{key}");
         (key, subject)
     });
     for (input, supported) in [
-        (pinned_input(&files, true), false),
-        (pinned_input(&files[..2], false), false),
+        (pinned_input(&files, Some(files[2].1)), false),
+        (pinned_input(&files[..2], None), false),
         (original, true),
     ] {
         crate::test_support::publish_input(&path, &input).unwrap();
@@ -1516,7 +1542,7 @@ fn pinned_selectable_membership_and_offer_levels_are_bidirectional() {
             ),
             ("feats-srd", "feats/ancestry/elf/level-17/demon-slayer"),
         ],
-        false,
+        None,
     );
     let (_dir, path) = build(&input);
     let reader = crate::test_support::open_reader(&path).unwrap();
@@ -1568,7 +1594,7 @@ fn pinned_ambition_uses_source_slugs_before_paging_and_search() {
             ("feats-srd", "feats/ancestry/human/level-1/natural-ambition"),
             ("classes", "classes/bard"),
         ],
-        false,
+        None,
     );
     let provider: RecordKey = "feats-srd:PodajLVxqYSAqVox".parse().unwrap();
     let hash = input.context.preparation_sha256().unwrap();
@@ -1704,12 +1730,16 @@ fn mixed_providers_keep_all_witnesses_before_the_open_only_page() {
         assert!(!second.has_more);
         assert_eq!(second.entries.len(), 1);
         assert!(second.entries[0].broad_only);
+        assert_eq!(
+            second.entries[0].record.to_string(),
+            "feats-srd:trainingowner001"
+        );
         let forward = reader.read_outcome_paths(Some(&owner), None, 0, 1).unwrap();
         assert!(forward.has_more && forward.entries.is_empty());
         assert_eq!(forward.grants.len(), 1);
     }
-    // A request for page two still verifies page one's witness and
-    // rejects extra occurrences outside the projected grant spans.
+    // Page two remains readable. The full audit checks other grant spans
+    // and rejects stray rows outside them.
     let db = Connection::open(&path).unwrap();
     let id: i64 = db
         .query_row(
@@ -1731,7 +1761,9 @@ fn mixed_providers_keep_all_witnesses_before_the_open_only_page() {
         assert_eq!(db.execute(mutation,[id]).unwrap(),1);
         {
             let reader = crate::test_support::open_reader(&path).unwrap();
-            assert!(reader.read_outcome_paths(Some(&owner), None, 1, 1).is_ok());
+            let second=reader.read_outcome_paths(Some(&owner), None, 1, 1).unwrap();
+            assert_eq!(second.entries.len(),1,"{mutation}");
+            assert_eq!(second.entries[0].subject,target,"{mutation}");
             assert!(crate::validation::validate_reference(&db).is_err());
         }
         db.execute("DELETE FROM progression_outcomes WHERE ordinal IN(0,999) AND owner_record_id=?1",[id]).unwrap();
@@ -1906,6 +1938,16 @@ fn progression_from_keeps_receipt_roles_distinct_for_saved_and_recursive_search(
     reader.reset_read_metrics();
     // The two-hop path to 9 needs both roles. The return edge to 0
     // never selects the anchor, and 1 is direct even when reachable via 2.
+    assert_eq!(
+        ProgressionLinkType::ALL,
+        [
+            Prerequisites,
+            Offers,
+            Grants,
+            ConditionalGrants,
+            RequiredDedications
+        ]
+    );
     for mask in 1..1 << ProgressionLinkType::ALL.len() {
         let selected = ProgressionLinkType::ALL
             .iter()

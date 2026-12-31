@@ -20,7 +20,11 @@ fn idle_workers_release_snapshots_and_next_job_sees_publication() {
         })
         .unwrap(),
     );
-    let executor = RetrievalExecutor::start(runtime).unwrap();
+    // Exercise the zero-worker floor and make both reads use the same worker.
+    let executor =
+        RetrievalExecutor::start_workers(runtime, 0, 16, |builder, task| builder.spawn(task))
+            .unwrap();
+    assert_eq!(executor.worker_count(), 1);
     let read = |workspace: &mut WorkspaceRead| {
         let retrieval = workspace.retrieval();
         Ok((
@@ -66,13 +70,9 @@ fn thread_spawn_failure_joins_started_workers_and_releases_runtime() {
                 let current = index;
                 index += 1;
                 let exited = Arc::clone(&worker_exited);
-                // Ask the real thread builder to reject an impossible stack size.
-                // No runtime initialization failure or startup report is involved.
-                let builder = if current == fail_at {
-                    builder.stack_size(usize::MAX)
-                } else {
-                    builder
-                };
+                if current == fail_at {
+                    return Err(std::io::Error::other("injected worker spawn failure"));
+                }
                 builder.spawn(move || {
                     task();
                     exited.fetch_add(1, Ordering::AcqRel);

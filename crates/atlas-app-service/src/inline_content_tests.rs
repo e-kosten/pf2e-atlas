@@ -67,6 +67,7 @@ fn section_sidecar_preserves_original_body_without_inclusions() {
         .worker
         .record_detail("spells:hostSpell1000000")
         .unwrap();
+    assert_eq!(body(&ordinary).0, html);
     assert!(
         ordinary
             .presentation
@@ -254,13 +255,21 @@ fn inline_content_composes_nested_occurrences_with_exact_binding_sources() {
 }
 #[test]
 fn inline_content_handles_cycles_missing_and_unknown_options_without_losing_host() {
-    for (target, options, message) in [
+    for (id, target, options, message) in [
         (
+            "featTarget100000",
             "<p>@Embed[Compendium.pf2e.features.Item.featTarget100000 inline]</p>",
             "inline",
             "already included",
         ),
         (
+            "missingItem10000",
+            "<p>Rules.</p>",
+            "inline",
+            "Included content is unavailable",
+        ),
+        (
+            "featTarget100000",
             "<p>Rules.</p>",
             "inline unknown=true",
             "option is unavailable",
@@ -268,7 +277,7 @@ fn inline_content_handles_cycles_missing_and_unknown_options_without_losing_host
     ] {
         let f = fixture(
             &format!(
-                "<p>Before.</p><p>@Embed[Compendium.pf2e.features.Item.featTarget100000 {options}]</p><p>After.</p>"
+                "<p>Before.</p><p>@Embed[Compendium.pf2e.features.Item.{id} {options}]</p><p>After.</p>"
             ),
             target,
         );
@@ -279,12 +288,6 @@ fn inline_content_handles_cycles_missing_and_unknown_options_without_losing_host
             "{html}"
         );
     }
-    let f = fixture(
-        "<p>@Embed[Compendium.pf2e.features.Item.missingItem10000 inline]</p>",
-        "<p>Rules</p>",
-    );
-    let detail = f.worker.record_detail("spells:hostSpell1000000").unwrap();
-    assert!(body(&detail).0.contains("Included content is unavailable"));
 }
 #[test]
 fn inline_content_budget_is_shared_across_sibling_occurrences() {
@@ -319,11 +322,16 @@ fn inline_content_links_existing_headings_and_leaves_untitled_content_as_prose()
         if titled {
             assert!(html.contains("Paragon Benefit</span></h3>"));
         }
-        let source = &bindings
+        let binding = bindings
             .iter()
-            .find(|b| b.namespace == 1)
-            .unwrap()
-            .references[0];
+            .find(|b| b.source.record.to_string() == "spells:hostSpell1000000")
+            .unwrap();
+        let marker = format!("data-atlas-inclusion=\"{}\"", binding.namespace);
+        assert!(html.contains(&marker));
+        if titled {
+            assert!(html.split_once("</h3>").unwrap().0.contains(&marker));
+        }
+        let source = &binding.references[0];
         assert_eq!(
             source.destination.record_target().unwrap().record_key,
             "features:featTarget100000"
@@ -475,6 +483,11 @@ fn inline_content_does_not_expand_hidden_inclusions_or_restore_hidden_target_tex
         !bindings
             .iter()
             .any(|b| b.source.record.to_string() == "actions:actionTarget1000")
+    );
+    assert!(
+        bindings
+            .iter()
+            .any(|b| b.source.record.to_string() == "features:featTarget100000")
     );
     assert!(bindings.iter().all(|b| b.controls.is_empty()));
     assert_eq!(f.worker.last_read_metrics().source_body_decodes, 2);

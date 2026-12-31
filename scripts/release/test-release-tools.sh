@@ -122,38 +122,38 @@ grep -q 'ONNX Runtime: MIT' "$dist/THIRD-PARTY-NOTICES.md" || {
   exit 1
 }
 
+expect_asset_rejection() {
+  if node "$repo_root/dev-tools/release/dist/src/cli/validate-release-assets.js" v9.9.9 "$1" >"$tmp/invalid-assets.log" 2>&1; then
+    echo "asset validation accepted invalid fixture $1" >&2
+    exit 1
+  fi
+  if ! grep -Fq -- "$2" "$tmp/invalid-assets.log"; then
+    echo "expected asset rejection containing '$2' for $1" >&2
+    cat "$tmp/invalid-assets.log" >&2
+    exit 1
+  fi
+}
+
 bad_manifest_dist="$tmp/bad-manifest-dist"
 cp -R "$dist" "$bad_manifest_dist"
 node "$repo_root/dev-tools/release/dist/tests/release-fixtures.js" remove-target "$bad_manifest_dist/atlas-release-manifest.json"
-if node "$repo_root/dev-tools/release/dist/src/cli/validate-release-assets.js" v9.9.9 "$bad_manifest_dist" >/dev/null 2>&1; then
-  echo "asset validation accepted a manifest missing a required target" >&2
-  exit 1
-fi
+expect_asset_rejection "$bad_manifest_dist" 'manifest is missing required target asset or has duplicates: aarch64-apple-darwin'
 
 bad_checksum_dist="$tmp/bad-checksum-dist"
 cp -R "$dist" "$bad_checksum_dist"
 sed 's/^[0-9a-f][0-9a-f]*/0000000000000000000000000000000000000000000000000000000000000000/' "$bad_checksum_dist/SHA256SUMS" > "$bad_checksum_dist/SHA256SUMS.new"
 mv "$bad_checksum_dist/SHA256SUMS.new" "$bad_checksum_dist/SHA256SUMS"
-if node "$repo_root/dev-tools/release/dist/src/cli/validate-release-assets.js" v9.9.9 "$bad_checksum_dist" >/dev/null 2>&1; then
-  echo "asset validation accepted a checksum mismatch" >&2
-  exit 1
-fi
+expect_asset_rejection "$bad_checksum_dist" 'checksum metadata mismatch for atlas-cli'
 
 bad_manifest_checksum_dist="$tmp/bad-manifest-checksum-dist"
 cp -R "$dist" "$bad_manifest_checksum_dist"
 node "$repo_root/dev-tools/release/dist/tests/release-fixtures.js" bad-manifest-checksum "$bad_manifest_checksum_dist/atlas-release-manifest.json"
-if node "$repo_root/dev-tools/release/dist/src/cli/validate-release-assets.js" v9.9.9 "$bad_manifest_checksum_dist" >/dev/null 2>&1; then
-  echo "asset validation accepted a manifest checksum mismatch" >&2
-  exit 1
-fi
+expect_asset_rejection "$bad_manifest_checksum_dist" 'checksum metadata mismatch for atlas-cli'
 
 bad_dist_manifest_dist="$tmp/bad-dist-manifest-dist"
 cp -R "$dist" "$bad_dist_manifest_dist"
 node "$repo_root/dev-tools/release/dist/tests/release-fixtures.js" missing-artifact "$bad_dist_manifest_dist/dist-manifest.json"
-if node "$repo_root/dev-tools/release/dist/src/cli/validate-release-assets.js" v9.9.9 "$bad_dist_manifest_dist" >/dev/null 2>&1; then
-  echo "asset validation accepted a dist manifest with a missing artifact" >&2
-  exit 1
-fi
+expect_asset_rejection "$bad_dist_manifest_dist" 'dist-manifest.json references missing asset: missing.tar.xz'
 
 case "$(uname -s):$(uname -m)" in
   Darwin:arm64) host_target="aarch64-apple-darwin" ;;
@@ -330,20 +330,22 @@ EOF_CURL
       *) [ "$variant" = "full" ] ;;
     esac
   done
-  if "$repo_root/scripts/install/atlas-installer.sh" --without-web --with-web --dry-run >/dev/null 2>&1; then
+  if "$repo_root/scripts/install/atlas-installer.sh" --without-web --with-web --dry-run >"$tmp/conflict.log" 2>&1; then
     echo "installer accepted conflicting web choices" >&2; exit 1
   fi
+  grep -Fq -- "--with-web and --without-web cannot be combined" "$tmp/conflict.log"
   cat > "$install_dir/atlas" <<'BROKEN_ATLAS'
 #!/bin/sh
 printf 'invalid build information\n'
 BROKEN_ATLAS
   PATH="$fake_bin:$PATH" ATLAS_FAKE_RELEASE_DIR="$dist" \
     "$repo_root/scripts/install/atlas-installer.sh" --install-dir "$install_dir" --version v9.9.9 --without-web --yes >/dev/null
+  [ "$("$install_dir/atlas" build-info --json | sed -n 's/.*"variant": "\([^"]*\)".*/\1/p')" = "cli-only" ]
   PATH="$fake_bin:$PATH" ATLAS_FAKE_RELEASE_DIR="$dist" \
     "$repo_root/scripts/install/atlas-installer.sh" --install-dir "$install_dir" --version v9.9.9 --with-web --yes >/dev/null
+  [ "$("$install_dir/atlas" build-info --json | sed -n 's/.*"variant": "\([^"]*\)".*/\1/p')" = "full" ]
   legacy_dist="$tmp/legacy-dist"
   cp -R "$dist" "$legacy_dist"
-  node "$repo_root/dev-tools/release/dist/tests/release-fixtures.js" legacy-manifest "$legacy_dist/atlas-release-manifest.json"
   # A real old binary rejects the new command rather than returning modern metadata.
   make_unix_archive_in "$legacy_dist" "$host_target" '#!/bin/sh
 [ "$1" = "--version" ] || exit 2
@@ -353,9 +355,10 @@ printf "atlas 9.9.9\n"'
   PATH="$fake_bin:$PATH" ATLAS_FAKE_RELEASE_DIR="$legacy_dist" \
     "$repo_root/scripts/install/atlas-installer.sh" --install-dir "$install_dir" --version v9.9.9 --yes >/dev/null
   if PATH="$fake_bin:$PATH" ATLAS_FAKE_RELEASE_DIR="$legacy_dist" \
-    "$repo_root/scripts/install/atlas-installer.sh" --install-dir "$install_dir" --version v9.9.9 --without-web --yes >/dev/null 2>&1; then
+    "$repo_root/scripts/install/atlas-installer.sh" --install-dir "$install_dir" --version v9.9.9 --without-web --yes >"$tmp/legacy.log" 2>&1; then
     echo "installer silently substituted full for unavailable CLI-only" >&2; exit 1
   fi
+  grep -Fq -- "release does not contain exactly one cli-only asset for $host_target" "$tmp/legacy.log"
   PATH="$fake_bin:$PATH" ATLAS_FAKE_RELEASE_DIR="$dist" \
     "$repo_root/scripts/install/atlas-installer.sh" --install-dir "$install_dir" --version v9.9.9 --yes >/dev/null
 
@@ -427,11 +430,13 @@ DETACHED_INSTALLER
   printf 'v9.9.9\n'  > "$nightly_dist/nightly-version.txt"
   if PATH="$fake_bin:$PATH" ATLAS_FAKE_RELEASE_DIR="$nightly_dist" \
     "$repo_root/scripts/install/atlas-installer.sh" \
-    --install-dir "$nightly_install" --version nightly --yes >/dev/null 2>&1
+    --install-dir "$nightly_install" --version nightly --yes >"$tmp/pointer.log" 2>&1
   then
     echo "nightly installer accepted a stable channel pointer" >&2
     exit 1
   fi
+  grep -Fq -- "invalid nightly channel pointer" "$tmp/pointer.log"
+  [ "$("$nightly_install/atlas" --version)" = "atlas $nightly_version" ]
   [ "$("$install_dir/atlas" --version)" = "atlas 9.9.9" ]
 
   identity_dist="$tmp/identity-dist"
@@ -517,11 +522,13 @@ ROLLBACK_BINARY
   mv "$bad_dist/SHA256SUMS.new" "$bad_dist/SHA256SUMS"
   if PATH="$fake_bin:$PATH" ATLAS_FAKE_RELEASE_DIR="$bad_dist" \
     "$repo_root/scripts/install/atlas-installer.sh" \
-    --install-dir "$install_dir" --version v9.9.9 --yes >/dev/null 2>&1
+    --install-dir "$install_dir" --version v9.9.9 --yes >"$tmp/checksum.log" 2>&1
   then
     echo "installer accepted a checksum mismatch" >&2
     exit 1
   fi
+  grep -Fq -- "checksum mismatch for atlas-cli-$host_target.tar.xz" "$tmp/checksum.log"
+  [ "$(readlink "$install_dir/atlas")" = "$bundled_cli" ]
   dist="$assembly"
 fi
 
@@ -532,18 +539,12 @@ mkdir -p "$bad_work/atlas-cli-aarch64-apple-darwin/vendor/pf2e"
 printf '{}\n' > "$bad_work/atlas-cli-aarch64-apple-darwin/vendor/pf2e/source.json"
 tar -cJf "$bad_archive_dist/atlas-cli-aarch64-apple-darwin.tar.xz" -C "$bad_work" atlas-cli-aarch64-apple-darwin
 node "$repo_root/dev-tools/release/dist/src/cli/generate-release-manifest.js" v9.9.9 "$bad_archive_dist"
-if node "$repo_root/dev-tools/release/dist/src/cli/validate-release-assets.js" v9.9.9 "$bad_archive_dist" >/dev/null 2>&1; then
-  echo "archive validation accepted bundled runtime data" >&2
-  exit 1
-fi
+expect_asset_rejection "$bad_archive_dist" 'release archive contains runtime data that must not be bundled: atlas-cli-aarch64-apple-darwin.tar.xz:'
 
 bad_zip_dist="$tmp/bad-zip-dist"
 cp -R "$dist" "$bad_zip_dist"
 node "$repo_root/dev-tools/release/dist/tests/release-fixtures.js" bad-zip "$bad_zip_dist/atlas-cli-x86_64-pc-windows-msvc.zip"
 node "$repo_root/dev-tools/release/dist/src/cli/generate-release-manifest.js" v9.9.9 "$bad_zip_dist"
-if node "$repo_root/dev-tools/release/dist/src/cli/validate-release-assets.js" v9.9.9 "$bad_zip_dist" >/dev/null 2>&1; then
-  echo "archive validation accepted bundled runtime data in a zip" >&2
-  exit 1
-fi
+expect_asset_rejection "$bad_zip_dist" 'release archive contains runtime data that must not be bundled: atlas-cli-x86_64-pc-windows-msvc.zip:'
 
 printf 'release tool smoke tests passed\n'

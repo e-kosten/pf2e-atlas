@@ -54,18 +54,22 @@ it("restores reading mode and the selected Explore tab through Back and Forward"
   await waitFor(() => expect(screen.getByText("Explore: similar")).toBeVisible());
 });
 
-it("keeps its entire notice out of every Explore tab while preserving global status and reading mode", async () => {
+it("keeps its entire notice out of Versions and Similar while preserving global status and reading mode", async () => {
   const router = createAtlasRouter(
     createMemoryHistory({
       initialEntries: ["/records/items:seed?record_tab=versions"],
     }),
   );
   function Explore() {
-    const { setTab } = useRecordExploreLocation();
+    const { tab, setTab } = useRecordExploreLocation();
     return (
       <div>
-        <button onClick={() => setTab("versions")}>Versions</button>
-        <button onClick={() => setTab("similar")}>Similar</button>
+        <button aria-pressed={tab === "versions"} onClick={() => setTab("versions")}>
+          Versions
+        </button>
+        <button aria-pressed={tab === "similar"} onClick={() => setTab("similar")}>
+          Similar
+        </button>
       </div>
     );
   }
@@ -84,7 +88,9 @@ it("keeps its entire notice out of every Explore tab while preserving global sta
   expect(screen.getByText("Compact relationship notice")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Explore related records" }));
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Versions" })).toBeVisible(),
+    expect(
+      screen.getByRole("button", { name: "Versions", pressed: true }),
+    ).toBeVisible(),
   );
   expect(screen.queryByText("Compact relationship notice")).toBeNull();
   expect(
@@ -92,7 +98,9 @@ it("keeps its entire notice out of every Explore tab while preserving global sta
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Similar" }));
   await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Read document" })).toBeVisible(),
+    expect(
+      screen.getByRole("button", { name: "Similar", pressed: true }),
+    ).toBeVisible(),
   );
   expect(screen.queryByText("Compact relationship notice")).toBeNull();
   expect(

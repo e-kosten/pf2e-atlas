@@ -267,7 +267,7 @@ it("inserts only the current inline result between surrounding prose and restore
     await act(async () => pending.get("fi")!(inlinePage("fi", "Wrong result")));
     fireEvent.keyDown(textbox, { key: "Enter" });
     expect(markdownSource(textbox)).toBe(
-      "Before " + markdownRecordLink("Fire [Ward]", "spells:exact-key") + " after",
+      "Before [Fire \\[Ward\\]](record:spells:exact-key) after",
     );
     fireEvent.click(action("Undo"));
     expect(markdownSource(textbox)).toBe("Before [[fire  after");
@@ -340,7 +340,7 @@ it("keeps an earlier cached suggestion unavailable after the collection changes"
   }
 });
 
-it("expands each bound field in the same form and preserves its edit session", () => {
+it("expands each bound field in the same form and preserves its edit session", async () => {
   const save = vi.fn();
   render(
     <AtlasModal open title="Settings">
@@ -358,7 +358,7 @@ it("expands each bound field in the same form and preserves its edit session", (
   );
   for (const label of ["First", "Second"]) {
     const box = screen.getByRole("textbox", { name: label });
-    replaceMarkdown(box, "# Ambush");
+    replaceMarkdown(box, `# ${label} Ambush`);
     const expand = within(box.closest(".markdown-editor") as HTMLElement).getByRole(
       "button",
       { name: "Expand editor" },
@@ -366,12 +366,21 @@ it("expands each bound field in the same form and preserves its edit session", (
     fireEvent.click(expand);
     const dialog = screen.getByRole("dialog", { name: label });
     expect(within(dialog).getByRole("textbox", { name: label })).toBe(box);
-    fireEvent.submit(box.closest("form")!);
+    await act(async () => {
+      fireEvent.submit(box.closest("form")!);
+    });
     const collapse = within(dialog).getByRole("button", { name: "Collapse editor" });
     expect(collapse).toHaveFocus();
     fireEvent.click(collapse);
     expect(expand).toHaveFocus();
-    expect(markdownSource(box)).toBe("# Ambush");
+    expect(markdownSource(box)).toBe(`# ${label} Ambush`);
     expect(save).not.toHaveBeenCalled();
   }
+  fireEvent.submit(screen.getByRole("textbox", { name: "First" }).closest("form")!);
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledExactlyOnceWith({
+      first: "# First Ambush",
+      second: "# Second Ambush",
+    }),
+  );
 });

@@ -207,6 +207,11 @@ test("saved list entries remain usable when reference details cannot be checked"
     await list.getByRole("button", { name: `Remove ${name}` }).click();
     await page.getByRole("button", { name: "Remove", exact: true }).click();
     await expect(list.getByText(name, { exact: true })).toHaveCount(0);
+    const saved = await page.request.post(`/api/lists/${savedList.list_key}/filter`, {
+      data: {},
+    });
+    expect(saved.ok()).toBe(true);
+    expect((await saved.json()).items).toEqual([]);
   } finally {
     await page.request.delete(`/api/lists/${savedList.list_key}`);
   }
@@ -393,6 +398,7 @@ for (const section of [
       expect(part.owners).toEqual([
         { collection: "/items", identity: { Stable: "signalpulse00001" } },
       ]);
+    expect(part.navigation.passage).toBeDefined();
     expect(part.navigation.passage).not.toBeNull();
     await activate(
       dialog.getByRole("button", { name: "Choose sections", exact: true }),

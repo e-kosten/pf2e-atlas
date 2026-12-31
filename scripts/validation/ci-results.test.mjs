@@ -37,16 +37,21 @@ const flags = [
   "desktop",
   "windows-desktop",
 ];
-const selected = () =>
+const selected = (surfaces = flags, required = names) =>
   Object.fromEntries([
     [
       "changes",
       {
         result: "success",
-        outputs: Object.fromEntries(flags.map((key) => [key, "true"])),
+        outputs: Object.fromEntries(
+          flags.map((key) => [key, String(surfaces.includes(key))]),
+        ),
       },
     ],
-    ...names.map((name) => [name, { result: "success" }]),
+    ...names.map((name) => [
+      name,
+      { result: required.includes(name) ? "success" : "skipped" },
+    ]),
   ]);
 
 test("all selected surfaces must succeed, including every browser prerequisite", () => {
@@ -57,98 +62,40 @@ test("all selected surfaces must succeed, including every browser prerequisite",
       jobs[name].result = result;
       assert.throws(
         () => requireSelectedJobs(jobs),
-        undefined,
+        name === "changes" ? /selection/ : new RegExp(name),
         `${name}: ${result}`,
       );
     }
   }
 });
 
-test("UI and browser-only changes keep real-app browser gates without full Rust", () => {
-  for (const surfaces of [["web", "browser"], ["browser"]]) {
-    const jobs = selected();
-    jobs.changes.outputs = Object.fromEntries(
-      flags.map((key) => [key, String(surfaces.includes(key))]),
-    );
-    for (const name of [
-      "rust",
-      "windows",
-      "atlas-dev",
-      "desktop",
-      "windows-desktop",
-      "release-tools",
-      "embedding",
-      "workspace",
-      "repository-tooling",
-    ])
-      jobs[name].result = "skipped";
-    if (!surfaces.includes("web")) jobs["web-ui"].result = "skipped";
-    requireSelectedJobs(jobs);
-    jobs.browsers.result = "skipped";
-    assert.throws(() => requireSelectedJobs(jobs), /browsers/);
+function expectRequired(surfaces, required) {
+  requireSelectedJobs(selected(surfaces, required));
+  for (const name of required) {
+    const jobs = selected(surfaces, required);
+    jobs[name].result = "skipped";
+    assert.throws(() => requireSelectedJobs(jobs), new RegExp(name));
   }
-});
+}
 
-test("standalone developer changes require no frontend or browser job", () => {
-  const jobs = selected();
-  jobs.changes.outputs = Object.fromEntries(
-    flags.map((key) => [key, String(key === "dev")]),
-  );
-  for (const name of names)
-    jobs[name].result = name === "atlas-dev" ? "success" : "skipped";
-  requireSelectedJobs(jobs);
-  jobs["atlas-dev"].result = "skipped";
-  assert.throws(() => requireSelectedJobs(jobs), /atlas-dev/);
+const browserJobs = ["web-bundle", "browser-fixture", "browsers"];
+
+test("UI and browser-only changes keep real-app browser gates without full Rust", () => {
+  expectRequired(["web", "browser"], [...browserJobs, "web-ui"]);
+  expectRequired(["browser"], browserJobs);
 });
 
 test("tooling-only changes require native Windows cancellation without application gates", () => {
-  const jobs = selected();
-  jobs.changes.outputs = Object.fromEntries(
-    flags.map((key) => [key, String(key === "tooling")]),
-  );
-  for (const name of names)
-    jobs[name].result = ["windows", "repository-tooling"].includes(name)
-      ? "success"
-      : "skipped";
-  requireSelectedJobs(jobs);
-  jobs["windows"].result = "skipped";
-  assert.throws(() => requireSelectedJobs(jobs), /windows/);
+  expectRequired(["tooling"], ["windows", "repository-tooling"]);
 });
 
 test("core Rust changes require browser prerequisites, but CLI-only Rust does not", () => {
-  for (const browser of [true, false]) {
-    const jobs = selected();
-    jobs.changes.outputs = Object.fromEntries(
-      flags.map((key) => [
-        key,
-        String(key === "rust" || (browser && key === "browser")),
-      ]),
-    );
-    for (const name of [
-      "web-ui",
-      "atlas-dev",
-      "windows",
-      "desktop",
-      "windows-desktop",
-      "release-tools",
-      "embedding",
-      "workspace",
-      "repository-tooling",
-    ])
-      jobs[name].result = "skipped";
-    if (!browser)
-      for (const name of ["browser-fixture", "browsers"])
-        jobs[name].result = "skipped";
-    requireSelectedJobs(jobs);
-    jobs.rust.result = "skipped";
-    assert.throws(() => requireSelectedJobs(jobs), /rust/);
-  }
+  expectRequired(["rust", "browser"], [...browserJobs, "rust"]);
+  expectRequired(["rust"], ["web-bundle", "rust"]);
 });
 
 test("docs-only selection permits only skipped gates and rejects malformed flags", () => {
-  const jobs = selected();
-  jobs.changes.outputs = Object.fromEntries(flags.map((key) => [key, "false"]));
-  for (const name of names) jobs[name].result = "skipped";
+  const jobs = selected([], []);
   requireSelectedJobs(jobs);
   jobs.rust.result = "success";
   assert.throws(() => requireSelectedJobs(jobs), /rust/);
@@ -175,20 +122,16 @@ test("the production CLI enforces the selected gate results", () => {
   assert.match(failed.stderr, /browsers/);
 });
 
-test("dependency and native selection are independently enforced", () => {
+test("single-job selections require exactly their own gate", () => {
   for (const [surface, job] of [
+    ["dev", "atlas-dev"],
     ["audit", "repository-tooling"],
     ["corpus", "repository-tooling"],
     ["desktop", "desktop"],
     ["windows-desktop", "windows-desktop"],
     ["windows", "windows"],
   ]) {
-    const jobs = selected();
-    jobs.changes.outputs = Object.fromEntries(
-      flags.map((key) => [key, String(key === surface)]),
-    );
-    for (const name of names)
-      jobs[name].result = name === job ? "success" : "skipped";
+    const jobs = selected([surface], [job]);
     requireSelectedJobs(jobs);
     for (const result of ["failure", "cancelled", "skipped"]) {
       jobs[job].result = result;
@@ -221,6 +164,12 @@ test("grouped checks must run exactly their selected steps", () => {
       { windows: "true", release: "true" },
       ["storage", "publication", "release"],
     ],
+    [
+      "windows",
+      ["storage", "publication", "cancellation", "release"],
+      { tooling: "true" },
+      ["cancellation"],
+    ],
   ]) {
     const steps = Object.fromEntries(
       ids.map((id) => [
@@ -229,6 +178,16 @@ test("grouped checks must run exactly their selected steps", () => {
       ]),
     );
     requireSelectedSteps(name, selection, steps);
+    for (const id of ids.filter((step) => !chosen.includes(step))) {
+      assert.throws(
+        () =>
+          requireSelectedSteps(name, selection, {
+            ...steps,
+            [id]: { outcome: "success" },
+          }),
+        new RegExp(id),
+      );
+    }
     for (const id of chosen) {
       for (const outcome of ["failure", "skipped", "cancelled", undefined]) {
         assert.throws(

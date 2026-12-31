@@ -571,8 +571,16 @@ fn unchosen_skills_remain_available_as_substitutes() {
         .iter()
         .find(|g| g.rank_options().len() == 2 && g.rank_options().next().unwrap().picks == 1)
         .unwrap();
+    let original = ["Arcana", "Nature", "Occultism", "Religion"];
     let mut options = choice.rank_options();
     let base = options.next().unwrap();
+    assert_eq!(
+        base.effects
+            .iter()
+            .map(|b| b.effect.subject.clone())
+            .collect::<Vec<_>>(),
+        original.map(|skill| named_skill(skill).unwrap())
+    );
     let substitute = options.next().unwrap();
     let mut names = std::collections::BTreeSet::new();
     for b in &substitute.effects {
@@ -581,24 +589,33 @@ fn unchosen_skills_remain_available_as_substitutes() {
         };
         for member in b.members {
             assert!(names.insert(&member.name));
-            let subject = named_skill(&member.name).unwrap();
-            let mut expected = base
-                .effects
-                .iter()
-                .filter(|p| p.effect.subject != subject)
-                .map(|p| prior(&p.effect.subject, GrantComparison::AtLeast, Ranked(Trained)))
+            assert_ne!(member.name, "Intimidation");
+            let expected = original
+                .into_iter()
+                .enumerate()
+                .filter(|(_, skill)| *skill != member.name)
                 .collect::<Vec<_>>();
-            for guard in guards {
+            assert_eq!(guards.len(), expected.len(), "{}", member.name);
+            for (guard, (i, skill)) in guards.iter().zip(expected) {
                 let ActivationCondition::All(tests) = guard else {
-                    panic!()
+                    panic!("expected a choice and prior rank for {skill}")
                 };
-                assert!(matches!(
-                    tests.first(),
-                    Some(ActivationCondition::Test(GuardTest::Choice { .. }))
-                ));
-                expected.remove(expected.iter().position(|g| g == &tests[1]).unwrap());
+                let [ActivationCondition::Test(choice), rank] = tests.as_slice() else {
+                    panic!("unexpected guard for {skill}: {tests:?}")
+                };
+                assert!(
+                    matches!(choice,
+                        GuardTest::Choice { producer: 3, option, value, .. }
+                        if *option == i && value == &skill.to_ascii_lowercase()
+                    ),
+                    "wrong source choice for {skill}: {choice:?}"
+                );
+                let subject = named_skill(skill).unwrap();
+                assert_eq!(
+                    *rank,
+                    prior(&subject, GrantComparison::AtLeast, Ranked(Trained))
+                );
             }
-            assert!(expected.is_empty());
         }
     }
     assert_eq!(names.len(), 15);

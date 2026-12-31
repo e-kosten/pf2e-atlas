@@ -167,35 +167,37 @@ mod tests {
             .unwrap();
         let current = fixture.worker.encounter(&encounter.encounter_key).unwrap();
         let subject = &current.participants[1];
-        let definition = super::super::conditions::modeled_condition_by_rule(
-            super::super::conditions::ConditionRule::Concealed,
-        )
-        .unwrap();
-        fixture
-            .worker
-            .add_encounter_participant_condition(
-                &encounter.encounter_key,
-                &subject.participant_key,
-                AddEncounterParticipantConditionRequest {
-                    expected_reference_revision: None,
-                    request_id: "concealed".into(),
-                    expected_encounter_revision: current.revision,
-                    event_intent: Default::default(),
-                    decisions: Default::default(),
-                    condition_ref: Some(definition.condition_ref.into()),
-                    name: None,
-                    value: None,
-                    source_participant_key: None,
-                    scope: Default::default(),
-                    extra_action: Default::default(),
-                    immunity_override: false,
-                    parameters: Default::default(),
-                    origin: None,
-                    duration: None,
-                    note: None,
-                },
-            )
-            .unwrap();
+        use super::super::conditions::ConditionRule;
+        let add_condition = |participant_key: &str, rule: ConditionRule, value| {
+            let current = fixture.worker.encounter(&encounter.encounter_key).unwrap();
+            let definition = super::super::conditions::modeled_condition_by_rule(rule).unwrap();
+            fixture
+                .worker
+                .add_encounter_participant_condition(
+                    &encounter.encounter_key,
+                    participant_key,
+                    AddEncounterParticipantConditionRequest {
+                        expected_reference_revision: None,
+                        request_id: format!("attack-hint-{rule:?}"),
+                        expected_encounter_revision: current.revision,
+                        condition_ref: Some(definition.condition_ref.into()),
+                        value,
+                        name: None,
+                        event_intent: Default::default(),
+                        decisions: Default::default(),
+                        source_participant_key: None,
+                        scope: Default::default(),
+                        extra_action: Default::default(),
+                        immunity_override: false,
+                        parameters: Default::default(),
+                        origin: None,
+                        duration: None,
+                        note: None,
+                    },
+                )
+                .unwrap();
+        };
+        add_condition(&subject.participant_key, ConditionRule::Concealed, None);
         let current = fixture.worker.encounter(&encounter.encounter_key).unwrap();
         let actor = &current.participants[0];
         let RecordBodyView::Creature(body) = &actor.presentation.as_ref().unwrap().body else {
@@ -249,39 +251,9 @@ mod tests {
                 },
             )
             .unwrap();
-        for rule in [
-            super::super::conditions::ConditionRule::Frightened,
-            super::super::conditions::ConditionRule::Blinded,
-        ] {
-            let current = fixture.worker.encounter(&encounter.encounter_key).unwrap();
-            let definition = super::super::conditions::modeled_condition_by_rule(rule).unwrap();
-            fixture
-                .worker
-                .add_encounter_participant_condition(
-                    &encounter.encounter_key,
-                    &roll.participant_key,
-                    AddEncounterParticipantConditionRequest {
-                        expected_reference_revision: None,
-                        request_id: format!("attack-hint-{rule:?}"),
-                        expected_encounter_revision: current.revision,
-                        condition_ref: Some(definition.condition_ref.into()),
-                        value: (rule == super::super::conditions::ConditionRule::Frightened)
-                            .then_some(2),
-                        name: None,
-                        event_intent: Default::default(),
-                        decisions: Default::default(),
-                        source_participant_key: None,
-                        scope: Default::default(),
-                        extra_action: Default::default(),
-                        immunity_override: false,
-                        parameters: Default::default(),
-                        origin: None,
-                        duration: None,
-                        note: None,
-                    },
-                )
-                .unwrap();
-        }
+        assert_eq!(baseline.attacks[0].modifier, 12);
+        add_condition(&roll.participant_key, ConditionRule::Frightened, Some(2));
+        add_condition(&roll.participant_key, ConditionRule::Blinded, None);
         let mut roll = roll;
         let options = fixture
             .worker
@@ -324,11 +296,14 @@ mod tests {
             .selection
             .address
             .source_fingerprint = Some("wrong-source".into());
-        assert!(
+        assert_eq!(
             fixture
                 .worker
                 .roll_encounter_strike(&encounter.encounter_key, invalid_source)
-                .is_err()
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
         );
         let original = fixture
             .worker

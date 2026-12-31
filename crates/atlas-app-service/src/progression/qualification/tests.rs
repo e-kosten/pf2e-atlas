@@ -1,15 +1,12 @@
 use super::*;
-use crate::progression::{PAGE_SIZE, access, graph, graph_preparation, path_page};
+use crate::progression::{PAGE_SIZE, access, graph, open_graph_fixture, path_page};
 use atlas_app_model::{
     ProgressionAccessPoolKind, ProgressionConnectionScope, ProgressionPathDirection,
     ProgressionRequirementCoverage,
 };
 use atlas_domain::Attribute;
 use atlas_domain::ProficiencyRank;
-use atlas_search::{
-    GetRecordsRequest,
-    test_support::{input, open_input_fixture, record},
-};
+use atlas_search::{GetRecordsRequest, test_support::record};
 use serde_json::{Value, json};
 
 fn any(path: &str, children: Vec<Requirement>) -> Requirement {
@@ -46,15 +43,14 @@ fn missing_wording_preserves_the_group_and_its_independent_policy() {
             requirement("missing", Fact::Unavailable {}),
         ],
     );
-    for policy in [Policy::Applies, Policy::Unresolved] {
+    for (policy, disposition) in [
+        (Policy::Applies, Disposition::Applicable),
+        (Policy::Unresolved, Disposition::Conditional),
+    ] {
         assert_eq!(
             residual(policy, vec![group.clone()]),
             Residual::Incomplete {
-                disposition: if policy == Policy::Applies {
-                    Disposition::Applicable
-                } else {
-                    Disposition::Conditional
-                },
+                disposition,
                 requirements: vec![group.clone()]
             }
         );
@@ -89,6 +85,8 @@ fn guarded_substitution_displays_the_original_threshold_and_cites_the_provider()
         &key,
     );
     let group = &changed;
+    assert!(matches!(group.body, Fact::AnyOf { .. }));
+    assert_eq!(group.children().len(), 2);
     assert_eq!(
         group.label,
         "Master in Crafting, or master in Survival if you’re a ranger"
@@ -96,6 +94,7 @@ fn guarded_substitution_displays_the_original_threshold_and_cites_the_provider()
     assert_eq!(group.children()[0], skill);
     let branch = &group.children()[1];
     assert!(matches!(branch.body, Fact::AllOf { .. }));
+    assert_eq!(branch.children().len(), 2);
     assert!(
         matches!(&branch.children()[0].body,Fact::Proficiency{subject:ProficiencySubject::Skill{name},minimum:ProficiencyRank::Master,..} if name=="Survival")
     );
@@ -215,41 +214,38 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
     let mut previous_rank = training.clone();
     previous_rank["value"] = json!(2);
     previous_rank["predicate"] = json!(["skill:intimidation:rank:1"]);
-    for (i, rules) in [
-        json!([training, grant]),
-        json!([grant, training]),
-        json!([optional, grant]),
-        json!([training, delayed]),
-        json!([training, unbound]),
-        json!([unrelated, grant]),
-        json!([previous_rank, training, grant]),
+    let cases = [
+        (json!([training, grant]), Some(0)),
+        (json!([grant, training]), Some(1)),
+        (json!([optional, grant]), None),
+        (json!([training, delayed]), None),
+        (json!([training, unbound]), None),
+        (json!([unrelated, grant]), None),
+        (json!([previous_rank, training, grant]), Some(1)),
+    ];
+    for (i, (rules, _)) in cases.iter().enumerate() {
+        records.push(feat(
+            &format!("training{i:08}"),
+            &format!("Skill grant {i}"),
+            &[],
+            "",
+            &[],
+            rules.clone(),
+        ));
+    }
+    records.push(feat(
+        "trainingLinked01",
+        "Skill grant from description",
+        &[],
+        "<p>You are trained in Intimidation and gain the @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] skill feat.</p>",
+        &[],
         json!([
             {"key":"ChoiceSet","flag":"skill","choices":[{"value":"arcana","label":"Arcana"},{"value":"nature","label":"Nature"}]},
             {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","value":1},
             grant
         ]),
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        records.push(feat(
-            &format!("training{i:08}"),
-            &format!("Skill grant {i}"),
-            &[],
-            if i==7 {"<p>You are trained in Intimidation and gain the @UUID[Compendium.pf2e.feats-srd.Item.Intimidating Glare] skill feat.</p>"} else {""},
-            &[],
-            rules,
-        ));
-    }
-    let mut input = input(records, false);
-    input.context.reference_preparation = Some(graph_preparation());
-    let preparation_hash = input.context.preparation_sha256().unwrap();
-    for record in &mut input.records {
-        record
-            .preparation_context_hash
-            .clone_from(&preparation_hash);
-    }
-    let (reader, _artifact) = open_input_fixture(input).unwrap();
+    ));
+    let (reader, _artifact) = open_graph_fixture(records);
     let key = |id| RecordKey::parse(&format!("feats-srd:{id}")).unwrap();
     let summary = |key| {
         reader
@@ -358,7 +354,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             })
             .unwrap()
     };
-    let linked = occurrence("feats-srd:training00000007")
+    let linked = occurrence("feats-srd:trainingLinked01")
         .qualification
         .as_ref()
         .unwrap();
@@ -369,10 +365,7 @@ fn waivers_retained_prerequisites_and_triggers_agree_on_existing_reads() {
             .iter()
             .any(|e| e.location.field == "/system/description/value")
     );
-    for (i, field) in [Some(0), Some(1), None, None, None, None, Some(1)]
-        .into_iter()
-        .enumerate()
-    {
+    for (i, (_, field)) in cases.into_iter().enumerate() {
         let qualification = occurrence(&format!("feats-srd:training{i:08}"))
             .qualification
             .as_ref()

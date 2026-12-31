@@ -198,9 +198,17 @@ describe("frontend build provenance", () => {
 
   it.each(["missing", "invalid"])("rejects %s build receipt", (operation) => {
     beginBuild()();
-    if (operation === "missing") rmSync(join(dist(), "build-provenance.json"));
-    else write("web/atlas-ui/dist/build-provenance.json", '{"version":0}\n');
-    expect(() => verifyFrontendBuild(root)).toThrow();
+    if (operation === "missing") {
+      rmSync(join(dist(), "build-provenance.json"));
+      expect(() => verifyFrontendBuild(root)).toThrow("ENOENT");
+    } else {
+      const receipt = verifyFrontendBuild(root);
+      write(
+        "web/atlas-ui/dist/build-provenance.json",
+        JSON.stringify({ ...receipt, version: 0 }),
+      );
+      expect(() => verifyFrontendBuild(root)).toThrow("build receipt is invalid");
+    }
   });
 
   it("rejects API sidecar tampering even with a rewritten asset digest", () => {
@@ -262,7 +270,7 @@ describe("frontend build provenance", () => {
     const previous = env[key];
     try {
       const local = frontendInputIdentity(root);
-      env[key] = "changed";
+      env[key] = previous === "changed" ? "another" : "changed";
       expect(frontendInputIdentity(root)).not.toBe(local);
     } finally {
       if (previous === undefined) delete env[key];

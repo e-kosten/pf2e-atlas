@@ -143,11 +143,12 @@ fn pending_vector_survives_reopen_without_mutating_published_values() {
         &input,
     )
     .unwrap();
+    let error = publication
+        .stage_inferred(&model, &[(&descriptor, unit.vector.as_slice())])
+        .unwrap_err();
     assert!(
-        publication
-            .stage_inferred(&model, &[(&descriptor, unit.vector.as_slice())])
-            .is_err(),
-        "selected cached bytes cannot change within an attempt"
+        error.to_string().contains("already selected native value"),
+        "{error}"
     );
     {
         let maintenance = owner
@@ -158,16 +159,17 @@ fn pending_vector_survives_reopen_without_mutating_published_values() {
             .unwrap();
         maintenance.publish(|_| Ok::<_, IndexError>(())).unwrap();
     }
+    let error = publication.publish().unwrap_err();
     assert!(
-        publication.publish().is_err(),
-        "a prepared publication cannot activate over a different generation"
+        error.to_string().contains("stale workspace revision"),
+        "{error}"
     );
     assert!(!recover_reference_publication(&owner, TEST_WORKSPACE_SCHEMA_VERSION).unwrap());
     let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    assert!(
-        !reused_fixture_values(&read, &model, std::slice::from_ref(&descriptor))
-            .unwrap()
-            .is_empty()
+    assert_eq!(
+        reused_fixture_values(&read, &model, std::slice::from_ref(&descriptor)).unwrap()
+            [&descriptor.input_sha256],
+        replacement
     );
     let reader = SqliteIndexReader::from_session(read).unwrap();
     assert_eq!(
@@ -210,30 +212,51 @@ fn published_reuse_rejects_token_mismatches_and_ignores_malformed_pending() {
     let workspace = initialize_workspace(&path).unwrap();
     let mut wrong = prepared.clone();
     wrong.token_count += 1;
+    let error = reused_fixture_values(
+        &workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap(),
+        model,
+        &[wrong],
+    )
+    .unwrap_err();
     assert!(
-        reused_fixture_values(
-            &workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap(),
-            model,
-            &[wrong]
-        )
-        .is_err()
+        matches!(error, IndexError::ReferenceRepairRequired(ref message) if message.contains("token count mismatch")),
+        "{error}"
     );
+
+    let mut pending = prepared.clone();
+    pending.input_sha256 = crate::codec::sha256(b"pending only");
     let write = workspace.write(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    stage_fixture_values(&write, model, &[(&prepared, &unit.vector)]).unwrap();
-    write
-        .connection()
-        .execute(
-            "UPDATE pending_embedding_values SET vector_hash=zeroblob(32)",
-            [],
-        )
-        .unwrap();
+    stage_fixture_values(
+        &write,
+        model,
+        &[(&prepared, &unit.vector), (&pending, &unit.vector)],
+    )
+    .unwrap();
+    write.commit().unwrap();
+    {
+        let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
+        assert_eq!(
+            reused_fixture_values(&read, model, std::slice::from_ref(&pending)).unwrap()
+                [&pending.input_sha256],
+            unit.vector
+        );
+    }
+    let write = workspace.write(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
+    assert_eq!(
+        write
+            .connection()
+            .execute(
+                "UPDATE pending_embedding_values SET vector_hash=zeroblob(32)",
+                []
+            )
+            .unwrap(),
+        2
+    );
     write.commit().unwrap();
     let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    assert_eq!(
-        reused_fixture_values(&read, model, std::slice::from_ref(&prepared)).unwrap()
-            [&prepared.input_sha256],
-        unit.vector
-    );
+    let reused = reused_fixture_values(&read, model, &[pending, prepared.clone()]).unwrap();
+    assert_eq!(reused.len(), 1);
+    assert_eq!(reused[&prepared.input_sha256], unit.vector);
     // The corrupt pending computation does not invalidate the intact publication.
     validate_artifact(&path).unwrap();
 }
@@ -348,13 +371,15 @@ fn publication_updates_native_values_and_retains_attribution_per_occurrence() {
         .location;
     drop(reader);
     let c = rusqlite::Connection::open(&path).unwrap();
-    let ids = c
-        .prepare("SELECT unit_id,location_id FROM semantic_units ORDER BY unit_id")
-        .unwrap()
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
+    let unit_locations = |c: &rusqlite::Connection| {
+        c.prepare("SELECT unit_id,location_id FROM semantic_units ORDER BY unit_id")
+            .unwrap()
+            .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap()
+    };
+    let ids = unit_locations(&c);
     let model = &input.context.search_profiles[0];
     let table = crate::schema::native_vector_table(model).unwrap();
     let blocks: usize = c
@@ -373,13 +398,7 @@ fn publication_updates_native_values_and_retains_attribution_per_occurrence() {
     }
     publish_input(&path, &input).unwrap();
     let c = rusqlite::Connection::open(&path).unwrap();
-    let after = c
-        .prepare("SELECT unit_id,location_id FROM semantic_units ORDER BY unit_id")
-        .unwrap()
-        .query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))
-        .unwrap()
-        .collect::<Result<Vec<_>, _>>()
-        .unwrap();
+    let after = unit_locations(&c);
     assert_eq!(
         ids.iter().map(|(id, _)| id).collect::<Vec<_>>(),
         after.iter().map(|(id, _)| id).collect::<Vec<_>>()
@@ -413,8 +432,12 @@ fn publication_updates_native_values_and_retains_attribution_per_occurrence() {
         .unwrap()
         .into_iter()
         .find(|hit| hit.location.unit_id == old_passage.unit_id)
-        .unwrap()
-        .location;
+        .unwrap();
+    assert!(
+        new_passage.distance.abs() < 1e-6,
+        "the changed passage must use the new vector"
+    );
+    let new_passage = new_passage.location;
     assert_eq!(new_passage.record, old_passage.record);
     assert_eq!(new_passage.owners, old_passage.owners);
     assert_eq!(new_passage.field, old_passage.field);

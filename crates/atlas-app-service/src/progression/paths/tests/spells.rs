@@ -28,18 +28,10 @@ fn graph(
     key: &str,
     direction: ProgressionPathDirection,
 ) -> Box<ProgressionDecisionsView> {
-    let ProgressionResult::Graph { page, .. } = atlas.record(
-        key,
-        None,
-        ProgressionRead::Graph {
-            direction,
-            offset: 0,
-            scope: None,
-        },
-    ) else {
-        unreachable!()
-    };
-    page.decisions.unwrap_or_default()
+    atlas
+        .graph(key, None, direction)
+        .decisions
+        .unwrap_or_default()
 }
 
 fn reverse(atlas: &Atlas, entry: &ProgressionAccessEntryView, provider: &str, notes: &[String]) {
@@ -159,14 +151,12 @@ fn lasting_spell_targets_match_both_directions_and_qualified_visits() {
                 assert_eq!(route.target, entry.navigation.record_key);
                 assert_eq!(route.evidence.len(), if trigger { 2 } else { 1 });
                 assert!(route.evidence.iter().all(|e| e.navigation.is_some()));
-                if seen.is_empty() {
+                let requires_learning = entry.qualifications.iter().any(|q| q == LEARNED);
+                if seen.is_empty() || (requires_learning && learned.is_empty()) {
                     reverse(&atlas, entry, provider, &rules);
                 }
                 assert!(seen.insert(route.target.clone()));
-                if entry.qualifications.iter().any(|q| q == LEARNED) {
-                    if learned.is_empty() {
-                        reverse(&atlas, entry, provider, &rules);
-                    }
+                if requires_learning {
                     learned.insert(route.target.clone());
                 }
             }
@@ -226,22 +216,8 @@ fn finder_routes_use_the_actual_destination_in_both_directions() {
         .find(|l| l.title == "Elf feats")
         .unwrap();
     assert_eq!(feats.option_count, Some(50));
-    let ProgressionSubject::Pool { key } = &feats.subject else {
-        panic!()
-    };
-    let ProgressionSubjectResult::ChoiceOverview {
-        options: Some(page),
-        ..
-    } = atlas
-        .subject(
-            key,
-            feats.visit_scope.as_deref(),
-            ProgressionSubjectRead::ChoiceOverview {},
-        )
-        .unwrap()
-    else {
-        panic!()
-    };
+    assert!(matches!(feats.subject, ProgressionSubject::Pool { .. }));
+    let (_, page) = atlas.pool(feats);
     let elven_lore = page
         .entries
         .iter()

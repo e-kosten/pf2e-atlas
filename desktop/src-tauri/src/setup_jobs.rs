@@ -199,6 +199,19 @@ mod tests {
             })
             .unwrap();
         let old_token = old.token();
+        for stale in [
+            Attempt {
+                generation: 2,
+                ..attempt
+            },
+            Attempt { id: 3, ..attempt },
+        ] {
+            assert!(matches!(
+                owner.cancel(CancelBy::Bootstrap(stale)),
+                Cancellation::Rejected
+            ));
+            assert!(owner.running(old_token));
+        }
         assert!(owner.claim(Identity::Ordinary(attempt)).is_err());
         assert!(matches!(
             owner.cancel(CancelBy::Bootstrap(attempt)),
@@ -264,12 +277,19 @@ mod tests {
                 .stdout(Stdio::null())
                 .spawn()
                 .unwrap();
+            let cancel = || {
+                assert!(matches!(
+                    owner.cancel(CancelBy::Bootstrap(attempt)),
+                    Cancellation::Accepted
+                ))
+            };
             if cancel_before_attachment {
-                owner.cancel(CancelBy::Bootstrap(attempt));
+                cancel();
             }
             job.attach(child.stdin.take().unwrap());
             if !cancel_before_attachment {
-                owner.cancel(CancelBy::Bootstrap(attempt));
+                assert!(lock(&owner.0).active.as_ref().unwrap().pipe.is_some());
+                cancel();
             }
             assert!(lock(&owner.0).active.as_ref().unwrap().pipe.is_none());
             assert!(child.wait().unwrap().success());

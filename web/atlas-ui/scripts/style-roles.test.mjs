@@ -3,16 +3,22 @@ import test from "node:test";
 import { roleViolations, withoutFallback, cssVariableUse } from "./style-roles.mjs";
 
 const check = (source) => roleViolations("src/feature.tsx", source);
+
+function expectViolation(violations, expected) {
+  assert.equal(violations.length, 1);
+  assert.match(violations[0], expected);
+}
+
 test("reject direct action ink, including icons and multiline CSS", () => {
-  assert.match(
-    check("\n<Check style={{ color: token.colorPrimary }} />")[0],
+  expectViolation(
+    check("\n<Check style={{ color: token.colorPrimary }} />"),
     /feature.tsx:2: token.colorPrimary/,
   );
-  assert.equal(check("<Icon stroke={p.action.fill} />").length, 1);
-  assert.equal(check('<Icon fill="var(--action-fill)" />').length, 1);
-  assert.equal(
-    roleViolations("a.css", "a {\n outline: 2px solid\n var(--action-fill); }").length,
-    1,
+  expectViolation(check("<Icon stroke={p.action.fill} />"), /p\.action\.fill/);
+  expectViolation(check('<Icon fill="var(--action-fill)" />'), /--action-fill/);
+  expectViolation(
+    roleViolations("a.css", "a {\n outline: 2px solid\n var(--action-fill); }"),
+    /a\.css:2: --action-fill/,
   );
   assert.deepEqual(check("<Icon style={{color: token.colorPrimaryText}} />"), []);
   assert.deepEqual(
@@ -24,11 +30,11 @@ test("reject direct action ink, including icons and multiline CSS", () => {
   );
 });
 test("flag generic palette repairs while allowing unrelated providers and normal buttons", () => {
-  assert.equal(
+  expectViolation(
     check(
       "<ConfigProvider theme={{components:{Segmented:{itemSelectedBg: token.colorBgBase}}}}/>",
-    ).length,
-    1,
+    ),
+    /itemSelectedBg .*atlasTheme/,
   );
   assert.deepEqual(
     check(
@@ -42,7 +48,14 @@ test("flag generic palette repairs while allowing unrelated providers and normal
     roleViolations("src/features/encounters/EncounterRecoveryModal.tsx", example),
     [],
   );
-  assert.equal(check(example).length, 1);
+  expectViolation(check(example), /rowSelectedBg/);
+  expectViolation(
+    roleViolations(
+      "src/features/encounters/EncounterRecoveryModal.tsx",
+      example.replace("colorBgContainer", "colorBgBase"),
+    ),
+    /rowSelectedBg/,
+  );
 });
 test("the light fallback exemption ends at its root declarations", () => {
   const source = ":root {\n  --label: #abc;\n  color: #bad;\n}\na{color:#def}";
@@ -50,6 +63,7 @@ test("the light fallback exemption ends at its root declarations", () => {
   assert.doesNotMatch(checked, /#abc/);
   assert.match(checked, /#bad/);
   assert.match(checked, /#def/);
+  assert.equal(checked.indexOf("#def"), source.indexOf("#def"));
   assert.equal(withoutFallback("another.css", source), source);
 });
 
@@ -64,28 +78,31 @@ test("check complete rarity names including typos, without treating interpolatio
 
 test("keep neutral raised selection in the theme while permitting geometry", () => {
   const style = (s) => roleViolations("src/example.css", s);
-  assert.match(
-    style(".ant-segmented-item-selected {background: var(--action-fill)}")[0],
+  expectViolation(
+    style(".ant-segmented-item-selected {background: var(--action-fill)}"),
     /example.css:1: Segmented/,
   );
-  assert.equal(
-    style(".atlas-segmented label:has(input:checked) { box-shadow: none }").length,
-    1,
+  expectViolation(
+    style(".atlas-segmented label:has(input:checked) { box-shadow: none }"),
+    /Segmented/,
   );
   assert.deepEqual(style(".ant-segmented-item-label {width:40px}"), []);
   assert.deepEqual(style(".ant-segmented-thumb {transition: none}"), []);
-  assert.equal(
-    check('import {darkNeutralRamp as stops} from "../themeDefinitions"').length,
-    1,
+  expectViolation(
+    check('import {darkNeutralRamp as stops} from "../themeDefinitions"'),
+    /darkNeutralRamp/,
   );
   assert.deepEqual(check('import type {AtlasPalette} from "../themeDefinitions"'), []);
 });
 test("check the Segmented owner without confusing unrelated item styles", () => {
-  assert.match(
-    check('<Segmented styles={{item:{background:"var(--action-fill)"}}}/>')[0],
+  expectViolation(
+    check('<Segmented styles={{item:{background:"var(--action-fill)"}}}/>'),
     /feature.tsx:1: background .*shared neutral Segmented/,
   );
-  assert.equal(check("const components={Segmented:{itemSelectedBg:fill}}").length, 1);
+  expectViolation(
+    check("const components={Segmented:{itemSelectedBg:fill}}"),
+    /itemSelectedBg .*shared neutral Segmented/,
+  );
   assert.deepEqual(
     check(
       "const components={Menu:{itemSelectedBg:fill}}; <Segmented styles={{item:{width:40}}}/>",
@@ -96,11 +113,11 @@ test("check the Segmented owner without confusing unrelated item styles", () => 
 });
 test("namespace imports can access roles without picking raw palette stops", () => {
   const imported = 'import * as palette from "../themeDefinitions";\n';
-  assert.match(
-    check(imported + "palette.darkNeutralRamp.surface")[0],
+  expectViolation(
+    check(imported + "palette.darkNeutralRamp.surface"),
     /feature.tsx:2: darkNeutralRamp/,
   );
-  assert.match(check(imported + 'palette["darkNeutralRamp"]')[0], /semantic role/);
+  expectViolation(check(imported + 'palette["darkNeutralRamp"]'), /semantic role/);
   assert.deepEqual(check(imported + "palette.atlasPalettes.light"), []);
 });
 test("palette stops are ordered, unique and used through valid roles", () => {
@@ -115,18 +132,19 @@ test("palette stops are ordered, unique and used through valid roles", () => {
     [],
   );
   assert.match(validate(scale.replace("#eeeeee", "#111111"))[0], /light to dark/);
+  expectViolation(validate(scale.replace('"#eeeeee",', "")), /stop inventory/);
   assert.match(
     validate(scale.replace("#eeeeee", "#FFFFFF")).join(" "),
     /reuse the original/,
   );
-  assert.match(validate('const chip="#abcdab"')[0], /functional accent/);
+  expectViolation(validate('const chip="#abcdab"'), /functional accent/);
   assert.deepEqual(
     validate('const atlasPalettes={light:{focus:"#123456",hp:{temporary:"#567890"}}}'),
     [],
   );
-  assert.match(
-    validate('const atlasPalettes={dark:{hp:{missing:"#123456"}}}')[0],
+  expectViolation(
+    validate('const atlasPalettes={dark:{hp:{missing:"#123456"}}}'),
     /functional accent/,
   );
-  assert.match(validate("const chip=neutral[14]")[0], /valid palette stop/);
+  expectViolation(validate("const chip=neutral[14]"), /valid palette stop/);
 });

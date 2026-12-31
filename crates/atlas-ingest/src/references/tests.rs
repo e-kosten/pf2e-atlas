@@ -298,8 +298,22 @@ fn family_abilities_reuse_the_actual_body_with_authored_placeholders_and_custom_
             .iter()
             .find(|field| field.locator.field == "/system/description/value")
             .unwrap();
-        assert!(body.html.as_ref().unwrap().contains("0"));
-        assert!(!body.interactions.is_empty());
+        use atlas_record::source_content::ContentInteractionKind;
+        assert!(body.html.as_ref().unwrap().contains('0'));
+        assert!(
+            body.interactions.iter().any(|interaction| matches!(
+                &interaction.kind, ContentInteractionKind::Damage { formula, .. }
+                if formula == "(0)[bludgeoning]"
+            )),
+            "{name} lost its authored zero-damage placeholder"
+        );
+        assert!(
+            body.interactions.iter().any(|interaction| matches!(
+                &interaction.kind, ContentInteractionKind::Check { statistic, .. }
+                if statistic.as_deref() == Some("fortitude")
+            )),
+            "{name} lost its authored Fortitude check"
+        );
         assert!(
             body.html
                 .as_ref()
@@ -409,7 +423,11 @@ fn source_free_publication_reuses_actual_record_and_preserves_attribution() {
     else {
         panic!("expected prepared weapon specialization")
     };
-    assert!(!content.text.starts_with("Spoken by"));
+    assert!(
+        content
+            .text
+            .starts_with("The target takes 1d6 persistent bleed damage.")
+    );
     assert_eq!(
         language.provenance.source_file.as_deref(),
         Some("data/languages.json")
@@ -425,30 +443,25 @@ fn source_free_publication_reuses_actual_record_and_preserves_attribution() {
             .iter()
             .any(|id| id == "pf2etools-formatting")
     );
-    assert_eq!(language.permission.body_grants, grant_uses(&["ORC".into()]));
+    let functional = ReferenceGrantUse {
+        license: "ORC".into(),
+        scope: ReferenceGrantScope::FunctionalContent,
+    };
+    let descriptive = ReferenceGrantUse {
+        license: "CUP".into(),
+        scope: ReferenceGrantScope::DescriptiveReferences,
+    };
+    assert_eq!(
+        language.permission.body_grants,
+        std::slice::from_ref(&functional)
+    );
     assert_eq!(
         language.permission.label_grants,
-        grant_uses(&["CUP".into()])
+        std::slice::from_ref(&descriptive)
     );
     let shadowtongue = fixture.entry("language:shadowtongue");
-    assert!(
-        shadowtongue
-            .permission
-            .body_grants
-            .contains(&ReferenceGrantUse {
-                license: "ORC".into(),
-                scope: ReferenceGrantScope::FunctionalContent
-            })
-    );
-    assert!(
-        shadowtongue
-            .permission
-            .body_grants
-            .contains(&ReferenceGrantUse {
-                license: "CUP".into(),
-                scope: ReferenceGrantScope::DescriptiveReferences
-            })
-    );
+    assert!(shadowtongue.permission.body_grants.contains(&functional));
+    assert!(shadowtongue.permission.body_grants.contains(&descriptive));
     fs::rename(
         &fixture.source,
         fixture.directory.path().join("source-offline"),
@@ -654,21 +667,26 @@ fn pinned_source_all_approved_standalone_policies_are_readable() {
     }
     let notices = &inputs.reference_notices().notices;
     let resolver = SourceReferenceIndex::default();
+    let mut mapped = 0;
     let mut prepared = 0;
     for authored in reference_definitions()
         .iter()
         .filter(|entry| !entry.excluded)
     {
         let entry = builder.entry(authored, &resolver, notices).unwrap();
-        if authored.record_key.is_some() {
+        if let Some(target) = authored.record_key {
+            mapped += 1;
             assert_eq!(
                 entry.availability,
                 ReferenceAvailability::Available,
                 "{}",
                 entry.key
             );
-            assert!(
-                matches!(entry.backing, ReferenceBacking::Record { .. }),
+            assert_eq!(
+                entry.backing,
+                ReferenceBacking::Record {
+                    key: target.parse().unwrap()
+                },
                 "{}",
                 entry.key
             );
@@ -700,6 +718,7 @@ fn pinned_source_all_approved_standalone_policies_are_readable() {
             prepared += 1;
         }
     }
+    assert_eq!(mapped, 62, "pinned record-backed definitions");
     assert_eq!(
         prepared, 116,
         "88 base bodies +24 speaker payloads +4 weapon bodies"

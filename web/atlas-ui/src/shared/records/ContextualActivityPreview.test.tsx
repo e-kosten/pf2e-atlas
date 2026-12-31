@@ -2,7 +2,7 @@ import { RouterTestContext } from "../../test/router";
 import { renderWithAtlas as render } from "../../test/render";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { App, ConfigProvider, Grid } from "antd";
+import { App, ConfigProvider } from "antd";
 import { StrictMode } from "react";
 import { SearchProfileProvider } from "../../test/SearchProfileProvider";
 import type {
@@ -185,10 +185,8 @@ beforeEach(() => {
     Promise.resolve(response(request)),
   );
 });
-afterEach(() => vi.restoreAllMocks());
 
 it("renders a complete casting entry, its local spell roster, and one title through the shared reader", async () => {
-  vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ xl: true });
   const entry = activityFixture("Staff of Fire (Major)");
   entry.kind = "casting_entry";
   entry.family = "spellcastingEntry";
@@ -220,7 +218,6 @@ it("renders a complete casting entry, its local spell roster, and one title thro
 });
 
 it("loads complete selected views in an isolated participant cache and refreshes changed runtime facts", async () => {
-  vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ xl: true });
   const jaws = activityFixture();
   const { update, client } = mount(jaws);
   fireEvent.click(screen.getByRole("button", { name: "Jaws quick lookup" }));
@@ -261,7 +258,6 @@ it("loads complete selected views in an isolated participant cache and refreshes
 });
 
 it("keeps the mounted document and reading position through a pending contextual refresh and shows a real refresh failure", async () => {
-  vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ md: true, xl: true });
   const jaws = activityFixture();
   const { update } = mount(jaws);
   fireEvent.click(screen.getByRole("button", { name: "Jaws quick lookup" }));
@@ -290,7 +286,6 @@ it("keeps the mounted document and reading position through a pending contextual
 });
 
 it("keeps changed participants and stale generations explicit without baseline fallback", async () => {
-  vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ xl: true });
   const jaws = activityFixture();
   const { update } = mount(jaws);
   fireEvent.click(screen.getByRole("button", { name: "Jaws quick lookup" }));
@@ -303,15 +298,9 @@ it("keeps changed participants and stale generations explicit without baseline f
   expect(api.getRecordDetail).not.toHaveBeenCalled();
 });
 
-it.each([
-  ["reference", true],
-  ["reference", false],
-  ["encounter", true],
-  ["encounter", false],
-] as const)(
-  "omits relationship discovery in %s previews (wide=%s)",
-  async (context, wide) => {
-    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ xl: wide });
+it.each(["reference", "encounter"] as const)(
+  "omits relationship discovery in %s previews",
+  async (context) => {
     mount(activityFixture(), vi.fn(), context);
     fireEvent.click(screen.getByRole("button", { name: "Jaws quick lookup" }));
     await waitFor(() =>
@@ -326,7 +315,6 @@ it.each([
 );
 
 it("retries a failed encounter refresh through its owner and reopens an initial conflict using a fresh exact selection", async () => {
-  vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ xl: true });
   const conflict = new AtlasApiError(409, "The reference collection changed", {
     code: "artifact_generation_changed",
     message: "The reference collection changed",
@@ -396,38 +384,28 @@ it("retries a failed encounter refresh through its owner and reopens an initial 
   expect(api.getRecordDetail).not.toHaveBeenCalled();
 });
 
-it.each(["desktop", "narrow"])(
-  "%s contextual preview leaves symbolic damage as text and restores original trigger focus",
-  async (viewport) => {
-    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({
-      xl: viewport === "desktop",
-      md: viewport === "desktop",
-      xs: viewport === "narrow",
-    });
-    mount();
-    const trigger = screen.getByRole("button", { name: "Jaws quick lookup" });
-    act(() => trigger.focus());
-    fireEvent.click(trigger);
-    await screen.findByRole("link", { name: "Open reference full page" });
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Jaws 1 action" })).toHaveFocus(),
-    );
-    const marker = await screen.findByText("Contextual damage");
-    expect(marker).not.toHaveAttribute("tabindex");
-    fireEvent.click(marker);
-    expect(screen.queryByRole("dialog", { name: "(@actor.level)d6[fire]" })).toBeNull();
-    const heading = screen.getByRole("heading", { name: "Jaws 1 action" });
-    act(() => heading.focus());
-    fireEvent.keyDown(heading, { key: "Escape", keyCode: 27 });
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("link", { name: "Open reference full page" }),
-      ).toBeNull(),
-    );
-    expect(trigger).toHaveFocus();
-    expect(api.getRecordDetail).not.toHaveBeenCalled();
-  },
-);
+it("contextual preview leaves symbolic damage as text and restores original trigger focus", async () => {
+  mount();
+  const trigger = screen.getByRole("button", { name: "Jaws quick lookup" });
+  act(() => trigger.focus());
+  fireEvent.click(trigger);
+  await screen.findByRole("link", { name: "Open reference full page" });
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Jaws 1 action" })).toHaveFocus(),
+  );
+  const marker = await screen.findByText("Contextual damage");
+  expect(marker).not.toHaveAttribute("tabindex");
+  fireEvent.click(marker);
+  expect(screen.queryByRole("dialog", { name: "(@actor.level)d6[fire]" })).toBeNull();
+  const heading = screen.getByRole("heading", { name: "Jaws 1 action" });
+  act(() => heading.focus());
+  fireEvent.keyDown(heading, { key: "Escape", keyCode: 27 });
+  await waitFor(() =>
+    expect(screen.queryByRole("link", { name: "Open reference full page" })).toBeNull(),
+  );
+  expect(trigger).toHaveFocus();
+  expect(api.getRecordDetail).not.toHaveBeenCalled();
+});
 
 it("restores participant-bound facts after visiting an immutable reference and rejects changed participant context without baseline fallback", async () => {
   currentActivity = activityFixture("Adjusted Jaws");

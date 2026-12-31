@@ -403,6 +403,7 @@ mod tests {
             spell.clone()
         };
         assert_eq!(row(initial).effect, Effect::SpellSlot { rank: 7, count: 1 });
+        assert_eq!(row(upgrade).effect, Effect::SpellSlot { rank: 8, count: 1 });
         assert_eq!(row(upgrade).level, Some(20));
         assert_eq!(
             row(upgrade).journal.unwrap().heading,
@@ -458,14 +459,30 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
-        for (name, mode, tradition) in [
-            ("wizard", CastingMode::Prepared, SpellTradition::Arcane),
-            ("bard", CastingMode::Repertoire, SpellTradition::Occult),
+        for (name, mode, tradition, key) in [
+            (
+                "wizard",
+                CastingMode::Prepared,
+                SpellTradition::Arcane,
+                "feats-srd:oQ6EZRFXbHWCx08C",
+            ),
+            (
+                "bard",
+                CastingMode::Repertoire,
+                SpellTradition::Occult,
+                "feats-srd:dIH771mt4PcVTyAs",
+            ),
         ] {
             let archetype = |level: u8, feat: &str| {
                 rows(&format!("feats/archetype/{name}/level-{level}/{feat}"))
             };
             let dedication = archetype(2, &format!("{name}-dedication"));
+            let expected_key = Some(RecordKey::parse(key).unwrap());
+            for row in &dedication {
+                assert_eq!(row.archetype, expected_key);
+                assert_eq!(row.mode, Some(mode));
+                assert_eq!(row.tradition, tradition);
+            }
             if mode == CastingMode::Prepared {
                 assert_eq!(dedication[0].effect, Effect::SpellbookCantrips { count: 4 });
                 assert_eq!(dedication[1].effect, Effect::PrepareCantrips { count: 2 });
@@ -483,7 +500,7 @@ mod tests {
                 for row in stages {
                     assert_eq!(row.mode, Some(mode));
                     assert_eq!(row.tradition, tradition);
-                    assert_eq!(row.archetype, dedication[0].archetype);
+                    assert_eq!(row.archetype, expected_key);
                     match row.effect {
                         Effect::SpellSlot { rank, count: 1 } => {
                             assert_eq!(

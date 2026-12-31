@@ -63,38 +63,55 @@ function setup() {
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
   const refresh = vi.fn(async () => {});
-  const view = render(
+  const content = (
+    summary: RelationshipClauseSummaryView,
+    preview: RelationshipEvidenceView,
+  ) => (
     <ConfigProvider theme={{ token: { motion: false } }}>
       <RouterTestContext>
         <QueryClientProvider client={client}>
           <RelationshipEvidence
-            evidence={evidence}
+            evidence={preview}
             filter={{
               kind: "relationship",
-              clause_id: constraint.clause_id,
-              relationship: relationship,
+              clause_id: summary.clause_id,
+              relationship: summary.relationship,
             }}
-            summary={constraint}
+            summary={summary}
             resultKey="actors:goblin"
             generation="generation-a"
             onRefresh={refresh}
           />
         </QueryClientProvider>
       </RouterTestContext>
-    </ConfigProvider>,
+    </ConfigProvider>
   );
-  return { ...view, refresh };
+  const view = render(content(constraint, evidence));
+  return {
+    container: view.container,
+    refresh,
+    replace: (
+      summary: RelationshipClauseSummaryView,
+      preview: RelationshipEvidenceView,
+    ) => view.rerender(content(summary, preview)),
+  };
 }
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  api.mockReset();
+});
 
-it("shows bounded provenance on demand and requests further pages with the complete checked constraint", async () => {
-  api.mockResolvedValue({
+function secondPage(source_title: string) {
+  return {
     artifact_generation: "generation-a",
     clause: constraint,
     result_record: summaryFixture("actors:goblin", "Goblin"),
-    occurrences: [{ ...occurrence, source_title: "Goblin equipment", ordinal: 4 }],
+    occurrences: [{ ...occurrence, source_title, ordinal: 4 }],
     page: { ...evidence.page, number: 2, has_more: false, next_page: null },
-  });
+  };
+}
+
+it("shows bounded provenance on demand and requests further pages with the complete checked constraint", async () => {
+  api.mockResolvedValue(secondPage("Goblin equipment"));
   const view = setup();
   expect(api).not.toHaveBeenCalled();
   expect(screen.getByText("1 of 2 links")).toBeVisible();
@@ -149,60 +166,33 @@ it("keeps occurrence failure local and delegates generation recovery to the sear
 });
 
 it("resets evidence paging and retained content when the exact relationship changes", async () => {
-  api.mockResolvedValue({
-    artifact_generation: "generation-a",
-    clause: constraint,
-    result_record: summaryFixture("actors:goblin", "Goblin"),
-    occurrences: [{ ...occurrence, source_title: "Old evidence page", ordinal: 4 }],
-    page: { ...evidence.page, number: 2, has_more: false, next_page: null },
-  });
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, gcTime: 0 } },
-  });
-  const content = (
-    summary: RelationshipClauseSummaryView,
-    preview: RelationshipEvidenceView,
-  ) => (
-    <ConfigProvider theme={{ token: { motion: false } }}>
-      <RouterTestContext>
-        <QueryClientProvider client={client}>
-          <RelationshipEvidence
-            evidence={preview}
-            filter={{
-              kind: "relationship",
-              clause_id: summary.clause_id,
-              relationship: summary.relationship,
-            }}
-            summary={summary}
-            resultKey="actors:goblin"
-            generation="generation-a"
-          />
-        </QueryClientProvider>
-      </RouterTestContext>
-    </ConfigProvider>
-  );
-  const view = render(content(constraint, evidence));
+  api.mockResolvedValue(secondPage("Old evidence page"));
+  const view = setup();
   fireEvent.click(screen.getByRole("button", { name: "Next links page" }));
   expect(await screen.findByRole("link", { name: "Old evidence page" })).toBeVisible();
   const next = {
     ...constraint,
     title: "Stunned",
+    record: summaryFixture("conditions:stunned", "Stunned"),
     relationship: {
       ...relationship,
       selection: rootNavigation("conditions:stunned"),
     },
   };
-  view.rerender(
-    content(next, {
-      ...evidence,
-      occurrences: [
-        {
-          ...occurrence,
-          source_title: "New exact evidence",
-          target_title: "Stunned",
-        },
-      ],
-    }),
+  view.replace(next, {
+    ...evidence,
+    occurrences: [
+      {
+        ...occurrence,
+        source_title: "New exact evidence",
+        target_title: "Stunned",
+        destination: { kind: "resolved_record", target: next.relationship.selection },
+      },
+    ],
+  });
+  expect(screen.getByRole("link", { name: "Stunned" })).toHaveAttribute(
+    "href",
+    "/records/conditions:stunned",
   );
   expect(await screen.findByRole("link", { name: "New exact evidence" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Old evidence page" })).toBeNull();
@@ -212,11 +202,8 @@ it("resets evidence paging and retained content when the exact relationship chan
 
 it("treats a response generation mismatch as explicit result refresh recovery", async () => {
   api.mockResolvedValue({
+    ...secondPage("Foreign evidence"),
     artifact_generation: "generation-b",
-    clause: constraint,
-    result_record: summaryFixture("actors:goblin", "Goblin"),
-    occurrences: [],
-    page: evidence.page,
   });
   const view = setup();
   fireEvent.click(screen.getByRole("button", { name: "Next links page" }));

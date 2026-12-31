@@ -133,17 +133,25 @@ async fn search_table_rejects_bad_batches_and_stale_generation() {
         })
     };
     let unique_keys: Vec<_> = (0..101).map(|i| format!("equipment:{i:016x}")).collect();
-    for invalid in [
-        request(json!([WEAPON, WEAPON])),
-        request(json!(unique_keys)),
-        request(json!([ACTION])),
-        request(json!(["invalid-key"])),
-        json!({"table_kind": "equipment", "record_keys": [WEAPON]}),
+    for (invalid, reason) in [
+        (request(json!([WEAPON, WEAPON])), "must be unique"),
+        (request(json!(unique_keys)), "1 to 100"),
+        (request(json!([ACTION])), "requested table"),
+        (request(json!(["invalid-key"])), "Invalid table record key"),
+        (
+            json!({"table_kind": "equipment", "record_keys": [WEAPON]}),
+            "expected_artifact_generation",
+        ),
     ] {
         let (status, body) = fixture
             .json(Method::POST, "/api/search/table", Some(invalid))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "invalid_request");
+        assert!(
+            body["message"].as_str().unwrap().contains(reason),
+            "{reason}: {body}"
+        );
     }
 
     let mut stale = request(json!([WEAPON]));
@@ -299,6 +307,11 @@ async fn comparison_tables_return_checked_root_facts_and_public_text() {
                 assert_eq!(
                     facts["movement"]["value"][0]["movement_type"]["value"],
                     "swim"
+                );
+                assert_eq!(facts["movement"]["value"][0]["feet"]["value"], 25);
+                assert_eq!(
+                    facts["movement"]["value"][1]["movement_type"]["value"],
+                    "climb"
                 );
                 assert_eq!(facts["movement"]["value"][1]["feet"]["value"], 10);
                 assert!(row.get("excerpt").is_none());

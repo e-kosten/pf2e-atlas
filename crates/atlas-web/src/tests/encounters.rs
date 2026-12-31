@@ -4,7 +4,7 @@ use super::*;
 async fn draft_quantity_and_scenario_inputs_match_the_commit_contract() {
     let fixture = Fixture::new();
     let generation = fixture.service.readiness().artifact_generation.unwrap();
-    for (quantity, scenario, status) in [
+    for (case, (quantity, scenario, status)) in [
         (json!(0), json!(null), StatusCode::BAD_REQUEST),
         (json!(1), json!(null), StatusCode::OK),
         (
@@ -19,7 +19,10 @@ async fn draft_quantity_and_scenario_inputs_match_the_commit_contract() {
             json!({"artifact_generation":generation,"use_id":2}),
             StatusCode::BAD_REQUEST,
         ),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut addition =
             json!({"record_ref":ACTOR, "quantity":quantity, "creature_scenario":scenario});
         let (preview, body) = fixture
@@ -29,20 +32,26 @@ async fn draft_quantity_and_scenario_inputs_match_the_commit_contract() {
                 Some(addition.clone()),
             )
             .await;
-        assert_eq!(preview, status, "{body}");
-        addition["request_id"] = json!(format!("quantity-{quantity}"));
-        let request = json!({"name": format!("Quantity {quantity}"), "expected_artifact_generation":generation, "addition":addition});
+        assert_eq!(preview, status, "preview {addition}: {body}");
+        addition["request_id"] = json!(format!("draft-{case}"));
+        let request = json!({"name": format!("Draft {case}"), "expected_artifact_generation":generation, "addition":addition});
         let (saved, body) = fixture
             .json(Method::POST, "/api/encounter-drafts/create", Some(request))
             .await;
-        assert_eq!(saved, status, "{body}");
+        assert_eq!(saved, status, "commit case {case}: {body}");
     }
 }
 
 #[tokio::test]
 async fn draft_preview_can_be_abandoned_or_committed_once() {
     let fixture = Fixture::new();
-    let (_, initial) = fixture.json(Method::GET, "/api/encounters", None).await;
+    let directory = async || {
+        let (status, body) = fixture.json(Method::GET, "/api/encounters", None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    };
+    let initial = directory().await;
+    assert_eq!(initial["encounters"], json!([]));
     let addition = json!({"record_ref":ACTOR, "quantity":2});
     let (status, preview) = fixture
         .json(
@@ -56,8 +65,7 @@ async fn draft_preview_can_be_abandoned_or_committed_once() {
         preview["projected"]["opposition"].as_array().unwrap().len(),
         1
     );
-    let (_, after_preview) = fixture.json(Method::GET, "/api/encounters", None).await;
-    assert_eq!(initial, after_preview);
+    assert_eq!(initial, directory().await);
     let mut addition = addition;
     addition["request_id"] = json!("create-with-two");
     let request = json!({"name":"Patrol", "tags":[" Prep ", "prep", "Ruins"], "expected_artifact_generation":preview["artifact_generation"], "addition":addition});
@@ -119,14 +127,15 @@ async fn draft_preview_can_be_abandoned_or_committed_once() {
     assert_eq!(first, replay);
     let (_, after) = fixture.json(Method::GET, &path, None).await;
     assert_eq!(after["encounter"]["tags"], json!(["Updated"]));
-    fixture.json(Method::DELETE, &path, None).await;
-    let (_, historical) = fixture
+    let (status, deleted) = fixture.json(Method::DELETE, &path, None).await;
+    assert_eq!(status, StatusCode::OK, "{deleted}");
+    let (status, historical) = fixture
         .json(Method::POST, "/api/encounter-drafts/create", Some(request))
         .await;
+    assert_eq!(status, StatusCode::OK, "{historical}");
     assert_eq!(historical["available"], false);
     assert_eq!(historical["encounter_key"], first["encounter_key"]);
-    let (_, after_delete) = fixture.json(Method::GET, "/api/encounters", None).await;
-    assert_eq!(initial, after_delete);
+    assert_eq!(initial, directory().await);
 }
 
 #[tokio::test]
@@ -552,6 +561,7 @@ async fn sparse_modeled_condition_edits_keep_scope_parameters_and_application_id
             .iter()
             .find(|c| c.condition_id == condition.condition_id)
             .unwrap();
+        assert_eq!(edited.note.as_deref(), Some("observed"));
         assert_eq!(edited.scope, condition.scope);
         assert_eq!(edited.extra_action, condition.extra_action);
         assert_eq!(edited.parameters, condition.parameters);
@@ -843,6 +853,10 @@ async fn turn_resource_route_preserves_intent_and_uses_participant_path_identity
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body, json!({"encounter_key":ambush_key}));
+    let spent = fixture.service.encounter(&ambush_key).unwrap();
+    let resources = spent.participants[0].turn_resources.as_ref().unwrap();
+    assert_eq!(resources.reactions_remaining, Some(0));
+    assert_eq!(resources.regular_remaining, Some(3));
     request["request_id"] = json!("stale-reaction");
     let (status, body) = fixture
         .json(Method::POST, &path, Some(request.clone()))
@@ -896,10 +910,10 @@ async fn hp_actions_require_explicit_contract_and_use_path_identity_and_receipt(
         .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{conflict}");
     assert_eq!(conflict["code"], "invalid_request");
-    assert_eq!(
-        fixture.service.encounter("ambush").unwrap().participants[0].current_hp,
-        Some(8)
-    );
+    let after = fixture.service.encounter("ambush").unwrap();
+    assert_eq!(after.participants[0].current_hp, Some(8));
+    request["request_id"] = json!("numeric-amount");
+    request["expected_revision"] = json!(after.participants[0].revision);
     request["action"] = json!({"kind":"damage","amount":12});
     let (status, body) = fixture.json(Method::POST, &path, Some(request)).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
@@ -950,7 +964,10 @@ async fn persistent_preparation_routes_round_trip_a_browser_draft() {
         *participant
     );
     assert_eq!(preparation["recovery_draft"]["dc"], 0);
-    assert!(preparation["recovery_draft"]["roll"].is_null());
+    assert_eq!(
+        preparation["recovery_draft"].get("roll"),
+        Some(&Value::Null)
+    );
     assert_eq!(
         fixture.service.encounter("ambush").unwrap().revision,
         before.revision
@@ -992,6 +1009,8 @@ async fn persistent_preparation_routes_round_trip_a_browser_draft() {
         .await;
     assert_eq!(status, StatusCode::OK, "{replay}");
     assert_eq!(replay, committed);
+    let after = fixture.service.encounter("ambush").unwrap();
+    assert_eq!(after.participants[0].current_hp, Some(16));
 }
 
 #[tokio::test]

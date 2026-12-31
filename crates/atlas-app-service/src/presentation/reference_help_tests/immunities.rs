@@ -294,13 +294,17 @@ fn incomplete_or_conflicting_reference_evidence_withholds_the_affected_links() {
             .record_detail("creatures:aaaaaaaaaaaaaaaa")
             .unwrap();
         let rows = immunity_rows(&detail.presentation);
-        for token in unlinked {
+        for token in &TOKENS[..4] {
             let value = rows
                 .iter()
                 .filter_map(|r| r.damage_type.value.as_ref())
                 .find(|v| v.value == *token)
                 .unwrap();
-            assert!(value.help.is_none(), "{token}");
+            assert_eq!(
+                value.help.is_none(),
+                unlinked.contains(token),
+                "{token} with {unlinked:?} withheld"
+            );
         }
     }
 }

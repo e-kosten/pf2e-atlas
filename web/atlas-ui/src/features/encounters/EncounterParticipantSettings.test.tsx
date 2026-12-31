@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { replaceMarkdown } from "../../test/markdownEditor";
 import {
   act,
@@ -10,41 +11,28 @@ import {
 import { ConfigProvider } from "antd";
 import type { ReactNode } from "react";
 import { EncounterParticipantSettings } from "./EncounterParticipantSettings";
-import type { EncounterParticipantView } from "../../generated/atlas";
+import { encounterParticipant } from "./encounterTestFixtures";
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <ConfigProvider theme={{ token: { motion: false } }}>{children}</ConfigProvider>
 );
 
-const participant: EncounterParticipantView = {
-  manual_trackers: [],
-  knockout_options: [],
-  effective_max_hp: { state: "value", value: 20, adjustment: null },
-  persistent_damage_groups: [],
+const participant = encounterParticipant({
   track_dying: false,
-  mortality: "alive",
-  base_death_threshold: 4,
   revision: 7,
   participant_key: "pc",
   display_name: "Mira",
-  hp_origin: "explicit",
-  variant_origin: "explicit",
-  participant_kind: "pc",
-  side: "pc",
-  participant_variant: "normal",
-  status: "active",
   max_hp: 20,
   current_hp: 12,
   temporary_hp: 3,
   initiative: 14,
-  defeated: false,
-  hazard_disabled: false,
-  cast_unavailable_reason: null,
-  hidden: false,
   note: "Lantern",
-  conditions: [],
-};
-
+});
+async function openSettings() {
+  fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
+  return screen.findByRole("dialog", { name: "Participant settings" });
+}
 it("saves participant metadata as one complete revision-checked write and cancels without writing", async () => {
   const onUpdate = vi.fn().mockResolvedValue(true);
   render(
@@ -56,9 +44,7 @@ it("saves participant metadata as one complete revision-checked write and cancel
     />,
     { wrapper },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
-  const dialog = await screen.findByRole("dialog", { name: "Participant settings" });
+  const dialog = await openSettings();
   fireEvent.change(within(dialog).getByLabelText("Participant name"), {
     target: { value: "Mira Dawn" },
   });
@@ -72,13 +58,12 @@ it("saves participant metadata as one complete revision-checked write and cancel
     note: "North door",
   });
   await waitFor(() => expect(dialog).not.toBeVisible());
-  fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
-  const reopened = await screen.findByRole("dialog", { name: "Participant settings" });
+  const reopened = await openSettings();
   fireEvent.change(within(reopened).getByLabelText("Participant name"), {
     target: { value: "Discard" },
   });
   fireEvent.click(within(reopened).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(reopened).not.toBeVisible());
   expect(onUpdate).toHaveBeenCalledOnce();
 });
 
@@ -93,14 +78,17 @@ it("retains failed metadata drafts while refreshing untouched fields and expecte
     />,
     { wrapper },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
-  const dialog = await screen.findByRole("dialog", { name: "Participant settings" });
+  const dialog = await openSettings();
   fireEvent.change(within(dialog).getByLabelText("Participant name"), {
     target: { value: "Retained name" },
   });
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
-  await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith("pc", {
+      expected_revision: 7,
+      display_name: "Retained name",
+    }),
+  );
   rerender(
     <EncounterParticipantSettings
       participant={{ ...participant, revision: 8, initiative: 19, current_hp: 5 }}
@@ -127,7 +115,8 @@ it("retains failed metadata drafts while refreshing untouched fields and expecte
 });
 
 it("retains the editor after a committed write until canonical read recovery completes", async () => {
-  const onUpdate = vi.fn().mockResolvedValue(false);
+  const write = deferred<boolean>();
+  const onUpdate = vi.fn(() => write.promise);
   const { rerender } = render(
     <EncounterParticipantSettings
       participant={participant}
@@ -137,19 +126,12 @@ it("retains the editor after a committed write until canonical read recovery com
     />,
     { wrapper },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
-  const dialog = await screen.findByRole("dialog", { name: "Participant settings" });
+  const dialog = await openSettings();
   fireEvent.change(within(dialog).getByLabelText("Participant name"), {
     target: { value: "Saved name" },
   });
   // The feature mutation owner disables editing before returning a saved/read-failed outcome.
-  let complete: (value: boolean) => void = () => {};
-  onUpdate.mockReturnValue(
-    new Promise<boolean>((resolve) => {
-      complete = resolve;
-    }),
-  );
+
   fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
   await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce());
   rerender(
@@ -161,8 +143,9 @@ it("retains the editor after a committed write until canonical read recovery com
       recovery={<div>Saved; retry the read</div>}
     />,
   );
-  await act(async () => complete(false));
-  await waitFor(() => expect(dialog).toBeVisible());
+  await act(async () => write.resolve(false));
+  expect(within(dialog).getByText("Saved; retry the read")).toBeVisible();
+  expect(dialog).toBeVisible();
   expect(within(dialog).getByLabelText("Participant name")).toHaveValue("Saved name");
   expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
   rerender(
@@ -218,9 +201,7 @@ it("saves life facts separately and preserves an unfinished participant name", a
     />,
     { wrapper },
   );
-  fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
-  const dialog = await screen.findByRole("dialog", { name: "Participant settings" });
+  const dialog = await openSettings();
   fireEvent.change(within(dialog).getByLabelText("Participant name"), {
     target: { value: "Unfinished name" },
   });
@@ -244,8 +225,45 @@ it("saves life facts separately and preserves an unfinished participant name", a
   );
 });
 
-it("records an explicit mortality correction separately from HP and participant edits", async () => {
-  const onLifeSettings = vi.fn().mockResolvedValue(true);
+it("keeps drafts editable and the selected mortality stable through a pending life write", async () => {
+  const write = deferred<boolean>();
+  const onLifeSettings = vi.fn(() => write.promise);
+  const props = {
+    participant: { ...participant, track_dying: true },
+    disabled: false,
+    pending: false,
+    onUpdate: vi.fn(),
+    onLifeSettings,
+  };
+  const { rerender } = render(<EncounterParticipantSettings {...props} />, { wrapper });
+  const dialog = await openSettings();
+  const name = within(dialog).getByLabelText("Participant name");
+  fireEvent.change(name, { target: { value: "Draft" } });
+  fireEvent.click(within(dialog).getByRole("radio", { name: "Dead" }));
+  rerender(<EncounterParticipantSettings {...props} disabled pending />);
+  expect(within(dialog).getByRole("radio", { name: "Dead" })).toBeChecked();
+  expect(name).toBeEnabled();
+  expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
+  rerender(
+    <EncounterParticipantSettings
+      {...props}
+      participant={{ ...props.participant, mortality: "dead", revision: 8 }}
+    />,
+  );
+  await act(async () => write.resolve(true));
+  expect(within(dialog).getByRole("radio", { name: "Dead" })).toBeChecked();
+  expect(within(dialog).getByLabelText("Participant name")).toBe(name);
+  expect(name).toHaveValue("Draft");
+  expect(onLifeSettings).toHaveBeenCalledExactlyOnceWith({
+    track_dying: true,
+    mortality: "dead",
+  });
+  expect(props.onUpdate).not.toHaveBeenCalled();
+  expect(dialog).toBeVisible();
+});
+it("restores the confirmed mortality after a failed write", async () => {
+  const write = deferred<boolean>();
+  const onLifeSettings = vi.fn(() => write.promise);
   const onUpdate = vi.fn();
   render(
     <EncounterParticipantSettings
@@ -260,76 +278,13 @@ it("records an explicit mortality correction separately from HP and participant 
   fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
   fireEvent.click(screen.getByRole("radio", { name: "Dead" }));
-  await waitFor(() =>
-    expect(onLifeSettings).toHaveBeenCalledWith({
-      track_dying: true,
-      mortality: "dead",
-    }),
-  );
-  expect(onUpdate).not.toHaveBeenCalled();
-});
-
-it("keeps drafts editable and the selected mortality stable through a pending life write", async () => {
-  let finish!: (value: boolean) => void;
-  const onLifeSettings = vi.fn(
-    () =>
-      new Promise<boolean>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const props = {
-    participant: { ...participant, track_dying: true },
-    disabled: false,
-    pending: false,
-    onUpdate: vi.fn(),
-    onLifeSettings,
-  };
-  const { rerender } = render(<EncounterParticipantSettings {...props} />, { wrapper });
-  fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
-  const dialog = await screen.findByRole("dialog", { name: "Participant settings" });
-  const name = within(dialog).getByLabelText("Participant name");
-  fireEvent.change(name, { target: { value: "Draft" } });
-  fireEvent.click(within(dialog).getByRole("radio", { name: "Dead" }));
-  rerender(<EncounterParticipantSettings {...props} disabled pending />);
-  expect(within(dialog).getByRole("radio", { name: "Dead" })).toBeChecked();
-  expect(name).toBeEnabled();
-  expect(within(dialog).getByRole("button", { name: "Save" })).toBeDisabled();
-  rerender(
-    <EncounterParticipantSettings
-      {...props}
-      participant={{ ...props.participant, mortality: "dead", revision: 8 }}
-    />,
-  );
-  await act(async () => finish(true));
-  expect(within(dialog).getByRole("radio", { name: "Dead" })).toBeChecked();
-  expect(within(dialog).getByLabelText("Participant name")).toBe(name);
-  expect(name).toHaveValue("Draft");
-  expect(dialog).toBeVisible();
-});
-it("restores the confirmed mortality after a failed write", async () => {
-  let fail!: (reason: Error) => void;
-  const onLifeSettings = vi.fn(
-    () =>
-      new Promise<boolean>((_, reject) => {
-        fail = reject;
-      }),
-  );
-  render(
-    <EncounterParticipantSettings
-      participant={{ ...participant, track_dying: true }}
-      disabled={false}
-      pending={false}
-      onUpdate={vi.fn()}
-      onLifeSettings={onLifeSettings}
-    />,
-    { wrapper },
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Participant settings" }));
-  fireEvent.click(await screen.findByRole("menuitem", { name: "Edit participant" }));
-  fireEvent.click(screen.getByRole("radio", { name: "Dead" }));
   expect(screen.getByRole("radio", { name: "Dead" })).toBeChecked();
-  await act(async () => fail(new Error("Conflict")));
+  expect(onLifeSettings).toHaveBeenCalledExactlyOnceWith({
+    track_dying: true,
+    mortality: "dead",
+  });
+  expect(onUpdate).not.toHaveBeenCalled();
+  await act(async () => write.reject(new Error("Conflict")));
   expect(screen.getByRole("radio", { name: "Alive" })).toBeChecked();
   expect(await screen.findByText("Could not save settings.")).toBeVisible();
 });

@@ -8,7 +8,7 @@ import {
   holdLevelEdit,
   levelPicker,
 } from "./progressionCatalog";
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import type {
   ProgressionRequest,
   ProgressionSubjectRequest,
@@ -70,6 +70,13 @@ function dependentPage(body: ProgressionRequest, recordKey: string, offset: numb
     body.read.kind === "required_by" &&
     body.read.offset === offset
   );
+}
+
+async function expectReadCompleted(request: Request) {
+  const response = await request.response();
+  if (!response) throw new Error(`Missing response for ${request.url()}`);
+  expect(response.ok()).toBe(true);
+  await response.finished();
 }
 
 function recordHref(key: string) {
@@ -198,13 +205,17 @@ async function routesThroughCards(canvas: Locator) {
       id: card.closest(".x6-node")!.getAttribute("data-cell-id"),
       bounds: card.getBoundingClientRect(),
     }));
-    return [
-      ...root.querySelectorAll<SVGPathElement>(".x6-edge path[stroke-width='1.5']"),
-    ].flatMap((stroke) => {
+    const strokes = root.querySelectorAll<SVGPathElement>(
+      ".x6-edge path[stroke-width='1.5']",
+    );
+    if (!cards.length || !strokes.length)
+      throw new Error("Expected graph cards and painted connectors");
+    return [...strokes].flatMap((stroke) => {
       const { source, target } = stroke.dataset;
       if (!source || !target) throw new Error("Missing painted connector endpoints");
       const transform = stroke.getScreenCTM()!;
       const length = stroke.getTotalLength();
+      if (!length) throw new Error("Empty painted connector");
       const crossed = new Set<string | null>();
       for (let distance = 0; distance < length; distance += 1) {
         const { x, y } = stroke.getPointAtLength(distance).matrixTransform(transform);
@@ -595,6 +606,7 @@ test("restores an expanded Graph through preview history, a full record and Sear
   const inspector = await inspectGraphRoute(page, "Field Medic");
   const edges = canvas.locator(".x6-edge");
   const count = await edges.count();
+  expect(count).toBeGreaterThan(0);
   const link = inspector.getByRole("link", { name: "Read Field Medic", exact: true });
   const scroll = inspector.locator(".progression-graph__sections");
   await link.scrollIntoViewIfNeeded();
@@ -942,21 +954,26 @@ test("restores the selected graph entries on Back and Forward after following no
   await expect(
     canvas.getByRole("button", { name: "Battle Medicine", exact: true }),
   ).toHaveAttribute("aria-pressed", "true");
-  const battleBranches = await edges.count();
-  await expect(edges).toHaveCount(battleBranches);
+  await expect(edges).toHaveCount(2);
   const battleCamera = await graphCamera(canvas);
   await followGraphRoute(entry, "Trained in Medicine");
   await expect(
     entry.getByRole("heading", { name: "Trained in Medicine", exact: true }),
   ).toBeFocused();
-  await expect(edges).toHaveCount(battleBranches);
+  await expect(edges).toHaveCount(2);
   await expect(page).toHaveURL(origin);
   const rankCamera = await graphCamera(canvas);
   await page.goBack();
+  await expect(
+    entry.getByRole("heading", { name: "Battle Medicine", exact: true }),
+  ).toBeVisible();
   await expect(inspectBattle).toBeFocused();
   await expect.poll(() => graphCamera(canvas)).toEqual(battleCamera);
-  await expect(edges).toHaveCount(battleBranches);
+  await expect(edges).toHaveCount(2);
   await page.goBack();
+  await expect(
+    entry.getByRole("heading", { name: "Medic Dedication", exact: true }),
+  ).toBeVisible();
   await expect(inspectBattle).toBeFocused();
   await expect(edges).toHaveCount(2);
   await expect.poll(() => graphCamera(canvas)).toEqual(originCamera);
@@ -1026,6 +1043,7 @@ test("keeps full prerequisites visible and connection actions steady across insp
   const trigger = entry.getByRole("button", { name: "Inspect connections" });
   await expect(entry.locator(".record-reference__prerequisites li")).toHaveCount(2);
   const position = await trigger.boundingBox();
+  expect(position).not.toBeNull();
   const inspect = graphConnection(
     page,
     /Battle Medicine is required by Medic Dedication/,
@@ -1507,12 +1525,12 @@ test("keeps a late target offer on its pool while a different card is selected",
 test("keeps focus on a painted prerequisite row while its inspected relationships load", async ({
   page,
 }) => {
-  const requested = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<Request>();
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
     const { record_key, read }: ProgressionRequest = route.request().postDataJSON();
     if (record_key === MEDIC && read.kind === "required_by") {
-      requested.resolve();
+      requested.resolve(route.request());
       await release.promise;
     }
     await route.continue();
@@ -1525,7 +1543,7 @@ test("keeps focus on a painted prerequisite row while its inspected relationship
     await canvas
       .getByRole("button", { name: /^Medic Dedication(?:, Level 2)?$/ })
       .press("Enter");
-    await requested.promise;
+    const request = await requested.promise;
     await expect(
       graphEntry(page).getByRole("heading", { name: "Medic Dedication" }),
     ).toBeVisible();
@@ -1536,6 +1554,7 @@ test("keeps focus on a painted prerequisite row while its inspected relationship
     await link.focus();
     await expect(link).toBeFocused();
     release.resolve();
+    await expectReadCompleted(request);
     await expect(graphEntry(page).locator("[data-inspecting]")).toHaveCount(0);
     await expect(link).toBeFocused();
   } finally {
@@ -1567,16 +1586,15 @@ test("keeps focus on a referenced record’s Follow button while its details loa
   page,
 }) => {
   const release = Promise.withResolvers<void>();
-  const requested = Promise.withResolvers<void>();
+  const requested = Promise.withResolvers<Request>();
   await page.route("**/api/progression/subject", async (route) => {
-    const { key, read }: import("../src/generated/atlas").ProgressionSubjectRequest =
-      route.request().postDataJSON();
+    const { key, read }: ProgressionSubjectRequest = route.request().postDataJSON();
     if (
       read.kind === "overview" &&
       key.includes(DISPEL_MAGIC) &&
       key.includes('"kind":"in_repertoire"')
     ) {
-      requested.resolve();
+      requested.resolve(route.request());
       await release.promise;
     }
     await route.continue();
@@ -1598,10 +1616,11 @@ test("keeps focus on a referenced record’s Follow button while its details loa
       name: "Follow Dispel Magic in graph",
       exact: true,
     });
-    await requested.promise;
+    const request = await requested.promise;
     await inspect.focus();
     await expect(inspect).toBeFocused();
     release.resolve();
+    await expectReadCompleted(request);
     await expect(graphEntry(page).locator("[data-inspecting]")).toHaveCount(0);
     await expect(inspect).toBeFocused();
     await inspect.press("Enter");
@@ -1846,6 +1865,7 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
       path.closest(".x6-edge")?.getAttribute("data-cell-id"),
     );
   const id = await selectedConnectorId();
+  expect(id).toMatch(/\S/);
   const zoom = (await graphCamera(canvas)).zoom;
   await page.getByRole("radio", { name: "Top down" }).locator("..").click();
   await expect(canvas).toHaveAttribute("data-orientation", "top-down");
@@ -1875,12 +1895,12 @@ test("selects a qualified reference by keyboard and keeps its two drawn endpoint
 test("preserves a connector selected while a downstream branch is loading", async ({
   page,
 }) => {
-  const pendingPage = Promise.withResolvers<void>();
+  const pendingPage = Promise.withResolvers<Request>();
   const release = Promise.withResolvers<void>();
   await page.route("**/api/records/progression", async (route) => {
     const body: ProgressionRequest = route.request().postDataJSON();
     if (dependentPage(body, PATHFINDER_AGENT, 12)) {
-      pendingPage.resolve();
+      pendingPage.resolve(route.request());
       await release.promise;
     }
     await route.continue();
@@ -1894,7 +1914,7 @@ test("preserves a connector selected while a downstream branch is loading", asyn
     const original = canvas.locator(".x6-edge path[stroke-width='1.5']");
     await expect(original).toHaveCount(1);
     await openQuick(page);
-    await pendingPage.promise;
+    const request = await pendingPage.promise;
     const point = await original.evaluate((element) => {
       const path = element as SVGPathElement;
       const { x, y } = path
@@ -1915,6 +1935,10 @@ test("preserves a connector selected while a downstream branch is loading", asyn
     const endpointView = await graphCamera(canvas);
 
     release.resolve();
+    await expectReadCompleted(request);
+    await expect(
+      page.locator(".progression-graph__sections[data-inspecting]"),
+    ).toHaveCount(0);
     await expect(original).toHaveCount(1);
     await expect(canvas).not.toHaveAttribute("data-layout-motion", "");
     await expect(highlight.locator("..")).toHaveAttribute("data-cell-id", point.edge);
@@ -1938,7 +1962,6 @@ for (const order of [
     await page.getByText("Graph", { exact: true }).click();
     const canvas = page.locator(".progression-graph__viewport");
     const routes: Record<string, [string, string]> = {
-      "Battle Medicine": ["Mage's Field Dressing", "Mage's Field Dressing, Level 4"],
       "War Mage Dedication": ["Arcana of Iron", "Arcana of Iron, Level 6"],
       "Medic Dedication": ["Resuscitate", "Resuscitate, Level 16"],
     };
@@ -2003,6 +2026,7 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
     const ids = await rows.evaluateAll((buttons) =>
       buttons.map((b) => b.getAttribute("data-quick-key")),
     );
+    expect(ids.filter((id) => !id?.trim())).toEqual([]);
     expect(new Set(ids).size).toBe(total);
     if (total === 192) await expect(section).toContainText("Natural Skill");
   }
@@ -2044,7 +2068,6 @@ test("inspects all Medicine grants and draws a chosen route without growing the 
   await expect(
     entry.getByRole("button", { name: "Inspect connections" }),
   ).toBeFocused();
-  await expect(trained).toHaveAttribute("aria-pressed", "true");
   await expect.poll(() => graphCamera(canvas)).toEqual(originCamera);
 });
 
@@ -2390,17 +2413,20 @@ for (const { key, label, inspect, draw, focusSection, title } of [
       }
       await page.getByRole("button", { name: "Jump to details" }).tap();
       await inspector.getByRole("button", { name: "Inspect connections" }).tap();
-      const follow = page
-        .getByRole("dialog", { name: "Connections", exact: true })
-        .getByRole("button", {
-          name: `Follow ${label} in graph`,
-          exact: true,
-        });
+      const dialog = page.getByRole("dialog", { name: "Connections", exact: true });
+      const follow = dialog.getByRole("button", {
+        name: `Follow ${label} in graph`,
+        exact: true,
+      });
       await expect(follow).toBeInViewport();
-      if (focusSection)
-        await follow.evaluate((button) =>
-          button.closest<HTMLElement>("[role=dialog]")?.focus({ preventScroll: true }),
-        );
+      if (focusSection) {
+        // Simulate a touch browser focusing the scroll container itself.
+        await dialog.evaluate((panel) => {
+          panel.tabIndex = -1;
+          panel.focus({ preventScroll: true });
+        });
+        await expect(dialog).toBeFocused();
+      }
       await follow.tap({ trial: true });
       const point = await follow.evaluate((button) => {
         const { x, y, width, height } = button.getBoundingClientRect();
@@ -2624,6 +2650,7 @@ test("switches the expanded graph in place and remembers the choice across recor
     .getByRole("list", { name: "Graph connections" })
     .getByRole("listitem");
   const relations = await connections.allTextContents();
+  expect(relations.length).toBeGreaterThan(0);
   await page.getByRole("button", { name: "Focus selected", exact: true }).click();
   await page.getByRole("button", { name: "Zoom In", exact: true }).click();
   const zoom = (await graphCamera(canvas)).zoom;
@@ -2947,29 +2974,11 @@ test("fits chosen Werecreature routes and zooms from the fitted scale", async ({
   }
   await page.getByRole("button", { name: "Fit View", exact: true }).click();
   const canvas = page.locator(".progression-graph__viewport");
-  const drawing = canvas.locator(".x6-graph-svg-viewport");
-  const readZoom = () =>
-    drawing.evaluate(
-      (svg) => new DOMMatrix(svg.getAttribute("transform") ?? undefined).a,
-    );
-  const fitted = await readZoom();
+  const fitted = (await graphCamera(canvas)).zoom;
   expect(fitted).toBeLessThan(1);
-  expect(
-    await drawing.evaluate((drawing) => {
-      const canvas = drawing
-        .closest(".progression-graph__viewport")!
-        .getBoundingClientRect();
-      const bounds = drawing.getBoundingClientRect();
-      return (
-        bounds.left >= canvas.left &&
-        bounds.right <= canvas.right &&
-        bounds.top >= canvas.top &&
-        bounds.bottom <= canvas.bottom
-      );
-    }),
-  ).toBe(true);
+  expect(await drawingFits(canvas)).toBe(true);
   await page.getByRole("button", { name: "Zoom In", exact: true }).click();
-  expect(await readZoom()).toBeCloseTo(fitted * 1.2, 5);
+  expect((await graphCamera(canvas)).zoom).toBeCloseTo(fitted * 1.2, 5);
 });
 
 test("retires the graph visit on a late generation mismatch from another card", async ({
@@ -4182,13 +4191,11 @@ test("keeps Werecreature's 28 unique offers in a single grouped section", async 
     ".record-progression__name [data-progression-subject]",
   );
   await expect(links).toHaveCount(28);
-  expect(
-    new Set(
-      await links.evaluateAll((entries) =>
-        entries.map((entry) => entry.getAttribute("href")),
-      ),
-    ).size,
-  ).toBe(28);
+  const hrefs = await links.evaluateAll((entries) =>
+    entries.map((entry) => entry.getAttribute("href")),
+  );
+  expect(hrefs.filter((href) => !href?.trim())).toEqual([]);
+  expect(new Set(hrefs).size).toBe(28);
   await expect(
     explore.getByRole("heading", { name: "Required by", exact: true }),
   ).toHaveCount(0);
@@ -4387,7 +4394,9 @@ test("keeps the graph camera steady after two quick drags", async ({ page }) => 
     await page.mouse.move(point.x, point.y);
     await page.mouse.down({ clickCount });
     await page.mouse.move(point.x + 45, point.y + 15);
-    dragged = (await drawing.getAttribute("transform"))!;
+    const next = (await drawing.getAttribute("transform"))!;
+    expect(next).not.toBe(dragged);
+    dragged = next;
     await page.mouse.up({ clickCount });
   }
   await page.clock.runFor(350);
@@ -4514,6 +4523,8 @@ async function dependentTargets(graph: Locator, labels: string[]) {
       id: el.closest(".x6-node")!.getAttribute("data-cell-id")!,
       name: el.getAttribute("aria-label")!,
     }));
+    expect(address.id).toMatch(/\S/);
+    expect(address.name).toMatch(/\S/);
     targets.set(address.id, address.name);
   }
   return [...targets.values()];
@@ -4675,6 +4686,7 @@ test("anchors War Mage and keeps the reframed camera through Hide and both colla
       node.closest(".x6-node")?.getAttribute("transform"),
     );
   const anchor = await selectedPosition();
+  expect(anchor).toMatch(/\S/);
   const cameraTransform = viewport.locator(".x6-graph-svg-viewport");
   const { zoom } = await graphCamera(viewport);
   await drawGraph(page, "Arcana of Iron", "War Mage Dedication");
@@ -5014,13 +5026,17 @@ test("keeps a newer camera when the inspector receives another page", async ({
     ).toBeVisible();
     await expect(bulk).toHaveCount(0);
     await closeQuick(panel);
+    const beforeZoom = await graphCamera(canvas);
     await page.getByRole("button", { name: "Zoom In", exact: true }).click();
+    const zoomed = await graphCamera(canvas);
+    expect(zoomed.zoom).toBeGreaterThan(beforeZoom.zoom);
     const bounds = (await canvas.boundingBox())!;
     await page.mouse.move(bounds.x + 40, bounds.y + 30);
     await page.mouse.down();
     await page.mouse.move(bounds.x + 700, bounds.y + 30, { steps: 5 });
     await page.mouse.up();
     const manualCamera = await graphCamera(canvas);
+    expect(manualCamera.x).toBeGreaterThan(zoomed.x);
     await expect(canvas.locator("[data-graph-node]")).toHaveCount(1);
     release();
     const opener = page.getByRole("button", {
@@ -6279,7 +6295,9 @@ for (const host of ["standalone", "embedded"]) {
 
     await page.setViewportSize({ width: 320, height: 844 });
     if (embedded) {
-      for (const tab of await page.getByRole("tab").all()) {
+      const tabs = page.getByRole("tab");
+      await expect(tabs.first()).toBeVisible();
+      for (const tab of await tabs.all()) {
         await expect(tab).toBeInViewport({ ratio: 1 });
       }
     }

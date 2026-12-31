@@ -788,25 +788,25 @@ mod recovery_tests {
             condition(4, ConditionRule::Doomed, Some(1)),
             condition(5, ConditionRule::Unconscious, None),
         ];
-        let before = actor.clone();
-        let offers = available_actions(&actor, None, &[], &[], &Default::default());
-        assert_eq!(offers.len(), 5);
-        for (offer, id) in offers.iter().zip(1..=5) {
-            assert_eq!(offer.condition_ids, [id]);
-            assert!(
-                matches!(&offer.action, ConditionRecoveryOfferView::Reminder { condition_id, text }
-                if *condition_id == id && !text.is_empty())
-            );
+        for (hp, wake_hint) in [(37, "Perception"), (0, "recover 1 HP")] {
+            actor.current_hp = Some(hp);
+            let before = actor.clone();
+            let offers = available_actions(&actor, None, &[], &[], &Default::default());
+            assert_eq!(offers.len(), 5);
+            for (offer, id) in offers.iter().zip(1..=5) {
+                assert_eq!(offer.condition_ids, [id]);
+                let ConditionRecoveryOfferView::Reminder { condition_id, text } = &offer.action
+                else {
+                    panic!("expected reminder for {id} at {hp} HP")
+                };
+                assert_eq!(*condition_id, id);
+                assert!(!text.is_empty());
+                if id == 5 {
+                    assert!(text.contains(wake_hint), "{text}");
+                }
+            }
+            assert_eq!(actor, before);
         }
-        assert_eq!(actor, before);
-        actor.current_hp = Some(0);
-        let offers = available_actions(&actor, None, &[], &[], &Default::default());
-        assert_eq!(offers.len(), 5);
-        assert!(
-            offers
-                .iter()
-                .all(|offer| matches!(offer.action, ConditionRecoveryOfferView::Reminder { .. }))
-        );
     }
 
     #[test]
@@ -873,13 +873,16 @@ mod recovery_tests {
         let planned = super::super::events::plan_condition_change(
             &actor,
             crate::encounters::rules::source_conditions::SourceConditions::empty(),
-            ConditionEventChange::Add(input),
+            ConditionEventChange::Add(input.clone()),
             true,
             false,
             None,
             "broken",
         )
         .unwrap();
+        assert!(
+            matches!(planned.changes.condition_changes.as_slice(),[ConditionEventChange::Add(row)] if row==&input)
+        );
         assert!(planned.changes.pending.is_empty());
         assert!(planned.changes.participant_changes.is_empty());
     }

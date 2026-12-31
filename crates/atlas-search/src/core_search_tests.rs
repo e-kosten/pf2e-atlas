@@ -103,6 +103,9 @@ fn core_candidate_scope_excludes_carried_matches_and_preserves_standalone_prose(
             .iter()
             .any(|row| row.record.key.to_string() == "spells:cccccccccccccccc")
     );
+    assert!(core.evidence.iter().any(|(key, evidence)| {
+        key.id().as_str() == "cccccccccccccccc" && !evidence.pairs.is_empty()
+    }));
     assert!(
         core.evidence
             .iter()
@@ -725,6 +728,7 @@ fn ordinary_core_vector_and_hybrid_search_use_eligible_root_maxima_for_both_prof
                     .find(|row| row.record.key.id().as_str() == "bbbbbbbbbbbbbbbb")
                     .unwrap();
                 assert!((sparse.semantic_similarity.unwrap() - 0.8).abs() < 1e-6);
+                assert!(!sparse.matches.is_empty());
                 assert!(sparse.matches.iter().all(|witness| matches!(
                     witness.location.address,
                     Some(SourcePassageAddress::Identity {})
@@ -827,6 +831,7 @@ fn core_lexical_matching_preserves_all_relationship_roots_before_sorting_and_pag
         .iter()
         .find(|row| row.record.key == legacy)
         .unwrap();
+    assert!(!retained.matches.is_empty());
     assert!(
         retained
             .matches

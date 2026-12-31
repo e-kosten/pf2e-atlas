@@ -34,6 +34,36 @@ fn visit(
         .unwrap();
     Selection::load(reader, &key).unwrap()
 }
+fn positive_options(
+    reader: &ChoiceProjection<'_>,
+    slot: &Selection,
+    browse: &Browse,
+    state: &State,
+    mut page: ProgressionAccessPageView,
+) -> (Keys, bool) {
+    let mut seen = Keys::new();
+    let mut expected = Keys::new();
+    let mut offset = 0;
+    let mut later = false;
+    loop {
+        for entry in page.entries {
+            let key = record(&entry.navigation.record_key);
+            assert!(seen.insert(key.clone()), "duplicate at {offset}: {key}");
+            if entry.option_count.is_some_and(|n| n > 0) {
+                later |= offset > 0;
+                expected.insert(key);
+            }
+        }
+        let Some(next) = page.next_offset else { break };
+        assert!(next > offset);
+        assert_eq!(next, seen.len());
+        offset = next;
+        page = slot.page(reader, browse, state, offset, true).unwrap();
+    }
+    assert_eq!(seen, state.keys);
+    (expected, later)
+}
+
 #[test]
 fn same_level_picks_have_distinct_subjects_and_bounded_filters() {
     let class = record("classes:LO9STvskJemPkiAI");
@@ -54,7 +84,27 @@ fn same_level_picks_have_distinct_subjects_and_bounded_filters() {
         assert!(Browse::parse(key, Some(&scope)).is_err());
     }
     assert!(Browse::parse(&first, Some(&format!("{scope} "))).is_err());
-    assert!(Browse::parse(&first, Some(&"x".repeat(MAX_BYTES + 1))).is_err());
+    assert!(scheduled_link(&class, SkillFeat, 21, 0).unwrap().is_none());
+
+    // Keep a valid serialized binding on both sides of the byte limit.
+    let mut long = Browse {
+        level: Some(String::new()),
+        ..Default::default()
+    };
+    let available = MAX_BYTES - long.scope(&first).unwrap().unwrap().len();
+    long.level = Some("x".repeat(available));
+    let exact = long.scope(&first).unwrap().unwrap();
+    assert_eq!(
+        Browse::parse(&first, Some(&exact)).unwrap().level,
+        long.level
+    );
+    long.level = Some("x".repeat(available + 1));
+    assert!(long.scope(&first).is_err());
+    let oversized = format!(
+        "{EDITS}{}",
+        serde_json::to_string(&(&first, &long)).unwrap()
+    );
+    assert!(Browse::parse(&first, Some(&oversized)).is_err());
 }
 
 #[test]
@@ -91,20 +141,8 @@ fn audit_feat_slots() {
     let battle = feat("wYerMk6F1RZb0Fwt");
     assert!(all.keys.contains(&battle));
     assert!(all.keys.contains(&feat("tnzZvaJ97t0N9g6y")));
-    let mut expected = Keys::new();
-    let mut offset = 0;
-    let mut later = false;
-    loop {
-        let page = general.page(&reader, &normal, &all, offset, true).unwrap();
-        for entry in page.entries {
-            if entry.option_count.is_some_and(|n| n > 0) {
-                later |= offset > 0;
-                expected.insert(record(&entry.navigation.record_key));
-            }
-        }
-        let Some(next) = page.next_offset else { break };
-        offset = next;
-    }
+    let first = general.page(&reader, &normal, &all, 0, true).unwrap();
+    let (expected, later) = positive_options(&reader, &general, &normal, &all, first);
     assert!(later && expected.len() < all.keys.len());
     let positive = Browse {
         positive: true,
@@ -227,7 +265,18 @@ fn audit_feat_slot_membership() {
                     }),
                 },
             };
-            assert_eq!(paths::context(&retrieval, &request).is_ok(), permitted);
+            let response = paths::context(&retrieval, &request);
+            if permitted {
+                assert!(matches!(
+                    response.unwrap(),
+                    Some(ProgressionSubjectResult::PathContext { .. })
+                ));
+            } else {
+                assert_eq!(
+                    response.unwrap_err().into_app_error().code,
+                    atlas_app_model::AppErrorCode::InvalidRequest
+                );
+            }
         }
     }
     let positive = Browse {
@@ -383,19 +432,7 @@ fn audit_feat_slot_filter_pages() {
                 start.elapsed(),
                 retrieval.read_metrics()
             );
-            let mut expected = Keys::new();
-            let mut page = first;
-            loop {
-                for option in page.entries {
-                    if option.option_count.is_some_and(|n| n > 0) {
-                        expected.insert(record(&option.navigation.record_key));
-                    }
-                }
-                let Some(offset) = page.next_offset else {
-                    break;
-                };
-                page = slot.page(&reader, &browse, &state, offset, true).unwrap();
-            }
+            let (expected, _) = positive_options(&reader, &slot, &browse, &state, first);
             browse.positive = true;
             retrieval.reset_read_metrics();
             let start = std::time::Instant::now();

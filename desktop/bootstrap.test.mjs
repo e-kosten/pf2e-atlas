@@ -64,6 +64,7 @@ async function fixture({ trace = true } = {}) {
     window,
     post,
     listeners,
+    calls,
     take,
     navigations,
     close: () => window.close(),
@@ -71,41 +72,48 @@ async function fixture({ trace = true } = {}) {
 }
 
 test("armed navigation waits for acceptance, terminal work and diagnostic IPC", async () => {
-  const f = await fixture();
-  try {
-    f.take("inspect").resolve({
-      generation: 4,
-      probe: { status: "needs_setup" },
-    });
-    await setImmediate();
-    f.window.document
-      .getElementById("terminal-form")
-      .dispatchEvent(new f.window.Event("submit", { cancelable: true }));
-    f.window.document.getElementById("primary").click();
-    const terminal = f.take("enable_cli");
-    const prepare = f.take("prepare");
-    assert.equal(prepare.args.generation, 4);
-    assert.equal(prepare.args.operation, 1);
-    f.post({ type: "navigate", value: target });
-    await setImmediate();
-    assert.deepEqual(f.navigations, []);
-    prepare.resolve();
-    await setImmediate();
-    const trace = f.take("desktop_startup_trace");
-    assert.equal(trace.args.entry.source, "admission-reply-observed");
-    terminal.resolve("/disposable/atlas");
-    await setImmediate();
-    assert.deepEqual(f.navigations, []);
-    // Unrelated startup events must not orphan the scoped operation.
-    f.listeners.get("atlas-error")({
-      payload: "An unrelated menu action failed.",
-    });
-    f.post({ type: "navigate", value: target });
-    trace.resolve();
-    await setImmediate();
-    assert.deepEqual(f.navigations, [target]);
-  } finally {
-    f.close();
+  for (const traceFirst of [false, true]) {
+    const f = await fixture();
+    try {
+      f.take("inspect").resolve({
+        generation: 4,
+        probe: { status: "needs_setup" },
+      });
+      await setImmediate();
+      f.window.document
+        .getElementById("terminal-form")
+        .dispatchEvent(new f.window.Event("submit", { cancelable: true }));
+      f.window.document.getElementById("primary").click();
+      const terminal = f.take("enable_cli");
+      const prepare = f.take("prepare");
+      assert.equal(prepare.args.generation, 4);
+      assert.equal(prepare.args.operation, 1);
+      f.post({ type: "navigate", value: target });
+      await setImmediate();
+      assert.deepEqual(f.navigations, []);
+      prepare.resolve();
+      await setImmediate();
+      const trace = f.take("desktop_startup_trace");
+      assert.equal(trace.args.entry.source, "admission-reply-observed");
+      const finishTerminal = () => terminal.resolve("/disposable/atlas");
+      const finishTrace = () => trace.resolve();
+      const [first, last] = traceFirst
+        ? [finishTrace, finishTerminal]
+        : [finishTerminal, finishTrace];
+      first();
+      await setImmediate();
+      assert.deepEqual(f.navigations, []);
+      // Unrelated startup events must not orphan the scoped operation.
+      f.listeners.get("atlas-error")({
+        payload: "An unrelated menu action failed.",
+      });
+      f.post({ type: "navigate", value: target });
+      last();
+      await setImmediate();
+      assert.deepEqual(f.navigations, [target]);
+    } finally {
+      f.close();
+    }
   }
 });
 
@@ -172,6 +180,7 @@ test("an expired handoff restores Retry and ignores later navigation for the old
     });
     await setImmediate();
     f.post({ type: "navigate", value: target });
+    await setImmediate();
     assert.deepEqual(f.navigations, []);
     assert.equal(
       f.window.document.getElementById("primary").textContent,
@@ -208,41 +217,43 @@ test("a Retry buffered with the handoff wins when admission settles", async () =
 });
 
 test("the opening cover follows the resolved product scheme over the native fallback", () => {
-  const { window } = new JSDOM("", { url: target });
-  try {
-    const { document } = window;
-    const prepaint = readFileSync(
-      new URL("./src-tauri/src/tab_links.js", import.meta.url),
-      "utf8",
-    );
-    const cover = readFileSync(
-      new URL("./bootstrap/opening-handoff.js", import.meta.url),
-      "utf8",
-    ).replace(
-      "/* status markup */ null",
-      JSON.stringify("<p hidden>Opening Atlas</p>"),
-    );
-    window.localStorage.setItem("atlas-ui-color-scheme", "dark");
-    window.__atlasOpeningDark = false;
-    window.__atlasPrimaryOpening = true;
-    runInNewContext(`${prepaint}\n${cover}`, {
-      window,
-      document,
-      location: window.location,
-      navigator: { platform: "MacIntel" },
-      localStorage: window.localStorage,
-      sessionStorage: window.sessionStorage,
-      performance: { getEntriesByType: () => [] },
-      MutationObserver: window.MutationObserver,
-      scheduleOpeningStatus() {},
-      clearTimeout,
-    });
-    assert.equal(
-      document.getElementById("atlas-opening-cover").style.colorScheme,
-      "dark",
-    );
-  } finally {
-    window.close();
+  for (const saved of ["dark", "light"]) {
+    const { window } = new JSDOM("", { url: target });
+    try {
+      const { document } = window;
+      const prepaint = readFileSync(
+        new URL("./src-tauri/src/tab_links.js", import.meta.url),
+        "utf8",
+      );
+      const cover = readFileSync(
+        new URL("./bootstrap/opening-handoff.js", import.meta.url),
+        "utf8",
+      ).replace(
+        "/* status markup */ null",
+        JSON.stringify("<p hidden>Opening Atlas</p>"),
+      );
+      window.localStorage.setItem("atlas-ui-color-scheme", saved);
+      window.__atlasOpeningDark = saved === "light";
+      window.__atlasPrimaryOpening = true;
+      runInNewContext(`${prepaint}\n${cover}`, {
+        window,
+        document,
+        location: window.location,
+        navigator: { platform: "MacIntel" },
+        localStorage: window.localStorage,
+        sessionStorage: window.sessionStorage,
+        performance: { getEntriesByType: () => [] },
+        MutationObserver: window.MutationObserver,
+        scheduleOpeningStatus() {},
+        clearTimeout,
+      });
+      assert.equal(
+        document.getElementById("atlas-opening-cover").style.colorScheme,
+        saved,
+      );
+    } finally {
+      window.close();
+    }
   }
 });
 
@@ -270,22 +281,25 @@ test("product links targeting another tab open in front and modified clicks stay
     });
     const anchor = document.createElement("a");
     anchor.href = "/lists/archived-plans";
-    const click = (metaKey = false) =>
+    const click = (metaKey = false) => {
+      let prevented = false;
       listeners.get("click")({
         isTrusted: true,
         button: 0,
         metaKey,
         composedPath: () => [anchor],
-        preventDefault() {},
+        preventDefault() { prevented = true; },
         stopImmediatePropagation() {},
       });
-    click();
+      return prevented;
+    };
+    assert.equal(click(), false);
     anchor.target = "_blank";
-    click();
-    click(true);
+    assert.equal(click(), true);
+    assert.equal(click(true), true);
     const href = anchor.href;
     anchor.href = "https://example.com/";
-    click();
+    assert.equal(click(), false);
     assert.deepEqual(calls, [
       ["desktop_tab_link", href, true],
       ["desktop_tab_link", href, false],
@@ -347,6 +361,7 @@ test("an unreadable selection offers another inspection without authorizing reco
     assert.equal(button.textContent, "Try again");
     button.click();
     f.take("inspect");
+    assert.ok(!f.calls.some(({ command }) => command === "recover_workspace"));
   } finally {
     f.close();
   }
@@ -403,21 +418,30 @@ test("generated setup and opening cover share both authored palettes", async () 
   const { atlasPalettes } = await import("../web/atlas-ui/src/shared/theme/themeDefinitions.ts");
   const native = readFileSync(new URL("./src-tauri/src/appearance.rs", import.meta.url), "utf8");
   const tab = readFileSync(new URL("./src-tauri/src/tab_links.js", import.meta.url), "utf8");
-  for (const { background, action, focus, control, brand } of Object.values(atlasPalettes)) {
+  const { window } = new JSDOM(`<style>${branding}</style>`);
+  const rules = [...window.document.styleSheets[0].cssRules];
+  const dark = rules.find((rule) => rule.conditionText === "(prefers-color-scheme: dark)");
+  const root = (rules) => [...rules].find((rule) => rule.selectorText === ":root").style;
+  const colors = { light: root(rules), dark: root(dark.cssRules) };
+  window.close();
+  for (const scheme of ["light", "dark"]) {
+    const { background, action, focus, control, brand } = atlasPalettes[scheme];
+    const check = (name, expected) =>
+      assert.equal(colors[scheme].getPropertyValue(name).trim(), expected, `${scheme} ${name}`);
     const rgb = background.slice(1).match(/../g).map(channel => parseInt(channel, 16));
     assert.ok(native.includes(`Color(${rgb.join(", ")}, 255)`));
     assert.ok(tab.includes(background.toLowerCase()));
     assert.ok(opening.includes(background.toLowerCase()));
-    assert.ok(branding.includes(`--brand-text: ${brand.text};`));
+    check("--brand-text", brand.text);
     for (const [role, color] of Object.entries({
       primary: action.fill, "on-primary": action.text, "primary-border": action.border, focus,
       "primary-hover": action.hover, "primary-active": action.pressed, progress: control.accent,
     })) {
-      assert.ok(branding.includes(`--setup-${role}: ${color};`));
+      check(`--setup-${role}`, color);
       assert.ok(setup.includes(`var(--setup-${role})`));
     }
     const declaration = `--opening-accent: ${control.accent};`;
-    assert.ok(branding.includes(declaration));
+    check("--opening-accent", control.accent);
     assert.ok(handoff.includes(declaration));
   }
   assert.ok(opening.includes("var(--opening-accent)"));

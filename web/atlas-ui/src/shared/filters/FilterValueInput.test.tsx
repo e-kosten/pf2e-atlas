@@ -90,7 +90,9 @@ function renderInput(
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <ControlledInput />
+        <RouterTestContext>
+          <ControlledInput />
+        </RouterTestContext>
       </QueryClientProvider>
     </ConfigProvider>,
   );
@@ -181,9 +183,12 @@ describe("shared value control vocabulary", () => {
       }),
     );
   });
-  it("uses closed labels locally without requesting any discovery", () => {
+  it("uses closed labels locally without requesting any discovery", async () => {
     renderInput(true);
-    expect(screen.getByRole("combobox", { name: "Traits" })).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Traits" }));
+    await waitFor(() => expect(screen.getByTitle("fire")).toBeVisible());
+    expect(screen.getByTitle("cold")).toBeVisible();
+    expect(api.discoverFilterCounts).not.toHaveBeenCalled();
     expect(api.discoverFilterValues).not.toHaveBeenCalled();
   });
   it("omits blank catalog values that would clear an Advanced operand", async () => {
@@ -255,7 +260,9 @@ describe("shared value control vocabulary", () => {
     renderInput(false, onChange);
     openVocabulary();
     await waitFor(() => expect(api.discoverFilterValues).toHaveBeenCalled());
-    fireEvent.click(await screen.findByRole("button", { name: "More values" }));
+    const more = await screen.findByRole("button", { name: "More values" });
+    await waitFor(() => expect(more).toBeEnabled());
+    fireEvent.click(more);
     await waitFor(() =>
       expect(api.discoverFilterValues).toHaveBeenLastCalledWith(
         expect.objectContaining({
@@ -284,6 +291,12 @@ describe("shared value control vocabulary", () => {
   it("sends search terms to the server and resets paging while preserving selections", async () => {
     renderInput();
     openVocabulary();
+    const more = await screen.findByRole("button", { name: "More values" });
+    await waitFor(() => expect(more).toBeEnabled());
+    fireEvent.click(more);
+    await screen.findByRole("button", {
+      name: "Traits: Second-page, activate to select",
+    });
     const input = screen.getByRole("textbox", { name: "Search traits choices" });
     fireEvent.change(input, { target: { value: "fi" } });
     await waitFor(() =>

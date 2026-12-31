@@ -312,6 +312,7 @@ test("delayed condition previews retain geometry, focus and the HP opt-out", asy
   const created = await page.request.post("/api/encounters", {
     data: { name: "Preview regression" },
   });
+  expect(created.ok()).toBe(true);
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
@@ -433,7 +434,7 @@ test("delayed condition previews retain geometry, focus and the HP opt-out", asy
     expect(actor.current_hp).toBe(40);
     expect(actor.conditions[0].value).toBe(2);
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -570,6 +571,6 @@ test("Quickened keeps action restrictions through edits and clears hidden guidan
       guidance: null,
     });
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });

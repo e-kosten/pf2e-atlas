@@ -46,6 +46,11 @@ fn existing_copies_remain_independent_and_pinned_after_new_publication() {
     assert_eq!(initialize(&b, &store, None).unwrap()["initialized"], true);
     fs::write(a.join(".atlas/workspace.sqlite"), b"private edits").unwrap();
     seed(&store, "second");
+    assert_eq!(load(&store, None, true).unwrap().1.id, "second");
+    assert_eq!(
+        fs::read(first.join("workspace.sqlite")).unwrap(),
+        b"immutable seed contents"
+    );
     assert_eq!(initialize(&a, &store, None).unwrap()["initialized"], false);
     assert_eq!(workspace_baseline(&a, &store, None).unwrap().2.id, "first");
     assert_eq!(
@@ -65,7 +70,7 @@ fn receipt_only_and_unmanaged_workspaces_are_preserved_without_a_seed() {
         let existing = temp.path().join(".atlas").join(filename);
         fs::write(&existing, b"do not touch").unwrap();
         assert_eq!(
-            initialize(temp.path(), Path::new("missing-store"), None).unwrap()["initialized"],
+            initialize(temp.path(), &temp.path().join("missing-store"), None).unwrap()["initialized"],
             false
         );
         assert_eq!(fs::read(&existing).unwrap(), b"do not touch");
@@ -73,12 +78,21 @@ fn receipt_only_and_unmanaged_workspaces_are_preserved_without_a_seed() {
 }
 #[test]
 fn tampered_seeds_and_executables_are_rejected_before_installation() {
-    for filename in ["workspace.sqlite", "atlas"] {
+    for (filename, expected) in [
+        ("workspace.sqlite", "database hash mismatch"),
+        ("atlas", "executable hash mismatch"),
+    ] {
         let temp = tempfile::tempdir().unwrap();
         let store = temp.path().join("store");
         let directory = seed(&store, "first");
         fs::write(directory.join(filename), b"tampered").unwrap();
-        assert!(initialize(temp.path(), &store, None).is_err());
+        assert!(
+            initialize(temp.path(), &store, None)
+                .unwrap_err()
+                .to_string()
+                .contains(expected)
+        );
+        assert!(!temp.path().join(".atlas/dev-workspace.json").exists());
         assert!(!temp.path().join(".atlas/workspace.sqlite").exists());
     }
 }
@@ -88,7 +102,11 @@ fn invalid_identities_and_orphan_sidecars_are_rejected() {
     let store = temp.path().join("store");
     seed(&store, "first");
     for id in ["../first", "/tmp/file", "", ".hidden", "a/b"] {
-        assert!(load(&store, Some(id), false).is_err());
+        assert_eq!(
+            load(&store, Some(id), false).err().unwrap().to_string(),
+            "Invalid baseline identity",
+            "{id:?}"
+        );
     }
     fs::create_dir(temp.path().join(".atlas")).unwrap();
     fs::write(
@@ -97,25 +115,38 @@ fn invalid_identities_and_orphan_sidecars_are_rejected() {
     )
     .unwrap();
     assert!(initialize(temp.path(), &store, None).is_err());
+    assert_eq!(
+        fs::read(temp.path().join(".atlas/workspace.sqlite-wal")).unwrap(),
+        b"recover me"
+    );
 }
 #[cfg(unix)]
 #[test]
 fn shared_directory_and_dangling_database_symlinks_are_never_replaced() {
     use std::os::unix::fs::symlink;
     let temp = tempfile::tempdir().unwrap();
+    let store = temp.path().join("store");
+    seed(&store, "first");
     let shared = temp.path().join("shared");
     fs::create_dir(&shared).unwrap();
     symlink(&shared, temp.path().join(".atlas")).unwrap();
-    assert!(initialize(temp.path(), Path::new("missing-store"), None).is_err());
+    assert!(
+        initialize(temp.path(), &store, None)
+            .unwrap_err()
+            .to_string()
+            .contains("symlink")
+    );
+    assert_eq!(fs::read_link(temp.path().join(".atlas")).unwrap(), shared);
+    assert!(fs::read_dir(shared).unwrap().next().is_none());
     fs::remove_file(temp.path().join(".atlas")).unwrap();
     fs::create_dir(temp.path().join(".atlas")).unwrap();
     let database = temp.path().join(".atlas/workspace.sqlite");
     symlink("absent", &database).unwrap();
     assert_eq!(
-        initialize(temp.path(), Path::new("missing-store"), None).unwrap()["initialized"],
+        initialize(temp.path(), &store, None).unwrap()["initialized"],
         false
     );
-    assert!(database.is_symlink());
+    assert_eq!(fs::read_link(database).unwrap(), Path::new("absent"));
 }
 #[test]
 fn binary_selection_does_not_use_checkout_builds() {
@@ -142,13 +173,15 @@ fn binary_selection_does_not_use_checkout_builds() {
 }
 #[cfg(unix)]
 fn fake_atlas(path: &Path, failure: &str) {
+    let success = r#"echo '{"status":"ok","data":{"page":{"count":1},"rows":[{"record":{"record_key":"feats-srd:healing"},"matches":[]}]}}'"#;
     let script = format!(
         r##"#!/bin/sh
 case "$*" in
   *"--version"*) echo 'atlas fixture'; exit 0;;
   *"setup --check"*) echo '{{"status":"ok","data":{{"ready":true,"search_profiles":[{{"profile_id":"one","ready":true}},{{"profile_id":"two","ready":true}}],"paths":{{"embedding_cache":"/tmp/models","source":"/tmp/source"}}}}}}';;
   *"index validate"*) {};;
-  *"search healing"*) {};;
+  *"search healing"*"--search-profile one "*) {success};;
+  *"search healing"*"--search-profile two "*) {};;
   *) echo '{{"status":"error"}}'; exit 1;;
 esac
 "##,
@@ -162,7 +195,7 @@ esac
         } else if failure == "retired_search_format" {
             "echo '{\"status\":\"ok\",\"data\":{\"results\":[{}]}}'"
         } else {
-            "echo '{\"status\":\"ok\",\"data\":{\"page\":{\"count\":1},\"rows\":[{\"record\":{\"record_key\":\"feats-srd:healing\"},\"matches\":[]}]}}'"
+            success
         }
     );
     fs::write(path, script).unwrap();
@@ -173,7 +206,12 @@ esac
 fn validation_requires_deep_success_and_nonempty_results_for_every_profile() {
     let temp = tempfile::tempdir().unwrap();
     let executable = temp.path().join("atlas");
-    for failure in ["deep", "search", "retired_search_format", ""] {
+    for (failure, expected) in [
+        ("deep", "Atlas check failed"),
+        ("search", "no results for two"),
+        ("retired_search_format", "Missing search rows"),
+        ("", ""),
+    ] {
         fake_atlas(&executable, failure);
         let result = checks::validate(
             &executable,
@@ -190,7 +228,8 @@ fn validation_requires_deep_success_and_nonempty_results_for_every_profile() {
                 ])
             );
         } else {
-            assert!(result.is_err());
+            let error = result.unwrap_err().to_string();
+            assert!(error.contains(expected), "{failure}: {error}");
         }
     }
 }
@@ -227,6 +266,7 @@ fn failed_publication_and_busy_publisher_preserve_default() {
     drop(lock);
     assert!(publish::publish(&options, checkout, &store).is_err());
     assert_eq!(fs::read(store.join("current.json")).unwrap(), before);
+    assert_eq!(fs::read_dir(store.join("versions")).unwrap().count(), 1);
 }
 
 #[cfg(unix)]
@@ -257,8 +297,16 @@ fn status_reports_candidate_failure_without_invoking_migrations() {
     let temp = tempfile::tempdir().unwrap();
     let checkout = temp.path().join("checkout");
     fs::create_dir_all(&checkout).unwrap();
+    let git = || {
+        let mut command = Command::new("git");
+        command
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", temp.path());
+        command
+    };
     assert!(
-        Command::new("git")
+        git()
             .arg("init")
             .arg(&checkout)
             .output()
@@ -267,7 +315,7 @@ fn status_reports_candidate_failure_without_invoking_migrations() {
             .success()
     );
     assert!(
-        Command::new("git")
+        git()
             .arg("-C")
             .arg(&checkout)
             .args([
@@ -300,6 +348,10 @@ fn status_reports_candidate_failure_without_invoking_migrations() {
     };
     let report = status(&checkout, &store, &candidate).unwrap();
     assert_eq!(report["compatibility"]["exit_code"], 1);
+    assert_eq!(
+        report["compatibility"]["response"]["message"],
+        "schema mismatch"
+    );
     let calls = fs::read_to_string(checkout.join("calls")).unwrap();
     let index = checkout.join(".atlas/workspace.sqlite");
     let actual = calls.lines().collect::<std::collections::BTreeSet<_>>();

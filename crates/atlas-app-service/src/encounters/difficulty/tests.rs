@@ -2,20 +2,20 @@ use super::*;
 
 #[test]
 fn xp_table_preserves_supported_values_and_floors_lower_level_creatures() {
-    for (relative, expected) in [
-        (-4, 10),
-        (-3, 15),
-        (-2, 20),
-        (-1, 30),
-        (0, 40),
-        (1, 60),
-        (2, 80),
-        (3, 120),
-        (4, 160),
+    for (relative, expected, simple) in [
+        (-4, 10, 2),
+        (-3, 15, 3),
+        (-2, 20, 4),
+        (-1, 30, 6),
+        (0, 40, 8),
+        (1, 60, 12),
+        (2, 80, 16),
+        (3, 120, 24),
+        (4, 160, 32),
     ] {
         assert_eq!(xp(relative, false, None), Ok(expected));
         assert_eq!(xp(relative, true, Some(true)), Ok(expected));
-        assert_eq!(xp(relative, true, Some(false)), Ok(expected / 5));
+        assert_eq!(xp(relative, true, Some(false)), Ok(simple));
     }
     assert!(xp(5, false, None).is_err());
     assert_eq!(xp(-5, false, None), Ok(10));
@@ -38,6 +38,7 @@ fn party_size_uses_each_published_adjustment_including_low() {
 fn mixed_level_suggestions_preserve_the_choice_and_outlier_budget() {
     assert_eq!(suggest_level(Some(&[5, 5, 5, 5])).0, Some(5));
     assert_eq!(suggest_level(Some(&[4, 5, 5, 5])).0, Some(5));
+    assert_eq!(suggest_level(Some(&[1, 1, 5, 5])).0, Some(5));
     assert_eq!(suggest_level(Some(&[4, 5, 5, 6])).0, Some(5));
     assert_eq!(suggest_level(Some(&[3, 4, 5, 6])).0, Some(5));
     assert_eq!(suggest_level(Some(&[3, 3, 3, 7])).0, Some(3));
@@ -420,7 +421,6 @@ fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing()
         party_size: Some(5),
     };
     for (key, variant, expected) in [
-        ("actors:elite00000000000", None, Some(120)),
         (
             "actors:elite00000000000",
             Some(EncounterParticipantVariantView::Normal),
@@ -453,7 +453,7 @@ fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing()
             )
             .unwrap()
             .projected;
-        assert_eq!(preview.total_xp, expected);
+        assert_eq!(preview.total_xp, expected, "{key} {variant:?}");
         assert_eq!(preview.opposition[0].participant_key, None);
         assert_eq!(
             f.worker.encounter(&encounter.encounter_key).unwrap(),
@@ -475,20 +475,26 @@ fn add_preview_matches_committed_quantity_variants_and_hazards_without_writing()
         .compare_encounter_addition(&encounter.encounter_key, request.clone(), reference)
         .unwrap()
         .projected;
+    assert_eq!(preview.total_xp, Some(120));
+    assert_eq!(preview.opposition[0].participant_key, None);
+    assert_eq!(
+        f.worker.encounter(&encounter.encounter_key).unwrap(),
+        before
+    );
     assert_eq!(preview.xp_per_pc, Some(96));
     assert!(!preview.award_note.as_deref().unwrap().contains("Trivial"));
-    request.addition.quantity = 0;
-    assert!(
-        f.worker
+    for quantity in [0, 51] {
+        request.addition.quantity = quantity;
+        let error = f
+            .worker
             .compare_encounter_addition(&encounter.encounter_key, request.clone(), reference)
-            .is_err()
-    );
-    request.addition.quantity = 51;
-    assert!(
-        f.worker
-            .compare_encounter_addition(&encounter.encounter_key, request.clone(), reference)
-            .is_err()
-    );
+            .unwrap_err();
+        assert_eq!(
+            error.app_error().code,
+            AppErrorCode::InvalidRequest,
+            "{quantity}"
+        );
+    }
     request.addition.quantity = 2;
     f.worker
         .set_encounter_difficulty(

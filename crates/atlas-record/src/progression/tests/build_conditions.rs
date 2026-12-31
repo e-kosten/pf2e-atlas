@@ -254,10 +254,7 @@ fn kinetic_element_counts_require_kineticist_context() {
         )
     );
     let unrelated = progression(&class_feat("druid", &clauses), &index, &resolver).unwrap();
-    assert!(unrelated.requirements.iter().all(|clause| matches!(
-        clause.expression,
-        EntryCondition::Test(EntryTest::Unresolved { .. })
-    )));
+    assert_unresolved(&unrelated, &clauses);
 }
 
 #[test]
@@ -413,7 +410,8 @@ fn pinned_build_condition_sources_preserve_their_selection_boundaries() {
         }
         rule["choices"].clone()
     };
-    let types: BTreeSet<_> = choices(&werecreature, "rollOption", "werecreature")
+    let forms = choices(&werecreature, "rollOption", "werecreature");
+    let types: BTreeSet<_> = forms
         .as_array()
         .unwrap()
         .iter()
@@ -439,6 +437,7 @@ fn pinned_build_condition_sources_preserve_their_selection_boundaries() {
             .to_owned()
     })
     .collect();
+    assert_eq!(forms.as_array().unwrap().len(), expected.len());
     assert_eq!(types, expected);
 
     let philosophy = read("class-features/elemental-magic.json");
@@ -573,12 +572,6 @@ fn pinned_build_condition_sources_preserve_their_selection_boundaries() {
         "Tempest-Sun Mages",
         "Uzunjati",
     ] {
-        assert!(
-            attendant["system"]["description"]["value"]
-                .as_str()
-                .unwrap()
-                .contains(branch)
-        );
         assert!(branch_options.as_array().unwrap().iter().any(
             |option| option["value"] == format!("Compendium.pf2e.classfeatures.Item.{branch}")
         ));

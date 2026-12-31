@@ -185,19 +185,23 @@ fn toggle_request(
     }
 }
 
+fn seed_dying(f: &FixtureWorker, key: &str, p: &str, value: i64) {
+    track(f, key, p);
+    correct_hp(f, key, p, 0);
+    add(
+        f,
+        key,
+        p,
+        ConditionRule::Dying,
+        Some(value),
+        ConditionEventIntentView::Correction,
+    );
+}
+
 #[test]
 fn recovery_reads_inherited_doomed_and_retry_recovers_the_committed_result() {
     let (f, key, p) = fixture(grant(ConditionRule::Doomed, 2, json!([]), false));
-    track(&f, &key, &p);
-    correct_hp(&f, &key, &p, 0);
-    add(
-        &f,
-        &key,
-        &p,
-        ConditionRule::Dying,
-        Some(1),
-        ConditionEventIntentView::Correction,
-    );
+    seed_dying(&f, &key, &p, 1);
     let request = ApplyConditionLifecycleRequest {
         boundary_key: None,
         request_id: "recover".into(),
@@ -231,16 +235,7 @@ fn uncertain_recovery_rejects_before_writing_but_hp_correction_stays_available()
         json!(["self:environment:unknown"]),
         false,
     ));
-    track(&f, &key, &p);
-    correct_hp(&f, &key, &p, 0);
-    add(
-        &f,
-        &key,
-        &p,
-        ConditionRule::Dying,
-        Some(1),
-        ConditionEventIntentView::Correction,
-    );
+    seed_dying(&f, &key, &p, 1);
     let before = f.worker.encounter(&key).unwrap();
     let request = ApplyConditionLifecycleRequest {
         boundary_key: None,
@@ -281,16 +276,7 @@ fn uncertain_recovery_rejects_before_writing_but_hp_correction_stays_available()
 #[test]
 fn activating_doomed_checks_mortality_without_saving_an_inherited_condition_row() {
     let (f, key, p) = fixture(grant(ConditionRule::Doomed, 2, json!(["maintained"]), true));
-    track(&f, &key, &p);
-    correct_hp(&f, &key, &p, 0);
-    add(
-        &f,
-        &key,
-        &p,
-        ConditionRule::Dying,
-        Some(2),
-        ConditionEventIntentView::Correction,
-    );
+    seed_dying(&f, &key, &p, 2);
     let request = toggle_request(&f, &key, &p, None);
     let receipt = f
         .worker
@@ -588,22 +574,21 @@ fn manual_source_counter_controls_casting_and_preserves_independent_conditions()
         assert_eq!(casting_guidance, expected.into_iter().collect::<Vec<_>>());
     };
     let unknown = "Enter the Stupefied value to determine the spellcasting flat-check DC.";
-    let mut expected = (None, Some(unknown));
+    let mut current = f.worker.encounter(&key).unwrap();
+    assert_eq!(row(&current.participants[0]).value, None);
+    check(&current.participants[0], Some(unknown));
+    assert_eq!(row(&current.participants[1]).value, None);
     for (value, next_hint) in [
         (Some(2), Some("Spellcasting requires a DC 7 flat check.")),
         (Some(0), None),
         (None, Some(unknown)),
         (Some(0), None),
     ] {
-        let before = f.worker.encounter(&key).unwrap();
-        let participant = &before.participants[0];
+        let participant = &current.participants[0];
         let source = row(participant);
-        assert_eq!(source.value, expected.0);
-        check(participant, expected.1);
-        assert_eq!(row(&before.participants[1]).value, None);
         let request = UpdateEncounterAbilityStateRequest {
             request_id: crate::test_support::next_request_id(),
-            expected_encounter_revision: before.revision,
+            expected_encounter_revision: current.revision,
             expected_participant_revision: participant.revision,
             navigation: source.source,
             rule_ordinal: source.editable_rule_ordinal,
@@ -614,12 +599,15 @@ fn manual_source_counter_controls_casting_and_preserves_independent_conditions()
             .unwrap();
         let mut stale = request;
         stale.request_id = crate::test_support::next_request_id();
-        assert!(
-            f.worker
-                .update_encounter_ability_state(&key, &p, stale)
-                .is_err()
-        );
-        expected = (value, next_hint);
+        let error = f
+            .worker
+            .update_encounter_ability_state(&key, &p, stale)
+            .unwrap_err();
+        assert_eq!(error.app_error().code, AppErrorCode::EncounterTurnConflict);
+        current = f.worker.encounter(&key).unwrap();
+        assert_eq!(row(&current.participants[0]).value, value);
+        check(&current.participants[0], next_hint);
+        assert_eq!(row(&current.participants[1]).value, None);
     }
     add(
         &f,

@@ -5,44 +5,30 @@ use serde_json::json;
 use std::{fs, path::Path, time::Instant};
 
 fn operation(reader: &SqliteIndexReader, name: &str) -> usize {
-    match name {
-        "actor_saves_iwr" => {
-            let query = atlas_index::parse_where(
-                "defenses.saves.reflex >= 20 && defenses.resistances.exists(r,r.type == 'fire')",
+    let eligible = |filter: &str| {
+        let query = atlas_index::parse_where(filter).unwrap();
+        reader
+            .eligible_keys(
+                &query,
+                None,
+                atlas_domain::ResultSort::attribute(
+                    atlas_domain::SortField::Name,
+                    atlas_domain::SortDirection::Asc,
+                ),
+                0,
+                100,
             )
-            .unwrap();
-            reader
-                .eligible_keys(
-                    &query,
-                    None,
-                    atlas_domain::ResultSort::attribute(
-                        atlas_domain::SortField::Name,
-                        atlas_domain::SortDirection::Asc,
-                    ),
-                    0,
-                    100,
-                )
-                .unwrap()
-                .keys
-                .len()
-        }
-        "same_child_spell" => {
-            let query=atlas_index::parse_where("embedded.spells.exists(i,i.source.type == 'spell' && i.spell.rank >= 3 && 'arcane' in i.spell.traditions)").unwrap();
-            reader
-                .eligible_keys(
-                    &query,
-                    None,
-                    atlas_domain::ResultSort::attribute(
-                        atlas_domain::SortField::Name,
-                        atlas_domain::SortDirection::Asc,
-                    ),
-                    0,
-                    100,
-                )
-                .unwrap()
-                .keys
-                .len()
-        }
+            .unwrap()
+            .keys
+            .len()
+    };
+    match name {
+        "actor_saves_iwr" => eligible(
+            "defenses.saves.reflex >= 20 && defenses.resistances.exists(r,r.type == 'fire')",
+        ),
+        "same_child_spell" => eligible(
+            "embedded.spells.exists(i,i.source.type == 'spell' && i.spell.rank >= 3 && 'arcane' in i.spell.traditions)",
+        ),
         "lexical_definition" => reader
             .lexical_root_candidates(
                 "Ghoul Fever",
@@ -94,6 +80,7 @@ fn public_reader_warm_and_fresh_connection_evidence() {
         "selected_detail",
     ] {
         let count = operation(&reader, name);
+        assert!(count > 0, "empty corpus probe {name}");
         let mut warm = vec![];
         let mut fresh = vec![];
         for _ in 0..20 {

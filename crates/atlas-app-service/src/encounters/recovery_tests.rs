@@ -235,8 +235,14 @@ fn overnight_rejects_authored_dying_and_petrified_without_mutating_the_encounter
             )
             .unwrap();
         assert!(!preview.can_apply, "{} must prevent rest", definition.name);
-        assert!(preview.participants[0].unavailable_reason.is_some());
         assert!(
+            preview.participants[0]
+                .unavailable_reason
+                .as_deref()
+                .unwrap()
+                .contains("dying or petrified")
+        );
+        assert_eq!(
             worker
                 .apply_encounter_recovery(
                     &encounter.encounter_key,
@@ -245,7 +251,10 @@ fn overnight_rejects_authored_dying_and_petrified_without_mutating_the_encounter
                         action,
                     }
                 )
-                .is_err()
+                .unwrap_err()
+                .app_error()
+                .code,
+            AppErrorCode::InvalidRequest
         );
         assert_eq!(worker.encounter(&encounter.encounter_key).unwrap(), before);
     }
@@ -397,7 +406,8 @@ fn next_turn_retry_after_reset_or_rest_recovers_before_source_and_revision_guard
             request_id: "first-lifetime-turn".into(),
             expected_revision: worker.encounter(&key).unwrap().revision,
         };
-        worker.advance_encounter_turn(&key, first.clone()).unwrap();
+        let original = worker.advance_encounter_turn(&key, first.clone()).unwrap();
+        assert_eq!(original.encounter_key, key);
         worker
             .advance_encounter_turn(
                 &key,
@@ -459,11 +469,8 @@ fn next_turn_retry_after_reset_or_rest_recovers_before_source_and_revision_guard
         write.commit().unwrap();
         executor.fail_after_submissions(0);
         assert_eq!(
-            worker
-                .advance_encounter_turn(&key, first.clone())
-                .unwrap()
-                .encounter_key,
-            key
+            worker.advance_encounter_turn(&key, first.clone()).unwrap(),
+            original
         );
         let after = worker
             .with_state(|session| {
@@ -475,7 +482,7 @@ fn next_turn_retry_after_reset_or_rest_recovers_before_source_and_revision_guard
             })
             .unwrap();
         assert_eq!(after, saved);
-        assert!(
+        assert_eq!(
             worker
                 .advance_encounter_turn(
                     &key,
@@ -484,7 +491,10 @@ fn next_turn_retry_after_reset_or_rest_recovers_before_source_and_revision_guard
                         ..first
                     }
                 )
-                .is_err()
+                .unwrap_err()
+                .app_error()
+                .code,
+            AppErrorCode::InvalidRequest
         );
     }
 }

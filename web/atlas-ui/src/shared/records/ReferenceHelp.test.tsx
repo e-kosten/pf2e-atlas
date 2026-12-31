@@ -56,6 +56,17 @@ const standalone: DefinitionDetailView = {
   publications: [],
 };
 
+beforeEach(() => {
+  vi.mocked(getRecordDetail).mockReset();
+  vi.mocked(getDefinitionDetail).mockReset();
+  const href = location.href;
+  const state = history.state;
+  return () => {
+    vi.restoreAllMocks();
+    history.replaceState(state, "", href);
+  };
+});
+
 function wrapper({ children }: { children: React.ReactNode }) {
   return (
     <RouterTestContext>
@@ -90,7 +101,7 @@ it("retains real record identity, property context and native activation", () =>
   expect(screen.queryByRole("link", { name: "Unknown language" })).toBeNull();
 });
 
-it("uses one mixed Drawer session through nested hosts while preserving the draft and opener", async () => {
+function mockLinkedDefinitions() {
   const record = detailFixture("abilities:darkvision", "Darkvision");
   record.artifact_generation = "generation-a";
   record.presentation.identity.rarity = {
@@ -112,8 +123,13 @@ it("uses one mixed Drawer session through nested hosts while preserving the draf
         }
       : standalone,
   );
+  return record;
+}
+
+it("uses one mixed Drawer session through nested hosts while preserving the draft and opener", async () => {
+  const record = mockLinkedDefinitions();
   function Host() {
-    const [draft, setDraft] = useState("Keep this filter draft");
+    const [draft, setDraft] = useState("");
     return (
       <ReferenceHelpHost generation="generation-a">
         <label>
@@ -128,6 +144,9 @@ it("uses one mixed Drawer session through nested hosts while preserving the draf
     );
   }
   render(<Host />, { wrapper });
+  fireEvent.change(screen.getByRole("textbox", { name: "Filter draft" }), {
+    target: { value: "Keep this filter draft" },
+  });
   const opener = screen.getByRole("link", { name: "Open sense" });
   opener.focus();
   fireEvent.click(opener);
@@ -209,27 +228,7 @@ it.each(["return", "navigate"] as const)(
   "finishes a suspended owner exactly once with %s after nested reading",
   async (reason) => {
     history.replaceState(null, "", "/search");
-    const record = detailFixture("abilities:darkvision", "Darkvision");
-    record.artifact_generation = "generation-a";
-    record.presentation.identity.rarity = {
-      value: "chthonian",
-      label: "Language context",
-      help: languageHelp,
-    };
-    vi.mocked(getRecordDetail).mockResolvedValue(record);
-    vi.mocked(getDefinitionDetail).mockImplementation(async (request) =>
-      request.definition_key === "sense:darkvision"
-        ? {
-            ...standalone,
-            definition_key: "sense:darkvision",
-            label: "Darkvision",
-            help: propertyHelp,
-            content: null,
-            related_filters: [],
-            publications: [],
-          }
-        : standalone,
-    );
+    mockLinkedDefinitions();
     let owner: HTMLElement;
     let opener: HTMLElement;
     const finish = vi.fn<ReferenceHelpReturn>((result) => {
@@ -249,7 +248,7 @@ it.each(["return", "navigate"] as const)(
         <div data-picker-owner>
           <label>
             Unfinished filter
-            <input defaultValue="Keep exact draft" />
+            <input />
           </label>
           <ReferenceHelpLink help={propertyHelp} handoff={handoff}>
             Read sense
@@ -258,6 +257,9 @@ it.each(["return", "navigate"] as const)(
       </ReferenceHelpHost>,
       { wrapper },
     );
+    fireEvent.change(screen.getByRole("textbox", { name: "Unfinished filter" }), {
+      target: { value: "Keep exact draft" },
+    });
     const link = screen.getByRole("link", { name: "Read sense" });
     link.focus();
     const focus = vi.spyOn(link, "focus");

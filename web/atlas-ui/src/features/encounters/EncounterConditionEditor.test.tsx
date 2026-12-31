@@ -2,12 +2,28 @@ import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { EncounterConditionEditor as ConditionEditor } from "./EncounterConditionEditor";
 
 import type { ComponentProps } from "react";
-import { renderEncounter as render } from "./encounterTestFixtures";
+import {
+  encounterParticipant,
+  renderEncounter as render,
+} from "./encounterTestFixtures";
 const previewCondition = vi.fn().mockResolvedValue({
   encounter_key: "encounter",
   encounter_revision: 1,
   consequences: [],
 });
+beforeEach(() => {
+  previewCondition.mockClear();
+});
+const definitionDefaults = {
+  supports_duration_instead_of_value: false,
+  scope_label: null,
+  supports_extra_action: false,
+  eligibility: { kind: "available" },
+  has_value: false,
+  automation_level: "automated",
+  applies_to: [],
+  categories: [],
+} satisfies Partial<import("../../generated/atlas").EncounterConditionDefinitionView>;
 function EncounterConditionEditor(
   props: Omit<
     ComponentProps<typeof ConditionEditor>,
@@ -42,18 +58,14 @@ it("shows the immunity before submitting an explicit override", async () => {
     <EncounterConditionEditor
       definitions={[
         {
+          ...definitionDefaults,
           condition_ref: "conditionitems:sickened",
           name: "Sickened",
           editor_kind: "sickened",
-          supports_duration_instead_of_value: false,
-          scope_label: null,
-          supports_extra_action: false,
           eligibility: { kind: "immune", reason: "This hazard is immune to Sickened." },
           has_value: true,
           default_value: 1,
-          automation_level: "automated",
           applies_to: ["hazard"],
-          categories: [],
         },
       ]}
       participants={[]}
@@ -72,9 +84,11 @@ it("shows the immunity before submitting an explicit override", async () => {
   expect(onSave).not.toHaveBeenCalled();
   fireEvent.click(applyOverride);
   await waitFor(() =>
-    expect(onSave).toHaveBeenCalledWith(
+    expect(onSave).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
         condition_ref: "conditionitems:sickened",
+        participant_key: "actor",
+        expected_encounter_revision: 1,
         immunity_override: true,
       }),
     ),
@@ -99,18 +113,13 @@ it("preserves duration Stunned without manufacturing a numeric value", async () 
       }}
       definitions={[
         {
+          ...definitionDefaults,
           condition_ref: "conditionitems:stunned",
           name: "Stunned",
           editor_kind: "ordinary",
           supports_duration_instead_of_value: true,
-          scope_label: null,
-          supports_extra_action: false,
-          eligibility: { kind: "available" },
           has_value: true,
           default_value: 1,
-          automation_level: "automated",
-          applies_to: [],
-          categories: [],
         },
       ]}
       participants={[]}
@@ -151,25 +160,18 @@ it("retains restricted extra actions and scoped participants independently of so
       }}
       definitions={[
         {
+          ...definitionDefaults,
           condition_ref: "conditionitems:example",
           name: "Example",
           editor_kind: "ordinary",
-          supports_duration_instead_of_value: false,
           scope_label: "Against",
           supports_extra_action: true,
-          eligibility: { kind: "available" },
-          has_value: false,
-          automation_level: "automated",
-          applies_to: [],
-          categories: [],
         },
       ]}
-      participants={
-        [
-          { participant_key: "opponent", display_name: "Opponent" },
-          { participant_key: "source", display_name: "Source" },
-        ] as import("../../generated/atlas").EncounterParticipantView[]
-      }
+      participants={[
+        encounterParticipant({ participant_key: "opponent", display_name: "Opponent" }),
+        encounterParticipant({ participant_key: "source", display_name: "Source" }),
+      ]}
       disabled={false}
       pending={false}
       onSave={onSave}
@@ -185,6 +187,9 @@ it("retains restricted extra actions and scoped participants independently of so
     expect(edit).not.toHaveProperty(field);
   }
   expect(screen.getByRole("textbox", { name: "Custom restriction" })).toBeVisible();
+  expect(screen.getByRole("textbox", { name: "Custom restriction" })).toHaveValue(
+    "Only with the granted weapon",
+  );
   fireEvent.mouseDown(screen.getByRole("combobox", { name: "Against" }));
   fireEvent.click(await screen.findByText("Everyone"));
   await apply({ scope: { kind: "everyone" } });
@@ -206,6 +211,7 @@ it("retains restricted extra actions and scoped participants independently of so
       }),
     ),
   );
+  expect(onSave).toHaveBeenCalledTimes(3);
 });
 
 it("can correct a note after the participant becomes immune", async () => {
@@ -225,17 +231,11 @@ it("can correct a note after the participant becomes immune", async () => {
       }}
       definitions={[
         {
+          ...definitionDefaults,
           condition_ref: "conditionitems:immune-example",
           name: "Example",
           editor_kind: "ordinary",
-          supports_duration_instead_of_value: false,
-          scope_label: null,
-          supports_extra_action: false,
           eligibility: { kind: "immune", reason: "Immune to this condition" },
-          has_value: false,
-          automation_level: "automated",
-          applies_to: [],
-          categories: [],
         },
       ]}
       participants={[]}
@@ -267,7 +267,7 @@ it("keeps optional details collapsed for basic entry and reveals them on request
   );
   expect(screen.getByRole("button", { name: "Add duration" })).toBeVisible();
   expect(screen.queryByRole("textbox", { name: "Condition note" })).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: /^(Add|Hide) details$/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Add details" }));
 
   const note = await screen.findByRole("textbox", { name: "Condition note" });
   expect(note).toBeVisible();
@@ -290,12 +290,10 @@ it("defaults round timing to self and lets the GM choose another boundary and tu
         updated_at: "now",
       }}
       definitions={[]}
-      participants={
-        [
-          { participant_key: "a", display_name: "A" },
-          { participant_key: "b", display_name: "B" },
-        ] as import("../../generated/atlas").EncounterParticipantView[]
-      }
+      participants={[
+        encounterParticipant({ participant_key: "a", display_name: "A" }),
+        encounterParticipant({ participant_key: "b", display_name: "B" }),
+      ]}
       participantKey="a"
       disabled={false}
       pending={false}
@@ -345,7 +343,13 @@ it("defaults round timing to self and lets the GM choose another boundary and tu
   expect(durationInput).toHaveValue("0");
   fireEvent.keyDown(durationInput, { key: "ArrowDown" });
   expect(durationInput).toHaveValue("0");
-  await apply();
+  await apply({
+    duration: {
+      amount: 0,
+      unit: "rounds",
+      timing: { event: "start", participant_key: "b" },
+    },
+  });
   await waitFor(() =>
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -372,17 +376,11 @@ it.each(["pc", "creature"] as const)(
       <EncounterConditionEditor
         definitions={[
           {
+            ...definitionDefaults,
             condition_ref: "conditionitems:test-attitude",
             name: "Attitude",
             editor_kind: "attitude",
-            supports_duration_instead_of_value: false,
             scope_label: "Toward",
-            supports_extra_action: false,
-            eligibility: { kind: "available" },
-            has_value: false,
-            automation_level: "automated",
-            applies_to: [],
-            categories: [],
           },
         ]}
         participants={[]}
@@ -434,11 +432,9 @@ it("keeps the fascinating subject separate from the effect's causal source", asy
         updated_at: "now",
       }}
       definitions={[]}
-      participants={
-        [
-          { participant_key: "caster", display_name: "Caster" },
-        ] as import("../../generated/atlas").EncounterParticipantView[]
-      }
+      participants={[
+        encounterParticipant({ participant_key: "caster", display_name: "Caster" }),
+      ]}
       disabled={false}
       pending={false}
       onSave={onSave}
@@ -481,12 +477,10 @@ it("edits a Fleeing subject independently of its causal source", async () => {
         updated_at: "now",
       }}
       definitions={[]}
-      participants={
-        [
-          { participant_key: "caster", display_name: "Caster" },
-          { participant_key: "threat", display_name: "Threat" },
-        ] as import("../../generated/atlas").EncounterParticipantView[]
-      }
+      participants={[
+        encounterParticipant({ participant_key: "caster", display_name: "Caster" }),
+        encounterParticipant({ participant_key: "threat", display_name: "Threat" }),
+      ]}
       disabled={false}
       pending={false}
       onSave={onSave}
@@ -498,6 +492,15 @@ it("edits a Fleeing subject independently of its causal source", async () => {
   const [edit] = onSave.mock.calls[0];
   expect(edit).not.toHaveProperty("parameters");
   expect(edit).not.toHaveProperty("source_participant_key");
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Fleeing from" }));
+  fireEvent.click(await screen.findByText("Unspecified"));
+  await apply({ parameters: { kind: "fleeing", subject: null } });
+  await waitFor(() => expect(onSave).toHaveBeenCalledTimes(2));
+  expect(onSave.mock.calls[1][0]).toMatchObject({
+    condition_id: 21,
+    parameters: { kind: "fleeing", subject: null },
+  });
+  expect(onSave.mock.calls[1][0]).not.toHaveProperty("source_participant_key");
 });
 
 function persistentEditor(unknown = false) {
@@ -529,17 +532,10 @@ function persistentEditor(unknown = false) {
       }
       definitions={[
         {
+          ...definitionDefaults,
           condition_ref: "persistent",
           name: "Persistent Damage",
           editor_kind: "persistent_damage",
-          scope_label: null,
-          supports_extra_action: false,
-          supports_duration_instead_of_value: false,
-          eligibility: { kind: "available" },
-          has_value: false,
-          automation_level: "automated",
-          applies_to: [],
-          categories: [],
         },
       ]}
       damageTypes={[{ value: "fire", label: "Fire" }]}
@@ -591,6 +587,8 @@ it("offers one numeric default flat-check DC and one-row damage fields without r
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         parameters: expect.objectContaining({
+          formula: "2d6",
+          damage_type: "fire",
           recovery: { kind: "specified", dc: 20 },
         }),
       }),
@@ -609,12 +607,15 @@ it("keeps an existing unknown recovery DC blank while preserving unrelated sourc
       expect.objectContaining({
         parameters: expect.objectContaining({
           formula: "3d6",
+          damage_type: "fire",
           recovery: { kind: "source_dependent" },
         }),
         event_intent: "apply",
       }),
     ),
   );
+  expect(onSave.mock.calls[0][0]).not.toHaveProperty("duration");
+  expect(onSave.mock.calls[0][0]).not.toHaveProperty("note");
 });
 
 it("accepts incomplete persistent damage without eager required-field errors", async () => {
@@ -662,18 +663,13 @@ it("switches duration Stunned to an exclusive action value", async () => {
       }}
       definitions={[
         {
+          ...definitionDefaults,
           condition_ref: "conditionitems:stunned",
           name: "Stunned",
           editor_kind: "stunned",
           supports_duration_instead_of_value: true,
-          scope_label: null,
-          supports_extra_action: false,
-          eligibility: { kind: "available" },
           has_value: true,
           default_value: 1,
-          automation_level: "automated",
-          applies_to: [],
-          categories: [],
         },
       ]}
       participants={[]}
@@ -703,32 +699,21 @@ it("selects duration Stunned when switching from another timed condition", async
     <EncounterConditionEditor
       definitions={[
         {
+          ...definitionDefaults,
           condition_ref: "frightened",
           name: "Frightened",
           editor_kind: "frightened",
-          supports_duration_instead_of_value: false,
-          scope_label: null,
-          supports_extra_action: false,
-          eligibility: { kind: "available" },
           has_value: true,
           default_value: 1,
-          automation_level: "automated",
-          applies_to: [],
-          categories: [],
         },
         {
+          ...definitionDefaults,
           condition_ref: "stunned",
           name: "Stunned",
           editor_kind: "stunned",
           supports_duration_instead_of_value: true,
-          scope_label: null,
-          supports_extra_action: false,
-          eligibility: { kind: "available" },
           has_value: true,
           default_value: 1,
-          automation_level: "automated",
-          applies_to: [],
-          categories: [],
         },
       ]}
       participants={[]}
@@ -761,7 +746,12 @@ it("selects duration Stunned when switching from another timed condition", async
     expect(onSave).toHaveBeenCalledWith(
       expect.objectContaining({
         value: undefined,
-        duration: expect.objectContaining({ amount: 1 }),
+        condition_ref: "stunned",
+        duration: {
+          amount: 1,
+          unit: "rounds",
+          timing: { event: "end", participant_key: "actor" },
+        },
       }),
     ),
   );

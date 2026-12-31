@@ -123,6 +123,7 @@ fn named_devotion_grant_does_not_change_bare_spell_or_reviewed_mapping() {
         }),
         None,
     ];
+    assert_eq!(result.requirements.len(), expected.len());
     for (clause, access) in result.requirements.iter().zip(expected) {
         assert!(matches!(
             &clause.expression,
@@ -162,6 +163,31 @@ fn a_normalized_spell_name_without_a_written_span_cannot_link_a_feat() {
     assert!(result.record_targets().is_empty());
 }
 
+fn kijimuna_routes(result: &ProgressionRecord) -> &[EntryCondition] {
+    let EntryCondition::Any(routes) = &result.requirements[0].expression else {
+        panic!("expected the heritage and innate spell alternatives");
+    };
+    assert_eq!(routes.len(), 2);
+    let EntryCondition::Test(EntryTest::Casting {
+        requirement: CastingRequirement::Qualified { criterion, .. },
+        ..
+    }) = &routes[1]
+    else {
+        panic!("expected an innate spell route");
+    };
+    assert_eq!(
+        *criterion,
+        CastingCriterion::InnateSpell {
+            traditions: vec![SpellTradition::Primal],
+            origin: Some(InnateSpellOrigin {
+                ancestry: TraitKey::new("gnome").unwrap(),
+                heritage_allowed: true,
+            }),
+        }
+    );
+    routes
+}
+
 #[test]
 fn a_missing_heritage_keeps_its_authored_alternative_and_the_typed_spell_route() {
     let text =
@@ -179,12 +205,8 @@ fn a_missing_heritage_keeps_its_authored_alternative_and_the_typed_spell_route()
     );
     index.insert(&gnome, "fixture.json");
     let with = pass(&index);
-    let EntryCondition::Any(absent) = &without.requirements[0].expression else {
-        panic!("expected alternatives");
-    };
-    let EntryCondition::Any(admitted) = &with.requirements[0].expression else {
-        panic!("expected alternatives");
-    };
+    let absent = kijimuna_routes(&without);
+    let admitted = kijimuna_routes(&with);
     assert_eq!(absent[1], admitted[1]);
     assert!(matches!(
         absent[0],
@@ -233,22 +255,14 @@ fn reviewed_alternative_keeps_the_independent_casting_route() {
     assert!(without.record_targets().is_empty());
     index.insert(&mapped, "reviewed.json");
     let with = progression(&owner, &index, &resolver).unwrap();
-    let EntryCondition::Any(absent) = &without.requirements[0].expression else {
-        panic!("expected the missing mapping to preserve the alternatives");
-    };
-    let EntryCondition::Any(admitted) = &with.requirements[0].expression else {
-        panic!("expected reviewed alternatives");
-    };
+    let absent = kijimuna_routes(&without);
+    let admitted = kijimuna_routes(&with);
     assert!(matches!(
         admitted[0],
         EntryCondition::Test(EntryTest::Record {
             evidence: PrerequisiteEvidence::ReviewedMapping,
             ..
         })
-    ));
-    assert!(matches!(
-        admitted[1],
-        EntryCondition::Test(EntryTest::Casting { .. })
     ));
     assert_eq!(admitted[1], absent[1]);
     assert_eq!(with.record_targets()[0].target_key, mapped.key());

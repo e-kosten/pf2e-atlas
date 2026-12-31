@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { AtlasConnectionError } from "../../api/availability";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
 import {
@@ -92,19 +93,19 @@ it("keeps a newer character when a late party edit returns the same roster revis
 
 it.each([
   { name: "character", headerKey: ["character", "pc"] },
-  { name: "encounter PC", headerKey: ["pc-reference", "encounter", "pc"] },
+  {
+    name: "encounter PC",
+    headerKey: ["pc-reference", "encounter", "e", "participant", 4],
+  },
 ])(
   "waits for the $name revision before refetching saved character children",
   async ({ headerKey }) => {
     const { client, wrapper } = setup();
-    let finishHeader!: (revision: number) => void;
-    const updated = new Promise<number>((resolve) => {
-      finishHeader = resolve;
-    });
+    const updated = deferred<number>();
     const readHeader = vi
       .fn<() => Promise<number>>()
       .mockResolvedValueOnce(1)
-      .mockReturnValueOnce(updated);
+      .mockReturnValueOnce(updated.promise);
     const readSheet = vi.fn(async (revision: number) => revision);
     const readDetails = vi.fn(async (revision: number) => revision);
 
@@ -136,7 +137,7 @@ it.each([
       expect(readSheet.mock.calls).toEqual([[1]]);
       expect(readDetails.mock.calls).toEqual([[1]]);
     } finally {
-      finishHeader(2);
+      updated.resolve(2);
       await refresh;
     }
     await screen.findByText("Sheet 2, details 2");
@@ -172,6 +173,10 @@ it("reviews the latest party revision without discarding an inline character dra
   expect(screen.getByLabelText("Name")).toHaveValue("New PC");
   fireEvent.click(screen.getByRole("button", { name: "Add to party" }));
   await waitFor(() => expect(saved).toHaveBeenCalledWith("pc-new"));
+  expect(api.createCharacter.mock.calls[0][0]).toMatchObject({
+    name: "New PC",
+    party: { party_key: "party", expected_revision: 4 },
+  });
   expect(api.createCharacter.mock.calls[1][0]).toEqual(
     expect.objectContaining({
       name: "New PC",
@@ -197,15 +202,22 @@ it("replays a manual PC addition unchanged after a lost response and refreshed e
   fireEvent.change(screen.getByLabelText("Name"), { target: { value: "New PC" } });
   fireEvent.click(screen.getByRole("button", { name: "Add to encounter" }));
   await screen.findByRole("button", { name: "Retry to confirm" });
+  const first = structuredClone(api.addEncounterCharacter.mock.calls[0]);
+  expect(first).toEqual([
+    "e",
+    {
+      request_id: expect.any(String),
+      expected_encounter_revision: 4,
+      source: { kind: "manual", name: "New PC" },
+    },
+  ]);
   view.rerender(
     <EncounterPcAdd encounter={{ encounterKey: "e", revision: 5 }} onClose={vi.fn()} />,
   );
   expect(screen.getByLabelText("Name")).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Retry to confirm" }));
   await waitFor(() => expect(api.addEncounterCharacter).toHaveBeenCalledTimes(2));
-  expect(api.addEncounterCharacter.mock.calls[1]).toEqual(
-    api.addEncounterCharacter.mock.calls[0],
-  );
+  expect(api.addEncounterCharacter.mock.calls[1]).toEqual(first);
 });
 
 it("replays an existing character addition using its originally reviewed revisions", async () => {
@@ -239,6 +251,16 @@ it("replays an existing character addition using its originally reviewed revisio
   ).not.toBeInTheDocument();
   fireEvent.click(add);
   await screen.findByRole("button", { name: "Retry to confirm" });
+  const first = structuredClone(api.addEncounterCharacter.mock.calls[0]);
+  expect(first).toEqual([
+    "e",
+    {
+      request_id: expect.any(String),
+      expected_encounter_revision: 4,
+      source: { kind: "existing", character_key: "c", expected_character_revision: 2 },
+    },
+  ]);
+  api.getEncounterRevision.mockResolvedValue({ revision: 6 });
   context.client.setQueryData(["characters"], {
     characters: [{ ...character, revision: 3 }],
   });
@@ -250,9 +272,9 @@ it("replays an existing character addition using its originally reviewed revisio
   );
   fireEvent.click(screen.getByRole("button", { name: "Retry to confirm" }));
   await waitFor(() => expect(api.addEncounterCharacter).toHaveBeenCalledTimes(2));
-  expect(api.addEncounterCharacter.mock.calls[1]).toEqual(
-    api.addEncounterCharacter.mock.calls[0],
-  );
+  expect(api.addEncounterCharacter.mock.calls[1]).toEqual(first);
+  await screen.findByText("Aster added to the encounter.");
+  await waitFor(() => expect(add).toBeEnabled());
 });
 
 it("retries only the roster read after a confirmed add, then starts a new request", async () => {
@@ -292,6 +314,8 @@ it("retries only the roster read after a confirmed add, then starts a new reques
   fireEvent.click(add);
   await screen.findByText("Added 2 times");
   const [first, second] = api.addEncounterCharacter.mock.calls.map((call) => call[1]);
+  expect(first.request_id).toEqual(expect.any(String));
+  expect(second.request_id).toEqual(expect.any(String));
   expect(second.expected_encounter_revision).toBe(6);
   expect(second.request_id).not.toBe(first.request_id);
   expect(closed).not.toHaveBeenCalled();
@@ -431,12 +455,8 @@ it("keeps importer cancellation disabled until the submitted save finishes", asy
     sheet: emptyPreviewSheet,
     sections: [],
   });
-  let finish!: (value: { character_key: string; available: boolean }) => void;
-  api.savePathbuilderPc.mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
+  const write = deferred<{ character_key: string; available: boolean }>();
+  api.savePathbuilderPc.mockReturnValue(write.promise);
   const closed = vi.fn();
   render(<PathbuilderImport onClose={closed} />, setup());
   fireEvent.change(screen.getByLabelText("Pathbuilder JSON"), {
@@ -449,6 +469,6 @@ it("keeps importer cancellation disabled until the submitted save finishes", asy
   );
   expect(screen.queryByRole("button", { name: "Close" })).not.toBeInTheDocument();
   expect(closed).not.toHaveBeenCalled();
-  finish({ character_key: "c", available: true });
+  write.resolve({ character_key: "c", available: true });
   await waitFor(() => expect(closed).toHaveBeenCalledOnce());
 });

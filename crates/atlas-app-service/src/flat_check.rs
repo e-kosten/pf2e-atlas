@@ -36,7 +36,14 @@ mod tests {
             assert!((1..=20).contains(&result.outcome.total));
             assert_eq!(result.success, i64::from(result.outcome.total) >= dc);
         }
-        assert!(roll(RollFlatCheckRequest { dc: -1 }).is_err());
-        assert!(roll(RollFlatCheckRequest { dc: 101 }).is_err());
+        for dc in [-1, 101] {
+            assert_eq!(
+                roll(RollFlatCheckRequest { dc })
+                    .unwrap_err()
+                    .into_app_error()
+                    .code,
+                atlas_app_model::AppErrorCode::InvalidRequest
+            );
+        }
     }
 }

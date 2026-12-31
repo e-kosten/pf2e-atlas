@@ -58,7 +58,10 @@ mod tests {
                 panic!("evaluation interrupted");
             });
         }));
-        assert!(panic.is_err());
+        assert_eq!(
+            panic.unwrap_err().downcast_ref::<&str>(),
+            Some(&"evaluation interrupted")
+        );
         tx.commit()?;
         let facts = connection
             .prepare("SELECT value FROM facts ORDER BY value")?

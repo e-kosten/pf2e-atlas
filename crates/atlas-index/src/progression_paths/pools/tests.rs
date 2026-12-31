@@ -193,7 +193,7 @@ fn pool_inventory() {
             assert_eq!(entry.routes.len(), 2);
             break;
         }
-        assert!(graph.has_more);
+        assert!(graph.has_more && !graph.entries.is_empty());
         offset += graph.entries.len();
     }
     let allowed = &ambition.pools[&wizard];
@@ -255,7 +255,12 @@ fn pool_inventory() {
                             72,
                         )
                         .unwrap();
-                    expected.extend(page.entries);
+                    for member in page.entries {
+                        assert!(
+                            expected.insert(member),
+                            "duplicate member at {offset} in {key:?}"
+                        );
+                    }
                     if !page.has_more {
                         break;
                     }
@@ -360,6 +365,10 @@ fn all_checked_receipts_and_dependent_picks() {
             let page = reader
                 .read_declared_grant_paths(&owner, SourceRelationshipDirection::Outgoing, offset, 1)
                 .unwrap();
+            assert!(
+                !page.has_more || !page.entries.is_empty(),
+                "{owner} at {offset}"
+            );
             for path in page.entries {
                 if path.award.receipt.contributor.is_some() {
                     legacy.push((path.award.receipt, path.award.condition));
@@ -548,7 +557,12 @@ fn legacy_catalog_and_selector_evidence() {
                 _ => break,
             }
             .unwrap();
-            expected.extend(page.entries);
+            for member in page.entries {
+                assert!(
+                    expected.insert(member),
+                    "duplicate member at {offset} in {key:?}"
+                );
+            }
             if !page.has_more {
                 break;
             }
@@ -597,7 +611,9 @@ fn legacy_catalog_and_selector_evidence() {
                 break;
             }
         }
-        for domain in reader.selection_domains(&key).unwrap() {
+        let domains = reader.selection_domains(&key).unwrap();
+        assert_eq!(domains.len(), term.slots.len(), "{key}");
+        for domain in domains {
             let members = expected
                 .iter()
                 .filter(|w| w.fact.mechanism == domain.mechanism)

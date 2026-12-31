@@ -191,8 +191,10 @@ mod tests {
             )
             .unwrap();
             let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-            assert!(read_reusable_passage_layouts(&read).unwrap().is_empty());
-            drop(read);
+            assert!(
+                read_reusable_passage_layouts(&read).unwrap().is_empty(),
+                "{dependency}"
+            );
         }
         c.execute(
             "UPDATE artifact_context SET context_json=?1,context_hash=?2",
@@ -284,18 +286,25 @@ mod tests {
 
     #[test]
     fn metadata_only_republication_still_checks_physical_profile_storage() {
-        for defect in ["catalog", "model", "vector"] {
+        for (metadata_only, defect) in [
+            (true, "catalog"),
+            (true, "model"),
+            (true, "vector"),
+            (false, "model"),
+        ] {
             let input = crate::foundation_tests::fixture(true);
             let (_dir, path) = crate::foundation_tests::build(&input);
             let workspace = initialize_workspace(&path).unwrap();
             let c = rusqlite::Connection::open(&path).unwrap();
-            let mut old = input.context.clone();
-            old.remaster_inputs_identity.clear();
-            c.execute(
-                "UPDATE artifact_context SET context_json=?,context_hash=?",
-                rusqlite::params![serde_json::to_string(&old).unwrap(), old.sha256().unwrap()],
-            )
-            .unwrap();
+            if metadata_only {
+                let mut old = input.context.clone();
+                old.remaster_inputs_identity.clear();
+                c.execute(
+                    "UPDATE artifact_context SET context_json=?,context_hash=?",
+                    rusqlite::params![serde_json::to_string(&old).unwrap(), old.sha256().unwrap()],
+                )
+                .unwrap();
+            }
             match defect {
                 "catalog" => {
                     c.execute("UPDATE embedding_models SET identity_json=json_set(identity_json,'$.dimensions',1)", [])
@@ -318,32 +327,15 @@ mod tests {
                 }
             }
             let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-            assert!(read_reusable_passage_layouts(&read).is_err(), "{defect}");
-        }
-    }
-
-    #[test]
-    fn contradictory_published_model_and_passage_kind_are_errors() {
-        for corruption in ["model", "identity address"] {
-            let input = crate::foundation_tests::fixture(true);
-            let (_dir, path) = crate::foundation_tests::build(&input);
-            let workspace = initialize_workspace(&path).unwrap();
-            let c = rusqlite::Connection::open(&path).unwrap();
-            if corruption == "model" {
-                let mut model = input.context.search_profiles[0].clone();
-                model.revision.push_str("-contradiction");
-                c.execute(
-                    "UPDATE embedding_models SET identity_json=?",
-                    [serde_json::to_string(&model).unwrap()],
-                )
-                .unwrap();
+            let error = read_reusable_passage_layouts(&read).unwrap_err();
+            let expected = if defect == "vector" {
+                "profile vector table dimensions or distance policy differs"
             } else {
-                c.execute("UPDATE semantic_locations SET section_id=NULL,chunk_ordinal=NULL,chunk_start=NULL,chunk_end=NULL WHERE location_id=(SELECT min(location_id) FROM semantic_units WHERE unit_kind='passage')",[]).unwrap();
-            }
-            let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
+                "stored search profiles differ from complete manifest"
+            };
             assert!(
-                read_reusable_passage_layouts(&read).is_err(),
-                "{corruption}"
+                matches!(&error,IndexError::Invalid(message) if message==expected),
+                "metadata_only={metadata_only}, {defect}: {error}"
             );
         }
     }

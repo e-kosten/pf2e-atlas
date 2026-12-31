@@ -1350,31 +1350,44 @@ mod lifecycle_event_tests {
         value: Option<i64>,
         intent: ConditionEventIntentView,
     ) {
-        let definition = super::super::conditions::modeled_condition_by_rule(rule).unwrap();
+        let request = condition_request(
+            worker.encounter(key).unwrap().revision,
+            rule,
+            id,
+            value,
+            intent,
+        );
         worker
-            .add_encounter_participant_condition(
-                key,
-                participant,
-                AddEncounterParticipantConditionRequest {
-                    expected_reference_revision: None,
-                    request_id: id.into(),
-                    expected_encounter_revision: worker.encounter(key).unwrap().revision,
-                    event_intent: intent,
-                    decisions: Default::default(),
-                    condition_ref: Some(definition.condition_ref.into()),
-                    name: None,
-                    value,
-                    source_participant_key: None,
-                    scope: Default::default(),
-                    extra_action: Default::default(),
-                    immunity_override: false,
-                    parameters: Default::default(),
-                    origin: None,
-                    duration: None,
-                    note: None,
-                },
-            )
+            .add_encounter_participant_condition(key, participant, request)
             .unwrap();
+    }
+
+    fn condition_request(
+        revision: i64,
+        rule: ConditionRule,
+        id: &str,
+        value: Option<i64>,
+        intent: ConditionEventIntentView,
+    ) -> AddEncounterParticipantConditionRequest {
+        let definition = super::super::conditions::modeled_condition_by_rule(rule).unwrap();
+        AddEncounterParticipantConditionRequest {
+            expected_reference_revision: None,
+            request_id: id.into(),
+            expected_encounter_revision: revision,
+            event_intent: intent,
+            decisions: Default::default(),
+            condition_ref: Some(definition.condition_ref.into()),
+            name: None,
+            value,
+            source_participant_key: None,
+            scope: Default::default(),
+            extra_action: Default::default(),
+            immunity_override: false,
+            parameters: Default::default(),
+            origin: None,
+            duration: None,
+            note: None,
+        }
     }
     #[test]
     fn note_correction_preserves_a_condition_after_its_subject_becomes_immune() {
@@ -1571,34 +1584,25 @@ mod lifecycle_event_tests {
     fn unsafe_condition_values_are_rejected_before_persistence() {
         let (worker, key, participant) = fixture();
         let before = worker.encounter(&key).unwrap();
-        let definition =
-            super::super::conditions::modeled_condition_by_rule(ConditionRule::Frightened).unwrap();
         for value in [9_007_199_254_740_992, i64::MAX] {
-            let result = worker.add_encounter_participant_condition(
-                &key,
-                &participant,
-                AddEncounterParticipantConditionRequest {
-                    expected_reference_revision: None,
-                    request_id: format!("unsafe-value-{value}"),
-                    expected_encounter_revision: before.revision,
-                    condition_ref: Some(definition.condition_ref.into()),
-                    name: None,
-                    value: Some(value),
-                    source_participant_key: None,
-                    scope: Default::default(),
-                    extra_action: Default::default(),
-                    immunity_override: false,
-                    parameters: Default::default(),
-                    origin: None,
-                    duration: None,
-                    note: None,
-                    event_intent: ConditionEventIntentView::Apply,
-                    decisions: Default::default(),
-                },
+            let request = condition_request(
+                before.revision,
+                ConditionRule::Frightened,
+                &format!("unsafe-value-{value}"),
+                Some(value),
+                ConditionEventIntentView::Apply,
+            );
+            let error = worker
+                .add_encounter_participant_condition(&key, &participant, request)
+                .unwrap_err();
+            assert_eq!(
+                error.app_error().code,
+                AppErrorCode::InvalidRequest,
+                "{value}"
             );
             assert!(
-                result.is_err(),
-                "unsafe condition value {value} must not enter saved state"
+                error.app_error().message.contains("safe integer"),
+                "{value}: {error}"
             );
             let after = worker.encounter(&key).unwrap();
             assert_eq!(after.revision, before.revision);
@@ -1624,6 +1628,7 @@ mod lifecycle_event_tests {
         );
         let single = losses();
         assert_eq!(single.len(), 1);
+        assert_eq!(single[0].magnitude_increase, 1);
         assert_eq!(
             single[0].display_condition_id,
             Some(worker.encounter(&key).unwrap().participants[0].conditions[0].condition_id)
@@ -1639,6 +1644,12 @@ mod lifecycle_event_tests {
         );
         let repeated = losses();
         assert_eq!(repeated.len(), 2);
+        let mut increments = repeated
+            .iter()
+            .map(|row| row.magnitude_increase)
+            .collect::<Vec<_>>();
+        increments.sort_unstable();
+        assert_eq!(increments, [1, 2]);
         assert_ne!(repeated[0].consequence_key, repeated[1].consequence_key);
         assert!(
             repeated
@@ -1801,11 +1812,12 @@ mod lifecycle_event_tests {
             None,
             ConditionEventIntentView::Correction,
         );
+        let detail = worker.encounter(&key).unwrap();
+        let rows = &detail.participants[0].conditions;
+        assert_eq!(rows.len(), 1);
         assert_eq!(
-            worker.encounter(&key).unwrap().participants[0]
-                .conditions
-                .len(),
-            1
+            rows[0].condition_key.as_deref(),
+            Some(ConditionRule::Unconscious.definition().record_key)
         );
     }
     #[test]
@@ -1842,15 +1854,21 @@ mod lifecycle_event_tests {
                 },
             )
             .unwrap();
-        add(
-            &worker,
-            &key,
-            &participant,
+        let request = condition_request(
+            worker.encounter(&key).unwrap().revision,
             ConditionRule::Drained,
             "drain-to-zero",
             Some(1),
             ConditionEventIntentView::Apply,
         );
+        worker
+            .add_encounter_participant_condition(&key, &participant, request.clone())
+            .unwrap();
+        let revision = worker.encounter(&key).unwrap().revision;
+        worker
+            .add_encounter_participant_condition(&key, &participant, request)
+            .unwrap();
+        assert_eq!(worker.encounter(&key).unwrap().revision, revision);
         assert_eq!(
             worker.encounter(&key).unwrap().participants[0].current_hp,
             Some(0)
@@ -1910,32 +1928,15 @@ mod lifecycle_event_tests {
     #[test]
     fn pc_attitude_can_be_recorded_without_source_confirmation() {
         let (worker, key, participant) = fixture();
-        let definition =
-            super::super::conditions::modeled_condition_by_rule(ConditionRule::Helpful).unwrap();
-        worker
-            .add_encounter_participant_condition(
-                &key,
-                &participant,
-                AddEncounterParticipantConditionRequest {
-                    expected_reference_revision: None,
-                    request_id: "pc-attitude".into(),
-                    expected_encounter_revision: worker.encounter(&key).unwrap().revision,
-                    event_intent: ConditionEventIntentView::Apply,
-                    decisions: Default::default(),
-                    condition_ref: Some(definition.condition_ref.into()),
-                    name: None,
-                    value: None,
-                    source_participant_key: None,
-                    scope: Default::default(),
-                    extra_action: Default::default(),
-                    immunity_override: false,
-                    parameters: Default::default(),
-                    origin: None,
-                    duration: None,
-                    note: None,
-                },
-            )
-            .unwrap();
+        add(
+            &worker,
+            &key,
+            &participant,
+            ConditionRule::Helpful,
+            "pc-attitude",
+            None,
+            ConditionEventIntentView::Apply,
+        );
         assert_eq!(
             worker.encounter(&key).unwrap().participants[0].conditions[0].parameters,
             ConditionParametersView::Attitude
@@ -2023,6 +2024,14 @@ mod lifecycle_event_tests {
                     },
                 )
                 .unwrap();
+            let edited = worker.encounter(&key).unwrap();
+            let row = edited.participants[0]
+                .conditions
+                .iter()
+                .find(|c| c.condition_id == condition.condition_id)
+                .unwrap();
+            assert_eq!(row.note.as_deref(), Some("Retained unknown magnitude"));
+            assert_eq!(row.value, None);
             if unknown_rule == ConditionRule::Drained {
                 add(
                     &worker,
@@ -2175,15 +2184,25 @@ mod lifecycle_event_tests {
         worker
             .set_encounter_life_settings(&key, &participant, settings.clone())
             .unwrap();
-        add(
-            &worker,
-            &key,
-            &participant,
+        let request = condition_request(
+            worker.encounter(&key).unwrap().revision,
             ConditionRule::Drained,
             "drain",
             Some(2),
             ConditionEventIntentView::Apply,
         );
+        let preview = worker
+            .preview_encounter_condition_add(&key, &participant, request.clone())
+            .unwrap()
+            .hp_change
+            .unwrap();
+        assert_eq!(
+            (preview.current_after, preview.maximum_after),
+            (Some(4), Some(4))
+        );
+        worker
+            .add_encounter_participant_condition(&key, &participant, request)
+            .unwrap();
         let detail = worker.encounter(&key).unwrap();
         let actor = &detail.participants[0];
         assert_eq!(actor.max_hp, Some(10));
@@ -2213,6 +2232,24 @@ mod lifecycle_event_tests {
                 .value
                 .as_ref()
                 .and_then(serde_json::Number::as_i64),
+            Some(8)
+        );
+        worker
+            .apply_encounter_hp_action(
+                &key,
+                &participant,
+                ApplyEncounterHpActionRequest {
+                    request_id: "heal-to-cap".into(),
+                    expected_revision: actor.revision,
+                    action: EncounterHpAction::Heal {
+                        amount: "10".into(),
+                    },
+                    context: None,
+                },
+            )
+            .unwrap();
+        assert_eq!(
+            worker.encounter(&key).unwrap().participants[0].current_hp,
             Some(8)
         );
     }

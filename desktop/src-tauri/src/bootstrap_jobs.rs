@@ -213,5 +213,14 @@ mod tests {
         assert!(!jobs.complete(label, attempt));
         let current = jobs.generation(label).unwrap();
         assert_eq!(jobs.admit(label, current, 1, Action::Launch), Ok(true));
+        let replacement = Attempt {
+            generation: current,
+            id: 1,
+        };
+        assert!(!jobs.complete(label, attempt));
+        assert!(jobs.owns_attempt(label, replacement));
+        jobs.commit(label, false);
+        assert!(!jobs.complete(label, replacement));
+        assert!(jobs.generation(label).is_none());
     }
 }

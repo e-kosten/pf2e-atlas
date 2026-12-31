@@ -440,15 +440,23 @@ fn relationship_option_counts_keep_independently_matching_relationship_roots() {
         true,
     )];
     let links = link_filter(None, &constraints);
-    assert_eq!(
-        option_counts(
-            &mut service,
-            RecordScope::All,
-            Some(&links),
-            "source.type",
-            None,
-            &["effect"]
-        ),
-        vec![1]
-    );
+    let legacy = [key("items", "bbbbbbbbbbbbbbbb")];
+    let remaster = [key("items", "cccccccccccccccc")];
+    for (scope, expected) in [
+        (RecordScope::All, 1),
+        (RecordScope::Keys(&legacy), 1),
+        (RecordScope::Keys(&remaster), 0),
+    ] {
+        assert_eq!(
+            option_counts(
+                &mut service,
+                scope,
+                Some(&links),
+                "source.type",
+                None,
+                &["effect"]
+            ),
+            vec![expected]
+        );
+    }
 }

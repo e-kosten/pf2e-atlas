@@ -128,11 +128,13 @@ test("spell links keep rank through effect reading, explanations and full-page n
   ).toBe(4);
   await activate(full, info);
   await expect(drawer).toBeHidden();
+  await expect(page).toHaveURL((url) => url.searchParams.get("rank") === "4");
   await expect(page.getByRole("region", { name: "Rank 4 statistics" })).toContainText(
     "2d8+9 piercing",
   );
   await noPageOverflow(page);
   await page.goBack();
+  await expect(page).toHaveURL((url) => url.pathname + url.search === selectedSpell(4));
   await expect(
     page.getByRole("heading", { name: "Browser Battle Form", exact: true }),
   ).toBeVisible();

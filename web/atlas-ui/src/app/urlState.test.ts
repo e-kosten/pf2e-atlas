@@ -57,13 +57,10 @@ describe("Router URL transport", () => {
     expect(selectedNavigation(params, selection.record_key, "focus")).toEqual(landing);
   });
   it.each([
-    "%",
-    "null",
-    "[]",
-    '{"record_key":"x"}',
-    '{"record_key":3,"embedded_path":[]}',
-  ])("rejects malformed exact navigation %s", (selection) => {
-    expect(() => selectedNavigation({ selection }, "records:example")).toThrow(
+    ["selection", '{"record_key":"x"}'],
+    ["landing", ""],
+  ])("rejects the retired %s parameter", (key, value) => {
+    expect(() => selectedNavigation({ [key]: value }, "records:example")).toThrow(
       "unsupported reading format",
     );
   });

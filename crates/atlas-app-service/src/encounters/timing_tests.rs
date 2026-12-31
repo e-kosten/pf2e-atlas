@@ -23,16 +23,7 @@ fn fixture() -> (FixtureWorker, String, String, String) {
             .seed_linked_pc(&key, name, Some(20), Some(20), Some(initiative))
             .unwrap();
     }
-    let snapshot = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?)
-        })
-        .unwrap()
-        .unwrap();
+    let snapshot = snapshot(&f, &key);
     let a = snapshot.participants[0].participant_key.clone();
     let b = snapshot.participants[1].participant_key.clone();
     (f, key, a, b)
@@ -160,7 +151,11 @@ fn upcoming_start_and_end_expiry_are_forecast_without_mutation_and_zero_is_retai
     next(&f, &key);
     assert_eq!(amounts(&f, &key), [0, 0]);
     next(&f, &key);
-    assert!(f.worker.encounter_turn_review(&key).unwrap().reminders.iter().any(|r|matches!(r,EncounterTurnReminderView::DurationEnded{condition_id,..} if *condition_id==end)));
+    let review = f.worker.encounter_turn_review(&key).unwrap();
+    assert!(matches!(review.reminders.as_slice(),[
+        EncounterTurnReminderView::DurationEnded{condition_id:x,..},
+        EncounterTurnReminderView::DurationEnded{condition_id:y,..}
+    ] if *x==end && *y==start));
     assert_eq!(snapshot(&f, &key).participants[0].conditions.len(), 2);
 }
 
@@ -285,6 +280,27 @@ fn canonical_persistent_only_owner_end_and_nonround_reminders_never_apply_hp_or_
     assert_eq!(amounts(&f, &key), [5]);
 }
 
+fn deactivate(f: &FixtureWorker, key: &str, participant_key: &str) {
+    let saved = snapshot(f, key);
+    let row = saved
+        .participants
+        .iter()
+        .find(|p| p.participant_key == participant_key)
+        .unwrap();
+    f.worker
+        .update_encounter_participant(
+            key,
+            participant_key,
+            UpdateEncounterParticipantEdit {
+                expected_revision: row.revision,
+                initiative: Some(None),
+                defeated: Some(true),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+}
+
 #[test]
 fn single_actor_has_one_end_one_start_and_no_eligible_actor_has_no_tick() {
     let (f, key, a, b) = fixture();
@@ -297,42 +313,7 @@ fn single_actor_has_one_end_one_start_and_no_eligible_actor_has_no_tick() {
     next(&f, &key);
     assert_eq!(amounts(&f, &key), [1, 0]);
     assert_eq!(snapshot(&f, &key).encounter.round_number, 2);
-    let mut row = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?)
-        })
-        .unwrap()
-        .unwrap()
-        .participants
-        .remove(0);
-    row.defeated = true;
-    f.worker
-        .with_write(|session| {
-            Ok(session.local_state()?.encounters().update_participant(
-                atlas_local_state::UpdateEncounterParticipant {
-                    expected_revision: row.revision,
-                    participant_key: row.participant_key,
-                    hp_origin: row.hp_origin,
-                    variant_origin: row.variant_origin,
-                    display_name: row.display_name,
-                    side: row.side,
-                    participant_variant: row.participant_variant,
-                    initiative: None,
-                    max_hp: row.max_hp,
-                    current_hp: row.current_hp,
-                    temporary_hp: row.temporary_hp,
-                    defeated: true,
-                    hazard_disabled: row.hazard_disabled,
-                    hidden: row.hidden,
-                    note: row.note,
-                },
-            )?)
-        })
-        .unwrap();
+    deactivate(&f, &key, &a);
     next(&f, &key);
     assert_eq!(amounts(&f, &key), [1, 0]);
     assert_eq!(
@@ -407,7 +388,7 @@ fn new_duration_requires_valid_amount_unit_anchor_and_legacy_unchanged_is_preser
     )
     .unwrap()
     .unwrap();
-    assert_eq!(valid.timing.unwrap().participant_key, b);
+    assert_eq!(Some(valid), rounds(2, Some(&b), LocalEvent::Start));
 }
 
 #[test]
@@ -483,7 +464,7 @@ fn condition_edit(
 ) -> UpdateEncounterParticipantConditionRequest {
     UpdateEncounterParticipantConditionRequest {
         expected_reference_revision: None,
-        request_id: "fixture-timing_tests-470".into(),
+        request_id: crate::test_support::next_request_id(),
         event_intent: Default::default(),
         decisions: Default::default(),
         scope: None,
@@ -537,7 +518,7 @@ fn stale_notes_cannot_restore_countdown_and_fresh_note_source_edits_preserve_rem
         &after.participants[0].conditions[0],
         after.encounter.revision,
     );
-    fresh.source_participant_key = Some(Some(b));
+    fresh.source_participant_key = Some(Some(b.clone()));
     f.worker
         .update_encounter_participant_condition(
             &key,
@@ -547,10 +528,13 @@ fn stale_notes_cannot_restore_countdown_and_fresh_note_source_edits_preserve_rem
         )
         .unwrap();
     assert_eq!(amounts(&f, &key), [2]);
+    let updated = snapshot(&f, &key);
     assert_eq!(
-        snapshot(&f, &key).participants[0].conditions[0]
-            .note
-            .as_deref(),
+        updated.participants[0].conditions[0].source_participant_key,
+        Some(b)
+    );
+    assert_eq!(
+        updated.participants[0].conditions[0].note.as_deref(),
         Some("edited note")
     );
 }
@@ -580,6 +564,10 @@ fn unrelated_legacy_notes_edit_preserves_unresolved_rounds_but_changed_duration_
             .unwrap()
             .timing,
         None
+    );
+    assert_eq!(
+        after.participants[0].conditions[0].note.as_deref(),
+        Some("edited note")
     );
     let mut changed = condition_edit(
         &after.participants[0].conditions[0],
@@ -655,10 +643,7 @@ fn expired_rounds_do_not_disable_modeled_condition_effects() {
             &owner,
             AddEncounterParticipantConditionRequest {
                 expected_reference_revision: None,
-                request_id: format!(
-                    "fixture-timing_tests-609-{}",
-                    f.worker.encounter(&key).unwrap().revision
-                ),
+                request_id: crate::test_support::next_request_id(),
                 event_intent: Default::default(),
                 decisions: Default::default(),
                 expected_encounter_revision: f.worker.encounter(&key).unwrap().revision,
@@ -721,30 +706,7 @@ fn present_inactive_anchor_waits_until_its_actual_boundary() {
     let (f, key, a, b) = fixture();
     add(&f, &a, None, rounds(3, Some(&b), LocalEvent::Start));
     add(&f, &a, None, rounds(3, Some(&b), LocalEvent::End));
-    let row = snapshot(&f, &key).participants.remove(1);
-    f.worker
-        .with_write(|session| {
-            Ok(session.local_state()?.encounters().update_participant(
-                atlas_local_state::UpdateEncounterParticipant {
-                    expected_revision: row.revision,
-                    participant_key: row.participant_key,
-                    hp_origin: row.hp_origin,
-                    variant_origin: row.variant_origin,
-                    display_name: row.display_name,
-                    side: row.side,
-                    participant_variant: row.participant_variant,
-                    initiative: None,
-                    max_hp: row.max_hp,
-                    current_hp: row.current_hp,
-                    temporary_hp: row.temporary_hp,
-                    defeated: true,
-                    hazard_disabled: row.hazard_disabled,
-                    hidden: row.hidden,
-                    note: row.note,
-                },
-            )?)
-        })
-        .unwrap();
+    deactivate(&f, &key, &b);
     set(&f, &key, &a);
     next(&f, &key);
     assert_eq!(amounts(&f, &key), [3, 3]);
@@ -841,7 +803,7 @@ fn latest_turn_replaces_old_reminders_and_retries_never_advance_twice() {
         later,
         "retry after later turns cannot advance/tick again"
     );
-    assert!(
+    assert_eq!(
         f.worker
             .advance_encounter_turn(
                 &key,
@@ -850,10 +812,13 @@ fn latest_turn_replaces_old_reminders_and_retries_never_advance_twice() {
                     ..request
                 }
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterTurnConflict
     );
     let before_old_action = snapshot(&f, &key);
-    assert!(
+    assert_eq!(
         f.worker
             .apply_condition_lifecycle(
                 &key,
@@ -865,7 +830,10 @@ fn latest_turn_replaces_old_reminders_and_retries_never_advance_twice() {
                     action: ConditionLifecycleActionView::FrightenedEndTurn,
                 }
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
     assert_eq!(snapshot(&f, &key), before_old_action);
     assert!(
@@ -907,7 +875,7 @@ fn completed_reminders_are_canonical_results_until_the_next_boundary() {
         .unwrap();
     assert_eq!(before.reminders.len(), 4);
     // A rejected stale removal cannot turn an instruction into a success row.
-    assert!(
+    assert_eq!(
         f.worker
             .remove_encounter_participant_condition(
                 &key,
@@ -919,7 +887,10 @@ fn completed_reminders_are_canonical_results_until_the_next_boundary() {
                     intent: ConditionRemovalIntentView::RemoveEffect,
                 }
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterTurnConflict
     );
     assert_eq!(
         f.worker
@@ -1191,6 +1162,7 @@ fn manual_trackers_preserve_progress_replay_and_independent_participants() {
         f.worker.encounter(&key).unwrap().participants[0].manual_trackers[0].remaining_rounds,
         10
     );
+    let before = snapshot(&f, &key);
     let foreign = tracker_request(
         &f,
         &key,
@@ -1200,11 +1172,15 @@ fn manual_trackers_preserve_progress_replay_and_independent_participants() {
             tracker_key: tracker.clone(),
         },
     );
-    assert!(
+    assert_eq!(
         f.worker
             .update_encounter_manual_tracker(&key, &b, foreign)
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
+    assert_eq!(snapshot(&f, &key), before);
     let remove = tracker_request(
         &f,
         &key,
@@ -1258,10 +1234,13 @@ fn manual_tracker_admission_is_atomic_and_guards_revisions_and_timing() {
                 duration,
             },
         );
-        assert!(
+        assert_eq!(
             f.worker
                 .update_encounter_manual_tracker(&key, &a, request)
-                .is_err()
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
         );
         assert_eq!(snapshot(&f, &key), original);
     }
@@ -1276,10 +1255,13 @@ fn manual_tracker_admission_is_atomic_and_guards_revisions_and_timing() {
         },
     );
     request.expected_participant_revision -= 1;
-    assert!(
+    assert_eq!(
         f.worker
             .update_encounter_manual_tracker(&key, &a, request)
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterParticipantConflict
     );
     assert_eq!(snapshot(&f, &key), original);
 }
@@ -1429,7 +1411,14 @@ fn overnight_expires_short_and_exact_durations_and_preserves_long_progress_then_
     f.worker
         .apply_encounter_recovery(&key, rest.clone())
         .unwrap();
-    assert!(f.worker.apply_encounter_recovery(&key, rest).is_err());
+    assert_eq!(
+        f.worker
+            .apply_encounter_recovery(&key, rest)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterTurnConflict
+    );
     let saved = snapshot(&f, &key);
     let owner = &saved.participants[0];
     for (name, remaining) in [("short", 0), ("exact", 0), ("long", 9600)] {
@@ -1494,29 +1483,33 @@ fn legacy_outgoing_and_baseline_payloads_default_missing_tracker_fields() {
         next_participant_key: Some(a),
     };
     let mut json = serde_json::to_value(&outgoing).unwrap();
-    json["snapshot"]["encounter"]
-        .as_object_mut()
-        .unwrap()
-        .remove("round_duration_seconds");
+    assert_eq!(
+        json["snapshot"]["encounter"]
+            .as_object_mut()
+            .unwrap()
+            .remove("round_duration_seconds"),
+        Some(serde_json::json!(6))
+    );
     for participant in json["snapshot"]["participants"].as_array_mut().unwrap() {
         participant
             .as_object_mut()
             .unwrap()
-            .remove("manual_trackers");
-        for condition in participant["conditions"].as_array_mut().unwrap() {
-            if let Some(duration) = condition
-                .get_mut("duration")
-                .and_then(serde_json::Value::as_object_mut)
-            {
-                duration.remove("remaining_rounds");
-            }
-        }
+            .remove("manual_trackers")
+            .unwrap();
     }
+    assert!(
+        json["snapshot"]["participants"][0]["conditions"][0]["duration"]
+            .get("remaining_seconds")
+            .is_none()
+    );
     let decoded: atlas_local_state::SavedOutgoingTurn = serde_json::from_value(json).unwrap();
     assert_eq!(decoded, outgoing);
     let baseline = atlas_local_state::ParticipantGameplay::from(&snapshot.participants[0]);
     let mut json = serde_json::to_value(&baseline).unwrap();
-    json.as_object_mut().unwrap().remove("manual_trackers");
+    json.as_object_mut()
+        .unwrap()
+        .remove("manual_trackers")
+        .unwrap();
     let decoded: atlas_local_state::ParticipantGameplay = serde_json::from_value(json).unwrap();
     assert_eq!(decoded, baseline);
 }
@@ -1587,6 +1580,7 @@ fn custom_round_lengths_preserve_elapsed_seconds_and_turn_count_trackers() {
     set_round_seconds(&f, &key, Some(30)).unwrap();
     let view = f.worker.encounter(&key).unwrap();
     assert_eq!(view.encounter.round_duration_seconds, 30);
+    assert_eq!(view.participants[0].manual_trackers.len(), 2);
     assert!(
         view.participants[0]
             .manual_trackers
@@ -1648,6 +1642,7 @@ fn custom_round_lengths_preserve_elapsed_seconds_and_turn_count_trackers() {
         next(&f, &key);
     }
     let view = f.worker.encounter(&key).unwrap();
+    assert_eq!(view.participants[0].manual_trackers.len(), 2);
     assert!(
         view.participants[0]
             .manual_trackers
@@ -1664,41 +1659,33 @@ fn custom_round_lengths_preserve_elapsed_seconds_and_turn_count_trackers() {
     );
     let original = snapshot(&f, &key);
     for seconds in [0, -1, 86401] {
-        assert!(set_round_seconds(&f, &key, Some(seconds)).is_err());
+        assert_eq!(
+            set_round_seconds(&f, &key, Some(seconds))
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
+        );
         assert_eq!(snapshot(&f, &key), original);
     }
 }
 
-#[test]
-fn migrated_large_counters_remain_exact_when_changing_round_length_or_restarting() {
-    let (f, key, a, _) = fixture();
-    let request = tracker_request(
-        &f,
-        &key,
-        &a,
-        "large",
-        EncounterManualTrackerAction::Add {
-            name: "Large".into(),
-            duration: minute(&a),
-        },
-    );
-    f.worker
-        .update_encounter_manual_tracker(&key, &a, request)
-        .unwrap();
-    let saved = snapshot(&f, &key);
+fn seed_legacy_tracker(f: &FixtureWorker, key: &str, a: &str, remaining_seconds: i64) -> String {
+    let tracker_key = add_transition_tracker(f, key, a, "Large", minute(a));
+    let saved = snapshot(f, key);
     let mut tracker = saved.participants[0].manual_trackers[0].clone();
     tracker.duration.amount = 900_719_925_474_099;
-    tracker.progress = atlas_local_state::TrackerProgress::Seconds(9_007_199_254_740_990 * 6);
+    tracker.progress = atlas_local_state::TrackerProgress::Seconds(remaining_seconds);
     f.worker
         .with_write(|session| {
             Ok(session.local_state()?.encounters().apply_condition_event(
-                &key,
+                key,
                 "legacy-large",
                 &serde_json::json!({"legacy":true}),
                 saved.encounter.revision,
                 atlas_local_state::PreparedConditionEvent {
                     manual_trackers: vec![atlas_local_state::ManualTrackerChange {
-                        participant_key: a.clone(),
+                        participant_key: a.to_owned(),
                         tracker_key: tracker.tracker_key.clone(),
                         value: Some(tracker),
                     }],
@@ -1707,12 +1694,25 @@ fn migrated_large_counters_remain_exact_when_changing_round_length_or_restarting
             )?)
         })
         .unwrap();
+    tracker_key
+}
+
+#[test]
+fn migrated_large_counters_remain_exact_when_changing_round_length() {
+    let (f, key, a, _) = fixture();
+    seed_legacy_tracker(&f, &key, &a, 9_007_199_254_740_990 * 6);
     let original = snapshot(&f, &key);
     assert_eq!(
         f.worker.encounter(&key).unwrap().participants[0].manual_trackers[0].remaining_rounds,
         9_007_199_254_740_990
     );
-    assert!(set_round_seconds(&f, &key, Some(1)).is_err());
+    assert_eq!(
+        set_round_seconds(&f, &key, Some(1))
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
     assert_eq!(snapshot(&f, &key), original);
     set_round_seconds(&f, &key, Some(12)).unwrap();
     assert_eq!(
@@ -1724,42 +1724,7 @@ fn migrated_large_counters_remain_exact_when_changing_round_length_or_restarting
 #[test]
 fn renaming_a_spent_large_legacy_tracker_does_not_readmit_or_restart_its_template() {
     let (f, key, a, _) = fixture();
-    let request = tracker_request(
-        &f,
-        &key,
-        &a,
-        "large-spent",
-        EncounterManualTrackerAction::Add {
-            name: "Spent".into(),
-            duration: minute(&a),
-        },
-    );
-    f.worker
-        .update_encounter_manual_tracker(&key, &a, request)
-        .unwrap();
-    let saved = snapshot(&f, &key);
-    let mut tracker = saved.participants[0].manual_trackers[0].clone();
-    tracker.duration.amount = 900_719_925_474_099;
-    tracker.progress = atlas_local_state::TrackerProgress::Seconds(0);
-    let tracker_key = tracker.tracker_key.clone();
-    f.worker
-        .with_write(|session| {
-            Ok(session.local_state()?.encounters().apply_condition_event(
-                &key,
-                "legacy-spent",
-                &serde_json::json!({"legacy":true}),
-                saved.encounter.revision,
-                atlas_local_state::PreparedConditionEvent {
-                    manual_trackers: vec![atlas_local_state::ManualTrackerChange {
-                        participant_key: a.clone(),
-                        tracker_key: tracker.tracker_key.clone(),
-                        value: Some(tracker),
-                    }],
-                    ..Default::default()
-                },
-            )?)
-        })
-        .unwrap();
+    let tracker_key = seed_legacy_tracker(&f, &key, &a, 0);
     set_round_seconds(&f, &key, Some(1)).unwrap();
     let duration = f.worker.encounter(&key).unwrap().participants[0].manual_trackers[0]
         .duration
@@ -1788,10 +1753,13 @@ fn renaming_a_spent_large_legacy_tracker_does_not_readmit_or_restart_its_templat
         "restart-spent",
         EncounterManualTrackerAction::Restart { tracker_key },
     );
-    assert!(
+    assert_eq!(
         f.worker
             .update_encounter_manual_tracker(&key, &a, restart)
-            .is_err(),
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest,
         "restarting still requires an exactly representable projected count"
     );
 }
@@ -1875,6 +1843,7 @@ fn elapsed_trackers_use_actual_end_and_foreign_start_transitions_without_repeati
     let unchanged = snapshot(&f, &key);
     for _ in 0..2 {
         let review = f.worker.encounter_turn_review(&key).unwrap();
+        assert_eq!(elapsed_rows(&review.reminders).len(), 3);
         assert_eq!(
             std::collections::BTreeSet::from_iter(elapsed_rows(&review.reminders)),
             std::collections::BTreeSet::from([
@@ -1901,7 +1870,13 @@ fn elapsed_trackers_use_actual_end_and_foreign_start_transitions_without_repeati
     let incoming = review.incoming.unwrap();
     assert_eq!(outgoing.participant_key, a);
     assert_eq!(outgoing.event, ConditionTurnEvent::End);
-    assert_eq!(elapsed_rows(&outgoing.reminders).len(), 2);
+    assert_eq!(
+        elapsed_rows(&outgoing.reminders),
+        [
+            (a.as_str(), "own-end", None),
+            (b.as_str(), "foreign-end", None)
+        ]
+    );
     assert_eq!(incoming.participant_key, b);
     assert_eq!(incoming.event, ConditionTurnEvent::Start);
     assert_eq!(
@@ -2031,19 +2006,19 @@ fn elapsed_tracker_initial_start_retains_a_review_without_spurious_outgoing_dama
     next(&f, &key);
     let review = f.worker.encounter_turn_review(&key).unwrap();
     assert!(review.outgoing.is_none());
-    let outgoing = review.incoming.unwrap();
-    assert_eq!(outgoing.participant_key, a);
-    assert_eq!(outgoing.event, ConditionTurnEvent::Start);
-    assert_eq!(outgoing.round_number, 1);
-    assert_eq!(outgoing.source_revision, source_revision);
+    let incoming = review.incoming.unwrap();
+    assert_eq!(incoming.participant_key, a);
+    assert_eq!(incoming.event, ConditionTurnEvent::Start);
+    assert_eq!(incoming.round_number, 1);
+    assert_eq!(incoming.source_revision, source_revision);
     assert_eq!(
-        elapsed_rows(&outgoing.reminders),
+        elapsed_rows(&incoming.reminders),
         [(b.as_str(), "first-start", None)]
     );
-    assert!(outgoing.persistent_damage_groups.is_empty());
-    assert!(!outgoing.damage_applied);
+    assert!(incoming.persistent_damage_groups.is_empty());
+    assert!(!incoming.damage_applied);
     assert!(
-        outgoing
+        incoming
             .reminders
             .iter()
             .all(|r| !matches!(r, EncounterTurnReminderView::PersistentDamage { .. }))
@@ -2190,9 +2165,19 @@ fn elapsed_tracker_single_actor_start_and_end_are_independent_and_legacy_snapsho
     };
     let mut json = serde_json::to_value(legacy).unwrap();
     for p in json["snapshot"]["participants"].as_array_mut().unwrap() {
-        p.as_object_mut().unwrap().remove("manual_trackers");
+        assert_eq!(
+            p.as_object_mut()
+                .unwrap()
+                .remove("manual_trackers")
+                .unwrap()
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
     }
     let decoded: atlas_local_state::SavedOutgoingTurn = serde_json::from_value(json).unwrap();
+    assert!(decoded.snapshot.participants[0].manual_trackers.is_empty());
     assert!(elapsed_rows(&super::timing::turn_review(&decoded.snapshot).reminders).is_empty());
     next(&f, &key);
     let first = f.worker.encounter_turn_review(&key).unwrap();
@@ -2287,6 +2272,10 @@ fn start_phase_uses_incoming_actor_round_and_retains_foreign_tracker_results() {
     );
     assert!(incoming.persistent_damage_groups.is_empty());
     assert!(!incoming.damage_applied && incoming.recovered_episode_ids.is_empty());
+    assert_eq!(
+        elapsed_rows(&outgoing.reminders),
+        [(a.as_str(), "last-end", None)]
+    );
     let boundary = incoming.boundary_key.clone();
     let source_revision = incoming.source_revision;
     assert_eq!(outgoing.source_revision, source_revision);
@@ -2362,6 +2351,7 @@ fn condition_reminders_are_partitioned_once_by_their_actual_boundary() {
     let end = review.outgoing.unwrap();
     let start = review.incoming.unwrap();
     assert_eq!(end.event, ConditionTurnEvent::End);
+    assert_eq!(end.reminders.len(), 3);
     assert_eq!(start.event, ConditionTurnEvent::Start);
     assert_eq!(start.participant_key, b);
     assert!(end.reminders.iter().any(|r|matches!(r, EncounterTurnReminderView::DurationEnding { condition_id, .. } if *condition_id==end_id)));
@@ -2549,7 +2539,14 @@ fn condition_retry_finds_the_concurrent_receipt_after_the_turn_changes() {
     assert_eq!(after.participants[0].conditions[0].value, Some(1));
     let mut changed = request.clone();
     changed.boundary_key = None;
-    assert!(f.worker.apply_condition_lifecycle(&key, changed).is_err());
+    assert_eq!(
+        f.worker
+            .apply_condition_lifecycle(&key, changed)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
     let mut stale = request;
     stale.request_id = "different".into();
     stale.expected_encounter_revision = after.encounter.revision;
@@ -2558,6 +2555,7 @@ fn condition_retry_finds_the_concurrent_receipt_after_the_turn_changes() {
         .apply_condition_lifecycle(&key, stale)
         .unwrap_err()
         .into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
     assert!(error.message.contains("no longer current"));
     assert_eq!(snapshot(&f, &key), after);
 }

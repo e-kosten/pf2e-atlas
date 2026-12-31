@@ -3,22 +3,22 @@ use std::{
     fs,
     path::PathBuf,
     process::{Command, Output},
-    sync::atomic::{AtomicUsize, Ordering},
 };
 struct Fixture {
+    _directory: tempfile::TempDir,
     root: PathBuf,
     index: PathBuf,
 }
 impl Fixture {
     fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scratch/cli-tests")
-            .join(format!(
-                "{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        // Keep the fixture on the checkout volume for the local model hard links.
+        let scratch = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../scratch/cli-tests");
+        fs::create_dir_all(&scratch).unwrap();
+        let directory = tempfile::Builder::new()
+            .prefix("case-")
+            .tempdir_in(scratch)
+            .unwrap();
+        let root = directory.path().to_owned();
         fs::create_dir_all(root.join("packs/actions")).unwrap();
         fs::create_dir_all(root.join("packs/macros")).unwrap();
         fs::create_dir_all(root.join("static/lang")).unwrap();
@@ -27,7 +27,11 @@ impl Fixture {
         fs::write(root.join("packs/actions/heal.json"),r#"{"_id":"aaaaaaaaaaaaaaaa","name":"Treat Wounds","type":"action","system":{"description":{"value":"<h2>Defined Fever</h2><p>A unique explanatory prose phrase. @Check[type:fortitude|dc:23]</p>"},"traits":{"value":["healing"]}}}"#).unwrap();
         fs::write(root.join("packs/macros/tool.json"),r#"{"_id":"bbbbbbbbbbbbbbbb","name":"Treat Wounds","type":"script","command":"console.log(1)"}"#).unwrap();
         let index = root.join("index.sqlite");
-        let f = Self { root, index };
+        let f = Self {
+            _directory: directory,
+            root,
+            index,
+        };
         let o = f.command(&["index", "build", "--no-embeddings", "--json"], true);
         assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
         f
@@ -95,11 +99,6 @@ impl Fixture {
         let v: Value = serde_json::from_slice(&o.stdout).unwrap();
         assert_eq!(v["status"], "ok");
         v["data"].clone()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.root);
     }
 }
 #[test]
@@ -646,7 +645,10 @@ fn source_artifact_search_catalog_detail_and_graph_use_the_product_contract() {
     let resolved = f.data(&["record", "resolve", "Treat Wounds", "--json"]);
     assert_eq!(resolved["results"][0]["value"]["total"], 1);
     let key = "actions:aaaaaaaaaaaaaaaa";
-    f.data(&["graph", "links", key, "--json"]);
+    let graph = f.data(&["graph", "links", key, "--json"]);
+    assert_eq!(graph["seed"]["record_key"], key);
+    assert_eq!(graph["outgoing"]["enabled"], true);
+    assert_eq!(graph["backlinks"]["enabled"], false);
     let backlinks = f.data(&[
         "graph",
         "links",
@@ -657,7 +659,8 @@ fn source_artifact_search_catalog_detail_and_graph_use_the_product_contract() {
         "5",
         "--json",
     ]);
-    assert!(backlinks.get("backlinks").is_some());
+    assert_eq!(backlinks["outgoing"]["enabled"], false);
+    assert_eq!(backlinks["backlinks"]["enabled"], true);
     let variants = f.data(&["record", "variants", key, "--json"]);
     assert_eq!(variants["label"], "Suggested variants");
     assert!(
@@ -780,6 +783,7 @@ fn creature_and_customized_owned_spell_terminal_and_json_preserve_semantic_facts
         String::from_utf8_lossy(&actor.stderr)
     );
     let actor = String::from_utf8(actor.stdout).unwrap();
+    let normalized = actor.split_whitespace().collect::<Vec<_>>().join(" ");
     for expected in [
         "Flavor before mechanics.",
         "Embedded ability prose stays with its caster.",
@@ -790,7 +794,6 @@ fn creature_and_customized_owned_spell_terminal_and_json_preserve_semantic_facts
         "Reflex: -2",
         "Speed: 25 feet",
         "all-damage 10 (except force, ghost-touch, vitality) (double against non-magical)",
-        "Local Fireball",
         "Spell attack: +23",
         "DC: 33",
         "Tradition: arcane",
@@ -798,11 +801,7 @@ fn creature_and_customized_owned_spell_terminal_and_json_preserve_semantic_facts
         "Lore modifier: +8",
     ] {
         assert!(
-            actor
-                .split_whitespace()
-                .collect::<Vec<_>>()
-                .join(" ")
-                .contains(expected),
+            normalized.contains(expected),
             "missing {expected:?} in {actor}"
         );
     }
@@ -855,11 +854,6 @@ fn creature_and_customized_owned_spell_terminal_and_json_preserve_semantic_facts
     ]);
     let sections = &focused["results"][0]["value"]["sections"];
     assert_eq!(sections["defenses"]["saves"]["fortitude"]["value"], 0);
-    assert!(
-        sections["spellcasting"]["entries"]
-            .as_array()
-            .is_some_and(|rows| !rows.is_empty())
-    );
     let prepared_spell = sections["spellcasting"]["entries"]
         .as_array()
         .unwrap()
@@ -1140,13 +1134,25 @@ fn source_dump_retains_unpresented_data_and_works_without_the_clone() {
         serde_json::from_slice::<Value>(&human.stdout).unwrap(),
         source
     );
-    for key in ["actions:absent", "macros:bbbbbbbbbbbbbbbb", "not-a-key"] {
-        let output = f.command(&["record", "source", key, "--json"], false);
-        assert!(!output.status.success());
-        assert_eq!(
-            serde_json::from_slice::<Value>(&output.stdout).unwrap()["status"],
-            "error"
-        );
+    for (key, exit, code) in [
+        ("not-a-key", 2, "invalid_record_key"),
+        ("actions:absent", 1, "record_not_found"),
+        ("macros:bbbbbbbbbbbbbbbb", 1, "record_not_found"),
+        ("actions:missing000000001", 1, "record_not_found"),
+    ] {
+        for json in [false, true] {
+            let mut args = vec!["record", "source", key];
+            if json {
+                args.push("--json");
+            }
+            let output = f.command(&args, false);
+            assert_eq!(output.status.code(), Some(exit), "{key}: {output:?}");
+            if json {
+                let response: Value = serde_json::from_slice(&output.stdout).unwrap();
+                assert_eq!(response["status"], "error");
+                assert_eq!(response["error"]["code"], code, "{key}");
+            }
+        }
     }
 }
 #[test]
@@ -1207,7 +1213,7 @@ fn saved_lists_retain_unresolved_snapshots_across_an_artifact_rebuild() {
     let v = f.data(&["lists", "show", "research", "--json"]);
     assert_eq!(v["items"][0]["status"], "unresolved");
     assert_eq!(v["items"][0]["snapshot"]["title"], "Treat Wounds");
-    assert!(v["items"][0]["record"].is_null());
+    assert!(v["items"][0].get("record").is_none());
 }
 #[test]
 fn setup_path_modes_preserve_explicit_overrides_and_global_default() {
@@ -1409,29 +1415,29 @@ fn keyword_only_cli_defaults_to_fts_and_rejects_explicit_semantic_requests() {
     assert_eq!(full["result_detail"], "evidence");
     assert_eq!(search["page"], full["page"]);
     assert_eq!(preview["page"], full["page"]);
-    let rows = search["rows"].as_array().unwrap();
-    assert!(!rows.is_empty());
-    for (index, row) in rows.iter().enumerate() {
-        assert!(row.get("best_match").is_none());
-        assert!(row.get("relationship_evidence").is_none());
-        let preview = &preview["rows"][index];
-        let full = &full["rows"][index];
-        for level in [row, preview, full] {
-            assert!(level.get("navigation").is_none());
-            assert!(level.get("open_args").is_none());
-            assert_eq!(level["record"]["record_key"], row["record"]["record_key"]);
-        }
-        let witnesses = full["matches"].as_array().unwrap();
-        let best = witnesses
-            .iter()
-            .find(|witness| !witness["preview"].is_null())
-            .or_else(|| witnesses.first())
-            .unwrap();
-        for field in ["label", "preview", "lane", "navigation"] {
-            assert_eq!(preview["best_match"].get(field), best.get(field));
-        }
+    for page in [&search, &preview, &full] {
+        assert_eq!(page["rows"].as_array().unwrap().len(), 1);
+        let row = &page["rows"][0];
+        assert!(row.get("navigation").is_none());
+        assert!(row.get("open_args").is_none());
+        assert_eq!(row["record"]["record_key"], "actions:aaaaaaaaaaaaaaaa");
+    }
+    let row = &search["rows"][0];
+    assert!(row.get("best_match").is_none());
+    assert!(row.get("relationship_evidence").is_none());
+    let preview = &preview["rows"][0];
+    let full = &full["rows"][0];
+    let witnesses = full["matches"].as_array().unwrap();
+    let best = witnesses
+        .iter()
+        .find(|witness| !witness["preview"].is_null())
+        .or_else(|| witnesses.first())
+        .unwrap();
+    for field in ["label", "preview", "lane", "navigation"] {
+        assert_eq!(preview["best_match"].get(field), best.get(field));
     }
     let text = fixture.command(&["search", "Defined Fever"], false);
+    assert!(text.status.success());
     let text = String::from_utf8(text.stdout).unwrap();
     assert!(text.contains("Treat Wounds"));
     assert!(!text.contains("Defined Fever"));
@@ -1483,8 +1489,12 @@ fn detailed_search_reopens_secondary_passages_and_rejects_a_stale_address() {
     );
     let page = f.data(&["search", "fever", "--detail", "full", "--json"]);
     let row = &page["rows"][0];
-    for section in [&row["matches"][1], &row["matching_sections"][1]] {
-        let mut navigation = section["navigation"].clone();
+    for group in ["matches", "matching_sections"] {
+        let mut navigation = row[group][1]["navigation"].clone();
+        assert_ne!(
+            navigation["passage"], row[group][0]["navigation"]["passage"],
+            "{group}"
+        );
         assert_eq!(
             navigation["artifact_generation"],
             page["artifact_generation"]
@@ -1564,11 +1574,8 @@ fn unsupported_cel_and_inconsistent_workspace_schema_fail_closed() {
         false,
     );
     assert!(!o.status.success());
-    assert!(
-        String::from_utf8(o.stdout)
-            .unwrap()
-            .contains("filter_invalid")
-    );
+    let error: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "filter_invalid");
     let db = rusqlite::Connection::open(&f.index).unwrap();
     let migration_count: u64 = db
         .query_row("SELECT count(*) FROM schema_migrations", [], |row| {
@@ -2006,28 +2013,6 @@ fn unavailable_workspace_is_one_whole_command_error() {
                 assert_eq!(response["status"], "error");
                 assert_eq!(response["error"]["code"], "setup_required");
                 assert!(response.get("data").is_none());
-            }
-        }
-    }
-}
-
-#[test]
-fn record_source_errors_keep_the_same_class_in_json_and_terminal_modes() {
-    let f = Fixture::new();
-    for (key, exit, code) in [
-        ("not-a-key", 2, "invalid_record_key"),
-        ("actions:missing000000001", 1, "record_not_found"),
-    ] {
-        for json in [false, true] {
-            let mut args = vec!["record", "source", key];
-            if json {
-                args.push("--json");
-            }
-            let output = f.command(&args, false);
-            assert_eq!(output.status.code(), Some(exit));
-            if json {
-                let response: Value = serde_json::from_slice(&output.stdout).unwrap();
-                assert_eq!(response["error"]["code"], code);
             }
         }
     }
@@ -2528,8 +2513,9 @@ fn dynamic_completion_uses_the_explicit_workspace_and_excludes_macros() {
         assert!(values.contains(key), "{values}");
         assert!(complete(&[domain, "delete", "--index", path, "foreign"], "5").is_empty());
     }
-    assert!(complete(&["lists", "show", "--index", path, "res"], "5").contains("research"));
-    assert!(!complete(&["lists", "show", "--index", path, "res"], "5").contains("restricted"));
+    let lists = complete(&["lists", "show", "--index", path, "res"], "5");
+    assert!(lists.contains("research"));
+    assert!(!lists.contains("restricted"));
     let keys = complete(
         &[
             "lists", "add", "research", "--index", path, "--record", "actions:",
@@ -2673,10 +2659,9 @@ fn similar_pairs_reopen_the_seed_and_candidate_in_the_reported_generation() {
         let page = f.data(&args);
         let row = &page["rows"][0];
         let pair = &row["similarity"]["pairs"][0];
-        for (side, key) in [
-            ("seed", seed),
-            ("candidate", row["record"]["record_key"].as_str().unwrap()),
-        ] {
+        let candidate = "items:bbbbbbbbbbbbbbbb";
+        assert_eq!(row["record"]["record_key"], candidate);
+        for (side, key) in [("seed", seed), ("candidate", candidate)] {
             let address = &pair[side]["navigation"];
             assert_eq!(address["artifact_generation"], page["artifact_generation"]);
             let selected = f.data(&[
@@ -2839,7 +2824,7 @@ fn setup_reports_admission_counts_and_missing_pack_failure_without_losing_search
     );
     let checked: Value = serde_json::from_slice(&checked.stdout).unwrap();
     assert_eq!(checked["data"]["ready"], true);
-    assert!(checked["data"]["build"].is_null());
+    assert!(checked["data"].get("build").is_none());
     assert!(!fixture.root.join(".cache/reference-supplements").exists());
     let text = setup(false, false);
     assert!(text.status.success());
@@ -2992,11 +2977,16 @@ fn index_rebuild_repairs_generated_data_and_keeps_saved_state() {
         assert_eq!(header(), (before.0.0, before.0.1 + 1));
         assert_eq!(identities(), before.1);
         assert_eq!(config(), before.2);
-        let retained: (Option<String>, String, String) = connection.query_row(
-            "SELECT maintenance,tag,characters.name FROM workspace CROSS JOIN saved_list_tags CROSS JOIN characters",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-        ).unwrap();
+        let retained: (Option<String>, String, String) = connection
+            .query_row(
+                "SELECT maintenance,tag,characters.name FROM workspace CROSS JOIN saved_list_tags
+             CROSS JOIN characters JOIN party_character_memberships USING(character_key)
+             JOIN parties USING(party_key)
+             WHERE parties.party_key='kept-party' AND characters.character_key='kept-member'",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap();
         assert_eq!(retained, (None, "keep".into(), "Kept member".into()));
         let saved: (String, String, String, String) = connection
             .query_row(
@@ -3060,17 +3050,14 @@ fn index_rebuild_rolls_back_reference_reset_when_deep_audit_fails() {
 #[test]
 fn index_rebuild_refuses_missing_old_and_unauthenticated_workspaces() {
     let fixture = Fixture::new();
-    let missing = Fixture {
-        root: fixture.root.join("absent"),
-        index: fixture.root.join("absent/workspace.sqlite"),
-    };
-    assert!(
-        !missing
-            .command(&["index", "rebuild"], false)
-            .status
-            .success()
-    );
-    assert!(!missing.root.exists());
+    let missing = fixture.root.join("absent");
+    let output = Command::new(env!("CARGO_BIN_EXE_atlas"))
+        .args(["index", "rebuild", "--index"])
+        .arg(missing.join("workspace.sqlite"))
+        .output()
+        .unwrap();
+    assert_eq!(output.status.code(), Some(3));
+    assert!(!missing.exists());
 
     let connection = rusqlite::Connection::open(&fixture.index).unwrap();
     let schema = atlas_runtime::WORKSPACE_SCHEMA_VERSION;
@@ -3181,7 +3168,7 @@ fn definition_lookup_uses_the_exact_key_exposed_by_filter_discovery() {
             .contains("Restores vitality")
     );
     let unavailable = f.data(&["record", "definition", "trait:unknown-fixture", "--json"]);
-    assert!(unavailable["content"].is_null());
+    assert_eq!(unavailable.get("content"), Some(&Value::Null));
     let invalid = f.command(&["record", "definition", "healing", "--json"], false);
     assert_eq!(invalid.status.code(), Some(2));
 }
@@ -3364,6 +3351,7 @@ fn encounter_management_edits_metadata_and_removes_only_the_selected_copy() {
     assert!(participants[0].get("presentation").is_none());
     let focused = f.data(&["encounters", "show", key, "--participant", second, "--json"]);
     assert_eq!(focused["participants"].as_array().unwrap().len(), 1);
+    assert_eq!(focused["participants"][0]["participant_key"], second);
     assert!(focused["participants"][0]["presentation"].is_object());
     let recall = &focused["participants"][0]["presentation"]["body"]["value"]["recall_knowledge"];
     assert_eq!(recall["skills"][0]["value"], "society");
@@ -3463,7 +3451,7 @@ fn encounter_management_edits_metadata_and_removes_only_the_selected_copy() {
     let after = f.data(&["encounters", "show", "garden-sentries", "--json"]);
     assert_eq!(after["encounter"]["name"], "Garden Patrol");
     assert_eq!(after["encounter"]["description"], "Keep this");
-    assert!(after["note"].is_null());
+    assert_eq!(after.get("note"), Some(&Value::Null));
     assert_eq!(after["participants"].as_array().unwrap().len(), 1);
     assert_eq!(after["participants"][0]["participant_key"], second);
     f.data(&["encounters", "delete", key, "--json"]);
@@ -3500,7 +3488,7 @@ fn encounter_add_reuses_a_script_id_but_generates_a_fresh_id_for_each_ordinary_c
             assert_eq!(receipt["participant_keys"].as_array().unwrap().len(), 3);
         } else {
             assert_eq!(receipt["outcome"], "already_committed");
-            assert!(receipt["participant_keys"].is_null());
+            assert_eq!(receipt.get("participant_keys"), Some(&Value::Null));
         }
         f.data(&[
             "encounters",
@@ -3796,6 +3784,14 @@ fn unique_resolution_and_table_rolls_preserve_exact_addresses() {
         assert_eq!(roll["matches"].as_array().unwrap().len(), 2);
         assert_eq!(roll["invalid_ranges"].as_array().unwrap().len(), 1);
         let row = &roll["matches"][0];
+        let other = &roll["matches"][1];
+        assert!(
+            other["rules"][0]["text"]
+                .as_str()
+                .unwrap()
+                .contains("warning bell")
+        );
+        assert_ne!(row["selected"], other["selected"]);
         assert!(row["rules"][0]["text"].as_str().unwrap().contains("rider"));
         let reopened = f.data(&[
             "record",

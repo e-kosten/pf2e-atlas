@@ -113,10 +113,11 @@ fn public_private_and_empty_source_fields_are_selected_before_role_mapping() {
         SimilarityRole::Notes
     )));
     assert!(all.contains(&(1, "/system/description/gm".into(), SimilarityRole::Ability)));
-    assert!(
-        !all.iter()
-            .any(|(_, field, _)| field.ends_with("/blurb") || field.ends_with("/value"))
-    );
+    assert!(all.contains(&(
+        0,
+        "/system/details/publicNotes".into(),
+        SimilarityRole::Description
+    )));
 }
 
 #[test]

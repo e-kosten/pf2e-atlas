@@ -129,10 +129,11 @@ it("keeps identically named choices on different owners distinct and omits drawn
       ]),
     );
   }
-  const [first, second] = [...sources].map(
-    ([id, src]) =>
-      filterQuickSections(quickSections(id, src, items), { filter: "shared" })[0],
-  );
+  const [first, second] = [...sources].map(([id, src]) => {
+    const groups = quickSections(id, src, items);
+    expect(groups[0].entries.map((entry) => entry.title)).toEqual(["Shared"]);
+    return filterQuickSections(groups, { filter: "shared" })[0];
+  });
   expect([first.drawn, second.drawn]).toEqual([1, 1]);
   expect(first.entries).toHaveLength(1);
   expect(second.entries).toHaveLength(1);

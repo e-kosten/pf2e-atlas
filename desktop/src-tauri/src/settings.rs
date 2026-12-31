@@ -394,14 +394,17 @@ mod tests {
         assert_eq!(read_pane(&path), None);
         for (value, expected) in [
             ("terminal", Some(Destination::Terminal)),
+            ("updates", Some(Destination::Updates)),
             ("data", Some(Destination::Data)),
             ("channel", Some(Destination::Updates)),
             ("general", Some(Destination::Updates)),
             ("obsolete", None),
         ] {
             std::fs::write(&path, serde_json::to_vec(value).unwrap()).unwrap();
-            assert_eq!(read_pane(&path), expected);
+            assert_eq!(read_pane(&path), expected, "{value}");
         }
+        std::fs::write(&path, "{").unwrap();
+        assert_eq!(read_pane(&path), None);
     }
 
     #[test]

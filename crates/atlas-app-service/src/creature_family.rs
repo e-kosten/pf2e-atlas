@@ -471,22 +471,10 @@ mod tests {
 
     #[test]
     fn party_level_grouping_omits_a_distinct_single_record_per_range() {
-        let display = |party_levels| CreatureDisplay {
-            label: None,
-            qualifier: None,
-            scenario_uses_unavailable: false,
-            scenario_uses: vec![CreatureScenarioUse {
-                id: "use",
-                publication: "Mean Streets".into(),
-                party_levels: Some(party_levels),
-                minimum_challenge_points: None,
-                qualifier: None,
-            }],
-        };
         assert!(
             party_level_grouping([
-                ("lower", Some(display([7, 8]))),
-                ("upper", Some(display([9, 10]))),
+                ("lower", Some(scenario_display(Some([7, 8])))),
+                ("upper", Some(scenario_display(Some([9, 10])))),
             ])
             .is_none()
         );

@@ -1,16 +1,6 @@
+import { openAdvanced } from "./advancedFilters";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { encodeFilterUrl } from "../src/shared/filters/filterUrl";
-
-async function openAdvanced(page: Page) {
-  const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
-  const disclosure = page.getByRole("button", { name: /^Filters/ });
-  await expect
-    .poll(async () => (await advanced.isVisible()) || (await disclosure.isVisible()))
-    .toBe(true);
-  if (!(await advanced.isVisible())) await disclosure.click();
-  await advanced.click();
-  return page.getByRole("dialog", { name: "Advanced filters", exact: true });
-}
 
 async function addCompanion(drawer: Locator) {
   const add = drawer.getByRole("combobox", { name: "Add condition" }).first();
@@ -167,6 +157,7 @@ test("Saved Lists keeps all choices and filters the list membership", async ({
     const restored = await openAdvanced(page);
     await expect(restored.getByTitle("Pet", { exact: true })).toBeVisible();
   } finally {
-    await page.request.delete(`/api/lists/${list.list_key}`);
+    const deleted = await page.request.delete(`/api/lists/${list.list_key}`);
+    expect(deleted.ok()).toBe(true);
   }
 });

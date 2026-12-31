@@ -292,11 +292,13 @@ mod tests {
             " PF2E.Unknown ",
             "OTHER.Key",
             "item_slug",
+            "https://example",
+            "line\nbreak",
             "@UUID[unknown]",
             "<em>Text</em>",
             "{item|name}",
         ] {
-            assert_eq!(label(text), None);
+            assert_eq!(label(text), None, "{text:?}");
         }
         assert_eq!(label("PF2E.Skill.Society"), Some("Society"));
         assert_eq!(label("House of Storms"), Some("House of Storms"));
@@ -314,11 +316,13 @@ mod tests {
         let skills = STANDARD_SKILLS
             .iter()
             .map(|&name| format!("PF2E.Skill.{name}"));
+        let mut seen = std::collections::BTreeSet::new();
         for key in CAPTIONS
             .iter()
             .map(|(key, _)| key.to_string())
             .chain(skills)
         {
+            assert!(seen.insert(key.clone()), "duplicate caption {key}");
             let expected = catalogs
                 .iter()
                 .find_map(|data| {

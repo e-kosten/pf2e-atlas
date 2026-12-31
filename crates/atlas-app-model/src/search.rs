@@ -410,7 +410,7 @@ mod connection_contract_tests {
         let context: StaticSearchContext = serde_json::from_value(serde_json::json!({})).unwrap();
         assert!(!context.incomplete);
         let encoded = serde_json::to_value(&context).unwrap();
-        assert_eq!(encoded["filter"], serde_json::Value::Null);
+        assert_eq!(encoded.get("filter"), Some(&serde_json::Value::Null));
         assert_eq!(context, serde_json::from_value(encoded.clone()).unwrap());
         for field in [
             "query",

@@ -420,11 +420,11 @@ mod tests {
     fn uncertain_action_prevention_keeps_conditional_casting_advice_without_confusion_hint() {
         use super::super::conditions::ConditionRule;
         let participant = participant();
-        for rule in [
-            ConditionRule::Unconscious,
-            ConditionRule::Petrified,
-            ConditionRule::Stunned,
-            ConditionRule::Confused,
+        for (rule, name) in [
+            (ConditionRule::Unconscious, "Unconscious"),
+            (ConditionRule::Petrified, "Petrified"),
+            (ConditionRule::Stunned, "Stunned"),
+            (ConditionRule::Confused, "Confused"),
         ] {
             let sources = sources_with_rule(
                 json!([
@@ -441,10 +441,7 @@ mod tests {
                 assert_eq!(notes.len(), 1);
                 assert_eq!(
                     notes[0].reason,
-                    format!(
-                        "Confirm whether {} applies. It prevents casting.",
-                        rule.definition().name
-                    )
+                    format!("Confirm whether {name} applies. It prevents casting.")
                 );
             }
         }

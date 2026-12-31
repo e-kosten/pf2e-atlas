@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import type { RuleGroupType } from "react-querybuilder";
+import type { RuleGroupType, RuleType } from "react-querybuilder";
 import { editorFixture, fieldFixture } from "../../test/fixtures";
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
 import { compactOutcome } from "./collectionRules";
@@ -90,6 +90,7 @@ it("edits one possible outcome and restores repeated grants from the URL", async
   await choose("Granted rank", "expert");
   expect(current.rules[1]).toMatchObject({ operator: "eq", value: "expert" });
   const rankId = current.rules[1].id;
+  expect(rankId).toEqual(expect.any(String));
   await choose("Granted rank comparison", "gte");
   expect(current.rules[1].id).toBe(rankId);
   for (const label of ["Selection", "Duration", "Timing"]) {
@@ -146,13 +147,15 @@ it("edits one possible outcome and restores repeated grants from the URL", async
   const decoded = predicateBuilder(decodeFilterUrl(encoded), fields);
   expect(decoded.rules).toHaveLength(2);
   expect(encodeFilterUrl(builderPredicate(decoded, fields)!)).toBe(encoded);
+  current = (decoded.rules[0] as RuleType).value;
   rerender(
     <QueryClientProvider client={new QueryClient()}>
       <Harness key="restored" />
     </QueryClientProvider>,
   );
   const input = screen.getByRole("textbox", { name: "Earliest level" });
-  input.focus();
+  expect(input).toHaveValue("7");
+  act(() => input.focus());
   fireEvent.change(input, { target: { value: "" } });
   expect(input).toHaveFocus();
   expect(current.rules).toHaveLength(4);

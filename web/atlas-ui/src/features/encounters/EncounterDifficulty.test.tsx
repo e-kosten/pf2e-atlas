@@ -1,12 +1,15 @@
+import { deferred } from "../../test/deferred";
 import { renderWithAtlas as render } from "../../test/render";
 import { parseSearchParams, selectedNavigation } from "../../app/urlState";
 import { ConfigProvider } from "antd";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { EncounterDifficulty } from "./EncounterDifficulty";
 import type { EncounterDifficultyView } from "../../generated/atlas";
 import { previewEncounterDifficulty } from "../../api/atlasApi";
 vi.mock("../../api/atlasApi", () => ({ previewEncounterDifficulty: vi.fn() }));
+beforeEach(() => {
+  vi.mocked(previewEncounterDifficulty).mockReset();
+});
 const initial: EncounterDifficultyView = {
   rules: [],
   reference: { party_level: null, party_size: null },
@@ -43,35 +46,25 @@ function setup(
   value = initial,
   onReference = vi.fn(),
 ) {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-  });
   render(
     <ConfigProvider theme={{ token: { motion: false } }}>
-      <QueryClientProvider client={client}>
-        <EncounterDifficulty
-          encounterKey="encounter"
-          revision={9}
-          value={value}
-          onPreview={(request) => previewEncounterDifficulty("encounter", request)}
-          disabled={false}
-          onSave={onSave}
-          onReference={onReference}
-        />
-      </QueryClientProvider>
+      <EncounterDifficulty
+        encounterKey="encounter"
+        revision={9}
+        value={value}
+        onPreview={(request) => previewEncounterDifficulty("encounter", request)}
+        disabled={false}
+        onSave={onSave}
+        onReference={onReference}
+      />
     </ConfigProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: /Encounter difficulty:/ }));
   return { onSave, onReference };
 }
 it("previews edits without saving, and submits one explicit reference", async () => {
-  let resolve!: (value: EncounterDifficultyView) => void;
-  vi.mocked(previewEncounterDifficulty).mockImplementation(
-    () =>
-      new Promise((r) => {
-        resolve = r;
-      }),
-  );
+  const read = deferred<EncounterDifficultyView>();
+  vi.mocked(previewEncounterDifficulty).mockReturnValue(read.promise);
   const { onSave } = setup();
   const input = screen.getByRole("spinbutton", { name: "Party level" });
   fireEvent.change(input, { target: { value: "6" } });
@@ -83,7 +76,8 @@ it("previews edits without saving, and submits one explicit reference", async ()
   );
   expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   expect(onSave).not.toHaveBeenCalled();
-  resolve({ ...initial, party_level: 6, total_xp: 60, rating: "Low" });
+  read.resolve({ ...initial, party_level: 6, total_xp: 60, rating: "Low" });
+  expect(await screen.findByText("Low · 60 XP")).toBeVisible();
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
   );
@@ -110,6 +104,10 @@ it("keeps a failed preview local and offers retry without enabling save", async 
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Save" })).toBeEnabled(),
   );
+  expect(previewEncounterDifficulty).toHaveBeenNthCalledWith(2, "encounter", {
+    expected_revision: 9,
+    reference: { party_level: null, party_size: 5 },
+  });
   expect(onSave).not.toHaveBeenCalled();
 });
 it("does not present missing opponent XP as a complete total", async () => {
@@ -125,13 +123,19 @@ it("does not present missing opponent XP as a complete total", async () => {
       },
     ],
   });
-  expect(screen.queryByRole("progressbar")).toBeNull();
-  expect(
-    screen.getByRole("button", { name: "Encounter difficulty: Difficulty incomplete" }),
-  ).toBeVisible();
   await waitFor(() =>
     expect(screen.getByText(/Participant level is unavailable/)).toBeVisible(),
   );
+  expect(screen.queryByRole("progressbar")).toBeNull();
+  expect(
+    within(screen.getByRole("dialog", { name: "Encounter difficulty" })).getByRole(
+      "img",
+      { name: "Difficulty incomplete" },
+    ),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Encounter difficulty: Difficulty incomplete" }),
+  ).toBeVisible();
 });
 
 it.each([
@@ -154,25 +158,6 @@ it.each([
     );
   },
 );
-it("uses an XP meter with a text alternative and leaves unknown totals unfilled", async () => {
-  setup();
-  await waitFor(() =>
-    expect(
-      within(screen.getByRole("dialog", { name: "Encounter difficulty" })).getByRole(
-        "progressbar",
-        { name: "Encounter XP" },
-      ),
-    ).toBeVisible(),
-  );
-  expect(
-    within(screen.getByRole("dialog", { name: "Encounter difficulty" })).getByRole(
-      "progressbar",
-      { name: "Encounter XP" },
-    ),
-  ).toHaveAttribute("aria-valuetext", "Moderate, 80 XP; Extreme budget 160 XP");
-  expect(screen.queryByText(/Includes defeated/)).not.toBeInTheDocument();
-});
-
 it("uses an exact native rules destination and retains the draft after reading rules", async () => {
   vi.mocked(previewEncounterDifficulty).mockResolvedValue(initial);
   const navigation = {
@@ -190,13 +175,26 @@ it("uses an exact native rules destination and retains the draft after reading r
     target: { value: "6" },
   });
   const link = screen.getByRole("link", { name: "Encounter Budget" });
+  expect(new URL(link.getAttribute("href")!, location.origin).pathname).toBe(
+    "/records/journals:S55aqwWIzpQRFhcq",
+  );
   expect(
     selectedNavigation(
       parseSearchParams(new URL(link.getAttribute("href")!, "http://localhost").search),
       navigation.record_key,
     ),
   ).toEqual(navigation);
+  let prevented: boolean | undefined;
+  document.addEventListener(
+    "click",
+    (event) => {
+      prevented = event.defaultPrevented;
+      event.preventDefault();
+    },
+    { once: true },
+  );
   fireEvent.click(link, { ctrlKey: true });
+  expect(prevented).toBe(false);
   expect(onReference).not.toHaveBeenCalled();
   fireEvent.click(link);
   expect(onReference).toHaveBeenCalledWith(
@@ -235,6 +233,15 @@ it("offers plain party inputs without requiring PCs or showing average narration
 
 it("keeps colliding budget ticks keyboard-accessible", async () => {
   setup();
+  const meter = within(
+    screen.getByRole("dialog", { name: "Encounter difficulty" }),
+  ).getByRole("progressbar", { name: "Encounter XP" });
+  await waitFor(() => expect(meter).toBeVisible());
+  expect(meter).toHaveAttribute(
+    "aria-valuetext",
+    "Moderate, 80 XP; Extreme budget 160 XP",
+  );
+  expect(screen.queryByText(/Includes defeated/)).not.toBeInTheDocument();
   const low = screen.getByRole("button", { name: "Low 60 XP" });
   expect(low.closest("[data-colliding]")).not.toBeNull();
   act(() => low.focus());
@@ -246,7 +253,9 @@ it("opens the XP award caption with a direct click without relying on hover or n
   setup();
   const award = screen.getByRole("button", { name: "XP award calculation" });
   fireEvent.click(award);
-  await waitFor(() => expect(screen.getByText(initial.award_note!)).toBeVisible());
+  expect(
+    await screen.findByRole("tooltip", { name: initial.award_note! }),
+  ).toBeVisible();
   expect(award).toHaveFocus();
   fireEvent.keyDown(award, { key: "Escape" });
   await waitFor(() =>

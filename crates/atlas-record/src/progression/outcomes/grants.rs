@@ -445,9 +445,8 @@ mod tests {
     fn sample(position: u8, previous: Option<usize>) -> PendingRank {
         let mut p = PendingRank::fixed(
             "/system/rules/4".into(),
-            ProficiencySubject::Skill {
-                name: "Nature".into(),
-            },
+            // A repeated subject would invalidate the pair even with a valid dependency.
+            named_skill(if position == 2 { "Nature" } else { "Arcana" }).unwrap(),
             ProficiencyRank::Trained,
         );
 
@@ -513,6 +512,14 @@ mod tests {
 
     #[test]
     fn malformed_pick_dependencies_never_issue_partial_grants() {
+        let valid = decision(
+            Picks::DistinctPair,
+            vec![sample(1, None), sample(2, Some(1))],
+        )
+        .finish(None);
+        assert_eq!(valid.bindings().len(), 2);
+        assert!(valid.diagnostics.is_empty());
+
         for rows in [
             vec![sample(1, None)],
             vec![sample(1, None), sample(2, Some(4))],

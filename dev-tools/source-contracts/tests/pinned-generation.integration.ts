@@ -4,7 +4,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { generateRustModules } from '../src/generation/source-generation.js';
-import { validateInput, nodeReferences, type GenerationInput } from '../src/generation/generation-input.js';
+import { validateInput, nodeReferences } from '../src/generation/generation-input.js';
 import { formatRust, preparePortfolio } from '../src/generation/generate.js';
 import { readSourcePin } from '../src/generation/pinned-source.js';
 import { artifactFiles } from '../src/generation/generated-files.js';
@@ -12,11 +12,10 @@ import { artifactFiles } from '../src/generation/generated-files.js';
 
 const outputPath = fileURLToPath(new URL('../../../../crates/atlas-foundry-model/src/source_model/generated/', import.meta.url));
 const { input, source } = await preparePortfolio();
-const rustFiles = (input: GenerationInput) => Object.fromEntries(Object.entries(generateRustModules(input)).map(([file, text]) => [file, formatRust(text)]));
 
 test('pinned modular output is fresh and equipment imports the single physical owner', async () => {
   assert.ok(input.unionOrder, 'pinned generation requires reviewed persisted naming policy');
-  const files = rustFiles(input);
+  const files = Object.fromEntries(Object.entries(generateRustModules(input)).map(([file, text]) => [file, formatRust(text)]));
   assert.deepEqual(Object.keys(files).sort(), await artifactFiles(outputPath));
   for (const [file, text] of Object.entries(files)) assert.equal(text, await readFile(path.join(outputPath, file), 'utf8'));
   assert.equal((Object.values(files).join('').match(/pub struct EquippedData \{/g) ?? []).length, 1);
@@ -31,9 +30,19 @@ test('pinned modular output is fresh and equipment imports the single physical o
 });
 
 test('fresh generation input stores nodes once and resolves every reference', () => {
-  assert.equal(new Set(input.nodes.map(node => node.id)).size, input.nodes.length);
   const ids = new Set(input.nodes.map(node => node.id));
-  for (const node of input.nodes) for (const ref of nodeReferences(node)) assert.ok(ids.has(ref), ref);
+  assert.equal(ids.size, input.nodes.length);
+  for (const root of input.selection) {
+    for (const ref of [root.valueRef, root.sourceRef, ...root.fields.map(field => field.ref)]) {
+      if (ref !== undefined) assert.ok(ids.has(ref), root.name + ' → ' + ref);
+    }
+  }
+  for (const node of input.nodes) {
+    const refs = nodeReferences(node);
+    if (node.kind === 'template') refs.push(...node.parameters);
+    if ('indexSignatures' in node) for (const index of node.indexSignatures ?? []) refs.push(index.key);
+    for (const ref of refs) assert.ok(ids.has(ref), node.id + ' → ' + ref);
+  }
   const interleaved = structuredClone(input);
   interleaved.selection.push({...interleaved.selection[0],name:'InterleavedFields'});
   assert.throws(()=>validateInput(interleaved),/group each module/);
@@ -93,6 +102,7 @@ test('maintained portfolio covers every document, family and specific rule with 
 test('corpus baseline identifies the maintained source pin and retains zero measured value loss', async () => {
   const baseline = JSON.parse(await readFile(new URL('../../fixtures/portfolio-corpus-baseline.json', import.meta.url), 'utf8'));
   assert.equal(baseline.sourceDigest, input.source.source_digest);
+  assert.ok(baseline.counts.occurrences > 0);
   assert.equal(baseline.counts.occurrences, baseline.counts.accepted + baseline.counts.rejected);
   assert.equal(baseline.counts.fidelityFailures, 0);
   assert.match(baseline.corpusDigest, /^[0-9a-f]{64}$/);
@@ -100,6 +110,8 @@ test('corpus baseline identifies the maintained source pin and retains zero meas
   const admission = JSON.parse(await readFile(new URL('../../fixtures/portfolio-admission-baseline.json', import.meta.url), 'utf8'));
   assert.equal(admission.sourceDigest,input.source.source_digest);
   assert.equal(admission.corpusDigest,baseline.corpusDigest);
+  assert.equal(admission.counts.occurrences, baseline.counts.occurrences);
+  assert.equal(admission.counts.modeled, admission.counts.fullyTyped + admission.counts.partial);
   assert.equal(admission.counts.retained,admission.counts.occurrences);
   assert.equal(admission.counts.fidelityFailures,0);
   assert.equal(admission.counts.rejected,0);
@@ -150,7 +162,11 @@ test('arrays, keyed objects and explicit trait policy retain distinct constraint
   nullable.nodes = [...new Map(nullable.nodes.map(node=>[node.id,node])).values()];
   nullable.selection.push({name:'NullableArrayFields',declaration:'fixture:nullable',module:'extra',deferred:[],
     fields:[{name:'values',ref:'nullable-array',optional:false,nullable:false,undefinedAllowed:false,forbidden:false,declaredAt:[]}]});
-  assert.match(Object.values(generateRustModules(nullable)).join(''), /Vec<Option<String>>/);
+  const generated = generateRustModules(nullable);
+  // The actor model also contains a nullable string array. Resolve this field's actual alias.
+  const alias = /pub values: SourcePresence<(\w+)>/.exec(generated['extra.rs']);
+  assert.ok(alias);
+  assert.ok(Object.values(generated).some(file => file.includes('pub type ' + alias[1] + ' = Vec<Option<String>>;')));
 });
 
 test('shared numeric literal parsers import their function while Number stays locally imported', () => {
@@ -161,7 +177,7 @@ test('shared numeric literal parsers import their function while Number stays lo
   assert.ok(hands);
   changed.selection.push({ name: 'CountFields', declaration: 'fixture#CountFields', module: 'items/counts',
     fields: [{ ...hands, name: 'count' }], deferred: [] });
-  const rust = rustFiles(changed)['items/counts.rs'];
+  const rust = formatRust(generateRustModules(changed)['items/counts.rs']);
   assert.match(rust, /use serde_json::Number/);
   assert.match(rust, /generated::physical::read_/);
   assert.doesNotMatch(rust, /generated::physical::\{[^}]*\bNumber\b/);
@@ -171,15 +187,16 @@ test('unsupported shapes, unsupported indices, dangling refs and naming collisio
   for (const kind of ['unsupported', 'unresolved'] as const) {
     const changed = structuredClone(input);
     const hp = changed.nodes.findIndex(node => node.name === 'PhysicalItemHPSource');
-    changed.nodes[hp] = { id: changed.nodes[hp].id, kind } as GenerationInput['nodes'][number];
-    assert.throws(() => generateRustModules(changed), /Unsupported|outside this trial/);
+    const id = changed.nodes[hp].id;
+    changed.nodes[hp] = kind === 'unsupported' ? { id, kind, reason: 'fixture' } : { id, kind };
+    assert.throws(() => generateRustModules(changed), /Unsupported .*PhysicalItemHPSource/);
   }
   const missing = structuredClone(input);
   missing.nodes = missing.nodes.filter(node => node.name !== 'PhysicalItemHPSource');
-  assert.throws(() => generateRustModules(missing), /Missing generation node/);
+  assert.throws(() => generateRustModules(missing), /Missing generation node: .*PhysicalItemHPSource/);
   const duplicate = structuredClone(input);
   duplicate.nodes.push(duplicate.nodes[0]);
-  assert.throws(() => generateRustModules(duplicate), /Duplicate/);
+  assert.throws(() => generateRustModules(duplicate), /Duplicate generation node identities/);
   const indexed = structuredClone(input);
   const hp = indexed.nodes.find(node => node.name === 'PhysicalItemHPSource');
   assert.ok(hp && hp.kind === 'object');
@@ -192,16 +209,19 @@ test('unsupported shapes, unsupported indices, dangling refs and naming collisio
   const collision = structuredClone(input);
   collision.selection.find(root => root.name === 'EquipmentFields')!.name = 'RawCoins';
   assert.throws(() => generateRustModules(collision), /collision/);
-  collision.selection[1].module = '../escape';
-  assert.throws(() => generateRustModules(collision), /Invalid Rust module/);
+  const unsafePath = structuredClone(input);
+  unsafePath.selection[1].module = '../escape';
+  assert.throws(() => generateRustModules(unsafePath), /Invalid Rust module/);
 });
 
 
 test('runtime acquisition identity comes from the same canonical declaration pin', async () => {
   const pin = await readSourcePin();
   assert.deepEqual(input.referenceSource, { repository: pin.repository, commit: pin.commit, systemVersion: pin.systemVersion });
-  const root = rustFiles(input)['mod.rs'];
-  for (const value of [pin.repository, pin.commit, pin.systemVersion]) assert.ok(root.includes(JSON.stringify(value)));
+  const root = formatRust(generateRustModules(input)['mod.rs']);
+  for (const [name, value] of Object.entries({ REPOSITORY: pin.repository, COMMIT: pin.commit, VERSION: pin.systemVersion })) {
+    assert.ok(root.includes('pub const REFERENCE_SOURCE_' + name + ': &str = ' + JSON.stringify(value) + ';'), name);
+  }
 });
 
 test('immunity reading covers exactly the reviewed glossary, conditions and traits', () => {
@@ -218,6 +238,7 @@ test('immunity reading covers exactly the reviewed glossary, conditions and trai
     'air', 'alchemical', 'arcane', 'auditory', 'disease', 'divine', 'earth', 'emotion', 'holy', 'light',
     'metal', 'occult', 'olfactory', 'prediction', 'primal', 'radiation', 'unholy', 'visual', 'water', 'wood',
   ];
+  assert.equal(reading.traits.length, sameName.length + 2);
   assert.deepEqual(Object.fromEntries(reading.traits.map(({ immunity, trait }) => [immunity, trait])), {
     ...Object.fromEntries(sameName.map(trait => [trait, trait])),
     'death-effects': 'death', 'fear-effects': 'fear',

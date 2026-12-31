@@ -6,6 +6,11 @@ use atlas_domain::{QueryPredicate, SearchProfileId};
 
 pub(super) fn both() -> IndexBuildInput {
     let mut input = fixture(true);
+    add_gemma(&mut input);
+    input
+}
+
+fn add_gemma(input: &mut IndexBuildInput) {
     input
         .context
         .search_profiles
@@ -20,7 +25,6 @@ pub(super) fn both() -> IndexBuildInput {
         unit.vector[if unit.record == alternate { 0 } else { 2 }] = 1.0;
     }
     input.semantic_units.extend(units);
-    input
 }
 #[test]
 fn manifest_order_is_canonical_and_profile_changes_do_not_rehash_shared_preparation() {
@@ -57,9 +61,9 @@ fn equal_dimension_profiles_isolate_knn_seeds_and_witnesses_before_top_k() {
     let gemma = SearchProfileId::new("embeddinggemma");
     let mut needle = vec![0.0; 768];
     needle[0] = 1.0;
-    let b = reader
-        .vector_candidates(crate::SourceVectorCandidateRequest {
-            profile: &base,
+    let nearest = |profile: &SearchProfileId| {
+        reader.vector_candidates(crate::SourceVectorCandidateRequest {
+            profile,
             vector: &needle,
             query: &query,
             keys: None,
@@ -67,18 +71,11 @@ fn equal_dimension_profiles_isolate_knn_seeds_and_witnesses_before_top_k() {
             content_scope: atlas_domain::SearchContentScope::All,
             limit: 1,
         })
-        .unwrap();
-    let g = reader
-        .vector_candidates(crate::SourceVectorCandidateRequest {
-            profile: &gemma,
-            vector: &needle,
-            query: &query,
-            keys: None,
-            exclude: None,
-            content_scope: atlas_domain::SearchContentScope::All,
-            limit: 1,
-        })
-        .unwrap();
+    };
+    let b = nearest(&base).unwrap();
+    let g = nearest(&gemma).unwrap();
+    assert_eq!(b.len(), 1);
+    assert_eq!(g.len(), 1);
     assert_eq!(b[0].location.record, *input.records[0].record.key());
     assert_eq!(g[0].location.record, *input.records[1].record.key());
     assert_ne!(b[0].location.unit_id, g[0].location.unit_id);
@@ -88,19 +85,7 @@ fn equal_dimension_profiles_isolate_knn_seeds_and_witnesses_before_top_k() {
     assert_ne!(base_seed.vector, gemma_seed.vector);
     assert_eq!(base_seed.model.profile_id, base);
     assert_eq!(gemma_seed.model.profile_id, gemma);
-    assert!(
-        reader
-            .vector_candidates(crate::SourceVectorCandidateRequest {
-                profile: &SearchProfileId::new("missing"),
-                vector: &needle,
-                query: &query,
-                keys: None,
-                exclude: None,
-                content_scope: atlas_domain::SearchContentScope::All,
-                limit: 1
-            })
-            .is_err()
-    );
+    assert!(nearest(&SearchProfileId::new("missing")).is_err());
 }
 #[test]
 fn explicit_audit_checks_profile_coverage_and_publication_checks_native_limits() {
@@ -113,17 +98,53 @@ fn explicit_audit_checks_profile_coverage_and_publication_checks_native_limits()
         .unwrap();
     missing.semantic_units.remove(index);
     let (_incomplete_dir, incomplete_path) = build(&missing);
-    assert!(validate_artifact(&incomplete_path).is_err());
-    let mut missing = both();
-    let (_dir, path) = build(&missing);
+    let error = validate_artifact(&incomplete_path).unwrap_err();
+    assert!(
+        matches!(&error,IndexError::Invalid(message) if message.contains("semantic section coverage is incomplete")),
+        "{error}"
+    );
+
+    let input = both();
+    let (_dir, path) = build(&input);
     let before = validate_artifact(&path).unwrap();
-    missing.semantic_units[0].input_token_count = 513;
-    assert!(crate::test_support::publish_input(&path, &missing).is_err());
-    assert_eq!(validate_artifact(&path).unwrap(), before);
-    missing.semantic_units[0].input_token_count = 8;
-    missing.semantic_units[index].input_token_count = 2049;
-    assert!(crate::test_support::publish_input(&path, &missing).is_err());
-    assert_eq!(validate_artifact(&path).unwrap(), before);
+    let workspace = crate::test_support::initialize_workspace(&path).unwrap();
+    let owner = workspace.update_owner().unwrap();
+    let scratch = BuildScratch::new(&owner).unwrap();
+    // Direct staging reaches production bounds before fixture_native_values can reject.
+    let mut publication = crate::test_support::fixture_publication(
+        &owner,
+        crate::test_support::TEST_WORKSPACE_SCHEMA_VERSION,
+        scratch.path(),
+        &input,
+    )
+    .unwrap();
+    for (unit, limit) in [
+        (&input.semantic_units[0], 512),
+        (&input.semantic_units[index], 2048),
+    ] {
+        let model = input.context.search_profile(&unit.profile_id).unwrap();
+        let at_limit = atlas_embedding_contract::NativeInputDescriptor {
+            input_sha256: crate::codec::sha256(b"new input at token limit"),
+            token_count: limit,
+        };
+        assert_eq!(
+            publication.select_native(model, &[at_limit]).unwrap(),
+            [NativeValueSelection::Missing]
+        );
+        let over = atlas_embedding_contract::NativeInputDescriptor {
+            input_sha256: unit.input_hash.clone(),
+            token_count: limit + 1,
+        };
+        let error = publication
+            .stage_inferred(model, &[(&over, &unit.vector)])
+            .unwrap_err();
+        assert!(
+            matches!(&error,IndexError::Invalid(message) if message=="invalid native token count"),
+            "{}: {error}",
+            unit.profile_id
+        );
+        assert_eq!(validate_artifact(&path).unwrap(), before);
+    }
 }
 #[test]
 fn historical_same_format_gemma_recipe_preserves_profile_identity_and_shared_content() {
@@ -150,9 +171,9 @@ fn historical_same_format_gemma_recipe_preserves_profile_identity_and_shared_con
         reader.context().search_profiles[0],
         input.context.search_profiles[0]
     );
-    assert_ne!(
+    assert_eq!(
         reader.context().search_profiles[1],
-        input.context.search_profiles[1]
+        context.search_profiles[1]
     );
     assert_eq!(
         reader
@@ -222,7 +243,7 @@ fn full_segmentation_digest_changes_generation_and_invalidates_each_affected_pro
                 .seed_identity_vector(&expected.profile_id, input.records[0].record.key())
                 .unwrap()
                 .unwrap();
-            assert_eq!(seed.model == *expected, ordinal != affected);
+            assert_eq!(seed.model, changed.search_profiles[ordinal]);
         }
         drop(reader);
         let mut publication = both();
@@ -283,20 +304,7 @@ fn adding_and_removing_profile_preserves_existing_vector_rows() {
             "<h2>Flame</h2><p>@UUID[Compendium.pf2e.actors.Actor.aaaaaaaaaaaaaaaa] @Localize[PF2E.TraitDescriptionDragon] Dragon breath.</p>",
         );
         if dual {
-            input
-                .context
-                .search_profiles
-                .push(SourceSearchProfileIdentity::from_spec(
-                    atlas_embedding_contract::SEARCH_PROFILES[1],
-                ));
-            let alternate = input.records[1].record.key();
-            let mut units = input.semantic_units.clone();
-            for unit in &mut units {
-                unit.profile_id = SearchProfileId::new("embeddinggemma");
-                unit.vector.fill(0.0);
-                unit.vector[if &unit.record == alternate { 0 } else { 2 }] = 1.0;
-            }
-            input.semantic_units.extend(units);
+            add_gemma(&mut input);
         }
         let key = atlas_domain::TraitKey::new("dragon").unwrap();
         input.traits.push(TraitDefinition {
@@ -332,6 +340,7 @@ fn adding_and_removing_profile_preserves_existing_vector_rows() {
     };
     let c = rusqlite::Connection::open(&path).unwrap();
     let before = snapshot(&c);
+    assert!(!before.is_empty());
     let protected = [
         "records",
         "actor_projection",
@@ -380,9 +389,17 @@ fn adding_and_removing_profile_preserves_existing_vector_rows() {
     let c = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(snapshot(&c), before);
     assert_untouched(&c, "adding a profile");
-    drop(c);
     let removed_table =
         crate::schema::native_vector_table(&dual.context.search_profiles[1]).unwrap();
+    let added: usize = c
+        .query_row(
+            &format!("SELECT count(*) FROM {removed_table}"),
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(added, before.len());
+    drop(c);
     crate::test_support::publish_input(&path, &single).unwrap();
     let c = rusqlite::Connection::open(&path).unwrap();
     assert_eq!(snapshot(&c), before);

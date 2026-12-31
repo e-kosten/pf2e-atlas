@@ -257,6 +257,17 @@ mod versions_tests {
             None
         ));
         content.relationships[0].parts = vec![RemasterInlinePartView::Reference {
+            label: "Same record".into(),
+            navigation: Box::new(selection.clone()),
+        }];
+        assert!(!remaster_versions(
+            &selection,
+            &RelatedCategoryView::Content {
+                content: content.clone()
+            },
+            None
+        ));
+        content.relationships[0].parts = vec![RemasterInlinePartView::Reference {
             label: "Other record".into(),
             navigation: Box::new(RecordNavigationView {
                 record_key: "items:bbbbbbbbbbbbbbbb".into(),

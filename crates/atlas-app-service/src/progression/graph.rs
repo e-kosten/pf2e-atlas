@@ -1219,7 +1219,7 @@ pub(super) fn section_headings(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::progression::graph_preparation;
+    use crate::progression::open_graph_fixture;
     use atlas_search::test_support::{input, open_input_fixture, record};
     use serde_json::json;
 
@@ -1275,45 +1275,37 @@ mod tests {
         use atlas_app_model::ProgressionRouteLevelView as Level;
         let grant =
             json!({"key":"GrantItem","uuid":"Compendium.pf2e.feats-srd.Item.Quickened Casting"});
-        let mut data = input(
-            vec![
-                record(
-                    "feats-srd",
-                    "Item",
-                    json!({
-                        "_id":"udGP9jMEOyipkA7n","name":"Spell Acceleration","type":"feat","system":{
-                            "category":"class","level":{"value":12},"rules":[grant],
-                            "prerequisites":{"value":[{"value":"Time Mage Dedication"}]}
-                        }
-                    }),
-                ),
-                record(
-                    "feats-srd",
-                    "Item",
-                    json!({
-                        "_id":"z2ptq23nNBOeEI7H","name":"Quickened Casting","type":"feat",
-                        "system":{"category":"class","level":{"value":10},"rules":[]}
-                    }),
-                ),
-                record(
-                    "feats-srd",
-                    "Item",
-                    json!({
-                        "_id":"RepeatProvider01","name":"Another source","type":"feat",
-                        "system":{"category":"class","level":{"value":8},"rules":[grant,grant]}
-                    }),
-                ),
-            ],
-            false,
-        );
-        data.context.reference_preparation = Some(graph_preparation());
-        let hash = data.context.preparation_sha256().unwrap();
-        for entry in &mut data.records {
-            entry.preparation_context_hash.clone_from(&hash);
-        }
-        let provider = data.records[0].record.key().clone();
-        let target = data.records[1].record.key().clone();
-        let (reader, _artifact) = open_input_fixture(data).unwrap();
+        let records = vec![
+            record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"udGP9jMEOyipkA7n","name":"Spell Acceleration","type":"feat","system":{
+                        "category":"class","level":{"value":12},"rules":[grant],
+                        "prerequisites":{"value":[{"value":"Time Mage Dedication"}]}
+                    }
+                }),
+            ),
+            record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"z2ptq23nNBOeEI7H","name":"Quickened Casting","type":"feat",
+                    "system":{"category":"class","level":{"value":10},"rules":[]}
+                }),
+            ),
+            record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"RepeatProvider01","name":"Another source","type":"feat",
+                    "system":{"category":"class","level":{"value":8},"rules":[grant,grant]}
+                }),
+            ),
+        ];
+        let provider = records[0].record.key().clone();
+        let target = records[1].record.key().clone();
+        let (reader, _artifact) = open_graph_fixture(records);
         reader.reset_read_metrics();
         let read = |key, direction, offset| {
             record_paths(
@@ -1352,34 +1344,26 @@ mod tests {
 
     #[test]
     fn capability_links_share_one_identity_and_do_not_create_skill_steps() {
-        let mut data = input(
-            vec![
-                record(
-                    "feats-srd",
-                    "Item",
-                    json!({
-                        "_id":"ExampleSight0001","type":"feat","name":"Clear sight",
-                        "system":{"rules":[{"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}]}
-                    }),
-                ),
-                record(
-                    "feats-srd",
-                    "Item",
-                    json!({
-                        "_id":"G1BPXzTzrUE4IndV","type":"feat","name":"Defy the Darkness",
-                        "system":{"category":"ancestry","level":{"value":5},"prerequisites":{"value":[{"value":"darkvision"}]}}
-                    }),
-                ),
-            ],
-            false,
-        );
-        data.context.reference_preparation = Some(graph_preparation());
-        let hash = data.context.preparation_sha256().unwrap();
-        for entry in &mut data.records {
-            entry.preparation_context_hash.clone_from(&hash);
-        }
-        let key = data.records[0].record.key().clone();
-        let (retrieval, _artifact) = open_input_fixture(data).unwrap();
+        let records = vec![
+            record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"ExampleSight0001","type":"feat","name":"Clear sight",
+                    "system":{"rules":[{"key":"Sense","selector":"darkvision","predicate":["self:effect:rage"]}]}
+                }),
+            ),
+            record(
+                "feats-srd",
+                "Item",
+                json!({
+                    "_id":"G1BPXzTzrUE4IndV","type":"feat","name":"Defy the Darkness",
+                    "system":{"category":"ancestry","level":{"value":5},"prerequisites":{"value":[{"value":"darkvision"}]}}
+                }),
+            ),
+        ];
+        let key = records[0].record.key().clone();
+        let (retrieval, _artifact) = open_graph_fixture(records);
         let page = record_paths(
             &retrieval,
             &key,
@@ -1430,8 +1414,7 @@ mod tests {
         let key = |name: &str, rank| {
             skill_rank_subject_key(ProficiencySubject::Lore { name: name.into() }, rank).unwrap()
         };
-        let mut data = input(
-            ["Acting", "Bardic", "Warfare", "Forest", "Cave", "Sea"].into_iter()
+        let records = ["Acting", "Bardic", "Warfare", "Forest", "Cave", "Sea"].into_iter()
                 .enumerate()
                 .map(|(index, skill)| {
                     if skill == "Acting" {
@@ -1459,14 +1442,8 @@ mod tests {
                                "value":{"rank":rank}}]
                         }
                     }))
-                }).collect(),false,
-        );
-        data.context.reference_preparation = Some(graph_preparation());
-        let hash = data.context.preparation_sha256().unwrap();
-        for entry in &mut data.records {
-            entry.preparation_context_hash.clone_from(&hash);
-        }
-        let (reader, _fixture) = open_input_fixture(data).unwrap();
+                }).collect();
+        let (reader, _fixture) = open_graph_fixture(records);
         let all = reader.progression_subject_evidence(None).unwrap();
         assert_eq!(all.restricted_lore, BTreeSet::from(["Bardic Lore".into()]));
         let acting = key("Acting Lore", Expert);
@@ -1543,13 +1520,7 @@ mod tests {
                 )
             })
             .collect::<Vec<_>>();
-        let mut input = input(records, false);
-        input.context.reference_preparation = Some(graph_preparation());
-        let hash = input.context.preparation_sha256().unwrap();
-        for entry in &mut input.records {
-            entry.preparation_context_hash.clone_from(&hash);
-        }
-        let (retrieval, _artifact) = open_input_fixture(input).unwrap();
+        let (retrieval, _artifact) = open_graph_fixture(records);
         let key = skill_rank_subject_key(
             ProficiencySubject::Skill {
                 name: "Medicine".into(),
@@ -1583,6 +1554,7 @@ mod tests {
         .unwrap();
         assert_eq!(more.links.len(), 2);
         assert_eq!(more.links[0].neighbor.label, "Training 099");
+        assert_eq!(more.links[1].neighbor.label, "Training 100");
         assert_eq!(more.next_offset, None);
 
         let outgoing = requirement_page(
@@ -1608,6 +1580,7 @@ mod tests {
         assert!(more.links.is_empty());
         assert_eq!(more.dependents.len(), 2);
         assert_eq!(more.dependents[0].title, "Training 099");
+        assert_eq!(more.dependents[1].title, "Training 100");
         assert_eq!(more.next_offset, None);
     }
 
@@ -1620,10 +1593,7 @@ mod tests {
                    "system": {"category": "deityboon"}}),
         );
         let provider_key = provider.record.key().clone();
-        let mut input = input(vec![provider], false);
-        input.context.reference_preparation = Some(graph_preparation());
-        input.records[0].preparation_context_hash = input.context.preparation_sha256().unwrap();
-        let (retrieval, _artifact) = open_input_fixture(input).unwrap();
+        let (retrieval, _artifact) = open_graph_fixture(vec![provider]);
         let familiar = companion_subject_key(CompanionCapability::Familiar).unwrap();
         let providers = requirement_page(
             &retrieval,
@@ -1728,15 +1698,7 @@ mod tests {
                 }),
             ),
         ];
-        let mut input = input(records, false);
-        input.context.reference_preparation = Some(graph_preparation());
-        let preparation_hash = input.context.preparation_sha256().unwrap();
-        for record in &mut input.records {
-            record
-                .preparation_context_hash
-                .clone_from(&preparation_hash);
-        }
-        let (retrieval, _artifact) = open_input_fixture(input).unwrap();
+        let (retrieval, _artifact) = open_graph_fixture(records);
         let skill = ProficiencySubject::Skill {
             name: "Medicine".into(),
         };

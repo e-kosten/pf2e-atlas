@@ -321,6 +321,10 @@ it.each(["unavailable", "error"])(
       { wrapper: wrapper() },
     );
     await waitFor(() => expect(result.current.values.data).toBeDefined());
+    expect(api.discoverFilterCounts).toHaveBeenCalledOnce();
+    await waitFor(() =>
+      expect(result.current.optionCounts.pendingValues).toBeUndefined(),
+    );
     expect(result.current.optionCounts.counts.size).toBe(0);
     expect(result.current.values.data?.values.selected_values).toEqual(["retained"]);
   },
@@ -367,9 +371,7 @@ it.each([
     { wrapper: wrapper() },
   );
   await waitFor(() => expect(api.discoverFilterCounts).toHaveBeenCalledTimes(1));
-  await act(async () => {
-    await Promise.resolve();
-  });
+  await waitFor(() => expect(result.current.pendingValues).toBeUndefined());
   expect(result.current.counts.size).toBe(0);
 });
 it("keeps count-free scoped search/paging and separately retained selections", async () => {

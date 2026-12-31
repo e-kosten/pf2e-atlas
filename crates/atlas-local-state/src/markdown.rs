@@ -27,9 +27,9 @@ mod tests {
     #[test]
     fn only_markdown_links_refer_to_records() {
         let markdown = Markdown(
-            "[Harm](record:spells:harm) and `[Heal](record:spells%3Aheal)` and [Old](atlas-record:spells:old)",
+            "[Harm](record:spells:harm) and `[Heal](record:spells%3Aheal)` and [Light](record:spells%3Alight) and [Old](atlas-record:spells:old)",
         );
         let keys: Vec<_> = markdown.record_keys().map(|key| key.to_string()).collect();
-        assert_eq!(keys, ["spells:harm"]);
+        assert_eq!(keys, ["spells:harm", "spells:light"]);
     }
 }

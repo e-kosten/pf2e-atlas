@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
@@ -67,14 +68,14 @@ const character: PcReferenceView = {
 const recordKey = "feats:companion0000001";
 const recordTitle = "Mature Animal Companion (Ranger)";
 const resultName = /^Mature Animal Companion \(Ranger\)/;
-function page(count = 1): SearchResultsPage {
+function page(count = 1, query = ability.label): SearchResultsPage {
   return {
     search_content: "all",
     ranking: "score",
     search_profile: "bge-base",
     artifact_generation: "test-generation",
     sort: { kind: "relevance" },
-    mode: { kind: "text_search", query: ability.label, mode: "lexical" },
+    mode: { kind: "text_search", query, mode: "lexical" },
     coverage: null,
     result_detail: "records" as const,
     relationship_clauses: [],
@@ -173,17 +174,11 @@ afterEach(() => {
 });
 
 it("offers first import for an abilities-only character after the sheet has loaded", async () => {
-  let fail!: (error: Error) => void;
-  api.getCharacterSheet
-    .mockReturnValueOnce(
-      new Promise((_, reject) => {
-        fail = reject;
-      }),
-    )
-    .mockResolvedValueOnce({
-      character_key: character.character_key,
-      character_revision: character.character_revision,
-    });
+  const sheet = deferred<CharacterSheetResponse>();
+  api.getCharacterSheet.mockReturnValueOnce(sheet.promise).mockResolvedValueOnce({
+    character_key: character.character_key,
+    character_revision: character.character_revision,
+  });
   const view = render(
     <SavedWritesPaused.Provider value={false}>
       <Harness />
@@ -193,7 +188,7 @@ it("offers first import for an abilities-only character after the sheet has load
   const button = () =>
     screen.queryByRole("button", { name: "Import from Pathbuilder" });
   expect(button()).not.toBeInTheDocument();
-  await act(async () => fail(new Error("Sheet unavailable")));
+  await act(async () => sheet.reject(new Error("Sheet unavailable")));
   const retry = await screen.findByRole("button", { name: "Retry" });
   expect(button()).not.toBeInTheDocument();
   fireEvent.click(retry);
@@ -235,9 +230,13 @@ it.each([
 );
 
 it.each([
-  { replacement: ["Signal Bow", "Gatekeeper"], focus: "found row" },
+  { replacement: ["Signal Bow", "Gatekeeper"], focus: "found row", removed: false },
   { replacement: ["Signal Bow"], focus: "found row", removed: true },
-  { replacement: ["Signal Bow", "Gatekeeper"], focus: "outside control" },
+  {
+    replacement: ["Signal Bow", "Gatekeeper"],
+    focus: "outside control",
+    removed: false,
+  },
   { replacement: ["Signal Bow"], focus: "document body", removed: true },
 ])(
   "clears a stale Find landing after a replacement (removed $removed, prior focus $focus)",
@@ -296,12 +295,8 @@ it.each([
     await waitFor(() => expect(marked()).toContainElement(target));
     await waitFor(() => expect(target).toHaveFocus());
 
-    let finish!: (value: CharacterSheetResponse) => void;
-    api.getCharacterSheet.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
+    const update = deferred<CharacterSheetResponse>();
+    api.getCharacterSheet.mockReturnValueOnce(update.promise);
     const revision = character.character_revision + 1;
     view.rerender(show(revision));
     await waitFor(() => expect(api.getCharacterSheet).toHaveBeenCalledTimes(2));
@@ -317,7 +312,7 @@ it.each([
       expect(marked()).toContainElement(target);
     }
 
-    await act(async () => finish(sheetResponse(revision, replacement)));
+    await act(async () => update.resolve(sheetResponse(revision, replacement)));
     await waitFor(() => expect(marked()).toBeNull());
     expect(find).toHaveValue("Signal");
     const expectedFocus =
@@ -408,13 +403,9 @@ it.each([
     expect(prepared()[1]).not.toBeChecked();
 
     const revised = { ...character, character_revision: 5 };
-    let finish!: (value: ReturnType<typeof magicSheet>) => void;
+    const update = deferred<CharacterSheetResponse>();
     api.getCharacter.mockResolvedValueOnce(revised);
-    api.getCharacterSheet.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-    );
+    api.getCharacterSheet.mockReturnValueOnce(update.promise);
     await act(async () => {
       await client.invalidateQueries({
         queryKey: characterKeys.detail(character.character_key),
@@ -425,7 +416,7 @@ it.each([
       "true",
     );
     expect(prepared()[1]).not.toBeChecked();
-    await act(async () => finish(magicSheet(revised, after, 23)));
+    await act(async () => update.resolve(magicSheet(revised, after, 23)));
     expect(await screen.findByRole("region", { name: "Status" })).toHaveTextContent(
       "23",
     );
@@ -564,12 +555,10 @@ it("reads saved import details only after the matching character sheet is displa
     character_revision: pc.character_revision,
     sheet: { name: pc.name, status: {}, sections: [], has_additional_details: true },
   });
-  let finish!: (value: CharacterSheetResponse) => void;
-  api.getCharacterSheet.mockResolvedValueOnce(response(character)).mockReturnValueOnce(
-    new Promise<CharacterSheetResponse>((resolve) => {
-      finish = resolve;
-    }),
-  );
+  const update = deferred<CharacterSheetResponse>();
+  api.getCharacterSheet
+    .mockResolvedValueOnce(response(character))
+    .mockReturnValueOnce(update.promise);
   api.getCharacterImportDetails.mockImplementation(async (_key, revision) => ({
     fields: [{ label: "Notes", value: `Import revision ${revision}`, children: [] }],
   }));
@@ -594,7 +583,7 @@ it("reads saved import details only after the matching character sheet is displa
   expect(within(details).getByText("Import revision 4")).toBeVisible();
   expect(api.getCharacterImportDetails).toHaveBeenCalledTimes(1);
 
-  await act(async () => finish(response(revised)));
+  await act(async () => update.resolve(response(revised)));
   await within(details).findByText("Import revision 5");
   expect(within(details).queryByText("Import revision 4")).toBeNull();
   expect(
@@ -703,7 +692,12 @@ it("checks the actual PC link after losing the response to a detach", async () =
     await screen.findByRole("button", { name: "Attach to character" }),
   ).toBeEnabled();
   expect(screen.queryByRole("button", { name: "Detach" })).toBeNull();
-  expect(api.setEncounterPcReference).toHaveBeenCalledTimes(1);
+  expect(api.setEncounterPcReference).toHaveBeenCalledExactlyOnceWith(
+    "encounter",
+    "participant",
+    { expected_encounter_revision: 2, association: { kind: "detach" } },
+  );
+  expect(api.getEncounterPcReference).toHaveBeenCalledTimes(2);
 });
 
 async function openAbilities() {
@@ -715,12 +709,8 @@ async function openAbilities() {
 }
 
 it("keeps the linking task visible through preparing, loading, populated and empty searches", async () => {
-  let finish!: (value: SearchResultsPage) => void;
-  api.searchPage.mockReturnValueOnce(
-    new Promise<SearchResultsPage>((resolve) => {
-      finish = resolve;
-    }),
-  );
+  const results = deferred<SearchResultsPage>();
+  api.searchPage.mockReturnValueOnce(results.promise);
   const view = render(<Harness ready={false} />);
   await openAbilities();
   fireEvent.click(
@@ -738,17 +728,18 @@ it("keeps the linking task visible through preparing, loading, populated and emp
   expect(task.queryByText(/No rules found/)).toBeNull();
   expect(screen.queryByRole("link", { name: "Open full search" })).toBeNull();
   await act(async () => {
-    finish(page());
+    results.resolve(page());
   });
   expect(await task.findByRole("link", { name: resultName })).toBeVisible();
   expect(task.getByText("Player Core")).toBeVisible();
   expect(task.getByText("Feat 6")).toBeVisible();
-  api.searchPage.mockResolvedValueOnce(page(0));
+  api.searchPage.mockResolvedValueOnce(page(0, "Another name"));
   const input = task.getByRole("searchbox", { name: "Search Atlas rules" });
   fireEvent.change(input, { target: { value: "Another name" } });
   fireEvent.keyDown(input, { key: "Enter", keyCode: 13 });
   expect(await task.findByText("No rules found. Try a different name.")).toBeVisible();
   expect(input).toHaveValue("Another name");
+  expect(screen.getByText("No rules found. Try a different name.")).toBeVisible();
   expect(api.searchPage).toHaveBeenLastCalledWith(
     expect.objectContaining({
       criteria: expect.objectContaining({ query: "Another name", mode: "lexical" }),
@@ -809,7 +800,10 @@ it("restarts paged rule search after the library changes and links a current rul
       "pc",
       ability.ability_key,
       expect.objectContaining({
+        expected_character_revision: 4,
         selection: expect.objectContaining({
+          kind: "manual",
+          record_key: recordKey,
           expected_artifact_generation: "new-generation",
         }),
       }),
@@ -820,13 +814,10 @@ it("restarts paged rule search after the library changes and links a current rul
 it("binds forward and back paging to the same library and ignores a superseded continuation", async () => {
   const first = page();
   let nextPageReads = 0;
-  let rejectOldPage!: (error: Error) => void;
+  const previous = deferred<SearchResultsPage>();
   api.searchPage.mockImplementation(async (request) => {
-    if (request.criteria.query === "Another name") return page(0);
-    if (request.page.number === 2 && ++nextPageReads === 2)
-      return new Promise((_resolve, reject) => {
-        rejectOldPage = reject;
-      });
+    if (request.criteria.query === "Another name") return page(0, "Another name");
+    if (request.page.number === 2 && ++nextPageReads === 2) return previous.promise;
     return {
       ...first,
       page: {
@@ -858,7 +849,7 @@ it("binds forward and back paging to the same library and ignores a superseded c
     await screen.findByText("No rules found. Try a different name."),
   ).toBeVisible();
   await act(async () =>
-    rejectOldPage(
+    previous.reject(
       new AtlasApiError(409, "Library changed", {
         code: "artifact_generation_changed",
         message: "Library changed",
@@ -908,9 +899,10 @@ it("keeps the current rule and footer mounted until the next result is prepared"
   const other = summaryFixture("feats:companion0000002", "Another companion rule");
   api.searchPage.mockResolvedValue({
     ...first,
+    page: { ...first.page, count: 2, total: 2 },
     rows: [...first.rows, { record: other, matches: [], relationship_evidence: [] }],
   });
-  let finish!: (detail: RecordDetailView) => void;
+  const detail = deferred<RecordDetailView>();
   let pending = true;
   api.getRecordDetail.mockImplementation(
     ({ record_key: key }: { record_key: string }) => {
@@ -919,9 +911,7 @@ it("keeps the current rule and footer mounted until the next result is prepared"
       if (!pending)
         return Promise.resolve(detailFixture(other.record_key, other.title));
       pending = false;
-      return new Promise<RecordDetailView>((resolve) => {
-        finish = resolve;
-      });
+      return detail.promise;
     },
   );
   render(<Harness />);
@@ -940,7 +930,7 @@ it("keeps the current rule and footer mounted until the next result is prepared"
   expect(await screen.findByText("Loading Another companion rule…")).toBeVisible();
   expect(heading).toBeVisible();
   expect(link).toBeDisabled();
-  await act(async () => finish(detailFixture(other.record_key, other.title)));
+  await act(async () => detail.resolve(detailFixture(other.record_key, other.title)));
   expect(await screen.findByRole("heading", { name: other.title })).toBeVisible();
   expect(screen.getByRole("button", { name: "Link this rule" })).toBe(link);
   await waitFor(() => expect(link).toBeEnabled());
@@ -997,6 +987,17 @@ it.each(["character page", "encounter drawer"])(
     const link = await screen.findByRole("button", { name: "Link this rule" });
     await waitFor(() => expect(link).toBeEnabled());
     api.getCharacter.mockResolvedValue(linkedCharacter);
+    api.getCharacterSheet.mockResolvedValue({
+      character_key: "pc",
+      character_revision: 5,
+      sheet: {
+        name: "Simon",
+        level: 7,
+        status: {},
+        sections: [],
+        has_additional_details: false,
+      },
+    });
     api.getEncounterPcReference.mockResolvedValue({ reference: linkedCharacter });
     fireEvent.click(link);
     await waitFor(() =>
@@ -1031,17 +1032,13 @@ it("does not announce a cached empty result as final while its refresh is pendin
     await screen.findByText("No rules found. Try a different name."),
   ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Back to rule links" }));
-  let finish!: (value: SearchResultsPage) => void;
-  api.searchPage.mockReturnValueOnce(
-    new Promise<SearchResultsPage>((resolve) => {
-      finish = resolve;
-    }),
-  );
+  const results = deferred<SearchResultsPage>();
+  api.searchPage.mockReturnValueOnce(results.promise);
   fireEvent.click(opener);
   await waitFor(() => expect(api.searchPage).toHaveBeenCalledTimes(2));
   expect(screen.queryByText("No rules found. Try a different name.")).toBeNull();
   await act(async () => {
-    finish(page());
+    results.resolve(page());
   });
   expect(await screen.findByRole("link", { name: resultName })).toBeVisible();
 });
@@ -1063,7 +1060,6 @@ it.each(["cancel", "retry", "new generation"] as const)(
       sections: [{ kind: "feat", label: "Feats", abilities: [ambiguous] }],
       artifact_generation: "test-generation",
     };
-    let failReview!: (error: Error) => void;
     const linkedDraft: PathbuilderPreviewView = {
       ...draft,
       sections: [
@@ -1081,13 +1077,10 @@ it.each(["cancel", "retry", "new generation"] as const)(
         },
       ],
     };
-    let completeCorrection!: (value: PathbuilderPreviewView) => void;
-    const correction = new Promise<PathbuilderPreviewView>((resolve) => {
-      completeCorrection = resolve;
-    });
+    const correction = deferred<PathbuilderPreviewView>();
     api.previewPathbuilderPc
       .mockResolvedValueOnce(draft)
-      .mockReturnValueOnce(correction)
+      .mockReturnValueOnce(correction.promise)
       .mockResolvedValue({ ...draft, artifact_generation: "new-generation" });
     api.searchPage.mockResolvedValue(page());
     api.savePathbuilderPc
@@ -1129,7 +1122,7 @@ it.each(["cancel", "retry", "new generation"] as const)(
     );
     expect(screen.getByText("0 linked · 1 unlinked")).toBeVisible();
     expect(screen.getByRole("button", { name: "Add character" })).toBeDisabled();
-    await act(async () => completeCorrection(linkedDraft));
+    await act(async () => correction.resolve(linkedDraft));
     expect(await screen.findByText("1 linked · 0 unlinked")).toBeVisible();
     expect(api.savePcAbilityLink).not.toHaveBeenCalled();
     expect(api.savePathbuilderPc).not.toHaveBeenCalled();
@@ -1145,11 +1138,8 @@ it.each(["cancel", "retry", "new generation"] as const)(
       await waitFor(() => expect(closed).toHaveBeenCalledOnce());
       expect(api.savePathbuilderPc).not.toHaveBeenCalled();
     } else if (outcome === "new generation") {
-      api.previewPathbuilderPc.mockReturnValueOnce(
-        new Promise<PathbuilderPreviewView>((_resolve, reject) => {
-          failReview = reject;
-        }),
-      );
+      const reread = deferred<PathbuilderPreviewView>();
+      api.previewPathbuilderPc.mockReturnValueOnce(reread.promise);
       fireEvent.click(screen.getByRole("button", { name: "Add character" }));
       const review = screen.getByRole("region", { name: "Import review" });
       fireEvent.click(
@@ -1159,7 +1149,7 @@ it.each(["cancel", "retry", "new generation"] as const)(
       expect(review).toBeVisible();
       expect(within(review).getByText("1 linked · 0 unlinked")).toBeVisible();
       expect(screen.getByRole("button", { name: "Add character" })).toBeDisabled();
-      await act(async () => failReview(new Error("Review failed")));
+      await act(async () => reread.reject(new Error("Review failed")));
       const retry = await screen.findByRole("button", { name: "Retry review" });
       expect(within(review).getByText("1 linked · 0 unlinked")).toBeVisible();
       expect(screen.getByRole("button", { name: "Add character" })).toBeDisabled();
@@ -1179,6 +1169,7 @@ it.each(["cancel", "retry", "new generation"] as const)(
     } else {
       fireEvent.click(screen.getByRole("button", { name: "Add character" }));
       const retry = await screen.findByRole("button", { name: "Retry to confirm" });
+      const firstRequest = structuredClone(api.savePathbuilderPc.mock.calls[0][0]);
       expect(screen.getByRole("button", { name: "Edit import" })).toBeDisabled();
       fireEvent.click(
         screen.getByRole("button", { name: "Review imported rule links" }),
@@ -1189,7 +1180,6 @@ it.each(["cancel", "retry", "new generation"] as const)(
       fireEvent.click(within(modal).getByRole("button", { name: "Close" }));
       fireEvent.click(retry);
       await waitFor(() => expect(api.savePathbuilderPc).toHaveBeenCalledTimes(2));
-      const firstRequest = api.savePathbuilderPc.mock.calls[0][0];
       expect(firstRequest).toMatchObject({
         json: "{}",
         rule_links: { companion: recordKey },
@@ -1246,6 +1236,13 @@ it("keeps rule review from replacing an unconfirmed import request", async () =>
   await waitFor(() => expect(modal).not.toBeVisible());
   fireEvent.click(screen.getByRole("button", { name: "Add character" }));
   const retry = await screen.findByRole("button", { name: "Retry to confirm" });
+  const firstRequest = structuredClone(api.savePathbuilderPc.mock.calls[0][0]);
+  expect(firstRequest).toMatchObject({
+    expected_artifact_generation: "older-generation",
+    json: "{}",
+    request_id: expect.any(String),
+  });
+  expect(firstRequest.rule_links).toBeUndefined();
   fireEvent.click(screen.getByRole("button", { name: "Review imported rule links" }));
   expect(
     await within(modal).findByRole("button", { name: /Link rule for Mature/ }),
@@ -1253,8 +1250,6 @@ it("keeps rule review from replacing an unconfirmed import request", async () =>
   fireEvent.click(within(modal).getByRole("button", { name: "Close" }));
   fireEvent.click(retry);
   await waitFor(() => expect(api.savePathbuilderPc).toHaveBeenCalledTimes(2));
-  expect(api.savePathbuilderPc.mock.calls[1]).toEqual(
-    api.savePathbuilderPc.mock.calls[0],
-  );
+  expect(api.savePathbuilderPc.mock.calls[1][0]).toEqual(firstRequest);
   expect(api.previewPathbuilderPc).toHaveBeenCalledOnce();
 });

@@ -83,26 +83,7 @@ fn fixture() -> (IndexBuildInput, Vec<ReferenceEntry>, Vec<ReferenceNotice>) {
     for source in &mut input.records {
         source.preparation_context_hash = hash.clone();
     }
-    input.lexical_units.clear();
-    for source in &input.records {
-        let label = &input
-            .packs
-            .iter()
-            .find(|p| p.pack_id == source.record.key().pack().as_str())
-            .unwrap()
-            .label;
-        let selection = atlas_record::source_record::select_record_search(
-            &source.record,
-            &source.content,
-            input.context.audience,
-            label,
-            &input.context.used_trait_labels,
-        )
-        .unwrap();
-        input
-            .lexical_units
-            .extend(crate::project_lexical_units(&selection, &[]));
-    }
+    crate::foundation_tests::synchronize_fixture_terms(&mut input);
     let mut mapped = prepared(
         "sense:darkvision",
         "Fixture.Sense",
@@ -210,6 +191,12 @@ fn standalone_and_record_backed_definitions_read_without_source_or_copied_record
     }];
     publish(&path, &mut input, &entries, &notices).unwrap();
     let reader = open_reader(&path).unwrap();
+    for entry in &entries[..2] {
+        assert_eq!(
+            reader.reference_entry(&entry.key).unwrap().as_ref(),
+            Some(entry)
+        );
+    }
     assert_eq!(reader.reference_coverage(), ReferenceCoverage::Complete);
     assert!(
         reader
@@ -280,9 +267,36 @@ fn unchanged_reference_publication_is_quiet_and_failed_notice_update_preserves_c
  {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("atomic.sqlite");
-    let (mut input, entries, notices) = fixture();
+    let (mut input, mut entries, notices) = fixture();
+    // A declaration makes the no-write and removal checks exercise all three tables.
+    entries.push(prepared(
+        "rule:pf2e:PF2E.NPC.Abilities.Glossary.Fixture",
+        "PF2E.NPC.Abilities.Glossary.Fixture",
+        "<p>Test action.</p>",
+        input.context.audience,
+    ));
+    let mut actor = crate::foundation_tests::record(
+        "actors",
+        "Actor",
+        serde_json::json!({
+            "_id": "aaaaaaaaaaaaaaaa", "name": "Dragon Guard", "type": "npc", "system": {},
+            "items": [{"_id": "ffffffffffffffff", "name": "Test action", "type": "action",
+                "system": {"description": {"value": "<p>@Localize[PF2E.NPC.Abilities.Glossary.Fixture]</p>"}}}]
+        }),
+    );
+    actor.preparation_context_hash = input.context.preparation_sha256().unwrap();
+    input.records[0] = actor;
+    crate::foundation_tests::synchronize_fixture_terms(&mut input);
     publish(&path, &mut input, &entries, &notices).unwrap();
     let c = Connection::open(&path).unwrap();
+    assert_eq!(
+        c.query_row("SELECT count(*) FROM owned_ability_evidence", [], |r| r
+            .get::<_, usize>(
+            0
+        ))
+        .unwrap(),
+        1
+    );
     c.execute_batch("CREATE TABLE reference_write_audit(component TEXT NOT NULL)")
         .unwrap();
     for table in [
@@ -409,27 +423,10 @@ fn offline_projection_upgrade_recovers_authored_sense_qualifiers_and_armor_group
         serde_json::json!({"_id":"bbbbbbbbbbbbbbbb","name":"Authored armor","type":"armor","system":{"group":"chain","description":{"value":"<p>Authored armor.</p>"}}}),
     );
     let hash = input.context.preparation_sha256().unwrap();
-    input.lexical_units.clear();
     for source in &mut input.records {
         source.preparation_context_hash = hash.clone();
-        let label = &input
-            .packs
-            .iter()
-            .find(|p| p.pack_id == source.record.key().pack().as_str())
-            .unwrap()
-            .label;
-        let selection = atlas_record::source_record::select_record_search(
-            &source.record,
-            &source.content,
-            input.context.audience,
-            label,
-            &input.context.used_trait_labels,
-        )
-        .unwrap();
-        input
-            .lexical_units
-            .extend(crate::project_lexical_units(&selection, &[]));
     }
+    crate::foundation_tests::synchronize_fixture_terms(&mut input);
     let workspace = initialize_workspace(&path).unwrap();
     publish_input_in(&workspace, TEST_WORKSPACE_SCHEMA_VERSION, &input).unwrap();
     let write = workspace.write(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
@@ -603,7 +600,13 @@ fn conflicting_pack_scope_rejects_record_backing_and_excludes_new_source_associa
             .unwrap()
             .pack_systems
             .insert("items".into(), declared);
-        assert!(publish(&path, &mut input, &entries, &notices).is_err());
+        let error = publish(&path, &mut input, &entries, &notices).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("reference mapping captured package/pack is inapplicable"),
+            "{error}"
+        );
         validate_artifact(&path).unwrap();
     }
     // Retain honest mapping disposition, while a standalone key remains known.
@@ -627,7 +630,13 @@ fn conflicting_pack_scope_rejects_record_backing_and_excludes_new_source_associa
         [],
     )
     .unwrap();
-    assert!(validate_reference(&c).is_err());
+    let error = validate_reference(&c).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("owned ability evidence differs from checked source"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -669,10 +678,24 @@ fn metadata_batches_skip_prepared_body_hydration_and_keep_integrity_checks() {
         ReferenceSummaryBacking::Prepared { readable: false }
     );
     assert!(reader.reference_entry(&key).is_err());
-    assert!(reader.reference_summaries(&vec![key.clone(); 101]).is_err());
+    assert_eq!(
+        reader.reference_summaries(&vec![key.clone(); 100]).unwrap(),
+        batch
+    );
+    let error = reader
+        .reference_summaries(&vec![key.clone(); 101])
+        .unwrap_err();
+    assert!(error.to_string().contains("at most 100 keys"), "{error}");
     drop(reader);
     let mut envelope: serde_json::Value = serde_json::from_str(&json).unwrap();
-    for (field, value) in [("label", " "), ("key", "domain:water")] {
+    for (field, value, expected) in [
+        ("label", " ", "empty reference label"),
+        (
+            "key",
+            "domain:water",
+            "reference definition identity mismatch",
+        ),
+    ] {
         let original = envelope[field].clone();
         envelope[field] = value.into();
         let json = serde_json::to_string(&envelope).unwrap();
@@ -682,8 +705,15 @@ fn metadata_batches_skip_prepared_body_hydration_and_keep_integrity_checks() {
         )
         .unwrap();
         let reader = open_reader(&path).unwrap();
-        assert!(reader.reference_summary(&key).is_err(), "invalid {field}");
-        assert!(reader.reference_entry(&key).is_err(), "invalid {field}");
+        for error in [
+            reader.reference_summary(&key).unwrap_err(),
+            reader.reference_entry(&key).unwrap_err(),
+        ] {
+            assert!(
+                error.to_string().contains(expected),
+                "invalid {field}: {error}"
+            );
+        }
         envelope[field] = original;
     }
     c.execute(
@@ -691,7 +721,16 @@ fn metadata_batches_skip_prepared_body_hydration_and_keep_integrity_checks() {
         rusqlite::params![json, key.to_string()],
     )
     .unwrap();
-    assert!(open_reader(&path).unwrap().reference_summary(&key).is_err());
+    let error = open_reader(&path)
+        .unwrap()
+        .reference_summary(&key)
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("reference definition checksum mismatch"),
+        "{error}"
+    );
 }
 
 #[test]
@@ -711,29 +750,37 @@ fn prepared_reading_metadata_matches_canonical_presence_without_rewriting_bodies
         ("@Damage[1d6[fire]]", true),
         ("<p>Actual explanatory prose.</p>", true),
     ];
-    let mut selected = Vec::new();
-    for (index, (markup, readable)) in cases.iter().enumerate() {
+    let first_case = entries.len();
+    for (index, (markup, _)) in cases.iter().enumerate() {
         let entry = prepared(
             &format!("rule:pf2e:Fixture.Presence{index}"),
             &format!("Fixture.Presence{index}"),
             markup,
             input.context.audience,
         );
-        selected.push((entry.key.clone(), *readable));
         entries.push(entry);
     }
     publish(&path, &mut input, &entries, &notices).unwrap();
     let reader = open_reader(&path).unwrap();
     let revision = reader.artifact_instance().reference_revision();
-    for (key, readable) in selected {
-        let summary = reader.reference_summary(&key).unwrap().unwrap();
+    for (expected, (_, readable)) in entries[first_case..].iter().zip(cases) {
+        let key = &expected.key;
+        let summary = reader.reference_summary(key).unwrap().unwrap();
         assert_eq!(
             summary.backing,
             ReferenceSummaryBacking::Prepared { readable },
             "{key}"
         );
-        let entry = reader.reference_entry(&key).unwrap().unwrap();
+        let entry = reader.reference_entry(key).unwrap().unwrap();
+        assert_eq!(&entry, expected, "{key}");
         assert_eq!(summary, ReferenceSummary::from(&entry), "{key}");
     }
-    assert_eq!(reader.artifact_instance().reference_revision(), revision);
+    drop(reader);
+    assert_eq!(
+        open_reader(&path)
+            .unwrap()
+            .artifact_instance()
+            .reference_revision(),
+        revision
+    );
 }

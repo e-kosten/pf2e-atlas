@@ -754,6 +754,17 @@ fn domain_fixture_has_the_runtime_release_schema_and_ledger() {
         atlas_index::test_support::initialize_workspace(directory.path().join("domain.sqlite"))
             .unwrap();
     let runtime = runtime.read(WORKSPACE_SCHEMA_VERSION).unwrap();
+    assert_eq!(
+        runtime
+            .connection()
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type='table' AND name GLOB 'encounter*'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap(),
+        18,
+    );
     let domain = domain.read(WORKSPACE_SCHEMA_VERSION).unwrap();
     let schema = "SELECT type,name,tbl_name,sql FROM sqlite_schema ORDER BY type,name";
     assert_eq!(
@@ -1455,6 +1466,23 @@ fn schema_56_upgrade_adds_empty_tags_after_capturing_the_old_archive() {
     );
 }
 
+fn seed_saved_list(db: &rusqlite::Connection) {
+    db.execute(
+        "INSERT INTO saved_lists(owner_id,list_key,slug,name,revision,created_at,updated_at)
+         VALUES(1,'list_progression','progression','Progression',3,'created','updated')",
+        [],
+    )
+    .unwrap();
+}
+
+fn assert_check_failed(error: rusqlite::Error, case: &str) {
+    assert_eq!(
+        error.sqlite_error().unwrap().extended_code,
+        rusqlite::ffi::SQLITE_CONSTRAINT_CHECK,
+        "{case}: {error}"
+    );
+}
+
 #[test]
 fn schema_58_keeps_record_edges_and_retires_only_the_old_grants() {
     let directory = tempfile::tempdir().unwrap();
@@ -1477,6 +1505,7 @@ fn schema_58_keeps_record_edges_and_retires_only_the_old_grants() {
             WHERE kind IN ('prerequisite','feat_access') ORDER BY edge_id";
     let before = sql_rows(db, retained);
     assert_eq!(before.len(), 2);
+    seed_saved_list(db);
     let saved = sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key");
     write.commit().unwrap();
 
@@ -1510,7 +1539,7 @@ fn schema_58_keeps_record_edges_and_retires_only_the_old_grants() {
         if (1..=4).contains(&rank) {
             assert_eq!(inserted.unwrap(), 1);
         } else {
-            assert!(inserted.is_err());
+            assert_check_failed(inserted.unwrap_err(), &format!("rank {rank}"));
         }
     }
 }
@@ -1523,6 +1552,7 @@ fn schema_58_failure_after_edge_replacement_rolls_back_and_supports_retry_and_re
         .migrate_history(release_history_through(57), |_| Ok(()))
         .unwrap();
     let write = workspace.write(57).unwrap();
+    seed_saved_list(write.connection());
     // Fail at the last index, after the old table has been dropped.
     write.connection().execute_batch(
         "INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_subject,field_path,ordinal)
@@ -1564,9 +1594,13 @@ fn schema_58_failure_after_edge_replacement_rolls_back_and_supports_retry_and_re
     restored
         .restore_workspace_archive(&archive, &preflight, false)
         .unwrap();
+    let recovered = archived_json(restored.capture_workspace_archive().unwrap());
+    let list = &recovered["saved"]["owners"][0]["lists"][0];
+    assert_eq!(list["key"], "list_progression");
+    assert_eq!(list["revision"], 3);
     assert_eq!(
         archived_json(runtime(&upgraded).capture_workspace_archive().unwrap()),
-        archived_json(restored.capture_workspace_archive().unwrap())
+        recovered
     );
 }
 
@@ -1593,6 +1627,7 @@ fn schema_59_replaces_all_lookup_addresses_atomically_and_preserves_saved_work()
          SELECT min(record_id),0,'/system/rules/0/uuid','target','deferred_grant','target','automatic','permanent','event','{}' FROM records;
          CREATE INDEX progression_award_address ON records(name);"
     ).unwrap();
+    seed_saved_list(db);
     let saved = sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key");
     let ids = sql_rows(db, "SELECT * FROM record_identity ORDER BY id");
     let links = "SELECT edge_id,kind,owner_record_id,source_record_id,source_subject,target_record_id,mechanism_json FROM progression_edges ORDER BY edge_id";
@@ -1637,14 +1672,19 @@ fn schema_59_replaces_all_lookup_addresses_atomically_and_preserves_saved_work()
     assert_eq!(sql_rows(db, "SELECT * FROM record_progression").len(), 1);
     assert_eq!(sql_rows(db,"SELECT * FROM record_progression WHERE part=0 AND requirements_json='[{}]' AND ancestry_access_json IS NULL").len(),1);
     for invalid in ["null", "{}", "[]", "false", "broken"] {
-        assert!(
-            db.execute("UPDATE record_progression SET choices_json=?", [invalid])
-                .is_err()
-        );
+        let error = db
+            .execute("UPDATE record_progression SET choices_json=?", [invalid])
+            .unwrap_err();
+        if invalid == "broken" {
+            assert!(error.to_string().contains("malformed JSON"), "{error}");
+        } else {
+            assert_check_failed(error, invalid);
+        }
     }
-    assert!(
+    assert_check_failed(
         db.execute("UPDATE record_progression SET part=1", [])
-            .is_err()
+            .unwrap_err(),
+        "grant without payload",
     );
     assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
 }
@@ -1661,6 +1701,7 @@ fn schema_60_preserves_unbound_awards_and_saved_work_on_rollback_and_retry() {
     db.execute_batch("INSERT INTO progression_edges(kind,owner_record_id,source_record_id,target_record_id,field_path,ordinal,role,lane,grant_part,step_index,effect_index,member_index)
         SELECT 'award',min(record_id),min(record_id),max(record_id),'/system/rules/0/uuid',0,'offers','outcome',1,0,0,-1 FROM records;
         CREATE INDEX progression_awards_contributed_by ON records(name);").unwrap();
+    seed_saved_list(db);
     let saved = sql_rows(db, "SELECT * FROM saved_lists ORDER BY list_key");
     let ids = sql_rows(db, "SELECT * FROM record_identity ORDER BY id");
     write.commit().unwrap();
@@ -1694,6 +1735,14 @@ fn schema_60_preserves_unbound_awards_and_saved_work_on_rollback_and_retry() {
         ids
     );
     assert_eq!(sql_rows(db,"SELECT ordinal FROM progression_edges WHERE kind='award' AND contributor_record_id IS NULL").len(),1);
-    assert!(db.execute("UPDATE progression_edges SET contributor_record_id=source_record_id WHERE kind='award'",[]).is_err());
+    for endpoint in ["source_record_id", "target_record_id"] {
+        let error = db.execute(&format!("UPDATE progression_edges SET contributor_record_id={endpoint} WHERE kind='award'"),[]).unwrap_err();
+        assert_check_failed(error, endpoint);
+    }
+    assert_eq!(db.execute(
+        "UPDATE progression_edges SET contributor_record_id=(
+            SELECT min(record_id) FROM records WHERE record_id NOT IN (source_record_id,target_record_id)
+        ) WHERE kind='award'",[]).unwrap(),1);
+    assert_eq!(sql_rows(db,"SELECT contributor_record_id FROM progression_edges WHERE kind='award' AND contributor_record_id IS NOT NULL").len(),1);
     assert!(sql_rows(db, "PRAGMA foreign_key_check").is_empty());
 }

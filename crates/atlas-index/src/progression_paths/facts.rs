@@ -582,14 +582,15 @@ fn divine_font_needs_the_clerics_scheduled_grant_and_reviewed_feature() {
     assert!(scheduled_divine_font(&db, &cleric).unwrap());
     assert!(!scheduled_divine_font(&db, &other).unwrap());
     for sql in [
-        "UPDATE records SET content_hash='changed'",
-        "UPDATE progression_edges SET field_path='other'",
-        "UPDATE progression_edges SET role='offers'",
-        "UPDATE progression_edges SET lane='elective'",
-        "UPDATE progression_edges SET owner_record_id=3",
+        "UPDATE records SET content_hash='changed' WHERE record_id=2",
+        "UPDATE progression_edges SET field_path='other' WHERE source_record_id=1",
+        "UPDATE progression_edges SET kind='prerequisite' WHERE source_record_id=1",
+        "UPDATE progression_edges SET role='offers' WHERE source_record_id=1",
+        "UPDATE progression_edges SET lane='elective' WHERE source_record_id=1",
+        "UPDATE progression_edges SET owner_record_id=3 WHERE source_record_id=1",
     ] {
         db.execute_batch("SAVEPOINT change").unwrap();
-        db.execute_batch(sql).unwrap();
+        assert_eq!(db.execute(sql, []).unwrap(), 1, "{sql}");
         assert!(!scheduled_divine_font(&db, &cleric).unwrap(), "{sql}");
         db.execute_batch("ROLLBACK TO change; RELEASE change")
             .unwrap();

@@ -121,8 +121,12 @@ grep -q 'cargo build --workspace' "$log" || {
   echo "full changed-path verification did not run cargo build" >&2
   exit 1
 }
-grep -q 'npm --prefix web/atlas-ui run verify' "$log" || {
-  echo "full changed-path verification did not run web verify" >&2
+grep -q '^npm --prefix web/atlas-ui run verify:bundle$' "$log" || {
+  echo "full changed-path verification did not check and build the frontend" >&2
+  exit 1
+}
+grep -q '^npm --prefix web/atlas-ui run test$' "$log" || {
+  echo "full changed-path verification did not run frontend tests" >&2
   exit 1
 }
 
@@ -147,7 +151,10 @@ for command in 'nextest --version' 'nextest show-config version'; do
   [ "$status" -eq 19 ] || { echo "nextest prerequisite failure was hidden: $command" >&2; exit 1; }
   grep -Fq "cargo detail output for $command" "$tmp/missing-runner"
   grep -Eq 'Failed nextest (availability|configuration)' "$tmp/missing-runner"
-  ! grep -q '^cargo fmt' "$log"
+  if grep -q '^cargo fmt' "$log"; then
+    echo "formatting ran after a failed prerequisite: $command" >&2
+    exit 1
+  fi
 done
 
 case_count=0

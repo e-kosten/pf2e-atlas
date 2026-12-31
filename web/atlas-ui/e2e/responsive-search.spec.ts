@@ -98,7 +98,8 @@ test("Sort rules and seeded Random remain usable at 390px", async ({
   await shuffle.click();
   await expect(page).toHaveURL(
     (url) =>
-      url.searchParams.get("sort") === "random" && url.searchParams.get("seed") !== "0",
+      url.searchParams.get("sort") === "random" &&
+      /^[1-9]\d*$/.test(url.searchParams.get("seed") ?? ""),
   );
   const shuffled = new URL(page.url()).searchParams.get("seed");
   await page.reload();
@@ -129,7 +130,9 @@ for (const width of [390, 320]) {
     const pane = await results.boundingBox();
     expect(pane).not.toBeNull();
     // Check actual control shells against the pane, not just document overflow.
-    for (const control of await results.locator(".pager > *").all()) {
+    const shells = results.locator(".pager > *");
+    await expect(shells.first()).toBeVisible();
+    for (const control of await shells.all()) {
       const box = await control.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(pane!.x);
@@ -202,7 +205,7 @@ for (const width of [1440, 1100, 390]) {
         : page.getByRole("combobox", { name: "Search records", exact: true });
       await expect(search).toBeVisible();
       const entry = page.locator(
-        ".reference-search-entry, .reference-search-entry--similar",
+        ".filter-controls__search-row > :is(.reference-search-entry, .reference-search-entry--similar)",
       );
       const inputBox = await entry.boundingBox();
       expect(inputBox).not.toBeNull();
@@ -219,6 +222,7 @@ for (const width of [1440, 1100, 390]) {
       const primaryControls = page.locator(
         ".search-model-select, .filter-toolbar .common-choice-trigger, .filter-panel-actions button",
       );
+      await expect(primaryControls.first()).toBeVisible();
       for (const control of await primaryControls.all()) {
         const controlBox = await control.boundingBox();
         expect(controlBox).not.toBeNull();
@@ -297,11 +301,13 @@ for (const width of [1440, 1100, 390]) {
         expect(new URL(page.url()).searchParams.has("similar")).toBe(false);
         const after = await geometry();
         if (width === 390) {
-          // The Similar criterion can wrap the tools to a second row on a phone.
-          expect(before[1]!.y).toBeGreaterThanOrEqual(before[0]!.y);
+          // The collapsible toolbar wraps settings and Filters under both entries.
+          for (const [entry, settings] of [before, after]) {
+            expect(settings!.y).toBeGreaterThanOrEqual(entry!.y + entry!.height);
+            expect(settings!.x).toBe(entry!.x);
+            expect(entry!.x + entry!.width).toBeLessThanOrEqual(width);
+          }
           expect(after[0]!.x).toBe(before[0]!.x);
-          expect(after[1]!.y).toBe(after[0]!.y);
-          expect(after[1]!.x).toBeGreaterThanOrEqual(after[0]!.x + after[0]!.width);
           expect(after[1]!.width).toBe(before[1]!.width);
         } else {
           for (let index = 0; index < before.length; index++) {
@@ -348,7 +354,7 @@ test("Back keeps page, selected result and nonzero list/reader positions", async
   expect(listPosition).toBeGreaterThan(0);
   const selected = await row.getAttribute("data-record-key");
   await page.getByRole("link", { name: "Open full page", exact: true }).click();
-  await expect(page).toHaveURL(/\/records\//);
+  await expect(page).toHaveURL((url) => url.pathname.startsWith("/records/"));
   await page.goBack();
   await expect(page.getByRole("textbox", { name: "Current page" })).toHaveValue("2");
   await expect(page.locator("[data-record-key][aria-current=true]")).toHaveAttribute(
@@ -372,12 +378,21 @@ test("Back keeps page, selected result and nonzero list/reader positions", async
     page.getByRole("heading", { name: "Imeckus Stroon", exact: true }),
   ).toBeVisible();
   const scroll = page.locator(".reference-reader__scroll");
-  const readerPosition = await scroll.evaluate((node) => {
-    node.scrollTop = 400;
+  // The full-page link scrolls with the title. A pointer click would have
+  // to scroll back to the top first, replacing the bookmark we want to test.
+  const fullPage = page.getByRole("link", { name: "Open full page", exact: true });
+  await fullPage.focus();
+  const readerPosition = await scroll.evaluate(async (node) => {
+    await new Promise<void>((resolve) => {
+      node.addEventListener("scrollend", () => resolve(), { once: true });
+      node.scrollTo({ top: 400, behavior: "smooth" });
+    });
     return node.scrollTop;
   });
   expect(readerPosition).toBeGreaterThan(0);
-  await page.getByRole("link", { name: "Open full page", exact: true }).click();
+  await expect(fullPage).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL((url) => url.pathname.startsWith("/records/"));
   await page.goBack();
   await expect.poll(() => scroll.evaluate((e) => e.scrollTop)).toBe(readerPosition);
   // Back remounts the browser without its original preview-trigger ref.
@@ -425,7 +440,7 @@ test("reader matches keep result rows stable and navigate without scrolling app 
   await expect(matches).toBeVisible();
 });
 
-test("long match excerpts stay within two lines at desktop and phone widths", async ({
+test("structured match previews stay bounded and readable at desktop and phone widths", async ({
   page,
 }) => {
   await page.addInitScript(() =>
@@ -438,25 +453,27 @@ test("long match excerpts stay within two lines at desktop and phone widths", as
     "/search/records/sky-kings-tomb-bestiary:RVdRHveFJmeCscI6?search_profile=bge-base&q=wriggly+bug",
   );
   const matches = page.getByRole("region", { name: "Search matches", exact: true });
-  const excerpts = matches.locator(
-    ".reader-match-context__sections > li > .ant-typography:not(a)",
-  );
-  await expect(excerpts).toHaveCount(3);
+  const excerpts = matches.locator(".reader-match-context__sections .match-preview");
+  await expect(matches.getByRole("link")).toHaveText([
+    "Clumsy Leap",
+    "Brood Variance",
+    "Improved Grab",
+  ]);
   for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: 1000 });
     await expect(excerpts).toHaveCount(3);
     for (const excerpt of await excerpts.all()) {
       await expect(excerpt).toBeVisible();
-      expect((await excerpt.textContent())!.length).toBeGreaterThan(100);
-      await expect
-        .poll(() =>
-          excerpt.evaluate(
-            (e) =>
-              e.getBoundingClientRect().height /
-              parseFloat(getComputedStyle(e).lineHeight),
-          ),
-        )
-        .toBeLessThanOrEqual(2.01);
+      // The service bounds structured previews by Unicode characters.
+      const text = (await excerpt.textContent())!;
+      expect(text).toMatch(/…$/);
+      expect([...text].length).toBeGreaterThan(100);
+      expect([...text].length).toBeLessThanOrEqual(241);
+      expect(
+        await excerpt.evaluate(
+          (e) => e.scrollHeight <= e.clientHeight && e.scrollWidth <= e.clientWidth,
+        ),
+      ).toBe(true);
     }
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth),
@@ -479,6 +496,7 @@ test("long match excerpts stay within two lines at desktop and phone widths", as
         return { x, y, width, height };
       }),
     );
+    expect(boxes.length).toBeGreaterThan(1);
     for (const [index, box] of boxes.entries()) {
       expect(box.x).toBeGreaterThanOrEqual(0);
       expect(box.x + box.width).toBeLessThanOrEqual(width);
@@ -535,13 +553,19 @@ test("relationship scope stays tappable within a phone viewport and preserves ex
     const trigger = criterion.getByRole("button", { name: /Links to Stunned/ });
     await expect(trigger).toHaveText("Links to Stunned");
     await trigger.tap();
-    const popover = page
-      .getByRole("tooltip")
-      .filter({ hasText: "Look for links in matching records" });
-    await expect(popover).toBeVisible();
-    const main = popover.getByRole("radio", { name: "Main entry only" });
-    const whole = popover.getByRole("radio", { name: "Whole entry" });
-    for (const control of [popover, main, whole]) {
+    const picker = page.getByRole("dialog", { name: "Edit link condition" });
+    const results = picker.getByRole("button", { name: "Results", exact: true });
+    await results.tap();
+    const scope = picker
+      .locator(".ant-select")
+      .filter({ has: page.getByRole("combobox", { name: "Link filter scope" }) });
+    await expect(scope).toContainText("Whole entry");
+    await scope.tap();
+    const menu = page.locator(".ant-select-dropdown:visible");
+    const main = menu.getByText("Main entry only", { exact: true });
+    const whole = menu.getByText("Whole entry", { exact: true });
+    for (const control of [picker, scope, menu, main, whole]) {
+      await expect(control).toBeVisible();
       const box = await control.boundingBox();
       expect(box).not.toBeNull();
       expect(box!.x).toBeGreaterThanOrEqual(0);
@@ -550,7 +574,15 @@ test("relationship scope stays tappable within a phone viewport and preserves ex
       expect(box!.y + box!.height).toBeLessThanOrEqual(844);
     }
     await main.tap();
-    await expect(trigger).toHaveText("Links to Stunned");
+    const search = picker.getByRole("searchbox", { name: "Search records" });
+    await search.fill("Stunned");
+    await search.press("Enter");
+    await picker
+      .locator(`[data-record-key="${constraint.selection.record_key}"]`)
+      .tap();
+    await picker.getByRole("button", { name: "Apply", exact: true }).tap();
+    await expect(picker).toBeHidden();
+    await expect(trigger).toHaveAccessibleName("Links to Stunned; Main entry only");
     await expect(trigger).toBeFocused();
     const restored = decodeFilterUrl(new URL(page.url()).searchParams.get("filter")!);
     expect(restored.kind).toBe("relationship");
@@ -558,12 +590,13 @@ test("relationship scope stays tappable within a phone viewport and preserves ex
       throw new Error("Expected a relationship filter");
     expect(restored.relationship).toEqual({ ...constraint, include_contents: false });
     await trigger.tap();
-    await expect(main).toBeChecked();
+    await results.tap();
+    await expect(scope).toContainText("Main entry only");
     await page.keyboard.press("Escape");
-    await expect(trigger).toHaveAttribute("aria-expanded", "false");
+    await expect(picker).toBeHidden();
     await expect(trigger).toBeFocused();
     await trigger.tap();
-    await popover.getByRole("link", { name: "Open Stunned", exact: true }).tap();
+    await picker.getByRole("link", { name: "Open full page", exact: true }).tap();
     await expect(page).toHaveURL(
       (url) =>
         decodeURIComponent(url.pathname) === "/records/conditionitems:dfCMdR4wnpbYNTix",

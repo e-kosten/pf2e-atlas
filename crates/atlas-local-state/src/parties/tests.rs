@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_support::{assert_trigger, trace_statements};
 use crate::{CharactersWrite, LocalStateError, test_support::initialize_schema};
 use rusqlite::Connection;
 
@@ -38,10 +39,9 @@ fn party_members_cannot_be_read_or_replaced_through_another_owner() {
 
     assert_eq!(second.list().unwrap(), vec![own.clone()]);
     assert!(second.candidates(&other.party_key).unwrap().is_empty());
-    assert_eq!(
-        second.candidates(" Party ").unwrap()[0].party_key,
-        own.party_key
-    );
+    let matches = second.candidates(" Party ").unwrap();
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0].party_key, own.party_key);
     assert!(matches!(
         second.get(&other.party_key),
         Err(LocalStateError::PartyNotFound(_))
@@ -97,12 +97,18 @@ fn failed_roster_save_rolls_back_its_action_even_if_the_caller_commits() {
         member(&tx, 1, "Reject", None),
     ];
     tx.execute_batch("CREATE TRIGGER reject_member BEFORE INSERT ON party_character_memberships WHEN (SELECT name FROM characters WHERE character_key=NEW.character_key)='Reject' BEGIN SELECT RAISE(ABORT,'test member failure'); END;").unwrap();
-    assert!(
+    assert_trigger(
         parties
             .append_members(&original.party_key, original.revision, &replacement)
-            .is_err()
+            .unwrap_err(),
+        "test member failure",
     );
-    assert!(parties.create("Failed new party", &replacement).is_err());
+    assert_trigger(
+        parties
+            .create("Failed new party", &replacement)
+            .unwrap_err(),
+        "test member failure",
+    );
     tx.commit().unwrap();
     assert_eq!(
         PartiesRead::from_connection(&connection, 1).list().unwrap(),
@@ -122,6 +128,8 @@ fn stale_edits_and_deletions_preserve_newer_party_names_and_members() {
     let latest = parties
         .rename(&party.party_key, party.revision, "Latest")
         .unwrap();
+    assert_eq!(latest.name, "Latest");
+    assert_eq!(latest.members, party.members);
     assert!(matches!(
         parties.rename(&party.party_key, party.revision, "Stale"),
         Err(LocalStateError::PartyConflict)
@@ -150,11 +158,10 @@ fn memberships_use_live_character_levels_and_preserve_distinct_same_names() {
         vec![Some(4), None]
     );
     for level in [-1, 0, 21, i64::MAX] {
-        assert!(
-            characters
-                .update(&first.character_key, 0, "Changed", Some(level), None)
-                .is_err()
-        );
+        assert!(matches!(
+            characters.update(&first.character_key, 0, "Changed", Some(level), None),
+            Err(crate::LocalStateError::InvalidParty(_))
+        ));
         assert_eq!(parties.get(&party.party_key).unwrap(), party);
     }
     characters
@@ -175,15 +182,14 @@ fn memberships_use_live_character_levels_and_preserve_distinct_same_names() {
         changed.members.iter().map(|m| m.level).collect::<Vec<_>>(),
         vec![Some(20), None]
     );
-    assert!(
-        parties
-            .reorder_members(
-                &party.party_key,
-                changed.revision,
-                &[second.clone(), second]
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        parties.reorder_members(
+            &party.party_key,
+            changed.revision,
+            &[second.clone(), second]
+        ),
+        Err(crate::LocalStateError::InvalidParty(_))
+    ));
     assert_eq!(parties.get(&party.party_key).unwrap(), changed);
     tx.commit().unwrap();
     assert_eq!(
@@ -196,8 +202,6 @@ fn memberships_use_live_character_levels_and_preserve_distinct_same_names() {
 
 #[test]
 fn party_identity_queries_do_not_fetch_unrelated_rosters() {
-    use rusqlite::trace::{TraceEvent, TraceEventCodes};
-    thread_local! { static STATEMENTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
     let mut connection = connection();
     let tx = connection.transaction().unwrap();
     let party = PartiesWrite::from_connection(&tx, 1)
@@ -215,44 +219,42 @@ fn party_identity_queries_do_not_fetch_unrelated_rosters() {
                 .unwrap();
         }
         tx.commit().unwrap();
-        STATEMENTS.set(0);
-        connection
-            .trace_v2(
-                TraceEventCodes::SQLITE_TRACE_STMT,
-                Some(|event: TraceEvent<'_>| {
-                    if let TraceEvent::Stmt(_, _) = event {
-                        STATEMENTS.set(STATEMENTS.get() + 1);
-                    }
-                }),
-            )
-            .unwrap();
-        let reader = PartiesRead::from_connection(&connection, 1);
-        let matches = reader.candidates(&party.party_key).unwrap();
-        assert_eq!(matches.len(), 1);
-        assert_eq!(reader.get(&matches[0].party_key).unwrap(), party);
+        let (selected, statements) = trace_statements(&mut connection, |connection| {
+            let reader = PartiesRead::from_connection(connection, 1);
+            let matches = reader.candidates(&party.party_key)?;
+            assert_eq!(matches.len(), 1);
+            reader.get(&matches[0].party_key)
+        })
+        .unwrap();
+        assert_eq!(selected, party);
         assert_eq!(
-            STATEMENTS.get(),
+            statements.len(),
             3,
             "one identity read, one party read and one roster read"
         );
-        STATEMENTS.set(0);
-        let summaries = reader.directory().unwrap();
+        let (summaries, statements) = trace_statements(&mut connection, |connection| {
+            PartiesRead::from_connection(connection, 1).directory()
+        })
+        .unwrap();
         assert_eq!(
-            STATEMENTS.get(),
+            statements.len(),
             1,
             "one directory read for every party count"
         );
-        STATEMENTS.set(0);
-        let rosters = reader.list().unwrap();
-        assert_eq!(STATEMENTS.get(), 1, "one bulk roster read");
+        let (rosters, statements) = trace_statements(&mut connection, |connection| {
+            PartiesRead::from_connection(connection, 1).list()
+        })
+        .unwrap();
+        assert_eq!(statements.len(), 1, "one bulk roster read");
+        assert_eq!(summaries.len(), 2 + extra);
+        assert_eq!(summaries[0].name, "Empty");
+        assert_eq!(summaries[0].member_count, 0);
+        assert!(summaries[1..].iter().all(|party| party.member_count == 1));
         assert_eq!(summaries.len(), rosters.len());
         for (summary, roster) in summaries.iter().zip(rosters) {
             assert_eq!(summary.party_key, roster.party_key);
             assert_eq!(summary.member_count as usize, roster.members.len());
         }
-        connection
-            .trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)
-            .unwrap();
     }
 }
 
@@ -367,7 +369,8 @@ fn edits_only_touch_affected_party_members() {
     let c = member(&db, 1, "C", None);
     let party = parties.create("Team", std::slice::from_ref(&a)).unwrap();
     let key = &party.party_key;
-    db.execute_batch("CREATE TRIGGER keep_first BEFORE DELETE ON party_character_memberships WHEN OLD.position=0 BEGIN SELECT RAISE(ABORT,'unexpected rewrite'); END;").unwrap();
+    db.execute_batch("CREATE TRIGGER keep_first BEFORE DELETE ON party_character_memberships WHEN OLD.position=0 BEGIN SELECT RAISE(ABORT,'unexpected rewrite'); END;
+ CREATE TRIGGER keep_first_position BEFORE UPDATE ON party_character_memberships WHEN OLD.position=0 BEGIN SELECT RAISE(ABORT,'unexpected update'); END;").unwrap();
     parties
         .append_members(key, party.revision, &[b.clone(), c.clone()])
         .unwrap();
@@ -379,11 +382,17 @@ fn edits_only_touch_affected_party_members() {
     let after = parties
         .remove_members(key, next.revision, &[b.character_key])
         .unwrap();
-    assert_eq!(after.members.len(), 2);
-    assert!(
-        parties
-            .remove_members(key, after.revision, &["missing".into()])
-            .is_err()
+    assert_eq!(
+        after
+            .members
+            .iter()
+            .map(|m| m.name.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "C"]
     );
+    assert!(matches!(
+        parties.remove_members(key, after.revision, &["missing".into()]),
+        Err(crate::LocalStateError::InvalidParty(_))
+    ));
     assert_eq!(parties.get(key).unwrap(), after);
 }

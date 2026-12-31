@@ -15,7 +15,7 @@ import {
   type AccessItem,
 } from "./progressionAccessGroups";
 import type { ProgressionAccessOccurrenceView as Occurrence } from "../../generated/atlas";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, act } from "@testing-library/react";
 import { useState } from "react";
 import { ProgressionAccessRows } from "./ProgressionAccessRows";
 
@@ -168,9 +168,10 @@ function Training({ count, partial }: { count: number; partial: boolean }) {
 it("keeps the focused occurrence mounted when the next page crosses the threshold", () => {
   const { rerender } = render(<Training count={8} partial />);
   const button = screen.getByRole("button", { name: "Item 2" });
-  fireEvent.focus(button);
+  act(() => button.focus());
   rerender(<Training count={10} partial />);
   expect(screen.getByRole("button", { name: "Item 2" })).toBe(button);
+  expect(button).toHaveFocus();
   const group = screen.getByRole("button", { name: "Backgrounds" });
   expect(group).toHaveAttribute("aria-expanded", "true");
   fireEvent.click(group);

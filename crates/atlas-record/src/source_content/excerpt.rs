@@ -370,8 +370,10 @@ mod tests {
         let prose = "Équipement merveilleux ".repeat(20);
         let (text, clipped) = excerpt(&format!("<p>{prose}</p>")).unwrap();
         assert!(clipped);
-        assert!(text.chars().count() <= MAX_CHARACTERS);
-        assert!(text.ends_with("merveilleux") || text.ends_with("Équipement"));
-        assert!(prose.starts_with(&text));
+        // 194 characters but 203 bytes. The next whole word ends past 200.
+        assert_eq!(
+            text,
+            format!("{}Équipement", "Équipement merveilleux ".repeat(8))
+        );
     }
 }

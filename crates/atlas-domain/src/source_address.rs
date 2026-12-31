@@ -87,6 +87,7 @@ mod tests {
 
     #[test]
     fn byte_ranges_require_source_bounds_and_utf8_boundaries() {
+        assert_eq!(SourceByteRange { start: 0, end: 0 }.extract(""), Ok(""));
         let text = "a🐉é";
         for (start, end, expected) in [(1, 5, "🐉"), (5, 7, "é"), (7, 7, "")] {
             assert_eq!(SourceByteRange { start, end }.extract(text), Ok(expected));
@@ -95,6 +96,7 @@ mod tests {
             SourceByteRange { start: 2, end: 5 },
             SourceByteRange { start: 0, end: 2 },
             SourceByteRange { start: 5, end: 4 },
+            SourceByteRange { start: 5, end: 1 },
             SourceByteRange { start: 0, end: 8 },
         ] {
             assert_eq!(range.extract(text), Err(InvalidSourceByteRange));

@@ -196,7 +196,7 @@ mod tests {
         }
     }
     #[test]
-    fn revision_paths_are_isolated_and_gemma_baseline_requires_only_base_tokenizer() {
+    fn revision_paths_are_isolated_and_baseline_uses_the_base_tokenizer() {
         let directory = tempfile::tempdir().unwrap();
         let base = crate::embedding_model_spec(crate::EmbeddingModelId::BgeBaseEnV15);
         let mut next = base;

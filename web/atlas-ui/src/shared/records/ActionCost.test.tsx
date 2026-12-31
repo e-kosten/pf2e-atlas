@@ -157,19 +157,22 @@ describe("authored action costs", () => {
     expect(screen.getByText("passive")).toBeVisible();
   });
 
-  it.each(["missing", "null", "invalid"] as const)(
-    "keeps %s action cost out of the record heading",
-    (state) => {
-      const presentation = detailFixture("feats:test", "Example feat").presentation;
-      presentation.body = {
-        kind: "activity",
-        value: { ...activityFixture(), action_cost: unavailableFact(state) },
-      };
-      render(<RecordPresentation presentation={presentation} onReference={vi.fn()} />);
-      expect(screen.getByRole("heading", { name: "Example feat" })).toBeVisible();
-      expect(screen.getByText("Activation")).toBeVisible();
-    },
-  );
+  it.each([
+    ["missing", "Not listed"],
+    ["null", "Not specified"],
+    ["invalid", "Unavailable"],
+  ] as const)("keeps %s action cost out of the record heading", (state, fallback) => {
+    const presentation = detailFixture("feats:test", "Example feat").presentation;
+    presentation.body = {
+      kind: "activity",
+      value: { ...activityFixture(), action_cost: unavailableFact(state) },
+    };
+    render(<RecordPresentation presentation={presentation} onReference={vi.fn()} />);
+    expect(screen.getByRole("heading", { name: "Example feat" })).toBeVisible();
+    const activation = screen.getByText("Activation");
+    expect(activation).toBeVisible();
+    expect(activation.parentElement).toHaveTextContent(fallback);
+  });
 
   it("shows a typed glyph in an authored spell patch without losing explicit clears", () => {
     const changes: SpellChangeView = {

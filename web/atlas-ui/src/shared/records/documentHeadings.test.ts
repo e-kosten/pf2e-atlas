@@ -57,6 +57,7 @@ it("keeps existing section anchors and outline after promoting a standalone acti
   expect(after.outline).toEqual(before.outline);
   const document = new DOMParser().parseFromString(after.html, "text/html");
   const beforeDocument = new DOMParser().parseFromString(before.html, "text/html");
+  expect(beforeDocument.querySelector("h4")?.id).toBeTruthy();
   expect(document.querySelector("h4")?.id).toEqual(
     beforeDocument.querySelector("h4")?.id,
   );

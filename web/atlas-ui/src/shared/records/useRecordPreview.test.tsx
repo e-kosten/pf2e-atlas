@@ -1,3 +1,5 @@
+import { onTestFinished } from "vitest";
+import { deferred } from "../../test/deferred";
 import * as api from "../../api/atlasApi";
 import { atlasRouter } from "../../test/router";
 import { RouterContextProvider } from "@tanstack/react-router";
@@ -10,7 +12,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Button, ConfigProvider, Grid } from "antd";
+import { Button, ConfigProvider } from "antd";
 import { useState } from "react";
 import type { RecordDetailView } from "../../generated/atlas";
 import { useRecordPreview } from "./useRecordPreview";
@@ -147,11 +149,8 @@ it("returns focus to the original live trigger after following nested references
   ).not.toBeInTheDocument();
 });
 
-it("returns focus to the original trigger after dismissing a narrow reference drawer", async () => {
-  const breakpoint = vi
-    .spyOn(Grid, "useBreakpoint")
-    .mockReturnValue({ xs: true, md: false });
-  function NarrowPreviewFlow() {
+it("returns focus to the original trigger after dismissing a reference drawer", async () => {
+  function DrawerPreviewFlow() {
     const preview = useRecordPreview();
     return (
       <>
@@ -162,31 +161,28 @@ it("returns focus to the original trigger after dismissing a narrow reference dr
       </>
     );
   }
-  try {
-    render(
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <NarrowPreviewFlow />
-      </ConfigProvider>,
-      { wrapper: QueryWrapper },
-    );
-    const original = screen.getByRole("button", { name: "Ghoul reference" });
-    act(() => original.focus());
-    fireEvent.click(original);
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Ghoul" })).toHaveFocus(),
-    );
-    const heading = screen.getByRole("heading", { name: "Ghoul" });
-    act(() => heading.focus());
-    fireEvent.keyDown(heading, { key: "Escape", keyCode: 27 });
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Close reference preview" }),
-      ).not.toBeInTheDocument(),
-    );
-    expect(original).toHaveFocus();
-  } finally {
-    breakpoint.mockRestore();
-  }
+
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <DrawerPreviewFlow />
+    </ConfigProvider>,
+    { wrapper: QueryWrapper },
+  );
+  const original = screen.getByRole("button", { name: "Ghoul reference" });
+  act(() => original.focus());
+  fireEvent.click(original);
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Ghoul" })).toHaveFocus(),
+  );
+  const heading = screen.getByRole("heading", { name: "Ghoul" });
+  act(() => heading.focus());
+  fireEvent.keyDown(heading, { key: "Escape", keyCode: 27 });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Close reference preview" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(original).toHaveFocus();
 });
 
 it("returns a linked owner after the closing drawer releases focus", async () => {
@@ -255,6 +251,10 @@ it("bounds inline preview history and restores exact selected copy, landing, sou
   host.append(source);
   drawer.append(host);
   document.body.append(drawer);
+  onTestFinished(() => {
+    drawer.remove();
+    opener.remove();
+  });
   act(() => result.current.open(first.record_key, opener, first, first));
   host.scrollTop = 314;
   act(() => result.current.open("rules:next", source));
@@ -278,8 +278,6 @@ it("bounds inline preview history and restores exact selected copy, landing, sou
   act(() => result.current.close());
   expect(opener).toHaveFocus();
   expect(result.current.readingHistory.canGoBack).toBe(false);
-  drawer.remove();
-  opener.remove();
 });
 
 it("retains an exact contextual document during canonical refresh, replaces fresh context, and isolates participant/generation changes", async () => {
@@ -480,15 +478,7 @@ it("keeps mixed trait and record history in the inline reader with exact owned a
   }
 });
 
-function deferRecord() {
-  let resolve!: (data: RecordDetailView) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<RecordDetailView>((success, failure) => {
-    resolve = success;
-    reject = failure;
-  });
-  return { promise, resolve, reject };
-}
+const deferRecord = () => deferred<RecordDetailView>();
 
 function DrawerFlow() {
   const preview = useRecordPreview();

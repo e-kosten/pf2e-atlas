@@ -84,16 +84,25 @@ it("links each distinct contributed choice to its focused provider and respects 
   const view = render(<SearchMatchContext {...props} matchDisplay="sections" />);
   const links = screen.getAllByRole("link", { name: /View choice/ });
   expect(links).toHaveLength(2);
-  expect(links[0]).toHaveAccessibleName(
-    "View choice for Psi Development with The Tangible Dream",
-  );
-  const params = parseSearchParams(
-    new URL(links[0].getAttribute("href")!, "http://localhost").search,
-  );
-  expect(progressionLocation(params)).toMatchObject({
-    subject: { kind: "record", record_key: provider },
-    focus: { provider, contributor, target, decision: action.decision, role: "offers" },
-  });
+  for (const [index, choice] of props.row.progression_matches.actions.entries()) {
+    const link = links[index];
+    expect(link).toHaveAccessibleName(
+      `View choice for ${choice.provider_label} with The Tangible Dream`,
+    );
+    const params = parseSearchParams(
+      new URL(link.getAttribute("href")!, "http://localhost").search,
+    );
+    expect(progressionLocation(params)).toMatchObject({
+      subject: { kind: "record", record_key: choice.provider },
+      focus: {
+        provider: choice.provider,
+        contributor,
+        target,
+        decision: "/system/rules/1",
+        role: "offers",
+      },
+    });
+  }
   view.rerender(<SearchMatchContext {...props} matchDisplay="hidden" />);
   expect(screen.queryByRole("region", { name: "Matching progression" })).toBeNull();
 });
@@ -240,6 +249,9 @@ it("hides match explanations by default and supports both opt-in displays", () =
   expect(screen.queryByRole("region", { name: "Search matches" })).toBeNull();
   view.rerender(<SearchMatchContext {...props} matchDisplay="detailed" />);
   expect(screen.getByRole("region", { name: "Similarity comparison" })).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Search matches for “fire”" }),
+  ).toBeVisible();
   view.rerender(<SearchMatchContext {...props} matchDisplay="sections" />);
   expect(screen.queryByRole("region", { name: "Similarity comparison" })).toBeNull();
   expect(screen.getByRole("region", { name: "Search matches" })).toBeVisible();
@@ -318,8 +330,10 @@ it.each(["parts", "roles"] as const)(
     const props = { row: { ...row, similarity }, matchDisplay: "detailed" as const };
     const view = render(<SearchMatchContext {...props} />);
     expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(3);
-    expect(screen.getByText("99.9%")).toBeVisible();
-    expect(screen.getByText("0.1%")).toBeVisible();
+    expect(screen.getByRole("row", { name: /Largest/ })).toHaveTextContent("99.9%");
+    expect(screen.getByRole("row", { name: /Visible boundary/ })).toHaveTextContent(
+      "0.1%",
+    );
     expect(screen.queryByText("0.0%")).toBeNull();
     expect(screen.getByText("1 smaller weight hidden.")).toBeVisible();
     expect(
@@ -327,7 +341,7 @@ it.each(["parts", "roles"] as const)(
     ).toBeVisible();
     view.rerender(<SearchMatchContext {...props} showSmallerWeights />);
     expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(4);
-    expect(screen.getByText("0.0%")).toBeVisible();
+    expect(screen.getByRole("row", { name: /Smaller/ })).toHaveTextContent("0.0%");
     expect(screen.queryByText("1 smaller weight hidden.")).toBeNull();
     expect(JSON.stringify(similarity)).toBe(original);
     view.rerender(<SearchMatchContext {...props} />);

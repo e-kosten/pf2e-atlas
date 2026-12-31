@@ -228,13 +228,15 @@ mod tests {
     fn install_errors_for_blocked_plan() {
         let package = bundled_skill("pf2e-atlas-cli").expect("bundled skill");
         let skill = package.info().expect("skill info");
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join(".codex/skills");
         let plan = SkillInstallPlan {
             skill,
             target: "codex",
             target_label: "Codex",
             scope: SkillScope::Workspace,
-            root_path: "/tmp/.codex/skills".to_string(),
-            skill_path: "/tmp/.codex/skills/pf2e-atlas-cli".to_string(),
+            root_path: root.display().to_string(),
+            skill_path: root.join(package.name).display().to_string(),
             resolved_root_path: None,
             resolved_skill_path: None,
             status: InstallStatus::NotWritable,
@@ -248,5 +250,6 @@ mod tests {
         let error = install_skill(&package, &plan, false).expect_err("blocked install fails");
         assert!(error.contains("cannot be installed"));
         assert!(error.contains("target root is not writable"));
+        assert!(!root.exists());
     }
 }

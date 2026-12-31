@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type {
   ConditionEventPreviewView,
@@ -83,8 +84,15 @@ it("restores the saved inline magnitude after a failed preview and retries the i
   expect(save).not.toHaveBeenCalled();
   increase();
   await waitFor(() =>
-    expect(save).toHaveBeenCalledWith("actor", expect.objectContaining({ value: 2 })),
+    expect(save).toHaveBeenCalledExactlyOnceWith("actor", {
+      condition_id: 42,
+      expected_encounter_revision: 1,
+      event_intent: "apply",
+      value: 2,
+    }),
   );
+  expect(preview).toHaveBeenCalledTimes(2);
+  expect(preview).toHaveBeenLastCalledWith("actor", save.mock.calls[0][1]);
   expect(screen.queryByText("Could not preview condition")).toBeNull();
 });
 
@@ -98,6 +106,10 @@ it("saves a note without supplying an unknown condition magnitude", async () => 
     note: "Round two",
   });
   expect(save.mock.calls[0][1]).not.toHaveProperty("value");
+  expect(preview).toHaveBeenCalledWith(
+    "actor",
+    expect.objectContaining({ condition_id: 42, expected_encounter_revision: 1 }),
+  );
   for (const call of preview.mock.calls) expect(call[1]).not.toHaveProperty("value");
 });
 
@@ -125,17 +137,13 @@ it("requires a valid magnitude once the GM edits it", async () => {
 
 it("can dismiss a background preview before submitting", async () => {
   const { preview, save, openNote } = setup(1);
-  let resolve!: (data: ConditionEventPreviewView) => void;
-  preview.mockReturnValue(
-    new Promise((done) => {
-      resolve = done;
-    }),
-  );
+  const read = deferred<ConditionEventPreviewView>();
+  preview.mockReturnValue(read.promise);
   const dialog = openNote();
   await waitFor(() => expect(preview).toHaveBeenCalled());
   fireEvent.click(dialog.getByRole("button", { name: "Close" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  await act(async () => resolve(result));
+  await act(async () => read.resolve(result));
   expect(save).not.toHaveBeenCalled();
 });
 
@@ -153,18 +161,24 @@ it("retains the note when Apply cannot preview it and accepts a retry", async ()
   expect(save).not.toHaveBeenCalled();
   preview.mockResolvedValue(result);
   fireEvent.click(apply);
-  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(save).toHaveBeenCalledExactlyOnceWith(
+      "actor",
+      expect.objectContaining({
+        condition_id: 42,
+        note: "Round two",
+        event_intent: "correction",
+      }),
+    ),
+  );
 });
 
 it.each(["complete", "unmount"] as const)(
   "guards the submitted preview through %s",
   async (outcome) => {
     const { preview, save, view, openNote } = setup(1);
-    let resolve!: (data: ConditionEventPreviewView) => void;
-    const delayed = new Promise<ConditionEventPreviewView>((done) => {
-      resolve = done;
-    });
-    preview.mockReturnValue(delayed);
+    const read = deferred<ConditionEventPreviewView>();
+    preview.mockReturnValue(read.promise);
     const dialog = openNote();
     const apply = dialog.getByRole("button", { name: "Apply" });
     fireEvent.click(apply);
@@ -182,8 +196,10 @@ it.each(["complete", "unmount"] as const)(
     expect(dialog.queryByRole("button", { name: "Close" })).toBeNull();
     fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
     expect(screen.getByRole("dialog")).toBeVisible();
+    await waitFor(() => expect(preview).toHaveBeenCalled());
+    expect(save).not.toHaveBeenCalled();
     if (outcome === "unmount") view.unmount();
-    await act(async () => resolve(result));
+    await act(async () => read.resolve(result));
     if (outcome === "unmount") expect(save).not.toHaveBeenCalled();
     else await waitFor(() => expect(save).toHaveBeenCalledOnce());
   },

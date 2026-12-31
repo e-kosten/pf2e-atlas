@@ -42,14 +42,18 @@ mod tests {
 
     #[test]
     fn connection_counts_are_scoped_and_nested_scopes_are_rejected() {
-        record_workspace_connection();
+        let (_directory, workspace) = crate::tests::fixture();
         let (nested, connections) = count_workspace_connections(|| {
-            record_workspace_connection();
-            count_workspace_connections(|| ())
+            let _read = workspace.read(1).unwrap();
+            let nested = count_workspace_connections(|| panic!("nested operation ran"));
+            let _write = workspace.write(1).unwrap();
+            nested
         })
         .unwrap();
-        assert!(nested.is_err());
-        assert_eq!(connections, 1);
+        assert!(
+            matches!(nested, Err(StorageError::Unsupported(message)) if message.contains("cannot nest"))
+        );
+        assert_eq!(connections, 2);
         assert_eq!(count_workspace_connections(|| ()).unwrap().1, 0);
     }
 

@@ -88,9 +88,14 @@ test('rule sampling walks root and embedded Items without losing numeric tokens 
   assert.equal(packets.length, 2);
   assert.ok(packets[0].source.includes('9007199254740993')); assert.ok(packets[0].source.includes('"future":1,"future":2'));
   assert.equal(packets[1].context.json_path, '$.child.system.rules[0]');
-  for (const rules of ['{}', '[null]', '[{"value":1}]', '[{"key":"a","key":"b"}]']) {
+  for (const [rules, expected] of [
+    ['{}', /Expected rules array/],
+    ['[null]', /Expected object at/],
+    ['[{"value":1}]', /Expected rule key/],
+    ['[{"key":"a","key":"b"}]', /Duplicate key/],
+  ] as const) {
     const item = itemPackets(`{"_id":"x","type":"feat","system":{"rules":${rules}}}`, 'bad.json', 'pack', 'Item')[0];
-    assert.throws(() => rulePackets(item));
+    assert.throws(() => rulePackets(item), expected);
   }
   const item = itemPackets('{"_id":"x","type":"feat","system":{"rules":[],"rules":[]}}', 'bad.json', 'pack', 'Item')[0];
   assert.throws(() => rulePackets(item), /Duplicate rules/);

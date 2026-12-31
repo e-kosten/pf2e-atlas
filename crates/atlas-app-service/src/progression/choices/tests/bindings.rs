@@ -95,6 +95,10 @@ fn dependents(
     let mut offset = 0;
     loop {
         let page = p.read_subject_dependents(subject, offset, 100).unwrap();
+        assert!(
+            !page.has_more || !page.entries.is_empty(),
+            "no progress for {subject}"
+        );
         offset += page.entries.len();
         for entry in page.entries {
             let record = entry.record_key.to_string();
@@ -362,6 +366,7 @@ fn check_standard_grants(
         };
         granted.extend(page.links);
         let Some(next) = page.next_offset else { break };
+        assert!(next > offset);
         offset = next;
     }
 
@@ -431,6 +436,7 @@ fn check_standard_grants(
             if missing.is_empty() {
                 break;
             }
+            assert!(next > offset);
             offset = next;
         }
         assert!(
@@ -529,6 +535,10 @@ fn audit_restricted_bindings() {
             }
         }
     }
+    assert!(!walk.scopes.is_empty());
+    assert!(!walk.filters.is_empty());
+    assert!(!walk.visited.is_empty());
+    assert!(walk.evidence > 0);
     eprintln!(
         "{} bindings, {} source filters, {} fact visits, {} dependent occurrences",
         walk.scopes.len(),
@@ -553,13 +563,19 @@ fn audit_contribution_witnesses() {
         OperandFamily::LanguageCount,
         OperandFamily::Assurance,
     ] {
+        let previous = seen;
         for key in p.fact_operands(family).unwrap() {
             let verified = p.fact_contributions(&p.catalog, &key).unwrap();
             if verified.is_empty() {
                 continue;
             }
             let mut expected = BTreeSet::new();
+            let mut sources = BTreeMap::<String, Vec<_>>::new();
             for evidence in verified {
+                let distinct = sources.entry(evidence.record.to_string()).or_default();
+                if !distinct.contains(&evidence.source) {
+                    distinct.push(evidence.source.clone());
+                }
                 let links = records
                     .entry(evidence.record.clone())
                     .or_insert_with(|| facts::outcomes(&p, &evidence.record, None).unwrap());
@@ -571,6 +587,16 @@ fn audit_contribution_witnesses() {
                     found=true;
                 }
                 assert!(found, "missing contribution {evidence:?}");
+            }
+            for (owner, distinct) in sources {
+                assert_eq!(
+                    expected
+                        .iter()
+                        .filter(|(record, _)| *record == owner)
+                        .count(),
+                    distinct.len(),
+                    "{owner} for {key}"
+                );
             }
             let mut offset = 0;
             loop {
@@ -617,8 +643,8 @@ fn audit_contribution_witnesses() {
                 "missing reverse contributions for {key}: {expected:?}"
             );
         }
+        assert!(seen > previous, "missing contribution family");
     }
-    assert!(seen > 0);
     eprintln!(
         "{seen} contribution witnesses across {} records",
         records.len()

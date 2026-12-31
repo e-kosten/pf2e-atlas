@@ -275,8 +275,15 @@ mod tests {
             "unchanged routes must not be rewritten"
         );
         let forward = read(&db, "s.key=?", &[&source.to_string()]).unwrap();
-        assert_ne!(forward[0].occurrence_id, forward[1].occurrence_id);
-        assert_ne!(forward[0].occurrence_id, forward[2].occurrence_id);
+        assert_eq!(
+            forward.iter().map(|row| &row.fact).collect::<Vec<_>>(),
+            expected.each_ref()
+        );
+        let ids_seen = forward
+            .iter()
+            .map(|row| &row.occurrence_id)
+            .collect::<std::collections::BTreeSet<_>>();
+        assert_eq!(ids_seen.len(), expected.len());
         db.execute(
             "UPDATE progression_edges SET edge_id=edge_id+100 WHERE kind='feat_access'",
             [],

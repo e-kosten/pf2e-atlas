@@ -26,7 +26,14 @@ const wrapper = ({ children }: { children: React.ReactNode }) => (
   </RouterTestContext>
 );
 
-it("opens exact variant definitions in reader badges", async () => {
+beforeEach(() => {
+  const { href } = location;
+  const { state } = history;
+  return () => {
+    history.replaceState(state, "", href);
+  };
+});
+it("opens exact variant definitions in reader badges", () => {
   history.replaceState(null, "", "/search");
   const onHelp = vi.fn();
   const help = readableTraitHelp("trait:deadly-d12");
@@ -52,10 +59,11 @@ it("opens exact variant definitions in reader badges", async () => {
   expect(location.pathname).toBe("/search");
 });
 
-it("retains plain labels for namespaces without a definition destination", () => {
-  render(
-    <TraitBadge trait={{ kind: "other_tag", value: "custom", label: "Custom" }} />,
-  );
+it.each([
+  { kind: "other_tag", value: "custom", label: "Custom" },
+  { kind: "trait", value: "custom", label: "Custom", trait_key: "trait:custom" },
+] as const)("keeps $kind without reading help as plain text", (trait) => {
+  render(<TraitBadge trait={trait} />);
   expect(screen.getByText("Custom")).toBeVisible();
   expect(screen.queryByRole("link")).toBeNull();
 });
@@ -74,23 +82,10 @@ it("preserves native modified clicks", () => {
     />,
     { wrapper },
   );
-  fireEvent.click(screen.getByRole("link"), { ctrlKey: true });
+  expect(
+    fireEvent.click(screen.getByRole("link", { name: "Agile" }), { ctrlKey: true }),
+  ).toBe(true);
   expect(location.pathname).toBe("/search");
-});
-
-it("keeps a trait without reading help as plain text", () => {
-  render(
-    <TraitBadge
-      trait={{
-        kind: "trait",
-        value: "custom",
-        label: "Custom",
-        trait_key: "trait:custom",
-      }}
-    />,
-  );
-  expect(screen.getByText("Custom")).toBeVisible();
-  expect(screen.queryByRole("link")).toBeNull();
 });
 
 it("opens supplied prepared trait help in the shared clean Drawer with its native trait URL", async () => {

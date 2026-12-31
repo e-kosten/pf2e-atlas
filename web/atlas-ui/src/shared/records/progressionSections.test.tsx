@@ -380,15 +380,15 @@ it("places each record mechanism by direction and separates native ancestry from
   }
 });
 
-it("keeps selection restrictions with the row and identifies the ancestry decision separately", () => {
+it("groups selectable routes by direction and distinguishes adopted ancestry", () => {
   for (const selection of Object.values(selections)) {
     const route: ProgressionAccessOccurrenceView = {
       ...occurrence,
       kind: "offer",
       mechanism: { kind: "selectable", selection },
     };
-    expect(accessSection(route, true).kind).toBe("providers");
-    expect(accessSection(route, false)).toMatchObject({
+    expect(accessSection(route, true).kind, selection.kind).toBe("providers");
+    expect(accessSection(route, false), selection.kind).toMatchObject({
       kind: "selectable",
       title:
         selection.kind === "adopted_ancestry_feat"
@@ -399,12 +399,10 @@ it("keeps selection restrictions with the row and identifies the ancestry decisi
 });
 
 it("orders every section, pool and outcome by role independently of source and label order", () => {
-  for (const variants of Object.values(placement))
-    expect(new Set<string>(variants).size).toBe(variants.length);
   for (const expected of [sections, placement.pools]) {
     const input = [...expected].reverse().map((k) => section(k, "Same title"));
     expect(orderSections(input).map((v) => v.kind)).toEqual(expected);
-    expect(input[0].kind).toBe(expected[expected.length - 1]);
+    expect(input.map(({ kind }) => kind)).toEqual([...expected].reverse());
   }
   const pages = [...outcomes].reverse().map((kind) => ({
     source_notes: [

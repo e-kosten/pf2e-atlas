@@ -143,8 +143,8 @@ fn literal_skill_choices_need_the_complete_untrained_domain() {
         let value=name.to_ascii_lowercase();
         json!({"label":format!("PF2E.Skill.{name}"),"predicate":[format!("skill:{value}:rank:0")],"value":value})
     }).collect::<Vec<_>>();
-    let check = |entries: &[Value]| {
-        proficiency_evidence(&record(
+    let check = |entries: &[Value], selection| {
+        let rows = proficiency_evidence(&record(
             "feats-srd",
             json!({
                 "_id":"OpenChoice000001","type":"feat","name":"Study",
@@ -152,31 +152,20 @@ fn literal_skill_choices_need_the_complete_untrained_domain() {
                           "rules":[{"key":"ChoiceSet","flag":"skill","prompt":"PF2E.SpecificRule.Prompt.Skill","choices":entries},
                                    {"key":"ActiveEffectLike","mode":"upgrade","path":"system.skills.{item|flags.system.rulesSelections.skill}.rank","value":1}]}
             }),
-        )).bindings()
+        )).bindings();
+        assert_eq!(rows.len(), entries.len());
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row.effect.selection, selection, "option {i}");
+            assert_eq!((row.effect.producer, row.effect.option), (Some(0), Some(i)));
+        }
     };
-    let open = check(&choices);
-    assert_eq!(open.len(), STANDARD_SKILLS.len());
-    for (i, row) in open.iter().enumerate() {
-        assert_eq!(row.effect.selection, OutcomeSelection::Open);
-        assert_eq!((row.effect.producer, row.effect.option), (Some(0), Some(i)));
-    }
-    assert!(
-        check(&choices[1..])
-            .iter()
-            .all(|r| r.effect.selection == OutcomeSelection::Named)
-    );
+    assert_eq!(choices.len(), 16);
+    check(&choices, OutcomeSelection::Open);
+    check(&choices[1..], OutcomeSelection::Named);
     choices[0]["predicate"] = json!(["skill:arcana:rank:0"]);
-    assert!(
-        check(&choices)
-            .iter()
-            .all(|r| r.effect.selection == OutcomeSelection::Named)
-    );
+    check(&choices, OutcomeSelection::Named);
     choices[0] = choices[1].clone();
-    assert!(
-        check(&choices)
-            .iter()
-            .all(|r| r.effect.selection == OutcomeSelection::Named)
-    );
+    check(&choices, OutcomeSelection::Named);
 }
 
 #[test]

@@ -78,10 +78,15 @@ test('damage vocabulary exposes all extracted alternatives and their exact keys 
     {id:'AcidToken',kind:'literal',value:'acid'},
     {id:'FutureToken',kind:'literal',value:'future-flame'},
     {id:'ModularConfigDamageType',kind:'union',members:['FutureToken','AcidToken']},
-    {id:'OrdinaryEnum',kind:'union',members:['AcidToken','FutureToken']},
+    {id:'SharedEnum',kind:'union',members:['AcidToken','FutureToken']},
+    {id:'OtherToken',kind:'literal',value:'other'},
+    {id:'OrdinaryEnum',kind:'union',members:['AcidToken','OtherToken']},
   ];
-  const rust=generateRustModules(input(nodes,['ModularConfigDamageType','OrdinaryEnum']))['common.rs'];
+  const rust=generateRustModules(input(nodes,['ModularConfigDamageType','SharedEnum','OrdinaryEnum']))['common.rs'];
   assert.match(rust,/pub const ALL: &'static \[Self\] = &\[Self::Acid,Self::FutureFlame\]/);
   assert.match(rust,/Self::FutureFlame => "future-flame"/);
-  assert.doesNotMatch(rust,/impl OrdinaryEnum/);
+  assert.match(rust,/Self::Acid => "acid"/);
+  assert.match(rust,/pub type SharedEnum = ModularConfigDamageType/);
+  assert.match(rust,/pub enum OrdinaryEnum/);
+  assert.doesNotMatch(rust,/impl (SharedEnum|OrdinaryEnum)/);
 });

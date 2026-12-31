@@ -127,14 +127,17 @@ fn through_the_gate_preserves_non_impulses_and_independent_options() {
     assert!(air.keys().all(|k| both.contains_key(k)));
     assert!(both.contains_key("feats-srd:rVyEIKeBfX6EQSLs")); // Tidal Hands
     assert!(!both.contains_key("feats-srd:1SbwsBbuCkkpgeYN")); // Flying Flame
-    assert!(
+    assert_eq!(
         atlas
             .context(
                 THROUGH,
                 next.visit_scope.as_deref(),
                 Some(("kinetic-elements", Add, FIRE))
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
 }
 
@@ -288,6 +291,11 @@ fn named_choices_retain_the_same_member_actions_on_every_page() {
                 assert_eq!(actual.navigation.record_key, expected.navigation.record_key);
                 assert!(seen.insert(actual.navigation.record_key.clone()));
 
+                assert!(
+                    !actual.actions.is_empty(),
+                    "{}",
+                    actual.navigation.record_key
+                );
                 assert_eq!(actual.actions, expected.actions);
             }
             let first = &page.entries[0].actions[0];
@@ -307,6 +315,7 @@ fn named_choices_retain_the_same_member_actions_on_every_page() {
             let history = atlas.follow(&reverse);
             assert!(history.controls.is_empty());
             let Some(next) = page.next_offset else { break };
+            assert_eq!(next, seen.len());
             offset = next;
         }
         assert_eq!(seen.len(), count);

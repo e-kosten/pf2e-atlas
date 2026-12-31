@@ -79,6 +79,15 @@ fn cast_spell(
     )
 }
 
+fn assert_invalid_spell(result: crate::AppServiceResult<EncounterMutationView>, reason: &str) {
+    let error = result.unwrap_err().into_app_error();
+    assert_eq!(error.code, AppErrorCode::InvalidRequest);
+    assert!(
+        error.message.contains(reason),
+        "expected {reason:?}, got {error:?}"
+    );
+}
+
 fn remaining_for(participant: &EncounterParticipantView, title: &str, rank: u8) -> i64 {
     let catalog = participant.spellcasting.as_ref().unwrap();
     let key = catalog
@@ -110,7 +119,12 @@ fn casting_one_prepared_rank_preserves_other_preparations() {
             "slot10":{"max":2,"prepared":[{"id":"ssssssssssssssss","expended":true},{"id":"ssssssssssssssss","expended":false}]}}}},
         {"_id":"ssssssssssssssss","name":"Heal","type":"spell","system":{"level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee"}}}
     ]));
-    assert!(cast_spell(&fixture, &encounter, "Heal", 3).is_err());
+    let before = fixture.worker.encounter(&encounter).unwrap();
+    assert_invalid_spell(
+        cast_spell(&fixture, &encounter, "Heal", 3),
+        "No tracked resource for this rank",
+    );
+    assert_eq!(fixture.worker.encounter(&encounter).unwrap(), before);
     cast_spell(&fixture, &encounter, "Heal", 10).unwrap();
     let current = fixture.worker.encounter(&encounter).unwrap();
     let participant = &current.participants[0];
@@ -128,7 +142,10 @@ fn casting_one_prepared_rank_preserves_other_preparations() {
             })
     );
     cast_spell(&fixture, &encounter, "Heal", 10).unwrap();
-    assert!(cast_spell(&fixture, &encounter, "Heal", 10).is_err());
+    assert_invalid_spell(
+        cast_spell(&fixture, &encounter, "Heal", 10),
+        "No uses remaining",
+    );
     cast_spell(&fixture, &encounter, "Heal", 1).unwrap();
     let current = fixture.worker.encounter(&encounter).unwrap();
     assert_eq!(remaining_for(&current.participants[0], "Heal", 1), 0);
@@ -200,9 +217,15 @@ fn focus_pool_survives_an_unavailable_rank_and_overrides() {
         resources[0].remaining
     };
     assert_eq!(focus_remaining(), 2);
-    assert!(cast_spell(&fixture, &encounter, "First focus", 5).is_err());
+    assert_invalid_spell(
+        cast_spell(&fixture, &encounter, "First focus", 5),
+        "No tracked resource for this rank",
+    );
     set_level(Some(9));
-    assert!(cast_spell(&fixture, &encounter, "First focus", 4).is_err());
+    assert_invalid_spell(
+        cast_spell(&fixture, &encounter, "First focus", 4),
+        "No tracked resource for this rank",
+    );
     cast_spell(&fixture, &encounter, "First focus", 5).unwrap();
     set_level(Some(8));
     assert_eq!(focus_remaining(), 1);
@@ -216,7 +239,10 @@ fn focus_pool_survives_an_unavailable_rank_and_overrides() {
     );
     set_level(None);
     assert_eq!(focus_remaining(), 1);
-    assert!(cast_spell(&fixture, &encounter, "First focus", 4).is_err());
+    assert_invalid_spell(
+        cast_spell(&fixture, &encounter, "First focus", 4),
+        "No tracked resource for this rank",
+    );
     let current = worker.encounter(&encounter).unwrap();
     worker
         .apply_encounter_recovery(
@@ -244,14 +270,7 @@ fn cantrip_cast_preserves_exhausted_resources_without_mutating_state() {
     let before = fixture.worker.encounter(&encounter).unwrap();
     cast_spell(&fixture, &encounter, "Focus cantrip", 3).unwrap();
     let after = fixture.worker.encounter(&encounter).unwrap();
-    assert_eq!(
-        after.participants[0].revision,
-        before.participants[0].revision
-    );
-    assert_eq!(
-        after.participants[0].spellcasting,
-        before.participants[0].spellcasting
-    );
+    assert_eq!(remaining_for(&before.participants[0], "First focus", 3), 0);
     assert_eq!(after, before);
 }
 
@@ -263,16 +282,12 @@ fn spontaneous_heightening_requires_signature_or_known_rank() {
         {"_id":"tttttttttttttttt","name":"Ordinary","type":"spell","system":{"level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee"}}}
     ]));
     let before = fixture.worker.encounter(&encounter).unwrap();
-    assert!(cast_spell(&fixture, &encounter, "Ordinary", 3).is_err());
+    assert_invalid_spell(
+        cast_spell(&fixture, &encounter, "Ordinary", 3),
+        "No tracked resource for this rank",
+    );
     let rejected = fixture.worker.encounter(&encounter).unwrap();
-    assert_eq!(
-        rejected.participants[0].revision,
-        before.participants[0].revision
-    );
-    assert_eq!(
-        rejected.participants[0].spellcasting,
-        before.participants[0].spellcasting
-    );
+    assert_eq!(rejected, before);
     cast_spell(&fixture, &encounter, "Signature", 3).unwrap();
     let current = fixture.worker.encounter(&encounter).unwrap();
     assert_eq!(remaining_for(&current.participants[0], "Signature", 3), 1);
@@ -289,51 +304,28 @@ fn recorded_use_is_persistent_shared_within_entry_and_isolated_between_participa
         {"_id":"ssssssssssssssss","name":"Fireball","type":"spell","system":{"level":{"value":3},"location":{"value":"eeeeeeeeeeeeeeee"}}},
         {"_id":"tttttttttttttttt","name":"Other spell","type":"spell","system":{"level":{"value":3},"location":{"value":"eeeeeeeeeeeeeeee"}}}
     ]});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![record("actors", "Actor", source.clone())],
-                false,
-            )?)
-        },
-    ));
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Casting".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    f.worker
-        .add_encounter_record_participant(
-            &encounter.slug,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "actors:aaaaaaaaaaaaaaaa".into(),
-                quantity: 2,
-                initiative: None,
-            },
-        )
-        .unwrap();
-    let read = || f.worker.encounter(&encounter.slug).unwrap();
+    let (f, encounter) = casting_source_fixture(source, 2);
+    let read = || f.worker.encounter(&encounter).unwrap();
     let current = read();
     let p = &current.participants[0];
     let catalog = p.spellcasting.as_ref().unwrap();
     assert_eq!(catalog.resources.len(), 1);
     assert_eq!(catalog.resources[0].remaining, 2); // Full allotment, not source's zero remaining.
     let key = catalog.resources[0].key.clone();
-    let mut selection = catalog.spells[0].navigation.clone();
+    let spell = |title: &str| {
+        catalog
+            .spells
+            .iter()
+            .find(|s| s.title == title)
+            .unwrap()
+            .navigation
+            .clone()
+    };
+    let mut selection = spell("Fireball");
     selection.spell_rank = Some(3);
     let cast = |revision, selection| {
         f.worker.apply_encounter_spell_action(
-            &encounter.slug,
+            &encounter,
             &p.participant_key,
             ApplyEncounterSpellActionRequest {
                 expected_revision: revision,
@@ -343,50 +335,35 @@ fn recorded_use_is_persistent_shared_within_entry_and_isolated_between_participa
     };
     let mut stale = selection.clone();
     stale.source_fingerprint = Some("0".repeat(64));
-    assert!(cast(p.revision, stale).is_err());
+    assert_invalid_spell(cast(p.revision, stale), "Spell source changed");
     assert_eq!(
         read().participants[0].revision,
         p.revision,
         "stale source cannot debit"
     );
     cast(p.revision, selection.clone()).unwrap();
-    assert!(cast(p.revision, selection.clone()).is_err()); // stale must not spend twice
+    assert_eq!(
+        cast(p.revision, selection.clone())
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::EncounterParticipantConflict
+    ); // stale must not spend twice
     let next = read();
-    assert_eq!(
-        next.participants[0]
-            .spellcasting
-            .as_ref()
-            .unwrap()
-            .resources[0]
-            .remaining,
-        1
-    );
-    assert_eq!(
-        next.participants[1]
-            .spellcasting
-            .as_ref()
-            .unwrap()
-            .resources[0]
-            .remaining,
-        2
-    );
-    let mut other = catalog.spells[1].navigation.clone();
+    assert_eq!(remaining_for(&next.participants[0], "Fireball", 3), 1);
+    assert_eq!(remaining_for(&next.participants[1], "Fireball", 3), 2);
+    let mut other = spell("Other spell");
     other.spell_rank = Some(3);
     cast(next.participants[0].revision, other).unwrap();
     let empty = read();
-    assert_eq!(
-        empty.participants[0]
-            .spellcasting
-            .as_ref()
-            .unwrap()
-            .resources[0]
-            .remaining,
-        0
+    assert_eq!(remaining_for(&empty.participants[0], "Fireball", 3), 0);
+    assert_invalid_spell(
+        cast(empty.participants[0].revision, selection),
+        "No uses remaining",
     );
-    assert!(cast(empty.participants[0].revision, selection).is_err());
     f.worker
         .apply_encounter_spell_action(
-            &encounter.slug,
+            &encounter,
             &p.participant_key,
             ApplyEncounterSpellActionRequest {
                 expected_revision: empty.participants[0].revision,
@@ -397,15 +374,7 @@ fn recorded_use_is_persistent_shared_within_entry_and_isolated_between_participa
         )
         .unwrap();
     let undone = read();
-    assert_eq!(
-        undone.participants[0]
-            .spellcasting
-            .as_ref()
-            .unwrap()
-            .resources[0]
-            .remaining,
-        1
-    );
+    assert_eq!(remaining_for(&undone.participants[0], "Fireball", 3), 1);
     assert!(
         !undone.participants[0]
             .spellcasting
@@ -416,26 +385,18 @@ fn recorded_use_is_persistent_shared_within_entry_and_isolated_between_participa
     );
     f.worker
         .apply_encounter_spell_action(
-            &encounter.slug,
+            &encounter,
             &p.participant_key,
             ApplyEncounterSpellActionRequest {
                 expected_revision: undone.participants[0].revision,
                 action: EncounterSpellAction::SetEntryResources {
                     entry_id: "eeeeeeeeeeeeeeee".into(),
-                    remaining: [(key.clone(), 2)].into(),
+                    remaining: [(key, 2)].into(),
                 },
             },
         )
         .unwrap();
-    assert_eq!(
-        read().participants[0]
-            .spellcasting
-            .as_ref()
-            .unwrap()
-            .resources[0]
-            .remaining,
-        2
-    );
+    assert_eq!(remaining_for(&read().participants[0], "Fireball", 3), 2);
 }
 
 #[test]
@@ -445,40 +406,8 @@ fn missing_innate_counts_use_rank_independent_markers_without_inventing_limits()
         {"_id":"ssssssssssssssss","name":"Spell (At Will)","type":"spell","system":{"level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee","heightenedLevel":5}}},
         {"_id":"tttttttttttttttt","name":"Limited spell","type":"spell","system":{"level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee","uses":{"max":3,"value":0}}}}
     ]});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![record("actors", "Actor", source.clone())],
-                false,
-            )?)
-        },
-    ));
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Innate casting".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    f.worker
-        .add_encounter_record_participant(
-            &encounter.slug,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "actors:aaaaaaaaaaaaaaaa".into(),
-                quantity: 2,
-                initiative: None,
-            },
-        )
-        .unwrap();
-    let read = || f.worker.encounter(&encounter.slug).unwrap();
+    let (f, encounter) = casting_source_fixture(source, 2);
+    let read = || f.worker.encounter(&encounter).unwrap();
     let initial = read();
     let participant = &initial.participants[0];
     let catalog = participant.spellcasting.as_ref().unwrap();
@@ -490,12 +419,13 @@ fn missing_innate_counts_use_rank_independent_markers_without_inventing_limits()
         .find(|s| s.title == "Spell (At Will)")
         .unwrap();
     assert_eq!(spell.expended, Some(false));
+    assert!(spell.ranks.iter().any(|r| r.rank == 5));
     assert!(spell.ranks.iter().all(|r| r.resource_key.is_none()));
     let mut selection = spell.navigation.clone();
     selection.spell_rank = Some(5);
     let mark = |revision, selection, expended| {
         f.worker.apply_encounter_spell_action(
-            &encounter.slug,
+            &encounter,
             &participant.participant_key,
             ApplyEncounterSpellActionRequest {
                 expected_revision: revision,
@@ -507,7 +437,13 @@ fn missing_innate_counts_use_rank_independent_markers_without_inventing_limits()
         )
     };
     mark(participant.revision, selection.clone(), true).unwrap();
-    assert!(mark(participant.revision, selection.clone(), false).is_err());
+    assert_eq!(
+        mark(participant.revision, selection.clone(), false)
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::EncounterParticipantConflict
+    );
     let marked = read();
     let find_marker = |p: &EncounterParticipantView| {
         p.spellcasting
@@ -540,13 +476,13 @@ fn missing_innate_counts_use_rank_independent_markers_without_inventing_limits()
         .find(|s| s.title == "Limited spell")
         .unwrap();
     assert_eq!(limited.expended, None);
-    assert!(
+    assert_invalid_spell(
         mark(
             restored.participants[0].revision,
             limited.navigation.clone(),
-            true
-        )
-        .is_err()
+            true,
+        ),
+        "does not use an expenditure marker",
     );
 }
 
@@ -557,46 +493,14 @@ fn resource_editor_saves_one_complete_entry_atomically() {
         {"_id":"ssssssssssssssss","name":"First","type":"spell","system":{"level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee","uses":{"max":3}}}},
         {"_id":"tttttttttttttttt","name":"Second","type":"spell","system":{"level":{"value":1},"location":{"value":"eeeeeeeeeeeeeeee","uses":{"max":2}}}}
     ]});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![record("actors", "Actor", source.clone())],
-                false,
-            )?)
-        },
-    ));
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Resource editor".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    f.worker
-        .add_encounter_record_participant(
-            &encounter.slug,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "actors:aaaaaaaaaaaaaaaa".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .unwrap();
-    let read = || f.worker.encounter(&encounter.slug).unwrap();
+    let (f, encounter) = casting_source_fixture(source, 1);
+    let read = || f.worker.encounter(&encounter).unwrap();
     let initial = read();
     let p = &initial.participants[0];
     let resources = &p.spellcasting.as_ref().unwrap().resources;
     let save = |remaining| {
         f.worker.apply_encounter_spell_action(
-            &encounter.slug,
+            &encounter,
             &p.participant_key,
             ApplyEncounterSpellActionRequest {
                 expected_revision: p.revision,
@@ -612,10 +516,13 @@ fn resource_editor_saves_one_complete_entry_atomically() {
         (resources[1].key.clone(), 100),
     ]
     .into();
-    assert!(save(invalid).is_err());
-    assert_eq!(read().participants[0].spellcasting, p.spellcasting);
-    assert_eq!(read().participants[0].revision, p.revision);
-    assert!(save([(resources[0].key.clone(), 0)].into()).is_err());
+    assert_invalid_spell(save(invalid), "capacity");
+    assert_eq!(read(), initial);
+    assert_invalid_spell(
+        save([(resources[0].key.clone(), 0)].into()),
+        "Resource entries changed",
+    );
+    assert_eq!(read(), initial);
     let valid = resources.iter().map(|r| (r.key.clone(), 1)).collect();
     save(valid).unwrap();
     let saved = read();
@@ -631,15 +538,19 @@ fn resource_editor_saves_one_complete_entry_atomically() {
         [(&resources[0].key, 1), (&resources[1].key, 1)]
     );
     assert_eq!(saved.participants[0].revision, p.revision + 1);
-    assert!(
+    assert_eq!(
         save(
             resources
                 .iter()
                 .map(|r| (r.key.clone(), r.capacity))
                 .collect()
         )
-        .is_err()
+        .unwrap_err()
+        .app_error()
+        .code,
+        AppErrorCode::EncounterParticipantConflict
     );
+    assert_eq!(read(), saved);
 }
 
 #[test]
@@ -654,30 +565,13 @@ fn defeated_projects_cast_restriction_but_allows_recording_table_use() {
         .unwrap();
     let current = fixture.worker.encounter(&encounter).unwrap();
     let p = &current.participants[0];
-    assert!(p.cast_unavailable_reason.is_some());
+    assert!(initial.participants[0].cast_unavailable_reason.is_none());
+    assert_eq!(
+        p.cast_unavailable_reason.as_deref(),
+        Some("Marked defeated.")
+    );
     assert_eq!(remaining_for(p, "First focus", 3), 2);
-    let mut selection = p
-        .spellcasting
-        .as_ref()
-        .unwrap()
-        .spells
-        .iter()
-        .find(|s| s.title == "First focus")
-        .unwrap()
-        .navigation
-        .clone();
-    selection.spell_rank = Some(3);
-    fixture
-        .worker
-        .apply_encounter_spell_action(
-            &encounter,
-            &p.participant_key,
-            ApplyEncounterSpellActionRequest {
-                expected_revision: p.revision,
-                action: EncounterSpellAction::Cast { selection },
-            },
-        )
-        .unwrap();
+    cast_spell(&fixture, &encounter, "First focus", 3).unwrap();
     let after = fixture.worker.encounter(&encounter).unwrap();
     assert!(after.participants[0].defeated);
     assert_eq!(remaining_for(&after.participants[0], "First focus", 3), 1);
@@ -863,20 +757,7 @@ fn casting_advisory_read_survives_last_use_without_weakening_mutation_guards() {
         .encounter_casting_reminders(&encounter, casting_reminder_request(&fixture, &encounter))
         .unwrap();
     for _ in 0..2 {
-        let current = fixture.worker.encounter(&encounter).unwrap();
-        let participant = &current.participants[0];
-        let selection = casting_reminder_request(&fixture, &encounter).selection;
-        fixture
-            .worker
-            .apply_encounter_spell_action(
-                &encounter,
-                &participant.participant_key,
-                ApplyEncounterSpellActionRequest {
-                    expected_revision: participant.revision,
-                    action: EncounterSpellAction::Cast { selection },
-                },
-            )
-            .unwrap();
+        cast_spell(&fixture, &encounter, "Test spell", 1).unwrap();
     }
     let current = fixture.worker.encounter(&encounter).unwrap();
     let participant = &current.participants[0];
@@ -890,20 +771,19 @@ fn casting_advisory_read_survives_last_use_without_weakening_mutation_guards() {
         after.advisories[0].reason,
         "DC 6 flat check or the spell is disrupted"
     );
-    assert!(
-        fixture
-            .worker
-            .apply_encounter_spell_action(
-                &encounter,
-                &participant.participant_key,
-                ApplyEncounterSpellActionRequest {
-                    expected_revision: participant.revision,
-                    action: EncounterSpellAction::Cast {
-                        selection: request.selection.clone()
-                    }
-                }
-            )
-            .is_err()
+    assert_eq!(remaining_for(participant, "Test spell", 1), 0);
+    assert_invalid_spell(
+        fixture.worker.apply_encounter_spell_action(
+            &encounter,
+            &participant.participant_key,
+            ApplyEncounterSpellActionRequest {
+                expected_revision: participant.revision,
+                action: EncounterSpellAction::Cast {
+                    selection: request.selection,
+                },
+            },
+        ),
+        "No uses remaining",
     );
     assert_eq!(
         fixture.worker.encounter(&encounter).unwrap(),

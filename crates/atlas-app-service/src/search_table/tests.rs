@@ -107,11 +107,12 @@ fn table_page_preserves_key_order_and_projects_the_same_source_generation() {
             SearchTableRequest {
                 table_kind: SearchTableKind::Equipment,
                 record_keys: record_keys.clone(),
-                expected_artifact_generation,
+                expected_artifact_generation: expected_artifact_generation.clone(),
             },
             &ReadExecutionContext::uncancellable(),
         )
         .unwrap();
+    assert_eq!(page.artifact_generation, expected_artifact_generation);
     assert_eq!(
         page.rows
             .iter()
@@ -146,7 +147,12 @@ fn table_page_rejects_bad_or_duplicate_keys_before_retrieval() {
     ];
     assert!(table_keys(&keys).is_err());
     assert!(table_keys(&["invalid".into()]).is_err());
-    assert!(table_keys(&vec!["equipment:tableWeapon00001".into(); MAX_ROWS + 1]).is_err());
+    assert!(table_keys(&[]).is_err());
+    let page = (0..101)
+        .map(|i| format!("equipment:{i:016}"))
+        .collect::<Vec<_>>();
+    assert!(table_keys(&page[..100]).is_ok());
+    assert!(table_keys(&page).is_err());
 }
 
 #[test]
@@ -268,6 +274,7 @@ fn hazard_table_defers_an_over_budget_field_in_one_content_batch() {
     let metrics = fixture.worker.last_read_metrics();
     assert_eq!(metrics.prepared_content_batches, 1);
     assert_eq!(metrics.source_body_decodes, 2);
+    assert_eq!(page.rows.len(), 2);
     for (row, (expected_dc, expected_disable)) in page.rows.iter().zip([
         (9, atlas_app_model::SearchTableRulesText::SeeRecord),
         (

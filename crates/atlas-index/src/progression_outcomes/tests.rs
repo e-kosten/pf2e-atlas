@@ -26,7 +26,8 @@ fn reverse_pages_resolve_every_witness_in_provider_order() {
         inventory.entry(row.get(0).unwrap()).or_default().push((
             row.get::<_, String>(1).unwrap(),
             row.get::<_, usize>(2).unwrap(),
-            super::read_timing(row, 3).unwrap(),
+            row.get::<_, String>(3).unwrap(),
+            row.get::<_, Option<u8>>(4).unwrap(),
             row.get::<_, bool>(5).unwrap(),
         ));
     }
@@ -65,12 +66,17 @@ fn reverse_pages_resolve_every_witness_in_provider_order() {
                         (
                             row.record.to_string(),
                             row.ordinal,
-                            row.timing,
+                            serde_json::to_value(row.timing.trigger)
+                                .unwrap()
+                                .as_str()
+                                .unwrap()
+                                .to_owned(),
+                            row.timing.earliest_level,
                             row.broad_only,
                         )
                     })
                     .collect::<Vec<_>>();
-                assert_eq!(actual, expected, "{subject} at {offset}");
+                assert_eq!(actual, expected, "{subject} at {offset}, width {width}");
                 if width == 25 && !expected.is_empty() {
                     page_count += 1;
                     witness_count += expected.len();
@@ -210,6 +216,12 @@ fn spell_lists_share_one_subject_per_tradition_and_replay_the_same_guards() {
                     panic!("unexpected list condition")
                 };
                 assert_eq!(*required, tradition);
+                let provider = match source {
+                    ClassTraditionSource::Bloodline => "classfeatures:gmnx7e1g08bppbqt",
+                    ClassTraditionSource::Eidolon => "classfeatures:gWcN75VNpSZ4FqNb",
+                    ClassTraditionSource::Patron => "classfeatures:zT6QiTMxxj8JYoN9",
+                };
+                assert_eq!(path.record.to_string(), provider);
                 conditional.push(*source);
             }
             let forward = reader
@@ -254,17 +266,29 @@ fn contributed_decisions_are_atomic_in_every_direction() {
         (&adept, 11, 11, true),
         (&second, 11, 11, false),
     ] {
-        let mut offset = 0;
-        let page = loop {
+        let mut contributed = None;
+        let mut seen = std::collections::BTreeSet::new();
+        for offset in 0.. {
             let page = reader
                 .read_outcome_paths(Some(owner), None, offset, 1)
                 .unwrap();
+            let more = page.has_more;
+            assert_eq!(page.grants.len(), 1, "{owner}, offset {offset}");
+            assert!(
+                seen.insert(*page.grants.keys().next().unwrap()),
+                "{owner} repeated grant"
+            );
             if page.grants.values().any(|g| !g.contributions().is_empty()) {
-                break page;
+                assert!(
+                    contributed.replace(page).is_none(),
+                    "{owner} split decision"
+                );
             }
-            assert!(page.has_more, "missing contributed decision on {owner}");
-            offset += 1;
-        };
+            if !more {
+                break;
+            }
+        }
+        let page = contributed.unwrap_or_else(|| panic!("missing contributed decision on {owner}"));
         assert_eq!(page.entries.len(), n);
         assert_eq!(page.grants.len(), 1);
         let body = page.grants.values().next().unwrap();
@@ -273,16 +297,6 @@ fn contributed_decisions_are_atomic_in_every_direction() {
             body.choice.as_ref().map(|choice| choice.options[0].picks),
             pick.then_some(1)
         );
-        if page.has_more {
-            assert!(
-                reader
-                    .read_outcome_paths(Some(owner), None, offset + 1, 1)
-                    .unwrap()
-                    .grants
-                    .values()
-                    .all(|g| g.contributions().is_empty())
-            );
-        }
         for member in &page.entries {
             let incoming = reader
                 .read_outcome_paths(None, Some(&member.subject), 0, 12)
@@ -342,7 +356,21 @@ fn contributed_decisions_are_atomic_in_every_direction() {
         assert_eq!(page.contributions.len(), 1);
         providers.insert(page.contributions[0].record.clone());
     }
-    assert_eq!(providers.len(), 4);
-    assert!(providers.contains(&adept) && providers.contains(&second));
-    assert!(!providers.contains(&key("classfeatures:QEtgbY8N2V4wTbsI")));
+    assert_eq!(
+        providers,
+        [
+            adept,
+            second,
+            key("feats-srd:mrM07U3MyElcLEx4"),
+            key("feats-srd:yRRM1dsY6jakEMaC")
+        ]
+        .into()
+    );
+    assert!(
+        reader
+            .read_outcome_paths(Some(&regalia), None, 4, 1)
+            .unwrap()
+            .contributions
+            .is_empty()
+    );
 }

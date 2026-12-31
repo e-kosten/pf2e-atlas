@@ -459,8 +459,10 @@ mod tests {
                 }),
             })
         };
-        let (_, token) = route.retry_selection(observation, failed);
+        let (error, token) = route.retry_selection(observation, failed);
+        assert_eq!(error.as_deref(), Some("Missing"));
         assert!(token.is_some());
+        assert_eq!(route.retry_selection(observation, failed), (error, token));
         let before = std::cell::Cell::new(true);
         let (_, token) = route.retry_selection(
             || {
@@ -484,7 +486,7 @@ mod tests {
     fn running_workspace_is_pinned_when_another_app_changes_the_default() {
         let original = PathBuf::from("/Atlas/workspace.sqlite");
         let separate = PathBuf::from("/Atlas/separate-workspace.sqlite");
-        let selection = SelectionSnapshot {
+        let mut selection = SelectionSnapshot {
             config: Config {
                 active: Role::Separate,
                 ..Config::default()
@@ -503,10 +505,8 @@ mod tests {
             ],
         };
         assert_eq!(running_role(&original, &selection).unwrap(), Role::Original);
-        assert_ne!(
-            running_role(&original, &selection).unwrap(),
-            selection.config.active
-        );
         assert!(running_role(Path::new("/Atlas/unknown.sqlite"), &selection).is_err());
+        selection.workspaces[1].path.clone_from(&original);
+        assert!(running_role(&original, &selection).is_err());
     }
 }

@@ -25,7 +25,13 @@ const kinds = ["doomed","drained"];
 for (const kind of kinds) { if (!existing.includes(kind)) immunities.push(new Immunity({type:kind,source:_loc("PF2E.TraitConstruct")})); }
 }}`, new Set(['construct','eidolon']));
   assert.deepEqual(rules.map(rule => rule.type), ['doomed','drained']);
-  assert.match(JSON.stringify(rules[0].predicate), /eidolon/);
+  for (const rule of rules) {
+    assert.deepEqual(rule.predicate, {kind:'all', terms:[
+      {kind:'not',term:{kind:'actorKind',value:'character'}},
+      {kind:'all',terms:[{kind:'trait',value:'construct'},{kind:'not',term:{kind:'trait',value:'eidolon'}}]},
+      {kind:'not',term:{kind:'authored',value:rule.type}},
+    ]});
+  }
 });
 test('unrecognized statements and unknown trait names stop extraction', () => {
   assert.throws(() => traitImmunities(prefix + branch('unknown') + '}', new Set()), /Unknown immunity trait/);
@@ -40,7 +46,7 @@ test('condition expressions extract coefficients and level floors', () => {
   assert.deepEqual(conditionValue('min(-1 * @actor.level,-1) * @item.badge.value'), {kind:'levelMagnitude',coefficient:-1,minimumLevel:1});
   assert.deepEqual(conditionValue('max(2,@actor.level) * @item.badge.value'), {kind:'levelMagnitude',coefficient:1,minimumLevel:2});
   for (const value of ['@actor.hp', '5 + @item.badge.value', 'max(1,@actor.level) / 2', 'min(@actor.level,1)*@item.badge.value'])
-    assert.throws(() => conditionValue(value));
+    assert.throws(() => conditionValue(value), /(?:Trailing|Unsupported) expression/, value);
 });
 test('deafened predicates retain nested context requirements', () => {
   const compiled = conditionPredicate([{or:[{and:['check:type:skill','item:trait:auditory']},{and:['check:statistic:base:perception','check:statistic:initiative']}]}]);

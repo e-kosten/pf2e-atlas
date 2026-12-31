@@ -56,11 +56,13 @@ async fn glossary_reading_and_typed_associations_share_generation_and_identity()
         inline["destination"]["target"]["record_key"],
         "bestiary-ability-glossary-srd:qCCLZhnp2HhP3Ex6"
     );
-    let generation = detail["artifact_generation"].clone();
+    let generation = detail["artifact_generation"].as_str().unwrap();
     let (status, sense) = fixture.json(Method::POST, "/api/definitions/detail", Some(json!({"definition_key":"sense:darkvision","expected_artifact_generation":generation}))).await;
     assert_eq!(status, StatusCode::OK, "{sense}");
-    assert!(
-        sense["content"].is_null(),
+    assert_eq!(sense["artifact_generation"], generation);
+    assert_eq!(
+        sense.get("content"),
+        Some(&serde_json::Value::Null),
         "record content must retain its existing owner"
     );
     assert_eq!(sense["help"]["destination"]["kind"], "record");
@@ -81,6 +83,7 @@ async fn glossary_reading_and_typed_associations_share_generation_and_identity()
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{editor}");
+    assert_eq!(editor["artifact_generation"], generation);
     assert_eq!(
         editor["sense_qualifiers"],
         json!([{"sense":"darkvision","acuity":null,"has_range":false}])
@@ -98,6 +101,7 @@ async fn glossary_reading_and_typed_associations_share_generation_and_identity()
         "expected_artifact_generation":generation
     }))).await;
     assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["artifact_generation"], generation);
     assert_eq!(page["rows"][0]["record"]["record_key"], ACTOR);
     let (status, error) = fixture
         .json(
@@ -124,7 +128,7 @@ async fn glossary_unknown_and_legacy_coverage_remain_distinct_without_breaking_r
         .await;
     assert_eq!(status, StatusCode::OK, "{unknown}");
     assert_eq!(unknown.get("help"), Some(&serde_json::Value::Null));
-    assert!(unknown["content"].is_null());
+    assert_eq!(unknown.get("content"), Some(&serde_json::Value::Null));
     let (status, bodyless) = fixture
         .json(
             Method::POST,
@@ -155,7 +159,7 @@ async fn glossary_unknown_and_legacy_coverage_remain_distinct_without_breaking_r
             Some(json!({"definition_key":"language:chthonian"})),
         )
         .await;
-    assert!(status.is_client_error(), "{error}");
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
     assert_eq!(error["code"], "setup_required");
     let (status, stale) = legacy
         .json(
@@ -178,8 +182,8 @@ async fn glossary_unknown_and_legacy_coverage_remain_distinct_without_breaking_r
         .await;
     assert_eq!(status, StatusCode::OK, "{trait_detail}");
     assert_eq!(trait_detail["definition_key"], "trait:atlas-custom");
-    assert!(trait_detail["help"].is_null());
-    assert!(trait_detail["content"].is_null());
+    assert_eq!(trait_detail.get("help"), Some(&serde_json::Value::Null));
+    assert_eq!(trait_detail.get("content"), Some(&serde_json::Value::Null));
 }
 
 #[tokio::test]
@@ -216,8 +220,14 @@ async fn glossary_http_requests_distinguish_omitted_null_defaults_and_unknown_fi
             json!({"record_key":ACTOR,"reading_context":"invented"}),
         ),
     ] {
-        let (status, _) = fixture.json(Method::POST, path, Some(request)).await;
-        assert!(status.is_client_error(), "{path}: {status}");
+        let (status, error) = fixture
+            .json(Method::POST, path, Some(request.clone()))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path} {request}: {error}");
+        assert_eq!(
+            error["code"], "invalid_request",
+            "{path} {request}: {error}"
+        );
     }
 }
 
@@ -271,9 +281,10 @@ async fn non_glossary_filter_values_and_vocabulary_keep_readable_backend_labels(
         json!({"kind":"contextual","context":{"kind":"filtered","filter":null,"text":null,"search_profile":"bge-base"},"field_id":"physical.base_type","text":"chain-mail","limit":10}),
     ] {
         let (status, values) = fixture
-            .json(Method::POST, "/api/filters/values", Some(request))
+            .json(Method::POST, "/api/filters/values", Some(request.clone()))
             .await;
         assert_eq!(status, StatusCode::OK, "{values}");
+        assert_eq!(values["kind"], request["kind"]);
         let data = if values["kind"] == "vocabulary" {
             &values["values"]
         } else {

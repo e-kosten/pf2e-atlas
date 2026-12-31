@@ -51,34 +51,49 @@ const definition: DefinitionDetailView = {
     },
   ],
 };
-beforeEach(() => {
-  history.replaceState(null, "", "/traits/trait:agile");
+beforeEach(({ onTestFinished }) => {
+  const { state } = history;
+  const { href } = location;
+  onTestFinished(() => {
+    history.replaceState(state, "", href);
+  });
+
   api.getRecordDetail
     .mockReset()
     .mockResolvedValue(detailFixture("actors:creature", "Creature"));
   api.getDefinitionDetail.mockReset().mockResolvedValue(definition);
   api.searchPage.mockReset();
-  api.getTraitRecords.mockReset().mockImplementation(async () => ({
-    search_profile: null,
-    trait_key: "trait:agile",
-    artifact_generation: "generation-one",
-    rows: [
-      {
-        record: summaryFixture("weapons:dagger", "Dagger"),
-        navigation: {
-          record_key: "weapons:dagger",
-          embedded_path: [],
-          field: null,
-          passage: null,
-          source_fingerprint: null,
+  api.getTraitRecords
+    .mockReset()
+    .mockImplementation(async (request: TraitRecordsRequest) => ({
+      search_profile: null,
+      trait_key: "trait:agile",
+      artifact_generation: request.expected_artifact_generation,
+      rows: [
+        {
+          record: summaryFixture("weapons:dagger", "Dagger"),
+          navigation: {
+            record_key: "weapons:dagger",
+            embedded_path: [],
+            field: null,
+            passage: null,
+            source_fingerprint: null,
+          },
         },
+      ],
+      page: {
+        number: 1,
+        size: 5,
+        count: 1,
+        total: 1,
+        has_more: false,
+        next_page: null,
       },
-    ],
-    page: { number: 1, size: 20, count: 1, total: 1, has_more: false, next_page: null },
-    coverage: null,
-  }));
+      coverage: null,
+    }));
 });
 function setup(query?: string) {
+  history.replaceState(null, "", "/traits/trait:agile" + (query ?? ""));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
@@ -91,18 +106,6 @@ function setup(query?: string) {
   );
   return client;
 }
-it("loads exact membership with generation guard and native record navigation", async () => {
-  setup();
-  expect(await screen.findByText("Multiple attack penalty is reduced.")).toBeVisible();
-  expect(await screen.findByRole("link", { name: /^Dagger/ })).toHaveAttribute(
-    "href",
-    expect.stringContaining("/records/weapons:dagger"),
-  );
-  expect(api.getTraitRecords.mock.calls[0][0]).toMatchObject({
-    trait_key: "trait:agile",
-    expected_artifact_generation: "generation-one",
-  });
-});
 it("retains the definition and focus during failed same-trait refresh", async () => {
   const client = setup();
   expect(await screen.findByText("Multiple attack penalty is reduced.")).toBeVisible();
@@ -180,11 +183,11 @@ it("offers generation recovery only after a stale association and rereads the tr
   api.getTraitRecords.mockImplementation(associationSuccess);
   fireEvent.click(recovery);
   await screen.findByRole("link", { name: /^Dagger/ });
-  expect(
-    api.getTraitRecords.mock.calls.some(
-      ([request]) => request.expected_artifact_generation === "generation-two",
-    ),
-  ).toBe(true);
+  expect(api.getDefinitionDetail).toHaveBeenCalledTimes(2);
+  expect(api.getTraitRecords).toHaveBeenLastCalledWith(
+    expect.objectContaining({ expected_artifact_generation: "generation-two" }),
+    expect.any(AbortSignal),
+  );
   const associations = client.getQueryCache().findAll({ queryKey: ["trait-records"] });
   expect(associations).toHaveLength(1);
   for (const query of associations)
@@ -235,6 +238,11 @@ it("keeps exact embedded membership addresses in native links and navigation", a
     passage: null,
     source_fingerprint: null,
   };
+  api.getRecordDetail.mockResolvedValueOnce({
+    ...detailFixture("actors:creature", "Creature"),
+    selected: navigation,
+    artifact_generation: "generation-one",
+  });
   api.getTraitRecords.mockResolvedValueOnce({
     trait_key: "trait:agile",
     artifact_generation: "generation-one",
@@ -246,7 +254,7 @@ it("keeps exact embedded membership addresses in native links and navigation", a
         navigation,
       },
     ],
-    page: { number: 1, size: 20, count: 1, total: 1, has_more: false, next_page: null },
+    page: { number: 1, size: 5, count: 1, total: 1, has_more: false, next_page: null },
     coverage: null,
   });
   setup();
@@ -277,8 +285,21 @@ it("uses the default association when a stale link selects Similar", async () =>
   expect(api.searchPage).not.toHaveBeenCalled();
 });
 
-it("opens ordinary Search with the exact membership filter", async () => {
+it("loads exact membership with generation guard and native record and Search links", async () => {
   setup();
+  expect(await screen.findByText("Multiple attack penalty is reduced.")).toBeVisible();
+  expect(await screen.findByRole("link", { name: /^Dagger/ })).toHaveAttribute(
+    "href",
+    expect.stringContaining("/records/weapons:dagger"),
+  );
+  expect(api.getTraitRecords).toHaveBeenCalledExactlyOnceWith(
+    {
+      trait_key: "trait:agile",
+      page: { number: 1, size: 5 },
+      expected_artifact_generation: "generation-one",
+    },
+    expect.any(AbortSignal),
+  );
   const link = await screen.findByRole("link", {
     name: "Search records with this trait",
   });

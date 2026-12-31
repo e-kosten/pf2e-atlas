@@ -28,6 +28,14 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getRecordDetail: vi.fn(),
   getDefinitionDetail: vi.fn(),
 }));
+beforeEach(() => {
+  const { href } = location;
+  const state = history.state;
+  vi.mocked(getDefinitionDetail).mockReset();
+  vi.mocked(getRecordDetail).mockReset();
+  return () => history.replaceState(state, "", href);
+});
+
 const traitHelp: ReferenceHelpView = {
   definition_key: "trait:agile",
 

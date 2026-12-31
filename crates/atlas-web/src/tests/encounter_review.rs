@@ -56,17 +56,24 @@ async fn reviewed_additions_require_both_guards_and_replay_the_original_commit()
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{error}");
     }
-    for stale in [
-        path.replace(generation, "replaced"),
-        path.replace(
-            &format!("expected_revision={}", snapshot.revision),
-            "expected_revision=0",
+    for (stale, code) in [
+        (
+            path.replace(generation, "replaced"),
+            "artifact_generation_changed",
+        ),
+        (
+            path.replace(
+                &format!("expected_revision={}", snapshot.revision),
+                "expected_revision=0",
+            ),
+            "encounter_turn_conflict",
         ),
     ] {
         let (status, error) = fixture
             .json(Method::POST, &stale, Some(command.clone()))
             .await;
         assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], code);
     }
     assert_eq!(fixture.service.encounter(&key).unwrap(), snapshot);
     for _ in 0..2 {

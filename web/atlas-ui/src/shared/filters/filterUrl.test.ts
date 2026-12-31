@@ -3,11 +3,7 @@ import type { QueryPredicate, QueryRecordSelection } from "../../generated/atlas
 import { decodeFilterUrl, encodeFilterUrl } from "./filterUrl";
 import { builderPredicate, predicateBuilder } from "./queryBuilder";
 import { countLinkConditions } from "./linkPredicates";
-import {
-  DEFAULT_PROGRESSION_LINK_TYPES,
-  progressionDepthOptions,
-  progressionLinkTypeOptions,
-} from "./progressionFromOptions";
+import { DEFAULT_PROGRESSION_LINK_TYPES } from "./progressionFromOptions";
 
 describe("self-contained filter URLs", () => {
   const predicate: QueryPredicate = {
@@ -75,7 +71,14 @@ describe("self-contained filter URLs", () => {
           kind: "any_of",
           children: [
             { kind: "compare", value: 0 },
-            { kind: "not", predicate: { kind: "set_match", op: "includes_all" } },
+            {
+              kind: "not",
+              predicate: {
+                kind: "set_match",
+                op: "includes_all",
+                values: ["fire", "magical"],
+              },
+            },
           ],
         },
         { kind: "state_match", state: "missing" },
@@ -89,6 +92,8 @@ describe("self-contained filter URLs", () => {
       second = restored.children[4];
     if (first.kind !== "exists" || second.kind !== "exists")
       throw new Error("Expected scopes");
+    expect(first.scope_id).not.toBe("first-scope");
+    expect(second.scope_id).not.toBe("second-scope");
     expect(first.scope_id).not.toBe(second.scope_id);
     expect(first.scope_id).not.toBe(first.clause_id);
     expect(decodeFilterUrl(encoded)).toEqual(restored);
@@ -112,12 +117,9 @@ describe("self-contained filter URLs", () => {
     [null, ["a", null], ["e", 42, ["b", true]], ["i", "kind", {}]].map((value) => ({
       value,
     })),
-  )(
-    "rejects malformed decoded structure instead of dropping conditions",
-    ({ value }) => {
-      expect(() => decodeFilterUrl(wire(value))).toThrow("Invalid filter URL");
-    },
-  );
+  )("rejects malformed decoded structure %j", ({ value }) => {
+    expect(() => decodeFilterUrl(wire(value))).toThrow("Invalid filter URL");
+  });
 });
 
 it("requires the current Kind vocabulary for saved filter links", () => {
@@ -132,17 +134,14 @@ it("requires the current Kind vocabulary for saved filter links", () => {
   });
 });
 
-it("rejects an otherwise valid old vocabulary link explicitly", () => {
-  const old =
-    "1." +
-    compressToEncodedURIComponent(
-      JSON.stringify({
-        kind: "compare",
-        field: "record.kind",
-        op: "eq",
-        value: "spell",
-      }),
-    );
+it.each([
+  {
+    version: 1,
+    filter: { kind: "compare", field: "record.kind", op: "eq", value: "spell" },
+  },
+  { version: 2, filter: { kind: "boolean_constant", value: true } },
+])("rejects a version $version full-JSON link explicitly", ({ version, filter }) => {
+  const old = version + "." + compressToEncodedURIComponent(JSON.stringify(filter));
   expect(() => decodeFilterUrl(old)).toThrow("unsupported filter version");
 });
 
@@ -162,7 +161,9 @@ it.each(
 )(
   "rejects malformed exact selection without exposing its address: %j",
   ({ selection }) => {
-    expect(() => decodeFilterUrl(wire(["t", selection]))).toThrow("Invalid filter URL");
+    expect(() => decodeFilterUrl(wire(["t", selection]))).toThrow(
+      /^Invalid filter URL$/,
+    );
   },
 );
 
@@ -264,7 +265,7 @@ it("shortens the user's two-link URL substantially without dropping either const
   const restored = decodeFilterUrl(encoded);
   const stripIds = (_key: string, value: unknown) =>
     _key === "clause_id" ? undefined : value;
-  expect(JSON.stringify(restored, stripIds)).toBe(JSON.stringify(predicate));
+  expect(JSON.parse(JSON.stringify(restored, stripIds))).toEqual(predicate);
 });
 
 it.each(
@@ -291,25 +292,28 @@ it.each(
   expect(() => decodeFilterUrl(wire(value))).toThrow("Invalid filter URL");
 });
 
-it("retains transport depth, node and encoded-length bounds", () => {
+it("enforces depth and node limits including the root", () => {
   let deep: unknown = ["b", true];
-  for (let i = 0; i < 65; i++) deep = ["n", deep];
-  expect(() => decodeFilterUrl(wire(deep))).toThrow("Invalid filter URL");
-  expect(() =>
-    decodeFilterUrl(wire(["a", ...Array.from({ length: 1024 }, () => ["b", true])])),
-  ).toThrow("Invalid filter URL");
-  expect(() => decodeFilterUrl("4." + "A".repeat(16_383))).toThrow(
+  for (let i = 0; i < 64; i++) deep = ["n", deep];
+  expect(decodeFilterUrl(wire(deep)).kind).toBe("not");
+  expect(() => decodeFilterUrl(wire(["n", deep]))).toThrow("Invalid filter URL");
+  const nodes = Array.from({ length: 1023 }, () => ["b", true]);
+  expect(decodeFilterUrl(wire(["a", ...nodes])).kind).toBe("all_of");
+  expect(() => decodeFilterUrl(wire(["a", ...nodes, ["b", true]]))).toThrow(
     "Invalid filter URL",
   );
 });
 
-it("does not reinterpret a previous full-JSON URL as the new compact vocabulary", () => {
-  const old =
-    "2." +
-    compressToEncodedURIComponent(
-      JSON.stringify({ kind: "boolean_constant", value: true }),
-    );
-  expect(() => decodeFilterUrl(old)).toThrow("unsupported filter version");
+it("enforces the encoded length limit on otherwise valid compact filters", () => {
+  // Adjacent prefixes compress to lengths immediately below and above 16 KiB.
+  const text = Array.from({ length: 5600 }, (_, i) => i).join(",");
+  const encoded = (end: number) => wire(["c", "name", "eq", text.slice(0, end)]);
+  const within = encoded(26_768);
+  const over = encoded(26_769);
+  expect(within).toHaveLength(16_383);
+  expect(over).toHaveLength(16_385);
+  expect(decodeFilterUrl(within)).toMatchObject({ value: text.slice(0, 26_768) });
+  expect(() => decodeFilterUrl(over)).toThrow("Invalid filter URL");
 });
 
 it("keeps the current compact wire contract stable", () => {
@@ -368,8 +372,19 @@ it("round-trips a filtered link without changing its target Boolean scope", () =
 });
 
 it.each(
-  progressionLinkTypeOptions.flatMap(({ value }) =>
-    progressionDepthOptions.map(({ value: mode }) => ({ link_types: [value], mode })),
+  (
+    [
+      "prerequisites",
+      "offers",
+      "grants",
+      "conditional_grants",
+      "required_dedications",
+    ] as const
+  ).flatMap((value) =>
+    (["direct", "any_depth", "indirect"] as const).map((mode) => ({
+      link_types: [value],
+      mode,
+    })),
   ),
 )(
   "round-trips $link_types progression at $mode within a group",
@@ -420,18 +435,16 @@ it.each(["offers", "conditional_grants"] as const)(
   },
 );
 
-it.each([
-  ["w", progressionRecord, "grants"],
-  ["w", progressionRecord, "offers", progressionRecord, "indirect"],
-  ["w", progressionRecord, "offers", null],
-  ["w", progressionRecord, "offers", ""],
-  ["w", "bad", "offers"],
-])("rejects an invalid contribution URL %j", (...tuple) => {
-  expect(() =>
-    decodeFilterUrl(
-      "4." + compressToEncodedURIComponent(JSON.stringify(tuple)).replace(/\+/g, "_"),
-    ),
-  ).toThrow();
+it.each(
+  [
+    ["w", progressionRecord, "grants"],
+    ["w", progressionRecord, "offers", progressionRecord, "indirect"],
+    ["w", progressionRecord, "offers", null],
+    ["w", progressionRecord, "offers", ""],
+    ["w", "bad", "offers"],
+  ].map((tuple) => ({ tuple })),
+)("rejects an invalid contribution URL $tuple", ({ tuple }) => {
+  expect(() => decodeFilterUrl(wire(tuple))).toThrow("Invalid filter URL");
 });
 
 it("starts with automatic grants and keeps previously saved link sets explicit", () => {
@@ -455,14 +468,10 @@ it.each([
   { linkTypes: [] },
   { linkTypes: ["offers", "unsupported"] },
 ])("rejects a progression URL with link types $linkTypes", ({ linkTypes }) => {
-  const encoded =
-    "4." +
-    compressToEncodedURIComponent(
-      JSON.stringify([
-        "a",
-        ["g", progressionRecord, linkTypes, "direct"],
-        ["c", "level", "eq", 4],
-      ]),
-    ).replace(/\+/g, "_");
+  const encoded = wire([
+    "a",
+    ["g", progressionRecord, linkTypes, "direct"],
+    ["c", "level", "eq", 4],
+  ]);
   expect(() => decodeFilterUrl(encoded)).toThrow("Invalid filter URL");
 });

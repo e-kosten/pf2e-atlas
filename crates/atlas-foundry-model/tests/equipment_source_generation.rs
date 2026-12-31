@@ -82,8 +82,12 @@ fn missing_null_and_empty_source_objects_remain_distinct_before_defaults() {
         empty.system.usage.as_value().unwrap().value,
         SourcePresence::Missing
     );
-    assert_ne!(missing, null);
-    assert_ne!(null, empty);
+    assert_eq!(missing.system.hp, SourcePresence::Missing);
+    assert_eq!(null.system.hp, SourcePresence::Null);
+    assert_eq!(missing.system.price, SourcePresence::Missing);
+    assert_eq!(null.system.price, SourcePresence::Null);
+    assert_eq!(missing.system.usage, SourcePresence::Missing);
+    assert_eq!(null.system.usage, SourcePresence::Null);
 }
 
 #[test]

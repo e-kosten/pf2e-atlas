@@ -707,6 +707,7 @@ mod tests {
         };
         for (received, stage, expected) in [
             (Some(12), Some(15), false),
+            (Some(15), Some(15), true),
             (Some(16), Some(15), true),
             (None, Some(15), false),
             (Some(2), None, true),
@@ -780,33 +781,25 @@ mod tests {
                 "backgrounds",
                 json!({"_id":"LoreBackground01","type":"background","name":"Sample","system":{"trainedSkills":{"value":[],"lore":[name]},"description":{"value":text},"rules":[]}}),
             );
-            let grants = prepared_skills(
-                &proficiency_evidence(&doc),
-                None,
-                None,
-                false,
-                None,
-                Some(1),
-                true,
-            );
-            assert_eq!(
-                grants
-                    .fixed
-                    .iter()
-                    .filter(|g| matches!(g.subject, ProficiencySubject::Lore { .. }))
-                    .count(),
-                count,
-                "{statement}"
-            );
-            assert_eq!(grants.fixed.len(), count + 1, "{statement}");
             let evidence = proficiency_evidence(&doc);
-            assert_eq!(evidence.bindings().len(), count + 1);
-            assert!(
-                evidence
-                    .bindings()
-                    .iter()
-                    .any(|r| Some(r.effect.subject.clone()) == named_skill("society"))
-            );
+            let grants = prepared_skills(&evidence, None, None, false, None, Some(1), true);
+            let rows = evidence.bindings();
+            assert_eq!(grants.fixed.len(), count + 1, "{statement}");
+            assert_eq!(rows.len(), count + 1, "{statement}");
+            let mut expected = vec![named_skill("Society").unwrap()];
+            if count == 1 {
+                expected.push(ProficiencySubject::Lore { name: name.into() });
+            }
+            for subject in expected {
+                assert!(
+                    grants.fixed.iter().any(|g| g.subject == subject),
+                    "{subject:?}: {statement}"
+                );
+                assert!(
+                    rows.iter().any(|r| r.effect.subject == subject),
+                    "{subject:?}: {statement}"
+                );
+            }
         }
     }
     #[test]
@@ -822,32 +815,26 @@ mod tests {
                     "feats-srd",
                     json!({"_id":"EvidenceCheck001","type":"feat","name":"Sample","system":{"rules":[rule,{"key":"ActiveEffectLike","path":"system.skills.athletics.rank","mode":"upgrade","value":1},{"key":"ActiveEffectLike","path":"system.skills.society.rank","mode":"upgrade","value":1}]}}),
                 );
-                let grants = prepared_skills(
-                    &proficiency_evidence(&source),
-                    Some(2),
-                    None,
-                    false,
-                    None,
-                    None,
-                    false,
-                );
-                let rows = proficiency_evidence(&source).bindings();
-                assert_eq!(grants.fixed.len(), 2);
-                assert_eq!(rows.len(), 2);
-                assert!(
+                let evidence = proficiency_evidence(&source);
+                let grants = prepared_skills(&evidence, Some(2), None, false, None, None, false);
+                let rows = evidence.bindings();
+                let expected = ["Athletics", "Society"]
+                    .map(|name| (named_skill(name).unwrap(), ProficiencyRank::Trained));
+                assert_eq!(
                     grants
                         .fixed
                         .iter()
-                        .all(|g| g.rank == ProficiencyRank::Trained)
+                        .map(|g| (g.subject.clone(), g.rank))
+                        .collect::<Vec<_>>(),
+                    expected,
+                    "{field}: {rule}"
                 );
-                assert!(
-                    rows.iter()
-                        .all(|g| g.effect.rank == ProficiencyRank::Trained)
-                );
-                assert_eq!(grants.fixed[0].subject, rows[0].effect.subject);
                 assert_eq!(
-                    Some(rows[0].effect.subject.clone()),
-                    named_skill("athletics")
+                    rows.iter()
+                        .map(|r| (r.effect.subject.clone(), r.effect.rank))
+                        .collect::<Vec<_>>(),
+                    expected,
+                    "{field}: {rule}"
                 );
             }
         }

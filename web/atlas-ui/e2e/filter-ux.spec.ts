@@ -576,39 +576,35 @@ test("compact choices keep keyboard focus, mix states and dismiss their mobile d
 test("remembered Kind is only a default for bare search and clear removes it", async ({
   page,
 }) => {
+  const creature = page.getByRole("button", {
+    name: "Remove included Creature from Kind",
+    exact: true,
+  });
+  const picker = page.getByRole("button", { name: "Edit Kind filter", exact: true });
   await page.goto("/search");
-  await page.getByRole("button", { name: "Edit Kind filter", exact: true }).click();
+  await picker.click();
   await page
     .getByRole("button", {
       name: "Kind: Creature, neutral; activate to include",
       exact: true,
     })
     .click();
+  await page.keyboard.press("Escape");
+  await expect(creature).toBeVisible();
   await page.goto("/search");
-  await expect(
-    page.getByRole("button", {
-      name: "Remove included Creature from Kind",
-      exact: true,
-    }),
-  ).toBeVisible();
+  await expect(creature).toBeVisible();
   await page.goto("/search?q=heal");
-  await expect(
-    page.getByRole("button", {
-      name: "Remove included Creature from Kind",
-      exact: true,
-    }),
-  ).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Search records" })).toHaveValue(
+    "heal",
+  );
+  await expect(picker).toBeVisible();
+  await expect(creature).toHaveCount(0);
   await page.goto("/search");
-  await page
-    .getByRole("button", { name: "Remove included Creature from Kind", exact: true })
-    .click();
+  await creature.click();
+  await expect(creature).toHaveCount(0);
   await page.goto("/search");
-  await expect(
-    page.getByRole("button", {
-      name: "Remove included Creature from Kind",
-      exact: true,
-    }),
-  ).toHaveCount(0);
+  await expect(picker).toBeVisible();
+  await expect(creature).toHaveCount(0);
 });
 
 test("result browsing uses keyboard rows, committed highlight and native name links", async ({
@@ -618,8 +614,11 @@ test("result browsing uses keyboard rows, committed highlight and native name li
   const row = page.locator("[data-record-key]").first();
   await expect(row).toBeVisible();
   await expect(row.getByRole("radio")).toHaveCount(0);
-  const name = row;
-  await expect(name).toHaveAttribute("href", /\/records\//);
+  const key = await row.getAttribute("data-record-key");
+  const href = await row.getAttribute("href");
+  expect(decodeURIComponent(new URL(href!, page.url()).pathname)).toBe(
+    `/records/${key}`,
+  );
   await expect(row).not.toHaveAttribute("aria-current");
   await row.focus();
   await row.press("Space");
@@ -631,11 +630,14 @@ test("result browsing uses keyboard rows, committed highlight and native name li
   await expect(other).not.toHaveAttribute("aria-current");
   const searchUrl = page.url();
   const popup = page.context().waitForEvent("page");
-  await name.click({ button: "middle" });
+  await row.click({ button: "middle" });
   const fullPage = await popup;
-  await expect(fullPage).toHaveURL(/\/records\//);
-  expect(page.url()).toBe(searchUrl);
-  await fullPage.close();
+  try {
+    await expect(fullPage).toHaveURL(new URL(href!, searchUrl).href);
+    expect(page.url()).toBe(searchUrl);
+  } finally {
+    await fullPage.close();
+  }
 });
 
 test("related entry editing keeps its footer in view as nested groups grow", async ({

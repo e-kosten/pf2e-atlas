@@ -24,7 +24,10 @@ import {
 } from "../../test/fixtures";
 import { ReferenceBrowser } from "./ReferenceBrowser";
 import { useBrowsePositions, type BrowsePositions } from "./useBrowsePositions";
-import { atlasRouter, RouterTestContext } from "../../test/router";
+import { RouterTestContext } from "../../test/router";
+import { RouterContextProvider, createMemoryHistory } from "@tanstack/react-router";
+import { createAtlasRouter } from "../../app/router";
+import { deferred } from "../../test/deferred";
 import { parentShowsActivity, useReferenceReading } from "./useReferenceReading";
 import type {
   EmbeddedReadingBatchView,
@@ -124,12 +127,12 @@ function Harness({
     </ReferencePreviews>
   );
 }
-function renderBrowser(positions?: BrowsePositions) {
+function renderBrowser() {
   return render(
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <Harness positions={positions} />
+      <Harness />
     </QueryClientProvider>,
   );
 }
@@ -163,6 +166,8 @@ it("shows reviewed scenario context on compact reference results", () => {
   ).toBeVisible();
 });
 
+afterEach(() => vi.restoreAllMocks());
+
 beforeEach(() => {
   getDetail.mockReset();
   getAbilities.mockReset();
@@ -173,13 +178,8 @@ beforeEach(() => {
 
 it("clears a loading selection and ignores its eventual response, restoring result focus", async () => {
   vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true });
-  let finish!: (detail: RecordDetailView) => void;
-  getDetail.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
+  const pending = deferred<RecordDetailView>();
+  getDetail.mockReturnValue(pending.promise);
   renderBrowser();
   const row = screen.getByRole("link", { name: /^Heal/ });
   fireEvent.click(row);
@@ -191,7 +191,7 @@ it("clears a loading selection and ignores its eventual response, restoring resu
   fireEvent.click(screen.getByRole("button", { name: "Clear selection" }));
   expect(screen.queryByRole("button", { name: "Clear selection" })).toBeNull();
   await waitFor(() => expect(row).toHaveFocus());
-  await act(async () => finish(detailFixture("spells:heal", "Heal")));
+  await act(async () => pending.resolve(detailFixture("spells:heal", "Heal")));
   expect(screen.queryByRole("heading", { name: "Heal" })).toBeNull();
   expect(screen.getByText("Select a record")).toBeVisible();
 });
@@ -201,20 +201,15 @@ it("keeps Open full page out of the toolbar while switching to an uncached resul
   renderBrowser();
   fireEvent.click(screen.getByRole("link", { name: /^Heal/ }));
   await screen.findByRole("link", { name: "Open full page" });
-  let finish!: (detail: RecordDetailView) => void;
-  getDetail.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
+  const pending = deferred<RecordDetailView>();
+  getDetail.mockReturnValueOnce(pending.promise);
   fireEvent.click(screen.getByRole("link", { name: /^Ghoul/ }));
   await waitFor(() => expect(getDetail).toHaveBeenCalledTimes(2));
   const toolbar = document.querySelector(".reference-browser__toolbar")!;
   expect(
     within(toolbar as HTMLElement).queryByRole("link", { name: "Open full page" }),
   ).toBeNull();
-  await act(async () => finish(detailFixture("actors:ghoul", "Ghoul")));
+  await act(async () => pending.resolve(detailFixture("actors:ghoul", "Ghoul")));
   const heading = await screen.findByRole("heading", { name: "Ghoul" });
   expect(
     within(heading.closest("header")!).getByRole("link", { name: "Open full page" }),
@@ -222,6 +217,7 @@ it("keeps Open full page out of the toolbar while switching to an uncached resul
 });
 
 it("groups full-page navigation with Explore and describes it on keyboard focus", async () => {
+  vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true });
   getDetail.mockResolvedValue(detailFixture("spells:heal", "Heal"));
   renderBrowser();
   fireEvent.click(screen.getByRole("link", { name: /^Heal/ }));
@@ -388,7 +384,6 @@ it.each([
       geometry?.restore();
       cleanup();
       client.clear();
-      vi.restoreAllMocks();
     }
   },
 );
@@ -529,7 +524,14 @@ it.each(["hidden", "navigation"])(
         </QueryClientProvider>
       </StrictMode>
     );
-    const view = render(tree(true), { wrapper: RouterTestContext });
+    const router = createAtlasRouter(
+      createMemoryHistory({ initialEntries: ["/search"] }),
+    );
+    const view = render(tree(true), {
+      wrapper: ({ children }) => (
+        <RouterTestContext router={router}>{children}</RouterTestContext>
+      ),
+    });
     fireEvent.click(screen.getByRole("link", { name: /^Heal/ }));
     await screen.findByRole("heading", { name: "Heal" });
     const list = view.container.querySelector<HTMLElement>(
@@ -546,21 +548,24 @@ it.each(["hidden", "navigation"])(
     let expectedReader = 400;
     for (let cycle = 0; cycle < 2; cycle++) {
       if (source === "navigation") {
-        const unsubscribe = atlasRouter.subscribe("onBeforeNavigate", () => {
+        const unsubscribe = router.subscribe("onBeforeNavigate", () => {
           list.scrollTop = 0;
           reader.scrollTop = 0;
           fireEvent.scroll(list);
           fireEvent.scroll(reader);
         });
-        await act(async () =>
-          atlasRouter.navigate({ to: cycle === 0 ? "/lists" : "/encounters" }),
-        );
-        unsubscribe();
+        try {
+          await act(async () =>
+            router.navigate({ to: cycle === 0 ? "/lists" : "/encounters" }),
+          );
+        } finally {
+          unsubscribe();
+        }
         // This harness omits Router's Transitioner; deliver its public settled event.
         act(() =>
-          atlasRouter.emit({
+          router.emit({
             type: "onResolved",
-            toLocation: atlasRouter.latestLocation,
+            toLocation: router.latestLocation,
             pathChanged: true,
             hrefChanged: true,
             hashChanged: false,
@@ -599,7 +604,14 @@ it.each([true, false])(
       readReaderFocus: vi.fn(),
       saveReaderFocus: vi.fn(),
     };
-    renderBrowser(positions);
+    const router = createAtlasRouter(
+      createMemoryHistory({ initialEntries: ["/search"] }),
+    );
+    render(
+      <RouterContextProvider router={router}>
+        <Harness positions={positions} />
+      </RouterContextProvider>,
+    );
     fireEvent.click(screen.getByRole("link", { name: /Ghoul/ }));
     await waitFor(() => expect(getDetail).toHaveBeenCalledTimes(1));
     const list = document.querySelector(".reference-results__scroll")!;
@@ -608,10 +620,10 @@ it.each([true, false])(
     reader.scrollTop = 400;
     // Mount the transition listener only for this navigation. The isolated
     // reader doesn't own an initial route load or an application shell.
-    const unsubscribe = atlasRouter.history.subscribe(() => void atlasRouter.load());
+    const unsubscribe = router.history.subscribe(() => void router.load());
     try {
       await act(async () => {
-        await atlasRouter.navigate({ to: "/lists" });
+        await router.navigate({ to: "/lists" });
       });
     } finally {
       unsubscribe();
@@ -879,7 +891,8 @@ it("hides reader match context without refetching or replacing the selected docu
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("link", { name: /^Ghoul/ }));
-  expect(await screen.findByRole("heading", { name: "Ghoul" })).toBeVisible();
+  const heading = await screen.findByRole("heading", { name: "Ghoul" });
+  expect(heading).toBeVisible();
   expect(await screen.findByRole("region", { name: "Search matches" })).toBeVisible();
   const calls = getDetail.mock.calls.length;
   view.rerender(
@@ -887,7 +900,8 @@ it("hides reader match context without refetching or replacing the selected docu
       <Harness matchDisplay="hidden" />
     </QueryClientProvider>,
   );
-  expect(screen.getByRole("heading", { name: "Ghoul" })).toBeVisible();
+  expect(screen.getByRole("heading", { name: "Ghoul" })).toBe(heading);
+  expect(heading).toBeVisible();
   expect(screen.queryByRole("region", { name: "Search matches" })).toBeNull();
   expect(screen.queryByRole("region", { name: "Similarity comparison" })).toBeNull();
   expect(getDetail).toHaveBeenCalledTimes(calls);

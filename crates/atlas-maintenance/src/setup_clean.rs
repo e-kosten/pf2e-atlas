@@ -218,6 +218,21 @@ mod tests {
             fs::write(&paths.index_path, "saved state").unwrap();
             let backup = target.join("workspace.sqlite.upgrade-backup.sqlite");
             fs::write(&backup, "backup").unwrap();
+            let refused = |report: SetupCleanReport| {
+                assert_eq!(report.targets.len(), 1);
+                let result = &report.targets[0];
+                assert_eq!(result.status, SetupCleanTargetStatus::Failed);
+                assert!(
+                    result
+                        .reason
+                        .as_deref()
+                        .unwrap()
+                        .contains("configured workspace path"),
+                    "{:?}",
+                    result.reason
+                );
+                assert_eq!(fs::read_to_string(&backup).unwrap(), "backup");
+            };
             for check in [true, false] {
                 let report = clean_setup(
                     &paths,
@@ -227,12 +242,11 @@ mod tests {
                         check,
                     },
                 );
-                assert_eq!(report.targets[0].status, SetupCleanTargetStatus::Failed);
+                refused(report);
                 assert_eq!(
                     fs::read_to_string(&paths.index_path).unwrap(),
                     "saved state"
                 );
-                assert_eq!(fs::read_to_string(&backup).unwrap(), "backup");
             }
             // Even if only sidecars remain, the directory cannot be removed.
             fs::remove_file(&paths.index_path).unwrap();
@@ -244,8 +258,7 @@ mod tests {
                     check: false,
                 },
             );
-            assert_eq!(report.targets[0].status, SetupCleanTargetStatus::Failed);
-            assert!(backup.exists());
+            refused(report);
         }
     }
 
@@ -305,6 +318,11 @@ mod tests {
         let target = relative.join("cache");
         let workspace = relative.join("cache/not-created/state.sqlite");
         assert!(ensure_workspace_outside_target(&target, &workspace).is_err());
+        assert!(
+            ensure_workspace_outside_target(&target, &relative.join("elsewhere/state.sqlite"))
+                .is_ok()
+        );
+        assert!(!dir.path().join("elsewhere").exists());
         assert!(!dir.path().join("cache").exists());
     }
 

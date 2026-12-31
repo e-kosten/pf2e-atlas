@@ -13,19 +13,6 @@ import { RouterTestContext } from "../../test/router";
 import { RecordDetailPane } from "./RecordDetailPane";
 
 describe("RecordDetailPane", () => {
-  it("wraps record presentation with a detail panel", () => {
-    const { container } = render(
-      <RecordDetailPane
-        detail={recordDetailFixture()}
-        loading={false}
-        onReference={vi.fn()}
-      />,
-    );
-
-    expect(container.querySelector(".detail-panel")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Dirge of Doom" })).toBeInTheDocument();
-  });
-
   it("keeps routine remaster context in a non-exploring reader by default", () => {
     const detail = recordDetailFixture();
     detail.remaster_relationships = {
@@ -64,8 +51,12 @@ describe("RecordDetailPane", () => {
   it("keeps valid content while refreshing and exposes a local retry after failure", () => {
     const onRetry = vi.fn();
     const props = { detail: recordDetailFixture(), onReference: vi.fn(), onRetry };
-    const view = render(<RecordDetailPane {...props} loading />);
-    expect(screen.getByRole("heading", { name: "Dirge of Doom" })).toBeVisible();
+    const view = render(<RecordDetailPane {...props} loading={false} />);
+    const title = screen.getByRole("heading", { name: "Dirge of Doom" });
+    expect(view.container.querySelector(".detail-panel")).toContainElement(title);
+    view.rerender(<RecordDetailPane {...props} loading />);
+    expect(screen.getByRole("heading", { name: "Dirge of Doom" })).toBe(title);
+    expect(title).toBeVisible();
     expect(screen.getByLabelText("Updating record")).toBeInTheDocument();
     view.rerender(
       <RecordDetailPane

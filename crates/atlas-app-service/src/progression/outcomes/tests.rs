@@ -50,13 +50,10 @@ fn focused_substitute_names_the_only_qualifying_choice() {
         notes(&owner, p, terms, &None, &Records::new())
     };
     terms.availability = Some(Condition::Any(vec![branch("PF2E.TraitDivine")]));
-    assert_eq!(
-        show(&p, &terms),
-        [
-            "If you choose Divine and you’re already trained in Religion, you can choose Arcana instead."
-        ]
-    );
-    let expected = show(&p, &terms);
+    let expected = [
+        "If you choose Divine and you’re already trained in Religion, you can choose Arcana instead.",
+    ];
+    assert_eq!(show(&p, &terms), expected);
     let Condition::All(mut guards) = branch("PF2E.TraitDivine") else {
         unreachable!()
     };
@@ -143,8 +140,21 @@ fn only_suppress_an_activation_implied_by_the_exact_selection() {
         })
     };
     let alternatives = vec![choice(0, 0), choice(0, 1)];
-    assert!(Condition::Any(alternatives.clone()).implied_by(&outcome));
-    assert!(!Condition::All(alternatives).implied_by(&outcome));
+    let any = Condition::Any(alternatives.clone());
+    let all = Condition::All(alternatives);
+    let remaining = |guard: &Condition| {
+        remaining_condition(
+            guard,
+            &outcome,
+            GuardRole::Activation,
+            None,
+            &grants::Coverage::default(),
+        )
+    };
+    assert!(any.implied_by(&outcome));
+    assert_eq!(remaining(&any), None);
+    assert!(!all.implied_by(&outcome));
+    assert_eq!(remaining(&all), Some(choice(0, 0)));
     assert!(!choice(1, 1).implied_by(&outcome));
     assert!(!choice(0, 0).implied_by(&outcome));
 }

@@ -1,17 +1,15 @@
 use atlas_domain::ReorderPlacement;
-use std::fs;
-use std::path::PathBuf;
 
 use atlas_domain::RecordKey;
-use time::OffsetDateTime;
 
 use super::*;
+use crate::test_support::{assert_trigger, trace_statements};
 use crate::{LocalStateError, TestStore};
 
 #[test]
 fn list_slugs_replacements_and_membership_stay_within_the_owner()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-owner"))?;
+    let store = TestStore::temporary("saved-lists-owner")?;
     let mut connection = store.connection()?;
     let transaction = connection.transaction()?;
     transaction.execute(
@@ -85,23 +83,26 @@ fn list_slugs_replacements_and_membership_stay_within_the_owner()
     assert_eq!(second.list(true)?, vec![replaced.list]);
     assert_eq!(first.get_with_items("supplies")?.as_ref(), Some(&original));
 
-    let membership = second.bind_record_membership(&original.list.list_key)?;
-    let contains = membership.contains_sql(&transaction)?;
-    let count: i64 = transaction.query_row(
-        &format!("SELECT COUNT(*) FROM record_identity r WHERE {contains}"),
-        [],
-        |row| row.get(0),
-    )?;
-    assert_eq!(count, 0);
+    transaction.commit()?;
+    for (owner, expected) in [(1, 1), (2, 0)] {
+        let connection = store.connection()?;
+        let lists = SavedListsRead::from_connection(&connection, owner);
+        let membership = lists.bind_record_membership(&original.list.list_key)?;
+        let contains = membership.contains_sql(&connection)?;
+        let count: i64 = connection.query_row(
+            &format!("SELECT COUNT(*) FROM record_identity r WHERE {contains}"),
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(count, expected, "owner {owner}");
+    }
     Ok(())
 }
 
 #[test]
 fn directory_tag_reads_are_bounded_and_leave_item_counts_and_tag_order_intact()
 -> crate::LocalStateResult<()> {
-    use rusqlite::trace::{TraceEvent, TraceEventCodes};
-    thread_local! { static TAG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
-    let store = TestStore::open(temp_path("directory-tags"))?;
+    let store = TestStore::temporary("directory-tags")?;
     let mut connection = store.connection()?;
     for index in 0..20 {
         let slug = format!("list-{index}");
@@ -118,20 +119,16 @@ fn directory_tag_reads_are_bounded_and_leave_item_counts_and_tag_order_intact()
         })?;
         lists.add_resolved_item(&slug, resolved_item("actions:first", None, "First", None))?;
         if [0, 19].contains(&index) {
-            TAG_READS.set(0);
-            connection.trace_v2(
-                TraceEventCodes::SQLITE_TRACE_STMT,
-                Some(|event: TraceEvent<'_>| {
-                    if let TraceEvent::Stmt(_, sql) = event
-                        && sql.contains("saved_list_tags")
-                    {
-                        TAG_READS.set(TAG_READS.get() + 1);
-                    }
-                }),
-            )?;
-            let directory = SavedListsRead::from_connection(&connection, 1).list(false)?;
-            connection.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)?;
-            assert_eq!(TAG_READS.get(), 1);
+            let (directory, statements) = trace_statements(&mut connection, |connection| {
+                SavedListsRead::from_connection(connection, 1).list(false)
+            })?;
+            assert_eq!(
+                statements
+                    .iter()
+                    .filter(|sql| sql.contains("saved_list_tags"))
+                    .count(),
+                1
+            );
             assert_eq!(directory.len(), index + 1);
             for list in directory {
                 let i: usize = list.slug.trim_start_matches("list-").parse().unwrap();
@@ -149,7 +146,7 @@ fn directory_tag_reads_are_bounded_and_leave_item_counts_and_tag_order_intact()
 
 #[test]
 fn item_note_reads_only_the_selected_membership() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("single-item-note"))?;
+    let store = TestStore::temporary("single-item-note")?;
     let mut connection = store.connection()?;
     let transaction = connection.transaction()?;
     let lists = SavedListsWrite::from_connection(&transaction, 1);
@@ -187,7 +184,7 @@ fn item_note_reads_only_the_selected_membership() -> Result<(), Box<dyn std::err
 
 #[test]
 fn saved_lists_order_by_recent_changes_with_slug_ties() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-recency"))?;
+    let store = TestStore::temporary("saved-lists-recency")?;
     let mut connection = store.connection()?;
     let transaction = connection.transaction()?;
     let lists = SavedListsWrite::from_connection(&transaction, 1);
@@ -201,8 +198,8 @@ fn saved_lists_order_by_recent_changes_with_slug_ties() -> Result<(), Box<dyn st
         lists.add_resolved_item(slug, resolved_item("actions:first", None, "First", None))?;
     }
     transaction.execute_batch(
-        "UPDATE saved_lists SET updated_at='2026-01-01T00:00:00Z';
-         UPDATE saved_lists SET updated_at='2026-01-02T00:00:00Z' WHERE slug='middle';",
+        "UPDATE saved_lists SET updated_at='2000-01-01T00:00:00Z';
+         UPDATE saved_lists SET updated_at='2000-01-02T00:00:00Z' WHERE slug='middle';",
     )?;
     assert_eq!(
         lists
@@ -213,6 +210,14 @@ fn saved_lists_order_by_recent_changes_with_slug_ties() -> Result<(), Box<dyn st
         ["middle", "alpha", "zulu"]
     );
     lists.update_item_note("zulu", "actions:first", Some("Prepare this next"))?;
+    assert_eq!(
+        lists
+            .item_note("zulu", "actions:first")?
+            .unwrap()
+            .note
+            .as_deref(),
+        Some("Prepare this next")
+    );
     assert_eq!(
         lists
             .list(true)?
@@ -236,7 +241,7 @@ fn saved_lists_order_by_recent_changes_with_slug_ties() -> Result<(), Box<dyn st
 
 #[test]
 fn saved_lists_preserve_order_and_noop_duplicate_adds() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-order"))?;
+    let store = TestStore::temporary("saved-lists-order")?;
     let lists = store.saved_lists();
     lists.create(NewSavedList {
         slug: "undead-research".to_string(),
@@ -290,7 +295,7 @@ fn saved_lists_preserve_order_and_noop_duplicate_adds() -> Result<(), Box<dyn st
 #[test]
 fn failed_tag_insert_rolls_back_creation_and_metadata_replacement()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("tags-rollback"))?;
+    let store = TestStore::temporary("tags-rollback")?;
     let lists = store.saved_lists();
     let original = lists.create(NewSavedList {
         slug: "original".into(),
@@ -302,7 +307,7 @@ fn failed_tag_insert_rolls_back_creation_and_metadata_replacement()
         "CREATE TRIGGER reject_tag BEFORE INSERT ON saved_list_tags WHEN NEW.tag='reject'
          BEGIN SELECT RAISE(ABORT,'injected tag failure'); END;",
     )?;
-    assert!(
+    assert_trigger(
         lists
             .create(NewSavedList {
                 slug: "failed".into(),
@@ -310,10 +315,11 @@ fn failed_tag_insert_rolls_back_creation_and_metadata_replacement()
                 description: None,
                 tags: vec!["first".into(), "reject".into()],
             })
-            .is_err()
+            .unwrap_err(),
+        "injected tag failure",
     );
     assert!(lists.get("failed")?.is_none());
-    assert!(
+    assert_trigger(
         lists
             .update(UpdateSavedList {
                 list_key: original.list_key.clone(),
@@ -323,7 +329,8 @@ fn failed_tag_insert_rolls_back_creation_and_metadata_replacement()
                 tags: Some(vec!["first".into(), "reject".into()]),
                 archived: true,
             })
-            .is_err()
+            .unwrap_err(),
+        "injected tag failure",
     );
     assert_eq!(lists.get(&original.list_key)?, Some(original));
     assert!(lists.get("changed")?.is_none());
@@ -333,7 +340,7 @@ fn failed_tag_insert_rolls_back_creation_and_metadata_replacement()
 #[test]
 fn saved_list_reorders_persist_snapshots_and_contiguous_positions()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("list-reorder"))?;
+    let store = TestStore::temporary("list-reorder")?;
     let lists = store.saved_lists();
     let list = lists.import(ImportSavedList {
         slug: "ordered".into(),
@@ -367,7 +374,7 @@ fn saved_list_reorders_persist_snapshots_and_contiguous_positions()
             placement: ReorderPlacement::After,
         }
     )?);
-    let reopened = TestStore::open(store.path())?;
+    let reopened = store.reopen()?;
     let moved = reopened
         .saved_lists()
         .get_with_items("ordered")?
@@ -449,7 +456,7 @@ fn saved_list_reorders_persist_snapshots_and_contiguous_positions()
 #[test]
 fn signed_positions_survive_edits_at_both_integer_limits() -> Result<(), Box<dyn std::error::Error>>
 {
-    let store = TestStore::open(temp_path("signed-positions"))?;
+    let store = TestStore::temporary("signed-positions")?;
     let lists = store.saved_lists();
     let before = lists.import(ImportSavedList {
         slug: "signed".into(),
@@ -503,8 +510,20 @@ fn signed_positions_survive_edits_at_both_integer_limits() -> Result<(), Box<dyn
     lists.add_resolved_item("signed", resolved_item("actions:e", None, "E", None))?;
     let appended = lists.get_with_items("signed")?.unwrap();
     assert_eq!(appended.list.revision, moved.list.revision + 1);
-    assert_eq!(appended.items[4].position, 5);
-    assert_eq!(appended.items[4].record_key, "actions:e");
+    assert_eq!(
+        appended
+            .items
+            .iter()
+            .map(|i| (i.record_key.as_str(), i.position))
+            .collect::<Vec<_>>(),
+        [
+            ("actions:a", 1),
+            ("actions:b", 2),
+            ("actions:c", 3),
+            ("actions:d", 4),
+            ("actions:e", 5)
+        ]
+    );
     assert_eq!(appended.items[0].updated_at, moved.items[0].updated_at);
     Ok(())
 }
@@ -512,7 +531,7 @@ fn signed_positions_survive_edits_at_both_integer_limits() -> Result<(), Box<dyn
 #[test]
 fn failed_saved_list_reorder_rolls_back_inside_the_callers_transaction()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("list-reorder-rollback"))?;
+    let store = TestStore::temporary("list-reorder-rollback")?;
     let before = store.saved_lists().import(ImportSavedList {
         slug: "atomic".into(),
         name: "Atomic".into(),
@@ -533,7 +552,7 @@ fn failed_saved_list_reorder_rolls_back_inside_the_callers_transaction()
     connection.execute_batch("CREATE TRIGGER reject_position BEFORE UPDATE OF position ON saved_list_items WHEN NEW.position=2 BEGIN SELECT RAISE(ABORT,'injected reorder failure'); END;")?;
     let transaction = connection.transaction()?;
     let lists = SavedListsWrite::from_connection(&transaction, 1);
-    assert!(
+    assert_trigger(
         lists
             .reorder_item(
                 "atomic",
@@ -541,9 +560,10 @@ fn failed_saved_list_reorder_rolls_back_inside_the_callers_transaction()
                     record_key: "actions:third".into(),
                     target_record_key: "actions:first".into(),
                     placement: ReorderPlacement::Before,
-                }
+                },
             )
-            .is_err()
+            .unwrap_err(),
+        "injected reorder failure",
     );
     assert_eq!(lists.get_with_items("atomic")?.expect("list"), before);
     transaction.commit()?;
@@ -556,7 +576,7 @@ fn failed_saved_list_reorder_rolls_back_inside_the_callers_transaction()
 
 #[test]
 fn list_key_can_identify_saved_lists() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-key"))?;
+    let store = TestStore::temporary("saved-lists-key")?;
     let lists = store.saved_lists();
     let list = lists.create(NewSavedList {
         slug: "keyed-list".to_string(),
@@ -582,7 +602,7 @@ fn list_key_can_identify_saved_lists() -> Result<(), Box<dyn std::error::Error>>
 
 #[test]
 fn update_list_renames_and_edits_description_by_key() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-update"))?;
+    let store = TestStore::temporary("saved-lists-update")?;
     let lists = store.saved_lists();
     let list = lists.create(NewSavedList {
         slug: "old-name".to_string(),
@@ -594,6 +614,7 @@ fn update_list_renames_and_edits_description_by_key() -> Result<(), Box<dyn std:
             "finale".to_string(),
         ],
     })?;
+    assert_eq!(list.tags, ["finale", "story"]);
 
     let updated = lists
         .update(UpdateSavedList {
@@ -624,7 +645,7 @@ fn update_list_renames_and_edits_description_by_key() -> Result<(), Box<dyn std:
 
 #[test]
 fn update_list_rejects_duplicate_slug() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-update-conflict"))?;
+    let store = TestStore::temporary("saved-lists-update-conflict")?;
     let lists = store.saved_lists();
     let first = lists.create(NewSavedList {
         slug: "first".to_string(),
@@ -632,7 +653,7 @@ fn update_list_rejects_duplicate_slug() -> Result<(), Box<dyn std::error::Error>
         description: None,
         tags: vec![],
     })?;
-    lists.create(NewSavedList {
+    let second = lists.create(NewSavedList {
         slug: "second".to_string(),
         name: "Second".to_string(),
         description: None,
@@ -640,7 +661,7 @@ fn update_list_rejects_duplicate_slug() -> Result<(), Box<dyn std::error::Error>
     })?;
 
     let result = lists.update(UpdateSavedList {
-        list_key: first.list_key,
+        list_key: first.list_key.clone(),
         slug: "second".to_string(),
         name: "Conflict".to_string(),
         description: None,
@@ -648,12 +669,14 @@ fn update_list_rejects_duplicate_slug() -> Result<(), Box<dyn std::error::Error>
         archived: false,
     });
     assert!(matches!(result, Err(LocalStateError::ListAlreadyExists(_))));
+    assert_eq!(lists.get("first")?, Some(first));
+    assert_eq!(lists.get("second")?, Some(second));
     Ok(())
 }
 
 #[test]
 fn import_creates_saved_list_with_dense_positions() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-import-create"))?;
+    let store = TestStore::temporary("saved-lists-import-create")?;
     let imported = store.saved_lists().import(ImportSavedList {
         slug: "imported-prep".to_string(),
         name: "Imported Prep".to_string(),
@@ -686,7 +709,7 @@ fn import_creates_saved_list_with_dense_positions() -> Result<(), Box<dyn std::e
 #[test]
 fn name_conflict_preserves_the_target_of_a_rename_or_replacement()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-list-name-conflict"))?;
+    let store = TestStore::temporary("saved-list-name-conflict")?;
     let lists = store.saved_lists();
     let original = lists.import(ImportSavedList {
         slug: "original".into(),
@@ -742,16 +765,15 @@ fn name_conflict_preserves_the_target_of_a_rename_or_replacement()
 }
 
 #[test]
-fn import_requires_replace_for_existing_slug() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-import-conflict"))?;
+fn import_replace_updates_metadata_and_items() -> Result<(), Box<dyn std::error::Error>> {
+    let store = TestStore::temporary("saved-lists-import-replace")?;
     let lists = store.saved_lists();
-    lists.create(NewSavedList {
+    let existing = lists.create(NewSavedList {
         slug: "existing".to_string(),
         name: "Existing".to_string(),
-        description: None,
-        tags: vec![],
+        description: Some("Old".to_string()),
+        tags: vec!["old-tag".to_string()],
     })?;
-
     let result = lists.import(ImportSavedList {
         slug: "existing".to_string(),
         name: "Imported".to_string(),
@@ -762,19 +784,7 @@ fn import_requires_replace_for_existing_slug() -> Result<(), Box<dyn std::error:
     });
 
     assert!(matches!(result, Err(LocalStateError::ListAlreadyExists(_))));
-    Ok(())
-}
-
-#[test]
-fn import_replace_updates_metadata_and_items() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-import-replace"))?;
-    let lists = store.saved_lists();
-    let existing = lists.create(NewSavedList {
-        slug: "existing".to_string(),
-        name: "Existing".to_string(),
-        description: Some("Old".to_string()),
-        tags: vec!["old-tag".to_string()],
-    })?;
+    assert_eq!(lists.get("existing")?, Some(existing.clone()));
     lists.add_resolved_item(
         "existing",
         resolved_item("actions:old", None, "Old", Some("rule")),
@@ -802,12 +812,13 @@ fn import_replace_updates_metadata_and_items() -> Result<(), Box<dyn std::error:
     assert_eq!(imported.items[0].record_key, "actions:new");
     assert_eq!(imported.items[0].position, 1);
     assert_eq!(imported.items[0].note.as_deref(), Some("Note"));
+    assert_eq!(lists.get_with_items("existing")?, Some(imported));
     Ok(())
 }
 
 #[test]
 fn import_rejects_duplicate_record_keys() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-import-duplicates"))?;
+    let store = TestStore::temporary("saved-lists-import-duplicates")?;
     let result = store.saved_lists().import(ImportSavedList {
         slug: "duplicates".to_string(),
         name: "Duplicates".to_string(),
@@ -827,7 +838,7 @@ fn import_rejects_duplicate_record_keys() -> Result<(), Box<dyn std::error::Erro
 
 #[test]
 fn remove_item_compacts_positions() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-remove"))?;
+    let store = TestStore::temporary("saved-lists-remove")?;
     let lists = store.saved_lists();
     lists.create(NewSavedList {
         slug: "test-list".to_string(),
@@ -853,7 +864,7 @@ fn remove_item_compacts_positions() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn invalid_slugs_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-slug"))?;
+    let store = TestStore::temporary("saved-lists-slug")?;
     let result = store.saved_lists().create(NewSavedList {
         slug: "Bad Slug".to_string(),
         name: "Bad".to_string(),
@@ -866,7 +877,7 @@ fn invalid_slugs_are_rejected() -> Result<(), Box<dyn std::error::Error>> {
 
 #[test]
 fn invalid_record_keys_are_rejected_on_remove() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("saved-lists-record-key"))?;
+    let store = TestStore::temporary("saved-lists-record-key")?;
     let lists = store.saved_lists();
     lists.create(NewSavedList {
         slug: "test-list".to_string(),
@@ -902,6 +913,7 @@ fn hydrated_item_projection_marks_active_and_unresolved_rows() {
     assert_eq!(active.position, 1);
     assert_eq!(active.note.as_deref(), Some("note"));
     assert_eq!(active.snapshot.title, "First Snapshot");
+    assert_eq!(active.snapshot.kind.as_deref(), Some("rule"));
 
     let unresolved = hydrate_saved_list_item::<&str>(
         SavedListItem {
@@ -919,6 +931,9 @@ fn hydrated_item_projection_marks_active_and_unresolved_rows() {
     assert_eq!(unresolved.record, None);
     assert_eq!(unresolved.record_key, "actions:missing");
     assert_eq!(unresolved.snapshot.title, "Missing Snapshot");
+    assert_eq!(unresolved.position, 2);
+    assert_eq!(unresolved.note, None);
+    assert_eq!(unresolved.snapshot.kind, None);
 }
 
 fn resolved_item(
@@ -947,15 +962,4 @@ fn imported_item(
         record_title_snapshot: title_snapshot.to_string(),
         record_kind_snapshot: kind_snapshot.map(str::to_string),
     }
-}
-
-fn temp_path(name: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!(
-        "atlas-local-state-{name}-{}-{}.sqlite",
-        std::process::id(),
-        OffsetDateTime::now_utc().unix_timestamp_nanos()
-    ));
-    let _ = fs::remove_file(&path);
-    path
 }

@@ -9,6 +9,7 @@ import {
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ConfigProvider, Grid } from "antd";
 import { useState, type ComponentProps, type ReactElement } from "react";
+import { RouterTestContext } from "../../test/router";
 import { AtlasApiError } from "../../api/atlasApi";
 import { CommonChoicePicker } from "./FilterChoicePicker";
 import { editorFixture, fieldFixture } from "../../test/fixtures";
@@ -131,7 +132,9 @@ function picker({
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <Harness />
+        <RouterTestContext>
+          <Harness />
+        </RouterTestContext>
       </QueryClientProvider>
     </ConfigProvider>,
   );
@@ -186,22 +189,29 @@ describe("compact common choice picker", () => {
   });
   afterEach(() => vi.restoreAllMocks());
   it("loads counts only for the open picker and permits selecting zero-match choices", async () => {
-    picker({ withCounts: true });
+    const change = picker({ withCounts: true });
     expect(api.discoverFilterCounts).not.toHaveBeenCalled();
     open();
     expect(await screen.findByLabelText("4 matching records")).toBeInTheDocument();
     expect(screen.getByLabelText("0 matching records")).toHaveTextContent(/^0$/);
-    expect(
-      screen.getByRole("button", {
-        name: "Traits: Cold, neutral; activate to include",
-      }),
-    ).toBeEnabled();
+    const cold = screen.getByRole("button", {
+      name: "Traits: Cold, neutral; activate to include",
+    });
+    expect(cold).toBeEnabled();
     expect(
       screen.getByRole("button", {
         name: "Traits: Magical, neutral; activate to include",
       }),
     ).toBeEnabled();
     expect(api.discoverFilterCounts).toHaveBeenCalledTimes(1);
+    fireEvent.click(cold);
+    expect(change).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        kind: "set_match",
+        op: "includes_any",
+        values: ["cold"],
+      }),
+    );
     fireEvent.keyDown(screen.getByRole("textbox", { name: "Search traits choices" }), {
       key: "Escape",
     });
@@ -445,14 +455,14 @@ describe("compact common choice picker", () => {
   });
   it("shows only active selections when closed and keeps searched catalog rows in order through edits", async () => {
     const change = picker();
-    expect(screen.queryByText("fire")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^fire$/i)).not.toBeInTheDocument();
     expect(api.discoverFilterValues).not.toHaveBeenCalled();
     open();
     const menu = screen.getByRole("dialog", { name: "Traits choices" });
     const search = within(menu).getByRole("textbox", { name: "Search traits choices" });
     await waitFor(() => expect(search).toHaveFocus());
     fireEvent.change(search, { target: { value: "fi" } });
-    expect(within(menu).queryByText("cold")).not.toBeInTheDocument();
+    expect(within(menu).queryByText(/^cold$/i)).not.toBeInTheDocument();
     const row = within(menu).getByRole("button", {
       name: "Traits: Fire, neutral; activate to include",
     });
@@ -496,7 +506,7 @@ describe("compact common choice picker", () => {
       name: "Remove excluded Fire from Traits",
     });
     expect(remove).toHaveTextContent("Fire");
-    expect(screen.queryByText("cold")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^cold$/i)).not.toBeInTheDocument();
     fireEvent.click(remove);
     expect(change).toHaveBeenLastCalledWith(null);
   });
@@ -510,6 +520,9 @@ describe("compact common choice picker", () => {
         values: ["absent-selected"],
       },
     });
+    expect(
+      screen.getByRole("button", { name: /Remove .*absent-selected/i }),
+    ).toBeVisible();
     open();
     const row = screen.getByRole("button", {
       name: "Traits: Absent-selected, included; activate to exclude",
@@ -527,12 +540,12 @@ describe("compact common choice picker", () => {
       ),
     );
     expect(
-      screen.queryByRole("button", { name: /Remove .*absent-selected/ }),
+      screen.queryByRole("button", { name: /Remove .*absent-selected/i }),
     ).not.toBeInTheDocument();
     fireEvent.keyDown(row, { key: "Escape" });
     open();
     expect(
-      screen.queryByRole("button", { name: /Traits: absent-selected/ }),
+      screen.queryByRole("button", { name: /Traits: absent-selected/i }),
     ).not.toBeInTheDocument();
   });
   it("uses bounded server search/page requests in the saved-list scope while retaining absent selections", async () => {
@@ -634,8 +647,7 @@ describe("compact common choice picker", () => {
     });
     const names = () =>
       within(menu)
-        .getAllByRole("button")
-        .filter((button) => button.classList.contains("common-choice-row"))
+        .getAllByRole("button", { name: /^Traits:/ })
         .map((button) => button.textContent);
     expect(names()).toEqual(["Second-page", "Cold", "Fire"]);
     retained.focus();

@@ -87,6 +87,7 @@ fn retained_v7_reference_data_reuses_sources_layouts_and_native_values() {
             )
             .unwrap();
         native = native_snapshot(write.connection());
+        assert!(!native.is_empty());
         key = write
             .connection()
             .query_row("SELECT workspace_key FROM workspace", [], |r| {
@@ -120,20 +121,14 @@ fn retained_v7_reference_data_reuses_sources_layouts_and_native_values() {
         .map(|r| r.record.key())
         .collect::<Vec<_>>();
     assert_eq!(reuse.identities().unwrap().len(), input.records.len());
-    assert!(
-        reuse
-            .read_admissions(&keys)
-            .unwrap()
-            .iter()
-            .all(Option::is_some)
-    );
-    assert!(
-        reuse
-            .read_records(&keys)
-            .unwrap()
-            .iter()
-            .all(Option::is_some)
-    );
+    let admissions = reuse.read_admissions(&keys).unwrap();
+    let records = reuse.read_records(&keys).unwrap();
+    assert_eq!(admissions.len(), keys.len());
+    assert_eq!(records.len(), keys.len());
+    for (i, key) in keys.iter().enumerate() {
+        assert_eq!(admissions[i].as_ref().unwrap().record.key(), *key);
+        assert_eq!(records[i].as_ref().unwrap().record.key(), *key);
+    }
     assert!(
         reuse
             .preparation_matches(&input.context.preparation_sha256().unwrap())

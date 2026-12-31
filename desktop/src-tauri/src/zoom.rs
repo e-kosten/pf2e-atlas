@@ -117,7 +117,9 @@ mod tests {
         assert_eq!(read(&path), 125);
         save(&path, 90).unwrap();
         assert_eq!(read(&path), 90);
-        fs::write(&path, "500").unwrap();
-        assert_eq!(read(&path), 100);
+        for invalid in ["500", "123", "malformed"] {
+            fs::write(&path, invalid).unwrap();
+            assert_eq!(read(&path), 100, "{invalid}");
+        }
     }
 }

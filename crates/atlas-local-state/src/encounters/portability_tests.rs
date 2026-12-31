@@ -27,7 +27,7 @@ fn restore_reserves_deleted_condition_ids_and_preserves_creation_baseline()
     )?;
     let mut document = EncountersRead::from_connection(&source_db, 1).export_document("test")?;
     let bytes = document.encode()?;
-    let target = TestStore::open(temp_path("import-condition-history"))?;
+    let target = TestStore::temporary("import-condition-history")?;
     let mut db = target.connection()?;
     let tx = db.transaction()?;
     let writer = EncountersWrite::from_connection(&tx, 1);
@@ -77,7 +77,7 @@ fn import_failure_leaves_no_identity_or_encounter_and_can_be_retried() -> crate:
     let bytes = EncountersRead::from_connection(&source_db, 1)
         .export_document("test")?
         .encode()?;
-    let target = TestStore::open(temp_path("import-rollback"))?;
+    let target = TestStore::temporary("import-rollback")?;
     let mut db = target.connection()?;
     let tx = db.transaction()?;
     tx.execute_batch(
@@ -85,10 +85,12 @@ fn import_failure_leaves_no_identity_or_encounter_and_can_be_retried() -> crate:
         BEGIN SELECT RAISE(ABORT, 'injected portability failure'); END;",
     )?;
     let writer = EncountersWrite::from_connection(&tx, 1);
+    let error = writer
+        .import_document(EncounterDocument::read(bytes.as_slice())?, None)
+        .unwrap_err();
     assert!(
-        writer
-            .import_document(EncounterDocument::read(bytes.as_slice())?, None)
-            .is_err()
+        error.to_string().contains("injected portability failure"),
+        "{error}"
     );
     assert!(writer.list()?.is_empty());
     assert_eq!(
@@ -99,6 +101,7 @@ fn import_failure_leaves_no_identity_or_encounter_and_can_be_retried() -> crate:
     tx.execute_batch("DROP TRIGGER reject_baseline;")?;
     writer.import_document(EncounterDocument::read(bytes.as_slice())?, None)?;
     tx.commit()?;
+    assert!(target.encounters().get_with_participants("test")?.is_some());
     Ok(())
 }
 
@@ -115,7 +118,19 @@ fn rejects_out_of_range_order_before_creating_a_copy() -> crate::LocalStateResul
     let mut json: serde_json::Value = serde_json::from_slice(&bytes)?;
     json["snapshot"]["participants"][0]["initiative_order"] = i64::MAX.into();
     let malformed = serde_json::to_vec(&json)?;
-    assert!(EncounterDocument::read(malformed.as_slice()).is_err());
+    let error = EncounterDocument::read(malformed.as_slice()).unwrap_err();
+    assert!(
+        error.to_string().contains("invalid saved participant"),
+        "{error}"
+    );
+    let direct: EncounterDocument = serde_json::from_slice(&malformed)?;
+    let error = writer
+        .import_document(direct, Some("copy".into()))
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("invalid saved participant"),
+        "{error}"
+    );
     assert_eq!(writer.list()?.len(), 1);
     Ok(())
 }
@@ -158,8 +173,14 @@ fn tagged_encounter_copy_uses_v5_and_untagged_export_keeps_the_v4_shape()
         let mut bad = value.clone();
         bad["version"] = version.into();
         bad["tags"] = serde_json::json!(tags);
-        assert!(EncounterDocument::read(serde_json::to_vec(&bad)?.as_slice()).is_err());
+        assert!(
+            EncounterDocument::read(serde_json::to_vec(&bad)?.as_slice()).is_err(),
+            "v{version} tags={tags:?}"
+        );
     }
+    let mut missing_tags = old;
+    missing_tags["version"] = 5.into();
+    assert!(EncounterDocument::read(missing_tags.to_string().as_bytes()).is_err());
     Ok(())
 }
 
@@ -279,15 +300,14 @@ fn copy_remaps_pending_decisions_and_preserves_source_bound_receipts() -> crate:
         .unwrap();
     assert_eq!(recovered.encounter_key, *copy_key);
     assert_eq!(recovered.pending, saved);
-    assert!(
-        writer
-            .condition_event_receipt(
-                copy_key,
-                "original",
-                &serde_json::json!({"action":"different"})
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        writer.condition_event_receipt(
+            copy_key,
+            "original",
+            &serde_json::json!({"action":"different"})
+        ),
+        Err(crate::LocalStateError::InvalidRollRequest(_))
+    ));
     assert_eq!(
         writer
             .participant_baseline(participant_key)?
@@ -384,6 +404,7 @@ fn record_additions_are_scoped_to_the_owner_and_canonical_key() -> crate::LocalS
     let key = local.get("test")?.unwrap().encounter_key;
     let intent = serde_json::json!({"record_ref":"goblin"});
     local.save_record_addition_receipt(&key, "batch", &intent)?;
+    assert!(local.record_addition_committed(&key, "batch", &intent)?);
     for wrong in [
         foreign.record_addition_committed(&key, "batch", &intent),
         local.record_addition_committed("test", "batch", &intent),
@@ -438,7 +459,7 @@ fn creation_receipts_remain_with_the_owner_after_copy_and_deletion() -> crate::L
 fn legacy_encounter_import_maps_each_saved_phase_and_exports_v4() -> crate::LocalStateResult<()> {
     let fixture: serde_json::Value =
         serde_json::from_str(include_str!("../../tests/fixtures/encounter-v1.json"))?;
-    let target = TestStore::open(temp_path("legacy-archive-membership"))?;
+    let target = TestStore::temporary("legacy-archive-membership")?;
     let mut db = target.connection()?;
     let tx = db.transaction()?;
     let writer = EncountersWrite::from_connection(&tx, 1);
@@ -458,12 +479,13 @@ fn legacy_encounter_import_maps_each_saved_phase_and_exports_v4() -> crate::Loca
             )?;
             assert_eq!(new["version"], 4);
             let frozen = new.pointer("/outgoing/turn/snapshot/encounter").unwrap();
-            assert_eq!(frozen["archived"], false);
             assert_eq!(frozen["revision"], 6);
-            for path in ["/snapshot/encounter", "/outgoing/turn/snapshot/encounter"] {
-                let root = new.pointer(path).unwrap();
+            for (root, archived) in [
+                (&new["snapshot"]["encounter"], phase == "archived"),
+                (frozen, false),
+            ] {
                 assert!(root.get("status").is_none());
-                assert!(root["archived"].is_boolean());
+                assert_eq!(root["archived"], archived, "v{version} {phase}");
             }
         }
     }
@@ -485,13 +507,31 @@ fn encounter_file_version_requires_matching_live_and_frozen_archive_fields() {
             let root = value.pointer_mut(path).unwrap().as_object_mut().unwrap();
             root.remove("status");
             root.extend(replacement.as_object().unwrap().clone());
-            assert!(EncounterDocument::read(value.to_string().as_bytes()).is_err());
+            assert!(
+                EncounterDocument::read(value.to_string().as_bytes()).is_err(),
+                "{path} {replacement}"
+            );
         }
     }
-    let mut value = document;
     for version in [3, 4] {
-        value["version"] = version.into();
-        assert!(EncounterDocument::read(value.to_string().as_bytes()).is_err());
+        for upgraded in [
+            None,
+            Some("/snapshot/encounter"),
+            Some("/outgoing/turn/snapshot/encounter"),
+        ] {
+            let mut value = document.clone();
+            value["version"] = version.into();
+            if let Some(path) = upgraded {
+                let root = value.pointer_mut(path).unwrap().as_object_mut().unwrap();
+                root.remove("status");
+                root.insert("archived".into(), false.into());
+            }
+            let error = EncounterDocument::read(value.to_string().as_bytes()).unwrap_err();
+            assert!(
+                error.to_string().contains("archive membership"),
+                "v{version} upgraded={upgraded:?} {error}"
+            );
+        }
     }
 }
 
@@ -548,9 +588,16 @@ fn encounter_fingerprints_cover_live_and_frozen_notes_and_reject_unrelated_recor
     assert_eq!(encoded["version"], 4);
     assert_eq!(encoded["record_sources"], sources);
 
-    for invalid_key in ["spells:unrelated", "spells:frozen"] {
+    for (invalid_key, expected) in [
+        ("spells:unrelated", "no matching encounter record"),
+        ("spells:frozen", "duplicate reference fingerprint"),
+    ] {
         value["record_sources"][0]["record_key"] = invalid_key.into();
-        assert!(EncounterDocument::read(value.to_string().as_bytes()).is_err());
+        let error = EncounterDocument::read(value.to_string().as_bytes()).unwrap_err();
+        assert!(
+            error.to_string().contains(expected),
+            "{invalid_key} {error}"
+        );
     }
     Ok(())
 }
@@ -559,7 +606,7 @@ fn encounter_fingerprints_cover_live_and_frozen_notes_and_reject_unrelated_recor
 fn direct_document_encode_and_import_check_the_declared_membership_version()
 -> crate::LocalStateResult<()> {
     let fixture = include_str!("../../tests/fixtures/encounter-v1.json");
-    let target = TestStore::open(temp_path("direct-document-membership"))?;
+    let target = TestStore::temporary("direct-document-membership")?;
     let mut db = target.connection()?;
     let tx = db.transaction()?;
     let writer = EncountersWrite::from_connection(&tx, 1);

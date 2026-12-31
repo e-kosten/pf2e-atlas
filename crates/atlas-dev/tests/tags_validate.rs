@@ -21,6 +21,7 @@ fn tags_validate_json_reports_valid_corpus_counts() -> Result<(), Box<dyn std::e
     assert!(output.status.success());
     let actual = parse_ok_data(&output)?;
     assert_eq!(actual["valid"], true);
+    assert!(actual.get("errors").is_none());
     assert_eq!(actual["catalog_tags"], 3);
     assert_eq!(actual["assignment_records"], 3);
     assert_eq!(actual["assigned_tags"], 2);
@@ -39,12 +40,19 @@ fn tags_validate_human_output_reports_valid_corpus_counts() -> Result<(), Box<dy
 
     assert!(output.status.success());
     let stdout = String::from_utf8(output.stdout)?;
-    assert!(stdout.contains("Tag corpus valid"));
-    assert!(stdout.contains("Catalog tags: 3"));
-    assert!(stdout.contains("Assignment records: 3"));
-    assert!(stdout.contains("Assigned tags: 2"));
-    assert!(stdout.contains("Reviewed empty records: 1"));
-    assert!(stdout.contains("Ontology suggestions: 1"));
+    for line in [
+        "Tag corpus valid",
+        "Catalog tags: 3",
+        "Assignment records: 3",
+        "Assigned tags: 2",
+        "Reviewed empty records: 1",
+        "Ontology suggestions: 1",
+    ] {
+        assert!(
+            stdout.lines().any(|actual| actual == line),
+            "missing {line} in {stdout}"
+        );
+    }
     Ok(())
 }
 
@@ -63,7 +71,7 @@ fn tags_validate_json_reports_invalid_corpus() -> Result<(), Box<dyn std::error:
         actual["errors"][0]
             .as_str()
             .expect("message is string")
-            .contains("unknown tag")
+            .contains("unknown tag `exploration.environment.aquatic`")
     );
     Ok(())
 }

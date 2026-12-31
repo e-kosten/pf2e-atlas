@@ -54,13 +54,27 @@ function setup(
     await waitFor(() =>
       expect(onPreview).toHaveBeenLastCalledWith(
         "actor",
-        expect.objectContaining({ parameters: expectedParameters }),
+        expect.objectContaining({
+          condition_id: 7,
+          expected_encounter_revision: 4,
+          parameters: expectedParameters,
+        }),
       ),
     );
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
     );
     fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await waitFor(() =>
+      expect(onUpdate).toHaveBeenCalledExactlyOnceWith(
+        "actor",
+        expect.objectContaining({
+          condition_id: 7,
+          expected_encounter_revision: 4,
+          parameters: expectedParameters,
+        }),
+      ),
+    );
   };
   render(
     <EncounterConditionControls
@@ -103,33 +117,19 @@ it("edits typed recovery behavior and floor while preserving the source conditio
     kind: "frightened",
     recovery: { kind: "end_turn", minimum: 2 },
   });
-  await waitFor(() =>
-    expect(onUpdate).toHaveBeenCalledWith(
-      "actor",
-      expect.objectContaining({
-        parameters: { kind: "frightened", recovery: { kind: "end_turn", minimum: 2 } },
-      }),
-    ),
-  );
+
   expect(onUpdate.mock.calls[0][1]).not.toHaveProperty("value");
 });
 it("retains a failed typed broken-threshold draft without deriving it from HP", async () => {
-  const { onUpdate, applyWhenPreviewed } = setup(
-    { kind: "broken", threshold: 6 },
-    "broken",
-  );
+  const { applyWhenPreviewed } = setup({ kind: "broken", threshold: 6 }, "broken");
   const threshold = await screen.findByRole("spinbutton", { name: "Broken threshold" });
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
   );
   fireEvent.change(threshold, { target: { value: "8" } });
   await applyWhenPreviewed({ kind: "broken", threshold: 8 });
-  await waitFor(() =>
-    expect(onUpdate).toHaveBeenCalledWith(
-      "actor",
-      expect.objectContaining({ parameters: { kind: "broken", threshold: 8 } }),
-    ),
-  );
+
+  expect(screen.getByRole("spinbutton", { name: "Broken threshold" })).toBe(threshold);
   expect(threshold).toHaveValue("8");
 });
 
@@ -145,7 +145,7 @@ it("uses the decrement remove action at one without a zero draft", async () => {
 });
 
 it("keeps waking normal unless the source restricts it", async () => {
-  const { onUpdate, applyWhenPreviewed } = setup(
+  const { applyWhenPreviewed } = setup(
     { kind: "unconscious", waking: "normal" },
     "unconscious",
   );
@@ -158,12 +158,4 @@ it("keeps waking normal unless the source restricts it", async () => {
   );
   fireEvent.click(restriction);
   await applyWhenPreviewed({ kind: "unconscious", waking: "source_controlled" });
-  await waitFor(() =>
-    expect(onUpdate).toHaveBeenCalledWith(
-      "actor",
-      expect.objectContaining({
-        parameters: { kind: "unconscious", waking: "source_controlled" },
-      }),
-    ),
-  );
 });

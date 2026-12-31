@@ -4,7 +4,7 @@ use atlas_record::progression::{
     decisions::{Decision, Faith, FaithKind, Member},
     skill_rank_subject_key,
 };
-use atlas_search::test_support::{input, open_input_fixture, record};
+use atlas_search::test_support::record;
 use serde_json::json;
 
 fn id(s: &str) -> RecordKey {
@@ -46,19 +46,23 @@ fn prepare(
     atlas_search::AtlasRetrievalService,
     atlas_search::test_support::FixtureArtifact,
 ) {
-    let mut fixture = input(
+    super::super::open_graph_fixture(
         records
             .into_iter()
             .map(|(pack, value)| record(pack, "Item", value))
             .collect(),
-        false,
+    )
+}
+
+#[track_caller]
+fn assert_invalid(projection: &ChoiceProjection<'_>, request: &ProgressionSubjectRequest) {
+    assert_eq!(
+        subject(projection, request)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
-    fixture.context.reference_preparation = Some(super::super::graph_preparation());
-    let hash = fixture.context.preparation_sha256().unwrap();
-    for entry in &mut fixture.records {
-        entry.preparation_context_hash.clone_from(&hash)
-    }
-    open_input_fixture(fixture).unwrap()
 }
 
 fn decision(choice: Option<BuildChoice>, mode: Terms) -> Decision {
@@ -113,7 +117,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             },
         )
     };
-    assert!(subject(&projection, &restricted(None)).is_err());
+    assert_invalid(&projection, &restricted(None));
     let general = request(&follows(), Binding::default());
     let (_, _, unverified) = overview(&projection, &general);
     assert_eq!(unverified.dependents.len(), 1);
@@ -203,7 +207,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             ..Default::default()
         },
     );
-    assert!(subject(&projection, &invalid_provider).is_err());
+    assert_invalid(&projection, &invalid_provider);
     for direction in [
         ProgressionPathDirection::Incoming,
         ProgressionPathDirection::Outgoing,
@@ -213,10 +217,10 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             offset: 0,
             scope: None,
         };
-        assert!(subject(&projection, &invalid_provider).is_err());
+        assert_invalid(&projection, &invalid_provider);
     }
     assert_eq!(all.dependents.len(), 2);
-    assert!(subject(&projection, &restricted(Some(pantheon.clone()))).is_err());
+    assert_invalid(&projection, &restricted(Some(pantheon.clone())));
     let (_, _, broad) = overview(
         &projection,
         &request(
@@ -300,7 +304,7 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
     assert!(down.dependents.is_empty());
     let mut forged = general;
     forged.visit_scope = Some("fact-v1:{}".into());
-    assert!(subject(&projection, &forged).is_err());
+    assert_invalid(&projection, &forged);
 }
 
 #[test]
@@ -335,7 +339,7 @@ fn assurance_options_do_not_share_a_binding_or_assert_mastery() {
         assert_eq!(scope.skill.as_deref(), Some(name));
         assert!(link.qualifications[0].contains(&format!("expert proficiency in {name}")));
         // The local fixture has no verified producer, so even a valid shape is insufficient.
-        assert!(subject(&projection, &request(&target, scope)).is_err());
+        assert_invalid(&projection, &request(&target, scope));
     }
 }
 
@@ -388,6 +392,7 @@ fn reserved_source_slots_keep_the_rank_step_and_every_outcome_across_pages() {
             offset = next;
         }
         assert_eq!(sources, extra);
+        assert_eq!(records.len(), 102, "{count} reserved slots");
         assert_eq!(
             records
                 .iter()
@@ -639,6 +644,7 @@ fn audit_fact_round_trips() {
     };
     assert_eq!(sources.entries.len(), 1);
     assert_eq!(sources.entries[0].provider.label, "Cleric");
+    let mut local = std::collections::BTreeMap::new();
     for family in [
         OperandFamily::Language,
         OperandFamily::LanguageCount,
@@ -686,7 +692,9 @@ fn audit_fact_round_trips() {
                 );
             }
             for contribution in &contributions {
-                let matches = reader.local_facts(catalog, &contribution.record).unwrap();
+                let matches = local
+                    .entry(contribution.record.clone())
+                    .or_insert_with(|| reader.local_facts(catalog, &contribution.record).unwrap());
                 assert!(matches.contains(contribution), "{contribution:?}");
             }
             if matches!(family, OperandFamily::Assurance) {
@@ -740,7 +748,7 @@ fn audit_fact_round_trips() {
                         ..Default::default()
                     },
                 );
-                assert!(super::subject(&projection, &invalid).is_err());
+                assert_invalid(&projection, &invalid);
             }
         }
     }
@@ -775,17 +783,18 @@ fn audit_exemplar_traditions() {
         .unwrap()
         .is_empty()
     );
-    for (any_of, consumer) in [
-        (vec![Arcane], "feats-srd:qxh4evekG28Gt1vj"),
-        (vec![Divine], "feats-srd:WHOCaVobY7N3UTtA"),
-        (vec![Occult], "feats-srd:lL2fQJ2oRyBgga8Q"),
-        (vec![Primal], "feats-srd:K3TasgeZLJQ84qtZ"),
-        (vec![Divine, Occult], "feats-srd:YGBPIpHaOgCsa2qO"),
+    for (any_of, names, consumer) in [
+        (vec![Arcane], "arcane", "feats-srd:qxh4evekG28Gt1vj"),
+        (vec![Divine], "divine", "feats-srd:WHOCaVobY7N3UTtA"),
+        (vec![Occult], "occult", "feats-srd:lL2fQJ2oRyBgga8Q"),
+        (vec![Primal], "primal", "feats-srd:K3TasgeZLJQ84qtZ"),
+        (
+            vec![Divine, Occult],
+            "divine or occult",
+            "feats-srd:YGBPIpHaOgCsa2qO",
+        ),
     ] {
-        let note = format!(
-            "Only if you choose an exemplar with the {} tradition.",
-            tradition_names(&any_of)
-        );
+        let note = format!("Only if you choose an exemplar with the {names} tradition.");
         let target = Target::Condition(BuildCondition::Selection(Selection::Tradition {
             selector: TraditionSelector::SorcererBloodline,
             any_of,
@@ -945,7 +954,7 @@ fn audit_member_training() {
             .is_some()
     );
     origin.origin_fact = Some(key(&Target::Trained("Athletics".into())).unwrap());
-    assert!(subject(&projection, &request(&trained, origin)).is_err());
+    assert_invalid(&projection, &request(&trained, origin));
     for &(source, member, expected) in cases {
         let provider = id(source);
         let member = id(member);
@@ -979,8 +988,10 @@ fn audit_member_training() {
             .iter()
             .map(|(name, _)| name.as_str())
             .collect::<BTreeSet<_>>();
+        assert_eq!(training_links.len(), expected.len(), "{source}");
         assert_eq!(actual, expected.iter().copied().collect(), "{source}");
         for skill in [
+            "Deception",
             "Diplomacy",
             "Religion",
             "Occultism",

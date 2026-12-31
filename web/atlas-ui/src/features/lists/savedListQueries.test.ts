@@ -1,17 +1,15 @@
+import { deferred } from "../../test/deferred";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { invalidateSavedListQueries } from "./savedListQueries";
 
 function deferredRead() {
-  let release!: (rows: string[]) => void;
-  const pending = new Promise<string[]>((resolve) => {
-    release = resolve;
-  });
+  const pending = deferred<string[]>();
   const queryFn = vi
     .fn<() => Promise<string[]>>()
-    .mockReturnValueOnce(pending)
+    .mockReturnValueOnce(pending.promise)
     .mockResolvedValue(["A", "B"]);
-  return { release, queryFn };
+  return { release: pending.resolve, queryFn };
 }
 
 it("restarts an uncached list read after Add without disturbing placeholders or other lists", async () => {

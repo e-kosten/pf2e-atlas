@@ -185,7 +185,13 @@ mod tests {
         invalid
             .search_profiles
             .push(invalid.search_profiles[0].clone());
-        assert!(write_requested_reference_config(&write, &invalid).is_err());
+        let error = write_requested_reference_config(&write, &invalid).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("profile identifiers must be unique"),
+            "{error}"
+        );
         write.commit().unwrap();
         assert_eq!(
             read_requested_reference_config(&workspace.read(1).unwrap()).unwrap(),
@@ -196,10 +202,19 @@ mod tests {
     #[test]
     fn corrupted_or_unknown_storage_payload_is_not_treated_as_missing() {
         let (_directory, workspace) = workspace();
-        for json in [
-            r#"{"version":2,"config":{"source_root":"/source","manifest_path":null,"indexing_locale":"en","search_profiles":[]}}"#,
-            r#"{"version":1,"config":{"source_root":"/source","manifest_path":null,"indexing_locale":"en","search_profiles":[""]}}"#,
-            r#"{"version":1,"config":{"source_root":"/source","manifest_path":null,"indexing_locale":"en","search_profiles":[]},"extra":true}"#,
+        for (json, expected) in [
+            (
+                r#"{"version":2,"config":{"source_root":"/source","manifest_path":null,"indexing_locale":"en","search_profiles":[]}}"#,
+                "unsupported requested reference configuration version 2",
+            ),
+            (
+                r#"{"version":1,"config":{"source_root":"/source","manifest_path":null,"indexing_locale":"en","search_profiles":[""]}}"#,
+                "profile identifiers must be nonempty",
+            ),
+            (
+                r#"{"version":1,"config":{"source_root":"/source","manifest_path":null,"indexing_locale":"en","search_profiles":[]},"extra":true}"#,
+                "unknown field `extra`",
+            ),
         ] {
             let write = workspace.write(1).unwrap();
             write
@@ -210,7 +225,8 @@ mod tests {
                 )
                 .unwrap();
             write.commit().unwrap();
-            assert!(read_requested_reference_config(&workspace.read(1).unwrap()).is_err());
+            let error = read_requested_reference_config(&workspace.read(1).unwrap()).unwrap_err();
+            assert!(error.to_string().contains(expected), "{json}: {error}");
         }
     }
 }

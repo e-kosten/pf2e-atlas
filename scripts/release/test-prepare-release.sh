@@ -54,6 +54,7 @@ cat > "$work/crates/atlas-cli/Cargo.toml" <<'EOF_CARGO'
 name = "atlas-cli"
 version = "0.1.0"
 EOF_CARGO
+cp "$work/crates/atlas-cli/Cargo.toml" "$tmp/base.toml"
 cat > "$work/docs/releases/v0.1.0.md" <<'EOF_NOTES'
 # v0.1.0
 
@@ -235,9 +236,13 @@ expect_fail() {
   fi
 }
 
-expect_fail_without_stdin() {
-  if run_prepare "$@" </dev/null >/dev/null 2>&1; then
-    echo "prepare-release unexpectedly passed without stdin: $*" >&2
+expect_error() {
+  expected=$1
+  shift
+  expect_fail "$@"
+  if ! grep -Fq -- "$expected" "$tmp/expected-failure.log"; then
+    echo "Expected failure containing '$expected' for $*" >&2
+    cat "$tmp/expected-failure.log" >&2
     exit 1
   fi
 }
@@ -276,6 +281,12 @@ remove_fake_fzf() {
   rm -f "$fake_bin/fzf"
 }
 
+reset_preparation() {
+  cp "$tmp/base.lock" "$work/Cargo.lock"
+  cp "$tmp/base.toml" "$work/crates/atlas-cli/Cargo.toml"
+  rm -f "$work/docs/releases/$1.md"
+}
+
 reset_flags() {
   unset ATLAS_TEST_BRANCH
   unset ATLAS_TEST_DIRTY
@@ -292,13 +303,13 @@ reset_flags() {
   unset ATLAS_RELEASE_TEST_SKIP_EDITOR
 }
 
-expect_fail_without_stdin --dry-run
-expect_fail_without_stdin --prepare-pr
-expect_fail --version v0.1.0 --publish --dry-run
-expect_fail --version invalid --publish --dry-run
-expect_fail --prepare-pr --publish --version 0.1.0
-expect_fail --publish --version
-expect_fail --publish --notes-file
+expect_error 'no release workflow step was provided' --dry-run </dev/null
+expect_error '--version is required when --prepare-pr' --prepare-pr </dev/null
+expect_error 'pass --version without a leading v' --version v0.1.0 --publish --dry-run
+expect_error 'invalid release version' --version invalid --publish --dry-run
+expect_error 'choose only one' --prepare-pr --publish --version 0.1.0
+expect_error '--version requires a value' --publish --version
+expect_error '--notes-file requires a value' --publish --notes-file
 
 : > "$log"
 prompt_output=$(printf '3\n' | ATLAS_RELEASE_TEST_PROMPTS=1 run_prepare --dry-run)
@@ -318,31 +329,23 @@ printf '%s\n' "$prompt_output" | grep -q 'Dry run: would run checks, create anno
 reset_flags
 
 write_fake_fzf
-ATLAS_TEST_FZF_CHOICE=cancel ATLAS_RELEASE_TEST_PROMPTS=1 ATLAS_RELEASE_TEST_DISABLE_FZF=0 expect_fail --dry-run
+ATLAS_TEST_FZF_CHOICE=cancel ATLAS_RELEASE_TEST_PROMPTS=1 ATLAS_RELEASE_TEST_DISABLE_FZF=0 expect_error 'release workflow step selection cancelled' --dry-run
 reset_flags
 remove_fake_fzf
 
 # Branch and PR recovery use a real local Git repository below.
-ATLAS_TEST_BRANCH=dev expect_fail --open-pr
+ATLAS_TEST_BRANCH=dev expect_error '--open-pr must run from' --open-pr
 reset_flags
 
-ATLAS_TEST_DIRTY=1 expect_fail --prepare-pr --version 0.1.0
+ATLAS_TEST_DIRTY=1 expect_error 'working tree must be clean' --prepare-pr --version 0.1.0
 reset_flags
-ATLAS_TEST_RELEASE_BRANCH_EXISTS=1 expect_fail --prepare-pr --version 0.1.0
+ATLAS_TEST_RELEASE_BRANCH_EXISTS=1 expect_error 'local branch release-prep/v0.1.0 already exists' --prepare-pr --version 0.1.0
 reset_flags
-ATLAS_TEST_REMOTE_RELEASE_BRANCH_EXISTS=1 expect_fail --prepare-pr --version 0.1.0
+ATLAS_TEST_REMOTE_RELEASE_BRANCH_EXISTS=1 expect_error 'remote branch release-prep/v0.1.0 already exists' --prepare-pr --version 0.1.0
 reset_flags
 
 : > "$log"
 ATLAS_TEST_BRANCH=dev run_prepare --prepare-pr --version 0.1.0 >/dev/null
-grep -q 'git switch main' "$log" || {
-  echo "prepare-release --prepare-pr did not switch to main before creating the release branch" >&2
-  exit 1
-}
-grep -q 'git pull --ff-only origin main' "$log" || {
-  echo "prepare-release --prepare-pr did not fast-forward main before creating the release branch" >&2
-  exit 1
-}
 switch_main_line=$(first_log_line 'git switch main')
 pull_line=$(first_log_line 'git pull --ff-only origin main')
 release_branch_line=$(first_log_line 'git switch -c release-prep/v0.1.0')
@@ -357,8 +360,8 @@ run_prepare --prepare-pr --version 0.1.0 --dry-run >/dev/null
 expect_log_absent 'git switch -c release-prep/v0.1.0' "prepare-release --prepare-pr dry-run created a release branch"
 expect_log_absent 'cargo ' "prepare-release --prepare-pr dry-run ran cargo"
 expect_log_absent 'dist plan' "prepare-release --prepare-pr dry-run ran dist"
-expect_log_absent 'git tag -a' "prepare-release --prepare-pr dry-run created a tag"
-expect_log_absent 'git push origin' "prepare-release --prepare-pr dry-run pushed"
+expect_log_absent 'git tag .*[-]a ' "prepare-release --prepare-pr dry-run created a tag"
+expect_log_absent 'git push' "prepare-release --prepare-pr dry-run pushed"
 expect_log_absent 'gh release create' "prepare-release --prepare-pr dry-run created a release"
 
 run_prepare --prepare-pr --version 0.1.0-rc.1 >/dev/null
@@ -366,24 +369,18 @@ grep -q 'git switch -c release-prep/v0.1.0-rc.1' "$log" || {
   echo "prepare-release --prepare-pr did not create the expected release branch" >&2
   exit 1
 }
-grep -q 'version = "0.1.0-rc.1"' "$work/crates/atlas-cli/Cargo.toml" || {
+grep -Fq 'version = "0.1.0-rc.1"' "$work/crates/atlas-cli/Cargo.toml" || {
   echo "prepare-release --prepare-pr did not update the crate version" >&2
   exit 1
 }
-grep -q 'version = "0.1.0-rc.1"' "$work/Cargo.lock"
+grep -Fq 'version = "0.1.0-rc.1"' "$work/Cargo.lock"
 expect_log_absent 'cargo check' "prepare-release compiled the frontend-dependent CLI"
 [ -f "$work/docs/releases/v0.1.0-rc.1.md" ] || {
   echo "prepare-release --prepare-pr did not scaffold release notes" >&2
   exit 1
 }
 
-cp "$tmp/base.lock" "$work/Cargo.lock"
-cat > "$work/crates/atlas-cli/Cargo.toml" <<'EOF_CARGO_RESET'
-[package]
-name = "atlas-cli"
-version = "0.1.0"
-EOF_CARGO_RESET
-rm -f "$work/docs/releases/v0.1.0-rc.1.md"
+reset_preparation v0.1.0-rc.1
 reset_flags
 
 : > "$log"
@@ -392,17 +389,11 @@ grep -q 'git switch -c release-prep/v0.1.0-rc.1' "$log" || {
   echo "prepare-release --prepare-pr numbered prompt did not default to first RC candidate" >&2
   exit 1
 }
-grep -q 'version = "0.1.0-rc.1"' "$work/crates/atlas-cli/Cargo.toml" || {
+grep -Fq 'version = "0.1.0-rc.1"' "$work/crates/atlas-cli/Cargo.toml" || {
   echo "prepare-release --prepare-pr numbered prompt did not update to the default RC candidate" >&2
   exit 1
 }
-cp "$tmp/base.lock" "$work/Cargo.lock"
-cat > "$work/crates/atlas-cli/Cargo.toml" <<'EOF_CARGO_RESET'
-[package]
-name = "atlas-cli"
-version = "0.1.0"
-EOF_CARGO_RESET
-rm -f "$work/docs/releases/v0.1.0-rc.1.md"
+reset_preparation v0.1.0-rc.1
 reset_flags
 
 : > "$log"
@@ -413,17 +404,11 @@ grep -q 'git switch -c release-prep/v0.1.0-rc.3' "$log" || {
   echo "prepare-release --prepare-pr did not advance past existing RC tags" >&2
   exit 1
 }
-grep -q 'version = "0.1.0-rc.3"' "$work/crates/atlas-cli/Cargo.toml" || {
+grep -Fq 'version = "0.1.0-rc.3"' "$work/crates/atlas-cli/Cargo.toml" || {
   echo "prepare-release --prepare-pr did not apply the advanced RC version" >&2
   exit 1
 }
-cp "$tmp/base.lock" "$work/Cargo.lock"
-cat > "$work/crates/atlas-cli/Cargo.toml" <<'EOF_CARGO_RESET'
-[package]
-name = "atlas-cli"
-version = "0.1.0"
-EOF_CARGO_RESET
-rm -f "$work/docs/releases/v0.1.0-rc.3.md"
+reset_preparation v0.1.0-rc.3
 
 # A new clone still advances past retired RC tags using tracked notes.
 printf '# v0.1.0-rc.6\n' > "$work/docs/releases/v0.1.0-rc.6.md"
@@ -438,13 +423,7 @@ grep -q 'git switch -c release-prep/v0.1.1' "$log" || {
   echo "prepare-release --prepare-pr did not apply patch selection" >&2
   exit 1
 }
-cp "$tmp/base.lock" "$work/Cargo.lock"
-cat > "$work/crates/atlas-cli/Cargo.toml" <<'EOF_CARGO_RESET'
-[package]
-name = "atlas-cli"
-version = "0.1.0"
-EOF_CARGO_RESET
-rm -f "$work/docs/releases/v0.1.1.md"
+reset_preparation v0.1.1
 reset_flags
 
 : > "$log"
@@ -454,13 +433,7 @@ grep -q 'git switch -c release-prep/v0.2.0' "$log" || {
   echo "prepare-release --prepare-pr fzf prompt did not apply selected version" >&2
   exit 1
 }
-cp "$tmp/base.lock" "$work/Cargo.lock"
-cat > "$work/crates/atlas-cli/Cargo.toml" <<'EOF_CARGO_RESET'
-[package]
-name = "atlas-cli"
-version = "0.1.0"
-EOF_CARGO_RESET
-rm -f "$work/docs/releases/v0.2.0.md"
+reset_preparation v0.2.0
 reset_flags
 remove_fake_fzf
 
@@ -480,24 +453,18 @@ grep -q 'Edited by fake editor.' "$work/docs/releases/v0.3.0.md" || {
   echo "prepare-release --prepare-pr editor did not receive the release notes path" >&2
   exit 1
 }
-cp "$tmp/base.lock" "$work/Cargo.lock"
-cat > "$work/crates/atlas-cli/Cargo.toml" <<'EOF_CARGO_RESET'
-[package]
-name = "atlas-cli"
-version = "0.1.0"
-EOF_CARGO_RESET
-rm -f "$work/docs/releases/v0.3.0.md"
+reset_preparation v0.3.0
 rm -f "$fake_bin/test-editor"
 reset_flags
 
-printf '9\n' | ATLAS_RELEASE_TEST_PROMPTS=1 expect_fail --prepare-pr
+printf '9\n' | ATLAS_RELEASE_TEST_PROMPTS=1 expect_error 'invalid selection: 9' --prepare-pr
 reset_flags
 
 : > "$log"
 ATLAS_TEST_BRANCH=dev ATLAS_TEST_DIRTY=1 ATLAS_TEST_FETCH_FAIL=1 run_prepare --publish --dry-run >/dev/null 2>&1
 expect_log_absent 'cargo fmt' 'publish dry-run ran cargo'
 expect_log_absent 'dist plan' 'publish dry-run ran dist'
-expect_log_absent 'git tag .* -a ' 'publish dry-run created a tag'
+expect_log_absent 'git tag .*[-]a ' 'publish dry-run created a tag'
 expect_log_absent 'git push' 'publish dry-run pushed a tag'
 expect_log_absent 'gh release create' 'publish dry-run created a release'
 reset_flags

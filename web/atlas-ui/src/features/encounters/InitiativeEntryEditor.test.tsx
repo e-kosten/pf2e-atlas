@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { InitiativeEntryEditor } from "./InitiativeEntryEditor";
@@ -5,11 +6,8 @@ import { InitiativeEntryEditor } from "./InitiativeEntryEditor";
 it.each([false, true])(
   "closes a saved custom turn after pending clears when writes remain disabled: %s",
   async (writesDisabled) => {
-    let finishSave!: (value: boolean) => void;
-    const save = new Promise<boolean>((resolve) => {
-      finishSave = resolve;
-    });
-    const onSave = vi.fn(() => save);
+    const save = deferred<boolean>();
+    const onSave = vi.fn(() => save.promise);
     function Editor({ pending, disabled }: { pending: boolean; disabled: boolean }) {
       const opener = useRef<HTMLButtonElement>(null);
       const pane = useRef<HTMLElement>(null);
@@ -44,9 +42,13 @@ it.each([false, true])(
     const submit = screen.getByRole("button", { name: "Save" });
     submit.focus();
     fireEvent.click(submit);
-    await waitFor(() => expect(onSave).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(onSave).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ display_name: "Lair action", initiative: 20 }),
+      ),
+    );
     rerender(<Editor pending disabled />);
-    await act(async () => finishSave(true));
+    await act(async () => save.resolve(true));
     expect(screen.getByRole("dialog", { name: "Edit custom turn" })).toBeVisible();
     expect(opener).toBeDisabled();
     rerender(<Editor pending={false} disabled={writesDisabled} />);

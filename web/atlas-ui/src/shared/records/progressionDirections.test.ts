@@ -77,7 +77,15 @@ it("deduplicates exact record visits, keeps distinct slots, and chunks on count 
   }
   expect(demand.next(failed).visits).toHaveLength(32);
   const batch = bytes.next(failed);
+  expect(batch.visits.length).toBeGreaterThan(0);
   expect(batch.visits.length).toBeLessThan(32);
+  const overLimit = {
+    ...batch,
+    visits: [...bytes.visits.values()].slice(0, batch.visits.length + 1),
+  };
+  expect(new TextEncoder().encode(JSON.stringify(overLimit)).length).toBeGreaterThan(
+    192 * 1024,
+  );
   expect(new TextEncoder().encode(JSON.stringify(batch)).length).toBeLessThanOrEqual(
     192 * 1024,
   );
@@ -153,82 +161,109 @@ it("discards detached replies and rejects stale or mismatched visits without aut
   }
 });
 
-it.each([
-  { outgoing: { ...page, links: undefined } },
-  {
-    outgoing: {
-      ...page,
-      decisions: { direct_options: { entries: [], next_offset: 12 } },
-    },
-  },
-  ...[
-    { qualifications: {} },
-    { qualifications: [null] },
-    { routes: [{ ...direct.routes[0], notes: [{}] }] },
-    ...[
-      undefined,
-      { kind: "selectable" },
-      { kind: "multiclass_feat" },
-      { kind: "unexpected" },
-    ].map((mechanism) => ({
-      routes: [{ ...direct.routes[0], mechanism }],
-    })),
-  ].map((change) => ({
+function option(change: object) {
+  return {
     outgoing: {
       ...page,
       decisions: {
         direct_options: { entries: [{ ...direct, ...change }], next_offset: null },
       },
     },
-  })),
-  {
-    incoming: {
-      ...page,
-      record_routes: [
-        { ...direct, requirements: [], witnesses: [], qualifications: {} },
-      ],
+  };
+}
+function malformedRoute(change: object) {
+  return option({ routes: [{ ...direct.routes[0], ...change }] });
+}
+it.each([
+  ["missing links", { outgoing: { ...page, links: undefined } }],
+  [
+    "offset beyond empty options",
+    {
+      outgoing: {
+        ...page,
+        decisions: { direct_options: { entries: [], next_offset: 12 } },
+      },
     },
-  },
-  {
-    incoming: {
-      ...page,
-      links: [
-        {
-          neighbor: { label: "Fast Recovery" },
-          route: { kind: "reference", id: "one", label: "Link" },
-        },
-      ],
+  ],
+  ["non-array option qualifications", option({ qualifications: {} })],
+  ["null option qualification", option({ qualifications: [null] })],
+  ["non-text route note", malformedRoute({ notes: [{}] })],
+  ["missing mechanism", malformedRoute({ mechanism: undefined })],
+  [
+    "selectable without selection",
+    malformedRoute({ mechanism: { kind: "selectable" } }),
+  ],
+  [
+    "multiclass without selector",
+    malformedRoute({ mechanism: { kind: "multiclass_feat" } }),
+  ],
+  ["unknown mechanism", malformedRoute({ mechanism: { kind: "unexpected" } })],
+  [
+    "non-array record qualifications",
+    {
+      incoming: {
+        ...page,
+        record_routes: [
+          { ...direct, requirements: [], witnesses: [], qualifications: {} },
+        ],
+      },
     },
-  },
-  {
-    incoming: {
-      ...page,
-      contributions: [
-        {
-          neighbor: { subject: { kind: "record" } },
-          route: { kind: "reference", id: "two", label: "Link" },
-        },
-      ],
+  ],
+  [
+    "neighbor without subject",
+    {
+      incoming: {
+        ...page,
+        links: [
+          {
+            neighbor: { label: "Fast Recovery" },
+            route: { kind: "reference", id: "one", label: "Link" },
+          },
+        ],
+      },
     },
-  },
-  { outgoing: { ...page, facts: [{ subject: { kind: "choice" }, witness: "three" }] } },
-  { incoming: { ...page, record_routes: null } },
-  { outgoing: { ...page, decisions: { direct_options: {} } } },
-  { prerequisites: [{}] },
-  { required_by: { entries: null } },
-  { incoming: { ...page, next_offset: -1 } },
-])(
-  "rejects malformed evidence before publishing it to the graph: %o",
-  async (evidence) => {
-    const { client, demand, respond, failed } = setup();
-    demand.page(target, "graph", "up", read);
-    await expect(
-      respond({ ...target, evidence } as ProgressionDirectionVisit),
-    ).rejects.toThrow();
-    expect(demand.next(failed).visits).toHaveLength(0);
-    const next = new DirectionDemand(client, "g");
-    expect(next.page(target, "graph", "up", read)).toBeUndefined();
-    expect(next.visits.size).toBe(1);
-    expect(next.repairs.size).toBe(0);
-  },
-);
+  ],
+  [
+    "record contribution without key",
+    {
+      incoming: {
+        ...page,
+        contributions: [
+          {
+            neighbor: { subject: { kind: "record" } },
+            route: { kind: "reference", id: "two", label: "Link" },
+          },
+        ],
+      },
+    },
+  ],
+  [
+    "choice fact without key",
+    {
+      outgoing: { ...page, facts: [{ subject: { kind: "choice" }, witness: "three" }] },
+    },
+  ],
+  ["null record routes", { incoming: { ...page, record_routes: null } }],
+  [
+    "missing direct options entries",
+    { outgoing: { ...page, decisions: { direct_options: {} } } },
+  ],
+  ["incomplete prerequisite", { prerequisites: [{}] }],
+  ["null dependent entries", { required_by: { entries: null } }],
+  ["negative offset", { incoming: { ...page, next_offset: -1 } }],
+] as const)("rejects malformed graph evidence (%s)", async (_case, evidence) => {
+  const { client, demand, respond, failed } = setup();
+  demand.page(target, "graph", "up", read);
+  await expect(
+    respond({ ...target, evidence } as ProgressionDirectionVisit),
+  ).rejects.toMatchObject({
+    name: "AtlasApiError",
+    status: 200,
+    message: "Invalid progression response",
+  });
+  expect(demand.next(failed).visits).toHaveLength(0);
+  const next = new DirectionDemand(client, "g");
+  expect(next.page(target, "graph", "up", read)).toBeUndefined();
+  expect(next.visits.size).toBe(1);
+  expect(next.repairs.size).toBe(0);
+});

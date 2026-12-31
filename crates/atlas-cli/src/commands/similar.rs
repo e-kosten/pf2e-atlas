@@ -506,32 +506,10 @@ mod tests {
     }
 
     #[test]
-    fn methods_reject_inapplicable_explicit_options() {
-        let average = parse(&[
-            "atlas",
-            "similar",
-            "Brown Mold",
-            "--method",
-            "content-average",
-            "--decay",
-            "0.5",
-        ]);
-        assert!(comparison_options(&average).is_err());
-        let baseline = parse(&[
-            "atlas",
-            "similar",
-            "Brown Mold",
-            "--method",
-            "baseline",
-            "--candidate-parts",
-            "any",
-        ]);
-        assert!(comparison_options(&baseline).is_err());
-    }
-
-    #[test]
     fn explicit_trait_seed_is_rejected_before_workspace_access() {
-        let options = parse(&["atlas", "similar", "trait:fire"]);
+        let unused = tempfile::tempdir().unwrap();
+        let mut options = parse(&["atlas", "similar", "trait:fire"]);
+        options.index = Some(unused.path().join("missing"));
         assert_eq!(run_similar(options).unwrap(), ExitCode::from(2));
     }
 

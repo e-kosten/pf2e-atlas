@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import {
   act,
   fireEvent,
@@ -15,6 +16,17 @@ import {
 } from "../filters/searchState";
 import { ResultSortControl } from "./ResultSortControl";
 import { chooseAttributeSort, selectSortOption } from "../../test/sortControls";
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+function mockClipboard(writeText: (text: string) => Promise<void>) {
+  const browser = Object.create(navigator);
+  Object.defineProperty(browser, "clipboard", { value: { writeText } });
+  vi.stubGlobal("navigator", browser);
+}
 
 function setup(
   initial: SearchFormState = DEFAULT_SEARCH_STATE,
@@ -77,13 +89,32 @@ it("edits an ordered unique chain with accessible moves/removal and resets the l
     fireEvent.click(screen.getByRole("button", { name: "Remove sort rule 1" }));
   expect(changed.mock.lastCall?.[0].sort).toBeUndefined();
 });
-it("offers Relevance only with semantic criteria and Saved order only in lists", async () => {
-  setup({ ...DEFAULT_SEARCH_STATE, query: "fire" }, "saved_list");
-  await open();
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Sort mode" }));
-  expect(screen.getByRole("option", { name: "Saved order" })).toBeInTheDocument();
-  expect(screen.queryByRole("option", { name: "Relevance" })).toBeNull();
-});
+it.each([
+  ["browse", "search", {}, []],
+  ["text", "search", { query: "fire" }, ["Relevance"]],
+  ["Similar", "search", { similarSeed: "items:seed" }, ["Relevance"]],
+  ["filtered list", "saved_list", { query: "fire" }, ["Saved order"]],
+] as const)(
+  "offers the applicable sort modes for %s",
+  async (_, surface, criteria, extra) => {
+    render(
+      <ConfigProvider virtual={false} theme={{ token: { motion: false } }}>
+        <ResultSortControl
+          search={{ ...DEFAULT_SEARCH_STATE, ...criteria }}
+          surface={surface}
+          setSearch={vi.fn()}
+        />
+      </ConfigProvider>,
+    );
+    await open();
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Sort mode" }));
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent).sort()).toEqual(
+      ["By field", "Random", ...extra].sort(),
+    );
+  },
+);
+
 it("generates and shuffles a seed, commits edited seeds only on Enter/blur, and rejects malformed drafts", async () => {
   const changed = setup();
   vi.spyOn(crypto, "getRandomValues").mockImplementation((array) => {
@@ -95,7 +126,7 @@ it("generates and shuffles a seed, commits edited seeds only on Enter/blur, and 
   expect(changed.mock.lastCall?.[0].sort).toEqual({ kind: "random", seed: 42 });
   let input = screen.getByRole("textbox", { name: "Random seed" });
   const calls = changed.mock.calls.length;
-  input.focus();
+  act(() => input.focus());
   fireEvent.change(input, { target: { value: "0" } });
   expect(changed).toHaveBeenCalledTimes(calls);
   fireEvent.keyDown(input, { key: "Enter" });
@@ -117,47 +148,37 @@ it("generates and shuffles a seed, commits edited seeds only on Enter/blur, and 
   expect(screen.getByRole("textbox", { name: "Random seed" })).toHaveValue("42");
   expect(screen.queryByRole("alert")).toBeNull();
 });
-it("copies the authoritative seed and restores focus on Escape", async () => {
-  const copy = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText: copy },
-  });
+it("keeps Shuffle in the dialog, copies seed zero and returns focus on Escape", async () => {
+  const write = deferred<void>();
+  const copy = vi.fn(() => write.promise);
+  mockClipboard(copy);
   setup({ ...DEFAULT_SEARCH_STATE, sort: { kind: "random", seed: 0 } });
-  await open();
-  fireEvent.click(screen.getByRole("button", { name: "Copy seed" }));
-  expect(copy).toHaveBeenCalledWith("0");
-  fireEvent.keyDown(screen.getByRole("dialog", { name: "Sort results" }), {
-    key: "Escape",
-  });
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Sort: Random" })).toHaveFocus(),
-  );
-});
-
-it("keeps Shuffle beside the seed in the popover and out of the toolbar", async () => {
-  setup({ ...DEFAULT_SEARCH_STATE, sort: { kind: "random", seed: 42 } });
   expect(screen.queryByRole("button", { name: "Shuffle" })).toBeNull();
   await open();
   const dialog = screen.getByRole("dialog", { name: "Sort results" });
   const seed = within(dialog).getByRole("textbox", { name: "Random seed" });
   const shuffle = within(dialog).getByRole("button", { name: "Shuffle" });
-  const field = seed.closest(".result-sort__seed-input");
-  expect(field).not.toBeNull();
-  expect(shuffle.parentElement).toBe(field!.parentElement);
-  fireEvent.keyDown(dialog, { key: "Escape" });
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Sort: Random" })).toHaveFocus(),
+  expect(shuffle.parentElement).toBe(
+    seed.closest(".result-sort__seed-input")?.parentElement,
   );
+  // Dismiss before the asynchronous confirmation opens its own tooltip.
+  fireEvent.click(within(dialog).getByRole("button", { name: "Copy seed" }));
+  expect(copy).toHaveBeenCalledWith("0");
+  vi.useFakeTimers({ toFake: ["requestAnimationFrame", "cancelAnimationFrame"] });
+  try {
+    fireEvent.keyDown(dialog, { key: "Escape", keyCode: 27, which: 27 });
+    await act(async () => vi.advanceTimersToNextFrame());
+    expect(screen.getByRole("button", { name: "Sort: Random" })).toHaveFocus();
+  } finally {
+    vi.useRealTimers();
+  }
+  await act(async () => write.resolve());
   expect(screen.queryByRole("button", { name: "Shuffle" })).toBeNull();
 });
 
 it("copies a valid committed draft through the field's icon and confirms success without replacing the input", async () => {
   const copy = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText: copy },
-  });
+  mockClipboard(copy);
   const changed = setup({
     ...DEFAULT_SEARCH_STATE,
     sort: { kind: "random", seed: 42 },
@@ -184,10 +205,7 @@ it("copies a valid committed draft through the field's icon and confirms success
 
 it("copies an edited seed immediately after a prior success while keeping the pointer target stable", async () => {
   const copy = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText: copy },
-  });
+  mockClipboard(copy);
   const changed = setup({
     ...DEFAULT_SEARCH_STATE,
     sort: { kind: "random", seed: 42 },
@@ -211,10 +229,7 @@ it("copies an edited seed immediately after a prior success while keeping the po
 
 it("disables copy for an invalid seed draft and reports actual clipboard failure without success feedback", async () => {
   const copy = vi.fn().mockRejectedValue(new Error("Clipboard denied"));
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText: copy },
-  });
+  mockClipboard(copy);
   setup({ ...DEFAULT_SEARCH_STATE, sort: { kind: "random", seed: 42 } });
   await open();
   const input = screen.getByRole("textbox", { name: "Random seed" });
@@ -253,10 +268,7 @@ it("retires copied feedback and late clipboard results when the seed changes, in
       }),
     )
     .mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText: copy },
-  });
+  mockClipboard(copy);
   setup({ ...DEFAULT_SEARCH_STATE, sort: { kind: "random", seed: 42 } });
   await open();
   const input = screen.getByRole("textbox", { name: "Random seed" });
@@ -280,13 +292,10 @@ it("retires copied feedback and late clipboard results when the seed changes, in
 
 it("shows Copied after success without requiring hover/focus and dismisses the confirmation", async () => {
   const copy = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText: copy },
-  });
+  mockClipboard(copy);
   setup({ ...DEFAULT_SEARCH_STATE, sort: { kind: "random", seed: 42 } });
   await open();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     await act(async () =>
       fireEvent.click(screen.getByRole("button", { name: "Copy seed" })),
@@ -309,13 +318,10 @@ it("shows Copied after success without requiring hover/focus and dismisses the c
 
 it("retires a success timer when the seed changes without closing the new seed's tooltip early", async () => {
   const copy = vi.fn().mockResolvedValue(undefined);
-  Object.defineProperty(navigator, "clipboard", {
-    configurable: true,
-    value: { writeText: copy },
-  });
+  mockClipboard(copy);
   setup({ ...DEFAULT_SEARCH_STATE, sort: { kind: "random", seed: 42 } });
   await open();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
   try {
     const button = screen.getByRole("button", { name: "Copy seed" });
     const input = screen.getByRole("textbox", { name: "Random seed" });

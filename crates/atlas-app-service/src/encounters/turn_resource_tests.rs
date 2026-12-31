@@ -51,6 +51,32 @@ fn add(f: &FixtureWorker, key: &str, name: &str, value: Option<i64>) -> i64 {
         .unwrap()
         .condition_id
 }
+fn remove(f: &FixtureWorker, key: &str, condition_id: i64) {
+    f.worker
+        .with_write(|session| {
+            session
+                .local_state()?
+                .encounters()
+                .remove_condition(key, condition_id)?;
+            Ok(())
+        })
+        .unwrap();
+}
+
+fn spend_two_actions(f: &FixtureWorker, key: &str, participant: &str) {
+    for id in ["spend1", "spend2"] {
+        change(
+            f,
+            key,
+            participant,
+            id,
+            TurnResourceAction::Spend {
+                resource: TurnResourceKind::Action,
+            },
+        );
+    }
+}
+
 fn next(f: &FixtureWorker, key: &str, id: &str) -> AdvanceEncounterTurnRequest {
     let request = AdvanceEncounterTurnRequest {
         request_id: id.into(),
@@ -277,8 +303,10 @@ fn stunned_consumption_and_allocation_are_atomic_and_retries_never_refill_spent_
         ),
         (Some(1), Some(0))
     );
-    assert!(!resources(&f, &key, &a).start_results.is_empty());
-    assert!(
+    let results = resources(&f, &key, &a).start_results;
+    assert_eq!(results.len(), 1);
+    assert_eq!(results[0].outcome, "2 cleared");
+    assert_eq!(
         f.worker
             .update_turn_resources(
                 &key,
@@ -290,7 +318,10 @@ fn stunned_consumption_and_allocation_are_atomic_and_retries_never_refill_spent_
                     action: TurnResourceAction::Regain
                 }
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
 }
 #[test]
@@ -326,10 +357,13 @@ fn an_early_reaction_is_explicit_and_does_not_start_a_turn() {
         turn_key: resources(&f, &key, &b).turn_key,
         action: TurnResourceAction::GrantReaction,
     };
-    assert!(
+    assert_eq!(
         f.worker
             .update_turn_resources(&key, &b, second_grant)
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
 
     next(&f, &key, "b1");
@@ -343,7 +377,14 @@ fn an_early_reaction_is_explicit_and_does_not_start_a_turn() {
         expected_encounter_revision: f.worker.encounter(&key).unwrap().revision,
         ..spent
     };
-    assert!(f.worker.update_turn_resources(&key, &b, stale).is_err());
+    assert_eq!(
+        f.worker
+            .update_turn_resources(&key, &b, stale)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
     assert_eq!(resources(&f, &key, &b).reactions_remaining, Some(1));
 }
 
@@ -386,7 +427,14 @@ fn granting_an_early_reaction_does_not_consume_stunned_or_bypass_its_restriction
             resource: TurnResourceKind::Reaction,
         },
     };
-    assert!(f.worker.update_turn_resources(&key, &b, spend).is_err());
+    assert_eq!(
+        f.worker
+            .update_turn_resources(&key, &b, spend)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
     next(&f, &key, "b1");
     let started = resources(&f, &key, &b);
     assert_eq!(started.regular_remaining, Some(2));
@@ -395,10 +443,14 @@ fn granting_an_early_reaction_does_not_consume_stunned_or_bypass_its_restriction
 }
 
 #[test]
-fn reactions_can_be_spent_off_turn_and_only_their_owners_regain_refills_them() {
+fn ending_a_turn_discards_actions_and_preserves_reactions_until_spent_or_refreshed() {
     let (f, key, a, b) = fixture();
     next(&f, &key, "a1");
     next(&f, &key, "b1");
+    let ended = resources(&f, &key, &a);
+    assert_eq!(ended.regular_remaining, Some(0));
+    assert_eq!(ended.reactions_remaining, Some(1));
+    assert!(!ended.can_spend_actions.available);
     change(
         &f,
         &key,
@@ -471,16 +523,6 @@ fn mid_turn_stun_consumes_only_recorded_remaining_actions_and_does_not_refill_af
     );
 }
 #[test]
-fn ending_a_turn_discards_actions_without_spending_the_reaction() {
-    let (f, key, a, _) = fixture();
-    next(&f, &key, "a1");
-    next(&f, &key, "b1");
-    assert_eq!(resources(&f, &key, &a).regular_remaining, Some(0));
-    assert_eq!(resources(&f, &key, &a).reactions_remaining, Some(1));
-    assert!(!resources(&f, &key, &a).can_spend_actions.available);
-}
-
-#[test]
 fn a_condition_blocks_permission_without_erasing_reaction_stock() {
     let (f, key, a, _) = fixture();
     add(&f, &a, "Stunned", Some(4));
@@ -490,15 +532,7 @@ fn a_condition_blocks_permission_without_erasing_reaction_stock() {
     assert_eq!(blocked.reactions_remaining, Some(1));
     assert!(!blocked.can_spend_reactions.available);
     let condition = f.worker.encounter(&key).unwrap().participants[0].conditions[0].condition_id;
-    f.worker
-        .with_write(|session| {
-            session
-                .local_state()?
-                .encounters()
-                .remove_condition(&a, condition)?;
-            Ok(())
-        })
-        .unwrap();
+    remove(&f, &a, condition);
     assert!(resources(&f, &key, &a).can_spend_reactions.available);
     change(
         &f,
@@ -512,15 +546,7 @@ fn a_condition_blocks_permission_without_erasing_reaction_stock() {
     let stunned = add(&f, &a, "Stunned", Some(1));
     assert!(!resources(&f, &key, &a).can_spend_reactions.available);
     assert_eq!(resources(&f, &key, &a).reactions_remaining, Some(0));
-    f.worker
-        .with_write(|session| {
-            session
-                .local_state()?
-                .encounters()
-                .remove_condition(&a, stunned)?;
-            Ok(())
-        })
-        .unwrap();
+    remove(&f, &a, stunned);
     assert!(resources(&f, &key, &a).can_spend_reactions.available);
     assert_eq!(resources(&f, &key, &a).reactions_remaining, Some(0));
 }
@@ -540,7 +566,14 @@ fn stale_turn_identity_and_off_turn_action_corrections_do_not_change_resources()
         },
     };
     let before = f.worker.encounter(&key).unwrap();
-    assert!(f.worker.update_turn_resources(&key, &a, off_turn).is_err());
+    assert_eq!(
+        f.worker
+            .update_turn_resources(&key, &a, off_turn)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
     assert_eq!(f.worker.encounter(&key).unwrap(), before);
     next(&f, &key, "a2");
     let stale = UpdateTurnResourcesRequest {
@@ -552,7 +585,14 @@ fn stale_turn_identity_and_off_turn_action_corrections_do_not_change_resources()
         },
     };
     let before = f.worker.encounter(&key).unwrap();
-    assert!(f.worker.update_turn_resources(&key, &a, stale).is_err());
+    assert_eq!(
+        f.worker
+            .update_turn_resources(&key, &a, stale)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
     assert_eq!(f.worker.encounter(&key).unwrap(), before);
     assert_eq!(resources(&f, &key, &a).regular_remaining, Some(3));
     assert_eq!(resources(&f, &key, &a).reactions_remaining, Some(1));
@@ -673,10 +713,13 @@ fn consumed_stunned_application_rejects_a_new_request_for_the_same_origin() {
 
     request.request_id = "replay-origin".into();
     request.expected_encounter_revision = after.revision;
-    assert!(
+    assert_eq!(
         f.worker
             .add_encounter_participant_condition(&key, &a, request)
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
     assert_eq!(f.worker.encounter(&key).unwrap(), after);
 }
@@ -729,24 +772,7 @@ fn applying_stunned_mid_turn_previews_and_commits_the_same_remaining_loss_once()
 fn arrival_uses_only_remaining_actions_and_keeps_the_unconsumed_source_faithfully() {
     let (f, key, a, _) = fixture();
     next(&f, &key, "a1");
-    change(
-        &f,
-        &key,
-        &a,
-        "spend1",
-        TurnResourceAction::Spend {
-            resource: TurnResourceKind::Action,
-        },
-    );
-    change(
-        &f,
-        &key,
-        &a,
-        "spend2",
-        TurnResourceAction::Spend {
-            resource: TurnResourceKind::Action,
-        },
-    );
+    spend_two_actions(&f, &key, &a);
     let request = application(&f, &key, 2, ConditionEventIntentView::Apply, "part-stun");
     f.worker
         .add_encounter_participant_condition(&key, &a, request)
@@ -791,11 +817,14 @@ fn off_turn_arrival_and_correction_do_not_consume_current_resources() {
         .unwrap();
     assert_eq!(resources(&f, &key, &a).regular_remaining, Some(0));
     assert_eq!(resources(&f, &key, &b).regular_remaining, Some(3));
+    let saved = f.worker.encounter(&key).unwrap();
     assert_eq!(
-        f.worker.encounter(&key).unwrap().participants[0]
+        saved.participants[0]
             .conditions
-            .len(),
-        2
+            .iter()
+            .map(|c| c.value)
+            .collect::<Vec<_>>(),
+        [Some(2), Some(3)]
     );
 }
 
@@ -827,24 +856,7 @@ fn unknown_next_turn_slowed_does_not_block_known_current_stunned_loss() {
 fn applying_an_updated_stunned_source_preserves_its_identity_and_edited_metadata() {
     let (f, key, a, _) = fixture();
     next(&f, &key, "a1");
-    change(
-        &f,
-        &key,
-        &a,
-        "spent-1",
-        TurnResourceAction::Spend {
-            resource: TurnResourceKind::Action,
-        },
-    );
-    change(
-        &f,
-        &key,
-        &a,
-        "spent-2",
-        TurnResourceAction::Spend {
-            resource: TurnResourceKind::Action,
-        },
-    );
+    spend_two_actions(&f, &key, &a);
     let request = application(
         &f,
         &key,
@@ -857,9 +869,9 @@ fn applying_an_updated_stunned_source_preserves_its_identity_and_edited_metadata
         .unwrap();
     let condition_id = f.worker.encounter(&key).unwrap().participants[0].conditions[0].condition_id;
     // Updating the note or correcting the magnitude cannot consume the last action.
-    for (id, field) in [
-        ("annotate-stun", serde_json::json!({"note":"observed"})),
-        ("correct-stun", serde_json::json!({"value":2})),
+    for (id, field, expected_value) in [
+        ("annotate-stun", serde_json::json!({"note":"observed"}), 1),
+        ("correct-stun", serde_json::json!({"value":2}), 2),
     ] {
         let mut fields = serde_json::json!({
             "request_id": id,
@@ -879,6 +891,11 @@ fn applying_an_updated_stunned_source_preserves_its_identity_and_edited_metadata
         f.worker
             .update_encounter_participant_condition(&key, &a, condition_id, patch)
             .unwrap();
+        let current = f.worker.encounter(&key).unwrap();
+        let condition = &current.participants[0].conditions[0];
+        assert_eq!(condition.condition_id, condition_id);
+        assert_eq!(condition.note.as_deref(), Some("observed"));
+        assert_eq!(condition.value, Some(expected_value));
         assert_eq!(resources(&f, &key, &a).regular_remaining, Some(1));
     }
     let request = UpdateEncounterParticipantConditionRequest {
@@ -1020,29 +1037,13 @@ fn inherent_slowed_and_temporary_slowed_share_one_allocation_without_saving_dupl
         assert_eq!(resources(&f, &key, &p).forecast.adjusted_value, Some(2));
         next(&f, &key, "source-equal");
         assert_eq!(resources(&f, &key, &p).regular_remaining, Some(2));
-        f.worker
-            .with_write(|session| {
-                session
-                    .local_state()?
-                    .encounters()
-                    .remove_condition(&p, equal_source)?;
-                Ok(())
-            })
-            .unwrap();
+        remove(&f, &p, equal_source);
         let temporary = add(&f, &p, "Slowed", Some(2));
         assert_eq!(resources(&f, &key, &p).forecast.adjusted_value, Some(1));
         assert_eq!(resources(&f, &key, &p).regular_remaining, Some(2));
         next(&f, &key, "source-second");
         assert_eq!(resources(&f, &key, &p).regular_remaining, Some(1));
-        f.worker
-            .with_write(|session| {
-                session
-                    .local_state()?
-                    .encounters()
-                    .remove_condition(&p, temporary)?;
-                Ok(())
-            })
-            .unwrap();
+        remove(&f, &p, temporary);
         assert_eq!(resources(&f, &key, &p).forecast.adjusted_value, Some(2));
         assert_eq!(resources(&f, &key, &p).regular_remaining, Some(1));
         let advance = next(&f, &key, "source-third");
@@ -1102,8 +1103,8 @@ fn inherent_slowed_and_turn_start_stunned_overlap_without_an_additional_action_l
                 .conditions
                 .iter()
                 .find(|condition| condition.name == "Stunned")
-                .and_then(|condition| condition.value),
-            stunned_after
+                .map(|condition| condition.value),
+            stunned_after.map(Some)
         );
         assert_eq!(
             detail.participants[0]
@@ -1130,6 +1131,14 @@ fn current_action_calculation_retains_regain_facts_until_turn_end() {
     add(&f, &p, "Stunned", Some(1));
     next(&f, &key, "calculation-start");
     let allocation = resources(&f, &key, &p).action_calculation;
+    let TurnActionCalculationView::ThisTurn {
+        count: Some(count), ..
+    } = &allocation
+    else {
+        panic!("missing current allocation")
+    };
+    assert_eq!(count.adjusted_value, Some(2));
+    assert_eq!(count.adjustments[0].label, "Stunned 1");
     add(&f, &p, "Slowed", Some(2));
     let updated = resources(&f, &key, &p);
     assert_eq!(updated.forecast.adjusted_value, Some(1));

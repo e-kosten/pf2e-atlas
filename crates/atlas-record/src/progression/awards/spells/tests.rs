@@ -210,8 +210,18 @@ fn pinned_cantrip_expansion_is_one_class_scoped_pool() {
     let prep = SpellAdvancementPreparation::default();
     let (grants, _) = prep.grants(&record("feats-srd", item.clone()));
     assert_eq!(grants.len(), 1);
-    let step = &grants[0].steps[0];
-    assert_eq!(step.condition, Some(psychic_class()));
+    let [step] = grants[0].steps.as_slice() else {
+        panic!("expected one repertoire step")
+    };
+    assert_eq!(
+        step.condition,
+        Some(ActivationCondition::Test(GuardTest::Option {
+            family: GrantOption::Class,
+            value: "psychic".into(),
+            producer: None,
+            label_token: None,
+        }))
+    );
     let [Effect::Advancement(a)] = step.effects.as_slice() else {
         panic!()
     };
@@ -265,6 +275,12 @@ fn pinned_spell_targets_require_compatible_facts_and_structured_evidence() {
         "feats-srd",
         fixture("feats/archetype/harrower/harrower-dedication"),
     );
-    let awards = prepare(&owner, &[record("spells-srd", ritual)]);
-    assert!(awards.iter().all(|a| a.receipt.spell.is_none()));
+    let target = record("spells-srd", ritual);
+    let awards = prepare(&owner, std::slice::from_ref(&target));
+    let [award] = awards.as_slice() else {
+        panic!("the declared grant should survive loss of ritual evidence")
+    };
+    assert_eq!(&award.receipt.target, target.key());
+    assert_eq!(award.receipt.field, "/system/rules/1/uuid");
+    assert_eq!(award.receipt.spell, None);
 }

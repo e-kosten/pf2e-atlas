@@ -95,6 +95,7 @@ fn staff_acrobat_uses_one_source_defined_weapon_set_in_its_own_scope() {
         &resolver,
     )
     .unwrap();
+    assert_eq!(result.requirements.len(), statements.len());
     for (clause, (label, minimum)) in result.requirements.into_iter().zip(
         statements
             .into_iter()
@@ -120,12 +121,7 @@ fn staff_acrobat_uses_one_source_defined_weapon_set_in_its_own_scope() {
         );
     }
     let wrong_scope = progression(&source, &index, &resolver).unwrap();
-    assert!(wrong_scope.requirements.iter().all(|clause| {
-        matches!(
-            clause.expression,
-            EntryCondition::Test(EntryTest::Unresolved { .. })
-        )
-    }));
+    assert_unresolved(&wrong_scope, &statements);
 }
 
 #[test]
@@ -287,6 +283,7 @@ fn companion_feat_alternatives_keep_exact_targets_and_spans() {
     let EntryCondition::Any(children) = &result.requirements[0].expression else {
         panic!("expected the three authored alternatives");
     };
+    assert_eq!(children.len(), 3);
     assert!(matches!(
         children[0],
         EntryCondition::Test(EntryTest::Companion {

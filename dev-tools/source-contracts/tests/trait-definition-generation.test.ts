@@ -36,8 +36,9 @@ test('exact variants retain shared mappings and sorted catalog memberships witho
 test('conflicting label or definition mappings and incomplete catalogs fail before generation', () => {
   for (const field of ['labelKey', 'descriptionKey'] as const) {
     const changed = { ...entry('agile'), [field]: 'conflict' };
-    assert.throws(() => traitDefinitions(catalog([group('one', [entry('agile')]), group('two', [changed])])), /Conflicting/);
-    assert.throws(() => traitDefinitions(catalog([group('one', [entry('agile')]), group('two', [{ ...changed, [field]: null }])])), /Conflicting/);
+    const expected = new RegExp('Conflicting trait ' + field + ' for agile');
+    assert.throws(() => traitDefinitions(catalog([group('one', [entry('agile')]), group('two', [changed])])), expected);
+    assert.throws(() => traitDefinitions(catalog([group('one', [entry('agile')]), group('two', [{ ...changed, [field]: null }])])), expected);
   }
   assert.throws(() => traitDefinitions({ ...catalog([]), complete: false }), /incomplete/);
   assert.throws(() => traitDefinitions(catalog([{ ...group('one', []), complete: false }])), /Incomplete/);

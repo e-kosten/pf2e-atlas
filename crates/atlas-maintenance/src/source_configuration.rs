@@ -198,8 +198,8 @@ mod tests {
     fn resolve_configuration(
         paths: &ResolvedAtlasPaths,
         options: &SetupOptions,
-    ) -> Result<RequestedReferenceConfig, String> {
-        super::resolve_configuration(paths, options, None).map_err(|e| e.to_string())
+    ) -> Result<RequestedReferenceConfig, ReferenceBuildError> {
+        super::resolve_configuration(paths, options, None)
     }
 
     fn paths(root: &std::path::Path) -> ResolvedAtlasPaths {
@@ -319,6 +319,12 @@ mod tests {
         paths.source_root_explicit = true;
         let updated = resolve_configuration(&paths, &SetupOptions::default()).unwrap();
         assert_eq!(updated.source_root, paths.source_root);
+        paths.source_root_explicit = false;
+        paths.source_root = initial.source_root;
+        assert_eq!(
+            resolve_configuration(&paths, &SetupOptions::default()).unwrap(),
+            updated
+        );
     }
 
     #[test]
@@ -335,7 +341,10 @@ mod tests {
         .unwrap();
         assert!(!paths.index_path.exists());
         std::fs::write(&paths.index_path, b"invalid database").unwrap();
-        assert!(resolve_configuration(&paths, &SetupOptions::default()).is_err());
+        assert!(matches!(
+            resolve_configuration(&paths, &SetupOptions::default()),
+            Err(ReferenceBuildError::Environment(_))
+        ));
         assert_eq!(
             std::fs::read(&paths.index_path).unwrap(),
             b"invalid database"
@@ -361,7 +370,7 @@ mod tests {
             },
         ] {
             assert!(matches!(
-                super::resolve_configuration(&paths, &options, None),
+                resolve_configuration(&paths, &options),
                 Err(ReferenceBuildError::InvalidInput(_))
             ));
             assert_eq!(resolve_configuration(&paths, &initial).unwrap(), saved);
@@ -369,7 +378,10 @@ mod tests {
         let workspace = atlas_storage::Workspace::existing(&paths.index_path).unwrap();
         saved.indexing_locale = "en_US".into();
         persist_intent(&workspace, &saved).unwrap();
-        assert!(resolve_configuration(&paths, &initial).is_err());
+        assert!(matches!(
+            resolve_configuration(&paths, &initial),
+            Err(ReferenceBuildError::InvalidInput(_))
+        ));
         let repaired = resolve_configuration(
             &paths,
             &SetupOptions {

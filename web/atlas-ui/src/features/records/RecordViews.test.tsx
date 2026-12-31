@@ -1,10 +1,18 @@
+import { deferred } from "../../test/deferred";
 import { detailFixture, spellFixture, numberFact } from "../../test/fixtures";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { useRouterState } from "@tanstack/react-router";
 import { RouterTestContext } from "../../test/router";
 import type { ReactNode } from "react";
-import { App, ConfigProvider, Grid } from "antd";
+import { App, ConfigProvider } from "antd";
 import type {
   RecordDetailRequest,
   RecordDetailView,
@@ -13,25 +21,28 @@ import type {
 import { RecordView } from "./RecordViews";
 import { destinationHref } from "../../app/navigation";
 import { recordDestination } from "../../app/destinations";
-import { readingView, selectedNavigation } from "../../app/urlState";
+import { parseSearchParams, readingView, selectedNavigation } from "../../app/urlState";
 import { atlasRouter } from "../../test/router";
 
 const apiMocks = vi.hoisted(() => ({
   addSavedListItem: vi.fn(),
   getRecordDetail: vi.fn(),
+  getRelatedRecords: vi.fn(),
   getSavedLists: vi.fn(),
 }));
 
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
-  addSavedListItem: apiMocks.addSavedListItem,
-  getRecordDetail: apiMocks.getRecordDetail,
-  getSavedLists: apiMocks.getSavedLists,
+  ...apiMocks,
 }));
 
 describe("record route views", () => {
-  afterEach(() => vi.restoreAllMocks());
-  beforeEach(() => {
+  beforeEach(({ onTestFinished }) => {
+    const { state } = history;
+    const { href } = location;
+    onTestFinished(() => {
+      history.replaceState(state, "", href);
+    });
     vi.clearAllMocks();
     history.replaceState(null, "", "/");
     apiMocks.getRecordDetail.mockImplementation(
@@ -63,6 +74,15 @@ describe("record route views", () => {
         "/records/spell:heal?record_tab=similar" +
           (view === "explore" ? "&record_view=explore" : ""),
       );
+      apiMocks.getRelatedRecords.mockImplementation(
+        async ({ selection, artifact_generation }) => ({
+          selection,
+          artifact_generation,
+          show_versions: false,
+          references: { kind: "empty" },
+          variants: { kind: "empty" },
+        }),
+      );
       apiMocks.getRecordDetail.mockImplementation((request: RecordDetailRequest) => {
         const key = request.record_key;
         const detail = detailFixture(key);
@@ -72,6 +92,7 @@ describe("record route views", () => {
           selected: { ...detail.selected, spell_rank: rank },
           presentation: {
             ...detail.presentation,
+            classification: `Spell ${rank}`,
             body: {
               kind: "spell",
               value: { ...spellFixture(), rank: numberFact(rank) },
@@ -102,6 +123,9 @@ describe("record route views", () => {
             expect.any(AbortSignal),
           ),
         );
+        expect(
+          await screen.findByRole("button", { name: `Spell ${rank}: Change rank` }),
+        ).toBeVisible();
         expect(history.length).toBe(entries);
         expect(history.state.atlasOwnerOrigin).toEqual(origin);
         expect(atlasRouter.latestLocation.search.rank).toBe(String(rank));
@@ -115,7 +139,7 @@ describe("record route views", () => {
     },
   );
 
-  it("renders a standalone record detail route", async () => {
+  it("renders the standalone record header and adds the record to a saved list", async () => {
     render(<RecordView route={{ recordKey: "spell:heal" }} />, {
       wrapper: queryClientWrapper(),
     });
@@ -129,43 +153,30 @@ describe("record route views", () => {
     ).toContainElement(screen.getByRole("button", { name: "Add to list" }));
     expect(screen.queryByRole("button", { name: "Back" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Refresh" })).toBeNull();
-  });
-
-  it("adds a standalone record detail route record to a saved list", async () => {
-    render(<RecordView route={{ recordKey: "spell:heal" }} />, {
-      wrapper: queryClientWrapper(),
-    });
-
-    expect(await screen.findByRole("heading", { name: "heal" })).toBeInTheDocument();
-
     await addCurrentRecordToList();
 
-    expect(apiMocks.addSavedListItem).toHaveBeenCalledWith("list_research", {
+    expect(apiMocks.addSavedListItem).toHaveBeenCalledExactlyOnceWith("list_research", {
       record_ref: "spell:heal",
     });
   });
 
   it("keeps an open saved-list dialog and its trigger when the page identity arrives", async () => {
-    let resolveDetail!: (detail: RecordDetailView) => void;
-    apiMocks.getRecordDetail.mockReturnValue(
-      new Promise<RecordDetailView>((resolve) => {
-        resolveDetail = resolve;
-      }),
-    );
+    const detail = deferred<RecordDetailView>();
+    apiMocks.getRecordDetail.mockReturnValue(detail.promise);
     render(<RecordView route={{ recordKey: "spell:heal" }} />, {
       wrapper: queryClientWrapper(),
     });
     const trigger = screen.getByRole("button", { name: "Add to list" });
     fireEvent.click(trigger);
     const dialog = await screen.findByRole("dialog", { name: "Add to list" });
-    await act(async () => resolveDetail(recordDetailFixture("spell:heal")));
+    await act(async () => detail.resolve(recordDetailFixture("spell:heal")));
+    await screen.findByRole("heading", { name: "heal" });
     expect(screen.getByRole("dialog", { name: "Add to list" })).toBe(dialog);
     expect(trigger).toBeInTheDocument();
     await waitFor(() => expect(trigger.closest("header")).toHaveTextContent("heal"));
   });
 
   it("previews a standalone reference without leaving its parent, with a native full-page link", async () => {
-    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ xl: true });
     history.replaceState(null, "", "/records/spell:heal");
     render(<RecordView route={{ recordKey: "spell:heal" }} />, {
       wrapper: queryClientWrapper(),
@@ -200,8 +211,8 @@ describe("record route views", () => {
     render(<RecordHarness />, { wrapper: queryClientWrapper() });
     fireEvent.click(await screen.findByRole("link", { name: "Linked Record" }));
     await screen.findByRole("heading", { name: "linked" });
-    await addCurrentRecordToList(1);
-    expect(apiMocks.addSavedListItem).toHaveBeenCalledWith("list_research", {
+    await addCurrentRecordToList(screen.getByRole("dialog"));
+    expect(apiMocks.addSavedListItem).toHaveBeenCalledExactlyOnceWith("list_research", {
       record_ref: "spell:linked",
     });
     await waitFor(() =>
@@ -259,23 +270,21 @@ describe("record route views", () => {
     const trigger = await screen.findByRole("link", { name: "Linked Record" });
     fireEvent.click(trigger);
     await screen.findByRole("heading", { name: "first" });
-    fireEvent.click(screen.getAllByRole("link", { name: "Linked Record" })[1]);
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("link", { name: "Linked Record" }),
+    );
     await screen.findByRole("heading", { name: "second" });
     expect(
       selectedNavigation(atlasRouter.latestLocation.search, primary.record_key),
     ).toEqual(primary);
+    const href = screen
+      .getByRole("link", { name: "Open reference full page" })
+      .getAttribute("href")!;
+    const destination = new URL(href, location.origin);
+    expect(destination.pathname).toBe("/records/actors:second");
     expect(
-      screen.getByRole("link", { name: "Open reference full page" }),
-    ).toHaveAttribute(
-      "href",
-      destinationHref(
-        recordDestination({
-          recordKey: second.record_key,
-          selection: second,
-        }),
-        atlasRouter,
-      ),
-    );
+      selectedNavigation(parseSearchParams(destination.search), second.record_key),
+    ).toEqual(second);
     fireEvent.click(screen.getByRole("button", { name: "Back" }));
     await screen.findByRole("heading", { name: "first" });
     fireEvent.click(screen.getByRole("button", { name: "Close reference preview" }));
@@ -312,17 +321,16 @@ function RecordHarness() {
   return <RecordView key={route.recordKey} route={route} />;
 }
 
-async function addCurrentRecordToList(buttonIndex = 0) {
-  const buttons = await screen.findAllByRole("button", {
-    name: "Add to list",
-  });
-  fireEvent.click(buttons[buttonIndex]!);
-
-  const selector = await screen.findByRole("combobox");
+async function addCurrentRecordToList(owner = document.body) {
+  fireEvent.click(within(owner).getByRole("button", { name: "Add to list" }));
+  const selector = await screen.findByRole("combobox", { name: "Saved list" });
   await waitFor(() => expect(selector).toBeEnabled());
   fireEvent.mouseDown(selector);
   fireEvent.click(await screen.findByText("Research"));
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
+  await waitFor(() =>
+    expect(screen.queryByRole("dialog", { name: "Add to list" })).toBeNull(),
+  );
 }
 
 function queryClientWrapper() {

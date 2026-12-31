@@ -390,19 +390,14 @@ fn reused_maxima_reselect_evidence_after_decay_when_tied_parts_have_different_pe
     let maxima =
         super::passage_maxima(&seed, &candidate, SimilarityCandidateParts::Any, None).unwrap();
     assert_eq!(maxima.pairs.len(), 4);
-    // At equal weights the three largest peak cosines omit part a, but at
-    // decay zero its stable selector makes it the only actual contributor.
-    assert!(
-        !passages(&seed, &candidate, SimilarityCandidateParts::Any, 1.0)
-            .pairs
-            .iter()
-            .any(|pair| pair.seed.component.selector().0 == "a")
-    );
-    let strongest = passages(&seed, &candidate, SimilarityCandidateParts::Any, 0.0);
-    close(strongest.score, 0.5);
-    assert_eq!(strongest.pairs.len(), 1);
-    assert_eq!(strongest.pairs[0].seed.component.selector().0, "a");
-    for decay in [0.0, 0.25, 0.5, 1.0] {
+    // All part means tie at 0.5. Decay rewards selector order, while equal
+    // weights break ties by the peak chunk cosine.
+    for (decay, expected) in [
+        (0.0, &["a"][..]),
+        (0.25, &["a", "b", "c"]),
+        (0.5, &["a", "b", "c"]),
+        (1.0, &["c", "b", "d"]),
+    ] {
         let weights = super::decay_weights(maxima.parts.len(), decay);
         let chosen = super::select_passage_pairs(
             &maxima.pairs,
@@ -417,6 +412,16 @@ fn reused_maxima_reselect_evidence_after_decay_when_tied_parts_have_different_pe
             3,
         );
         let direct = passages(&seed, &candidate, SimilarityCandidateParts::Any, decay);
+        close(direct.score, 0.5);
+        assert_eq!(
+            direct
+                .pairs
+                .iter()
+                .map(|pair| pair.seed.component.selector().0.as_str())
+                .collect::<Vec<_>>(),
+            expected,
+            "decay {decay}"
+        );
         assert_eq!(
             chosen
                 .iter()

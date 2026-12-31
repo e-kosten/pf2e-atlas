@@ -1,20 +1,95 @@
+use crate::AtlasAppService;
 use crate::test_support::encounter_fixture_worker;
 use atlas_app_model::*;
+
+fn create_encounter(worker: &AtlasAppService, name: impl Into<String>) -> EncounterSummaryView {
+    worker
+        .create_encounter(CreateEncounterRequest {
+            tags: vec![],
+            name: name.into(),
+            description: None,
+            note: None,
+        })
+        .unwrap()
+        .encounter
+}
+fn add_records(
+    worker: &AtlasAppService,
+    key: &str,
+    record_ref: impl Into<String>,
+    quantity: u32,
+) -> EncounterDetailView {
+    let receipt = worker
+        .add_encounter_record_participant(
+            key,
+            AddEncounterRecordParticipantRequest {
+                request_id: crate::test_support::next_request_id(),
+                creature_scenario: None,
+                participant_variant: None,
+                record_ref: record_ref.into(),
+                quantity,
+                initiative: None,
+            },
+        )
+        .unwrap();
+    worker.encounter(&receipt.encounter_key).unwrap()
+}
+
+fn saved_encounter(
+    worker: &AtlasAppService,
+    key: &str,
+) -> atlas_local_state::EncounterWithParticipants {
+    worker
+        .with_state(|session| {
+            Ok(session
+                .local_state()?
+                .encounters()
+                .get_with_participants(key)?)
+        })
+        .unwrap()
+        .unwrap()
+}
+fn read_participant(
+    worker: &AtlasAppService,
+    receipt: EncounterMutationView,
+    participant_key: &str,
+) -> EncounterParticipantView {
+    worker
+        .encounter(&receipt.encounter_key)
+        .unwrap()
+        .participants
+        .into_iter()
+        .find(|p| p.participant_key == participant_key)
+        .unwrap()
+}
+fn edit_and_read(
+    worker: &AtlasAppService,
+    key: &str,
+    participant_key: &str,
+    edit: UpdateEncounterParticipantEdit,
+) -> EncounterParticipantView {
+    let receipt = worker
+        .update_encounter_participant(key, participant_key, edit)
+        .unwrap();
+    read_participant(worker, receipt, participant_key)
+}
+fn apply_hp_and_read(
+    worker: &AtlasAppService,
+    key: &str,
+    participant_key: &str,
+    request: ApplyEncounterHpActionRequest,
+) -> EncounterParticipantView {
+    let receipt = worker
+        .apply_encounter_hp_action(key, participant_key, request)
+        .unwrap();
+    read_participant(worker, receipt, participant_key)
+}
 
 #[test]
 fn encounter_index_counts_saved_participants_without_reference_reads() {
     let executor = crate::executor::RetrievalExecutor::from_fixture_workers(1, 16);
     let f = crate::test_support::fixture_worker_with_executor(executor.clone());
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Counted".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
+    let encounter = create_encounter(&f.worker, "Counted");
     f.worker
         .add_encounter_record_participant(
             &encounter.encounter_key,
@@ -31,16 +106,7 @@ fn encounter_index_counts_saved_participants_without_reference_reads() {
     f.worker
         .seed_linked_pc(&encounter.encounter_key, "Manual PC", None, None, None)
         .unwrap();
-    let empty = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Empty".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
+    let empty = create_encounter(&f.worker, "Empty");
     atlas_search::test_support::invalidate_reference(
         f.worker.workspace_path(),
         atlas_runtime::WORKSPACE_SCHEMA_VERSION,
@@ -53,7 +119,12 @@ fn encounter_index_counts_saved_participants_without_reference_reads() {
         .unwrap();
     assert_eq!(settings.encounter.name, encounter.name);
     assert_eq!(settings.encounter.encounter_key, encounter.encounter_key);
-    assert!(settings.revision > 0);
+    assert_eq!(
+        settings.revision,
+        saved_encounter(&f.worker, &encounter.encounter_key)
+            .encounter
+            .revision
+    );
     let index = f.worker.encounters().unwrap();
     assert_eq!(index.encounters.len(), 2);
     assert_eq!(
@@ -130,15 +201,7 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
         EncounterParticipantStatusView::Manual
     );
     assert_eq!(detail.participants[0].current_hp, Some(0));
-    let mut saved = worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&encounter.encounter_key)?)
-        })
-        .unwrap()
-        .unwrap();
+    let mut saved = saved_encounter(&worker, &encounter.encounter_key);
     let mut invalid = saved.participants.remove(0);
     invalid.participant_kind = atlas_local_state::ParticipantKind::Creature;
     invalid.record_key = Some("invalid source address".into());
@@ -163,16 +226,7 @@ fn source_free_manual_encounter_never_opens_missing_reference_artifact() {
 fn quantity_add_returns_receipt_when_any_postcommit_retrieval_would_fail() {
     let executor = crate::executor::RetrievalExecutor::from_fixture_workers(1, 16);
     let f = crate::test_support::fixture_worker_with_executor(executor.clone());
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Atomic quantity".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
+    let encounter = create_encounter(&f.worker, "Atomic quantity");
     // The resolved source is the only permitted retrieval; hydration would fail.
     executor.fail_after_submissions(1);
     let receipt = f
@@ -190,22 +244,13 @@ fn quantity_add_returns_receipt_when_any_postcommit_retrieval_would_fail() {
         )
         .unwrap();
     assert_eq!(receipt.encounter_key, encounter.encounter_key);
-    let persisted = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&receipt.encounter_key)?)
-        })
-        .unwrap()
-        .unwrap();
+    let persisted = saved_encounter(&f.worker, &receipt.encounter_key);
     assert_eq!(persisted.participants.len(), 3);
     assert!(
         persisted
             .participants
             .iter()
-            .all(|p| p.current_hp == Some(60))
+            .all(|p| p.current_hp == Some(60) && p.initiative == Some(20))
     );
     assert_eq!(
         f.worker
@@ -221,16 +266,7 @@ fn quantity_add_returns_receipt_when_any_postcommit_retrieval_would_fail() {
 fn derived_edit_receipt_and_stale_guard_do_not_run_postcommit_hydration() {
     let executor = crate::executor::RetrievalExecutor::from_fixture_workers(1, 16);
     let f = crate::test_support::fixture_worker_with_executor(executor.clone());
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Revision guard".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
+    let encounter = create_encounter(&f.worker, "Revision guard");
     f.worker
         .add_encounter_record_participant(
             &encounter.encounter_key,
@@ -263,16 +299,7 @@ fn derived_edit_receipt_and_stale_guard_do_not_run_postcommit_hydration() {
         )
         .unwrap();
     assert_eq!(receipt.encounter_key, encounter.encounter_key);
-    let before = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&encounter.encounter_key)?)
-        })
-        .unwrap()
-        .unwrap();
+    let before = saved_encounter(&f.worker, &encounter.encounter_key);
     assert_eq!(before.participants[0].max_hp, Some(80));
     assert_eq!(
         before.participants[0].side,
@@ -294,43 +321,16 @@ fn derived_edit_receipt_and_stale_guard_do_not_run_postcommit_hydration() {
         error.details.unwrap()["actual_revision"],
         serde_json::json!(before.participants[0].revision)
     );
-    assert_eq!(
-        f.worker
-            .with_state(|session| Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&encounter.encounter_key)?))
-            .unwrap()
-            .unwrap(),
-        before
-    );
+    assert_eq!(saved_encounter(&f.worker, &encounter.encounter_key), before);
 }
 
 #[test]
 fn invalid_source_and_failed_derivation_leave_local_state_unchanged() {
     let executor = crate::executor::RetrievalExecutor::from_fixture_workers(1, 16);
     let f = crate::test_support::fixture_worker_with_executor(executor.clone());
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Precommit validation".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let before = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&encounter.encounter_key)?)
-        })
-        .unwrap()
-        .unwrap();
-    assert!(
+    let encounter = create_encounter(&f.worker, "Precommit validation");
+    let before = saved_encounter(&f.worker, &encounter.encounter_key);
+    assert_eq!(
         f.worker
             .add_encounter_record_participant(
                 &encounter.encounter_key,
@@ -343,18 +343,12 @@ fn invalid_source_and_failed_derivation_leave_local_state_unchanged() {
                     initiative: None,
                 }
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
-    assert_eq!(
-        f.worker
-            .with_state(|session| Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&encounter.encounter_key)?))
-            .unwrap()
-            .unwrap(),
-        before
-    );
+    assert_eq!(saved_encounter(&f.worker, &encounter.encounter_key), before);
     f.worker
         .add_encounter_record_participant(
             &encounter.encounter_key,
@@ -374,16 +368,7 @@ fn invalid_source_and_failed_derivation_leave_local_state_unchanged() {
         .unwrap()
         .participants
         .remove(0);
-    let before = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&encounter.encounter_key)?)
-        })
-        .unwrap()
-        .unwrap();
+    let before = saved_encounter(&f.worker, &encounter.encounter_key);
     let request = hp_edit(&participant, EncounterHpAction::UseDerivedMaximum);
     executor.fail_after_submissions(0);
     assert_eq!(
@@ -398,31 +383,13 @@ fn invalid_source_and_failed_derivation_leave_local_state_unchanged() {
             .code,
         AppErrorCode::QueryFailed
     );
-    assert_eq!(
-        f.worker
-            .with_state(|session| Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&encounter.encounter_key)?))
-            .unwrap()
-            .unwrap(),
-        before
-    );
+    assert_eq!(saved_encounter(&f.worker, &encounter.encounter_key), before);
 }
 
 #[test]
 fn reference_independent_mutations_commit_with_unavailable_artifact() {
     let f = encounter_fixture_worker();
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Unavailable reads".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
+    let encounter = create_encounter(&f.worker, "Unavailable reads");
     f.worker
         .add_encounter_record_participant(
             &encounter.encounter_key,
@@ -504,29 +471,10 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
                 &initial.participant_key,
                 AddEncounterParticipantConditionRequest {
                     expected_reference_revision: None,
-                    request_id: format!(
-                        "fixture-tests-367-{}",
-                        worker
-                            .with_state(|session| Ok(session
-                                .local_state()?
-                                .encounters()
-                                .get(&key)?
-                                .unwrap()
-                                .revision))
-                            .unwrap()
-                    ),
+                    request_id: crate::test_support::next_request_id(),
                     event_intent: Default::default(),
                     decisions: Default::default(),
-                    expected_encounter_revision: worker
-                        .with_state(|session| {
-                            Ok(session
-                                .local_state()?
-                                .encounters()
-                                .get(&key)?
-                                .unwrap()
-                                .revision)
-                        })
-                        .unwrap(),
+                    expected_encounter_revision: worker.encounter_revision(&key).unwrap().revision,
                     scope: Default::default(),
                     extra_action: Default::default(),
                     immunity_override: false,
@@ -542,15 +490,7 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
             )
             .unwrap(),
     );
-    let local = worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?)
-        })
-        .unwrap()
-        .unwrap();
+    let local = saved_encounter(worker, &key);
     let condition_id = local.participants[0].conditions[0].condition_id;
     let manual_key = local.participants[1].participant_key.clone();
     assert_receipt(
@@ -561,7 +501,7 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
                 condition_id,
                 UpdateEncounterParticipantConditionRequest {
                     expected_reference_revision: None,
-                    request_id: "fixture-tests-403".into(),
+                    request_id: crate::test_support::next_request_id(),
                     event_intent: Default::default(),
                     decisions: Default::default(),
                     scope: None,
@@ -580,6 +520,10 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
             )
             .unwrap(),
     );
+    let edited = saved_encounter(worker, &key);
+    let condition = &edited.participants[0].conditions[0];
+    assert_eq!(condition.name, "Changed");
+    assert_eq!(condition.value, Some(2));
     assert_receipt(
         worker
             .remove_encounter_participant_condition(
@@ -588,16 +532,7 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
                 condition_id,
                 RemoveEncounterParticipantConditionRequest {
                     request_id: "fixture-remove".into(),
-                    expected_encounter_revision: worker
-                        .with_state(|session| {
-                            Ok(session
-                                .local_state()?
-                                .encounters()
-                                .get(&key)?
-                                .unwrap()
-                                .revision)
-                        })
-                        .unwrap(),
+                    expected_encounter_revision: worker.encounter_revision(&key).unwrap().revision,
                     intent: ConditionRemovalIntentView::RemoveEffect,
                 },
             )
@@ -615,6 +550,10 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
             )
             .unwrap(),
     );
+    assert_eq!(
+        saved_encounter(worker, &key).participants[0].participant_key,
+        manual_key
+    );
     assert_receipt(
         worker
             .set_encounter_turn(
@@ -630,16 +569,11 @@ fn reference_independent_mutations_commit_with_unavailable_artifact() {
             .remove_encounter_participant(&key, &manual_key)
             .unwrap(),
     );
-    let persisted = worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?)
-        })
-        .unwrap()
-        .unwrap();
+    let persisted = saved_encounter(worker, &key);
     assert_eq!(persisted.participants.len(), 1);
+    assert!(persisted.encounter.archived);
+    assert_eq!(persisted.encounter.description.as_deref(), Some("Updated"));
+    assert!(persisted.participants[0].conditions.is_empty());
     assert_eq!(persisted.participants[0].current_hp, Some(32));
     assert_eq!(
         persisted.encounter.current_turn_participant_key,
@@ -678,6 +612,14 @@ fn encounter_exchange_preserves_note_links_without_reference_data() {
         .import_encounter(bytes.as_slice(), Some("offline-copy".into()))
         .unwrap();
     assert!(!copy.reference_checked);
+    assert_eq!(
+        f.worker
+            .encounter_settings(&copy.encounter_key)
+            .unwrap()
+            .note
+            .as_deref(),
+        Some("[Fountain](record:locations:fountain)")
+    );
     assert_eq!(
         serde_json::to_value(copy.missing_records).unwrap(),
         serde_json::json!(["locations:fountain"])
@@ -747,6 +689,20 @@ fn list_import_preserves_exported_snapshots_without_retrieval_workers() {
     let executor = crate::executor::RetrievalExecutor::from_fixture_workers(1, 16);
     let f = crate::test_support::fixture_worker_with_executor(executor.clone());
     executor.fail_after_submissions(0);
+    let items: Vec<_> = [
+        ("actors:testCreature1000", "Known snapshot"),
+        ("actors:missing00000000", "Absent snapshot"),
+    ]
+    .into_iter()
+    .map(|(key, title)| SavedListExportItemView {
+        record_key: key.into(),
+        note: Some(format!("Note for {title}")),
+        snapshot: SavedListItemSnapshotView {
+            title: title.into(),
+            kind: Some("creature".into()),
+        },
+    })
+    .collect();
     let imported = f
         .worker
         .import_saved_list(ImportSavedListRequest {
@@ -760,17 +716,7 @@ fn list_import_preserves_exported_snapshots_without_retrieval_workers() {
                     description: None,
                     tags: vec![],
                 },
-                items: ["actors:testCreature1000", "actors:missing00000000"]
-                    .into_iter()
-                    .map(|key| SavedListExportItemView {
-                        record_key: key.into(),
-                        note: None,
-                        snapshot: SavedListItemSnapshotView {
-                            title: "Snapshot".into(),
-                            kind: Some("creature".into()),
-                        },
-                    })
-                    .collect(),
+                items: items.clone(),
             },
             id: None,
             replace: false,
@@ -783,22 +729,7 @@ fn list_import_preserves_exported_snapshots_without_retrieval_workers() {
             unresolved_count: 1
         }
     );
-    let persisted = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .saved_lists()
-                .get_with_items("imported")?)
-        })
-        .unwrap()
-        .unwrap();
-    assert_eq!(persisted.items[0].record_title_snapshot, "Snapshot");
-    assert_eq!(persisted.items[1].record_title_snapshot, "Snapshot");
-    assert_eq!(
-        f.worker.export_saved_list("imported").unwrap().items.len(),
-        2
-    );
+    assert_eq!(f.worker.export_saved_list("imported").unwrap().items, items);
 }
 
 fn hazard(p: &EncounterParticipantView) -> &HazardPresentationView {
@@ -912,57 +843,23 @@ fn worker_arithmetic_baseline(worker: &crate::AtlasAppService) -> super::mechani
 #[test]
 fn repeated_participants_share_authored_baselines_and_load_source_only_on_request() {
     let f = encounter_fixture_worker();
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Shared authored baseline".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let initial = f
-        .worker
-        .add_encounter_record_participant(
-            &e.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 3,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    let e = create_encounter(&f.worker, "Shared authored baseline");
+    let initial = add_records(&f.worker, &e.encounter_key, "Test Creature 1", 3);
     let mut change = update(&initial.participants[0]);
     change.participant_variant = Some(EncounterParticipantVariantView::Elite);
-    {
-        let participant_key = initial.participants[0].participant_key.clone();
-        f.worker
-            .update_encounter_participant(&e.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    edit_and_read(
+        &f.worker,
+        &e.encounter_key,
+        &initial.participants[0].participant_key,
+        change,
+    );
     f.worker
         .add_encounter_participant_condition(
             &e.encounter_key,
             &initial.participants[0].participant_key,
             AddEncounterParticipantConditionRequest {
                 expected_reference_revision: None,
-                request_id: format!(
-                    "fixture-tests-665-{}",
-                    f.worker.encounter(&e.encounter_key).unwrap().revision
-                ),
+                request_id: crate::test_support::next_request_id(),
                 event_intent: Default::default(),
                 decisions: Default::default(),
                 expected_encounter_revision: f.worker.encounter(&e.encounter_key).unwrap().revision,
@@ -980,20 +877,7 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
             },
         )
         .unwrap();
-    f.worker
-        .add_encounter_record_participant(
-            &e.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Hazard 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    add_records(&f.worker, &e.encounter_key, "Test Hazard 1", 1);
     let lookup_for_conditions = e.encounter_key.clone();
     let lookup = e.encounter_key.clone();
     let (detail, metrics, authored, baselines) = f
@@ -1064,7 +948,9 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
         )
         .unwrap();
     assert_eq!(compact.difficulty, detail.difficulty);
+    assert_eq!(compact.participants.len(), detail.participants.len());
     for (row, full) in compact.participants.iter().zip(&detail.participants) {
+        assert_eq!(row.participant_key, full.participant_key);
         assert!(row.presentation.is_none());
         assert!(row.spellcasting.is_none());
         assert!(row.ability_states.is_none());
@@ -1220,7 +1106,7 @@ fn repeated_participants_share_authored_baselines_and_load_source_only_on_reques
 }
 
 #[test]
-fn strike_status_penalties_preserve_strongest_and_suppressed_explanations_in_both_orders() {
+fn status_penalties_preserve_strongest_and_suppressed_explanations_in_both_orders() {
     for conditions in [
         [
             ("conditionitems:TBSHQspnbcqxsmjL", 2),
@@ -1232,31 +1118,8 @@ fn strike_status_penalties_preserve_strongest_and_suppressed_explanations_in_bot
         ],
     ] {
         let f = encounter_fixture_worker();
-        let e = f
-            .worker
-            .create_encounter(CreateEncounterRequest {
-                tags: vec![],
-                name: "Strike explanations".into(),
-                description: None,
-                note: None,
-            })
-            .unwrap()
-            .encounter;
-        let detail = f
-            .worker
-            .add_encounter_record_participant(
-                &e.encounter_key,
-                AddEncounterRecordParticipantRequest {
-                    request_id: crate::test_support::next_request_id(),
-                    creature_scenario: None,
-                    participant_variant: None,
-                    record_ref: "Test Creature 1".into(),
-                    quantity: 1,
-                    initiative: None,
-                },
-            )
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .unwrap();
+        let e = create_encounter(&f.worker, "Strike explanations");
+        let detail = add_records(&f.worker, &e.encounter_key, "Test Creature 1", 1);
         for (reference, value) in conditions {
             f.worker
                 .add_encounter_participant_condition(
@@ -1264,10 +1127,7 @@ fn strike_status_penalties_preserve_strongest_and_suppressed_explanations_in_bot
                     &detail.participants[0].participant_key,
                     AddEncounterParticipantConditionRequest {
                         expected_reference_revision: None,
-                        request_id: format!(
-                            "fixture-tests-816-{}",
-                            f.worker.encounter(&e.encounter_key).unwrap().revision
-                        ),
+                        request_id: crate::test_support::next_request_id(),
                         event_intent: Default::default(),
                         decisions: Default::default(),
                         expected_encounter_revision: f
@@ -1291,7 +1151,30 @@ fn strike_status_penalties_preserve_strongest_and_suppressed_explanations_in_bot
                 .unwrap();
         }
         let detail = f.worker.encounter(&e.encounter_key).unwrap();
-        let attack = &actor(&detail.participants[0])
+        let block = actor(&detail.participants[0]);
+        assert_eq!(block.armor_class.value, Some(20.into()));
+        assert_eq!(
+            block
+                .armor_class
+                .adjustment
+                .as_ref()
+                .unwrap()
+                .suppressed
+                .len(),
+            1
+        );
+        assert!(
+            block
+                .activities
+                .value
+                .as_ref()
+                .unwrap()
+                .iter()
+                .any(|a| a.title == "Breath Weapon"
+                    && a.attack.value.is_none()
+                    && a.damage.value.is_none())
+        );
+        let attack = &block
             .activities
             .value
             .as_ref()
@@ -1374,31 +1257,8 @@ fn composed_strike_keeps_suppressed_only_explanation_without_inventing_an_applie
 #[test]
 fn encounter_projection_keeps_semantic_statistics_and_authored_context() {
     let f = encounter_fixture_worker();
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Semantic actor".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let d = f
-        .worker
-        .add_encounter_record_participant(
-            &e.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    let e = create_encounter(&f.worker, "Semantic actor");
+    let d = add_records(&f.worker, &e.encounter_key, "Test Creature 1", 1);
     let a = actor(&d.participants[0]);
     assert_eq!(a.armor_class.value, Some(22.into()));
     assert_eq!(a.saves.fortitude.value, Some(15.into()));
@@ -1484,17 +1344,7 @@ fn encounter_projection_keeps_semantic_statistics_and_authored_context() {
 #[test]
 fn alternate_skill_value_includes_weak_and_condition_adjustments() {
     let f = encounter_fixture_worker();
-    let key = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Alternate skills".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter
-        .encounter_key;
+    let key = create_encounter(&f.worker, "Alternate skills").encounter_key;
     f.worker
         .add_encounter_record_participant(
             &key,
@@ -1568,85 +1418,31 @@ fn alternate_skill_value_includes_weak_and_condition_adjustments() {
 #[test]
 fn derived_capacity_changes_clamp_valid_damage_at_zero_and_preserve_manual_outliers() {
     let f = encounter_fixture_worker();
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "HP boundaries".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let d = f
-        .worker
-        .add_encounter_record_participant(
-            &e.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    let e = create_encounter(&f.worker, "HP boundaries");
+    let d = add_records(&f.worker, &e.encounter_key, "Test Creature 1", 1);
     let mut change = update(&d.participants[0]);
     change.participant_variant = Some(EncounterParticipantVariantView::Elite);
-    let p = {
-        let participant_key = d.participants[0].participant_key.clone();
-        f.worker
-            .update_encounter_participant(&e.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = edit_and_read(
+        &f.worker,
+        &e.encounter_key,
+        &d.participants[0].participant_key,
+        change,
+    );
     let change = hp_edit(
         &p,
         EncounterHpAction::SetCurrent {
             input: hp_value(3).input,
         },
     );
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .apply_encounter_hp_action(&e.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = apply_hp_and_read(&f.worker, &e.encounter_key, &p.participant_key, change);
     let mut change = update(&p);
     change.participant_variant = Some(EncounterParticipantVariantView::Normal);
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .update_encounter_participant(&e.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = edit_and_read(&f.worker, &e.encounter_key, &p.participant_key, change);
     assert_eq!((p.max_hp, p.current_hp), (Some(60), Some(0)));
-    for current in [400, -5] {
+    for (current, variant, expected_max) in [
+        (400, EncounterParticipantVariantView::Elite, 80),
+        (-5, EncounterParticipantVariantView::Normal, 60),
+    ] {
         let p = f
             .worker
             .encounter(&e.encounter_key)
@@ -1667,22 +1463,12 @@ fn derived_capacity_changes_clamp_valid_damage_at_zero_and_preserve_manual_outli
             .participants
             .remove(0);
         let mut change = update(&p);
-        change.participant_variant = Some(EncounterParticipantVariantView::Elite);
-        let p = {
-            let participant_key = p.participant_key.clone();
-            f.worker
-                .update_encounter_participant(&e.encounter_key, &participant_key, change)
-                .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-                .map(|detail| {
-                    detail
-                        .participants
-                        .into_iter()
-                        .find(|p| p.participant_key == participant_key)
-                        .unwrap()
-                })
-        }
-        .unwrap();
-        assert_eq!(p.current_hp, Some(current));
+        change.participant_variant = Some(variant);
+        let p = edit_and_read(&f.worker, &e.encounter_key, &p.participant_key, change);
+        assert_eq!(
+            (p.max_hp, p.current_hp),
+            (Some(expected_max), Some(current))
+        );
     }
 }
 
@@ -1720,51 +1506,20 @@ fn known_normal_hp_does_not_require_level_and_runtime_level_uses_foundry_bounds(
 #[test]
 fn derived_hp_follows_pristine_variant_then_preserves_damage_and_explicit_capacity() {
     let f = encounter_fixture_worker();
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "HP policy".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let detail = f
-        .worker
-        .add_encounter_record_participant(
-            &encounter.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    let encounter = create_encounter(&f.worker, "HP policy");
+    let detail = add_records(&f.worker, &encounter.encounter_key, "Test Creature 1", 1);
     let p = &detail.participants[0];
     assert_eq!((p.max_hp, p.current_hp), (Some(60), Some(60)));
     assert_eq!(p.hp_origin, "derived_pristine");
     assert_eq!(p.variant_origin, "inherited_known");
     let mut change = update(p);
     change.participant_variant = Some(EncounterParticipantVariantView::Elite);
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .update_encounter_participant(&encounter.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = edit_and_read(
+        &f.worker,
+        &encounter.encounter_key,
+        &p.participant_key,
+        change,
+    );
     assert_eq!((p.max_hp, p.current_hp), (Some(80), Some(80)));
     let block = actor(&p);
     assert_eq!(
@@ -1810,37 +1565,21 @@ fn derived_hp_follows_pristine_variant_then_preserves_damage_and_explicit_capaci
             temporary: Some("9".into()),
         },
     );
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .apply_encounter_hp_action(&encounter.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = apply_hp_and_read(
+        &f.worker,
+        &encounter.encounter_key,
+        &p.participant_key,
+        change,
+    );
     assert_eq!(p.hp_origin, "derived_edited");
     let mut change = update(&p);
     change.participant_variant = Some(EncounterParticipantVariantView::Weak);
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .update_encounter_participant(&encounter.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = edit_and_read(
+        &f.worker,
+        &encounter.encounter_key,
+        &p.participant_key,
+        change,
+    );
     assert_eq!(
         (p.max_hp, p.current_hp, p.temporary_hp),
         (Some(45), Some(20), 9)
@@ -1864,20 +1603,12 @@ fn derived_hp_follows_pristine_variant_then_preserves_damage_and_explicit_capaci
     assert_eq!(p.hp_origin, "explicit");
     let mut change = update(&p);
     change.participant_variant = Some(EncounterParticipantVariantView::Normal);
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .update_encounter_participant(&encounter.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = edit_and_read(
+        &f.worker,
+        &encounter.encounter_key,
+        &p.participant_key,
+        change,
+    );
     assert_eq!((p.max_hp, p.current_hp), (Some(200), Some(-5)));
     let read = f.worker.encounter(&encounter.encounter_key).unwrap();
     assert_eq!(
@@ -1889,51 +1620,20 @@ fn derived_hp_follows_pristine_variant_then_preserves_damage_and_explicit_capaci
 #[test]
 fn same_value_hp_edit_is_preserved_and_manual_hp_is_never_clamped() {
     let f = encounter_fixture_worker();
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Manual HP".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let detail = f
-        .worker
-        .add_encounter_record_participant(
-            &encounter.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    let encounter = create_encounter(&f.worker, "Manual HP");
+    let detail = add_records(&f.worker, &encounter.encounter_key, "Test Creature 1", 1);
     let change = hp_edit(
         &detail.participants[0],
         EncounterHpAction::SetCurrent {
             input: detail.participants[0].current_hp.map(|hp| hp.to_string()),
         },
     );
-    let p = {
-        let participant_key = detail.participants[0].participant_key.clone();
-        f.worker
-            .apply_encounter_hp_action(&encounter.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = apply_hp_and_read(
+        &f.worker,
+        &encounter.encounter_key,
+        &detail.participants[0].participant_key,
+        change,
+    );
     assert_eq!(p.hp_origin, "derived_edited");
     let change = hp_edit(
         &p,
@@ -1941,20 +1641,12 @@ fn same_value_hp_edit_is_preserved_and_manual_hp_is_never_clamped() {
             input: hp_value(400).input,
         },
     );
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .apply_encounter_hp_action(&encounter.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = apply_hp_and_read(
+        &f.worker,
+        &encounter.encounter_key,
+        &p.participant_key,
+        change,
+    );
     assert_eq!(p.current_hp, Some(400));
     f.worker
         .seed_historical_pc(&encounter.encounter_key, Some(10), -2);
@@ -2014,32 +1706,8 @@ fn inherited_elite_applies_once_and_unrecognized_adjustment_defaults_to_normal()
         )?)
     });
     let f = fixture_worker_with_executor(executor);
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Source adjustment".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let add = |name: &str| {
-        f.worker
-            .add_encounter_record_participant(
-                &e.encounter_key,
-                AddEncounterRecordParticipantRequest {
-                    request_id: crate::test_support::next_request_id(),
-                    creature_scenario: None,
-                    participant_variant: None,
-                    record_ref: name.into(),
-                    quantity: 1,
-                    initiative: None,
-                },
-            )
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .unwrap()
-    };
+    let e = create_encounter(&f.worker, "Source adjustment");
+    let add = |name: &str| add_records(&f.worker, &e.encounter_key, name, 1);
     let detail = add("Elite source");
     let p = &detail.participants[0];
     assert_eq!((p.max_hp, p.current_hp), (Some(80), Some(80)));
@@ -2070,20 +1738,7 @@ fn inherited_elite_applies_once_and_unrecognized_adjustment_defaults_to_normal()
         .unwrap();
     let mut change = update(p);
     change.participant_variant = Some(EncounterParticipantVariantView::Normal);
-    let p = {
-        let participant_key = p.participant_key.clone();
-        f.worker
-            .update_encounter_participant(&e.encounter_key, &participant_key, change)
-            .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    let p = edit_and_read(&f.worker, &e.encounter_key, &p.participant_key, change);
     assert_eq!((p.max_hp, p.current_hp), (Some(60), Some(60)));
     assert_eq!(p.hp_origin, "derived_pristine");
     let detail = add("Unknown adjustment");
@@ -2101,104 +1756,6 @@ fn inherited_elite_applies_once_and_unrecognized_adjustment_defaults_to_normal()
         .find(|p| p.display_name == "Fractional HP")
         .unwrap();
     assert_eq!((p.max_hp, p.current_hp), (None, None));
-}
-
-#[test]
-fn conditions_stack_known_penalties_and_preserve_unapplied_context() {
-    let f = encounter_fixture_worker();
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Conditions".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let detail = f
-        .worker
-        .add_encounter_record_participant(
-            &e.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
-    let key = detail.participants[0].participant_key.clone();
-    for (reference, value) in [
-        ("conditionitems:TBSHQspnbcqxsmjL", 2),
-        ("conditionitems:fesd1n5eVhpCSS18", 1),
-    ] {
-        f.worker
-            .add_encounter_participant_condition(
-                &e.encounter_key,
-                &key,
-                AddEncounterParticipantConditionRequest {
-                    expected_reference_revision: None,
-                    request_id: format!(
-                        "fixture-tests-1566-{}",
-                        f.worker.encounter(&e.encounter_key).unwrap().revision
-                    ),
-                    event_intent: Default::default(),
-                    decisions: Default::default(),
-                    expected_encounter_revision: f
-                        .worker
-                        .encounter(&e.encounter_key)
-                        .unwrap()
-                        .revision,
-                    scope: Default::default(),
-                    extra_action: Default::default(),
-                    immunity_override: false,
-                    parameters: Default::default(),
-                    origin: None,
-                    condition_ref: Some(reference.into()),
-                    name: None,
-                    value: Some(value),
-                    source_participant_key: None,
-                    duration: None,
-                    note: None,
-                },
-            )
-            .unwrap();
-    }
-    let detail = f.worker.encounter(&e.encounter_key).unwrap();
-    let block = actor(&detail.participants[0]);
-    let ac = &block.armor_class;
-    assert_eq!(ac.value.clone().unwrap(), serde_json::Number::from(20));
-    assert_eq!(ac.adjustment.as_ref().unwrap().suppressed.len(), 1);
-    assert_eq!(
-        block
-            .activities
-            .value
-            .as_ref()
-            .unwrap()
-            .iter()
-            .find(|a| a.title == "Claw")
-            .unwrap()
-            .attack
-            .value
-            .clone()
-            .unwrap(),
-        serde_json::Number::from(10)
-    );
-    assert!(
-        block
-            .activities
-            .value
-            .as_ref()
-            .unwrap()
-            .iter()
-            .any(|a| a.title == "Breath Weapon"
-                && a.attack.value.is_none()
-                && a.damage.value.is_none())
-    );
 }
 
 #[test]
@@ -2220,31 +1777,16 @@ fn movement_restrictions_do_not_compound_across_sources_or_depend_on_order() {
         (0, 0),
     ] {
         for immobilized_order in [None, Some(0), Some(2)] {
-            let encounter = f
-                .worker
-                .create_encounter(CreateEncounterRequest {
-                    tags: vec![],
-                    name: format!("Movement {baseline} {immobilized_order:?}"),
-                    description: None,
-                    note: None,
-                })
-                .unwrap()
-                .encounter;
-            let detail = f
-                .worker
-                .add_encounter_record_participant(
-                    &encounter.encounter_key,
-                    AddEncounterRecordParticipantRequest {
-                        request_id: crate::test_support::next_request_id(),
-                        creature_scenario: None,
-                        participant_variant: None,
-                        record_ref: format!("Speed {baseline}"),
-                        quantity: 3,
-                        initiative: None,
-                    },
-                )
-                .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-                .unwrap();
+            let encounter = create_encounter(
+                &f.worker,
+                format!("Movement {baseline} {immobilized_order:?}"),
+            );
+            let detail = add_records(
+                &f.worker,
+                &encounter.encounter_key,
+                format!("Speed {baseline}"),
+                3,
+            );
             let participants = detail.participants;
             let mut conditions = vec![
                 "conditionitems:D5mg6Tc7Jzrj6ro7",
@@ -2260,13 +1802,7 @@ fn movement_restrictions_do_not_compound_across_sources_or_depend_on_order() {
                         &participants[0].participant_key,
                         AddEncounterParticipantConditionRequest {
                             expected_reference_revision: None,
-                            request_id: format!(
-                                "fixture-tests-1664-{}",
-                                f.worker
-                                    .encounter(&encounter.encounter_key)
-                                    .unwrap()
-                                    .revision
-                            ),
+                            request_id: crate::test_support::next_request_id(),
                             event_intent: Default::default(),
                             decisions: Default::default(),
                             expected_encounter_revision: f
@@ -2331,31 +1867,8 @@ fn artifact_rebuild_does_not_reinitialize_capacity_or_current_hp() {
     use atlas_search::test_support::{input, record};
     use serde_json::json;
     let before = encounter_fixture_worker();
-    let e = before
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Rebuild".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let d = before
-        .worker
-        .add_encounter_record_participant(
-            &e.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| before.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    let e = create_encounter(&before.worker, "Rebuild");
+    let d = add_records(&before.worker, &e.encounter_key, "Test Creature 1", 1);
     let change = hp_edit(
         &d.participants[0],
         EncounterHpAction::SetValues {
@@ -2364,21 +1877,12 @@ fn artifact_rebuild_does_not_reinitialize_capacity_or_current_hp() {
             temporary: Some("4".into()),
         },
     );
-    {
-        let participant_key = d.participants[0].participant_key.clone();
-        before
-            .worker
-            .apply_encounter_hp_action(&e.encounter_key, &participant_key, change)
-            .and_then(|receipt| before.worker.encounter(&receipt.encounter_key))
-            .map(|detail| {
-                detail
-                    .participants
-                    .into_iter()
-                    .find(|p| p.participant_key == participant_key)
-                    .unwrap()
-            })
-    }
-    .unwrap();
+    apply_hp_and_read(
+        &before.worker,
+        &e.encounter_key,
+        &d.participants[0].participant_key,
+        change,
+    );
     let updated = input(
         vec![record(
             "actors",
@@ -2410,31 +1914,8 @@ fn artifact_rebuild_does_not_reinitialize_capacity_or_current_hp() {
 #[test]
 fn hazard_uses_authored_hp_hardness_and_stealth_without_npc_adjustments() {
     let f = encounter_fixture_worker();
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Hazard".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let d = f
-        .worker
-        .add_encounter_record_participant(
-            &e.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Hazard 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    let e = create_encounter(&f.worker, "Hazard");
+    let d = add_records(&f.worker, &e.encounter_key, "Test Hazard 1", 1);
     let p = &d.participants[0];
     assert_eq!((p.max_hp, p.current_hp), (Some(40), Some(40)));
     assert_eq!(
@@ -2546,31 +2027,8 @@ fn omitted_adjustment_under_known_attributes_defaults_local_hp_without_rewriting
         )?)
     });
     let f = crate::test_support::fixture_worker_with_executor(executor);
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Default adjustment".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    let d = f
-        .worker
-        .add_encounter_record_participant(
-            &e.encounter_key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Ghoul".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .and_then(|receipt| f.worker.encounter(&receipt.encounter_key))
-        .unwrap();
+    let e = create_encounter(&f.worker, "Default adjustment");
+    let d = add_records(&f.worker, &e.encounter_key, "Ghoul", 1);
     assert_eq!(
         (d.participants[0].max_hp, d.participants[0].current_hp),
         (Some(20), Some(20))
@@ -2639,7 +2097,8 @@ fn corpus_npc_adjustment_defaults_preserve_typed_ghoul_hp() {
             ghoul = Some((origin, max));
         }
     }
-    assert_eq!((total, defaults, inherited, unknown), (6442, 6143, 296, 3));
+    // PF2e 8.7.0 adds 87 Feybound and 77 Vaultlines NPCs.
+    assert_eq!((total, defaults, inherited, unknown), (6606, 6300, 303, 3));
     assert_eq!(
         ghoul,
         Some((ParticipantVariantOrigin::DefaultUnadjusted, Some(20)))
@@ -2652,16 +2111,7 @@ fn corpus_npc_adjustment_defaults_preserve_typed_ghoul_hp() {
 #[test]
 fn custom_condition_note_stays_on_its_exact_row_once() {
     let f = encounter_fixture_worker();
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Condition notes".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
+    let e = create_encounter(&f.worker, "Condition notes");
     f.worker
         .add_encounter_record_participant(
             &e.encounter_key,
@@ -2695,10 +2145,7 @@ fn custom_condition_note_stays_on_its_exact_row_once() {
                 &p,
                 AddEncounterParticipantConditionRequest {
                     expected_reference_revision: None,
-                    request_id: format!(
-                        "fixture-tests-2082-{}",
-                        f.worker.encounter(&e.encounter_key).unwrap().revision
-                    ),
+                    request_id: crate::test_support::next_request_id(),
                     event_intent: Default::default(),
                     decisions: Default::default(),
                     expected_encounter_revision: f
@@ -2734,16 +2181,7 @@ fn custom_condition_note_stays_on_its_exact_row_once() {
 #[test]
 fn manual_participants_keep_exact_condition_notes_without_authored_statistics() {
     let f = encounter_fixture_worker();
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Manual condition notes".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
+    let e = create_encounter(&f.worker, "Manual condition notes");
     f.worker
         .seed_linked_pc(&e.encounter_key, "PC", None, None, None)
         .unwrap();
@@ -2760,10 +2198,7 @@ fn manual_participants_keep_exact_condition_notes_without_authored_statistics() 
             &p,
             AddEncounterParticipantConditionRequest {
                 expected_reference_revision: None,
-                request_id: format!(
-                    "fixture-tests-2180-{}",
-                    f.worker.encounter(&e.encounter_key).unwrap().revision
-                ),
+                request_id: crate::test_support::next_request_id(),
                 event_intent: Default::default(),
                 decisions: Default::default(),
                 expected_encounter_revision: f.worker.encounter(&e.encounter_key).unwrap().revision,
@@ -2794,16 +2229,7 @@ fn manual_participants_keep_exact_condition_notes_without_authored_statistics() 
 #[test]
 fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
     let f = encounter_fixture_worker();
-    let encounter = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Strike rolls".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
+    let encounter = create_encounter(&f.worker, "Strike rolls");
     f.worker
         .add_encounter_record_participant(
             &encounter.encounter_key,
@@ -2830,13 +2256,7 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
             &p.participant_key,
             AddEncounterParticipantConditionRequest {
                 expected_reference_revision: None,
-                request_id: format!(
-                    "fixture-tests-2252-{}",
-                    f.worker
-                        .encounter(&encounter.encounter_key)
-                        .unwrap()
-                        .revision
-                ),
+                request_id: crate::test_support::next_request_id(),
                 event_intent: Default::default(),
                 decisions: Default::default(),
                 expected_encounter_revision: f
@@ -2884,16 +2304,7 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
         [11, 6, 1]
     );
     let mut baseline = worker_arithmetic_baseline(&f.worker);
-    let local = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&encounter.encounter_key)?)
-        })
-        .unwrap()
-        .unwrap()
+    let local = saved_encounter(&f.worker, &encounter.encounter_key)
         .participants
         .remove(0);
     let strike = baseline
@@ -3093,37 +2504,39 @@ fn strike_rolls_are_stateless_and_use_checked_effective_damage() {
     drop(read);
     let mut stale_encounter = request.clone();
     stale_encounter.expected_revision -= 1;
-    assert!(
+    assert_eq!(
         f.worker
             .roll_encounter_strike(&encounter.encounter_key, stale_encounter)
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterTurnConflict
     );
     let mut edit = update(p);
     edit.note = Some(Some("Changed after rolling".into()));
     f.worker
         .update_encounter_participant(&encounter.encounter_key, &p.participant_key, edit)
         .unwrap();
-    assert!(
+    let mut stale_participant = request;
+    stale_participant.expected_revision = f
+        .worker
+        .encounter(&encounter.encounter_key)
+        .unwrap()
+        .revision;
+    assert_eq!(
         f.worker
-            .roll_encounter_strike(&encounter.encounter_key, request)
-            .is_err()
+            .roll_encounter_strike(&encounter.encounter_key, stale_participant)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterParticipantConflict
     );
 }
 
 #[test]
 fn disabled_hazard_preserves_state_and_next_turn_continues_from_its_position() {
     let f = encounter_fixture_worker();
-    let key = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Disabled hazard".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter
-        .encounter_key;
+    let key = create_encounter(&f.worker, "Disabled hazard").encounter_key;
     for (reference, initiative) in [
         ("Test Creature 1", 30),
         ("Test Hazard 1", 20),
@@ -3153,10 +2566,13 @@ fn disabled_hazard_preserves_state_and_next_turn_continues_from_its_position() {
             disabled.clone(),
         )
         .unwrap();
-    assert!(
+    assert_eq!(
         f.worker
             .update_encounter_participant(&key, &initial.participants[1].participant_key, disabled)
-            .is_err(),
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::EncounterParticipantConflict,
         "Stale replacement cannot overwrite state"
     );
     let detail = f.worker.encounter(&key).unwrap();
@@ -3206,14 +2622,17 @@ fn disabled_hazard_preserves_state_and_next_turn_continues_from_its_position() {
     );
     let mut invalid_hazard = update(&after.participants[1]);
     invalid_hazard.defeated = Some(true);
-    assert!(
+    assert_eq!(
         f.worker
             .update_encounter_participant(
                 &key,
                 &after.participants[1].participant_key,
                 invalid_hazard
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
     let hazard_key = after.participants[1].participant_key.clone();
     for action in [
@@ -3252,10 +2671,13 @@ fn disabled_hazard_preserves_state_and_next_turn_continues_from_its_position() {
     assert!(!active.participants[1].hazard_disabled);
     let mut invalid = update(&after.participants[0]);
     invalid.hazard_disabled = Some(true);
-    assert!(
+    assert_eq!(
         f.worker
             .update_encounter_participant(&key, &after.participants[0].participant_key, invalid)
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
 }
 
@@ -3403,16 +2825,7 @@ fn add_adjustment_replaces_inherited_variant_and_initializes_each_copy_once() {
     .into_iter()
     .enumerate()
     {
-        let e = f
-            .worker
-            .create_encounter(CreateEncounterRequest {
-                tags: vec![],
-                name: format!("Add adjustment {index}"),
-                description: None,
-                note: None,
-            })
-            .unwrap()
-            .encounter;
+        let e = create_encounter(&f.worker, format!("Add adjustment {index}"));
         let receipt = f
             .worker
             .add_encounter_record_participant(
@@ -3445,17 +2858,8 @@ fn add_adjustment_replaces_inherited_variant_and_initializes_each_copy_once() {
             );
         }
     }
-    let e = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Hazard adjustment rejection".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter;
-    assert!(
+    let e = create_encounter(&f.worker, "Hazard adjustment rejection");
+    assert_eq!(
         f.worker
             .add_encounter_record_participant(
                 &e.encounter_key,
@@ -3468,7 +2872,10 @@ fn add_adjustment_replaces_inherited_variant_and_initializes_each_copy_once() {
                     participant_variant: Some(EncounterParticipantVariantView::Elite)
                 }
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
     assert!(
         f.worker

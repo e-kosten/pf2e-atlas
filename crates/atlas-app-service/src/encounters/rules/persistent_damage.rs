@@ -453,11 +453,13 @@ mod tests {
             &source(2, "2d6", "fire"),
             &source(1, "1d6", "fire")
         ));
+        let original = source(1, "2", "fire");
         let mut distinct = source(2, "1+1", "fire");
+        assert!(at_least_as_much(&original, &distinct));
+        assert!(at_least_as_much(&distinct, &original));
         if let ConditionParameters::PersistentDamage { recovery, .. } = &mut distinct.parameters {
             *recovery = PersistentRecovery::Specified { dc: 10 };
         }
-        let original = source(1, "2", "fire");
         assert!(!at_least_as_much(&original, &distinct));
         assert!(!at_least_as_much(&distinct, &original));
     }
@@ -475,7 +477,14 @@ mod tests {
         participant.conditions.reverse();
         let groups = participant_groups(&participant);
         assert_eq!(groups[0].selected_source.condition_id, 2);
-        assert_eq!(groups[0].sources.len(), 2);
+        assert_eq!(
+            groups[0]
+                .sources
+                .iter()
+                .map(|source| source.condition_id)
+                .collect::<Vec<_>>(),
+            [2, 9]
+        );
     }
 
     #[test]

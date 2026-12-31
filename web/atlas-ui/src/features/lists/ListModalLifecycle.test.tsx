@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { renderWithAtlas as render } from "../../test/render";
 import { markdownSource, replaceMarkdown } from "../../test/markdownEditor";
 import { AtlasApiError } from "../../api/apiError";
@@ -62,14 +63,10 @@ beforeEach(() => {
 });
 
 it("keeps a new-list draft during one pending submission and a failed attempt", async () => {
-  let reject!: (error: Error) => void;
-  api.createSavedList.mockReturnValueOnce(
-    new Promise((_yes, no) => {
-      reject = no;
-    }),
-  );
+  const write = deferred<never>();
+  api.createSavedList.mockReturnValueOnce(write.promise);
   api.createSavedList.mockResolvedValueOnce({
-    list: { ...lists.lists[0], slug: "expedition" },
+    list: { ...lists.lists[0], name: "森林", slug: "expedition" },
   });
   const cancel = vi.fn(),
     created = vi.fn();
@@ -87,7 +84,7 @@ it("keeps a new-list draft during one pending submission and a failed attempt", 
   fireEvent.mouseDown(document.querySelector(".ant-modal-wrap")!);
   fireEvent.click(document.querySelector(".ant-modal-wrap")!);
   expect(cancel).not.toHaveBeenCalled();
-  await act(async () => reject(new Error("Service unavailable")));
+  await act(async () => write.reject(new Error("Service unavailable")));
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "List creation could not be confirmed",
   );
@@ -107,12 +104,8 @@ it("keeps a new-list draft during one pending submission and a failed attempt", 
 });
 
 it("keeps list choice and dialog through pending/failure, then closes after retry", async () => {
-  let reject!: (error: Error) => void;
-  api.addSavedListItem.mockReturnValueOnce(
-    new Promise((_yes, no) => {
-      reject = no;
-    }),
-  );
+  const write = deferred<never>();
+  api.addSavedListItem.mockReturnValueOnce(write.promise);
   api.addSavedListItem.mockResolvedValueOnce({
     list_key: "list_review",
     slug: "review",
@@ -126,7 +119,12 @@ it("keeps list choice and dialog through pending/failure, then closes after retr
   const add = within(dialog).getByRole("button", { name: "Add" });
   fireEvent.click(add);
   fireEvent.click(add);
-  await waitFor(() => expect(api.addSavedListItem).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(api.addSavedListItem).toHaveBeenCalledExactlyOnceWith("list_review", {
+      record_ref: "spells:light",
+      note: "  Prepare for the night watch.  ",
+    }),
+  );
   expect(selector).toBeDisabled();
   expect(note).toHaveAttribute("aria-disabled", "true");
   expect(within(dialog).getByRole("button", { name: "Cancel" })).toBeDisabled();
@@ -135,7 +133,7 @@ it("keeps list choice and dialog through pending/failure, then closes after retr
   fireEvent.click(document.querySelector(".ant-modal-wrap")!);
   expect(dialog).toBeVisible();
   await act(async () =>
-    reject(
+    write.reject(
       new AtlasApiError(422, "Record could not be added", {
         code: "record_not_found",
         message: "Record could not be added",
@@ -236,11 +234,10 @@ it("omits a whitespace-only entry note", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Add a note" }));
   replaceMarkdown(screen.getByRole("textbox", { name: "Note" }), " \n ");
   fireEvent.click(screen.getByRole("button", { name: "Add" }));
-  await waitFor(() =>
-    expect(api.addSavedListItem).toHaveBeenCalledWith("list_review", {
-      record_ref: "spells:light",
-    }),
-  );
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(api.addSavedListItem.mock.calls).toStrictEqual([
+    ["list_review", { record_ref: "spells:light" }],
+  ]);
 });
 
 it("distinguishes an unavailable list catalog from empty and retries locally", async () => {
@@ -252,7 +249,7 @@ it("distinguishes an unavailable list catalog from empty and retries locally", a
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Saved lists could not load",
   );
-  expect(screen.queryByText(/No saved lists yet/)).toBeNull();
+  expect(screen.queryByText(/No lists yet/)).toBeNull();
   expect(screen.getByRole("combobox", { name: "Saved list" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
@@ -279,7 +276,7 @@ it("retains choices and focused selector while reporting a failed catalog refres
   expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
 });
 
-it("lets an empty catalog create a list without leaving the picker", async () => {
+it("offers inline list creation when the catalog is empty", async () => {
   api.getSavedLists.mockResolvedValueOnce({ lists: [] });
   setup(<AddToRecordButton recordKey="spells:light" />);
   fireEvent.click(screen.getByRole("button", { name: "Add to list" }));

@@ -128,6 +128,7 @@ it.each([false, true])(
       expect.any(AbortSignal),
     );
     expect(api.updateEncounterParticipant).toHaveBeenCalledOnce();
+    if (!readFailure) expect(result.current.refreshError).toBeNull();
     if (readFailure) {
       expect(result.current.refreshMessage).toMatch(/^Participant changed/);
       expect(result.current.refreshMessage).not.toMatch(/Saved/);
@@ -161,7 +162,7 @@ it("does not treat an unrelated metadata 409 as a participant conflict", async (
 });
 
 it.each([false, true])(
-  "refreshes spell conflicts without replay and suppresses feedback when already restored (%s)",
+  "refreshes a spell conflict without replay or toast (already restored %s)",
   async (alreadyRestored) => {
     const selection = {
       record_key: "actors:caster",
@@ -177,6 +178,7 @@ it.each([false, true])(
     });
     api.applyEncounterSpellAction.mockRejectedValue(conflict);
     api.getEncounter.mockResolvedValue({
+      encounter: { encounter_key: "encounter-key" },
       participants: [
         {
           participant_key: "pc",
@@ -186,7 +188,7 @@ it.each([false, true])(
         },
       ],
     });
-    const { result } = mount();
+    const { result, client } = mount();
     await act(async () => {
       await expect(
         result.current.run({
@@ -203,49 +205,66 @@ it.each([false, true])(
     expect(api.getEncounter).toHaveBeenCalledOnce();
     expect(feedback.error).not.toHaveBeenCalled();
     expect(feedback.info).not.toHaveBeenCalled();
-    if (!alreadyRestored)
-      expect(result.current.errorMessage).toContain("Encounter changed.");
+    expect(result.current.refreshError).toBeNull();
+    expect(client.getQueryData(["encounter", "encounter-key"])).toMatchObject({
+      participants: [
+        {
+          participant_key: "pc",
+          spellcasting: {
+            spells: [{ navigation: selection, expended: !alreadyRestored }],
+          },
+        },
+      ],
+    });
+    expect(result.current.errorMessage).toContain("Encounter changed.");
   },
 );
 
-it.each(["cast"] as const)(
-  "shows concise feedback for failed %s without exposing server details",
-  async (kind) => {
-    api.applyEncounterSpellAction.mockRejectedValue(
-      new Error("Internal database details"),
-    );
-    const { result } = mount();
-    await act(async () => {
-      await expect(
-        result.current.run({
-          kind: "spell",
-          participantKey: "pc",
-          request: {
-            expected_revision: 3,
-            action: {
-              kind,
-              selection: {
-                record_key: "actors:caster",
-                embedded_path: [],
-                field: null,
-                passage: null,
-                source_fingerprint: null,
-              },
+it("shows concise feedback for failed cast without exposing server details", async () => {
+  api.applyEncounterSpellAction.mockRejectedValue(
+    new Error("Internal database details"),
+  );
+  const { result } = mount();
+  await act(async () => {
+    await expect(
+      result.current.run({
+        kind: "spell",
+        participantKey: "pc",
+        request: {
+          expected_revision: 3,
+          action: {
+            kind: "cast",
+            selection: {
+              record_key: "actors:caster",
+              embedded_path: [],
+              field: null,
+              passage: null,
+              source_fingerprint: null,
             },
           },
-        }),
-      ).rejects.toThrow();
-    });
-    expect(feedback.error).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(result.current.errorMessage).toBe(
-        "Couldn’t confirm this change. Check the current values before trying again.",
-      ),
-    );
-    expect(result.current.errorMessage).not.toContain("Internal database details");
-    expect(api.getEncounter).not.toHaveBeenCalled();
-  },
-);
+        },
+      }),
+    ).rejects.toThrow("Internal database details");
+  });
+  expect(feedback.error).not.toHaveBeenCalled();
+  await waitFor(() =>
+    expect(result.current.errorMessage).toBe(
+      "Couldn’t confirm this change. Check the current values before trying again.",
+    ),
+  );
+  expect(api.applyEncounterSpellAction).toHaveBeenCalledExactlyOnceWith(
+    "encounter-key",
+    "pc",
+    {
+      expected_revision: 3,
+      action: {
+        kind: "cast",
+        selection: expect.objectContaining({ record_key: "actors:caster" }),
+      },
+    },
+  );
+  expect(api.getEncounter).not.toHaveBeenCalled();
+});
 
 it("retains a guarded HP resolution identity after an uncertain response and replaces it for an edited decision", async () => {
   api.resolveEncounterHpLifecycle.mockRejectedValue(new Error("Connection lost"));
@@ -288,6 +307,14 @@ it("retains a guarded HP resolution identity after an uncertain response and rep
       }),
     ).rejects.toThrow("Connection lost");
   });
+  expect(api.resolveEncounterHpLifecycle.mock.calls[1]).toEqual(
+    api.resolveEncounterHpLifecycle.mock.calls[0],
+  );
+  expect(api.resolveEncounterHpLifecycle).toHaveBeenNthCalledWith(3, "encounter-key", {
+    ...request,
+    context: { ...request.context, critical: true },
+    request_id: expect.stringMatching(/\S/),
+  });
   expect(api.resolveEncounterHpLifecycle.mock.calls[2][1].request_id).not.toEqual(
     api.resolveEncounterHpLifecycle.mock.calls[1][1].request_id,
   );
@@ -318,7 +345,7 @@ it("keeps an uncertain raw HP intent id and gives a later deliberate click a fre
     });
   });
   const calls = api.applyEncounterHpAction.mock.calls;
-  expect(calls).toHaveLength(3);
+  expect(calls.map(([, , sent]) => sent.expected_revision)).toEqual([3, 3, 4]);
   for (const [encounter, participant, sent] of calls) {
     expect(encounter).toBe("encounter-key");
     expect(participant).toBe("actor");
@@ -351,7 +378,17 @@ it("keeps the original condition save ID when another draft is previewed", async
   });
 
   const [first, retry] = api.addEncounterParticipantCondition.mock.calls;
-  expect(retry[2]).toEqual(first[2]);
+  expect(first).toEqual([
+    "encounter-key",
+    "actor",
+    { ...request, request_id: expect.stringMatching(/\S/) },
+  ]);
+  expect(retry).toEqual(first);
+  expect(api.previewEncounterConditionAdd).toHaveBeenCalledExactlyOnceWith(
+    "encounter-key",
+    "actor",
+    { ...request, value: 3, request_id: expect.stringMatching(/\S/) },
+  );
   expect(api.previewEncounterConditionAdd.mock.calls[0][2].request_id).not.toBe(
     first[2].request_id,
   );
@@ -394,7 +431,11 @@ it("starts canonical refresh ahead of ancillary reads and never fetches HP for t
   const held = deferred<unknown>();
   const sibling = deferred<unknown>();
   const pending = deferred<unknown>();
-  const before = { revision: 1, encounter: { encounter_key: "encounter-key" } };
+  const before = {
+    revision: 1,
+    artifact_generation: "A",
+    encounter: { encounter_key: "encounter-key" },
+  };
   client.setQueryData(["encounter", "encounter-key"], before);
   api.getEncounter.mockReturnValueOnce(held.promise);
   const hp = vi.fn(() => pending.promise);
@@ -409,7 +450,7 @@ it("starts canonical refresh ahead of ancillary reads and never fetches HP for t
     }).subscribe(() => {});
   };
   const watchers = [
-    watch(["hp-lifecycle", "encounter-key", "1"], hp),
+    watch(["hp-lifecycle", "encounter-key", "1", "A"], hp),
     watch(["encounters"], directory),
     watch(["encounter-settings", "encounter-key"], settings),
   ];
@@ -421,9 +462,8 @@ it("starts canonical refresh ahead of ancillary reads and never fetches HP for t
   expect(directory).toHaveBeenCalledOnce();
   expect(settings).toHaveBeenCalledOnce();
   expect(hp).not.toHaveBeenCalled();
-  expect(api.getEncounter.mock.invocationCallOrder[0]).toBeLessThan(
-    directory.mock.invocationCallOrder[0],
-  );
+  expect(api.getEncounter).toHaveBeenCalledBefore(settings);
+  expect(api.getEncounter).toHaveBeenCalledBefore(directory);
   await act(async () => {
     held.resolve({ ...before, revision: 2 });
     await expect(saving).resolves.toMatchObject({
@@ -433,7 +473,7 @@ it("starts canonical refresh ahead of ancillary reads and never fetches HP for t
   });
   expect(hp).not.toHaveBeenCalled();
   expect(
-    client.getQueryState(["hp-lifecycle", "encounter-key", "1"])?.isInvalidated,
+    client.getQueryState(["hp-lifecycle", "encounter-key", "1", "A"])?.isInvalidated,
   ).toBe(true);
   await act(async () => {
     sibling.reject(new Error("Directory failed"));

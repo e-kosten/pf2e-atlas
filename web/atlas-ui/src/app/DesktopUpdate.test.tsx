@@ -93,6 +93,7 @@ it("reports a failed manual check and retries without installing the discovered 
 });
 
 it("explains why the Nightly check is disabled while waiting for Stable", () => {
+  desktopWindow.__TAURI__ = { core: { invoke } };
   desktopWindow.__ATLAS_DESKTOP_SETUP__ = {
     token: "current-document",
     channel: {
@@ -158,6 +159,7 @@ it("shows the available action only after checking the current offer, then repla
   expect(screen.queryByRole("button", { name: /install and restart/i })).toBeNull();
   expect(screen.queryByText(/will upgrade your workspace/)).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Downloading update · 46%" }));
+  expect(open).toHaveBeenCalledTimes(2);
   expect(open).toHaveBeenLastCalledWith("updates");
   publish({ version: "0.2.3", phase: { kind: "installing" }, error: null });
   expect(screen.getByRole("status")).toHaveTextContent("Installing and restarting…");
@@ -401,6 +403,10 @@ it("explains creating a separate copy and keeps the reviewed destination through
     will_upgrade: false,
   });
   fireEvent.click(screen.getByRole("button", { name: "Check Nightly compatibility" }));
+  expect(invoke).toHaveBeenLastCalledWith("desktop_channel_action", {
+    token: "current-document",
+    action: { kind: "review", workspace: "separate", seed_if_missing: true },
+  });
   const install = await screen.findByRole("button", {
     name: "Install Nightly and restart",
   });
@@ -490,6 +496,14 @@ it.each(["original", "separate"])(
       will_upgrade: false,
     });
     fireEvent.click(screen.getByRole("button", { name: "Check Stable compatibility" }));
+    expect(invoke).toHaveBeenLastCalledWith("desktop_channel_action", {
+      token: "current-document",
+      action: {
+        kind: "review",
+        workspace: active === "original" ? "separate" : "original",
+        seed_if_missing: false,
+      },
+    });
     expect(
       await screen.findByText(
         "Atlas will install Stable 0.2.0 and use an earlier copy of your data.",

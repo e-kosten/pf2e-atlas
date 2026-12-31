@@ -432,81 +432,29 @@ fn note(source: &str, label: &str, reason: &str) -> RuntimeEffectNoteView {
 
 #[cfg(test)]
 mod tests {
+    use super::super::numerical_tests::condition;
     use super::*;
-    use atlas_local_state::{
-        ConditionDuration, ConditionDurationUnit, EncounterParticipantCondition,
-        ParticipantHpOrigin, ParticipantKind, ParticipantSide, ParticipantVariant,
-        ParticipantVariantOrigin,
-    };
+    use atlas_local_state::{ConditionDuration, ConditionDurationUnit, ParticipantKind};
 
     fn participant() -> EncounterParticipant {
         EncounterParticipant {
-            manual_trackers: vec![],
-            adjustments: vec![],
-            ability_states: vec![],
-            turn_resources: None,
-            level_override: None,
-            base_death_threshold: 4,
-            persistent_precedence: vec![],
-            track_dying: false,
-            mortality: Default::default(),
-            spell_resources: vec![],
-            expended_spells: vec![],
-            revision: 0,
-            hp_origin: ParticipantHpOrigin::Explicit,
-            variant_origin: ParticipantVariantOrigin::Explicit,
-            participant_key: "p".into(),
-            record_key: None,
-            participant_kind: ParticipantKind::Creature,
-            participant_variant: ParticipantVariant::Normal,
-            position: 0,
-            display_name: "Creature".into(),
-            record_title_snapshot: None,
-            record_kind_snapshot: None,
-            side: ParticipantSide::Enemy,
             initiative: Some(20),
-            initiative_order: 0,
             max_hp: Some(20),
             current_hp: Some(20),
-            temporary_hp: 0,
-            defeated: false,
-            hazard_disabled: false,
-            hidden: false,
-            note: None,
-            created_at: String::new(),
-            updated_at: String::new(),
-            conditions: vec![],
+            ..super::super::numerical_tests::participant()
         }
     }
-    fn condition(name: &str, value: Option<i64>) -> EncounterParticipantCondition {
-        let catalog = super::super::super::conditions::condition_catalog();
-        let definition = catalog.conditions.iter().find(|c| c.name == name).unwrap();
-        EncounterParticipantCondition {
-            parameters: Default::default(),
-            origin: None,
-            scope: Default::default(),
-            extra_action: Default::default(),
-            immunity_override: false,
-            condition_id: 1,
-            condition_key: Some(definition.condition_ref.clone()),
-            name: name.into(),
-            value,
-            source_participant_key: None,
-            duration: None,
-            note: None,
-            created_at: String::new(),
-            updated_at: String::new(),
-        }
-    }
+
     #[test]
     fn extra_action_status_follows_the_known_action_loss() {
         let mut p = participant();
-        p.conditions = vec![condition("Quickened", None)];
+        p.conditions = vec![condition(1, ConditionRule::Quickened, None)];
         assert_eq!(
             action_budget(&p, &Default::default()).extra_action_unavailable_reason,
             None
         );
-        p.conditions.push(condition("Slowed", Some(1)));
+        p.conditions
+            .push(condition(2, ConditionRule::Slowed, Some(1)));
         let budget = action_budget(&p, &Default::default());
         assert_eq!(
             budget.extra_action_unavailable_reason.as_deref(),
@@ -522,7 +470,8 @@ mod tests {
                 .collect::<Vec<_>>(),
             [("quickened", 1, None), ("slowed", -1, None)]
         );
-        p.conditions.push(condition("Stunned", Some(2)));
+        p.conditions
+            .push(condition(3, ConditionRule::Stunned, Some(2)));
         let budget = action_budget(&p, &Default::default());
         assert_eq!(
             budget.extra_action_unavailable_reason.as_deref(),
@@ -541,7 +490,10 @@ mod tests {
     #[test]
     fn complete_allotment_and_overlap_are_forecast_without_consuming_conditions() {
         let mut p = participant();
-        p.conditions = vec![condition("Quickened", None), condition("Slowed", Some(4))];
+        p.conditions = vec![
+            condition(1, ConditionRule::Quickened, None),
+            condition(2, ConditionRule::Slowed, Some(4)),
+        ];
         assert_eq!(
             action_budget(&p, &Default::default())
                 .actions
@@ -552,7 +504,10 @@ mod tests {
             action_budget(&p, &Default::default()).can_act.available,
             "Slowed is a regain loss, not immediate inability to act"
         );
-        p.conditions = vec![condition("Stunned", Some(1)), condition("Slowed", Some(2))];
+        p.conditions = vec![
+            condition(1, ConditionRule::Stunned, Some(1)),
+            condition(2, ConditionRule::Slowed, Some(2)),
+        ];
         let before = p.clone();
         for _ in 0..2 {
             let budget = action_budget(&p, &Default::default());
@@ -587,7 +542,7 @@ mod tests {
     #[test]
     fn duration_stun_and_unknown_stun_are_never_stunned_one() {
         let mut p = participant();
-        p.conditions = vec![condition("Stunned", None)];
+        p.conditions = vec![condition(1, ConditionRule::Stunned, None)];
         assert_eq!(
             action_budget(&p, &Default::default())
                 .actions
@@ -624,7 +579,7 @@ mod tests {
         let plan = RegainPlan::evaluate(&p, &sources);
         assert_eq!(plan.total(), None);
         assert!(plan.allocation().is_none());
-        p.conditions = vec![condition("Stunned", None)];
+        p.conditions = vec![condition(1, ConditionRule::Stunned, None)];
         p.conditions[0].duration = Some(ConditionDuration {
             remaining_seconds: None,
             amount: 1,
@@ -684,7 +639,7 @@ mod tests {
             Some("participant_status")
         );
         p.mortality = atlas_local_state::MortalityState::Alive;
-        p.conditions = vec![condition("Unconscious", None)];
+        p.conditions = vec![condition(1, ConditionRule::Unconscious, None)];
         assert_eq!(
             action_budget(&p, &Default::default())
                 .can_act
@@ -697,13 +652,11 @@ mod tests {
     fn maintained_grants_keep_independent_sources_and_scopes() {
         use super::super::causes::condition_causes;
         let mut p = participant();
-        let mut grabbed = condition("Grabbed", None);
-        grabbed.condition_id = 10;
+        let mut grabbed = condition(10, ConditionRule::Grabbed, None);
         grabbed.scope = atlas_local_state::ConditionScope::SelectedParticipants {
             participant_keys: vec!["a".into()],
         };
-        let mut independent = condition("Off-Guard", None);
-        independent.condition_id = 20;
+        let independent = condition(20, ConditionRule::OffGuard, None);
         p.conditions = vec![grabbed, independent];
         let general = condition_causes(
             &p,
@@ -780,11 +733,11 @@ mod tests {
     #[test]
     fn unconscious_blocks_actions_but_paralyzed_retains_mental_actions() {
         let mut p = participant();
-        p.conditions = vec![condition("Unconscious", None)];
+        p.conditions = vec![condition(1, ConditionRule::Unconscious, None)];
         assert!(!action_budget(&p, &Default::default()).can_act.available);
-        p.conditions = vec![condition("Paralyzed", None)];
+        p.conditions = vec![condition(1, ConditionRule::Paralyzed, None)];
         assert!(action_budget(&p, &Default::default()).can_act.available);
-        p.conditions = vec![condition("Confused", None)];
+        p.conditions = vec![condition(1, ConditionRule::Confused, None)];
         assert!(action_budget(&p, &Default::default()).can_act.available);
         assert!(!action_budget(&p, &Default::default()).can_react.available);
     }
@@ -794,13 +747,10 @@ mod tests {
         use super::super::action_context::*;
         let mut p = participant();
         p.conditions = vec![
-            condition("Grabbed", None),
-            condition("Deafened", None),
-            condition("Stupefied", Some(2)),
+            condition(1, ConditionRule::Grabbed, None),
+            condition(2, ConditionRule::Deafened, None),
+            condition(3, ConditionRule::Stupefied, Some(2)),
         ];
-        for (index, condition) in p.conditions.iter_mut().enumerate() {
-            condition.condition_id = index as i64 + 1;
-        }
         let facts = [
             KnownActionFact {
                 fact: ActionFact::Manipulate,
@@ -850,7 +800,7 @@ mod tests {
     fn paralyzed_does_not_assume_a_spell_without_manipulate_is_mental() {
         use super::super::action_context::*;
         let mut p = participant();
-        p.conditions = vec![condition("Paralyzed", None)];
+        p.conditions = vec![condition(1, ConditionRule::Paralyzed, None)];
         let context = ActionContext {
             kind: ActionKind::Cast,
             reaction: Some(false),
@@ -892,8 +842,10 @@ mod tests {
     fn independent_fascination_sources_keep_independent_reminders() {
         use super::super::action_context::*;
         let mut p = participant();
-        p.conditions = vec![condition("Fascinated", None), condition("Fascinated", None)];
-        p.conditions[1].condition_id = 2;
+        p.conditions = vec![
+            condition(1, ConditionRule::Fascinated, None),
+            condition(2, ConditionRule::Fascinated, None),
+        ];
         for (index, condition) in p.conditions.iter_mut().enumerate() {
             condition.parameters = atlas_local_state::ConditionParameters::Fascinated {
                 subject: Some(atlas_local_state::ConditionSubject::Other {
@@ -932,7 +884,7 @@ mod tests {
         use super::super::relationships::*;
         let mut subject = participant();
         subject.participant_key = "subject".into();
-        let mut hidden = condition("Hidden", None);
+        let mut hidden = condition(1, ConditionRule::Hidden, None);
         hidden.scope = atlas_local_state::ConditionScope::SelectedParticipants {
             participant_keys: vec!["observer".into()],
         };
@@ -957,10 +909,13 @@ mod tests {
     }
 
     #[test]
-    fn undetected_requires_a_guess_without_leaking_failure_reason() {
+    fn undetected_and_concealed_require_a_guess_and_one_stronger_check() {
         use super::super::relationships::*;
         let mut subject = participant();
-        subject.conditions = vec![condition("Undetected", None), condition("Concealed", None)];
+        subject.conditions = vec![
+            condition(1, ConditionRule::Undetected, None),
+            condition(2, ConditionRule::Concealed, None),
+        ];
         let direct = targeting_requirements(
             &subject,
             "observer",
@@ -968,5 +923,7 @@ mod tests {
         );
         assert!(direct.requires_guessed_location);
         assert_eq!(direct.flat_check_dc, Some(11));
+        use super::super::causes::ConditionSourceKey::Saved;
+        assert_eq!(direct.source_ids, [Saved(1), Saved(2)]);
     }
 }

@@ -499,17 +499,26 @@ mod tests {
         let mut stream = BuildFrameStream::<String>::new().unwrap();
         let address = stream.push_indexed(&"bounded".into()).unwrap();
         let mut cursor = stream.cursor().unwrap();
-        stream.file.as_file_mut().seek(SeekFrom::Start(8)).unwrap();
-        let invalid = b"!bounded!";
-        stream.file.as_file_mut().write_all(invalid).unwrap();
-        assert!(cursor.read_at(address).is_err());
         stream
             .file
             .as_file_mut()
             .set_len(stream.written + 1)
             .unwrap();
-        assert!(cursor.read_at(address).is_err());
+        assert!(matches!(
+            cursor.read_at(address),
+            Err(IndexError::Operation(_))
+        ));
         assert!(stream.cursor().is_err());
+
+        stream.file.as_file_mut().set_len(stream.written).unwrap();
+        assert_eq!(cursor.read_at(address).unwrap(), "bounded");
+        stream.file.as_file_mut().seek(SeekFrom::Start(8)).unwrap();
+        stream.file.as_file_mut().write_all(b"!bounded!").unwrap();
+        assert!(matches!(
+            cursor.read_at(address),
+            Err(IndexError::Invalid(_))
+        ));
+
         stream
             .file
             .as_file_mut()
@@ -531,6 +540,7 @@ mod tests {
             assert_eq!(left.next_frame().unwrap(), Some(value));
             assert_eq!(right.next_frame().unwrap(), Some(value));
         }
+        assert_eq!(right.next_frame().unwrap(), None);
         assert_eq!(left.next_frame().unwrap(), None);
         assert_eq!(left.next_frame().unwrap(), None);
         let mut cursor = sealed.cursor().unwrap();
@@ -581,7 +591,15 @@ mod bound_tests {
                 .as_file_mut()
                 .write_all(&declared.to_le_bytes())
                 .unwrap();
-            assert!(stream.visit(&mut |_| Ok(())).is_err());
+            let error = stream.visit(&mut |_| Ok(())).unwrap_err();
+            if declared == u64::MAX {
+                assert!(
+                    error.to_string().contains("exceeds observed record bounds"),
+                    "{error}"
+                );
+            } else {
+                assert!(matches!(error, IndexError::Invalid(_)), "{error}");
+            }
         }
     }
 }

@@ -230,7 +230,7 @@ it.each([true, false])(
   },
 );
 
-it("isolates clients, skips in-flight reads, stales inactive failures and bounds retries", async () => {
+it("isolates clients, marks inactive failures stale and bounds retries", async () => {
   const client = createAtlasQueryClient();
   const other = createAtlasQueryClient();
   const error = new AtlasConnectionError(false, "offline");

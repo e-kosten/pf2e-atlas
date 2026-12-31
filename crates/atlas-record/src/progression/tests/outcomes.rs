@@ -618,6 +618,16 @@ fn written_expert_choice_depends_on_deception_for_both_targets() {
         );
         assert_eq!(row.effect.written.as_deref(), Some(span));
     }
+    doc["system"]["rules"] = json!([upgrade("survival", json!(1))]);
+    let independent = read(&doc);
+    assert_eq!(independent.len(), 4);
+    assert!(rows.iter().all(|bound| independent.contains(bound)));
+    assert!(
+        independent
+            .iter()
+            .any(|r| r.effect.subject == skill("Survival") && r.effect.rank == Trained)
+    );
+
     doc["system"]["rules"] = json!([upgrade("stealth", json!(1))]);
     assert!(read(&doc).iter().all(|r| r.effect.rank != Expert));
     doc["system"]["rules"] = json!([]);
@@ -814,10 +824,10 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
         assert_eq!(repeated.bindings().len(), 128, "duplicate rule {index}");
         assert_eq!(repeated.grants, evidence.grants);
     }
-    for (pick, expert, master) in [(1, 3, None), (2, 5, Some(9))] {
+    let check_stages = |name: &str, pick, expert, master| {
         let chosen = rows
             .iter()
-            .filter(|r| r.effect.producer == Some(pick) && r.effect.subject == skill("Deception"))
+            .filter(|r| r.effect.producer == Some(pick) && r.effect.subject == skill(name))
             .collect::<Vec<_>>();
         let stages = chosen
             .iter()
@@ -830,7 +840,8 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
                 (Expert, Some(expert)),
                 (Master, master),
                 (Legendary, None)
-            ]
+            ],
+            "{name} pick {pick}"
         );
         for row in chosen {
             let when = evidence
@@ -878,10 +889,14 @@ fn pinned_tome_separates_two_daily_picks_and_cannot_supply_permanent_award_proof
                     panic!()
                 };
                 assert!(
-                    matches!(earlier.as_ref(),ActivationCondition::Test(GuardTest::Choice{producer:1,option,value,..}) if Some(*option)==row.effect.option && value=="deception")
+                    matches!(earlier.as_ref(),ActivationCondition::Test(GuardTest::Choice{producer:1,option,value,..}) if Some(*option)==row.effect.option && value==&name.to_ascii_lowercase())
                 );
             }
         }
+    };
+    for name in STANDARD_SKILLS {
+        check_stages(name, 1, 3, None);
+        check_stages(name, 2, 5, Some(9));
     }
     let mut selector: Value = fixture("class-features/implement-adept");
     for (level, earliest) in [(json!(11), Some(11)), (json!(0), None), (json!(7), Some(9))] {
@@ -1242,12 +1257,23 @@ fn pinned_capability_conditions_and_exceptions_survive_source_admission() {
         Op::Suppress
     ) && c.0.target.search_term()
         == "surprise attack"));
-    assert!(
-        changes("class-features/battle-creed")
-            .iter()
-            .filter(|c| matches!(c.0.operation, Op::Suppress))
-            .count()
-            >= 6
+    let suppressed = changes("class-features/battle-creed")
+        .into_iter()
+        .filter(|(change, _)| matches!(change.operation, Op::Suppress))
+        .map(|(change, _)| change.target.search_term())
+        .collect::<Vec<_>>();
+    assert_eq!(
+        suppressed,
+        [
+            "resolute faith",
+            "miraculous spell",
+            "first doctrine",
+            "second doctrine",
+            "third doctrine",
+            "fourth doctrine",
+            "fifth doctrine",
+            "final doctrine",
+        ]
     );
 }
 
@@ -1348,7 +1374,9 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     let provider = load("feats-srd", "feats/archetype/monk/perfections-path");
     let rows = proficiency_evidence(&provider).bindings();
     assert_eq!(rows.len(), 3);
-    for (i, row) in rows.iter().enumerate() {
+    let saves = [ActorSave::Fortitude, ActorSave::Reflex, ActorSave::Will];
+    for (i, (row, save)) in rows.iter().zip(saves).enumerate() {
+        assert_eq!(row.effect.subject, ProficiencySubject::SavingThrow { save });
         assert_eq!(
             (row.effect.producer, row.effect.option, row.effect.rank),
             (Some(1), Some(i), Master)
@@ -1372,7 +1400,18 @@ fn pinned_configured_saves_distinct_training_and_inherited_defenses() {
     );
     let rows = proficiency_evidence(&provider).bindings();
     assert_eq!(rows.len(), 80);
-    assert!(rows.iter().filter(|r|r.effect.producer==Some(1)).all(|r|matches!(&r.effect.eligibility,Some(ActivationCondition::All(terms)) if matches!(terms[1],ActivationCondition::Not(_)))));
+    let second = rows
+        .iter()
+        .filter(|row| row.effect.producer == Some(1))
+        .collect::<Vec<_>>();
+    assert_eq!(second.len(), 16);
+    for row in second {
+        assert!(
+            matches!(&row.effect.eligibility, Some(ActivationCondition::All(terms))
+            if matches!(terms[1], ActivationCondition::Not(_))),
+            "{row:?}"
+        );
+    }
     assert_eq!(
         rows.iter()
             .filter(|r| r.effect.increase_from().is_some())

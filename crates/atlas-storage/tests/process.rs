@@ -15,13 +15,26 @@ fn fixture() -> (tempfile::TempDir, Workspace) {
     (dir, workspace)
 }
 
-fn worker(workspace: &Workspace, mode: &str) -> std::process::Output {
-    Command::new(std::env::current_exe().unwrap())
+fn worker(workspace: &Workspace, mode: &str, expected_exit: i32) {
+    let output = Command::new(std::env::current_exe().unwrap())
+        .current_dir(workspace.path().parent().unwrap())
         .args(["--exact", "process_worker", "--nocapture"])
         .env("ATLAS_STORAGE_TEST_PATH", workspace.path())
         .env("ATLAS_STORAGE_TEST_MODE", mode)
         .output()
-        .unwrap()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        output.status.code(),
+        Some(expected_exit),
+        "{mode}: {stdout} {stderr}"
+    );
+    assert!(
+        stderr.contains(&format!("storage worker started: {mode}")),
+        "missing child execution: {stdout} {stderr}"
+    );
+    print!("{stdout}");
 }
 
 #[test]
@@ -29,8 +42,17 @@ fn process_worker() {
     let Some(path) = std::env::var_os("ATLAS_STORAGE_TEST_PATH") else {
         return;
     };
-    let workspace = Workspace::at(path).unwrap();
-    match std::env::var("ATLAS_STORAGE_TEST_MODE").unwrap().as_str() {
+    // A stale worker environment cannot redirect a normal run to a different workspace.
+    let expected = std::env::current_dir()
+        .unwrap()
+        .canonicalize()
+        .unwrap()
+        .join("atlas.sqlite");
+    let workspace = Workspace::existing(std::path::Path::new(&path)).unwrap();
+    assert_eq!(workspace.path(), expected);
+    let mode = std::env::var("ATLAS_STORAGE_TEST_MODE").unwrap();
+    eprintln!("storage worker started: {mode}");
+    match mode.as_str() {
         "mapping" => mapping_worker(&workspace),
         "blocked" => assert!(matches!(workspace.read(1), Err(StorageError::Busy))),
         "write" => {
@@ -74,16 +96,16 @@ fn process_worker() {
 #[test]
 fn process_admission_and_abrupt_exit_preserve_maintenance_and_data() {
     let (_dir, workspace) = fixture();
-    assert!(worker(&workspace, "write").status.success());
+    worker(&workspace, "write", 0);
     let owner = workspace.update_owner().unwrap();
     let maintenance = owner.maintenance(1, "maintenance").unwrap();
-    assert!(worker(&workspace, "blocked").status.success());
+    worker(&workspace, "blocked", 0);
     maintenance
         .publish::<_, rusqlite::Error>(|_| Ok(()))
         .unwrap();
     drop(maintenance);
     drop(owner);
-    assert_eq!(worker(&workspace, "interrupt").status.code(), Some(71));
+    worker(&workspace, "interrupt", 71);
     assert!(matches!(
         workspace.read(1),
         Err(StorageError::Maintenance(_))
@@ -115,13 +137,7 @@ fn process_admission_and_abrupt_exit_preserve_maintenance_and_data() {
 #[test]
 fn bounded_mapping_lifecycle_in_isolated_process() {
     let (_dir, workspace) = fixture();
-    let output = worker(&workspace, "mapping");
-    println!("{}", String::from_utf8_lossy(&output.stdout));
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stdout)
-    );
+    worker(&workspace, "mapping", 0);
 }
 
 fn mapping_worker(workspace: &Workspace) {
@@ -249,10 +265,7 @@ fn mapping_worker(workspace: &Workspace) {
 #[test]
 fn abrupt_reconstruction_exit_restores_previous_schema_data_and_enforcement() {
     let (_directory, workspace) = fixture();
-    assert_eq!(
-        worker(&workspace, "interrupt-reconstruction").status.code(),
-        Some(72)
-    );
+    worker(&workspace, "interrupt-reconstruction", 72);
     workspace.migrate(&[FIRST], |_| Ok(())).unwrap();
     let read = workspace.read(1).unwrap();
     assert_eq!(
@@ -270,9 +283,12 @@ fn abrupt_reconstruction_exit_restores_previous_schema_data_and_enforcement() {
         1
     );
     assert!(
-        read.connection()
-            .prepare("SELECT * FROM saved_rebuilt")
-            .is_err()
+        !read
+            .connection()
+            .prepare("SELECT 1 FROM sqlite_schema WHERE name='saved_rebuilt'")
+            .unwrap()
+            .exists([])
+            .unwrap()
     );
     assert!(
         read.connection()

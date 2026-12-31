@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { sentinel } from "./reading";
 
 test("copy actions target the loaded list and record independently", async ({

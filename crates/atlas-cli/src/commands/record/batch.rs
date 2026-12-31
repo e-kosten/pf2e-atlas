@@ -83,6 +83,19 @@ mod tests {
 
     #[test]
     fn mixed_failures_keep_highest_exit_and_stop_before_unprocessed_inputs() {
+        let failure = |input: &str| {
+            Err(AppError::new(
+                match input {
+                    "invalid" => AppErrorCode::InvalidRecordKey,
+                    "missing" => AppErrorCode::RecordNotFound,
+                    _ => AppErrorCode::QueryFailed,
+                },
+                input,
+            ))
+        };
+        let mixed = Batch::<()>::run(vec!["invalid".into(), "missing".into()], failure);
+        assert_eq!(mixed.exit, 2);
+
         let mut visited = Vec::new();
         let batch = Batch::<()>::run(
             ["invalid", "missing", "runtime", "unprocessed"]
@@ -90,14 +103,7 @@ mod tests {
                 .to_vec(),
             |input| {
                 visited.push(input.to_owned());
-                Err(AppError::new(
-                    match input {
-                        "invalid" => AppErrorCode::InvalidRecordKey,
-                        "missing" => AppErrorCode::RecordNotFound,
-                        _ => AppErrorCode::QueryFailed,
-                    },
-                    input,
-                ))
+                failure(input)
             },
         );
         assert_eq!(visited, ["invalid", "missing", "runtime"]);

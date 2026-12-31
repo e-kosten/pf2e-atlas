@@ -1,9 +1,11 @@
 import { renderWithAtlas as render } from "../../test/render";
+import { onTestFinished } from "vitest";
+import { deferred } from "../../test/deferred";
 import { atlasRouter } from "../../test/router";
 import { immediateActivityAddress } from "./embeddedNavigation";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ConfigProvider, Grid } from "antd";
+import { ConfigProvider } from "antd";
 import {
   EmbeddedAbilityReading,
   type EmbeddedReadingContext,
@@ -131,6 +133,7 @@ function mount(readingContext = context, readingAbilities = abilities) {
     changeIdentity: (value: EmbeddedReadingContext) => result.rerender(view(value)),
   };
 }
+afterEach(() => vi.restoreAllMocks());
 beforeEach(() => {
   api.getEmbeddedReading.mockReset();
   api.getRecordDetail.mockReset();
@@ -221,9 +224,8 @@ it("reads a finite default batch inline, preserves native permalinks and never s
   ).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Description" })).toBeNull();
   expect(screen.queryByText("Ability 32 authored explanation")).toBeNull();
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
+  // Flush effects and the test IntersectionObserver's queued notification.
+  await act(() => Promise.resolve());
   expect(api.getEmbeddedReading).toHaveBeenCalledTimes(1); // Visible idle sentinel cannot drain 600.
   expect(api.getRecordDetail).not.toHaveBeenCalled();
   expect(
@@ -254,6 +256,7 @@ it("advances only for its actual scrolling host, halts on collapse, and retains 
   await screen.findByText("Ability 0 authored explanation");
   const unrelated = document.createElement("div");
   document.body.append(unrelated);
+  onTestFinished(() => unrelated.remove());
   unrelated.scrollTop = 100;
   fireEvent.scroll(unrelated);
   expect(api.getEmbeddedReading).toHaveBeenCalledTimes(1);
@@ -274,7 +277,6 @@ it("advances only for its actual scrolling host, halts on collapse, and retains 
   fireEvent.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByText("Ability 32 authored explanation");
   expect(api.getEmbeddedReading).toHaveBeenCalledTimes(3);
-  unrelated.remove();
 });
 
 it("lands directly on a late checked owner with a readable backward and forward path", async () => {
@@ -299,13 +301,8 @@ it("lands directly on a late checked owner with a readable backward and forward 
 });
 
 it("cancels a pending old-generation read when identity changes and discards its late result", async () => {
-  let resolveOld: ((value: EmbeddedReadingBatchView) => void) | undefined;
-  api.getEmbeddedReading.mockImplementationOnce(
-    () =>
-      new Promise<EmbeddedReadingBatchView>((resolve) => {
-        resolveOld = resolve;
-      }),
-  );
+  const old = deferred<EmbeddedReadingBatchView>();
+  api.getEmbeddedReading.mockReturnValueOnce(old.promise);
   const { changeIdentity } = mount();
   await waitFor(() => expect(api.getEmbeddedReading).toHaveBeenCalledTimes(1));
   const [oldRequest, signal] = api.getEmbeddedReading.mock.calls[0];
@@ -313,19 +310,15 @@ it("cancels a pending old-generation read when identity changes and discards its
   await screen.findByText("Ability 0 authored explanation");
   expect(signal.aborted).toBe(true);
   await act(async () => {
-    resolveOld?.({ ...batch(oldRequest), entries: [] });
+    old.resolve({ ...batch(oldRequest), entries: [] });
   });
   expect(screen.getByText("Ability 0 authored explanation")).toBeVisible();
   expect(api.getEmbeddedReading).toHaveBeenCalledTimes(2);
 });
 
-it.each(["desktop", "narrow", "comparison"])(
+it.each(["drawer", "comparison"])(
   "uses the actual %s scrolling container and never drains a visible idle sentinel",
   async (surface) => {
-    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({
-      md: surface !== "narrow",
-      xs: surface === "narrow",
-    });
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
@@ -371,18 +364,14 @@ it.each(["desktop", "narrow", "comparison"])(
     vi.spyOn(host, "getBoundingClientRect").mockReturnValue(
       new DOMRect(0, 0, 400, 300),
     );
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
+    await act(() => Promise.resolve());
+    fireEvent.scroll(host); // No movement.
     expect(api.getEmbeddedReading).toHaveBeenCalledTimes(1);
     host.scrollTop = 120;
     fireEvent.scroll(host);
     await screen.findByText("Ability 32 authored explanation");
-    await act(async () => {
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    });
+    await act(() => Promise.resolve());
     expect(api.getEmbeddedReading).toHaveBeenCalledTimes(2);
-    vi.restoreAllMocks();
   },
 );
 
@@ -405,8 +394,6 @@ it("reuses immutable generation content on remount without refetching every load
     </QueryClientProvider>,
   );
   await screen.findByText("Ability 32 authored explanation");
-  await act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 30));
-  });
+  expect(mounted.client.isFetching()).toBe(0);
   expect(api.getEmbeddedReading).toHaveBeenCalledTimes(2);
 });

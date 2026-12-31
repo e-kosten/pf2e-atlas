@@ -98,19 +98,22 @@ beforeEach(() => {
     damage_available: true,
     damage_unavailable: null,
   });
-  vi.mocked(getInitiativeOptions).mockResolvedValue({
+  vi.mocked(getInitiativeOptions).mockResolvedValue(initiativeOptions());
+});
+function initiativeOptions(revision = 1) {
+  return {
     encounter_key: "e",
     artifact_generation: "generation",
-    expected_revision: 1,
+    expected_revision: revision,
     participants: [
       {
         participant_key: "p",
-        expected_revision: 1,
+        expected_revision: revision,
         statistics: [{ key: "perception", label: "Perception", modifier: 9 }],
       },
     ],
-  });
-});
+  };
+}
 afterEach(() => vi.restoreAllMocks());
 
 it("moves keyboard focus into a damage result and restores its exact opener", async () => {
@@ -134,7 +137,7 @@ it("moves keyboard focus into a damage result and restores its exact opener", as
 });
 
 it("waits for initiative controls before opening and permits cancelling a pending read", async () => {
-  const options = await getInitiativeOptions("e");
+  const options = initiativeOptions();
   let resolve!: (value: typeof options) => void;
   vi.mocked(getInitiativeOptions).mockImplementation(
     () =>
@@ -187,7 +190,7 @@ it("moves focus into initiative controls and restores the roster opener on dismi
 });
 function strikeReceipt(
   request: RollEncounterStrikeRequest,
-  attack = outcome,
+  roll = outcome,
   modifier = 9,
 ): EncounterStrikeRollView {
   return {
@@ -197,7 +200,7 @@ function strikeReceipt(
     title: "Jaws",
     result:
       request.action.kind === "attack"
-        ? { kind: "attack", attack, attack_modifier: modifier }
+        ? { kind: "attack", attack: roll, attack_modifier: modifier }
         : {
             kind: "damage",
             damage: [
@@ -207,12 +210,12 @@ function strikeReceipt(
                 formula: "1d6",
                 damage_type: "piercing",
                 category: "normal",
-                outcome,
+                outcome: roll,
                 unavailable: null,
               },
             ],
             damage_totals: [],
-            damage_total: outcome.total,
+            damage_total: roll.total,
             persistent_total: null,
             damage_minimum_adjustment: 0,
             persistent_minimum_adjustment: 0,
@@ -286,7 +289,11 @@ it("retains the displayed damage after an uncorrelated reroll response and loses
   vi.mocked(rollEncounterStrike)
     .mockImplementationOnce(async (_key, request) => strikeReceipt(request))
     .mockImplementationOnce(async (_key, request) => ({
-      ...strikeReceipt(request),
+      ...strikeReceipt(request, {
+        ...outcome,
+        total: 12,
+        expression: { kind: "number", value: 12 },
+      }),
       request_id: "unrelated",
     }));
   const mounted = renderStrike();
@@ -296,10 +303,10 @@ it("retains the displayed damage after an uncorrelated reroll response and loses
   await waitFor(() => expect(screen.getByText(shown)).toBeVisible());
   fireEvent.click(screen.getByRole("button", { name: "Reroll" }));
   await screen.findByRole("button", { name: "Roll again" });
-  expect(screen.getByText(shown!)).toBeInTheDocument();
+  expect(screen.getByText(shown)).toBeInTheDocument();
   mounted.unmount();
   renderStrike();
-  expect(screen.queryByText(shown!)).not.toBeInTheDocument();
+  expect(screen.queryByText(shown)).not.toBeInTheDocument();
 });
 
 function renderInitiative(
@@ -329,6 +336,9 @@ it("initiative reloads after an uncertain save and rolls again only on request",
         { participant_key: "p", display_name: "Goblin", basis: "Perception", outcome },
       ],
     }));
+  vi.mocked(getInitiativeOptions)
+    .mockResolvedValueOnce(initiativeOptions())
+    .mockResolvedValue(initiativeOptions(2));
   renderInitiative(onRoll);
   fireEvent.click(await screen.findByRole("button", { name: "Roll" }));
   expect(
@@ -356,6 +366,10 @@ it("initiative reloads after an uncertain save and rolls again only on request",
   fireEvent.click(screen.getByRole("button", { name: "Roll" }));
   await screen.findByRole("button", { name: "Reroll" });
   expect(onRoll).toHaveBeenCalledTimes(2);
+  expect(onRoll.mock.calls[1][0]).toMatchObject({
+    expected_revision: 2,
+    participants: [{ participant_key: "p", expected_revision: 2 }],
+  });
   expect(onRoll.mock.calls[1][0].request_id).not.toBe(
     onRoll.mock.calls[0][0].request_id,
   );
@@ -391,6 +405,9 @@ it("initiative stops resubmission after a typed revision conflict", async () => 
   renderInitiative(onRoll);
   fireEvent.click(await screen.findByRole("button", { name: "Roll" }));
   await screen.findByText("Encounter changed. Close and reopen initiative.");
+  expect(
+    screen.queryByRole("button", { name: /^(Roll|Reroll)$/ }),
+  ).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Retry" })).not.toBeInTheDocument();
   expect(onRoll).toHaveBeenCalledTimes(1);
 });

@@ -107,10 +107,13 @@ mod tests {
             .collect();
         let (_dir, path) = crate::foundation_tests::build(&input);
         let reader = crate::test_support::open_reader(&path).unwrap();
-        assert_eq!(reader.read_remaster_context(&key, &[]).unwrap().len(), 101);
         assert_eq!(
-            reader.read_remaster_context(&key, &selected).unwrap().len(),
-            1
+            reader.read_remaster_context(&key, &[]).unwrap(),
+            input.remaster_context[..101]
+        );
+        assert_eq!(
+            reader.read_remaster_context(&key, &selected).unwrap(),
+            input.remaster_context[110..]
         );
         drop(reader);
         input.remaster_context = vec![RecordRemasterContext {
@@ -130,8 +133,8 @@ mod tests {
                 .is_empty()
         );
         assert_eq!(
-            reader.read_remaster_context(&key, &[]).unwrap()[0].targets[0].name,
-            "Revised name"
+            reader.read_remaster_context(&key, &[]).unwrap(),
+            input.remaster_context
         );
         drop(reader);
         let c = Connection::open(path).unwrap();

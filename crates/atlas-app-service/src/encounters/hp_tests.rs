@@ -24,20 +24,35 @@ fn manual(max: Option<i64>, current: Option<i64>) -> (FixtureWorker, String, Str
             .seed_linked_pc(&key, "PC", max, current, Some(12))
             .unwrap();
     }
-    let participant = f
-        .worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?)
+    let participant = saved(&f.worker, &key).participant_key;
+    (f, key, participant)
+}
+
+fn creature_encounter(worker: &AtlasAppService, name: &str) -> String {
+    let key = worker
+        .create_encounter(CreateEncounterRequest {
+            tags: vec![],
+            name: name.into(),
+            description: None,
+            note: None,
         })
         .unwrap()
-        .unwrap()
-        .participants
-        .remove(0)
-        .participant_key;
-    (f, key, participant)
+        .encounter
+        .encounter_key;
+    worker
+        .add_encounter_record_participant(
+            &key,
+            AddEncounterRecordParticipantRequest {
+                request_id: crate::test_support::next_request_id(),
+                creature_scenario: None,
+                participant_variant: None,
+                record_ref: "Test Creature 1".into(),
+                quantity: 1,
+                initiative: None,
+            },
+        )
+        .unwrap();
+    key
 }
 
 fn disable_dying_tracking(worker: &AtlasAppService, key: &str, participant: &str) {
@@ -80,6 +95,32 @@ fn saved(worker: &AtlasAppService, key: &str) -> EncounterParticipant {
         .unwrap()
         .participants
         .remove(0)
+}
+
+fn assert_invalid_hp_action(
+    worker: &AtlasAppService,
+    key: &str,
+    before: &EncounterParticipant,
+    action: EncounterHpAction,
+) {
+    let error = worker
+        .apply_encounter_hp_action(
+            key,
+            &before.participant_key,
+            ApplyEncounterHpActionRequest {
+                request_id: crate::test_support::next_request_id(),
+                context: None,
+                expected_revision: before.revision,
+                action: action.clone(),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(
+        error.app_error().code,
+        AppErrorCode::InvalidRequest,
+        "{action:?}: {error}"
+    );
+    assert_eq!(saved(worker, key), *before, "{action:?}");
 }
 
 fn apply(
@@ -400,24 +441,7 @@ fn exact_corrections_preserve_outliers_availability_and_maximum_intent() {
         },
     ] {
         let before = saved(&f.worker, &key);
-        assert_eq!(
-            f.worker
-                .apply_encounter_hp_action(
-                    &key,
-                    &p,
-                    ApplyEncounterHpActionRequest {
-                        request_id: crate::test_support::next_request_id(),
-                        context: None,
-                        expected_revision: before.revision,
-                        action
-                    }
-                )
-                .unwrap_err()
-                .into_app_error()
-                .code,
-            AppErrorCode::InvalidRequest
-        );
-        assert_eq!(saved(&f.worker, &key), before);
+        assert_invalid_hp_action(&f.worker, &key, &before, action);
     }
     let temp = apply(
         &f.worker,
@@ -457,24 +481,7 @@ fn invalid_or_stale_actions_leave_every_field_unchanged() {
             input: Some("170141183460469231731687303715884105728".into()),
         },
     ] {
-        assert_eq!(
-            f.worker
-                .apply_encounter_hp_action(
-                    &key,
-                    &p,
-                    ApplyEncounterHpActionRequest {
-                        request_id: crate::test_support::next_request_id(),
-                        context: None,
-                        expected_revision: before.revision,
-                        action
-                    }
-                )
-                .unwrap_err()
-                .into_app_error()
-                .code,
-            AppErrorCode::InvalidRequest
-        );
-        assert_eq!(saved(&f.worker, &key), before);
+        assert_invalid_hp_action(&f.worker, &key, &before, action);
     }
     assert_eq!(
         f.worker
@@ -537,30 +544,7 @@ fn concurrent_amount_actions_cannot_overwrite_from_the_same_revision() {
 fn hp_receipt_does_not_depend_on_postcommit_reference_hydration() {
     let executor = crate::executor::RetrievalExecutor::from_fixture_workers(1, 16);
     let f = crate::test_support::fixture_worker_with_executor(executor.clone());
-    let key = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "HP receipt".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter
-        .encounter_key;
-    f.worker
-        .add_encounter_record_participant(
-            &key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .unwrap();
+    let key = creature_encounter(&f.worker, "HP receipt");
     let before = saved(&f.worker, &key);
     executor.fail_after_submissions(0);
     let after = apply(
@@ -576,36 +560,16 @@ fn hp_receipt_does_not_depend_on_postcommit_reference_hydration() {
         after.hp_origin,
         atlas_local_state::ParticipantHpOrigin::DerivedEdited
     );
-    assert!(f.worker.encounter(&key).is_err());
+    assert_eq!(
+        f.worker.encounter(&key).unwrap_err().app_error().code,
+        AppErrorCode::QueryFailed
+    );
 }
 
 #[test]
 fn derived_maximum_reuses_existing_deficit_policy() {
     let f = encounter_fixture_worker();
-    let key = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "HP provenance".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter
-        .encounter_key;
-    f.worker
-        .add_encounter_record_participant(
-            &key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .unwrap();
+    let key = creature_encounter(&f.worker, "HP provenance");
     let p = saved(&f.worker, &key).participant_key;
     apply(
         &f.worker,
@@ -677,30 +641,7 @@ fn healing_overflow_and_wrong_encounter_owner_do_not_write() {
 #[test]
 fn same_value_exact_current_correction_marks_derived_hp_edited() {
     let f = encounter_fixture_worker();
-    let key = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Same value".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter
-        .encounter_key;
-    f.worker
-        .add_encounter_record_participant(
-            &key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .unwrap();
+    let key = creature_encounter(&f.worker, "Same value");
     let before = saved(&f.worker, &key);
     assert_eq!(
         before.hp_origin,
@@ -814,24 +755,7 @@ fn atomic_corrections_reject_any_invalid_or_stale_field_without_partial_write() 
             temporary: None,
         },
     ] {
-        assert_eq!(
-            f.worker
-                .apply_encounter_hp_action(
-                    &key,
-                    &p,
-                    ApplyEncounterHpActionRequest {
-                        request_id: crate::test_support::next_request_id(),
-                        context: None,
-                        expected_revision: before.revision,
-                        action
-                    }
-                )
-                .unwrap_err()
-                .into_app_error()
-                .code,
-            AppErrorCode::InvalidRequest
-        );
-        assert_eq!(saved(&f.worker, &key), before);
+        assert_invalid_hp_action(&f.worker, &key, &before, action);
     }
     assert_eq!(
         f.worker
@@ -860,30 +784,7 @@ fn atomic_corrections_reject_any_invalid_or_stale_field_without_partial_write() 
 #[test]
 fn omitted_atomic_fields_preserve_derived_provenance_and_supplied_same_values_mark_intent() {
     let f = encounter_fixture_worker();
-    let key = f
-        .worker
-        .create_encounter(CreateEncounterRequest {
-            tags: vec![],
-            name: "Atomic provenance".into(),
-            description: None,
-            note: None,
-        })
-        .unwrap()
-        .encounter
-        .encounter_key;
-    f.worker
-        .add_encounter_record_participant(
-            &key,
-            AddEncounterRecordParticipantRequest {
-                request_id: crate::test_support::next_request_id(),
-                creature_scenario: None,
-                participant_variant: None,
-                record_ref: "Test Creature 1".into(),
-                quantity: 1,
-                initiative: None,
-            },
-        )
-        .unwrap();
+    let key = creature_encounter(&f.worker, "Atomic provenance");
     let p = saved(&f.worker, &key).participant_key;
     let temp = apply(
         &f.worker,

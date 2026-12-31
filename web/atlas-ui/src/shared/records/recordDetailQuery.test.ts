@@ -56,7 +56,13 @@ describe("record detail query identity", () => {
     expect(key).toEqual([
       "record-detail",
       selection.record_key,
-      recordDetailRequest(selection),
+      {
+        record_key: "actors:ghoul",
+        embedded_path: [],
+        fields: ["system.description.value"],
+        passage: { kind: "identity" },
+        source_fingerprint: "snapshot-a",
+      },
     ]);
     for (const change of [
       { field: "system.details.publicNotes" },

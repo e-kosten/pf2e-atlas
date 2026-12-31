@@ -4,19 +4,15 @@ use std::{
     fs,
     path::PathBuf,
     process::{Command, Output},
-    sync::atomic::{AtomicUsize, Ordering},
 };
-struct Fixture(PathBuf);
+struct Fixture(tempfile::TempDir);
 impl Fixture {
+    fn path(&self) -> &std::path::Path {
+        self.0.path()
+    }
     fn new() -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../../scratch/dev-cli-tests")
-            .join(format!(
-                "{}-{}",
-                std::process::id(),
-                NEXT.fetch_add(1, Ordering::Relaxed)
-            ));
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path();
         fs::create_dir_all(path.join("packs/actions")).unwrap();
         fs::create_dir_all(path.join("static/lang")).unwrap();
         fs::write(path.join("static/lang/en.json"), "{}").unwrap();
@@ -30,16 +26,16 @@ impl Fixture {
             include_str!("../fixtures/action.json"),
         )
         .unwrap();
-        Self(path)
+        Self(root)
     }
     fn artifact(&self) -> PathBuf {
-        let index = self.0.join("artifact.sqlite");
+        let index = self.path().join("artifact.sqlite");
         let workspace = atlas_runtime::initialize_workspace(&index).unwrap();
         build_artifact(
             &workspace,
             atlas_runtime::WORKSPACE_SCHEMA_VERSION,
             BuildArtifactOptions {
-                source_root: self.0.clone(),
+                source_root: self.path().to_path_buf(),
                 output_path: index.clone(),
                 manifest_path: None,
                 locale: "en".into(),
@@ -55,16 +51,11 @@ impl Fixture {
         Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
             .args(args)
             .arg("--source")
-            .arg(&self.0)
+            .arg(self.path())
             .arg("--json")
             .env("PATH", "")
             .output()
             .unwrap()
-    }
-}
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = fs::remove_dir_all(&self.0);
     }
 }
 fn data(output: Output) -> Value {
@@ -81,8 +72,9 @@ fn data(output: Output) -> Value {
 
 #[test]
 fn prerequisite_mappings_exports_the_compiled_ingest_catalog_without_a_workspace() {
+    let temp = tempfile::tempdir().unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
-        .current_dir(std::env::temp_dir())
+        .current_dir(temp.path())
         .args(["source", "prerequisite-mappings"])
         .env("PATH", "")
         .output()
@@ -104,31 +96,37 @@ fn rust_source_commands_need_no_node_and_report_discovery_without_model_owner_re
     assert!(analyze["selected_sections"].as_u64().unwrap() > 0);
     assert!(analyze.get("metrics").is_none());
     let audit = data(f.source(&["source", "audit-paths", "--limit", "5"]));
-    assert!(!audit["paths"].as_array().unwrap().is_empty());
-    assert!(audit["paths"][0].get("known_consumers").is_none());
-    assert!(audit["paths"][0].get("coverage_status").is_none());
-    assert!(!f.0.join("artifact.sqlite").exists());
+    let paths = audit["paths"].as_array().unwrap();
+    assert!((1..=5).contains(&paths.len()));
+    for path in paths {
+        assert!(path.get("known_consumers").is_none());
+        assert!(path.get("coverage_status").is_none());
+    }
+    assert!(!f.path().join("artifact.sqlite").exists());
 }
 #[test]
 fn repo_mode_requires_a_checkout_while_global_default_and_source_override_work_without_node() {
     let f = Fixture::new();
     // Outside a checkout, explicit repo mode must not silently become global.
-    let invoke = |flags: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
-            .current_dir(std::env::temp_dir())
+    let invoke = |cwd: &std::path::Path, flags: &[&str], without_path: bool| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_atlas-dev"));
+        cmd.current_dir(cwd)
             .args(["source", "load", "--json"])
             .args(flags)
             .arg("--source")
-            .arg(&f.0)
-            .env("PATH", "")
-            .output()
-            .unwrap()
+            .arg(f.path());
+        if without_path {
+            cmd.env("PATH", "");
+        }
+        cmd.output().unwrap()
     };
     for flags in [vec![], vec!["--path-mode", "global"]] {
-        let value = data(invoke(&flags));
+        let value = data(invoke(f.path(), &flags, true));
         assert_eq!(value["counts"]["retained_documents"], 1);
     }
-    let repo = invoke(&["--path-mode", "repo"]);
+    // Repo mode uses git rev-parse. Keep git available in both directories.
+    let repo_load = |cwd| invoke(cwd, &["--path-mode", "repo"], false);
+    let repo = repo_load(f.path());
     assert_eq!(repo.status.code(), Some(2));
     let envelope: Value = serde_json::from_slice(&repo.stdout).unwrap();
     assert_eq!(envelope["error"]["code"], "command_failed");
@@ -139,19 +137,7 @@ fn repo_mode_requires_a_checkout_while_global_default_and_source_override_work_w
             .contains("checkout")
     );
 
-    let repo = Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
-        .args([
-            "source",
-            "load",
-            "--path-mode",
-            "repo",
-            "--json",
-            "--source",
-        ])
-        .arg(&f.0)
-        .output()
-        .unwrap();
+    let repo = repo_load(std::path::Path::new(env!("CARGO_MANIFEST_DIR")));
     assert_eq!(data(repo)["counts"]["retained_documents"], 1);
 }
 
@@ -179,36 +165,41 @@ fn developer_inspection_decodes_checked_snapshot_and_only_reads_verified_origina
     assert_eq!(v["key"], "actions:aaaaaaaaaaaaaaaa");
     assert_eq!(v["provenance"]["path"], "packs/actions/action.json");
     assert_eq!(v["checked_snapshot"]["version"], 1);
-    assert!(
-        serde_json::to_string(&v["checked_snapshot"])
-            .unwrap()
-            .contains("Treat Wounds")
+    let bytes = serde_json::to_vec(&v["checked_snapshot"]).unwrap();
+    let atlas_foundry_model::FoundryDocumentSource::Item(item) =
+        atlas_foundry_model::decode_snapshot(&bytes).unwrap()
+    else {
+        panic!("expected item")
+    };
+    let atlas_foundry_model::ItemSourcePF2e::AbilitySource(action) = *item else {
+        panic!("expected action")
+    };
+    assert_eq!(
+        action.name.as_value().map(String::as_str),
+        Some("Treat Wounds")
     );
-    assert!(v["original_source"].is_null());
-    let v = data(
+    assert_eq!(v.get("original_source"), Some(&Value::Null));
+    let original_output = || {
         Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
             .args(["index", "record", key, "--index"])
             .arg(&index)
             .arg("--source")
-            .arg(&f.0)
+            .arg(f.path())
             .args(["--original", "--json"])
             .output()
-            .unwrap(),
-    );
+            .unwrap()
+    };
+    let v = data(original_output());
     let original: Value = serde_json::from_str(include_str!("../fixtures/action.json")).unwrap();
     assert_eq!(v["original_source"], original);
-    fs::write(f.0.join("packs/actions/action.json"), "{}").unwrap();
-    let o = Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
-        .args(["index", "record", key, "--index"])
-        .arg(&index)
-        .arg("--source")
-        .arg(&f.0)
-        .args(["--original", "--json"])
-        .output()
-        .unwrap();
-    assert!(!o.status.success());
+    fs::write(f.path().join("packs/actions/action.json"), "{}").unwrap();
+    let o = original_output();
+    assert_eq!(o.status.code(), Some(2));
+    let failed: Value = serde_json::from_slice(&o.stdout).unwrap();
+    assert_eq!(failed["error"]["code"], "command_failed");
     assert!(
-        String::from_utf8(o.stdout)
+        failed["error"]["message"]
+            .as_str()
             .unwrap()
             .contains("hash mismatch")
     );
@@ -217,9 +208,9 @@ fn developer_inspection_decodes_checked_snapshot_and_only_reads_verified_origina
 #[test]
 fn family_audit_enumerates_equipment_and_proposes_grades_without_external_tools() {
     let fixture = Fixture::new();
-    let equipment = fixture.0.join("packs/equipment");
+    let equipment = fixture.path().join("packs/equipment");
     fs::create_dir(&equipment).unwrap();
-    let manifest = fixture.0.join("module.json");
+    let manifest = fixture.path().join("module.json");
     let mut module: Value = serde_json::from_slice(&fs::read(&manifest).unwrap()).unwrap();
     module["packs"].as_array_mut().unwrap().push(serde_json::json!({
         "name": "equipment-srd", "label": "Equipment", "type": "Item", "path": "packs/equipment",
@@ -263,7 +254,9 @@ fn family_audit_enumerates_equipment_and_proposes_grades_without_external_tools(
     let audit = data(invoke(&[]));
     let records = audit["records"].as_array().unwrap();
     assert_eq!(records.len(), 102);
-    assert_eq!(records[0]["key"], "equipment-srd:0000000000000000");
+    for (index, record) in records[..100].iter().enumerate() {
+        assert_eq!(record["key"], format!("equipment-srd:{index:016}"));
+    }
     assert_eq!(records[100]["key"], "equipment-srd:zzzzzzzzzzzzzzz1");
     assert_eq!(records[101]["key"], "equipment-srd:zzzzzzzzzzzzzzz2");
     assert_eq!(records[100]["outcome"]["verified"], false);
@@ -272,6 +265,10 @@ fn family_audit_enumerates_equipment_and_proposes_grades_without_external_tools(
     assert_eq!(proposal["proposals"].as_array().unwrap().len(), 1);
     let tonic = &proposal["proposals"][0];
     assert_eq!(tonic["family"], "Tonic");
+    assert_eq!(tonic["members"].as_array().unwrap().len(), 2);
+    assert_eq!(tonic["members"][0]["key"], records[100]["key"]);
+    assert_eq!(tonic["members"][1]["key"], records[101]["key"]);
+    assert_eq!(tonic["members"][0]["level"], 1);
     assert_eq!(tonic["members"][0]["grade"], "Lesser");
     assert_eq!(tonic["members"][1]["grade"], "Greater");
     assert_eq!(tonic["members"][1]["level"], 5);
@@ -291,7 +288,7 @@ fn family_audit_help_and_missing_workspace_use_developer_cli_conventions() {
     }
 
     let fixture = Fixture::new();
-    let missing = fixture.0.join("missing.sqlite");
+    let missing = fixture.path().join("missing.sqlite");
     let output = Command::new(env!("CARGO_BIN_EXE_atlas-dev"))
         .args(["families", "audit", "--json", "--index"])
         .arg(&missing)

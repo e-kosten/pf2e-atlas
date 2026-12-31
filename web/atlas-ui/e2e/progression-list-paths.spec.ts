@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page, type Request } from "@playwright/test";
 import type { ProgressionSubjectRequest } from "../src/generated/atlas";
 import {
   closePicker,
@@ -118,18 +118,18 @@ test("Clear supersedes a pending add without inheriting it", async ({ page }) =>
   await openSelection(page, paragon, "Choose an ancestry feat");
   await select(page, input, "Elf");
   await total(page, 22);
-  const pending = Promise.withResolvers<void>();
+  const pending = Promise.withResolvers<Request>();
   const release = Promise.withResolvers<void>();
   await page.route("**/api/progression/subject", async (route) => {
     const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
     if (read.kind === "path_context" && read.edit?.operation === "add") {
-      pending.resolve();
+      pending.resolve(route.request());
       await release.promise;
     }
     await route.continue();
   });
   await select(page, input, "Human");
-  await pending.promise;
+  const request = await pending.promise;
   try {
     await expect(
       controls(page).getByRole("button", {
@@ -143,6 +143,7 @@ test("Clear supersedes a pending add without inheriting it", async ({ page }) =>
   } finally {
     release.resolve();
   }
+  await (await request.response())?.finished();
   await expect(page).not.toHaveURL(/scope=/);
   await expect(controls(page)).toContainText("Any ancestry");
   await page.goBack();
@@ -173,6 +174,7 @@ test("Enter and Space remove only the focused access tag without opening the pic
     })
     .press("Space");
   await total(page, 531);
+  await expect(picker(page, input)).toBeFocused();
   await expect(picker(page, input)).toHaveAttribute("aria-expanded", "false");
   await expect(page).not.toHaveURL(/scope=/);
 });
@@ -784,18 +786,26 @@ test("an open pool keeps its heading while switching views after query expiry", 
   });
   await expect(heading).toBeVisible();
   await page.clock.fastForward(306000);
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(page).toHaveURL(/view=graph/);
+  await expect(page.locator("[data-graph-node]").first()).toBeVisible();
+  await expect(heading).toBeVisible();
+  // The active overview stays fresh. Let the inactive List continuation
+  // expire before switching back and observe the actual read.
+  await page.clock.fastForward(306_000);
+  let checking = false;
   const release = Promise.withResolvers<void>();
   await page.route("**/api/progression/subject", async (route) => {
     const { read }: ProgressionSubjectRequest = route.request().postDataJSON();
-    if (read.kind === "choice_overview") await release.promise;
+    if (read.kind === "choice_options" && read.offset > 0) {
+      checking = true;
+      await release.promise;
+    }
     await route.continue();
   });
   try {
-    await page.getByText("Graph", { exact: true }).click();
-    await expect(page).toHaveURL(/view=graph/);
-    await expect(page.locator("[data-graph-node]").first()).toBeVisible();
-    await expect(heading).toBeVisible();
     await page.getByText("List", { exact: true }).click();
+    await expect.poll(() => checking).toBe(true);
     await expect(heading).toBeVisible();
   } finally {
     release.resolve();
@@ -1189,5 +1199,4 @@ test("Adopted Ancestry opens Elf feats without asserting ancestry or offering he
     current.getByRole("link", { name: "Adopted Ancestry", exact: true }),
   ).toBeVisible();
   await expect(link(page, "Elf heritages")).toHaveCount(0);
-  await expect(link(page, "Adopted Ancestry").first()).toBeVisible();
 });

@@ -220,6 +220,13 @@ mod tests {
     use super::*;
     use atlas_desktop_protocol::workspace_selection::{ReturnChoice, Waiting};
 
+    fn expect_failure(error: impl std::fmt::Display, reason: &str) {
+        assert!(
+            error.to_string().contains(reason),
+            "expected {reason:?}, got {error}"
+        );
+    }
+
     #[test]
     fn shared_selection_survives_restart_and_refuses_stale_writes() {
         let directory = tempfile::tempdir().unwrap();
@@ -240,10 +247,16 @@ mod tests {
         save_at(&path, &mut config).unwrap();
         assert_eq!(read(&path).unwrap(), config);
         assert_eq!(selected_workspace(directory.path()).unwrap(), separate);
-        assert!(save_at(&path, &mut stale).is_err());
+        expect_failure(
+            save_at(&path, &mut stale).unwrap_err(),
+            "workspace selection changed",
+        );
         assert_eq!(read(&path).unwrap(), config);
         fs::remove_file(&separate).unwrap();
-        assert!(selected_workspace(directory.path()).is_err());
+        expect_failure(
+            selected_workspace(directory.path()).unwrap_err(),
+            "selected workspace is missing",
+        );
         assert!(!directory.path().join("workspace.sqlite").exists());
     }
 
@@ -253,19 +266,28 @@ mod tests {
         let path = directory.path().join("workspace-selection.json");
         File::create(directory.path().join("workspace.sqlite")).unwrap();
         fs::write(&path, b"not json").unwrap();
-        assert!(selected_workspace(directory.path()).is_err());
+        expect_failure(
+            selected_workspace(directory.path()).unwrap_err(),
+            "contains invalid JSON",
+        );
         let config = Config {
             format: 99,
             ..Config::default()
         };
         persist(&path, &config).unwrap();
-        assert!(selected_workspace(directory.path()).is_err());
+        expect_failure(
+            selected_workspace(directory.path()).unwrap_err(),
+            "cannot read the workspace selection",
+        );
         #[cfg(unix)]
         {
             fs::remove_file(&path).unwrap();
             std::os::unix::fs::symlink(directory.path().join("deleted-config.json"), &path)
                 .unwrap();
-            assert!(selected_workspace(directory.path()).is_err());
+            expect_failure(
+                selected_workspace(directory.path()).unwrap_err(),
+                "cannot be read",
+            );
         }
     }
 
@@ -297,13 +319,16 @@ mod tests {
             ..Config::default()
         };
         persist(&path, &config).unwrap();
-        assert!(recover_at(&path, &observe(&path).unwrap()).is_err());
+        expect_failure(
+            recover_at(&path, &observe(&path).unwrap()).unwrap_err(),
+            "pending Atlas channel change",
+        );
         assert_eq!(read(&path).unwrap(), config);
     }
 
     #[test]
     fn original_recovery_compares_the_reviewed_file_inside_the_selection_lock() {
-        use std::sync::Barrier;
+        use std::sync::mpsc;
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("workspace-selection.json");
         let missing = observe(&path).unwrap();
@@ -313,16 +338,27 @@ mod tests {
             ..Config::default()
         };
         persist(&path, &changed).unwrap();
-        assert!(recover_at(&path, &missing).is_err());
-        let barrier = Barrier::new(2);
+        let lock = lock_file(&path).unwrap();
+        expect_failure(
+            recover_at(&path, &missing).unwrap_err(),
+            "Another Atlas process",
+        );
+        drop(lock);
+        expect_failure(
+            recover_at(&path, &missing).unwrap_err(),
+            "workspace selection changed",
+        );
         std::thread::scope(|scope| {
-            let worker = scope.spawn(|| {
-                let reviewed = observe(&path).unwrap();
-                barrier.wait();
-                barrier.wait();
-                recover_at(&path, &reviewed)
+            let (observed, ready) = mpsc::channel();
+            let (updated, resume) = mpsc::channel();
+            let file = &path;
+            let worker = scope.spawn(move || {
+                let reviewed = observe(file).unwrap();
+                observed.send(()).unwrap();
+                resume.recv().unwrap();
+                recover_at(file, &reviewed)
             });
-            barrier.wait();
+            ready.recv().unwrap();
             let returning = Config {
                 returning: Some(ReturnChoice {
                     workspace: Role::Separate,
@@ -331,16 +367,25 @@ mod tests {
                 ..changed.clone()
             };
             persist(&path, &returning).unwrap();
-            barrier.wait();
-            assert!(worker.join().unwrap().is_err());
-            assert!(recover_at(&path, &observe(&path).unwrap()).is_err());
+            updated.send(()).unwrap();
+            expect_failure(
+                worker.join().unwrap().unwrap_err(),
+                "workspace selection changed",
+            );
+            expect_failure(
+                recover_at(&path, &observe(&path).unwrap()).unwrap_err(),
+                "pending Atlas channel change",
+            );
             assert_eq!(read(&path).unwrap(), returning);
         });
         persist(&path, &changed).unwrap();
         let reviewed = observe(&path).unwrap();
         let separate = role_path(dir.path(), Role::Separate);
         File::create(&separate).unwrap();
-        assert!(recover_at(&path, &reviewed).is_err());
+        expect_failure(
+            recover_at(&path, &reviewed).unwrap_err(),
+            "workspace is available again",
+        );
         assert_eq!(read(&path).unwrap(), changed);
         fs::remove_file(&separate).unwrap();
         let repaired = recover_at(&path, &observe(&path).unwrap()).unwrap();
@@ -356,18 +401,33 @@ mod tests {
         let reviewed = observe(&path).unwrap();
         assert!(matches!(reviewed, Observation::Malformed { .. }));
         fs::write(&path, b"edited").unwrap();
-        assert!(recover_at(&path, &reviewed).is_err());
+        expect_failure(
+            recover_at(&path, &reviewed).unwrap_err(),
+            "workspace selection changed",
+        );
         let repaired = recover_at(&path, &observe(&path).unwrap()).unwrap();
         assert_eq!(repaired, read(&path).unwrap());
         assert_eq!(repaired.revision, 1);
-        for bytes in [
-            vec![0; 65537],
-            br#"{"format":99}"#.to_vec(),
-            br#"{"format":2,"future":true}"#.to_vec(),
+        let mut future = serde_json::to_value(Config::default()).unwrap();
+        future["future"] = true.into();
+        for (bytes, reason) in [
+            (vec![0; 65537], "too large"),
+            (br#"{"format":99}"#.to_vec(), "missing field"),
+            (
+                serde_json::to_vec(&Config {
+                    format: 99,
+                    ..Config::default()
+                })
+                .unwrap(),
+                "cannot read the workspace selection",
+            ),
+            (br#"{"format":2,"future":true}"#.to_vec(), "unknown field"),
+            (serde_json::to_vec(&future).unwrap(), "unknown field"),
         ] {
             fs::write(&path, &bytes).unwrap();
-            assert!(observe(&path).is_err());
-            assert!(recover_at(&path, &reviewed).is_err());
+            let error = observe(&path).unwrap_err();
+            assert!(error.contains(reason), "{error}");
+            assert_eq!(recover_at(&path, &reviewed).unwrap_err(), error);
             assert_eq!(fs::read(&path).unwrap(), bytes);
         }
         fs::remove_file(&path).unwrap();

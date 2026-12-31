@@ -210,7 +210,11 @@ it.each(["gear", "spell"] as const)(
     const link = screen.getByRole("link", { name: "Embedded entry" });
     expect(link).toHaveClass("source-owner-selected");
     fireEvent.click(link);
-    expect(onReference).toHaveBeenCalledOnce();
+    expect(onReference).toHaveBeenCalledExactlyOnceWith(
+      activity.navigation.record_key,
+      link,
+      activity.navigation,
+    );
     for (const selected of [[], ["part-2"]]) {
       view.rerender(reading(selected));
       expect(link).not.toHaveClass("source-owner-selected");
@@ -234,10 +238,13 @@ it.each(["gear", "spell"] as const)(
       },
     ]) {
       view.rerender(reading(null, current));
+      expect(link).toBe(screen.getByRole("link", { name: "Embedded entry" }));
       expect(link).not.toHaveClass("source-owner-selected");
     }
     view.rerender(<ActorActivities actor={actor} onReference={onReference} />);
-    expect(link).not.toHaveClass("source-owner-selected");
+    expect(screen.getByRole("link", { name: "Embedded entry" })).not.toHaveClass(
+      "source-owner-selected",
+    );
   },
 );
 
@@ -334,8 +341,13 @@ it.each([
     name: "source fingerprint",
     field: { ...content, source_fingerprint: "new-source" },
   },
-])("does not dim a $name outside the exact inventory address", ({ field }) => {
+])("does not dim a $name outside the exact inventory address", ({ field, name }) => {
   const view = render(source([], field));
+  expect(
+    screen.getByText(
+      name === "foreign record" ? "Original prepared source" : "Second prose",
+    ),
+  ).toBeVisible();
   expect(
     view.container.querySelector(".source-section-excluded, .source-section-selected"),
   ).toBeNull();
@@ -345,6 +357,7 @@ it("ignores inventory from another seed or generation", () => {
   const view = render(
     source([], content, { ...inventory, artifact_generation: "generation-2" }),
   );
+  expect(screen.getByText("Second prose")).toBeVisible();
   expect(
     view.container.querySelector(".source-section-excluded, .source-section-selected"),
   ).toBeNull();
@@ -354,6 +367,7 @@ it("ignores inventory from another seed or generation", () => {
       seed: { kind: "record", record_key: "journals:foreign" },
     }),
   );
+  expect(screen.getByText("Second prose")).toBeVisible();
   expect(
     view.container.querySelector(".source-section-excluded, .source-section-selected"),
   ).toBeNull();

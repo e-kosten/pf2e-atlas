@@ -102,6 +102,10 @@ async function openAndSelect() {
   );
   return dialog;
 }
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   localStorage.clear();
@@ -221,6 +225,7 @@ it("keeps parent paging and criteria untouched on cancel and resets lookup defau
   const results = within(dialog).queryByRole("button", { name: "Results" });
   if (results) fireEvent.click(results);
   await chooseAttributeSort("name", "desc");
+  expect(within(dialog).getByRole("button", { name: "Sort: Name ↓" })).toBeVisible();
   fireEvent.click(within(dialog).getByRole("radio", { name: "Linked from" }));
   await selectSortOption("Link filter scope", "Main entry only");
   fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
@@ -228,6 +233,9 @@ it("keeps parent paging and criteria untouched on cancel and resets lookup defau
   expect(current().search).toEqual(before);
   expect(current().pageNumber).toBe(3);
   const reopened = await openAndSelect();
+  const backToResults = within(reopened).queryByRole("button", { name: "Results" });
+  if (backToResults) fireEvent.click(backToResults);
+  expect(within(reopened).getByRole("button", { name: "Sort: Name ↑" })).toBeVisible();
   expect(
     within(reopened).getByRole("searchbox", { name: "Search records" }),
   ).toHaveValue("");

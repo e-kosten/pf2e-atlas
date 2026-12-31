@@ -447,8 +447,13 @@ async fn documented_json_operations_return_app_errors_for_malformed_bodies() {
     let fixture = Fixture::without_reference();
     let router = fixture.router();
     let document = crate::openapi().unwrap();
+    assert!(
+        document["paths"]["/api/filters/editor"]["post"]
+            .pointer("/requestBody/content/application~1json")
+            .is_some()
+    );
     for (template, operations) in document["paths"].as_object().unwrap() {
-        let path = template
+        let mut path = template
             .split('/')
             .map(|segment| {
                 if segment.starts_with('{') {
@@ -459,6 +464,10 @@ async fn documented_json_operations_return_app_errors_for_malformed_bodies() {
             })
             .collect::<Vec<_>>()
             .join("/");
+        if template == "/api/encounters/{encounter_ref}/participants/record" {
+            // The handler checks the query guards before reporting JSON errors.
+            path.push_str("?expected_revision=1&expected_artifact_generation=fixture");
+        }
         for (method, operation) in operations.as_object().unwrap() {
             if operation
                 .pointer("/requestBody/content/application~1json")
@@ -482,6 +491,13 @@ async fn documented_json_operations_return_app_errors_for_malformed_bodies() {
             assert_eq!(
                 (status, error["code"].as_str()),
                 (StatusCode::BAD_REQUEST, Some("invalid_request")),
+                "{method} {template}: {error}"
+            );
+            assert!(
+                error["message"]
+                    .as_str()
+                    .unwrap()
+                    .contains("invalid JSON request body"),
                 "{method} {template}: {error}"
             );
         }

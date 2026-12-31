@@ -101,22 +101,38 @@ fn declaration_forbidden_and_unselected_members_remain_ordered_source_data() {
         panic!()
     };
     assert_eq!(
-        traits
-            .additional_fields
-            .fields()
-            .iter()
-            .map(|(key, _)| key.as_str())
-            .collect::<Vec<_>>(),
-        vec!["value", "value"]
+        traits.additional_fields.fields(),
+        &[
+            ("value".into(), SourceValue::Array(vec![])),
+            ("value".into(), SourceValue::Null),
+        ]
     );
-    assert_eq!(value.system_fields.fields().len(), 2);
+    assert_eq!(
+        value.system_fields.fields(),
+        &[
+            (
+                "future".into(),
+                SourceValue::Number(9_007_199_254_740_993u64.into())
+            ),
+            (
+                "future".into(),
+                SourceValue::Number(serde_json::Number::from_f64(0.5).unwrap())
+            ),
+        ]
+    );
     assert_eq!(value.envelope_fields.fields()[0].0, "unknown");
     let deity =
         parse(r#"{"type":"deity","system":{"traits":{"value":[],"rarity":null,"otherTags":[]}}}"#);
     let SourcePresence::Value(ItemTraits::Deity(traits)) = deity.traits else {
         panic!()
     };
-    assert_eq!(traits.additional_fields.fields().len(), 2);
+    assert_eq!(
+        traits.additional_fields.fields(),
+        &[
+            ("value".into(), SourceValue::Array(vec![])),
+            ("rarity".into(), SourceValue::Null),
+        ]
+    );
 }
 
 #[test]

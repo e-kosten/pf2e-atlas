@@ -70,20 +70,38 @@ test('document projection preserves sentinels, area strings and custom statistic
     const results = await sourceProbe({ graph, packets, roots: [{ key: 'Item', reference, name: 'Item', module: 'item' }], out: path.join(directory, 'probe'), target: path.join(directory, 'target'),
       input: { source: { system_version: null, source_digest: 'fixture', input_file_count: 1, git_commit: null, git_clean: null }, nodes: graph.nodes,
         selection: [{ name: 'Item', declaration: reference, valueRef: reference, module: 'item', fields: [], deferred: [] }] } });
-    assert.deepEqual(results.map(result => result.ok), [true,true,false,false,false,false,false,true,true,true,true,true,true,false]);
-    assert.ok(results.filter(result => result.ok).every(result => result.ok && result.fidelity === null));
+    const accepted = { ok: true, fidelity: null };
+    assert.deepEqual(results.map(result => result.ok ? result : result.error.json_path), [
+      accepted, accepted,
+      '$.area.value', '$.area.type', '$.damage.die', '$.weapon.reload.value', '$.unrelated',
+      accepted, accepted, accepted, accepted, accepted, accepted,
+      '$.weapon.splashDamage.value',
+    ]);
   } finally { await rm(directory, { recursive: true, force: true }); }
 });
 
 test('document policy drift is a visible error, not a silently weakened field', () => {
-  for (const alter of [(graph: TypeGraph) => { graph.complete = false; },
-    (graph: TypeGraph) => { graph.nodes = graph.nodes.filter(node => node.name !== 'WeaponDamage'); },
-    ...['src/partial.ts', 'node_modules/typescript/lib/lib.es5.d.ts'].map(file => (graph: TypeGraph) => { graph.nodes.find(node => node.id === 'Partial')!.declaredAt = location(file); }),
-    ...['missing', 'extra', 'required'].map(change => (graph: TypeGraph) => { const node = graph.nodes.find(node => node.id === 'Partial')!; if (node.kind !== 'object') throw new Error('fixture'); if (change === 'missing') node.fields.pop(); else if (change === 'extra') node.fields.push(field('extra', 'primitive:string', spellFile, true)); else node.fields[0].optional = false; }),
-    (graph: TypeGraph) => { const node = graph.nodes.find(node => node.id === 'Reload')!; if (node.kind === 'object') node.fields[0].ref = 'primitive:string'; },
-    (graph: TypeGraph) => { const node = graph.nodes.find(node => node.id === 'Levels')!; if (node.kind === 'object') node.fields.forEach(field => {field.ref = 'primitive:string';}); },
-    (graph: TypeGraph) => { const node = graph.nodes.find(node => node.id === 'SpellOverlayOverride')!; if (node.kind === 'object') node.fields[0].nullable = true; }]) {
-    const graph = fixture(); alter(graph); assert.throws(() => authoredDocumentInputs(graph), /complete|drift/);
+  const cases: [(graph: TypeGraph) => void, RegExp][] = [
+    [graph => { graph.complete = false; }, /require complete schema extraction/],
+    [graph => { graph.nodes = graph.nodes.filter(node => node.name !== 'WeaponDamage'); }, /declaration drift: WeaponDamage/],
+    [graph => { const node = graph.nodes.find(node => node.id === 'Reload'); assert.ok(node?.kind === 'object'); node.fields[0].ref = 'primitive:string'; }, /vocabulary drift: Reload.value/],
+    [graph => { const node = graph.nodes.find(node => node.id === 'Levels'); assert.ok(node?.kind === 'object'); node.fields.forEach(field => {field.ref = 'primitive:string';}); }, /heightening layer declaration drift/],
+    [graph => { const node = graph.nodes.find(node => node.id === 'SpellOverlayOverride'); assert.ok(node?.kind === 'object'); node.fields[0].nullable = true; }, /overlay system declaration drift/],
+  ];
+  for (const [alter, expected] of cases) {
+    const graph = fixture();
+    alter(graph);
+    assert.throws(() => authoredDocumentInputs(graph), expected);
+  }
+  for (const change of ['src/partial.ts', 'node_modules/typescript/lib/lib.es5.d.ts', 'missing', 'extra', 'required']) {
+    const graph = fixture();
+    const partial = graph.nodes.find(node => node.id === 'Partial');
+    assert.ok(partial?.kind === 'object');
+    if (change === 'missing') partial.fields.pop();
+    else if (change === 'extra') partial.fields.push(field('extra', 'primitive:string', spellFile, true));
+    else if (change === 'required') partial.fields[0].optional = false;
+    else partial.declaredAt = location(change);
+    assert.throws(() => authoredDocumentInputs(graph), /overlay partial declaration drift/, change);
   }
 });
 

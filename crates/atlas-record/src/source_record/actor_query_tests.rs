@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 #[test]
 #[ignore = "requires ATLAS_PF2E_SOURCE pointing at the pinned PF2e export"]
 fn pinned_actor_corpus_matches_authored_values() {
-    use std::{fs, path::Path};
+    use std::{collections::BTreeMap, fs, path::Path};
     fn files(path: &Path, output: &mut Vec<std::path::PathBuf>) {
         for entry in fs::read_dir(path).unwrap() {
             let path = entry.unwrap().path();
@@ -28,18 +28,18 @@ fn pinned_actor_corpus_matches_authored_values() {
     .join("packs/pf2e");
     let mut paths = Vec::new();
     files(&source, &mut paths);
-    let mut count = 0;
+    let mut counts = BTreeMap::new();
     for path in paths {
         let bytes = fs::read(&path).unwrap();
         let raw: Value = serde_json::from_slice(&bytes).unwrap();
-        if !matches!(
-            raw["type"].as_str(),
-            Some(
-                "npc" | "hazard" | "character" | "army" | "vehicle" | "loot" | "familiar" | "party"
-            )
-        ) {
+        let Some(
+            family @ ("npc" | "hazard" | "character" | "army" | "vehicle" | "loot" | "familiar"
+            | "party"),
+        ) = raw["type"].as_str()
+        else {
             continue;
-        }
+        };
+        *counts.entry(family.to_owned()).or_insert(0) += 1;
         let admitted = admit_document_source(
             "Actor",
             SourceContext::new(path.display().to_string(), "corpus", "$"),
@@ -48,29 +48,44 @@ fn pinned_actor_corpus_matches_authored_values() {
         .unwrap();
         let model = admitted.model.unwrap();
         let q = query(&model);
-        count += 1;
-        let scalar = |field: SourceFieldView<'_, &Number>, pointer: &str| {
-            if let Some(value) = field.value() {
-                assert_eq!(
-                    raw.pointer(pointer),
-                    Some(&Value::Number(value.clone())),
-                    "{} {pointer}",
-                    path.display()
-                );
-            }
+        let scalar = |field: SourceFieldView<'_, &Number>, pointer: &str, applicable: bool| {
+            let expected = if applicable {
+                raw.pointer(pointer).and_then(Value::as_number)
+            } else {
+                None
+            };
+            assert_eq!(field.value(), expected, "{} {pointer}", path.display());
         };
-        scalar(q.level(), "/system/details/level/value");
-        scalar(q.armor_class(), "/system/attributes/ac/value");
-        scalar(q.hp_maximum(), "/system/attributes/hp/max");
+        let defense = matches!(family, "npc" | "hazard");
+        scalar(
+            q.level(),
+            "/system/details/level/value",
+            !matches!(family, "familiar" | "party"),
+        );
+        scalar(q.armor_class(), "/system/attributes/ac/value", defense);
+        scalar(q.hp_maximum(), "/system/attributes/hp/max", defense);
         scalar(
             q.save(ActorSave::Fortitude),
             "/system/saves/fortitude/value",
+            defense,
         );
-        scalar(q.save(ActorSave::Reflex), "/system/saves/reflex/value");
-        scalar(q.save(ActorSave::Will), "/system/saves/will/value");
-        scalar(q.perception(), "/system/perception/mod");
-        scalar(q.land_speed(), "/system/attributes/speed/value");
-        scalar(q.hazard_hardness(), "/system/attributes/hardness");
+        scalar(
+            q.save(ActorSave::Reflex),
+            "/system/saves/reflex/value",
+            defense,
+        );
+        scalar(q.save(ActorSave::Will), "/system/saves/will/value", defense);
+        scalar(q.perception(), "/system/perception/mod", family == "npc");
+        scalar(
+            q.land_speed(),
+            "/system/attributes/speed/value",
+            family == "npc",
+        );
+        scalar(
+            q.hazard_hardness(),
+            "/system/attributes/hardness",
+            family == "hazard",
+        );
         if let Some(value) = q.hazard_complexity().value() {
             assert_eq!(
                 raw.pointer("/system/details/isComplex"),
@@ -134,7 +149,19 @@ fn pinned_actor_corpus_matches_authored_values() {
             }
         }
     }
-    assert_eq!(count, 7962, "pinned PF2e actor corpus changed");
+    // PF2e 8.7.0 manifest Actor packs, excluding folder metadata.
+    assert_eq!(
+        counts,
+        BTreeMap::from([
+            ("npc".to_owned(), 6606),
+            ("hazard".to_owned(), 1264),
+            ("character".to_owned(), 160),
+            ("vehicle".to_owned(), 103),
+            ("army".to_owned(), 22),
+            ("familiar".to_owned(), 5),
+        ]),
+        "pinned PF2e actor corpus changed"
+    );
 }
 
 fn actor(family: &str, system: Value) -> FoundryDocumentSource {
@@ -488,16 +515,21 @@ fn collection_members_keep_same_entry_availability_and_authored_order() {
             .value()
             .unwrap();
         assert_eq!(entries.len(), 3);
-        assert!(!entries.iter().any(|s| {
-            matches!(
-                s.iwr_type().value(),
-                Some(ActorIwrType::Resistance(ResistanceSourceType::Fire))
-            ) && s
-                .value()
-                .value()
-                .and_then(Number::as_i64)
-                .is_some_and(|v| v >= 5)
-        }));
+        let resistance = |entry: ActorIwrEntry<'_>| {
+            let Some(ActorIwrType::Resistance(kind)) = entry.iwr_type().value() else {
+                panic!("expected resistance for {family}")
+            };
+            (*kind, entry.value().value().and_then(Number::as_i64))
+        };
+        assert_eq!(
+            entries.iter().map(resistance).collect::<Vec<_>>(),
+            [
+                (ResistanceSourceType::Fire, Some(2)),
+                (ResistanceSourceType::Cold, Some(10)),
+                (ResistanceSourceType::Fire, None),
+            ],
+            "{family}"
+        );
         assert!(matches!(
             entries.get(2).unwrap().value().availability(),
             FieldAvailability::Invalid { .. }

@@ -62,6 +62,8 @@ function enterTag(value: string) {
 it("keeps individual saved spellings while sorting drafts independently", () => {
   const original = ["Prep", "Cavern"];
   expect(sameTags(["Cavern", "Prep"], original)).toBe(true);
+  expect(sameTags(["Cavern", "prep"], original)).toBe(false);
+  expect(sameTags(["Prep"], original)).toBe(false);
   expect(original).toEqual(["Prep", "Cavern"]);
   expect(normalizeTags([" Prep ", "prep", " ", "Cavern"])).toEqual(["Cavern", "Prep"]);
   expect(savedTagOptions([{ tags: ["Prep", "prep"] }, encounter, list])).toEqual([
@@ -196,7 +198,7 @@ it("clears all encounter tags without submitting unrelated changes", async () =>
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() =>
     expect(save).toHaveBeenCalledExactlyOnceWith({
-      tags: { expected: encounter.tags, value: [] },
+      tags: { expected: ["Prep", "Cavern"], value: [] },
     }),
   );
 });

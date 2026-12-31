@@ -225,6 +225,7 @@ fn core_masks_units_before_both_lexical_and_knn_limits_without_expanding_terms()
             .unwrap()
             .is_empty()
     );
+    assert_eq!(input.context.search_profiles.len(), 2);
     for profile in &input.context.search_profiles {
         let hits = reader
             .vector_candidates(crate::SourceVectorCandidateRequest {
@@ -251,6 +252,14 @@ fn core_masks_units_before_both_lexical_and_knn_limits_without_expanding_terms()
             })
             .unwrap();
         assert!(core[0].location.owners.is_empty());
+        assert!(matches!(
+            core[0].location.field.as_deref(),
+            Some(
+                "/system/details/blurb"
+                    | "/system/details/publicNotes"
+                    | "/system/description/value"
+            )
+        ));
         assert!(matches!(
             core[0].location.address,
             Some(SourcePassageAddress::HtmlSection { .. })
@@ -307,13 +316,17 @@ fn inventory_and_units_distinguish_identity_and_exact_core_prose() {
             .iter()
             .all(|unit| unit.location.as_ref().unwrap().owners.is_empty())
     );
-    assert!(
-        units
-            .iter()
-            .filter_map(|unit| unit.component.part())
-            .all(|part| part.field != "/system/details/privateNotes")
+    let mut fields = units
+        .iter()
+        .filter_map(|unit| unit.component.part())
+        .map(|part| part.field.as_str())
+        .collect::<Vec<_>>();
+    fields.sort_unstable();
+    assert_eq!(
+        fields,
+        ["/system/details/blurb", "/system/details/publicNotes"]
     );
-    assert_eq!(units.len(), 3); // One identity, one public description and one plain blurb.
+    assert_eq!(units.len(), 3);
     let identity = inventory
         .parts
         .iter()
@@ -390,6 +403,11 @@ fn identity_correspondence_and_scoped_baseline_use_the_same_destination_mask() {
             limit: 100,
         })
         .unwrap();
+    assert_eq!(
+        legacy.len(),
+        5,
+        "all four actor sections and the item description"
+    );
     assert!(legacy.iter().all(|hit| !matches!(
         hit.location.address,
         Some(SourcePassageAddress::Identity {})
@@ -694,9 +712,8 @@ fn lexical_backfill_refreshes_current_core_atomically_without_rewriting_other_da
     ).unwrap();
     let before = table_values(write.connection()).unwrap();
     assert_eq!(before["pending_embedding_values"].len(), 1);
-    let prior_digests = write
-        .connection()
-        .prepare(
+    let read_digests = |c: &rusqlite::Connection| {
+        c.prepare(
             "SELECT record_id,digests_json FROM reference_component_digests ORDER BY record_id",
         )
         .unwrap()
@@ -705,7 +722,10 @@ fn lexical_backfill_refreshes_current_core_atomically_without_rewriting_other_da
         })
         .unwrap()
         .collect::<Result<BTreeMap<_, _>, _>>()
-        .unwrap();
+        .unwrap()
+    };
+    let prior_digests = read_digests(write.connection());
+    assert_eq!(prior_digests.len(), input.records.len());
     let core_values = |c: &rusqlite::Connection| {
         [
             "core_roots",
@@ -765,18 +785,7 @@ fn lexical_backfill_refreshes_current_core_atomically_without_rewriting_other_da
     ).unwrap();
     assert_eq!(alias_members, 1);
     let after_values = table_values(read.connection()).unwrap();
-    let new_digests = read
-        .connection()
-        .prepare(
-            "SELECT record_id,digests_json FROM reference_component_digests ORDER BY record_id",
-        )
-        .unwrap()
-        .query_map([], |row| {
-            Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
-        })
-        .unwrap()
-        .collect::<Result<BTreeMap<_, _>, _>>()
-        .unwrap();
+    let new_digests = read_digests(read.connection());
     assert_eq!(
         prior_digests.keys().collect::<Vec<_>>(),
         new_digests.keys().collect::<Vec<_>>()

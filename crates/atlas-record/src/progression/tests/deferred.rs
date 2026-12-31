@@ -66,6 +66,10 @@ fn advanced_vials_resolves_each_earlier_field_and_withholds_ambiguous_or_inactiv
     let rows = read(&[&target, &other, &bomber, &other_target]);
     assert_eq!(rows, read(&[&other_target, &bomber, &other, &target]));
     assert_eq!(rows.len(), 2);
+    assert!(rows.iter().any(|row| {
+        &row.receipt.target == other_target.key()
+            && &row.receipt.contributor.as_ref().unwrap().producer == other.key()
+    }));
     let grant = rows
         .iter()
         .find(|r| &r.receipt.contributor.as_ref().unwrap().producer == bomber.key())
@@ -250,7 +254,7 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
         ("feats-srd:yRRM1dsY6jakEMaC", 18, false),
     ] {
         let rows = grants(provider);
-        assert_eq!(rows.len(), 11);
+        assert_eq!(rows.len(), 11, "{provider}");
         let mut parts = vec![];
         crate::progression::awards::attach_receipts(&mut parts, vec![], rows, &[]).unwrap();
         assert_eq!(parts.len(), 1);
@@ -282,9 +286,6 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
         ("classfeatures:3JLW5vPshsJf3nCY", 6),
         ("classfeatures:yc9RuXXxmZ9YidH6", 6),
         ("feats-srd:mrM07U3MyElcLEx4", 11),
-        ("classfeatures:Obm4ItMIIr0whYeO", 11),
-        ("classfeatures:ZEUxZ4Ta1kDPHiq5", 11),
-        ("classfeatures:QEtgbY8N2V4wTbsI", 11),
     ] {
         assert_eq!(grants(id).len(), count, "{id}")
     }
@@ -297,22 +298,48 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
         r.receipt.contributor.as_ref().unwrap().selector == Some(0)
             && r.receipt.contributor.as_ref().unwrap().scope == DeferredGrantScope::AdeptBenefit
     }));
-    // Exhaust both acquisition orders and either upgrade at level seven.
+    // Pinned implement, benefit and exclusion from the source records.
+    // Reading the prior slug from Second Adept itself would hide swapped exclusions.
+    let implements = [
+        ("PoclGJ7BCEyIuqJe", "l3X6D8uMlt2y6vGS", "amulet"),
+        ("DK1LCE5pd0YCY11c", "4xDghsFgGldaNj9Y", "bell"),
+        ("X1xuYSTJ7ojsoLxY", "ZOlDwzTQ9PDJsJSR", "censer"),
+        ("1vgFGSnn0DIBmK7j", "T6p6lZnGupq3CX6A", "chalice"),
+        ("AltwHU7hCqTwpn48", "QK5ojonup9AQBg4O", "lantern"),
+        ("N6KvTbaRsphc0Ymb", "AEibGHmDzLiqGR0F", "mirror"),
+        ("DhdLzrcMvB93Rjmt", "EkNT2EhbClDQJUAG", "regalia"),
+        ("84GDSAXaMKMTg2IT", "mzKV3lHPni85EMFM", "shield"),
+        ("MyN1cQgE0HsLF20e", "gR8ODlO6au0laXo4", "tome"),
+        ("pDxdE8S8QJV2PGiB", "pax1pnWW5XFYO0Eg", "wand"),
+        ("YiDkrwaxiF7Gao7y", "XcuyDpn8L4HltRjW", "weapon"),
+    ]
+    .map(|(producer, target, slug)| {
+        let key = |id: &str| RecordKey::parse(&format!("classfeatures:{id}")).unwrap();
+        (key(producer), key(target), format!("adept-benefit-{slug}"))
+    });
     let adept = grants("classfeatures:Obm4ItMIIr0whYeO");
     let second = grants("classfeatures:ZEUxZ4Ta1kDPHiq5");
+    for (producer, target, slug) in &implements {
+        assert!(
+            adept.iter().any(|row| {
+                &row.receipt.contributor.as_ref().unwrap().producer == producer
+                    && &row.receipt.target == target
+            }),
+            "{slug}"
+        );
+    }
+
+    // Exhaust both acquisition orders and either level-seven upgrade.
     let mut cases = 0;
-    for first in adept {
-        for next in adept
-            .iter()
-            .filter(|a| a.receipt.target != first.receipt.target)
-        {
-            for (upgraded, remaining) in [(first, next), (next, first)] {
+    for first in &implements {
+        for next in implements.iter().filter(|next| next.0 != first.0) {
+            for (upgraded, remaining) in [(&first.2, &next.1), (&next.2, &first.1)] {
                 let available = second
                     .iter()
-                    .filter(|r| {
-                        use atlas_domain::{ActivationCondition as C, GrantOption, GuardTest};
-                        let Some(C::Not(inner)) = &r.condition else {
-                            panic!("missing exclusion")
+                    .filter(|row| {
+                        use atlas_domain::{ActivationCondition as C, GrantOption};
+                        let Some(C::Not(inner)) = &row.condition else {
+                            panic!("missing exclusion for {}", row.receipt.target)
                         };
                         let C::Test(GuardTest::Option {
                             family: GrantOption::Feature,
@@ -320,27 +347,21 @@ fn pinned_deferred_grants_keep_way_doctrine_and_implement_evidence() {
                             ..
                         }) = inner.as_ref()
                         else {
-                            panic!("incorrect exclusion")
+                            panic!("incorrect exclusion for {}", row.receipt.target)
                         };
-                        let excluded = second
-                            .iter()
-                            .find(|a| a.receipt.target == upgraded.receipt.target)
-                            .unwrap();
-                        let C::Not(previous) = excluded.condition.as_ref().unwrap() else {
-                            unreachable!()
-                        };
-                        let C::Test(GuardTest::Option { value: prior, .. }) = previous.as_ref()
-                        else {
-                            unreachable!()
-                        };
-                        [first, next].iter().any(|i| {
-                            i.receipt.contributor.as_ref().unwrap().producer
-                                == r.receipt.contributor.as_ref().unwrap().producer
-                        }) && value != prior
+                        let producer = &row.receipt.contributor.as_ref().unwrap().producer;
+                        (producer == &first.0 || producer == &next.0) && value != upgraded
                     })
+                    .map(|row| &row.receipt.target)
                     .collect::<Vec<_>>();
-                assert_eq!(available.len(), 1);
-                assert_eq!(available[0].receipt.target, remaining.receipt.target);
+                assert_eq!(
+                    available,
+                    [remaining],
+                    "acquired {}, {} then upgraded {}",
+                    first.2,
+                    next.2,
+                    upgraded
+                );
                 cases += 1;
             }
         }
@@ -412,7 +433,7 @@ fn pinned_paragon_uses_the_adept_implement() {
         fixture("class-features/thaumaturge/paragon-benefit-shield"),
     );
     let slots = std::collections::BTreeMap::from([(paragon.key().clone(), Some(17))]);
-    for (name, count) in [("Shield", 1), ("Bell", 0)] {
+    for (name, expected) in [("Shield", vec![shield.key()]), ("Bell", vec![])] {
         let mut adept = fixture("class-features/thaumaturge/adept-benefit-shield");
         adept["system"]["rules"][0]["value"]["value"] = json!(format!(
             "Compendium.pf2e.classfeatures.Item.Paragon Benefit ({name})"
@@ -423,8 +444,14 @@ fn pinned_paragon_uses_the_adept_implement() {
             prep.observe(&RuleInputs::read(item));
         }
         assert_eq!(
-            prep.finish(&slots).get(paragon.key()).map_or(0, Vec::len),
-            count
+            prep.finish(&slots)
+                .get(paragon.key())
+                .into_iter()
+                .flatten()
+                .map(|row| &row.receipt.target)
+                .collect::<Vec<_>>(),
+            expected,
+            "{name}"
         );
     }
 }

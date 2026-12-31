@@ -1767,7 +1767,10 @@ mod tests {
             lines[1].split_whitespace().collect::<Vec<_>>(),
             ["1", "5", "—", "—"]
         );
-        assert!(lines[2].ends_with("1*†"));
+        assert_eq!(
+            lines[2].split_whitespace().collect::<Vec<_>>(),
+            ["20", "5", "3", "1*†"]
+        );
         assert!(
             lines
                 .iter()
@@ -2011,23 +2014,26 @@ mod tests {
                 json: true,
                 include_entry_requirements: full,
             };
-            for read in [
-                PageRead::Pool(&pool),
-                PageRead::Providers,
-                PageRead::Ancestry,
-                PageRead::RequiredBy,
-                PageRead::Connections(ProgressionPathDirection::Incoming),
+            for (read, selector, access) in [
+                (PageRead::Pool(&pool), "--pool=ancestry:elf", true),
+                (PageRead::Providers, "--access-section=providers", true),
+                (PageRead::Ancestry, "--access-section=ancestry", true),
+                (PageRead::RequiredBy, "--direction=required-by", false),
+                (
+                    PageRead::Connections(ProgressionPathDirection::Incoming),
+                    "--direction=incoming-connections",
+                    false,
+                ),
             ] {
                 let mut page = json!({});
                 follow.next_json(&mut page, read, Some(12));
                 let args = page["next_args"].as_array().unwrap();
+                assert!(args.contains(&json!(selector)), "{args:?}");
                 assert!(args.contains(&json!("--offset=12")));
                 assert_eq!(
                     args.contains(&json!("--include-entry-requirements")),
-                    full && matches!(
-                        read,
-                        PageRead::Providers | PageRead::Ancestry | PageRead::Pool(_)
-                    )
+                    full && access,
+                    "{selector}"
                 );
             }
         }

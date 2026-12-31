@@ -2,7 +2,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { encounterParticipant } from "./encounterTestFixtures";
 import { EncounterHpControls } from "./EncounterHpControls";
-import type { EncounterParticipantView } from "../../generated/atlas";
 
 it.each([
   ["Current HP", "set_current"],
@@ -77,7 +76,12 @@ it("retains a rejected inline formula for correction and retry", async () => {
   const input = screen.getByRole("textbox", { name: "Temporary HP" });
   fireEvent.change(input, { target: { value: "300-" } });
   fireEvent.keyDown(input, { key: "Enter" });
-  await waitFor(() => expect(onAction).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(onAction).toHaveBeenCalledExactlyOnceWith({
+      kind: "set_temporary",
+      input: "300-",
+    }),
+  );
   await waitFor(() => expect(input).not.toHaveAttribute("readonly"));
   expect(input).toHaveValue("300-");
   fireEvent.change(input, { target: { value: "300-10" } });
@@ -87,36 +91,23 @@ it("retains a rejected inline formula for correction and retry", async () => {
     kind: "set_temporary",
     input: "300-10",
   });
+  await waitFor(() => expect(input).not.toBeInTheDocument());
 });
 
 it("shows updated derived HP after a submitted edit and variant capacity change", async () => {
-  const current: EncounterParticipantView = {
+  const current = encounterParticipant({
     revision: 0,
-    manual_trackers: [],
-    knockout_options: [],
-    effective_max_hp: { state: "value", value: 20, adjustment: null },
-    persistent_damage_groups: [],
     track_dying: false,
-    mortality: "alive",
-    base_death_threshold: 4,
     participant_key: "ghoul",
     display_name: "Ghoul",
     hp_origin: "derived",
     variant_origin: "default_unadjusted",
     participant_kind: "creature",
     side: "enemy",
-    participant_variant: "normal",
     record_key: "pathfinder-bestiary:LHHgGSs0ELCR4CYK",
-    status: "active",
     max_hp: 20,
     current_hp: 20,
-    temporary_hp: 0,
-    defeated: false,
-    hazard_disabled: false,
-    cast_unavailable_reason: null,
-    hidden: false,
-    conditions: [],
-  };
+  });
   const onAction = vi.fn().mockResolvedValue(true);
   const { rerender } = render(
     <EncounterHpControls current={current} onAction={onAction} />,
@@ -211,13 +202,20 @@ it("sets current and temporary HP directly, with Escape cancelling and no damage
 
 it("uses uncertainty-safe HP copy in the retained editor after a lost write response", async () => {
   const current = encounterParticipant();
-  const onAction = vi.fn().mockResolvedValue(false);
+  const onAction = vi.fn().mockRejectedValue(new Error("Connection lost"));
   const { rerender } = render(
     <EncounterHpControls current={current} onAction={onAction} />,
   );
   fireEvent.click(screen.getByRole("button", { name: "Edit HP" }));
   const input = screen.getByRole("textbox", { name: "Current HP" });
   fireEvent.change(input, { target: { value: "55" } });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  await waitFor(() =>
+    expect(onAction).toHaveBeenCalledExactlyOnceWith({
+      kind: "set_values",
+      current: { input: "55" },
+    }),
+  );
   rerender(
     <EncounterHpControls
       current={current}

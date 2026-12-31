@@ -32,13 +32,16 @@ describe("Character Status", () => {
 
   it("relocates renamed typed rows and keeps their explanation attached", () => {
     const status = visibleCharacterStatus(sheet);
-    expect(status.displacedRows).toEqual(new Set([hp, ac]));
+    expect(status.displacedRows.size).toBe(2);
+    expect(status.displacedRows.has(hp)).toBe(true);
+    expect(status.displacedRows.has(ac)).toBe(true);
     expect(status.entries.map(({ row }) => row)).toEqual([hp, ac]);
   });
 
   it("keeps incomplete vitals available to Checks and Find", () => {
     const status = visibleCharacterStatus({ ...sheet, status: {} });
     expect(status.entries).toHaveLength(0);
+    expect(status.displacedRows.size).toBe(0);
     expect(status.checksAliases.get(hp)).toContain("Hit Points");
     expect(status.checksAliases.get(ac)).toContain("Armor Class");
   });

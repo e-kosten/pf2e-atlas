@@ -574,7 +574,10 @@ mod tests {
         assert!(
             super::super::causes::condition_causes(&actor, None, &resolve(&uncertain))
                 .known_presence(ConditionRule::Sickened)
-                .is_err()
+                .unwrap_err()
+                .app_error()
+                .message
+                .contains("Sickened")
         );
         assert!(
             super::super::causes::condition_causes(&actor, None, &resolve(&available))

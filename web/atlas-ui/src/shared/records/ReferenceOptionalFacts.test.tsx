@@ -174,7 +174,6 @@ describe("optional reference content", () => {
     expect(screen.queryByText("Defense")).toBeNull();
     expect(screen.queryByText("Casting entry")).toBeNull();
     expect(container).not.toHaveTextContent("local-foundry-entry");
-    expect(spell.casting_entry.value).toBe("local-foundry-entry");
   });
 
   it.each(["missing", "null", "invalid"] as const)(
@@ -190,10 +189,7 @@ describe("optional reference content", () => {
       );
     },
   );
-  it.each<PreparedFieldBodyView>([
-    { kind: "plain", text: " \n" },
-    { kind: "html", inclusions: [], html: "", controls: [] },
-  ])("omits only known-empty Notes content ($kind)", (body) => {
+  function renderNotes(body: PreparedFieldBodyView) {
     render(
       <ContentFields
         fields={[
@@ -207,44 +203,31 @@ describe("optional reference content", () => {
         onReference={vi.fn()}
       />,
     );
+  }
+  it.each<PreparedFieldBodyView>([
+    { kind: "plain", text: " \n" },
+    { kind: "html", inclusions: [], html: "", controls: [] },
+  ])("omits only known-empty Notes content ($kind)", (body) => {
+    renderNotes(body);
     expect(screen.queryByRole("heading", { name: "Notes" })).toBeNull();
   });
 
   it.each(["missing", "null", "invalid"] as const)(
     "preserves unavailable Notes (%s)",
     (state) => {
-      render(
-        <ContentFields
-          fields={[
-            {
-              locator: { record: "actors:ghoul", embedded_path: [], field: "notes" },
-              role: "notes",
-              source_fingerprint: null,
-              body: { kind: "unavailable", state },
-            },
-          ]}
-          onReference={vi.fn()}
-        />,
+      renderNotes({ kind: "unavailable", state });
+      expect(screen.getByRole("alert")).toHaveTextContent(
+        "Content unavailable: " + state,
       );
       expect(screen.getByRole("heading", { name: "Notes" })).toBeVisible();
     },
   );
 
-  it("preserves nonempty Notes and uses authored or ordered spell-form captions", () => {
-    render(
-      <ContentFields
-        fields={[
-          {
-            locator: { record: "actors:ghoul", embedded_path: [], field: "notes" },
-            role: "notes",
-            source_fingerprint: null,
-            body: { kind: "plain", text: "void healing" },
-          },
-        ]}
-        onReference={vi.fn()}
-      />,
-    );
+  it("preserves nonempty Notes", () => {
+    renderNotes({ kind: "plain", text: "void healing" });
     expect(screen.getByText("void healing")).toBeVisible();
+  });
+  it("uses authored or ordered spell-form captions", () => {
     const spell = spellFixture();
     spell.forms = knownFact([
       {

@@ -18,7 +18,10 @@ class CoverageTest(unittest.TestCase):
         missing = {"kind": "missing_input", "profile": profile, "first_hash": "a" * 64, "missing_inputs": 1, "reused_inputs": 12}
         data = {"ready": False, "embedding_coverage_gap": missing}
         classify = CHECK["classify_gap"]
-        self.assertEqual(classify(profile, pin, 3, data, {})["status"], "gap")
+        self.assertEqual(classify(profile, pin, 3, data, {}), {
+            "status": "gap", "reason": "missing_input", "first_hash": "a" * 64,
+            "missing_inputs": 1, "reused_inputs": 12,
+        })
         for unexpected in ({"ready": False}, {"ready": True, "embedding_coverage_gap": missing},
                            {"ready": False, "embedding_coverage_gap": {**missing, "first_hash": "bad"}}):
             with self.assertRaises(RuntimeError):
@@ -38,6 +41,7 @@ class CoverageTest(unittest.TestCase):
         self.assertEqual(classify(profile, pin, 3, data, {profile: transition})["reason"],
                          "reviewed_model_transition")
         for evidence in ({}, {profile: {**transition, "pin": {"tag": "wrong"}}},
+                         {profile: {**transition, "previous": expected}},
                          {profile: {**transition, "expected": old}}):
             with self.assertRaises(RuntimeError):
                 classify(profile, pin, 3, data, evidence)

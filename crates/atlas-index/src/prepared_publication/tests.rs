@@ -16,6 +16,18 @@ fn count(workspace: &Workspace, table: &str) -> usize {
         .query_row(&format!("SELECT count(*) FROM {table}"), [], |r| r.get(0))
         .unwrap()
 }
+fn publication_at_revision<'owner>(
+    owner: &'owner UpdateOwner,
+    scratch: &Path,
+    input: &IndexBuildInput,
+    revision: u64,
+) -> PreparedPublication<'owner> {
+    let publication =
+        fixture_publication(owner, TEST_WORKSPACE_SCHEMA_VERSION, scratch, input).unwrap();
+    assert_eq!(publication.metadata.expected.reference_revision(), revision);
+    publication
+}
+
 fn raw_value(
     workspace: &Workspace,
     model: &SourceSearchProfileIdentity,
@@ -66,6 +78,31 @@ fn published_reuse_has_no_staged_vector_copy_and_semantic_swaps_keep_exact_value
             .unwrap();
     assert_eq!(publication.logical_native_bytes().unwrap(), 0);
     publication.publish().unwrap();
+    // Looking up raw vectors by hash alone would also pass with stale section bindings.
+    let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
+    let actual = read
+        .connection()
+        .prepare(
+            "SELECT lower(hex(i.input_hash)) FROM semantic_units u
+         JOIN semantic_locations l USING(location_id)
+         JOIN selected_sections s USING(section_id)
+         JOIN embedding_inputs i USING(input_id)
+         WHERE u.unit_kind='passage' ORDER BY s.section_ordinal",
+        )
+        .unwrap()
+        .query_map([], |row| row.get::<_, String>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
+    let original = old
+        .semantic_units
+        .iter()
+        .filter(|unit| unit.field.is_some())
+        .map(|unit| unit.input_hash.clone())
+        .collect::<Vec<_>>();
+    assert_eq!(original.len(), 2);
+    assert_ne!(original[0], original[1]);
+    assert_eq!(actual, [original[1].clone(), original[0].clone()]);
     for unit in &next.semantic_units {
         assert_eq!(
             raw_value(
@@ -116,7 +153,7 @@ fn edited_input_stages_only_its_new_vector_and_a_noop_stages_none() {
             changed += 1;
         }
     }
-    assert!(changed > 0 && changed < edited.semantic_units.len());
+    assert_eq!(changed, 1);
 
     let workspace = initialize_workspace(&path).unwrap();
     let owner = workspace.update_owner().unwrap();
@@ -407,34 +444,26 @@ fn conflicting_batch_tokens_or_values_fail_before_any_cache_write() {
     let owner = workspace.update_owner().unwrap();
     let scratch = BuildScratch::new(&owner).unwrap();
     let input = crate::foundation_tests::fixture(true);
-    let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    let expected = ArtifactInstance::new(read.workspace_key().unwrap(), 0);
-    drop(read);
-    let metadata = publication_spool_in(scratch.path(), &input, expected).unwrap();
-    let mut publication = PreparedPublication::new_in(
-        &owner,
-        TEST_WORKSPACE_SCHEMA_VERSION,
-        scratch.path(),
-        metadata,
-    )
-    .unwrap();
+    let mut publication = publication_at_revision(&owner, scratch.path(), &input, 0);
     let model = &input.context.search_profiles[0];
     let desc = descriptor(&input.semantic_units[0]);
     let mut different_tokens = desc.clone();
     different_tokens.token_count += 1;
     let vector = &input.semantic_units[0].vector;
-    assert!(
-        publication
-            .stage_inferred(model, &[(&desc, vector), (&different_tokens, vector)])
-            .is_err()
-    );
     let mut other = vec![0.; model.dimensions];
     other[8] = 1.;
-    assert!(
-        publication
-            .stage_inferred(model, &[(&desc, vector), (&desc, &other)])
-            .is_err()
-    );
+    for (case, second, tensor) in [
+        ("token count", &different_tokens, vector),
+        ("vector", &desc, &other),
+    ] {
+        let error = publication
+            .stage_inferred(model, &[(&desc, vector), (second, tensor)])
+            .unwrap_err();
+        assert!(
+            matches!(&error,IndexError::Invalid(reason) if reason=="conflicting inferred values within batch"),
+            "{case}: {error}"
+        );
+    }
     assert_eq!(count(&workspace, "pending_embedding_values"), 0);
     assert_eq!(count(&workspace, "embedding_inputs"), 0);
     assert_eq!(publication.logical_native_bytes().unwrap(), 0);
@@ -452,17 +481,7 @@ fn real_scratch_sqlite_full_keeps_committed_cache_and_old_publication() {
     let workspace = initialize_workspace(&path).unwrap();
     let owner = workspace.update_owner().unwrap();
     let scratch = BuildScratch::new(&owner).unwrap();
-    let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    let expected = ArtifactInstance::new(read.workspace_key().unwrap(), 1);
-    drop(read);
-    let metadata = publication_spool_in(scratch.path(), &input, expected).unwrap();
-    let mut publication = PreparedPublication::new_in(
-        &owner,
-        TEST_WORKSPACE_SCHEMA_VERSION,
-        scratch.path(),
-        metadata,
-    )
-    .unwrap();
+    let mut publication = publication_at_revision(&owner, scratch.path(), &input, 1);
     let pages: u32 = publication
         .selected
         .query_row("PRAGMA page_count", [], |r| r.get(0))
@@ -479,7 +498,10 @@ fn real_scratch_sqlite_full_keeps_committed_cache_and_old_publication() {
         .map(|value| (&value.input, value.vector))
         .collect::<Vec<_>>();
     let error = publication.stage_inferred(model, &batch).unwrap_err();
-    assert!(error.to_string().contains("full"), "{error}");
+    assert!(
+        matches!(&error,IndexError::Operation(reason) if reason.contains("database or disk is full")),
+        "{error}"
+    );
     assert_eq!(count(&workspace, "pending_embedding_values"), batch.len());
     assert_eq!(
         publication
@@ -628,20 +650,26 @@ fn malformed_pending_payloads_are_recomputed() {
 
     let good = crate::read_units::vector_bytes(&unit.vector);
     let malformed = [
-        (vec![0; 8 * 1024 * 1024], vec![0; 32], desc.token_count),
-        (good.clone(), vec![0; 32], desc.token_count),
+        (
+            "oversized",
+            vec![0; 8 * 1024 * 1024],
+            vec![0; 32],
+            desc.token_count,
+        ),
+        ("checksum", good.clone(), vec![0; 32], desc.token_count),
         {
             let bytes = crate::read_units::vector_bytes(&vec![f32::NAN; model.dimensions]);
             let hash = crate::embedding_values::hash_bytes(&bytes);
-            (bytes, hash, desc.token_count)
+            ("nonfinite", bytes, hash, desc.token_count)
         },
         (
+            "token count",
             good.clone(),
             crate::embedding_values::hash_bytes(&good),
             desc.token_count + 1,
         ),
     ];
-    for (bytes, hash, tokens) in malformed {
+    for (case, bytes, hash, tokens) in malformed {
         let write = workspace.write(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
         write
             .connection()
@@ -667,18 +695,24 @@ fn malformed_pending_payloads_are_recomputed() {
             retry
                 .select_native(model, std::slice::from_ref(&desc))
                 .unwrap(),
-            [NativeValueSelection::Missing]
+            [NativeValueSelection::Missing],
+            "{case}"
         );
         retry
             .stage_inferred(model, &[(&desc, &unit.vector)])
             .unwrap();
         let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-        let (count, vector): (usize, Vec<u8>) = read.connection().query_row(
-            "SELECT token_count,vector FROM embedding_inputs JOIN pending_embedding_values USING(input_id)",
-            [], |row| Ok((row.get(0)?,row.get(1)?)),
+        let (count, vector, checksum): (usize, Vec<u8>, Vec<u8>) = read.connection().query_row(
+            "SELECT token_count,vector,vector_hash FROM embedding_inputs JOIN pending_embedding_values USING(input_id)",
+            [], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
         ).unwrap();
-        assert_eq!(count, desc.token_count);
-        assert_eq!(vector, good);
+        assert_eq!(count, desc.token_count, "{case}");
+        assert_eq!(vector, good, "{case}");
+        assert_eq!(
+            checksum,
+            crate::embedding_values::hash_bytes(&good),
+            "{case}"
+        );
     }
     let publication = prepare_publication_in(
         &owner,
@@ -711,6 +745,7 @@ fn oversized_staged_vector_rolls_back_publication() {
     .unwrap();
     publication.selected.execute("UPDATE selected SET vector=zeroblob(8388608) WHERE input_hash=(SELECT min(input_hash) FROM selected)",[]).unwrap();
     let pending = count(&workspace, "pending_embedding_values");
+    assert!(pending > 0);
     assert!(
         publication
             .publish()
@@ -750,17 +785,7 @@ fn empty_and_oversized_batches_do_not_open_the_workspace() {
     let input = crate::foundation_tests::fixture(true);
     let owner = workspace.update_owner().unwrap();
     let scratch = BuildScratch::new(&owner).unwrap();
-    let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    let expected = ArtifactInstance::new(read.workspace_key().unwrap(), 0);
-    drop(read);
-    let metadata = publication_spool_in(scratch.path(), &input, expected).unwrap();
-    let mut publication = PreparedPublication::new_in(
-        &owner,
-        TEST_WORKSPACE_SCHEMA_VERSION,
-        scratch.path(),
-        metadata,
-    )
-    .unwrap();
+    let mut publication = publication_at_revision(&owner, scratch.path(), &input, 0);
     let missing = directory.path().join("must-not-open.sqlite");
     publication.workspace = Workspace::at(&missing).unwrap();
     let model = &input.context.search_profiles[0];
@@ -934,20 +959,7 @@ fn selection_rejects_missing_published_checksum_for_native_or_document_consumers
         }
         write.commit().unwrap();
         let scratch = BuildScratch::new(&owner).unwrap();
-        let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-        let expected = ArtifactInstance::new(
-            read.workspace_key().unwrap(),
-            read.reference_revision().unwrap(),
-        );
-        drop(read);
-        let metadata = publication_spool_in(scratch.path(), &input, expected).unwrap();
-        let mut publication = PreparedPublication::new_in(
-            &owner,
-            TEST_WORKSPACE_SCHEMA_VERSION,
-            scratch.path(),
-            metadata,
-        )
-        .unwrap();
+        let mut publication = publication_at_revision(&owner, scratch.path(), &input, 1);
         let error = publication
             .select_native(model, std::slice::from_ref(&desc))
             .unwrap_err();
@@ -957,10 +969,12 @@ fn selection_rejects_missing_published_checksum_for_native_or_document_consumers
                 .contains("published native checksum missing"),
             "{consumer}: {error}"
         );
+        let error = publication
+            .stage_inferred(model, &[(&desc, &input.semantic_units[0].vector)])
+            .unwrap_err();
         assert!(
-            publication
-                .stage_inferred(model, &[(&desc, &input.semantic_units[0].vector)])
-                .is_err()
+            matches!(&error,IndexError::ReferenceRepairRequired(reason) if reason.contains("published native checksum missing")),
+            "{consumer}: {error}"
         );
         assert_eq!(count(&workspace, "pending_embedding_values"), 0);
         assert_eq!(publication.logical_native_bytes().unwrap(), 0);
@@ -994,17 +1008,7 @@ fn unpublished_input_without_consumers_is_missing_and_cache_only_input_is_reused
     .unwrap();
     write.commit().unwrap();
     let scratch = BuildScratch::new(&owner).unwrap();
-    let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    let expected = ArtifactInstance::new(read.workspace_key().unwrap(), 0);
-    drop(read);
-    let metadata = publication_spool_in(scratch.path(), &input, expected).unwrap();
-    let mut publication = PreparedPublication::new_in(
-        &owner,
-        TEST_WORKSPACE_SCHEMA_VERSION,
-        scratch.path(),
-        metadata,
-    )
-    .unwrap();
+    let mut publication = publication_at_revision(&owner, scratch.path(), &input, 0);
     assert_eq!(
         publication
             .select_native(model, std::slice::from_ref(&desc))
@@ -1015,26 +1019,7 @@ fn unpublished_input_without_consumers_is_missing_and_cache_only_input_is_reused
         .stage_inferred(model, &[(&desc, &input.semantic_units[0].vector)])
         .unwrap();
     drop(publication);
-    let metadata = publication_spool_in(
-        scratch.path(),
-        &input,
-        ArtifactInstance::new(
-            workspace
-                .read(TEST_WORKSPACE_SCHEMA_VERSION)
-                .unwrap()
-                .workspace_key()
-                .unwrap(),
-            0,
-        ),
-    )
-    .unwrap();
-    let mut retry = PreparedPublication::new_in(
-        &owner,
-        TEST_WORKSPACE_SCHEMA_VERSION,
-        scratch.path(),
-        metadata,
-    )
-    .unwrap();
+    let mut retry = publication_at_revision(&owner, scratch.path(), &input, 0);
     assert_eq!(
         retry
             .select_native(model, std::slice::from_ref(&desc))
@@ -1055,17 +1040,7 @@ fn inferred_batches_rebind_after_every_cache_entry_and_model_are_evicted() {
     let input = crate::foundation_tests::fixture(true);
     let owner = workspace.update_owner().unwrap();
     let scratch = BuildScratch::new(&owner).unwrap();
-    let read = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
-    let expected = ArtifactInstance::new(read.workspace_key().unwrap(), 0);
-    drop(read);
-    let metadata = publication_spool_in(scratch.path(), &input, expected).unwrap();
-    let mut publication = PreparedPublication::new_in(
-        &owner,
-        TEST_WORKSPACE_SCHEMA_VERSION,
-        scratch.path(),
-        metadata,
-    )
-    .unwrap();
+    let mut publication = publication_at_revision(&owner, scratch.path(), &input, 0);
     publication.cache_limit = 0;
     let native = crate::test_support::fixture_native_values(&input).unwrap();
     for value in native {
@@ -1158,15 +1133,17 @@ fn rebuild_ignores_corrupt_native_registry_and_pending_values() {
     .unwrap();
     for unit in &input.semantic_units {
         let desc = descriptor(unit);
-        if publication
-            .select_native(model, std::slice::from_ref(&desc))
-            .unwrap()
-            == [NativeValueSelection::Missing]
-        {
+        assert_eq!(
             publication
-                .stage_inferred(model, &[(&desc, &unit.vector)])
-                .unwrap();
-        }
+                .select_native(model, std::slice::from_ref(&desc))
+                .unwrap(),
+            [NativeValueSelection::Missing],
+            "{:?}",
+            unit.address
+        );
+        publication
+            .stage_inferred(model, &[(&desc, &unit.vector)])
+            .unwrap();
     }
     assert_eq!(count(&workspace, "pending_embedding_values"), 1);
     assert!(
@@ -1424,7 +1401,11 @@ fn exact_model_publication_commits_configuration_and_preference_with_vectors() {
         )
         .unwrap()
     };
-    assert!(prepare().publish_model_change(&change).is_err());
+    let error = prepare().publish_model_change(&change).unwrap_err();
+    assert!(
+        matches!(&error,IndexError::Operation(message) if message.contains("configuration changed")),
+        "{error}"
+    );
     let before = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
     let revision = before.reference_revision().unwrap();
     assert_eq!(
@@ -1441,12 +1422,20 @@ fn exact_model_publication_commits_configuration_and_preference_with_vectors() {
 
     change.previous_preference = Some(base.clone());
     change.preference = Some(base); // Disallowed after removing the model.
-    assert!(prepare().publish_model_change(&change).is_err());
+    let error = prepare().publish_model_change(&change).unwrap_err();
+    assert!(
+        matches!(&error,IndexError::Invalid(message) if message.contains("is not published")),
+        "{error}"
+    );
     let after_failure = workspace.read(TEST_WORKSPACE_SCHEMA_VERSION).unwrap();
     assert_eq!(after_failure.reference_revision().unwrap(), revision);
     assert_eq!(
         read_requested_reference_config(&after_failure).unwrap(),
         Some(original)
+    );
+    assert_eq!(
+        preferred_search_profile(after_failure.connection()).unwrap(),
+        change.previous_preference
     );
     drop(after_failure);
 

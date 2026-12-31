@@ -310,6 +310,8 @@ fn pinned_corpus_item_and_common_projection_oracle() {
             .unwrap();
         let mut paths = Vec::new();
         files(&dir, &mut paths);
+        // The first root in each family also exercises the SQL projections.
+        paths.sort_unstable();
         for path in paths {
             if path.file_name().is_some_and(|name| name == "_folders.json") {
                 continue;

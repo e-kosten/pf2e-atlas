@@ -552,42 +552,29 @@ mod tests {
             "workspace_upgrade_busy"
         );
         let completion = |bytes: &[u8], ok| super::completion(&Setup::Check {}, bytes, ok);
-        let failure = completion(
-            &output(Completion::Failed {
-                message: "Setup was interrupted.?!".into(),
-            }),
-            false,
-        )
-        .unwrap_err();
-        assert_eq!(failure.code, "failed");
-        assert_eq!(
-            completion(&output(Completion::Cancelled {}), false)
-                .unwrap_err()
-                .code,
-            "cancelled"
-        );
-        assert_eq!(
-            completion(
-                &output(Completion::Busy {
-                    message: "Busy.".into()
-                }),
-                false
-            )
-            .unwrap_err()
-            .code,
-            "workspace_busy"
-        );
-        assert_eq!(
-            completion(
-                &output(Completion::SeedUnavailable {
-                    message: "No seed!".into()
-                }),
-                false
-            )
-            .unwrap_err()
-            .code,
-            "embedding_seed_unavailable"
-        );
+        for (result, code) in [
+            (
+                Completion::Failed {
+                    message: "Setup was interrupted.?!".into(),
+                },
+                "failed",
+            ),
+            (Completion::Cancelled {}, "cancelled"),
+            (
+                Completion::Busy {
+                    message: "Busy.".into(),
+                },
+                "workspace_busy",
+            ),
+            (
+                Completion::SeedUnavailable {
+                    message: "No seed!".into(),
+                },
+                "embedding_seed_unavailable",
+            ),
+        ] {
+            assert_eq!(completion(&output(result), false).unwrap_err().code, code);
+        }
         assert_eq!(completion(b"", true).unwrap_err().code, "unknown");
         assert_eq!(
             completion(&output(Completion::Ready {}), false)

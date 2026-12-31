@@ -52,8 +52,10 @@ it("shows the input only for direct supported roles and lets either anchor stand
   );
   const view = render(renderInput({ mode: "indirect" }));
   expect(screen.queryByText("Contributed by")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Choose contributor" })).toBeNull();
   view.rerender(renderInput({ linkTypes: ["offers", "grants"] }));
   expect(screen.queryByText("Contributed by")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Choose contributor" })).toBeNull();
   view.rerender(renderInput({ linkTypes: ["conditional_grants"] }));
   fireEvent.click(screen.getByRole("button", { name: "Choose contributor" }));
   fireEvent.click(screen.getByRole("button", { name: "Pick for conditional_grants" }));

@@ -460,8 +460,16 @@ fn bodyless_entries_keep_typed_filters_and_record_backed_help_retains_associatio
             )
             .unwrap()
     };
-    for key in ["size:med", "weakness_type:fire", "language:draconic"] {
+    for (key, label) in [
+        ("size:med", "Medium"),
+        ("weakness_type:fire", "Fire weakness"),
+        ("language:draconic", "Draconic"),
+        // Approved and prepared, but the body is an empty paragraph.
+        ("domain:air", "Air"),
+    ] {
         let detail = read(key);
+        assert_eq!(detail.definition_key, key);
+        assert_eq!(detail.label, label);
         assert!(detail.help.is_none(), "{key}");
         assert!(detail.content.is_none(), "{key}");
         assert!(detail.related_filters.is_empty(), "{key}");
@@ -485,6 +493,7 @@ fn bodyless_entries_keep_typed_filters_and_record_backed_help_retains_associatio
             &execution,
         )
         .unwrap();
+    assert_eq!(page.rows.len(), 1);
     assert_eq!(page.rows[0].record.record_key, "armies:army000000000001");
     let darkvision = read("sense:darkvision");
     assert!(matches!(
@@ -534,23 +543,6 @@ fn retained_empty_traits_have_membership_without_reading_pages() {
         assert_eq!(page.rows.len(), 1);
         assert_eq!(page.rows[0].record.record_key, HOLDER);
     }
-}
-
-#[test]
-fn empty_approved_definition_has_no_reading_body() {
-    let detail = fixture(true)
-        .worker
-        .definition_detail(
-            DefinitionDetailRequest {
-                definition_key: "domain:air".into(),
-                expected_artifact_generation: None,
-            },
-            &crate::ReadExecutionContext::uncancellable(),
-        )
-        .unwrap();
-    assert_eq!(detail.definition_key, "domain:air");
-    assert!(detail.help.is_none());
-    assert!(detail.content.is_none());
 }
 
 #[test]

@@ -81,6 +81,9 @@ test('default portfolio follows pack kinds, complete family unions and registere
   assert.equal(result.complete, true, JSON.stringify(result.diagnostics));
   assert.deepEqual(result.portfolio!.documentKinds, ['Actor', 'Item', 'JournalEntry', 'Macro', 'RollTable']);
   assert.equal(result.roots.length, 7);
+  assert.deepEqual(result.portfolio!.families.map(family => [family.documentKind, family.registered]), [
+    ['Actor', ['character', 'npc']], ['Item', ['equipment', 'spell']],
+  ]);
   for (const family of result.portfolio!.families) assert.deepEqual(family.discovered, family.registered);
   assert.deepEqual(result.portfolio!.ruleKeys, ['Example', 'Inherited']);
   for (const root of result.roots.filter((entry) => entry.ruleKey)) {
@@ -110,7 +113,9 @@ import { ArrayField as Impostor } from '../../../unrelated.js';
 ${example.replace('choices: Field<string[]>', 'choices: ArrayField<string>; sets: SetField<string>; strict: StrictArrayField<string>; unrelated: Impostor<string>')}`);
     const graph = extractTypeGraph(temporary);
     assert.equal(graph.complete, true, JSON.stringify(graph.diagnostics));
-    for (const root of graph.roots.filter(root => root.ruleKey)) {
+    const rules = graph.roots.filter(root => root.ruleKey);
+    assert.deepEqual(rules.map(root => root.ruleKey).sort(), ['Example', 'Inherited']);
+    for (const root of rules) {
       assert.deepEqual(root.arrayInputs!.map(input => [input.field, input.fieldClass]), [['choices', 'ArrayField'], ['sets', 'SetField'], ['strict', 'StrictArrayField']]);
       assert.ok(root.arrayInputs!.every(input => input.elementRef === 'primitive:string' && input.declaredAt[0].file === 'src/module/rules/example.ts'));
     }
@@ -170,40 +175,29 @@ test('missing schema methods and invalid portfolio inputs cannot report a comple
     await writeFile(exampleFile, example);
     const configFile = path.join(temporary, 'src/scripts/config/index.ts');
     const config = await readFile(configFile, 'utf8');
-    for (const changed of [
-      config.replace('unrelated,', 'unrelated, Actor: { documentClasses: { changed: Object } },'),
-      config.replace('npc: Object, character: Object }', 'npc: Object, character: Object }, documentClasses: { changed: Object }'),
-    ]) {
-      await writeFile(configFile, changed);
-      const duplicate = extractTypeGraph(temporary);
-      assert.equal(duplicate.complete, false);
-      assert.ok(duplicate.diagnostics.some((entry) => entry.message.includes('Duplicate property')));
-    }
-    await writeFile(configFile, config);
     const rulesFile = path.join(temporary, 'src/module/rules/index.ts');
     const rules = await readFile(rulesFile, 'utf8');
-    for (const changed of [
-      rules.replace('static readonly builtin', 'static readonly builtin = { Inherited: OtherRule };\n  static readonly builtin'),
-      `${rules}\nclass RuleElements { static builtin = {} }`,
-      rules.replace('static readonly builtin', 'readonly builtin'),
-      `${rules}\nRuleElements.builtin.Added = OtherRule;`,
-      `${rules}\nObject.assign(RuleElements.builtin, { Added: OtherRule });`,
+    const manifest = path.join(temporary, 'system.pf2e.json');
+    const originals = new Map([[configFile, config], [rulesFile, rules], [manifest, await readFile(manifest, 'utf8')]]);
+    for (const [file, changed, expected] of [
+      [configFile, config.replace('unrelated,', 'unrelated, Actor: { documentClasses: { changed: Object } },'), 'Duplicate property Actor'],
+      [configFile, config.replace('npc: Object, character: Object }', 'npc: Object, character: Object }, documentClasses: { changed: Object }'), 'Duplicate property documentClasses'],
+      [rulesFile, rules.replace('static readonly builtin', 'static readonly builtin = { Inherited: OtherRule };\n  static readonly builtin'), 'Duplicate RuleElements.builtin member'],
+      [rulesFile, `${rules}\nclass RuleElements { static builtin = {} }`, 'Duplicate RuleElements declaration'],
+      [rulesFile, rules.replace('static readonly builtin', 'readonly builtin'), 'RuleElements.builtin must be a static property'],
+      [rulesFile, `${rules}\nRuleElements.builtin.Added = OtherRule;`, 'Registry mutation'],
+      [rulesFile, `${rules}\nObject.assign(RuleElements.builtin, { Added: OtherRule });`, 'Registry passed to a call'],
+      [configFile, config + '\nconst PF2ECONFIG = {};', 'Duplicate PF2ECONFIG declaration'],
+      [configFile, config + '\nPF2ECONFIG.Actor.documentClasses.npc = Object;', 'Registry mutation'],
+      [manifest, '{"packs":[]}', 'packs must not be empty'],
+      [manifest, '{invalid json', 'Invalid system.pf2e.json'],
     ]) {
-      await writeFile(rulesFile, changed);
-      assert.equal(extractTypeGraph(temporary).complete, false);
+      await writeFile(file, changed);
+      const result = extractTypeGraph(temporary);
+      assert.equal(result.complete, false, expected);
+      assert.ok(result.diagnostics.some(entry => entry.code === 'source-portfolio' && entry.message.includes(expected)), expected);
+      await writeFile(file, originals.get(file)!);
     }
-    await writeFile(rulesFile, rules);
-    await writeFile(configFile, `${config}\nconst PF2ECONFIG = {};`);
-    assert.equal(extractTypeGraph(temporary).complete, false);
-    await writeFile(configFile, `${config}\nPF2ECONFIG.Actor.documentClasses.npc = Object;`);
-    assert.equal(extractTypeGraph(temporary).complete, false);
-    await writeFile(configFile, config);
-    await writeFile(path.join(temporary, 'system.pf2e.json'), '{"packs":[]}');
-    const empty = extractTypeGraph(temporary);
-    assert.equal(empty.complete, false);
-    assert.ok(empty.diagnostics.some((entry) => entry.message.includes('packs must not be empty')));
-    await writeFile(path.join(temporary, 'system.pf2e.json'), '{invalid json');
-    assert.equal(extractTypeGraph(temporary).complete, false);
   } finally { await rm(temporary, { recursive: true, force: true }); }
 });
 
@@ -267,7 +261,10 @@ test('marks unresolved and unsupported selected types explicitly, separating unr
 });
 
 test('missing root and closure bounds are visible failures', () => {
-  assert.equal(extractTypeGraph(fixture, { roots: [{ file: 'missing.ts', name: 'Missing' }] }).status, 'incomplete');
+  const missing = extractTypeGraph(fixture, { roots: [{ file: 'missing.ts', name: 'Missing' }] });
+  assert.equal(missing.status, 'incomplete');
+  assert.equal(missing.roots[0].ref, null);
+  assert.ok(missing.diagnostics.some(entry => entry.code === 'missing-root'));
   const limited = extractTypeGraph(fixture, { roots, maxNodes: 2 });
   assert.equal(limited.status, 'incomplete');
   assert.ok(limited.diagnostics.some((entry) => entry.code === 'closure-limit'));
@@ -338,17 +335,18 @@ test('serialization projections reject upstream type drift and new callable prop
     await writeFile(modifierFile, modifier);
     const predicateFile = path.join(temporary, 'src/module/system/predication.ts');
     const predicate = await readFile(predicateFile, 'utf8');
-    for (const changed of [
-      predicate.replace('toObject(): RawPredicate { return [...this]; }', 'toObject(): string { return "changed"; }'),
-      predicate.replace('toObject(): RawPredicate { return [...this]; }', 'toObject(): number[] { return []; }'),
-      predicate.replace('readonly isValid = true;', 'readonly isValid = true; toJSON() { return "changed"; }'),
-      predicate.replace('extends Array<PredicateStatement>', '').replace('return [...this]', 'return []'),
-      predicate.replace('constructor(...statements: PredicateStatement[] | [PredicateStatement[]])', 'constructor(statement: PredicateStatement)').replace('super(...(Array.isArray(statements[0]) ? statements[0] : statements as PredicateStatement[]))', 'super(statement)'),
+    const initializeArray = 'super(...(Array.isArray(statements[0]) ? statements[0] : statements as PredicateStatement[]))';
+    for (const [changed, expected] of [
+      [predicate.replace('toObject(): RawPredicate { return [...this]; }', 'toObject(): string { return "changed"; }'), 'class-instance-source-type'],
+      [predicate.replace('toObject(): RawPredicate { return [...this]; }', 'toObject(): number[] { return []; }'), 'class-instance-source-type'],
+      [predicate.replace('readonly isValid = true;', 'readonly isValid = true; toJSON() { return "changed"; }'), 'class-instance-source-type'],
+      [predicate.replace('extends Array<PredicateStatement>', '').replace(initializeArray, '').replace('return [...this]', 'return []'), 'class-instance-source-type'],
+      [predicate.replace('constructor(...statements: PredicateStatement[] | [PredicateStatement[]])', 'constructor(statement: PredicateStatement)').replace(initializeArray, 'super(statement)'), 'source-serialization-drift'],
     ]) {
       await writeFile(predicateFile, changed);
       const result = extractTypeGraph(temporary, selections);
-      assert.equal(result.complete, false);
-      assert.ok(result.diagnostics.some((entry) => ['class-instance-source-type', 'source-serialization-drift'].includes(entry.code)));
+      assert.equal(result.complete, false, changed);
+      assert.ok(result.diagnostics.some(entry => entry.code === expected), changed);
     }
   } finally { await rm(temporary, { recursive: true, force: true }); }
 });

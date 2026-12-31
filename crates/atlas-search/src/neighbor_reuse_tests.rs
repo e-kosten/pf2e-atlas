@@ -353,6 +353,11 @@ fn malformed_location_metadata_fails_on_hits_and_cold_reads_then_recovers() {
     );
     let mut cached = open(&artifact.path(), Some(&store), "bge-base", "Ember", 0);
     let hit = cached.search_text(request()).unwrap_err();
+    assert_eq!(
+        store.stats().ready_entries,
+        0,
+        "failed hydration must evict the window"
+    );
     assert_eq!(cached.read_metrics().knn_queries, 0);
     let mut uncached = open(&artifact.path(), None, "bge-base", "Ember", 0);
     let cold = uncached.search_text(request()).unwrap_err();
@@ -383,8 +388,8 @@ fn unrelated_malformed_remaster_provenance_does_not_break_search_or_neighbor_reu
     let store = Arc::new(NativeNeighborReuse::default());
     let filter = atlas_index::parse_where("level < 2").unwrap();
     let empty = atlas_domain::QueryPredicate::boolean(false);
-    for predicate in [filter.predicate(), &empty] {
-        let request = || {
+    let cases = [filter.predicate(), &empty].map(|predicate| {
+        let request = move || {
             let mut r = TextSearchRequest::new("Ember", SearchPage::first(2).unwrap());
             r.filter = Some(predicate);
             r
@@ -392,20 +397,23 @@ fn unrelated_malformed_remaster_provenance_does_not_break_search_or_neighbor_reu
         let expected = open(&artifact.path(), Some(&store), "bge-base", "Ember", 0)
             .search_text(request())
             .unwrap();
-        for bad in ["{}", "not-json"] {
-            mutate(
-                &artifact.path(),
-                &format!("UPDATE remaster_pairs SET evidence_json='{bad}'"),
-            );
-            let actual = open(&artifact.path(), Some(&store), "bge-base", "Ember", 0)
-                .search_text(request())
-                .unwrap();
+        (request, signature(&expected))
+    });
+    for bad in ["{}", "not-json"] {
+        mutate(
+            &artifact.path(),
+            &format!("UPDATE remaster_pairs SET evidence_json='{bad}'"),
+        );
+        assert!(atlas_index::validate_artifact(artifact.path()).is_err());
+        for (request, expected) in &cases {
+            let mut cached = open(&artifact.path(), Some(&store), "bge-base", "Ember", 0);
+            let actual = cached.search_text(request()).unwrap();
+            assert_eq!(cached.read_metrics().knn_queries, 0);
             let cold = open(&artifact.path(), None, "bge-base", "Ember", 0)
                 .search_text(request())
                 .unwrap();
-            assert_eq!(signature(&actual), signature(&expected));
-            assert_eq!(signature(&actual), signature(&cold));
-            assert!(atlas_index::validate_artifact(artifact.path()).is_err());
+            assert_eq!(&signature(&actual), expected);
+            assert_eq!(&signature(&cold), expected);
         }
     }
 }

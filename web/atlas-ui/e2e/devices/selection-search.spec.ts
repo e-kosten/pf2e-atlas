@@ -41,7 +41,7 @@ async function selectParagraph(page: Page, reading: Locator, info: TestInfo) {
     q: text,
     search_profile: "bge-base",
   });
-  return { action, text, href: url.href };
+  return { action, text };
 }
 
 async function expectFreshSearch(page: Page, text: string) {
@@ -96,9 +96,11 @@ test("linked-preview search preserves the reader in a new tab and closes it for 
   const opened = page.context().waitForEvent("page");
   await selected.action.click({ modifiers: ["ControlOrMeta"] });
   const child = await opened;
-  await child.waitForLoadState();
-  expect(new URL(child.url()).searchParams.get("q")).toBe(selected.text);
-  await child.close();
+  try {
+    await expectFreshSearch(child, selected.text);
+  } finally {
+    await child.close();
+  }
   expect(page.url()).toBe(originalUrl);
   await expect(drawer).toBeVisible();
   selected = await selectParagraph(page, drawer, info);

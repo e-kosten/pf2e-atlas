@@ -1026,6 +1026,8 @@ mod tests {
         after.workspace_key.clone_from(&before.workspace_key);
         after.workspace = "other.sqlite".into();
         assert!(!same_workspace(&before, &after));
+        after.workspace_key.clear();
+        assert!(!same_workspace(&after, &after));
     }
 
     #[test]

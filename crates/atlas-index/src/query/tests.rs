@@ -155,7 +155,7 @@ pub(super) fn result(db: &Connection, expression: &str) -> Vec<i64> {
     accepted
 }
 #[test]
-fn serde_request_shape_and_shared_ts_match() {
+fn query_predicate_round_trips_scoped_clauses_and_rejects_invalid_wire_shapes() {
     let input = json!({"clause_id":"parent","kind":"exists","collection":"embedded.spells","scope_id":"spell-group","predicate":{"clause_id":"rank","kind":"compare","field":"spell.rank","op":"gte","value":3}});
     let p: QueryPredicate = serde_json::from_value(input.clone()).unwrap();
     assert_eq!(serde_json::to_value(p).unwrap(), input);
@@ -165,7 +165,10 @@ fn serde_request_shape_and_shared_ts_match() {
         json!({"kind":"progression_with","contributor":"test:0000000000000001","role":"offers","mode":"indirect"}),
         json!({"kind":"compare","field":"level","op":"eq","value":3,"old_metric":"x"}),
     ] {
-        assert!(serde_json::from_value::<QueryPredicate>(invalid).is_err());
+        assert!(
+            serde_json::from_value::<QueryPredicate>(invalid.clone()).is_err(),
+            "{invalid}"
+        );
     }
 }
 #[test]
@@ -218,7 +221,11 @@ fn cel_supported_examples_and_fail_closed_limits() {
         format!("{}==0", "a.".repeat(2000)),
         "x".repeat(20000),
     ] {
-        assert!(parse_where(&expression).is_err());
+        assert_eq!(
+            parse_where(&expression).unwrap_err().code,
+            "query_limit",
+            "prefix {expression:.12}"
+        );
     }
     let q = parse_where(r#"publication.title=="x' OR 1=1 --""#).unwrap();
     let compiled = compile_predicate(&q, None).unwrap();
@@ -444,20 +451,23 @@ fn every_catalog_binding_executes_against_actual_schema() {
             continue;
         }
         let compiled = compile_predicate(&query, None).unwrap();
-        let sql = format!(
-            "SELECT r.record_id FROM records r WHERE ({}) IS TRUE",
-            compiled.expression
+        let run = |sql: &str, parameters| {
+            db.prepare(sql)
+                .unwrap_or_else(|e| panic!("{}: {e} {sql}", d.id))
+                .query_map(params_from_iter(parameters), |r| r.get::<_, i64>(0))
+                .unwrap()
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+        };
+        let general = run(
+            &format!(
+                "SELECT r.record_id FROM records r WHERE ({}) IS TRUE",
+                compiled.expression
+            ),
+            compiled.parameters,
         );
-        let mut statement = db
-            .prepare(&sql)
-            .unwrap_or_else(|e| panic!("{}: {e} {sql}", d.id));
-        statement
-            .query_map(params_from_iter(compiled.parameters), |r| {
-                r.get::<_, i64>(0)
-            })
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
+        let (sql, parameters) = crate::read_units::eligible_sql(&query, None, None).unwrap();
+        assert_eq!(run(&sql, parameters), general, "{}", d.id);
     }
 }
 #[test]
@@ -513,6 +523,11 @@ fn scalar_unknown_truth_table_and_explicit_states() {
                     expected == QueryTruth::True,
                     "{expression}"
                 );
+                assert_eq!(
+                    !result(&db, &format!("!({expression})")).is_empty(),
+                    expected == QueryTruth::False,
+                    "negated {expression}"
+                );
             }
         }
     }
@@ -558,26 +573,23 @@ fn sql_exists_true_overrides_unknown_in_either_order_and_never_splits_children()
     );
     let yes = "defenses.resistances.exists(r,r.type=='fire' && r.value>=5)";
     assert_eq!(result(&db, yes), vec![1]);
+    // Swap the resistance values themselves so either scan order exercises both cases.
     db.execute(
-        "UPDATE actor_iwr_entries SET original_index=original_index+2",
-        [],
-    )
-    .unwrap();
-    db.execute(
-        "UPDATE actor_iwr_entries SET original_index=100-original_index",
+        "UPDATE actor_iwr_entries SET value_state=CASE entry_id WHEN 1 THEN 'value' ELSE 'null' END,
+         value=CASE entry_id WHEN 1 THEN 5 END",
         [],
     )
     .unwrap();
     assert_eq!(result(&db, yes), vec![1]);
     db.execute(
-        "UPDATE actor_iwr_entries SET type='cold' WHERE entry_id=2",
+        "UPDATE actor_iwr_entries SET type='cold' WHERE entry_id=1",
         [],
     )
     .unwrap();
     assert!(result(&db, yes).is_empty());
     assert!(result(&db, &format!("!({yes})")).is_empty());
     db.execute(
-        "UPDATE actor_iwr_entries SET value_state='value',value=2 WHERE entry_id=1",
+        "UPDATE actor_iwr_entries SET value_state='value',value=2 WHERE entry_id=2",
         [],
     )
     .unwrap();
@@ -710,12 +722,12 @@ fn remaster_facets_keep_independent_candidates_and_absent_choices() {
     request.limit = 1;
     let narrowed = available(field_values(&db, None, &request).unwrap());
     assert_eq!(narrowed.total_values, 2);
-    assert!(
-        narrowed
-            .options
-            .iter()
-            .all(|option| option.distinct_roots > 0)
+    assert_eq!(narrowed.options.len(), 1);
+    assert_eq!(
+        narrowed.options[0].value,
+        QueryLiteral::String("common".into())
     );
+    assert_eq!(narrowed.options[0].distinct_roots, 1);
     request.only_matching = false;
     request.offset = 100;
     request.limit = 1;
@@ -763,17 +775,19 @@ fn explicit_value_counts_use_independent_counterfactual_root_sets_and_scopes() {
     };
     let counts = available(field_value_counts(&db, None, &request).unwrap());
     // Every matching root counts independently: rare has {1,3}; common has {2}; unique has {}.
-    let expected_roots = [vec![1, 3], vec![2], vec![]];
     assert_eq!(
         counts
             .options
             .iter()
-            .map(|o| o.distinct_roots)
+            .map(|option| (&option.value, option.distinct_roots, option.selected))
             .collect::<Vec<_>>(),
-        expected_roots.map(|roots| roots.len() as u64)
+        [
+            (&request.values[0], 2, true),
+            (&request.values[1], 1, true),
+            (&request.values[2], 0, false)
+        ]
     );
     assert_eq!(counts.total_values, 3);
-    assert!(counts.options[0].selected && counts.options[1].selected);
     request.context.eligible_keys = Some(vec![
         "test:0000000000000003".parse().unwrap(),
         "test:0000000000000004".parse().unwrap(),
@@ -787,11 +801,14 @@ fn explicit_value_counts_use_independent_counterfactual_root_sets_and_scopes() {
         vec![1, 0, 0]
     );
     request.context.eligible_keys = Some(vec![]);
-    assert!(
-        available(field_value_counts(&db, None, &request).unwrap())
+    let empty = available(field_value_counts(&db, None, &request).unwrap());
+    assert_eq!(
+        empty
             .options
             .iter()
-            .all(|o| o.distinct_roots == 0)
+            .map(|o| o.distinct_roots)
+            .collect::<Vec<_>>(),
+        [0, 0, 0]
     );
     request.clause_id = None;
     request.query = parse_where("true").unwrap();
@@ -918,7 +935,9 @@ fn explicit_count_validation_precedes_optional_unavailability() {
         atlas_domain::QueryFacetOutcome::Unavailable { .. }
     ));
     request.values = vec![QueryLiteral::Boolean(true)];
-    assert!(field_value_counts(&db, None, &request).is_err());
+    assert!(
+        matches!(field_value_counts(&db, None, &request), Err(crate::IndexError::Query(error)) if error.code == "literal_type")
+    );
     request.values = vec![QueryLiteral::String("rare".into()); 129];
     assert!(
         matches!(field_value_counts(&db, None,&request),Err(crate::IndexError::Query(error)) if error.code=="discovery_limit")
@@ -1085,6 +1104,7 @@ fn child_facets_preserve_remaining_same_child_conditions_and_count_roots_once() 
         )
         .unwrap(),
     );
+    assert_eq!(numeric.counting_scope, "embedded.spells");
     assert_eq!(numeric.minimum, Some(1.into()));
     assert_eq!(numeric.maximum, Some(5.into()));
     assert_eq!(numeric.states[0].occurrences, 3);
@@ -1163,32 +1183,7 @@ fn child_facets_preserve_remaining_same_child_conditions_and_count_roots_once() 
 }
 
 #[test]
-fn disjunctive_target_facets_are_explicitly_unavailable() {
-    use crate::discovery::{QueryFacetContext, QueryValuesRequest, field_values};
-    let db = database();
-    root(&db, 1, "npc", "rare");
-    let expression = json!({"kind":"any_of","children":[{"clause_id":"target","kind":"compare","field":"rarity","op":"eq","value":"rare"},{"kind":"boolean_constant","value":true}]});
-    {
-        let predicate: QueryPredicate = serde_json::from_value(expression).unwrap();
-        let request = QueryValuesRequest {
-            only_matching: false,
-            field: "rarity".to_owned(),
-            clause_id: Some("target".to_owned()),
-            query: validate_query(&predicate).unwrap(),
-            context: QueryFacetContext::default(),
-            text: None,
-            offset: 0,
-            limit: 10,
-        };
-        assert!(matches!(
-            field_values(&db, None, &request),
-            Ok(atlas_domain::QueryFacetOutcome::Unavailable { .. })
-        ));
-    }
-}
-
-#[test]
-fn state_discovery_partitions_roots_and_labels_child_occurrences() {
+fn state_discovery_partitions_roots_and_preserves_zero_bounds() {
     use crate::discovery::{QueryCountsRequest, QueryFacetContext, field_counts};
     let db = database();
     for id in 1..=5 {
@@ -1309,12 +1304,22 @@ fn unsupported_facet_ancestry_does_not_hide_malformed_targets_or_limits() {
         offset: 0,
         limit: 10,
     };
-    assert!(matches!(
-        field_values(&db, None, &request),
-        Ok(atlas_domain::QueryFacetOutcome::Unavailable {
-            reason: atlas_domain::FacetUnavailableReason::NonConjunctiveContext
-        })
-    ));
+    let disjunction: QueryPredicate = serde_json::from_value(json!({"kind":"any_of","children":[{"clause_id":"target","kind":"compare","field":"rarity","op":"eq","value":"rare"},{"kind":"boolean_constant","value":true}]})).unwrap();
+    for predicate in [&disjunction, &p] {
+        let request = QueryValuesRequest {
+            query: validate_query(predicate).unwrap(),
+            ..request.clone()
+        };
+        assert!(
+            matches!(
+                field_values(&db, None, &request),
+                Ok(atlas_domain::QueryFacetOutcome::Unavailable {
+                    reason: atlas_domain::FacetUnavailableReason::NonConjunctiveContext
+                })
+            ),
+            "{predicate:?}"
+        );
+    }
     request.field = "traits".into();
     assert!(
         matches!(field_values(&db, None,&request), Err(crate::IndexError::Query(e)) if e.code == "facet_target_field")
@@ -1360,7 +1365,12 @@ fn count_free_vocabulary_is_scoped_paged_and_keeps_selections_separately() {
         [],
     )
     .unwrap();
-    for (id, trait_value) in [(1, "fire"), (1, "flying"), (2, "cold"), (3, "macro-only")] {
+    for (id, trait_value) in [
+        (1, "fire"),
+        (1, "flying"),
+        (2, "cold"),
+        (3, "fire-macro-only"),
+    ] {
         db.execute(
             "INSERT INTO trait_members SELECT ?2,key,'[]',1,NULL FROM records WHERE record_id=?1",
             rusqlite::params![id, trait_value],
@@ -1403,7 +1413,9 @@ fn count_free_vocabulary_is_scoped_paged_and_keeps_selections_separately() {
     );
     request.field = "traits".into();
     request.selected_values = vec![QueryLiteral::Boolean(true)];
-    assert!(field_vocabulary(&db, &request).is_err());
+    assert!(
+        matches!(field_vocabulary(&db, &request), Err(crate::IndexError::Query(error)) if error.code == "literal_type")
+    );
 }
 
 #[test]
@@ -1628,12 +1640,35 @@ fn retired_filter_names_are_rejected_without_aliases() {
         assert!(parse_where(expression).is_err(), "{expression}");
     }
     let catalog = query_capabilities().unwrap();
-    let scopes = catalog
+    let mut scopes = catalog
         .fields
         .iter()
         .filter(|f| f.scope.is_none() && f.path.starts_with("embedded."))
+        .map(|f| f.path.as_str())
         .collect::<Vec<_>>();
-    assert_eq!(scopes.len(), 17);
+    scopes.sort_unstable();
+    assert_eq!(
+        scopes,
+        [
+            "embedded.abilities",
+            "embedded.afflictions",
+            "embedded.ancestries",
+            "embedded.backgrounds",
+            "embedded.campaign_features",
+            "embedded.classes",
+            "embedded.conditions",
+            "embedded.deities",
+            "embedded.effects",
+            "embedded.equipment",
+            "embedded.feats",
+            "embedded.heritages",
+            "embedded.kits",
+            "embedded.lore",
+            "embedded.spellcasting_entries",
+            "embedded.spells",
+            "embedded.strikes",
+        ]
+    );
     assert!(
         catalog
             .fields
@@ -1764,6 +1799,10 @@ fn consumable_damage_fields_share_root_and_embedded_semantics() {
     assert_eq!(
         result(&db, "availability['consumable.damage.kind'] == 'null'"),
         vec![3]
+    );
+    assert_eq!(
+        result(&db, "availability['consumable.damage.type']=='missing'"),
+        [3]
     );
 }
 
@@ -2727,13 +2766,14 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
         .unwrap();
     let root_conditions = "level_or_rank <= 4 && feat.skill_prerequisites.exists(q, q.skill == 'athletics' && q.rank <= 'expert')";
     let context = QueryFacetContext::default();
-    for (collection, field, values, sibling, sibling_expression) in [
+    for (collection, field, values, sibling, sibling_expression, expected) in [
         (
             "feat.skill_prerequisites",
             "skill",
             ["acrobatics", "athletics", "medicine"],
             json!({"kind":"compare","field":"rank","op":"gte","value":"expert"}),
             "p.rank >= 'expert'",
+            [1, 2, 1],
         ),
         (
             "feat.skill_prerequisites",
@@ -2741,6 +2781,7 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
             ["trained", "expert", "master"],
             json!({"kind":"compare","field":"skill","op":"eq","value":"acrobatics"}),
             "p.skill == 'acrobatics'",
+            [1, 1, 0],
         ),
         (
             "feat.attribute_prerequisites",
@@ -2748,6 +2789,7 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
             ["strength", "dexterity", "intelligence"],
             json!({"kind":"compare","field":"minimum","op":"gte","value":3}),
             "p.minimum >= 3",
+            [1, 1, 0],
         ),
     ] {
         let field_id = format!("{collection}[].{field}");
@@ -2779,6 +2821,11 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
         let exact = |value: &str| {
             result(&db, &format!("{root_conditions} && {collection}.exists(p, p.{field} == '{value}' && {sibling_expression})")).len() as u64
         };
+        assert_eq!(
+            values.map(exact),
+            expected,
+            "replacement searches for {field}"
+        );
         let counts = available(field_value_counts(&db, None, &counts_request).unwrap());
         assert_eq!(
             counts
@@ -2829,11 +2876,14 @@ fn grouped_prerequisite_facet_counts_agree_with_exact_replacement_searches() {
             )
             .unwrap(),
         );
-        assert!(
+        assert_eq!(
             empty_counts
                 .options
                 .iter()
-                .all(|option| option.distinct_roots == 0)
+                .map(|o| o.distinct_roots)
+                .collect::<Vec<_>>(),
+            [0, 0, 0],
+            "{field}"
         );
         let independent = available(
             field_value_counts(
@@ -3309,6 +3359,14 @@ fn proficiency_grants_match_one_stage_and_count_distinct_providers() {
         .unwrap(),
     );
     assert_eq!(subjects.total_values, 3);
+    assert_eq!(
+        subjects
+            .options
+            .iter()
+            .map(|entry| entry.value.clone())
+            .collect::<Vec<_>>(),
+        ["deception", "diplomacy", "perception"].map(|v| QueryLiteral::String(v.into()))
+    );
     for entry in &subjects.options {
         let QueryLiteral::String(value) = &entry.value else {
             panic!("expected a subject")
@@ -3510,7 +3568,17 @@ fn progression_effects_bind_operation_and_target_before_counting_distinct_roots(
         .unwrap(),
     );
     assert_eq!(targets.total_values, 2);
-    assert!(targets.options.iter().all(|v| v.distinct_roots == 1));
+    assert_eq!(
+        targets
+            .options
+            .iter()
+            .map(|v| (v.value.clone(), v.distinct_roots, v.selected))
+            .collect::<Vec<_>>(),
+        [
+            (QueryLiteral::String("darkvision".into()), 1, true),
+            (QueryLiteral::String("low-light vision".into()), 1, false),
+        ]
+    );
 }
 
 #[test]

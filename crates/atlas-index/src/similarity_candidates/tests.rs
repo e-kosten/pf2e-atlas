@@ -94,10 +94,22 @@ fn exact_unit_sets_and_native_bits_cover_profiles_masks_scopes_and_exclusions() 
     let (_directory, path) = crate::foundation_tests::build(&input);
     let reader = test_support::open_reader(&path).unwrap();
     let queries = [
-        crate::validate_query(&QueryPredicate::boolean(true)).unwrap(),
-        crate::validate_query(&QueryPredicate::boolean(false)).unwrap(),
-        crate::parse_where("source.type == 'npc'").unwrap(),
-        crate::parse_where("links_to('items:bbbbbbbbbbbbbbbb')").unwrap(),
+        (
+            crate::validate_query(&QueryPredicate::boolean(true)).unwrap(),
+            [true, true],
+        ),
+        (
+            crate::validate_query(&QueryPredicate::boolean(false)).unwrap(),
+            [false, false],
+        ),
+        (
+            crate::parse_where("source.type == 'npc'").unwrap(),
+            [true, false],
+        ),
+        (
+            crate::parse_where("links_to('items:bbbbbbbbbbbbbbbb')").unwrap(),
+            [false, false],
+        ),
     ];
     let a = input.records[0].record.key().clone();
     let b = input.records[1].record.key().clone();
@@ -107,7 +119,7 @@ fn exact_unit_sets_and_native_bits_cover_profiles_masks_scopes_and_exclusions() 
     let v = vector();
     for model in &input.context.search_profiles {
         for content in [SearchContentScope::All, SearchContentScope::Core] {
-            for query in &queries {
+            for (query, eligible) in &queries {
                 for scope in [
                     None,
                     Some(keys.as_slice()),
@@ -136,6 +148,52 @@ fn exact_unit_sets_and_native_bits_cover_profiles_masks_scopes_and_exclusions() 
                                     .candidates::<IndexError>(request, || Ok(()))
                                     .unwrap();
                                 assert_eq!(locations(&actual), locations(&expected));
+                                // The creature has public notes, a blurb, private notes and an
+                                // owned description. The item has one description.
+                                let counts = match (comparison, content, include_identity) {
+                                    (None, SearchContentScope::All, true) => [5, 2],
+                                    (None, SearchContentScope::All, false) => [4, 1],
+                                    (None, SearchContentScope::Core, _) => [3, 2],
+                                    (
+                                        Some(SimilarityComparisonKey::Identity),
+                                        SearchContentScope::All,
+                                        false,
+                                    ) => [0, 0],
+                                    (Some(SimilarityComparisonKey::Identity), _, _) => [1, 1],
+                                    (
+                                        Some(SimilarityComparisonKey::Role(
+                                            SimilarityRole::Description,
+                                        )),
+                                        SearchContentScope::All,
+                                        _,
+                                    ) => [3, 1],
+                                    (
+                                        Some(SimilarityComparisonKey::Role(
+                                            SimilarityRole::Description,
+                                        )),
+                                        SearchContentScope::Core,
+                                        _,
+                                    ) => [2, 1],
+                                    _ => [0, 0],
+                                };
+                                for (i, key) in keys.iter().enumerate() {
+                                    let expected = if eligible[i]
+                                        && scope.is_none_or(|s| s.contains(key))
+                                        && exclude != Some(key)
+                                    {
+                                        counts[i]
+                                    } else {
+                                        0
+                                    };
+                                    assert_eq!(
+                                        actual
+                                            .iter()
+                                            .filter(|hit| &hit.location.record == key)
+                                            .count(),
+                                        expected,
+                                        "{key} {comparison:?} {content:?} identity={include_identity} {scope:?} {exclude:?} {query:?}"
+                                    );
+                                }
                                 if comparison
                                     == Some(SimilarityComparisonKey::Role(SimilarityRole::Other))
                                 {
@@ -316,20 +374,30 @@ fn original_prepare_error_wins_before_malformed_selected_metadata_and_cached_reu
     mutate(&path, "UPDATE selected_sections SET owners_json='broken'");
     let reader = test_support::open_reader(&path).unwrap();
     let r = request(p, &q, &v);
+    let mut warm = reader.configured_similarity_candidates();
+    let metadata_error = reader.similarity_candidates(r).unwrap_err().to_string();
     assert_eq!(
-        reader
-            .configured_similarity_candidates()
-            .candidates::<IndexError>(r, || Ok(()))
+        warm.candidates::<IndexError>(r, || Ok(()))
             .unwrap_err()
             .to_string(),
-        reader.similarity_candidates(r).unwrap_err().to_string()
+        metadata_error
     );
+    assert_eq!(warm.stats().ready, 1);
     let table = crate::schema::native_vector_table(&input.context.search_profiles[0]).unwrap();
     reader
         .native()
         .unwrap()
         .execute_batch(&format!("CREATE TEMP TABLE {table}(denied INTEGER)"))
         .unwrap();
+    let prepare_error = reader.similarity_candidates(r).unwrap_err().to_string();
+    assert_ne!(prepare_error, metadata_error);
+    assert_eq!(
+        warm.candidates::<IndexError>(r, || panic!("already cached"))
+            .unwrap_err()
+            .to_string(),
+        prepare_error
+    );
+    assert_eq!(warm.stats().hits, 0);
     let mut operation = reader.configured_similarity_candidates();
     assert_eq!(
         operation
@@ -343,7 +411,7 @@ fn original_prepare_error_wins_before_malformed_selected_metadata_and_cached_reu
 
 #[test]
 fn cancellation_and_unwind_never_publish_partial_or_completed_cancelled_setup() {
-    // More than256 source units gives deterministic mid-materialization checks.
+    // 280 source units give deterministic checks before setup, at row 256 and on completion.
     let records=(0..140).map(|i|("items","Item",json!({"_id":format!("{i:016}"),"name":format!("Tied {i}"),"type":"equipment","system":{"description":{"value":"<p>Same body.</p>"}}}))).collect();
     let input = crate::core_tests::fixture(records, false);
     let (_dir, path) = crate::foundation_tests::build(&input);
@@ -352,6 +420,7 @@ fn cancellation_and_unwind_never_publish_partial_or_completed_cancelled_setup() 
     let q = crate::validate_query(&QueryPredicate::boolean(true)).unwrap();
     let v = vector();
     let r = request(p, &q, &v);
+    assert_eq!(direct_ids(&reader, r).len(), 280);
     for after in [1, 2, 3] {
         let mut operation = reader.configured_similarity_candidates();
         let probe = operation.eligibility.accounting_probe();
@@ -378,12 +447,11 @@ fn cancellation_and_unwind_never_publish_partial_or_completed_cancelled_setup() 
     }
     let mut operation = reader.configured_similarity_candidates();
     let probe = operation.eligibility.accounting_probe();
-    assert!(
-        catch_unwind(AssertUnwindSafe(
-            || operation.candidates::<IndexError>(r, || panic!("abandoned setup"))
-        ))
-        .is_err()
-    );
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        operation.candidates::<IndexError>(r, || panic!("abandoned setup"))
+    }))
+    .unwrap_err();
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"abandoned setup"));
     assert_eq!(operation.stats().ready, 0);
     drop(operation);
     assert_eq!(probe.live(), 0);
@@ -564,7 +632,10 @@ fn independent_operations_and_publication_cannot_share_or_retain_a_snapshot() {
                 let path = &path;
                 let input = &input;
                 threads.spawn(move || {
-                    let reader = test_support::open_reader(path).unwrap();
+                    let reader = test_support::open_reader(path);
+                    // An open failure must not strand the other worker at the barrier.
+                    barrier.wait();
+                    let reader = reader.unwrap();
                     let v = vector();
                     let q = crate::validate_query(&QueryPredicate::boolean(true)).unwrap();
                     let keys = [input.records[which].record.key().clone()];
@@ -574,10 +645,10 @@ fn independent_operations_and_publication_cannot_share_or_retain_a_snapshot() {
                     };
                     let mut op = reader.configured_similarity_candidates();
                     let probe = op.eligibility.accounting_probe();
-                    barrier.wait();
                     let first = op.candidates::<IndexError>(r, || Ok(())).unwrap();
                     let second = op.candidates::<IndexError>(r, || Ok(())).unwrap();
                     assert_eq!(locations(&first), locations(&second));
+                    assert!(!first.is_empty());
                     assert!(first.iter().all(|h| h.location.record == keys[0]));
                     let stats = op.stats();
                     drop(op);
@@ -590,6 +661,7 @@ fn independent_operations_and_publication_cannot_share_or_retain_a_snapshot() {
             .map(|job| job.join().unwrap())
             .collect::<Vec<_>>()
     });
+    assert_eq!(results[0].1, results[1].1);
     for (stats, _) in &results {
         assert_eq!(stats.materializations, 1);
         assert_eq!(stats.hits, 1);

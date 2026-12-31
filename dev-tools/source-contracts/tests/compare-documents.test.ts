@@ -13,7 +13,7 @@ test('document sampling includes Actor roots and nested Items with untouched num
   const packets = documentPackets(source, 'packs/test.json', 'test', 'Actor');
   assert.deepEqual(packets.map(packet=>[packet.key,packet.family,packet.context.json_path]), [['Actor','npc','$'],['Item','equipment','$.items[0]']]);
   assert.equal(packets[0].source, source);
-  assert.match(packets[0].source, /9007199254740993,"x":2/);
+  assert.equal(packets[1].source, '{"_id":"i","type":"equipment","system":{}}');
   assert.equal(documentPackets('{"_id":"i","type":"equipment","system":{}}','i','test','Item').length, 1);
   assert.throws(()=>documentPackets('{"type":"npc","system":{}}','a','test','Actor'), /Expected root Actor/);
 });
@@ -54,7 +54,8 @@ test('failed repeat invalidates an old report, and overlap checks do not write i
     await writeFile(path.join(out,'comparison.json'),JSON.stringify({status:'complete',counts:{accepted:99}}));
     const args={source:path.join(directory,'source'),graph:path.join(directory,'missing-graph.json'),summary:path.join(directory,'summary.json'),out};
     await assert.rejects(compareDocuments(args),/ENOENT/);
-    assert.equal(JSON.parse(await readFile(path.join(out,'comparison.json'),'utf8')).status,'incomplete');
+    assert.deepEqual(JSON.parse(await readFile(path.join(out,'comparison.json'),'utf8')),
+      {status:'incomplete',runtimeAdmission:'not-executed'});
     await assert.rejects(compareDocuments({...args,out:directory}),/separate/);
     const packageRoot = fileURLToPath(new URL('../../', import.meta.url));
     await assert.rejects(compareDocuments({...args,out:path.join(packageRoot,'comparison-output')}),/separate/);

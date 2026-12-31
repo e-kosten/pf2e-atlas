@@ -13,6 +13,8 @@ import { detailFixture } from "../../test/fixtures";
 import { ConfigProvider, theme } from "antd";
 import * as api from "../../api/atlasApi";
 
+afterEach(() => vi.restoreAllMocks());
+
 it.each(["trigger", "dialog"])(
   "restores authored damage and parks %s focus until the current offer arrives",
   async (focusTarget) => {
@@ -77,7 +79,7 @@ it.each(["trigger", "dialog"])(
         />
       </EncounterContentCurrent>
     );
-    const roll = vi.spyOn(api, "rollContent").mockResolvedValue({ components: [] });
+    vi.spyOn(api, "rollContent").mockResolvedValue({ components: [] });
     const { container, rerender } = render(
       <ConfigProvider theme={{ token: { motion: false } }}>
         {view(true, 1, "+2")}
@@ -108,32 +110,36 @@ it.each(["trigger", "dialog"])(
       screen.getByRole("button", { name: "Roll 9d6-2 mental damage" }),
     ).toHaveFocus();
     expect(screen.queryByRole("dialog", { name: "Mental damage" })).toBeNull();
-    roll.mockRestore();
   },
 );
 
+function missingContextDamage(source: string) {
+  const content = detailFixture(source, "Source", "rules:other").presentation
+    .content[0];
+  content.body = {
+    kind: "html",
+    inclusions: [],
+    html: '<span data-atlas-interaction="0">Contextual damage</span>',
+    controls: [
+      {
+        ordinal: 0,
+        control: {
+          kind: "damage",
+          formula: "(@actor.level)d6[fire]",
+          options: { traits: "fire" },
+          literal: null,
+          roll: null,
+        },
+      },
+    ],
+  };
+  return content;
+}
+
 it.each(["click", "Enter", " "])(
   "keeps missing-context damage as prose on %s",
-  async (interaction) => {
-    const content = detailFixture("actors:source", "Source", "rules:other").presentation
-      .content[0];
-    content.body = {
-      kind: "html",
-      inclusions: [],
-      html: '<span data-atlas-interaction="0">Contextual damage</span>',
-      controls: [
-        {
-          ordinal: 0,
-          control: {
-            kind: "damage",
-            formula: "(@actor.level)d6[fire]",
-            options: { traits: "fire" },
-            literal: null,
-            roll: null,
-          },
-        },
-      ],
-    };
+  (interaction) => {
+    const content = missingContextDamage("actors:source");
     render(
       <ConfigProvider theme={{ token: { motion: false } }}>
         <PreparedContent content={content} onReference={vi.fn()} />
@@ -360,16 +366,19 @@ describe("prepared source HTML", () => {
     for (const name of ["External", "Native"]) {
       const link = screen.getByRole("link", { name });
       const click = new MouseEvent("click", { bubbles: true, cancelable: true });
-      link.addEventListener("click", () => {
-        expect(click.defaultPrevented).toBe(false);
-      });
-      // Avoid jsdom navigation while observing event ownership at the document boundary.
+      // Observe after all reader listeners, then avoid jsdom navigation.
+      let preventedAtDocument: boolean | undefined;
       const preventNavigation = (event: Event) => {
-        expect(event.defaultPrevented).toBe(false);
+        preventedAtDocument = event.defaultPrevented;
         event.preventDefault();
       };
       document.addEventListener("click", preventNavigation, { once: true });
-      link.dispatchEvent(click);
+      try {
+        link.dispatchEvent(click);
+      } finally {
+        document.removeEventListener("click", preventNavigation);
+      }
+      expect(preventedAtDocument).toBe(false);
       const key = new KeyboardEvent("keydown", {
         key: "Enter",
         bubbles: true,
@@ -380,26 +389,8 @@ describe("prepared source HTML", () => {
     }
     expect(callback).toHaveBeenCalledTimes(3);
   });
-  it("keeps unresolved prose noninteractive in dark mode", async () => {
-    const content = detailFixture("actors:ghoul", "Ghoul", "rules:outer").presentation
-      .content[0];
-    content.body = {
-      kind: "html",
-      inclusions: [],
-      html: '<span data-atlas-interaction="0">Contextual damage</span>',
-      controls: [
-        {
-          ordinal: 0,
-          control: {
-            kind: "damage",
-            formula: "(@actor.level)d6[fire]",
-            options: { traits: "fire" },
-            literal: null,
-            roll: null,
-          },
-        },
-      ],
-    };
+  it("keeps unresolved prose noninteractive in dark mode", () => {
+    const content = missingContextDamage("actors:ghoul");
     render(
       <ConfigProvider prefixCls="themed" theme={{ algorithm: theme.darkAlgorithm }}>
         <PreparedContent content={content} onReference={vi.fn()} />
@@ -777,25 +768,29 @@ it.each([false, true])(
   },
 );
 
+function mockFireDamageRoll() {
+  return vi.spyOn(api, "rollContent").mockResolvedValue({
+    components: [
+      {
+        label: "fire damage",
+        outcome: {
+          formula: "1d6",
+          total: 4,
+          expression: {
+            kind: "dice",
+            dice: [{ sides: 6, value: 4, kept: true }],
+            total: 4,
+          },
+        },
+      },
+    ],
+  });
+}
+
 it.each(["source", "participant"] as const)(
   "keeps fixed damage plain and resets its result when the %s binding changes",
   async (binding) => {
-    const roll = vi.spyOn(api, "rollContent").mockResolvedValue({
-      components: [
-        {
-          label: "fire damage",
-          outcome: {
-            formula: "1d6",
-            total: 4,
-            expression: {
-              kind: "dice",
-              dice: [{ sides: 6, value: 4, kept: true }],
-              total: 4,
-            },
-          },
-        },
-      ],
-    });
+    const roll = mockFireDamageRoll();
     const field = detailFixture("items:source", "Source", "rules:other").presentation
       .content[0];
     const request = {
@@ -920,11 +915,11 @@ it.each(["source", "participant"] as const)(
     expect(screen.queryByRole("button", { name: "Roll 1d6 fire damage" })).toBeNull();
     expect(formula.closest(".inline-context-tail")).toBeNull();
     expect(formula.parentElement).toHaveTextContent("1d6 fire damage");
-    roll.mockRestore();
   },
 );
 
-it("gives repeated inclusions of the same authored damage independent roll controls", () => {
+it("gives repeated inclusions of the same authored damage independent roll controls", async () => {
+  const roll = mockFireDamageRoll();
   const field = detailFixture("items:host", "Host", "rules:other").presentation
     .content[0];
   const source = {
@@ -971,9 +966,13 @@ it("gives repeated inclusions of the same authored damage independent roll contr
     })),
   };
   render(<PreparedContent content={field} onReference={vi.fn()} />);
-  expect(screen.getAllByRole("button", { name: "Roll 1d6 fire damage" })).toHaveLength(
-    2,
-  );
+  const triggers = screen.getAllByRole("button", { name: "Roll 1d6 fire damage" });
+  expect(triggers).toHaveLength(2);
+  fireEvent.click(triggers[1]);
+  await screen.findByRole("status", { name: "1d6: 4" });
+  expect(roll).toHaveBeenCalledExactlyOnceWith({ offer: control.control.roll });
+  expect(triggers[1]).toHaveAccessibleName("View roll for 1d6 fire damage");
+  expect(triggers[0]).toHaveAccessibleName("Roll 1d6 fire damage");
 });
 
 it.each(["r", "gmr", "br"])(
@@ -1047,7 +1046,6 @@ it.each(["r", "gmr", "br"])(
     fireEvent.click(button);
     expect(await screen.findByRole("status", { name: "1d4: 3 rounds" })).toBeVisible();
     expect(roll).toHaveBeenCalledWith({ offer: request });
-    roll.mockRestore();
   },
 );
 

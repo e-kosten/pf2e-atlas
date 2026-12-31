@@ -303,22 +303,13 @@ mod abandonment_tests;
 #[cfg(test)]
 mod tests {
     use std::sync::mpsc;
-    use std::sync::{Arc, Condvar, Mutex};
     use std::thread;
     use std::time::Duration;
 
     use super::*;
 
     #[test]
-    fn default_worker_count_uses_parallel_retrieval_lanes() {
-        let runtime = Arc::new(AtlasRuntime::resolve(AtlasRuntimeOptions::default()).unwrap());
-        let executor = RetrievalExecutor::start(runtime).unwrap();
-
-        assert!(executor.worker_count() > 1);
-    }
-
-    #[test]
-    fn submit_returns_busy_when_queue_is_full() {
+    fn full_queue_cancels_abandoned_requests_and_reports_busy_for_live_submissions() {
         let (sender, _receiver) = mpsc::sync_channel(0);
         let executor = RetrievalExecutor {
             sender,
@@ -329,6 +320,16 @@ mod tests {
             queue_capacity: 0,
         };
 
+        let execution = ReadExecutionContext::tracked();
+        execution.abandon();
+        assert_eq!(
+            executor
+                .enqueue(execution, |_| Ok(()))
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::OperationCancelled
+        );
         let error = executor
             .submit(crate::ReadExecutionContext::uncancellable(), |_| Ok(()))
             .expect_err("zero-capacity queue without waiting worker should be busy")
@@ -340,68 +341,43 @@ mod tests {
     }
 
     #[test]
-    fn custom_worker_count_is_bounded_to_at_least_one() {
-        let executor = RetrievalExecutor::from_fixture_workers(0, 16);
-
-        assert_eq!(executor.worker_count(), 1);
-    }
-
-    #[test]
-    fn workers_execute_jobs_concurrently() {
-        let executor = RetrievalExecutor::from_fixture_workers(2, 16);
-        let (entered_sender, entered_receiver) = mpsc::channel();
-        let release = Arc::new((Mutex::new(false), Condvar::new()));
-
-        let handles = (0..2)
-            .map(|_| {
-                let executor = executor.clone();
-                let entered_sender = entered_sender.clone();
-                let release = Arc::clone(&release);
-                thread::spawn(move || {
-                    executor.submit(crate::ReadExecutionContext::uncancellable(), move |_| {
-                        let _ = entered_sender.send(());
-                        let (lock, condvar) = &*release;
-                        let mut released = lock.lock().map_err(|_| {
-                            AppServiceError::new(
-                                AppErrorCode::InternalError,
-                                "test release lock was poisoned",
-                            )
-                        })?;
-                        while !*released {
-                            let (next_released, timeout) = condvar
-                                .wait_timeout(released, Duration::from_secs(5))
-                                .map_err(|_| {
-                                    AppServiceError::new(
-                                        AppErrorCode::InternalError,
-                                        "test release condition was poisoned",
-                                    )
-                                })?;
-                            released = next_released;
-                            if timeout.timed_out() {
-                                return Err(AppServiceError::new(
-                                    AppErrorCode::OperationTimeout,
-                                    "test release timed out",
-                                ));
-                            }
-                        }
-                        Ok(())
-                    })
-                })
+    fn default_workers_execute_jobs_concurrently() {
+        let artifact = crate::test_support::fixture_artifact().unwrap();
+        atlas_runtime::initialize_workspace(artifact.path()).unwrap();
+        let runtime = Arc::new(
+            AtlasRuntime::resolve(AtlasRuntimeOptions {
+                overrides: atlas_runtime::AtlasPathOverrides {
+                    index_path: Some(artifact.path()),
+                    ..Default::default()
+                },
+                ..Default::default()
             })
-            .collect::<Vec<_>>();
-
-        let first_entered = entered_receiver.recv_timeout(Duration::from_secs(2));
-        let second_entered = entered_receiver.recv_timeout(Duration::from_secs(2));
-
-        {
-            let (lock, condvar) = &*release;
-            let mut released = lock
-                .lock()
-                .expect("test release lock should remain available");
-            *released = true;
-            condvar.notify_all();
+            .unwrap(),
+        );
+        let executor = RetrievalExecutor::start(runtime).unwrap();
+        assert!(executor.worker_count() > 1);
+        let (entered, entry) = mpsc::channel();
+        let mut releases = vec![];
+        let mut handles = vec![];
+        for _ in 0..2 {
+            let executor = executor.clone();
+            let entered = entered.clone();
+            let (release, held) = mpsc::channel();
+            releases.push(release);
+            handles.push(thread::spawn(move || {
+                executor.submit(ReadExecutionContext::uncancellable(), move |_| {
+                    entered.send(()).unwrap();
+                    held.recv_timeout(Duration::from_secs(8))
+                        .expect("concurrent job was never released");
+                    Ok(())
+                })
+            }));
         }
-
+        let first_entered = entry.recv_timeout(Duration::from_secs(3));
+        let second_entered = entry.recv_timeout(Duration::from_secs(3));
+        for release in releases {
+            release.send(()).unwrap();
+        }
         for handle in handles {
             handle
                 .join()

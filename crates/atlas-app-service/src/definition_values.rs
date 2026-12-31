@@ -497,6 +497,7 @@ mod tests {
             },
         )
         .unwrap();
+        assert_eq!(results.options.len(), values.len());
         for (i, choice) in results.options.iter().enumerate() {
             assert_eq!(choice.value, values[i]);
             if i < 2 {

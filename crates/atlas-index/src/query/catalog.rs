@@ -1984,10 +1984,9 @@ mod metadata_tests {
                 .unwrap_err()
                 .contains("did not provide variants")
         );
-        assert!(
-            !super::choices::<atlas_foundry_model::generated::WeaponSystemSourceCategory>()
-                .unwrap()
-                .is_empty()
+        assert_eq!(
+            super::choices::<atlas_foundry_model::generated::WeaponSystemSourceCategory>().unwrap(),
+            ["advanced", "martial", "simple", "unarmed"]
         );
     }
 }

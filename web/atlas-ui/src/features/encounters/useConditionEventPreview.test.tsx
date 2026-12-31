@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { renderEncounter as render } from "./encounterTestFixtures";
 import { useState } from "react";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
@@ -99,6 +100,7 @@ it("mixed consequences offer only the supported Prone opt-out", async () => {
   fireEvent.click(screen.getByText("Edit draft"));
   fireEvent.click(await screen.findByRole("checkbox", { name: "Applies Prone" }));
   expect(screen.queryByRole("checkbox", { name: "Lose 8 HP" })).toBeNull();
+  expect(screen.getByText("p: Lose 8 HP")).toBeVisible();
   expect(screen.getByText("p: Drop held items")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   expect(commit).toHaveBeenCalledExactlyOnceWith({
@@ -106,16 +108,20 @@ it("mixed consequences offer only the supported Prone opt-out", async () => {
     decisions: { keep_upright: true },
   });
 });
-it("keeps Apply disabled while the preview fails", async () => {
-  render(
-    <Harness
-      load={vi.fn().mockRejectedValue(new Error("Preview unavailable"))}
-      commit={vi.fn()}
-    />,
-  );
+it("keeps Apply disabled after a preview failure until Retry succeeds", async () => {
+  const load = vi
+    .fn()
+    .mockRejectedValueOnce(new Error("Preview unavailable"))
+    .mockResolvedValueOnce({ consequences: [] });
+  render(<Harness load={load} commit={vi.fn()} />);
   fireEvent.click(screen.getByText("Edit draft"));
   await screen.findByText("Could not preview condition");
   expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() =>
+    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
+  );
+  expect(load).toHaveBeenNthCalledWith(2, request);
 });
 
 it("retains a consequence opt-out when only a note changes", async () => {
@@ -170,6 +176,7 @@ it("saves the latest edit during debounce when there are no application conseque
   fireEvent.click(screen.getByText("Edit draft"));
   fireEvent.click(screen.getByText("Edit value"));
   fireEvent.click(screen.getByText("Save immediately"));
+  expect(load).toHaveBeenCalledWith({ ...request, value: 2 });
   await waitFor(() =>
     expect(commit).toHaveBeenCalledExactlyOnceWith({ ...request, value: 2 }),
   );
@@ -195,9 +202,7 @@ it("shows newly changed consequences before allowing an immediate save", async (
 });
 
 it("retains the same HP preview and checkbox while the next value loads, without enabling stale Apply", async () => {
-  let resolveNext!: (
-    preview: import("../../generated/atlas").ConditionEventPreviewView,
-  ) => void;
+  const next = deferred<import("../../generated/atlas").ConditionEventPreviewView>();
   const first = {
     encounter_key: "encounter",
     encounter_revision: 3,
@@ -211,15 +216,7 @@ it("retains the same HP preview and checkbox while the next value loads, without
       maximum_after: 19,
     },
   };
-  const load = vi
-    .fn()
-    .mockResolvedValueOnce(first)
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          resolveNext = resolve;
-        }),
-    );
+  const load = vi.fn().mockResolvedValueOnce(first).mockReturnValueOnce(next.promise);
   render(<Harness load={load} commit={vi.fn()} />);
   fireEvent.click(screen.getByText("Edit draft"));
   const region = await screen.findByRole("region", { name: "HP change" });
@@ -230,12 +227,15 @@ it("retains the same HP preview and checkbox while the next value loads, without
   expect(checkbox).not.toBeChecked();
   expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
   await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
-  resolveNext({
+  expect(screen.getByRole("checkbox", { name: "Lose 1 HP" })).toBe(checkbox);
+  expect(checkbox).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
+  next.resolve({
     ...first,
     consequences: [{ kind: "direct_hp_loss", participant_key: "p", amount: 2 }],
     hp_change: { ...first.hp_change, current_after: 18, maximum_after: 18 },
   });
-  await screen.findByRole("checkbox", { name: "Lose 2 HP" });
+  expect(await screen.findByRole("checkbox", { name: "Lose 2 HP" })).toBeChecked();
   expect(screen.getByRole("region", { name: "HP change" })).toBe(region);
   expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled();
 });

@@ -5,12 +5,10 @@ import {
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import type {
   EncounterConditionDefinitionView,
-  EncounterParticipantView,
+  EncounterParticipantConditionView,
+  PersistentDamageGroupView,
 } from "../../generated/atlas";
-vi.mock("../../api/atlasApi", () => ({
-  previewEncounterConditionAdd: vi.fn().mockResolvedValue({ consequences: [] }),
-  previewEncounterConditionUpdate: vi.fn().mockResolvedValue({ consequences: [] }),
-}));
+import { parseSearchParams, selectedNavigation } from "../../app/urlState";
 import { EncounterConditionControls } from "./EncounterConditionControls";
 import { EncounterConditionValue } from "./EncounterConditionValue";
 
@@ -152,15 +150,20 @@ it("edits typed persistent damage while preserving its episode, origin and indep
       }),
     ),
   );
+  expect(onUpdate).toHaveBeenCalledTimes(2);
   for (const [, edit] of onUpdate.mock.calls) {
+    expect(edit).toMatchObject({ condition_id: 9, expected_encounter_revision: 14 });
     expect(edit).not.toHaveProperty("origin");
     expect(edit).not.toHaveProperty("duration");
     expect(edit.parameters).not.toHaveProperty("episode_id");
   }
 });
 
-it("shows linked persistent sources without disclosure and dims the backend-superseded source", async () => {
-  const condition = (id: number, formula: string) => ({
+function renderSources() {
+  const condition = (
+    id: number,
+    formula: string,
+  ): EncounterParticipantConditionView => ({
     condition_id: id,
     name: `Source ${id}`,
     condition_key: "conditionitems:persistent",
@@ -178,7 +181,7 @@ it("shows linked persistent sources without disclosure and dims the backend-supe
     created_at: "now",
     updated_at: "now",
   });
-  const group = {
+  const group: PersistentDamageGroupView = {
     episode_id: "episode",
     immunity_note: "Immune to fire",
     damage_type: "fire",
@@ -188,12 +191,10 @@ it("shows linked persistent sources without disclosure and dims the backend-supe
       { condition_id: 2, formula: "2d6", multiplier: "normal", recovery_dc: 15 },
     ],
   };
-  const current = {
-    participant_key: "actor",
-    display_name: "Actor",
+  const current = encounterParticipant({
     conditions: [condition(1, "1d6"), condition(2, "2d6")],
     persistent_damage_groups: [group],
-  } as EncounterParticipantView;
+  });
   const onRemove = vi.fn().mockResolvedValue(true);
   const props = {
     encounterRef: "encounter",
@@ -213,9 +214,13 @@ it("shows linked persistent sources without disclosure and dims the backend-supe
     onRecoverPersistent: vi.fn(),
   };
   const { rerender } = render(<EncounterConditionControls {...props} />);
+  return { props, group, current, onRemove, rerender };
+}
+it("shows persistent sources and distinguishes the selected source from superseded ones", async () => {
+  const { props, group, current, onRemove, rerender } = renderSources();
   const recoveryButton = screen.getByRole("button", { name: "Roll Fire recovery" });
   expect(recoveryButton).toBeVisible();
-  expect(recoveryButton).toHaveTextContent("");
+  expect(recoveryButton).toHaveTextContent(/^$/);
   expect(recoveryButton.closest(".encounter-condition-actions")).not.toBeNull();
   expect(recoveryButton.closest(".encounter-condition-row")).toContainElement(
     screen.getByRole("link", { name: "Source 1 · 1d6 Fire" }),
@@ -282,7 +287,9 @@ it("shows linked persistent sources without disclosure and dims the backend-supe
   expect(
     screen.queryByRole("dialog", { name: /Remove|Confirm/ }),
   ).not.toBeInTheDocument();
-  // A successful roll clears every source while keeping the same popover mounted.
+});
+it("retains the recovery result until dismissal after the last fire sources disappear", async () => {
+  const { props, current, rerender } = renderSources();
   props.onRecoverPersistent.mockImplementation(async () => {
     rerender(
       <EncounterConditionControls
@@ -302,10 +309,18 @@ it("shows linked persistent sources without disclosure and dims the backend-supe
       success: true,
     };
   });
-  rerender(<EncounterConditionControls {...props} />);
+
   fireEvent.click(screen.getByRole("button", { name: "Roll Fire recovery" }));
   fireEvent.click(await screen.findByRole("button", { name: "Roll" }));
   await screen.findByText("Recovered · DC 15");
+  expect(props.onRecoverPersistent).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      episode_id: "episode",
+      participant_key: "actor",
+      resolution: "roll",
+      expected_encounter_revision: 8,
+    }),
+  );
   expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Roll Fire recovery" }));
   await waitFor(() =>
@@ -422,7 +437,21 @@ it("keeps inherited conditions read-only and preserves distinct rules and exact 
     "href",
     expect.stringContaining("records/actors:aaaaaaaaaaaaaaaa"),
   );
+  const href = new URL(provenance.getAttribute("href")!, location.origin);
+  expect(selectedNavigation(parseSearchParams(href.search), source.record_key)).toEqual(
+    source,
+  );
+  let prevented: boolean | undefined;
+  document.addEventListener(
+    "click",
+    (event) => {
+      prevented = event.defaultPrevented;
+      event.preventDefault();
+    },
+    { once: true },
+  );
   fireEvent.click(provenance, { ctrlKey: true });
+  expect(prevented).toBe(false);
   expect(onReference).not.toHaveBeenCalled();
   fireEvent.click(provenance);
   expect(onReference).toHaveBeenCalledWith(source.record_key, provenance, source);

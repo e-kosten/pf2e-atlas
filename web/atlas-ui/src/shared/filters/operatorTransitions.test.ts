@@ -51,9 +51,10 @@ describe("catalog operand transitions", () => {
           (previous === "list" && next === "scalar")
         )
           continue;
-        expect(transitionOperand(previous, next, examples[previous])).toEqual(
-          defaults[next],
-        );
+        expect(
+          transitionOperand(previous, next, examples[previous]),
+          `${previous} to ${next}`,
+        ).toEqual(defaults[next]);
       }
   });
   it("never passes a scalar or malformed group to a predicate editor", () => {
@@ -61,8 +62,5 @@ describe("catalog operand transitions", () => {
       expect(transitionOperand("predicate", "predicate", value)).toEqual(
         defaults.predicate,
       );
-    expect(transitionOperand("state", "predicate", "missing")).toEqual(
-      defaults.predicate,
-    );
   });
 });

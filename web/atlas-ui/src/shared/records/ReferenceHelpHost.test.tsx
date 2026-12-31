@@ -47,8 +47,15 @@ const definition: DefinitionDetailView = {
   related_filters: [],
   publications: [],
 };
-function setup() {
+beforeEach(() => {
+  vi.mocked(getDefinitionDetail).mockReset();
+  vi.mocked(getRecordDetail).mockReset();
+  const previous = location.href;
+  const state = history.state;
   history.replaceState(null, "", "/search");
+  return () => history.replaceState(state, "", previous);
+});
+function setup() {
   vi.mocked(getDefinitionDetail).mockResolvedValue(definition);
   vi.mocked(getRecordDetail).mockResolvedValue(
     detailFixture("rules:condition", "Condition"),
@@ -117,6 +124,7 @@ it("keeps modified trait activation native", () => {
     badge.dispatchEvent(event);
   });
   expect(event.defaultPrevented).toBe(false);
+  expect(getDefinitionDetail).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -141,7 +149,6 @@ it("closes a global reference on page departure while retaining it through profi
 });
 
 it("honors explicit nested host actions while generation-only descendants retain the same scoped session", async () => {
-  history.replaceState(null, "", "/search");
   vi.mocked(getRecordDetail).mockResolvedValue(
     detailFixture("rules:condition", "Condition"),
   );

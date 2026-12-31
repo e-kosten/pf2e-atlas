@@ -4,17 +4,15 @@ import { createAtlasRouter } from "../../app/router";
 import { RouterTestContext } from "../../test/router";
 import { detailFixture } from "../../test/fixtures";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
-import { ConfigProvider, Grid } from "antd";
+import { ConfigProvider } from "antd";
 import { StrictMode } from "react";
 import type { RecordDetailView } from "../../generated/atlas";
 import { RecordReferenceDrawer } from "./RecordReferenceDrawer";
 
 describe("RecordReferenceDrawer", () => {
-  afterEach(() => vi.restoreAllMocks());
   it.each(["Escape", "outside click"])(
-    "dismisses a pending desktop read with %s",
+    "dismisses a pending read with %s",
     async (interaction) => {
-      vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ md: true });
       const onClose = vi.fn();
       render(
         <ConfigProvider theme={{ token: { motion: false } }}>
@@ -181,7 +179,8 @@ describe("RecordReferenceDrawer", () => {
   });
 
   it("opens a failed initial read so Retry and Close remain available", async () => {
-    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ md: true });
+    const onRetry = vi.fn(),
+      onClose = vi.fn();
     render(
       <RecordReferenceDrawer
         destination={{ kind: "record", navigation: recordDetailFixture().selected }}
@@ -189,8 +188,8 @@ describe("RecordReferenceDrawer", () => {
         detail={undefined}
         loading={false}
         error={new Error("Reference could not load")}
-        onRetry={vi.fn()}
-        onClose={vi.fn()}
+        onRetry={onRetry}
+        onClose={onClose}
         onReference={vi.fn()}
       />,
       {
@@ -207,6 +206,11 @@ describe("RecordReferenceDrawer", () => {
     expect(
       screen.getByRole("button", { name: "Close reference preview" }),
     ).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(onRetry).toHaveBeenCalledOnce();
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Close reference preview" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
   it("dismisses an action tooltip before the containing Drawer on consecutive Escape presses", async () => {
     const onClose = vi.fn();
@@ -235,215 +239,188 @@ describe("RecordReferenceDrawer", () => {
     fireEvent.keyDown(close, { key: "Escape" });
     await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   });
-  it.each(["desktop", "narrow"])(
-    "%s encounter preview keeps one shared Close beside its actions",
-    async (viewport) => {
-      vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ md: viewport === "desktop" });
-      const onClose = vi.fn();
-      render(
-        <ConfigProvider theme={{ token: { motion: false } }}>
-          <RecordReferenceDrawer
-            destination={{
-              kind: "record",
-              navigation: detailFixture("spells:fear", "Fear").selected,
-            }}
-            context="encounter"
-            actions={<button>Cast</button>}
-            anchor={document.createElement("button")}
-            detail={detailFixture("spells:fear", "Fear")}
-            loading={false}
-            onClose={onClose}
-            onReference={vi.fn()}
-          />
-        </ConfigProvider>,
+  it("encounter preview keeps one shared Close beside its actions", async () => {
+    const onClose = vi.fn();
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <RecordReferenceDrawer
+          destination={{
+            kind: "record",
+            navigation: detailFixture("spells:fear", "Fear").selected,
+          }}
+          context="encounter"
+          actions={<button>Cast</button>}
+          anchor={document.createElement("button")}
+          detail={detailFixture("spells:fear", "Fear")}
+          loading={false}
+          onClose={onClose}
+          onReference={vi.fn()}
+        />
+      </ConfigProvider>,
+    );
+    const close = await screen.findByRole("button", {
+      name: "Close reference preview",
+    });
+    expect(
+      screen.getByRole("button", { name: "Cast" }).closest(".record-preview-toolbar"),
+    ).toContainElement(close);
+    expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
+    fireEvent.click(close);
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  });
+  it("keeps genuine Back while respecting visible-owner context", async () => {
+    const detail = detailFixture("actors:mage", "Mage");
+    detail.selected.embedded_path = [
+      { collection: "items", identity: { Stable: "fear" } },
+    ];
+    detail.presentation.identity = { ...detail.record, title: "Fear" };
+    const onBack = vi.fn();
+    render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <RecordReferenceDrawer
+          destination={{ kind: "record", navigation: detail.selected }}
+          visibleOwnerRecordKey="actors:mage"
+          anchor={document.createElement("button")}
+          detail={detail}
+          loading={false}
+          onClose={vi.fn()}
+          onReference={vi.fn()}
+          readingHistory={{
+            address: "fear",
+            restoringHistory: false,
+            canGoBack: true,
+            onBack,
+            restore: { scroll: 0 },
+          }}
+        />
+      </ConfigProvider>,
+    );
+    expect(screen.queryByRole("link", { name: "Return to Mage" })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "Back" }));
+    expect(onBack).toHaveBeenCalledOnce();
+  });
+  it("preview hands removed content focus to its surviving container and preserves other focus", async () => {
+    const props = {
+      anchor: document.createElement("button"),
+      detail: undefined,
+      loading: false,
+      onClose: vi.fn(),
+      destination: {
+        kind: "record" as const,
+        navigation: recordDetailFixture().selected,
+      },
+      onReference: vi.fn(),
+    };
+    const preview = (showTrigger: boolean, version = 1) => {
+      const detail = detailFixture("rules:current", `Follow reference ${version}`);
+      detail.presentation.identity = { ...detail.record, title: "Next reference" };
+      detail.selected.embedded_path = showTrigger
+        ? [{ collection: "/items", identity: { Stable: "selected-owner" } }]
+        : [];
+      return (
+        <StrictMode>
+          <ConfigProvider theme={{ token: { motion: false } }}>
+            <button>Outside preview</button>
+            <RecordReferenceDrawer
+              {...props}
+              destination={{ kind: "record", navigation: detail.selected }}
+              detail={detail}
+            />
+          </ConfigProvider>
+        </StrictMode>
       );
-      const close = await screen.findByRole("button", {
-        name: "Close reference preview",
-      });
-      expect(
-        screen.getByRole("button", { name: "Cast" }).closest(".record-preview-toolbar"),
-      ).toContainElement(close);
-      expect(screen.queryByRole("button", { name: "Close" })).toBeNull();
-      fireEvent.click(close);
-      await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    },
-  );
-  it.each(["desktop", "narrow"])(
-    "%s keeps genuine Back while respecting visible-owner context",
-    async (viewport) => {
-      vi.spyOn(Grid, "useBreakpoint").mockReturnValue({
-        md: viewport === "desktop",
-        xs: viewport === "narrow",
-      });
-      const detail = detailFixture("actors:mage", "Mage");
-      detail.selected.embedded_path = [
-        { collection: "items", identity: { Stable: "fear" } },
-      ];
-      detail.presentation.identity = { ...detail.record, title: "Fear" };
-      const onBack = vi.fn();
-      render(
+    };
+    const { rerender } = render(preview(true));
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Next reference" })).toHaveFocus(),
+    );
+    const trigger = screen.getByRole("link", {
+      name: "Return to Follow reference 1",
+    });
+    act(() => trigger.focus());
+    rerender(preview(true, 2));
+    expect(trigger).toHaveFocus();
+    rerender(preview(false));
+    expect(trigger).not.toBeInTheDocument();
+    const content = screen.getByRole("heading", { name: "Next reference" });
+    expect(content).toHaveFocus();
+    rerender(preview(true));
+    act(() =>
+      screen.getByRole("link", { name: "Return to Follow reference 1" }).focus(),
+    );
+    const header = screen.getByRole("link", { name: "Open reference full page" });
+    act(() => header.focus());
+    rerender(preview(false));
+    expect(header).toHaveFocus();
+    rerender(preview(true));
+    act(() =>
+      screen.getByRole("link", { name: "Return to Follow reference 1" }).focus(),
+    );
+    const outside = screen.getByRole("button", { name: "Outside preview" });
+    act(() => outside.focus());
+    rerender(preview(false));
+    expect(outside).toHaveFocus();
+    rerender(preview(true));
+    const blurTrigger = screen.getByRole("link", {
+      name: "Return to Follow reference 1",
+    });
+    act(() => blurTrigger.focus());
+    act(() => blurTrigger.blur());
+    expect(document.body).toHaveFocus();
+    rerender(preview(false));
+    expect(document.body).toHaveFocus();
+  });
+
+  it("preview keeps symbolic damage as text and restores native Escape", async () => {
+    const close = vi.fn();
+    const detail = recordDetailFixture();
+    detail.presentation.content[0].body = {
+      kind: "html",
+      inclusions: [],
+      html: '<span data-atlas-interaction="0">Contextual damage</span>',
+      controls: [
+        {
+          ordinal: 0,
+          control: {
+            kind: "damage",
+            formula: "(@actor.level)d6[fire]",
+            options: { traits: "fire" },
+            literal: null,
+            roll: null,
+          },
+        },
+      ],
+    };
+    render(
+      <StrictMode>
         <ConfigProvider theme={{ token: { motion: false } }}>
           <RecordReferenceDrawer
             destination={{ kind: "record", navigation: detail.selected }}
-            visibleOwnerRecordKey="actors:mage"
             anchor={document.createElement("button")}
             detail={detail}
             loading={false}
-            onClose={vi.fn()}
+            onClose={close}
             onReference={vi.fn()}
-            readingHistory={{
-              address: "fear",
-              restoringHistory: false,
-              canGoBack: true,
-              onBack,
-              restore: { scroll: 0 },
-            }}
-          />
-        </ConfigProvider>,
-      );
-      expect(screen.queryByRole("link", { name: "Return to Mage" })).toBeNull();
-      fireEvent.click(await screen.findByRole("button", { name: "Back" }));
-      expect(onBack).toHaveBeenCalledOnce();
-    },
-  );
-  it.each(["desktop", "narrow"])(
-    "%s preview hands removed content focus to its surviving container and preserves other focus",
-    async (viewport) => {
-      vi.spyOn(Grid, "useBreakpoint").mockReturnValue({
-        md: viewport === "desktop",
-        xs: viewport === "narrow",
-      });
-      const props = {
-        anchor: document.createElement("button"),
-        detail: undefined,
-        loading: false,
-        onClose: vi.fn(),
-        destination: {
-          kind: "record" as const,
-          navigation: recordDetailFixture().selected,
-        },
-        onReference: vi.fn(),
-      };
-      const preview = (showTrigger: boolean, version = 1) => {
-        const detail = detailFixture("rules:current", `Follow reference ${version}`);
-        detail.presentation.identity = { ...detail.record, title: "Next reference" };
-        detail.selected.embedded_path = showTrigger
-          ? [{ collection: "/items", identity: { Stable: "selected-owner" } }]
-          : [];
-        return (
-          <StrictMode>
-            <ConfigProvider theme={{ token: { motion: false } }}>
-              <button>Outside preview</button>
-              <RecordReferenceDrawer
-                {...props}
-                destination={{ kind: "record", navigation: detail.selected }}
-                detail={detail}
-              />
-            </ConfigProvider>
-          </StrictMode>
-        );
-      };
-      const { rerender } = render(preview(true));
-      await waitFor(() =>
-        expect(screen.getByRole("heading", { name: "Next reference" })).toHaveFocus(),
-      );
-      const trigger = screen.getByRole("link", {
-        name: "Return to Follow reference 1",
-      });
-      act(() => trigger.focus());
-      rerender(preview(true, 2));
-      expect(trigger).toHaveFocus();
-      rerender(preview(false));
-      expect(trigger).not.toBeInTheDocument();
-      const content = screen.getByRole("heading", { name: "Next reference" });
-      expect(content).toHaveFocus();
-      rerender(preview(true));
-      act(() =>
-        screen.getByRole("link", { name: "Return to Follow reference 1" }).focus(),
-      );
-      const header = screen.getByRole("link", { name: "Open reference full page" });
-      act(() => header.focus());
-      rerender(preview(false));
-      expect(header).toHaveFocus();
-      rerender(preview(true));
-      act(() =>
-        screen.getByRole("link", { name: "Return to Follow reference 1" }).focus(),
-      );
-      const outside = screen.getByRole("button", { name: "Outside preview" });
-      act(() => outside.focus());
-      rerender(preview(false));
-      expect(outside).toHaveFocus();
-      rerender(preview(true));
-      const blurTrigger = screen.getByRole("link", {
-        name: "Return to Follow reference 1",
-      });
-      act(() => blurTrigger.focus());
-      act(() => blurTrigger.blur());
-      expect(document.body).toHaveFocus();
-      rerender(preview(false));
-      expect(document.body).toHaveFocus();
-    },
-  );
-
-  it.each(["desktop", "narrow"])(
-    "%s preview keeps symbolic damage as text and restores native Escape",
-    async (viewport) => {
-      vi.spyOn(Grid, "useBreakpoint").mockReturnValue({
-        xs: viewport === "narrow",
-        sm: viewport === "desktop",
-        md: viewport === "desktop",
-        xl: viewport === "desktop",
-      });
-      const close = vi.fn();
-      const detail = recordDetailFixture();
-      detail.presentation.content[0].body = {
-        kind: "html",
-        inclusions: [],
-        html: '<span data-atlas-interaction="0">Contextual damage</span>',
-        controls: [
-          {
-            ordinal: 0,
-            control: {
-              kind: "damage",
-              formula: "(@actor.level)d6[fire]",
-              options: { traits: "fire" },
-              literal: null,
-              roll: null,
-            },
-          },
-        ],
-      };
-      render(
-        <StrictMode>
-          <ConfigProvider theme={{ token: { motion: false } }}>
-            <RecordReferenceDrawer
-              destination={{ kind: "record", navigation: detail.selected }}
-              anchor={document.createElement("button")}
-              detail={detail}
-              loading={false}
-              onClose={close}
-              onReference={vi.fn()}
-            />{" "}
-          </ConfigProvider>
-        </StrictMode>,
-      );
-      await waitFor(() =>
-        expect(screen.getByRole("heading", { name: "Dirge of Doom" })).toHaveFocus(),
-      );
-      const marker = screen.getByText("Contextual damage");
-      expect(marker).not.toHaveAttribute("tabindex");
-      fireEvent.click(marker);
-      expect(screen.getAllByRole("dialog")).toHaveLength(1);
-      expect(close).not.toHaveBeenCalled();
-      const heading = screen.getByRole("heading", { name: "Dirge of Doom" });
-      act(() => heading.focus());
-      fireEvent.keyDown(heading, {
-        key: "Escape",
-        keyCode: 27,
-      });
-      await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
-    },
-  );
+          />{" "}
+        </ConfigProvider>
+      </StrictMode>,
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "Dirge of Doom" })).toHaveFocus(),
+    );
+    const marker = screen.getByText("Contextual damage");
+    expect(marker).not.toHaveAttribute("tabindex");
+    fireEvent.click(marker);
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(close).not.toHaveBeenCalled();
+    const heading = screen.getByRole("heading", { name: "Dirge of Doom" });
+    act(() => heading.focus());
+    fireEvent.keyDown(heading, {
+      key: "Escape",
+      keyCode: 27,
+    });
+    await waitFor(() => expect(close).toHaveBeenCalledTimes(1));
+  });
 
   it("opens nested references in the existing Drawer session", () => {
     const onReference = vi.fn();
@@ -467,12 +444,10 @@ describe("RecordReferenceDrawer", () => {
     );
   });
 
-  it("preserves the same document, actions and focus when moving between desktop and narrow layouts", async () => {
-    const breakpoint = vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ md: true });
+  it("preserves the same document, actions and focus through a refresh", async () => {
     const props = {
       anchor: document.createElement("button"),
       detail: recordDetailFixture(),
-      loading: false,
       onClose: vi.fn(),
       destination: {
         kind: "record" as const,
@@ -480,9 +455,9 @@ describe("RecordReferenceDrawer", () => {
       },
       onReference: vi.fn(),
     };
-    const preview = () => (
+    const preview = (loading = false) => (
       <ConfigProvider theme={{ token: { motion: false } }}>
-        <RecordReferenceDrawer {...props} />
+        <RecordReferenceDrawer {...props} loading={loading} />
       </ConfigProvider>
     );
     const { rerender } = render(preview());
@@ -491,14 +466,12 @@ describe("RecordReferenceDrawer", () => {
     await waitFor(() => expect(heading).toHaveFocus());
     const full = screen.getByRole("link", { name: "Open reference full page" });
     act(() => full.focus());
-    breakpoint.mockReturnValue({ md: false });
-    rerender(preview());
+    rerender(preview(true));
     expect(screen.getByRole("dialog", { name: "Dirge of Doom" })).toBe(dialog);
     expect(dialog).toHaveAttribute("aria-modal", "true");
     expect(screen.getByRole("heading", { name: "Dirge of Doom" })).toBe(heading);
     expect(full).toHaveFocus();
     expect(full).toHaveAttribute("href", "/records/spell:dirge");
-    breakpoint.mockReturnValue({ md: true });
     rerender(preview());
     expect(screen.getByRole("dialog", { name: "Dirge of Doom" })).toBe(dialog);
     expect(screen.getByRole("link", { name: "Open reference full page" })).toBe(full);

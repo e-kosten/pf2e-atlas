@@ -2,22 +2,15 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
 import {
-  chmodSync,
-  copyFileSync,
   existsSync,
-  mkdirSync,
-  mkdtempSync,
   readFileSync,
   rmSync,
   symlinkSync,
-  writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
-import { resolve, dirname } from "node:path";
+import { resolve } from "node:path";
 import {
   nodeSupported,
   readiness,
-  digest,
   toolInputIdentity,
   output,
 } from "./preflight.mjs";
@@ -25,10 +18,13 @@ import {
 import { fixture } from "./test-fixtures.mjs";
 
 test("supported Node ranges come from metadata and reject unsupported runtimes", () => {
+  const { engines } = JSON.parse(
+    readFileSync(new URL("../../web/atlas-ui/package.json", import.meta.url), "utf8"),
+  );
   for (const version of ["v22.18.0", "v22.24.0", "v24.0.0", "v24.22.1", "v26.0.0", "v26.13.0"])
-    assert.equal(nodeSupported(version, "^22.18.0 || ^24.0.0 || ^26.0.0"), true);
+    assert.equal(nodeSupported(version, engines.node), true);
   for (const version of ["v22.17.9", "v23.0.0", "v25.0.0", "v27.0.0"])
-    assert.equal(nodeSupported(version, "^22.18.0 || ^24.0.0 || ^26.0.0"), false);
+    assert.equal(nodeSupported(version, engines.node), false);
 });
 
 test("ordinary Rust readiness works without a populated dependency cache; tool provenance still requires its graph", async (t) => {
@@ -76,6 +72,7 @@ test("capability and binary/source receipt failures give an explicit early repai
   report = await readiness(f.root, { preview: true });
   assert(report.issues.some((note) => note.includes("mismatch")));
   f.publish();
+  assert.deepEqual((await readiness(f.root, { preview: true })).issues, []);
   f.put("crates/atlas-dev/src/main.rs", 'fn main() {println!("changed");}\n');
   report = await readiness(f.root, { preview: true });
   assert(report.issues.some((note) => note.includes("source inputs changed")));
@@ -155,14 +152,14 @@ test("preview launcher rejects a legacy retained tool before invoking its builde
   );
   f.put(
     "scripts/development/build-preview.mjs",
-    "require('node:fs').writeFileSync('unexpected-build','bad');\n",
+    "import { writeFileSync } from 'node:fs'; writeFileSync('unexpected-build','bad');\n",
   );
   const result = spawnSync(
     "sh",
     ["scripts/development/preview.sh", "start", f.root],
     { cwd: f.root, env: process.env, encoding: "utf8" },
   );
-  assert.notEqual(result.status, 0);
+  assert.equal(result.status, 1, result.stderr);
   assert.match(result.stderr, /dev-tool-build/);
   assert.equal(existsSync(resolve(f.root, "unexpected-build")), false);
 });
@@ -171,11 +168,11 @@ test("tool freshness includes compiled assets, custom source paths and Cargo con
   const f = fixture(t);
   const before = toolInputIdentity(f.root);
   f.put("crates/atlas-dev/migrations/up.sql", "SELECT 1;");
-  assert.notEqual(toolInputIdentity(f.root), before);
   const assets = toolInputIdentity(f.root);
+  assert.notEqual(assets, before);
   f.put("crates/atlas-dev/cli/custom.rs", "pub fn value() {}\n");
-  assert.notEqual(toolInputIdentity(f.root), assets);
   const source = toolInputIdentity(f.root);
+  assert.notEqual(source, assets);
   f.put(".cargo/config.toml", '[build]\nrustflags=["--cfg","fixture"]\n');
   assert.notEqual(toolInputIdentity(f.root), source);
 });
@@ -203,10 +200,14 @@ test("symlinked workspace and dangling/shared Cargo targets fail closed", async 
     ),
   );
   symlinkSync(
-    resolve(f.root, "../missing-external-target"),
+    resolve(f.root, ".atlas/missing-target"),
     resolve(f.root, "target"),
   );
-  assert((await readiness(f.root, { toolBuild: true })).issues.length > 0);
+  const issues = async () => (await readiness(f.root, { toolBuild: true })).issues.join("\n");
+  assert.match(await issues(), /Rust\/Cargo prerequisite failed: .*target/);
+  rmSync(resolve(f.root, "target"));
+  symlinkSync(resolve(f.root, ".atlas"), resolve(f.root, "target"));
+  assert.match(await issues(), /private target\//);
 });
 
 test("Cargo build/target configuration environment participates in retained-tool freshness", (t) => {

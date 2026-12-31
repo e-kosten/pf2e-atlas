@@ -4,6 +4,40 @@ use atlas_search::test_support::{prepare_source_fixture, record};
 use serde_json::json;
 
 const ACTOR: &str = "actors:testCreature1000";
+
+fn actor_with_target(source: serde_json::Value) -> FixtureWorker {
+    fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        16,
+        move || {
+            Ok(prepare_source_fixture(
+                vec![
+                    record("actors", "Actor", source.clone()),
+                    record(
+                        "actions",
+                        "Item",
+                        json!({"_id":"testAction100000","type":"action","name":"Target"}),
+                    ),
+                ],
+                false,
+            )?)
+        },
+    ))
+}
+
+fn actor_only(source: serde_json::Value) -> FixtureWorker {
+    fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        16,
+        move || {
+            Ok(prepare_source_fixture(
+                vec![record("actors", "Actor", source.clone())],
+                false,
+            )?)
+        },
+    ))
+}
+
 fn request(generation: &str, selection: EmbeddedReadingSelection) -> EmbeddedReadingRequest {
     EmbeddedReadingRequest {
         include_section_rendering: false,
@@ -31,23 +65,7 @@ fn finite_batches_decode_once_and_direct_late_targets_skip_predecessors() {
     let children: Vec<_> = (0..600).map(|i| json!({"type":"action","name":format!("Ability {i}"),"system":{"description":{"value":format!("<p>Owned {i} @UUID[Compendium.pf2e.actions.Item.testAction100000]</p>")}}})).collect();
     let source =
         json!({"_id":"testCreature1000","type":"npc","name":"Large actor","items":children});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record("actors", "Actor", source.clone()),
-                    record(
-                        "actions",
-                        "Item",
-                        json!({"_id":"testAction100000","type":"action","name":"Target"}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = actor_with_target(source);
     let detail = f.worker.record_detail(ACTOR).unwrap();
     let RecordBodyView::Creature(actor) = &detail.presentation.body else {
         panic!("actor")
@@ -103,6 +121,7 @@ fn finite_batches_decode_once_and_direct_late_targets_skip_predecessors() {
     assert!(first.previous.is_none());
     assert_eq!(first.next.as_ref().unwrap().offset, 32);
     for entry in &first.entries {
+        assert!(!entry.content.is_empty());
         assert_eq!(entry.relationships.len(), 1);
         assert_eq!(entry.relationships[0].ordinal, 0);
         assert_eq!(
@@ -198,23 +217,7 @@ fn finite_batches_decode_once_and_direct_late_targets_skip_predecessors() {
 fn heavy_reference_fields_are_explicitly_bounded_without_breaking_other_fields() {
     let heavy = "@UUID[Compendium.pf2e.actions.Item.testAction100000] ".repeat(1025);
     let source = json!({"_id":"testCreature1000","type":"npc","name":"Heavy actor","system":{"details":{"publicNotes":heavy}},"items":[{"_id":"heavy00000000000","type":"action","name":"Heavy","system":{"description":{"value":heavy}}},{"_id":"light00000000000","type":"action","name":"Light","system":{"description":{"value":"<p>@UUID[Compendium.pf2e.actions.Item.testAction100000]</p>"}}}]});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record("actors", "Actor", source.clone()),
-                    record(
-                        "actions",
-                        "Item",
-                        json!({"_id":"testAction100000","type":"action","name":"Target"}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = actor_with_target(source);
     let detail = f.worker.record_detail(ACTOR).unwrap();
     assert!(
         detail
@@ -287,12 +290,14 @@ fn requested_strike_content_has_no_baseline_activity_facts_in_response() {
         .unwrap();
     assert_eq!(reading.entries.len(), 1);
     assert!(reading.previous.is_none() && reading.next.is_none());
-    assert!(
-        serde_json::to_string(&reading)
-            .unwrap()
-            .contains("Claw prose")
-    );
     let entry = serde_json::to_value(&reading.entries[0]).unwrap();
+    assert!(
+        entry["content"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|field| { field["body"]["html"] == "<p>Claw prose</p>" })
+    );
     assert!(entry.get("attack").is_none() && entry.get("presentation").is_none());
 }
 
@@ -392,16 +397,6 @@ fn table_reading_batches_complete_text_and_checked_result_links() {
     let first = fixture.worker.embedded_reading(request.clone()).unwrap();
     assert_eq!(first.entries.len(), 32);
     assert_eq!(first.total, 34);
-    for (index, entry) in first.entries.iter().enumerate() {
-        assert!(entry.content.iter().any(|field| matches!(&field.body, PreparedFieldBodyView::Html { html, .. } if html == &format!("<p>Complete result {index}</p>"))));
-    }
-    assert!(first.entries[0].relationships.iter().any(|edge| {
-        edge.kind == "TableResult"
-            && edge
-                .destination
-                .record_target()
-                .is_some_and(|target| target.record_key == "items:item000000000000")
-    }));
     let metrics = fixture.worker.last_read_metrics();
     assert_eq!(
         (
@@ -415,45 +410,43 @@ fn table_reading_batches_complete_text_and_checked_result_links() {
     assert_eq!(next.entries.len(), 2);
     assert!(next.next.is_none());
     assert_eq!((next.start, next.end), (32, 34));
-    for (index, entry) in next.entries.iter().enumerate() {
-        assert!(entry.content.iter().any(|field| matches!(&field.body, PreparedFieldBodyView::Html { html, .. } if html == &format!("<p>Complete result {}</p>", index + 32))));
-    }
-    let identities = first
-        .entries
-        .iter()
-        .chain(&next.entries)
-        .map(|entry| &entry.navigation)
-        .collect::<Vec<_>>();
-    for (index, identity) in identities.iter().enumerate() {
-        assert!(!identities[..index].contains(identity));
+    let mut identities = Vec::new();
+    for (index, entry) in first.entries.iter().chain(&next.entries).enumerate() {
+        let expected = format!("<p>Complete result {index}</p>");
+        assert!(entry.content.iter().any(|field| matches!(&field.body, PreparedFieldBodyView::Html { html, .. } if html == &expected)), "result {index}");
+        assert!(
+            entry.relationships.iter().any(|edge| {
+                edge.kind == "TableResult"
+                    && edge
+                        .destination
+                        .record_target()
+                        .is_some_and(|target| target.record_key == "items:item000000000000")
+            }),
+            "link {index}"
+        );
+        assert!(
+            !identities.contains(&&entry.navigation),
+            "duplicate result {index}"
+        );
+        identities.push(&entry.navigation);
     }
     request.artifact_generation = "stale".into();
-    assert!(fixture.worker.embedded_reading(request).is_err());
+    assert_eq!(
+        fixture
+            .worker
+            .embedded_reading(request)
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::ArtifactGenerationChanged
+    );
 }
 
 #[test]
 fn embedded_feat_prerequisites_keep_addresses_links_and_unavailable_members() {
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "actors",
-                        "Actor",
-                        json!({"_id":"testCreature1000","type":"npc","name":"Owner","items":[{"_id":"testFeat10000000","type":"feat","name":"Local feat","system":{"prerequisites":{"value":[{"value":"@UUID[Compendium.pf2e.actions.Item.testAction100000]{Target}"},{}]}}}]}),
-                    ),
-                    record(
-                        "actions",
-                        "Item",
-                        json!({"_id":"testAction100000","type":"action","name":"Target"}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = actor_with_target(
+        json!({"_id":"testCreature1000","type":"npc","name":"Owner","items":[{"_id":"testFeat10000000","type":"feat","name":"Local feat","system":{"prerequisites":{"value":[{"value":"@UUID[Compendium.pf2e.actions.Item.testAction100000]{Target}"},{}]}}}]}),
+    );
     let detail = f.worker.record_detail(ACTOR).unwrap();
     let batch = f
         .worker
@@ -515,16 +508,7 @@ fn ability_groups_filter_before_paging_and_target_the_same_source_identity() {
         .collect();
     let source =
         json!({"_id":"testCreature1000","type":"npc","name":"Grouped actor","items":children});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![record("actors", "Actor", source.clone())],
-                false,
-            )?)
-        },
-    ));
+    let f = actor_only(source);
     let detail = f.worker.record_detail(ACTOR).unwrap();
     let RecordBodyView::Creature(actor) = &detail.presentation.body else {
         panic!("actor")
@@ -603,16 +587,7 @@ fn hazard_free_actions_and_reactions_share_exact_bounded_activation_reading() {
         {"_id":"hazardAct10000000","type":"action","name":"Routine action","system":{"actionType":{"value":"action"},"actions":{"value":1},"description":{"value":"<p>Routine action effect</p>"}}},
         {"_id":"hazardReact10000","type":"action","name":"Reaction activation","system":{"actionType":{"value":"reaction"},"description":{"value":"<p>Reaction trigger and effect</p>"}}}
     ]});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![record("actors", "Actor", source.clone())],
-                false,
-            )?)
-        },
-    ));
+    let f = actor_only(source);
     let detail = f.worker.record_detail(ACTOR).unwrap();
     let RecordBodyView::Hazard(hazard) = &detail.presentation.body else {
         panic!("hazard")
@@ -682,23 +657,7 @@ fn actor_root_text_is_bounded_attributed_and_independent_of_owned_items() {
         "disable":"<p>Disable the pillar</p>","routine":"<p>Three strikes</p>",
         "reset":"<p>Reset after a minute</p>"
     }}});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record("actors", "Actor", source.clone()),
-                    record(
-                        "actions",
-                        "Item",
-                        json!({"_id":"testAction100000","type":"action","name":"Target"}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = actor_with_target(source);
     let detail = f.worker.record_detail(ACTOR).unwrap();
     let reading = f
         .worker
@@ -742,7 +701,7 @@ fn actor_root_text_is_bounded_attributed_and_independent_of_owned_items() {
     let stale = request("stale", EmbeddedReadingSelection::ActorContent);
     assert_eq!(
         f.worker
-            .embedded_reading(stale.clone())
+            .embedded_reading(stale)
             .unwrap_err()
             .into_app_error()
             .code,
@@ -761,16 +720,7 @@ fn actor_root_text_is_bounded_attributed_and_independent_of_owned_items() {
 fn actor_root_text_uses_existing_visibility_and_keeps_plain_blurb() {
     let source = json!({"_id":"testCreature1000","type":"npc","name":"Reader",
         "system":{"details":{"publicNotes":"<p>Public lore</p>","privateNotes":"<p>Private lore</p>","blurb":"Authored summary"}}});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![record("actors", "Actor", source.clone())],
-                false,
-            )?)
-        },
-    ));
+    let f = actor_only(source);
     let detail = f.worker.record_detail(ACTOR).unwrap();
     let reading = f
         .worker
@@ -796,5 +746,8 @@ fn actor_root_text_uses_existing_visibility_and_keeps_plain_blurb() {
         })
         .collect();
     assert_eq!(reading.entries[0].content, expected);
+    for note in ["<p>Public lore</p>", "<p>Private lore</p>"] {
+        assert!(reading.entries[0].content.iter().any(|field| matches!(&field.body, PreparedFieldBodyView::Html {html, ..} if html == note)), "{note}");
+    }
     assert!(reading.entries[0].content.iter().any(|field| matches!(&field.body, PreparedFieldBodyView::Plain { text } if text == "Authored summary")));
 }

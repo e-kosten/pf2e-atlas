@@ -91,7 +91,12 @@ function setup(
     </RouterTestContext>,
   );
 }
-beforeEach(() => {
+beforeEach(({ onTestFinished }) => {
+  const { state } = history;
+  const { href } = location;
+  onTestFinished(() => {
+    history.replaceState(state, "", href);
+  });
   vi.clearAllMocks();
   history.replaceState(
     null,
@@ -161,7 +166,12 @@ it.each(["matching", "changed"] as const)(
       kind: "plain",
       text: "Generation one rules.",
     };
-    const next = { ...first, artifact_generation: "generation-two" };
+    const next = detailFixture(recordKey, "Darkvision", "dummy:target");
+    next.artifact_generation = "generation-two";
+    next.presentation.content[0].body = {
+      kind: "plain",
+      text: "Generation two rules.",
+    };
     recordApi.mockResolvedValueOnce(first).mockResolvedValue(next);
     definitionApi.mockImplementation(async (request) => {
       if (request.expected_artifact_generation === "generation-one")
@@ -190,7 +200,9 @@ it.each(["matching", "changed"] as const)(
       ([request]) => request.expected_artifact_generation === "generation-one",
     ).length;
     expect(screen.getByText("Reference collection changed")).toBeVisible();
+    expect(screen.getByText("Generation one rules.")).toBeVisible();
     fireEvent.click(refresh);
+    expect(await screen.findByText("Generation two rules.")).toBeVisible();
     await waitFor(() =>
       expect(definitionApi).toHaveBeenCalledWith(
         {
@@ -205,7 +217,8 @@ it.each(["matching", "changed"] as const)(
         ([request]) => request.expected_artifact_generation === "generation-one",
       ),
     ).toHaveLength(oldRequests);
-    expect(recordApi).toHaveBeenCalledWith(
+    expect(recordApi).toHaveBeenNthCalledWith(
+      2,
       {
         record_key: recordKey,
         embedded_path: [],

@@ -3,6 +3,32 @@ use crate::{executor::RetrievalExecutor, test_support::fixture_worker_with_execu
 use atlas_search::test_support::{open_source_fixture, prepare_source_fixture, record};
 use serde_json::json;
 
+fn reader_with(
+    records: Vec<atlas_search::test_support::SourceArtifactRecordInput>,
+) -> crate::test_support::FixtureWorker {
+    fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
+        1,
+        16,
+        move || Ok(prepare_source_fixture(records, false)?),
+    ))
+}
+
+fn unranked_owned_request(navigation: &RecordNavigationView) -> RecordDetailRequest {
+    RecordDetailRequest {
+        include_character_sheet: false,
+        include_similarity_family: false,
+        include_build_choices: false,
+        include_section_rendering: false,
+        expected_artifact_generation: None,
+        spell_rank: None,
+        record_key: navigation.record_key.clone(),
+        owners: navigation.owners.clone(),
+        fields: vec![],
+        passage: None,
+        source_fingerprint: navigation.source_fingerprint.clone(),
+    }
+}
+
 fn actor(p: &RecordPresentationView) -> &ActorPresentationView {
     let RecordBodyView::Creature(a) = &p.body else {
         panic!("creature");
@@ -176,6 +202,10 @@ fn physical_prices_preserve_parent_and_currency_availability_without_mutating_so
             physical.price.state,
             field_state(authored.and_then(|p| (&p.value).into()).availability())
         );
+        assert_eq!(
+            physical.price.value.is_some(),
+            expected == QueryFieldState::Value
+        );
         if let Some(price) = physical.price.value {
             assert_eq!(price.pp.state, QueryFieldState::Missing);
             if system["price"]["value"].get("gp").is_some() {
@@ -203,27 +233,18 @@ fn physical_prices_preserve_parent_and_currency_availability_without_mutating_so
 
 #[test]
 fn classification_uses_typed_rank_and_level_including_zero_and_unavailable() {
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "items",
-                        "Item",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","type":"equipment","name":"Zero Level","system":{"level":{"value":0}}}),
-                    ),
-                    record(
-                        "spells",
-                        "Item",
-                        json!({"_id":"bbbbbbbbbbbbbbbb","type":"spell","name":"Unavailable Rank","system":{"level":{"value":null}}}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = reader_with(vec![
+        record(
+            "items",
+            "Item",
+            json!({"_id":"aaaaaaaaaaaaaaaa","type":"equipment","name":"Zero Level","system":{"level":{"value":0}}}),
+        ),
+        record(
+            "spells",
+            "Item",
+            json!({"_id":"bbbbbbbbbbbbbbbb","type":"spell","name":"Unavailable Rank","system":{"level":{"value":null}}}),
+        ),
+    ]);
     let zero = f.worker.record_detail("items:aaaaaaaaaaaaaaaa").unwrap();
     assert_eq!(zero.presentation.classification, "General Equipment 0");
     let unavailable = f.worker.record_detail("spells:bbbbbbbbbbbbbbbb").unwrap();
@@ -313,80 +334,43 @@ fn optional_spell_baselines_omit_absent_or_blank_text_only_under_a_known_system(
 }
 
 #[test]
-fn baseline_spell_area_omits_only_explicit_null_under_a_known_system() {
-    for (system, expected) in [
-        (None, Some(QueryFieldState::Missing)),
-        (Some(json!(null)), Some(QueryFieldState::Null)),
-        (Some(json!(42)), Some(QueryFieldState::Invalid)),
-        (Some(json!({})), Some(QueryFieldState::Missing)),
+fn baseline_spell_area_and_defense_omit_only_explicit_null_under_a_known_system() {
+    use QueryFieldState::{Invalid, Missing, Null, Value};
+    for (system, area, defense) in [
+        (None, Some(Missing), Some(Missing)),
+        (Some(json!(null)), Some(Null), Some(Null)),
+        (Some(json!(42)), Some(Invalid), Some(Invalid)),
+        (Some(json!({})), Some(Missing), Some(Missing)),
         (
             Some(
                 json!({"area":null,"overlays":{"form":{"overlayType":"override","system":{"area":null}}}}),
             ),
             None,
+            Some(Missing),
         ),
-        (Some(json!({"area":42})), Some(QueryFieldState::Invalid)),
-        (
-            Some(json!({"area":{"type":"emanation","value":30}})),
-            Some(QueryFieldState::Value),
-        ),
-    ] {
-        let mut value = json!({"_id":"aaaaaaaaaaaaaaaa","type":"spell"});
-        if let Some(system) = system {
-            value["system"] = system;
-        }
-        let input = record("spells", "Item", value);
-        let SourceNodeView::Item(ItemSourceView::SpellSource(source)) =
-            SourceQueryView::new(input.record.source(), "spells", "").source
-        else {
-            panic!("spell")
-        };
-        let spell = spell::authored_spell(source);
-        assert_eq!(spell.area.as_ref().map(|area| area.state), expected);
-        if expected.is_none() {
-            assert_eq!(
-                SourceFieldView::from(&source.system)
-                    .and_then(|system| (&system.area).into())
-                    .availability(),
-                atlas_record::source_record::FieldAvailability::Null
-            );
-            assert_eq!(
-                spell.forms.value.as_ref().unwrap()[0]
-                    .changes
-                    .value
-                    .as_ref()
-                    .unwrap()
-                    .area
-                    .state,
-                QueryFieldState::Null,
-                "baseline no-area omission must not omit a form's explicit clear"
-            );
-        }
-    }
-}
-
-#[test]
-fn baseline_spell_defense_omits_only_explicit_null_under_a_known_system() {
-    for (system, expected) in [
-        (None, Some(QueryFieldState::Missing)),
-        (Some(json!(null)), Some(QueryFieldState::Null)),
-        (Some(json!(42)), Some(QueryFieldState::Invalid)),
-        (Some(json!({})), Some(QueryFieldState::Missing)),
         (
             Some(
                 json!({"defense":null,"overlays":{"form":{"overlayType":"override","system":{"defense":null}}}}),
             ),
+            Some(Missing),
             None,
         ),
-        (Some(json!({"defense":42})), Some(QueryFieldState::Invalid)),
+        (Some(json!({"area":42})), Some(Invalid), Some(Missing)),
+        (Some(json!({"defense":42})), Some(Missing), Some(Invalid)),
+        (
+            Some(json!({"area":{"type":"emanation","value":30}})),
+            Some(Value),
+            Some(Missing),
+        ),
         (
             Some(json!({"defense":{"save":{"statistic":"reflex","basic":true}}})),
-            Some(QueryFieldState::Value),
+            Some(Missing),
+            Some(Value),
         ),
     ] {
         let mut value = json!({"_id":"aaaaaaaaaaaaaaaa","type":"spell"});
-        if let Some(system) = system {
-            value["system"] = system;
+        if let Some(system) = &system {
+            value["system"] = system.clone();
         }
         let input = record("spells", "Item", value);
         let SourceNodeView::Item(ItemSourceView::SpellSource(source)) =
@@ -396,27 +380,37 @@ fn baseline_spell_defense_omits_only_explicit_null_under_a_known_system() {
         };
         let spell = spell::authored_spell(source);
         assert_eq!(
-            spell.defense.as_ref().map(|defense| defense.state),
-            expected
+            spell.area.as_ref().map(|v| v.state),
+            area,
+            "area of {system:?}"
         );
-        if expected.is_none() {
-            assert_eq!(
-                SourceFieldView::from(&source.system)
-                    .and_then(|system| (&system.defense).into())
-                    .availability(),
-                atlas_record::source_record::FieldAvailability::Null
-            );
-            assert_eq!(
-                spell.forms.value.as_ref().unwrap()[0]
-                    .changes
-                    .value
-                    .as_ref()
-                    .unwrap()
-                    .defense
-                    .state,
-                QueryFieldState::Null,
-                "baseline no-defense omission must not omit a form's explicit clear"
-            );
+        assert_eq!(
+            spell.defense.as_ref().map(|v| v.state),
+            defense,
+            "defense of {system:?}"
+        );
+        if area.is_none() || defense.is_none() {
+            // The baseline can omit a null value. A form's explicit clear must remain visible.
+            let system = source.system.as_value().unwrap();
+            let patch = spell.forms.value.as_ref().unwrap()[0]
+                .changes
+                .value
+                .as_ref()
+                .unwrap();
+            if area.is_none() {
+                assert!(matches!(
+                    system.area,
+                    atlas_foundry_model::SourcePresence::Null
+                ));
+                assert_eq!(patch.area.state, Null);
+            }
+            if defense.is_none() {
+                assert!(matches!(
+                    system.defense,
+                    atlas_foundry_model::SourcePresence::Null
+                ));
+                assert_eq!(patch.defense.state, Null);
+            }
         }
     }
 }
@@ -611,23 +605,6 @@ fn custom_iwr_qualifiers_use_the_authored_label_without_evaluating_predicates() 
     assert_eq!(r[0].double_against.value, Some(vec!["unholy fire".into()]));
 }
 #[test]
-fn duplicate_casting_ids_preserve_ambiguous_authored_association() {
-    let entry = json!({"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","name":"Same entry"});
-    let input = record(
-        "actors",
-        "Actor",
-        json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","items":[entry.clone(),entry,{"_id":"ssssssssssssssss","type":"spell","system":{"location":{"value":"eeeeeeeeeeeeeeee"}}}]}),
-    );
-    let node = SourceQueryView::new(input.record.source(), "actors", "").source;
-    let a = actor::authored_actor(&input.record, node, "fixture", None);
-    let activity = &a.activities.value.unwrap()[2];
-    assert_eq!(
-        activity.association.value.as_deref(),
-        Some("eeeeeeeeeeeeeeee")
-    );
-    assert!(activity.casting_entry.is_none());
-}
-#[test]
 fn authored_iwr_preserves_qualifiers_zero_and_unavailable_members() {
     let input = record(
         "actors",
@@ -778,6 +755,7 @@ fn fixed_heightening_keeps_rank_patch_and_invalid_enclosing_states() {
             .as_deref(),
         Some("4d6")
     );
+    assert_eq!(levels[1].rank, 5);
     assert_eq!(levels[1].changes.state, QueryFieldState::Null);
     let input = record(
         "spells",
@@ -798,13 +776,7 @@ fn fixed_heightening_keeps_rank_patch_and_invalid_enclosing_states() {
 fn selected_local_spell_and_casting_entry_keep_customization_and_typed_association() {
     let spell = json!({"_id":"ssssssssssssssss","type":"spell","name":"Local Fireball","system":{"level":{"value":3},"time":{"value":"2"},"location":{"value":"eeeeeeeeeeeeeeee","heightenedLevel":6},"range":{"value":"250 feet"},"damage":{"custom":{"formula":"12d6","type":"fire","category":null,"materials":[]}}}});
     let actor_source = json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster","items":[{"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","name":"Arcane Prepared Spells","system":{"spelldc":{"dc":33,"value":23},"prepared":{"value":"prepared"},"tradition":{"value":"arcane"}}},spell]});
-    let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-        Ok(prepare_source_fixture(
-            vec![record("actors", "Actor", actor_source.clone())],
-            false,
-        )?)
-    });
-    let f = fixture_worker_with_executor(executor);
+    let f = reader_with(vec![record("actors", "Actor", actor_source)]);
     let d = f.worker.record_detail("actors:aaaaaaaaaaaaaaaa").unwrap();
     let a = actor(&d.presentation);
     let local = &a.activities.value.as_ref().unwrap()[1];
@@ -824,19 +796,7 @@ fn selected_local_spell_and_casting_entry_keep_customization_and_typed_associati
     );
     let selected = f
         .worker
-        .record_detail_at(RecordDetailRequest {
-            include_character_sheet: false,
-            include_similarity_family: false,
-            include_build_choices: false,
-            include_section_rendering: false,
-            expected_artifact_generation: None,
-            spell_rank: None,
-            record_key: local.navigation.record_key.clone(),
-            owners: local.navigation.owners.clone(),
-            fields: vec![],
-            passage: None,
-            source_fingerprint: local.navigation.source_fingerprint.clone(),
-        })
+        .record_detail_at(unranked_owned_request(&local.navigation))
         .unwrap();
     assert_eq!(selected.record.title, "Caster");
     assert_eq!(selected.presentation.identity.title, "Local Fireball");
@@ -852,19 +812,7 @@ fn selected_local_spell_and_casting_entry_keep_customization_and_typed_associati
     let entry = &a.activities.value.as_ref().unwrap()[0];
     let selected = f
         .worker
-        .record_detail_at(RecordDetailRequest {
-            include_character_sheet: false,
-            include_similarity_family: false,
-            include_build_choices: false,
-            include_section_rendering: false,
-            expected_artifact_generation: None,
-            spell_rank: None,
-            record_key: entry.navigation.record_key.clone(),
-            owners: entry.navigation.owners.clone(),
-            fields: vec![],
-            passage: None,
-            source_fingerprint: entry.navigation.source_fingerprint.clone(),
-        })
+        .record_detail_at(unranked_owned_request(&entry.navigation))
         .unwrap();
     let RecordBodyView::Activity(entry) = selected.presentation.body else {
         panic!("owned casting entry");
@@ -1007,7 +955,7 @@ fn hazard_save_omission_requires_the_complete_known_zero_blank_detail_shape() {
             json!({"_id":"aaaaaaaaaaaaaaaa","type":"hazard","system":system}),
         );
         let node = SourceQueryView::new(input.record.source(), "hazards", "").source;
-        assert_eq!(hazard_show_saves(node), expected);
+        assert_eq!(hazard_show_saves(node), expected, "{system}");
         let actor = actor::authored_actor(&input.record, node, "fixture", None);
         for (name, fact) in [
             ("fortitude", actor.saves.fortitude),
@@ -1018,6 +966,8 @@ fn hazard_save_omission_requires_the_complete_known_zero_blank_detail_shape() {
                 assert_eq!(fact.state, QueryFieldState::NotApplicable, "{name}");
             } else if let Some(value) = system["saves"][name]["value"].as_number() {
                 assert_eq!(fact.value.as_ref(), Some(value), "{name}");
+            } else {
+                assert_eq!(fact.state, QueryFieldState::Invalid, "{name}");
             }
         }
     }
@@ -1026,17 +976,11 @@ fn hazard_save_omission_requires_the_complete_known_zero_blank_detail_shape() {
 #[test]
 fn encounter_save_adjustments_restore_an_omitted_legacy_hazard_block() {
     use crate::encounters::mechanics::{StatBlockView, StatValueView};
-    let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(prepare_source_fixture(
-            vec![record(
-                "hazards",
-                "Actor",
-                json!({"_id":"aaaaaaaaaaaaaaaa","name":"Haunt","type":"hazard","system":{"attributes":{"hp":{"max":0},"ac":{"value":0}},"saves":{"fortitude":{"value":0,"saveDetail":""},"reflex":{"value":0,"saveDetail":""},"will":{"value":0,"saveDetail":""}}}}),
-            )],
-            false,
-        ).unwrap())
-    });
-    let fixture = fixture_worker_with_executor(executor);
+    let fixture = reader_with(vec![record(
+        "hazards",
+        "Actor",
+        json!({"_id":"aaaaaaaaaaaaaaaa","name":"Haunt","type":"hazard","system":{"attributes":{"hp":{"max":0},"ac":{"value":0}},"saves":{"fortitude":{"value":0,"saveDetail":""},"reflex":{"value":0,"saveDetail":""},"will":{"value":0,"saveDetail":""}}}}),
+    )]);
     let detail = fixture
         .worker
         .record_detail("hazards:aaaaaaaaaaaaaaaa")
@@ -1096,31 +1040,25 @@ fn encounter_save_adjustments_restore_an_omitted_legacy_hazard_block() {
 #[test]
 fn hazard_readouts_follow_effective_and_unresolved_participant_statistics() {
     use crate::encounters::mechanics::{StatBlockView, StatValueView, StatisticTarget};
-    let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-        Ok(prepare_source_fixture(
-            vec![
-                record(
-                    "hazards",
-                    "Actor",
-                    json!({"_id":"aaaaaaaaaaaaaaaa","name":"Trap","type":"hazard","system":{"attributes":{"hp":{"max":25},"stealth":{"value":8}}}}),
-                ),
-                record(
-                    "hazards",
-                    "Actor",
-                    json!({
-                        "_id":"bbbbbbbbbbbbbbbb","name":"Haunt","type":"hazard",
-                        "system":{
-                            "attributes":{"hp":{"max":0},"ac":{"value":null},"stealth":{"value":null}},
-                            "saves":{"fortitude":{"value":null},"reflex":{"value":0},"will":{"value":9}},
-                            "details":{"isComplex":true}
-                        }
-                    }),
-                ),
-            ],
-            false,
-        ).unwrap())
-    });
-    let fixture = fixture_worker_with_executor(executor);
+    let fixture = reader_with(vec![
+        record(
+            "hazards",
+            "Actor",
+            json!({"_id":"aaaaaaaaaaaaaaaa","name":"Trap","type":"hazard","system":{"attributes":{"hp":{"max":25},"stealth":{"value":8}}}}),
+        ),
+        record(
+            "hazards",
+            "Actor",
+            json!({
+                "_id":"bbbbbbbbbbbbbbbb","name":"Haunt","type":"hazard",
+                "system":{
+                    "attributes":{"hp":{"max":0},"ac":{"value":null},"stealth":{"value":null}},
+                    "saves":{"fortitude":{"value":null},"reflex":{"value":0},"will":{"value":9}},
+                    "details":{"isComplex":true}
+                }
+            }),
+        ),
+    ]);
     let absent = fixture
         .worker
         .record_detail("hazards:bbbbbbbbbbbbbbbb")
@@ -1129,6 +1067,10 @@ fn hazard_readouts_follow_effective_and_unresolved_participant_statistics() {
         panic!("hazard")
     };
     assert_eq!(absent.defense_block.value, Some(false));
+    assert_eq!(
+        absent.broken_threshold.state,
+        QueryFieldState::NotApplicable
+    );
     assert_eq!(absent.actor.armor_class.state, QueryFieldState::Null);
     assert_eq!(absent.stealth.state, QueryFieldState::NotApplicable);
     assert_eq!(absent.detection_dc.state, QueryFieldState::NotApplicable);
@@ -1206,33 +1148,19 @@ fn hazard_readouts_follow_effective_and_unresolved_participant_statistics() {
 fn selected_duplicate_casting_entry_does_not_guess_members_and_rejects_stale_owner() {
     let entry = json!({"_id":"eeeeeeeeeeeeeeee","type":"spellcastingEntry","name":"Duplicate entry","system":{"spelldc":{"dc":25,"value":15}}});
     let source = json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster","items":[entry.clone(),entry,{"_id":"ssssssssssssssss","type":"spell","name":"Unresolved local spell","system":{"level":{"value":2},"location":{"value":"eeeeeeeeeeeeeeee"}}}]});
-    let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-        Ok(prepare_source_fixture(
-            vec![record("actors", "Actor", source.clone())],
-            false,
-        )?)
-    });
-    let fixture = fixture_worker_with_executor(executor);
+    let fixture = reader_with(vec![record("actors", "Actor", source)]);
     let root = fixture
         .worker
         .record_detail("actors:aaaaaaaaaaaaaaaa")
         .unwrap();
     let activities = actor(&root.presentation).activities.value.as_ref().unwrap();
+    assert_eq!(
+        activities[2].association.value.as_deref(),
+        Some("eeeeeeeeeeeeeeee")
+    );
     assert!(activities[2].casting_entry.is_none());
     let navigation = &activities[0].navigation;
-    let request = RecordDetailRequest {
-        include_character_sheet: false,
-        include_similarity_family: false,
-        include_build_choices: false,
-        include_section_rendering: false,
-        expected_artifact_generation: None,
-        spell_rank: None,
-        record_key: navigation.record_key.clone(),
-        owners: navigation.owners.clone(),
-        fields: vec![],
-        passage: None,
-        source_fingerprint: navigation.source_fingerprint.clone(),
-    };
+    let request = unranked_owned_request(navigation);
     assert!(request.source_fingerprint.is_some());
     let selected = fixture.worker.record_detail_at(request.clone()).unwrap();
     let RecordBodyView::Activity(entry) = selected.presentation.body else {
@@ -1248,16 +1176,18 @@ fn selected_duplicate_casting_entry_does_not_guess_members_and_rejects_stale_own
             .is_empty()
     );
     let stale = RecordDetailRequest {
-        include_character_sheet: false,
-        include_similarity_family: false,
-        include_build_choices: false,
-        include_section_rendering: false,
-        expected_artifact_generation: None,
-        spell_rank: None,
         source_fingerprint: Some("previous-snapshot".into()),
         ..request
     };
-    assert!(fixture.worker.record_detail_at(stale).is_err());
+    assert_eq!(
+        fixture
+            .worker
+            .record_detail_at(stale)
+            .unwrap_err()
+            .into_app_error()
+            .code,
+        AppErrorCode::InvalidRequest
+    );
 }
 
 #[test]
@@ -1312,35 +1242,18 @@ fn reference_details_flag_agrees_with_actual_selected_spell_and_physical_dispatc
         {"_id":"cccccccccccccccc","type":"weapon","name":"Staff","system":{"description":{"value":""}}},
         {"_id":"dddddddddddddddd","type":"spell","name":"Spell","system":{"description":{"value":""},"level":{"value":1}}}
     ]});
-    let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-        Ok(prepare_source_fixture(
-            vec![record("actors", "Actor", source.clone())],
-            false,
-        )?)
-    });
-    let f = fixture_worker_with_executor(executor);
+    let f = reader_with(vec![record("actors", "Actor", source)]);
     let parent = f.worker.record_detail("actors:aaaaaaaaaaaaaaaa").unwrap();
     let activities = actor(&parent.presentation)
         .activities
         .value
         .as_ref()
         .unwrap();
+    assert_eq!(activities.len(), 3);
     for (index, activity) in activities.iter().enumerate() {
         let selected = f
             .worker
-            .record_detail_at(RecordDetailRequest {
-                include_character_sheet: false,
-                include_similarity_family: false,
-                include_build_choices: false,
-                include_section_rendering: false,
-                expected_artifact_generation: None,
-                spell_rank: None,
-                record_key: activity.navigation.record_key.clone(),
-                owners: activity.navigation.owners.clone(),
-                fields: vec![],
-                passage: None,
-                source_fingerprint: activity.navigation.source_fingerprint.clone(),
-            })
+            .record_detail_at(unranked_owned_request(&activity.navigation))
             .unwrap();
         match (index, selected.presentation.body) {
             (0, RecordBodyView::Activity(summary)) => {
@@ -1363,16 +1276,7 @@ fn heightened_identity_uses_effective_traits_without_rewriting_source() {
             "3":{"traits":{"value":["cold","secret"],"rarity":"rare"},"range":{"value":"60 feet"}}
         }}
     }});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![record("spells", "Item", source.clone())],
-                false,
-            )?)
-        },
-    ));
+    let f = reader_with(vec![record("spells", "Item", source)]);
     let projected = f
         .worker
         .record_detail_at(RecordDetailRequest {
@@ -1451,16 +1355,7 @@ fn unsupported_heightening_is_visible_and_does_not_claim_effective_rank() {
         let source = json!({"_id":"aaaaaaaaaaaaaaaa","type":"spell","name":"Spell","system":{
             "level":{"value":1},"area":{"type":"burst","value":10},"heightening":heightening
         }});
-        let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-            1,
-            16,
-            move || {
-                Ok(prepare_source_fixture(
-                    vec![record("spells", "Item", source.clone())],
-                    false,
-                )?)
-            },
-        ));
+        let f = reader_with(vec![record("spells", "Item", source)]);
         let projected = f
             .worker
             .record_detail_at(RecordDetailRequest {
@@ -1776,30 +1671,21 @@ fn reference_optional_actor_facts_keep_missing_null_invalid_and_zero_distinct() 
 
 #[test]
 fn reference_self_effect_navigation_survives_storage_and_selected_activity_reading() {
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "actors",
-                        "Actor",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","items":[
-                            {"_id":"cccccccccccccccc","type":"action","name":"Ward","system":{"selfEffect":{"name":"Ward effect","uuid":"Compendium.pf2e.effects.Item.bbbbbbbbbbbbbbbb"}}},
-                            {"_id":"dddddddddddddddd","type":"melee","system":{"attackEffects":{"value":["unresolved-poison"]}}}
-                        ]}),
-                    ),
-                    record(
-                        "effects",
-                        "Item",
-                        json!({"_id":"bbbbbbbbbbbbbbbb","type":"effect","name":"Effect: Ward"}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = reader_with(vec![
+        record(
+            "actors",
+            "Actor",
+            json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","items":[
+                {"_id":"cccccccccccccccc","type":"action","name":"Ward","system":{"selfEffect":{"name":"Ward effect","uuid":"Compendium.pf2e.effects.Item.bbbbbbbbbbbbbbbb"}}},
+                {"_id":"dddddddddddddddd","type":"melee","system":{"attackEffects":{"value":["unresolved-poison"]}}}
+            ]}),
+        ),
+        record(
+            "effects",
+            "Item",
+            json!({"_id":"bbbbbbbbbbbbbbbb","type":"effect","name":"Effect: Ward"}),
+        ),
+    ]);
     let detail = f.worker.record_detail("actors:aaaaaaaaaaaaaaaa").unwrap();
     let activities = actor(&detail.presentation)
         .activities
@@ -1818,21 +1704,14 @@ fn reference_self_effect_navigation_survives_storage_and_selected_activity_readi
             .as_deref(),
         Some("unresolved-poison")
     );
+    assert!(
+        activities[1].strike_effects.value.as_ref().unwrap()[0]
+            .navigation
+            .is_none()
+    );
     let selected = f
         .worker
-        .record_detail_at(atlas_app_model::RecordDetailRequest {
-            include_character_sheet: false,
-            include_similarity_family: false,
-            include_build_choices: false,
-            include_section_rendering: false,
-            expected_artifact_generation: None,
-            record_key: "actors:aaaaaaaaaaaaaaaa".into(),
-            owners: activities[0].navigation.owners.clone(),
-            spell_rank: None,
-            fields: vec![],
-            passage: None,
-            source_fingerprint: activities[0].navigation.source_fingerprint.clone(),
-        })
+        .record_detail_at(unranked_owned_request(&activities[0].navigation))
         .unwrap();
     let RecordBodyView::Activity(selected) = selected.presentation.body else {
         panic!("activity")
@@ -1854,25 +1733,16 @@ fn spell_subtype_labels_match_root_and_embedded_records_at_selected_ranks() {
     let focus = json!({"_id":"ffffffffffffffff","name":"Lay on Hands","type":"spell","system":{
         "level":{"value":1},"traits":{"value":["champion","focus"],"traditions":[]},"ritual":null
     }});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record("spells", "Item", ritual.clone()),
-                    record("spells", "Item", cantrip.clone()),
-                    record("spells", "Item", focus.clone()),
-                    record(
-                        "actors",
-                        "Actor",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster","items":[ritual,cantrip,focus]}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = reader_with(vec![
+        record("spells", "Item", ritual.clone()),
+        record("spells", "Item", cantrip.clone()),
+        record("spells", "Item", focus.clone()),
+        record(
+            "actors",
+            "Actor",
+            json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Caster","items":[ritual,cantrip,focus]}),
+        ),
+    ]);
     for (id, root_kind, label, base_rank) in [
         ("ssssssssssssssss", "ritual", "Ritual", 5),
         ("cccccccccccccccc", "cantrip", "Cantrip", 3),
@@ -1945,6 +1815,10 @@ fn ritual_casting_preserves_compound_checks_zero_casters_and_unavailability() {
         let view = spell::authored_spell(source);
         assert_eq!(view.ritual.state, expected);
         assert_eq!(view.counteraction.value, Some(true));
+        assert_eq!(
+            view.ritual.value.is_some(),
+            expected == QueryFieldState::Value
+        );
         if let Some(ritual) = view.ritual.value {
             assert_eq!(
                 ritual.primary_check.value.as_deref(),
@@ -2030,30 +1904,21 @@ fn feat_prerequisites_preserve_alternatives_and_missing_members() {
 
 #[test]
 fn rich_prerequisites_are_prepared_attributed_and_keep_unavailable_entries() {
-    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "feats",
-                        "Item",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","name":"Prerequisite test","type":"feat","system":{"prerequisites":{"value":[
-                            {"value":"@UUID[Compendium.pf2e.feats.Item.bbbbbbbbbbbbbbbb]{Battle Medicine} or trained in Medicine"},
-                            {"value":"<script>bad()</script><strong>expert</strong> in Medicine"}, {}, {"value":null}, {"value":42}, {"value":""}
-                        ]}}}),
-                    ),
-                    record(
-                        "feats",
-                        "Item",
-                        json!({"_id":"bbbbbbbbbbbbbbbb","name":"Battle Medicine","type":"feat","system":{}}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let fixture = reader_with(vec![
+        record(
+            "feats",
+            "Item",
+            json!({"_id":"aaaaaaaaaaaaaaaa","name":"Prerequisite test","type":"feat","system":{"prerequisites":{"value":[
+                {"value":"@UUID[Compendium.pf2e.feats.Item.bbbbbbbbbbbbbbbb]{Battle Medicine} or trained in Medicine"},
+                {"value":"<script>bad()</script><strong>expert</strong> in Medicine"}, {}, {"value":null}, {"value":42}, {"value":""}
+            ]}}}),
+        ),
+        record(
+            "feats",
+            "Item",
+            json!({"_id":"bbbbbbbbbbbbbbbb","name":"Battle Medicine","type":"feat","system":{}}),
+        ),
+    ]);
     let detail = fixture
         .worker
         .record_detail("feats:aaaaaaaaaaaaaaaa")
@@ -2078,10 +1943,12 @@ fn rich_prerequisites_are_prepared_attributed_and_keep_unavailable_entries() {
     assert!(html.contains("or trained in Medicine"));
     assert!(!html.contains("@UUID"));
     assert!(detail.relationships.iter().any(|r| {
-        r.destination
-            .record_target()
-            .is_some_and(|t| t.record_key == "feats:bbbbbbbbbbbbbbbb")
+        r.source == fields[0].locator
+            && r.destination
+                .record_target()
+                .is_some_and(|t| t.record_key == "feats:bbbbbbbbbbbbbbbb")
     }));
+    assert!(matches!(&fields[5].body, PreparedFieldBodyView::Html { html, .. } if html.is_empty()));
     let PreparedFieldBodyView::Html { html, .. } = &fields[1].body else {
         panic!("prepared HTML")
     };
@@ -2100,29 +1967,28 @@ fn rich_prerequisites_are_prepared_attributed_and_keep_unavailable_entries() {
 
 #[test]
 fn journal_page_collections_distinguish_empty_missing_null_and_invalid() {
-    for (pages, expected) in [
+    let cases = [
         (Some(json!([])), QueryFieldState::Value),
         (None, QueryFieldState::Missing),
         (Some(json!(null)), QueryFieldState::Null),
         (Some(json!(42)), QueryFieldState::Invalid),
-    ] {
-        let mut journal = json!({"_id":"aaaaaaaaaaaaaaaa","name":"Journal"});
-        if let Some(pages) = pages {
-            journal["pages"] = pages;
-        }
-        let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-            1,
-            16,
-            move || {
-                Ok(prepare_source_fixture(
-                    vec![record("journals", "JournalEntry", journal.clone())],
-                    false,
-                )?)
-            },
-        ));
+    ];
+    let records = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (pages, _))| {
+            let mut journal = json!({"_id":format!("{i:016}"),"name":"Journal"});
+            if let Some(pages) = pages {
+                journal["pages"] = pages.clone();
+            }
+            record("journals", "JournalEntry", journal)
+        })
+        .collect();
+    let fixture = reader_with(records);
+    for (i, (_, expected)) in cases.into_iter().enumerate() {
         let detail = fixture
             .worker
-            .record_detail("journals:aaaaaaaaaaaaaaaa")
+            .record_detail(&format!("journals:{i:016}"))
             .unwrap();
         let RecordBodyView::Journal(view) = detail.presentation.body else {
             panic!("journal")
@@ -2136,32 +2002,23 @@ fn journal_page_collections_distinguish_empty_missing_null_and_invalid() {
 
 #[test]
 fn unavailable_prerequisite_collections_remain_visible_in_selected_reference() {
-    for (prerequisites, expected) in [
+    let cases = [
         (None, QueryFieldState::Missing),
         (Some(json!(null)), QueryFieldState::Null),
         (Some(json!({"value":42})), QueryFieldState::Invalid),
-    ] {
+    ];
+    let records = cases.iter().enumerate().map(|(i,(prerequisites,_))| {
         let mut system = json!({});
         if let Some(value) = prerequisites {
-            system["prerequisites"] = value;
+            system["prerequisites"] = value.clone();
         }
-        let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-            1,
-            16,
-            move || {
-                Ok(prepare_source_fixture(
-                    vec![record(
-                        "feats",
-                        "Item",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","type":"feat","name":"Unavailable requirements","system":system}),
-                    )],
-                    false,
-                )?)
-            },
-        ));
+        record("feats", "Item", json!({"_id":format!("{i:016}"),"type":"feat","name":"Unavailable requirements","system":system}))
+    }).collect();
+    let fixture = reader_with(records);
+    for (i, (_, expected)) in cases.into_iter().enumerate() {
         let detail = fixture
             .worker
-            .record_detail("feats:aaaaaaaaaaaaaaaa")
+            .record_detail(&format!("feats:{i:016}"))
             .unwrap();
         let field = detail
             .presentation
@@ -2229,51 +2086,40 @@ fn empty_scroll_has_no_invented_spell_link() {
     else {
         panic!("consumable")
     };
-    assert!(
-        consumable_spell(&input.record, source, &[], "fingerprint")
-            .value
-            .is_none()
-    );
+    let spell = consumable_spell(&input.record, source, &[], "fingerprint");
+    assert_eq!(spell.state, QueryFieldState::Null);
+    assert!(spell.value.is_none());
 }
 
 #[test]
 fn selected_kind_labels_describe_documents_without_changing_source_identifiers() {
-    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "actors",
-                        "Actor",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","name":"Owner","type":"npc","system":{"details":{"level":{"value":4}}},"items":[
-                            {"_id":"bbbbbbbbbbbbbbbb","name":"Tool","type":"equipment","system":{"level":{"value":0}}},
-                            {"_id":"cccccccccccccccc","name":"Activity","type":"action"},
-                            {"_id":"dddddddddddddddd","name":"Casting","type":"spellcastingEntry"},
-                            {"_id":"eeeeeeeeeeeeeeee","name":"Campaign feature","type":"campaignFeature"}
-                        ]}),
-                    ),
-                    record(
-                        "tables",
-                        "RollTable",
-                        json!({"_id":"ffffffffffffffff","name":"Table","formula":"1d1","results":[{"_id":"gggggggggggggggg","type":"text","description":"Result","range":[1,1]}]}),
-                    ),
-                    record(
-                        "journals",
-                        "JournalEntry",
-                        json!({"_id":"hhhhhhhhhhhhhhhh","name":"Journal","pages":[{"_id":"iiiiiiiiiiiiiiii","name":"Document","type":"pdf","src":"manual.pdf"}]}),
-                    ),
-                    record(
-                        "features",
-                        "Item",
-                        json!({"_id":"jjjjjjjjjjjjjjjj","name":"Feature","type":"campaignFeature"}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let fixture = reader_with(vec![
+        record(
+            "actors",
+            "Actor",
+            json!({"_id":"aaaaaaaaaaaaaaaa","name":"Owner","type":"npc","system":{"details":{"level":{"value":4}}},"items":[
+                {"_id":"bbbbbbbbbbbbbbbb","name":"Tool","type":"equipment","system":{"level":{"value":0}}},
+                {"_id":"cccccccccccccccc","name":"Activity","type":"action"},
+                {"_id":"dddddddddddddddd","name":"Casting","type":"spellcastingEntry"},
+                {"_id":"eeeeeeeeeeeeeeee","name":"Campaign feature","type":"campaignFeature"}
+            ]}),
+        ),
+        record(
+            "tables",
+            "RollTable",
+            json!({"_id":"ffffffffffffffff","name":"Table","formula":"1d1","results":[{"_id":"gggggggggggggggg","type":"text","description":"Result","range":[1,1]}]}),
+        ),
+        record(
+            "journals",
+            "JournalEntry",
+            json!({"_id":"hhhhhhhhhhhhhhhh","name":"Journal","pages":[{"_id":"iiiiiiiiiiiiiiii","name":"Document","type":"pdf","src":"manual.pdf"}]}),
+        ),
+        record(
+            "features",
+            "Item",
+            json!({"_id":"jjjjjjjjjjjjjjjj","name":"Feature","type":"campaignFeature"}),
+        ),
+    ]);
     for (key, kind, source_type, label) in [
         (
             "actors:aaaaaaaaaaaaaaaa",
@@ -2533,43 +2379,34 @@ fn class_reference_combines_feature_levels_and_elective_schedules() {
 
 #[test]
 fn modified_gunslinger_keeps_authored_weapon_training_and_omits_canonical_feat_search() {
-    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            let rules: Vec<_> = ["simple", "martial", "advanced"]
-                .into_iter()
-                .map(|category| {
-                    json!({
-                        "key":"MartialProficiency",
-                        "definition":[format!("item:category:{category}"), {
-                            "or":["item:group:firearm","item:group:crossbow"]
-                        }],
-                        "value":1
-                    })
-                })
-                .collect();
-            Ok(prepare_source_fixture(
-                vec![record(
-                    "classes",
-                    "Item",
-                    json!({
-                        "_id":"Z9li154CPNmun29Q",
-                        "name":"Gunslinger",
-                        "type":"class",
-                        "system":{
-                            "description":{"value":"<p>Modified class.</p>"},
-                            "attacks":{"other":{"name":"Simple Firearms, Martial Firearms","rank":2}},
-                            "classFeatLevels":{"value":[2]},
-                            "skillFeatLevels":{"value":[2]},
-                            "rules":rules
-                        }
-                    }),
-                )],
-                false,
-            )?)
-        },
-    ));
+    let rules: Vec<_> = ["simple", "martial", "advanced"]
+        .into_iter()
+        .map(|category| {
+            json!({
+                "key":"MartialProficiency",
+                "definition":[format!("item:category:{category}"), {
+                    "or":["item:group:firearm","item:group:crossbow"]
+                }],
+                "value":1
+            })
+        })
+        .collect();
+    let fixture = reader_with(vec![record(
+        "classes",
+        "Item",
+        json!({
+            "_id":"Z9li154CPNmun29Q",
+            "name":"Gunslinger",
+            "type":"class",
+            "system":{
+                "description":{"value":"<p>Modified class.</p>"},
+                "attacks":{"other":{"name":"Simple Firearms, Martial Firearms","rank":2}},
+                "classFeatLevels":{"value":[2]},
+                "skillFeatLevels":{"value":[2]},
+                "rules":rules
+            }
+        }),
+    )]);
     let detail = fixture
         .worker
         .record_detail("classes:Z9li154CPNmun29Q")
@@ -2733,19 +2570,10 @@ fn creature_reading_preserves_supplied_movement_languages_and_exact_owned_effect
     ]});
     let pc = json!({"_id":"bbbbbbbbbbbbbbbb","type":"character","name":"Character",
       "system":{"details":{"languages":{"value":["aklo","common"]}}}});
-    let f = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        move || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record("actors", "Actor", npc.clone()),
-                    record("actors", "Actor", pc.clone()),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let f = reader_with(vec![
+        record("actors", "Actor", npc),
+        record("actors", "Actor", pc),
+    ]);
     let detail = f.worker.record_detail("actors:aaaaaaaaaaaaaaaa").unwrap();
     let RecordBodyView::Creature(actor) = &detail.presentation.body else {
         panic!("actor")
@@ -2795,19 +2623,7 @@ fn creature_reading_preserves_supplied_movement_languages_and_exact_owned_effect
     assert!(effects[2].navigation.is_none());
     let selected = f
         .worker
-        .record_detail_at(RecordDetailRequest {
-            include_character_sheet: false,
-            include_similarity_family: false,
-            include_build_choices: false,
-            include_section_rendering: false,
-            expected_artifact_generation: None,
-            record_key: "actors:aaaaaaaaaaaaaaaa".into(),
-            owners: activities[7].navigation.owners.clone(),
-            spell_rank: None,
-            fields: vec![],
-            passage: None,
-            source_fingerprint: activities[7].navigation.source_fingerprint.clone(),
-        })
+        .record_detail_at(unranked_owned_request(&activities[7].navigation))
         .unwrap();
     let RecordBodyView::Activity(strike) = selected.presentation.body else {
         panic!("strike")
@@ -2887,11 +2703,12 @@ fn parity_consumable_details_keep_meaningful_intrinsic_facts() {
     assert_eq!(view.hardness.value, Some(3.into()));
     assert_eq!(view.auto_destroy.value, Some(false));
     assert_eq!(view.source_uses.value, Some(2.into()));
+    assert_eq!(view.maximum_uses.value, Some(3.into()));
 }
 
 #[test]
 fn embedded_publication_edition_uses_its_own_source_metadata() {
-    for (publication, expected) in [
+    let cases = [
         (
             json!({"remaster":false}),
             Some(atlas_app_model::RecordEditionView::Legacy),
@@ -2903,18 +2720,23 @@ fn embedded_publication_edition_uses_its_own_source_metadata() {
         (json!({}), None),
         (json!({"remaster":null}), None),
         (json!({"remaster":"true"}), None),
-    ] {
-        let source = json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","name":"Actor",
-            "system":{"details":{"publication":{"remaster":true}}},
-            "items":[{"_id":"bbbbbbbbbbbbbbbb","name":"Local action","type":"action",
-                "system":{"publication":publication,"description":{"value":"<p>Action.</p>"}}}]});
-        let executor = RetrievalExecutor::from_test_fixture_factory(1, 16, move || {
-            Ok(prepare_source_fixture(
-                vec![record("actors", "Actor", source.clone())],
-                false,
-            )?)
-        });
-        let f = fixture_worker_with_executor(executor);
+    ];
+    let records = cases
+        .iter()
+        .enumerate()
+        .map(|(i, (publication, _))| {
+            record(
+                "actors",
+                "Actor",
+                json!({"_id":format!("{i:016}"),"type":"npc","name":"Actor",
+                    "system":{"details":{"publication":{"remaster":true}}},
+                    "items":[{"_id":"bbbbbbbbbbbbbbbb","name":"Local action","type":"action",
+                        "system":{"publication":publication,"description":{"value":"<p>Action.</p>"}}}]}),
+            )
+        })
+        .collect();
+    let f = reader_with(records);
+    for (i, (_, expected)) in cases.into_iter().enumerate() {
         let selected = f
             .worker
             .record_detail_at(RecordDetailRequest {
@@ -2924,7 +2746,7 @@ fn embedded_publication_edition_uses_its_own_source_metadata() {
                 include_section_rendering: false,
                 expected_artifact_generation: None,
                 spell_rank: None,
-                record_key: "actors:aaaaaaaaaaaaaaaa".into(),
+                record_key: format!("actors:{i:016}"),
                 owners: vec![OwnedContentLocator {
                     collection: "/items".into(),
                     identity: atlas_domain::OwnedContentIdentity::Stable("bbbbbbbbbbbbbbbb".into()),
@@ -2948,9 +2770,7 @@ fn embedded_publication_edition_uses_its_own_source_metadata() {
 
 #[test]
 fn strike_effect_links_use_owned_items_before_the_exact_glossary() {
-    use atlas_search::test_support::{
-        ReferencePreparation, hash, input, prepare_input_fixture, reference_inventory_identity,
-    };
+    use atlas_search::test_support::{input, prepare_input_fixture};
     const GLOSSARY: &str = "bestiary-ability-glossary-srd";
     const ACTOR: &str = "actors:actor00000000001";
     let worker = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
@@ -3000,17 +2820,8 @@ fn strike_effect_links_use_owned_items_before_the_exact_glossary() {
                 ));
             }
             let mut data = input(records, false);
-            let (expected_entry_count, entry_keys_sha256) =
-                reference_inventory_identity(std::iter::empty())?;
-            data.context.reference_preparation = Some(ReferencePreparation {
-                source_package: Some("pf2e".into()),
-                pack_systems: Default::default(),
-                recipe: "test".into(),
-                input_hash: hash(b"test"),
-                coverage: atlas_search::ReferenceCoverage::Complete,
-                expected_entry_count,
-                entry_keys_sha256,
-            });
+            data.context.reference_preparation =
+                Some(crate::test_support::pf2e_preparation(b"test", &[]));
             Ok(prepare_input_fixture(data)?)
         },
     ));
@@ -3072,19 +2883,7 @@ fn strike_effect_links_use_owned_items_before_the_exact_glossary() {
     assert!(effects[3].navigation.as_ref().unwrap().owners.is_empty());
     let selected = worker
         .worker
-        .record_detail_at(RecordDetailRequest {
-            include_character_sheet: false,
-            include_similarity_family: false,
-            include_build_choices: false,
-            include_section_rendering: false,
-            expected_artifact_generation: None,
-            record_key: ACTOR.into(),
-            owners: strike.navigation.owners.clone(),
-            spell_rank: None,
-            fields: vec![],
-            passage: None,
-            source_fingerprint: strike.navigation.source_fingerprint.clone(),
-        })
+        .record_detail_at(unranked_owned_request(&strike.navigation))
         .unwrap();
     let RecordBodyView::Activity(selected) = selected.presentation.body else {
         panic!("expected selected strike");
@@ -3171,36 +2970,27 @@ fn journal_outline_groups_in_authored_order_without_readdressing_ordinal_pages()
 
 #[test]
 fn sole_journal_page_reuses_the_exact_read_and_keeps_root_ownership() {
-    let fixture = fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(
-        1,
-        16,
-        || {
-            Ok(prepare_source_fixture(
-                vec![
-                    record(
-                        "journals",
-                        "JournalEntry",
-                        json!({"_id":"aaaaaaaaaaaaaaaa","name":"Card","pages":[
-                            {"name":"Card","type":"text","title":{"show":false,"level":1},"text":{"format":1,"content":"<h1>Outcome</h1><p>@UUID[Compendium.pf2e.actions.Item.bbbbbbbbbbbbbbbb]</p>"}}
-                        ]}),
-                    ),
-                    record(
-                        "actions",
-                        "Item",
-                        json!({"_id":"bbbbbbbbbbbbbbbb","name":"An Action","type":"action"}),
-                    ),
-                    record(
-                        "journals",
-                        "JournalEntry",
-                        json!({"_id":"cccccccccccccccc","name":"Art","pages":[
-                            {"_id":"dddddddddddddddd", "name":"Painting","type":"image","image":{"caption":"Landscape"},"src":"paint.webp"}
-                        ]}),
-                    ),
-                ],
-                false,
-            )?)
-        },
-    ));
+    let fixture = reader_with(vec![
+        record(
+            "journals",
+            "JournalEntry",
+            json!({"_id":"aaaaaaaaaaaaaaaa","name":"Card","pages":[
+                {"name":"Card","type":"text","title":{"show":false,"level":1},"text":{"format":1,"content":"<h1>Outcome</h1><p>@UUID[Compendium.pf2e.actions.Item.bbbbbbbbbbbbbbbb]</p>"}}
+            ]}),
+        ),
+        record(
+            "actions",
+            "Item",
+            json!({"_id":"bbbbbbbbbbbbbbbb","name":"An Action","type":"action"}),
+        ),
+        record(
+            "journals",
+            "JournalEntry",
+            json!({"_id":"cccccccccccccccc","name":"Art","pages":[
+                {"_id":"dddddddddddddddd", "name":"Painting","type":"image","image":{"caption":"Landscape"},"src":"paint.webp"}
+            ]}),
+        ),
+    ]);
     let request: RecordDetailRequest = serde_json::from_value(
         json!({"record_key":"journals:aaaaaaaaaaaaaaaa","include_section_rendering":true}),
     )
@@ -3286,37 +3076,33 @@ fn sole_journal_page_reuses_the_exact_read_and_keeps_root_ownership() {
 
 #[test]
 fn creature_identification_shows_known_dc_or_skills_and_excludes_other_actors() {
-    let f =
-        fixture_worker_with_executor(RetrievalExecutor::from_test_fixture_factory(1, 16, || {
-            Ok(prepare_source_fixture(
-                [
-                    (
-                        "recallbrainchild",
-                        "npc",
-                        json!({"rarity":"rare","value":["illusion","mental"]}),
-                    ),
-                    ("recallnorarity01", "npc", json!({"value":["construct"]})),
-                    (
-                        "recallcharacter1",
-                        "character",
-                        json!({"rarity":"common","value":["humanoid"]}),
-                    ),
-                ]
-                .into_iter()
-                .map(|(id, kind, traits)| {
-                    record(
-                        "actors",
-                        "Actor",
-                        json!({"_id":id,"name":id,"type":kind,"system":{
-                            "details":{"level":{"value":11}},
-                            "traits":traits
-                        }}),
-                    )
-                })
-                .collect(),
-                false,
-            )?)
-        }));
+    let f = reader_with(
+        [
+            (
+                "recallbrainchild",
+                "npc",
+                json!({"rarity":"rare","value":["illusion","mental"]}),
+            ),
+            ("recallnorarity01", "npc", json!({"value":["construct"]})),
+            (
+                "recallcharacter1",
+                "character",
+                json!({"rarity":"common","value":["humanoid"]}),
+            ),
+        ]
+        .into_iter()
+        .map(|(id, kind, traits)| {
+            record(
+                "actors",
+                "Actor",
+                json!({"_id":id,"name":id,"type":kind,"system":{
+                    "details":{"level":{"value":11}},
+                    "traits":traits
+                }}),
+            )
+        })
+        .collect(),
+    );
     let detail = f.worker.record_detail("actors:recallbrainchild").unwrap();
     let recall = actor(&detail.presentation)
         .recall_knowledge
@@ -3330,7 +3116,14 @@ fn creature_identification_shows_known_dc_or_skills_and_excludes_other_actors() 
         .recall_knowledge
         .as_ref()
         .unwrap();
-    assert_eq!(recall.skills.len(), 2);
+    assert_eq!(
+        recall
+            .skills
+            .iter()
+            .map(|v| v.value.as_str())
+            .collect::<Vec<_>>(),
+        ["arcana", "crafting"]
+    );
     assert!(recall.dc.is_none());
 
     let detail = f.worker.record_detail("actors:recallcharacter1").unwrap();

@@ -573,6 +573,13 @@ mod previous_semantic_tests {
         )
         .unwrap();
         drop(c);
+        let error = crate::validate_artifact(&path).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("native vector length or checksum mismatch"),
+            "{error}"
+        );
         publish_input(&path, &input).unwrap();
         crate::validate_artifact(&path).unwrap();
         let c = Connection::open(&path).unwrap();
@@ -599,6 +606,13 @@ mod previous_semantic_tests {
         )
         .unwrap();
         drop(c);
+        let error = crate::validate_artifact(&path).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("native vector length or checksum mismatch"),
+            "{error}"
+        );
         let next = crate::foundation_tests::fixture_with_description(true, "");
         publish_input(&path, &next).unwrap();
         crate::validate_artifact(&path).unwrap();

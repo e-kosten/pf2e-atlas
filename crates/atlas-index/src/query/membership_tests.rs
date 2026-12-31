@@ -235,12 +235,12 @@ fn indexed_membership_keeps_fractional_prices_and_extreme_numeric_affinity() {
         QueryCompare::Gt,
         QueryCompare::Gte,
     ] {
-        for value in [
-            serde_json::json!(-1),
-            serde_json::json!(0),
-            serde_json::json!(0.005),
-            serde_json::json!(90_071_992_547_409.92),
-            serde_json::json!(i64::MAX),
+        for (value, equal_roots) in [
+            (serde_json::json!(-1), vec![]),
+            (serde_json::json!(0), vec![3]),
+            (serde_json::json!(0.005), vec![4]),
+            (serde_json::json!(90_071_992_547_409.92), vec![7]),
+            (serde_json::json!(i64::MAX), vec![]),
         ] {
             let query = validate_query(&QueryPredicate::new(QueryExpression::Compare {
                 field: "physical.unit_price_gp".into(),
@@ -248,11 +248,11 @@ fn indexed_membership_keeps_fractional_prices_and_extreme_numeric_affinity() {
                 value: QueryLiteral::Number(value.as_number().unwrap().clone()),
             }))
             .unwrap();
-            assert_eq!(
-                eligible_result(&db, &query, None),
-                general_result(&db, &query),
-                "{op:?} {value}"
-            );
+            let actual = eligible_result(&db, &query, None);
+            assert_eq!(actual, general_result(&db, &query), "{op:?} {value}");
+            if op == QueryCompare::Eq {
+                assert_eq!(actual, equal_roots, "unit price {value}");
+            }
         }
     }
 }

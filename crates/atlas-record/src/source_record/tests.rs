@@ -162,16 +162,17 @@ fn owned_lookup_checks_sibling_identity_instead_of_choosing_duplicate_ids() {
 }
 
 #[test]
-fn dispatches_all_eight_actor_and_twenty_four_item_families() {
-    for family in [
-        "army",
-        "character",
-        "familiar",
-        "hazard",
-        "loot",
-        "npc",
-        "party",
-        "vehicle",
+fn actor_and_item_families_dispatch_trait_and_rarity_capabilities() {
+    use FieldAvailability::{NotApplicable as NA, Value as V};
+    for (family, expected) in [
+        ("army", V),
+        ("character", NA),
+        ("familiar", NA),
+        ("hazard", V),
+        ("loot", NA),
+        ("npc", V),
+        ("party", NA),
+        ("vehicle", V),
     ] {
         let record = source_record(
             "Actor",
@@ -190,36 +191,35 @@ fn dispatches_all_eight_actor_and_twenty_four_item_families() {
             0
         );
         let query = SourceQueryView::new(record.source(), "test", "Test");
-        let applicable = matches!(family, "army" | "npc" | "hazard" | "vehicle");
-        assert_eq!(query.traits().value().is_some(), applicable);
-        assert_eq!(query.rarity().value().is_some(), applicable);
+        assert_eq!(query.traits().availability(), expected, "{family} traits");
+        assert_eq!(query.rarity().availability(), expected, "{family} rarity");
     }
-    for family in [
-        "action",
-        "affliction",
-        "ammo",
-        "ancestry",
-        "armor",
-        "background",
-        "book",
-        "campaignFeature",
-        "class",
-        "condition",
-        "consumable",
-        "backpack",
-        "deity",
-        "effect",
-        "equipment",
-        "feat",
-        "heritage",
-        "kit",
-        "lore",
-        "melee",
-        "shield",
-        "spell",
-        "spellcastingEntry",
-        "treasure",
-        "weapon",
+    for (family, traits, rarity) in [
+        ("action", V, NA),
+        ("affliction", V, NA),
+        ("ammo", V, V),
+        ("ancestry", V, V),
+        ("armor", V, V),
+        ("background", V, V),
+        ("book", V, V),
+        ("campaignFeature", V, NA),
+        ("class", NA, V),
+        ("condition", V, NA),
+        ("consumable", V, V),
+        ("backpack", V, V),
+        ("deity", NA, NA),
+        ("effect", V, NA),
+        ("equipment", V, V),
+        ("feat", V, V),
+        ("heritage", V, V),
+        ("kit", V, NA),
+        ("lore", NA, NA),
+        ("melee", V, NA),
+        ("shield", V, V),
+        ("spell", V, V),
+        ("spellcastingEntry", NA, NA),
+        ("treasure", V, V),
+        ("weapon", V, V),
     ] {
         let mut input = item(family);
         input["system"]["traits"] = json!({"value":["new-trait"],"rarity":"rare"});
@@ -239,30 +239,8 @@ fn dispatches_all_eight_actor_and_twenty_four_item_families() {
         assert!(
             matches!(&body.status,SourceContentStatus::Prepared(p) if p.interactions.len()==1 && p.text=="Authored — 力 1d6")
         );
-        let traits_applicable = !matches!(family, "class" | "deity" | "lore" | "spellcastingEntry");
-        let rarity_applicable = !matches!(
-            family,
-            "action"
-                | "affliction"
-                | "campaignFeature"
-                | "condition"
-                | "deity"
-                | "effect"
-                | "kit"
-                | "lore"
-                | "melee"
-                | "spellcastingEntry"
-        );
-        assert_eq!(
-            query.traits().value().is_some(),
-            traits_applicable,
-            "{family}"
-        );
-        assert_eq!(
-            query.rarity().value().is_some(),
-            rarity_applicable,
-            "{family}"
-        );
+        assert_eq!(query.traits().availability(), traits, "{family} traits");
+        assert_eq!(query.rarity().availability(), rarity, "{family} rarity");
     }
 }
 
@@ -308,6 +286,7 @@ fn whole_field_visibility_retains_hidden_occurrences_and_plain_names_do_not_pars
 fn source_equality_and_checked_snapshot_roundtrip_preserve_invalid_and_additional_fields() {
     let mut input = item("spell");
     input["system"]["level"] = json!({"value":"3"});
+    input["system"]["location"] = json!({"value":OTHER});
     input["unknown"] = json!({"z":[1,null,{"x":false}],"a":2});
     let source = admitted("Item", input);
     let snapshot = encode_snapshot(&source).unwrap();
@@ -321,6 +300,12 @@ fn source_equality_and_checked_snapshot_roundtrip_preserve_invalid_and_additiona
     assert!(matches!(item.spell_rank(), SourceFieldView::Invalid(_)));
     let content = prepare_record_content(&record, public(), None, None);
     let relationships = resolve_source_relationships(&record, None);
+    assert_eq!(relationships.len(), 1);
+    assert_eq!(
+        relationships[0].kind,
+        SourceRelationshipKind::SpellcastingEntry
+    );
+    assert_eq!(relationships[0].authored_target.as_deref(), Some(OTHER));
     assert_eq!(encode_snapshot(record.source()).unwrap(), snapshot);
     let bytes = serde_json::to_vec(&content).unwrap();
     assert_eq!(
@@ -446,35 +431,25 @@ fn invalid_whole_collection_does_not_salvage_neighbors() {
 }
 
 #[test]
-fn owned_spell_predicates_require_the_same_child() {
-    // Test extraction/scope, not a second production filter evaluator.
-    let matching = |input: Value| {
-        let source = admitted("Actor", input);
-        SourceNodeView::from(&source)
-            .actor_items()
-            .value()
-            .unwrap()
-            .iter()
-            .any(|child| {
-                let view = ItemSourceView::from(child);
-                view.family() == "spell"
-                    && view
-                        .spell_rank()
-                        .value()
-                        .is_some_and(|rank| rank.as_u64().is_some_and(|rank| rank >= 3))
-                    && view
-                        .traits()
-                        .value()
-                        .is_some_and(|traits| traits.iter().any(|t| t == "fire"))
-            })
-    };
-    let spell = |rank, traits| json!({"type":"spell","system":{"level":{"value":rank},"traits":{"value":traits}}});
-    assert!(matching(
-        json!({"_id":ROOT,"type":"npc","items":[spell(3,json!(["fire"]))]})
-    ));
-    assert!(!matching(
-        json!({"_id":ROOT,"type":"npc","items":[spell(3,json!(["cold"])),spell(1,json!(["fire"]))]})
-    ));
+fn owned_spells_preserve_rank_and_traits_per_child() {
+    let spell = |rank, element| json!({"type":"spell","system":{"level":{"value":rank},"traits":{"value":[element]}}});
+    for (items, expected) in [
+        (vec![spell(3, "fire")], vec![(3, "fire")]),
+        (
+            vec![spell(3, "cold"), spell(1, "fire")],
+            vec![(3, "cold"), (1, "fire")],
+        ),
+    ] {
+        let source = admitted("Actor", json!({"_id":ROOT,"type":"npc","items":items}));
+        let children = SourceNodeView::from(&source).actor_items().value().unwrap();
+        assert_eq!(children.len(), expected.len());
+        for (child, (rank, element)) in children.iter().zip(expected) {
+            let view = ItemSourceView::from(child);
+            assert_eq!(view.family(), "spell");
+            assert_eq!(view.spell_rank().value().unwrap().as_u64(), Some(rank));
+            assert_eq!(view.traits().value().unwrap(), [element]);
+        }
+    }
 }
 
 #[test]
@@ -516,11 +491,22 @@ fn resolves_owned_pages_and_actor_items_and_keeps_repeated_slot_occurrences() {
         .filter(|r| r.kind == SourceRelationshipKind::PreparedSpell)
         .collect::<Vec<_>>();
     assert_eq!(slots.len(), 2);
-    assert_ne!(slots[0].locator.field, slots[1].locator.field);
-    assert!(slots.iter().all(|r| matches!(
-        r.resolution,
-        ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode { .. })
-    )));
+    for (index, slot) in slots.iter().enumerate() {
+        assert_eq!(
+            slot.locator.field,
+            format!("/system/slots/slot3/prepared/{index}/id")
+        );
+        assert_eq!(
+            slot.resolution,
+            ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode {
+                key: key.clone(),
+                owners: vec![OwnedContentLocator {
+                    collection: "/items".into(),
+                    identity: OwnedContentIdentity::Stable(CHILD.into())
+                }]
+            })
+        );
+    }
     let journal = admitted(
         "JournalEntry",
         json!({"_id":ROOT,"pages":[{"_id":CHILD,"name":"Page","type":"text","text":{"format":1,"content":"@UUID[Compendium.pf2e.journals.JournalEntry.aaaaaaaaaaaaaaaa.JournalEntryPage.bbbbbbbbbbbbbbbb]"}}]}),
@@ -953,15 +939,8 @@ fn resolved_embed_cycles_are_occurrences_without_expansion_and_markers_stay_loca
 }
 
 #[test]
-fn root_identity_rejections_and_ordered_additional_pairs_survive() {
-    for (id, expected) in [
-        (json!(null), SourceIdentityError::NullId),
-        (json!(7), SourceIdentityError::RejectedId),
-        (json!(""), SourceIdentityError::InvalidId),
-    ] {
-        let source = admitted("Item", json!({"_id":id,"type":"spell"}));
-        assert_eq!(source_record_key("test", &source), Err(expected));
-    }
+fn checked_record_preserves_ordered_duplicate_additional_fields() {
+    use atlas_foundry_model::SourceValue;
     let bytes=br#"{"_id":"aaaaaaaaaaaaaaaa","type":"spell","extra":{"z":1,"z":2,"a":false},"system":{"description":{"value":""}}}"#;
     let source = admit_document_source("Item", SourceContext::new("test", "fixture", "$"), bytes)
         .unwrap()
@@ -972,9 +951,22 @@ fn root_identity_rejections_and_ordered_additional_pairs_survive() {
     let record = SourceBackedRecord::new(key.pack().as_str(), source).unwrap();
     assert_eq!(encode_snapshot(record.source()).unwrap(), snapshot);
     assert_eq!(&decode_snapshot(&snapshot).unwrap(), record.source());
+    let SourceNodeView::Item(ItemSourceView::SpellSource(spell)) =
+        SourceNodeView::from(record.source())
+    else {
+        panic!("expected spell");
+    };
+    let [(name, SourceValue::Object(extra))] = spell.additional_fields.fields() else {
+        panic!("expected one additional object");
+    };
+    assert_eq!(name, "extra");
     assert_eq!(
-        source_record_key("bad:pack", record.source()),
-        Err(SourceIdentityError::InvalidPack)
+        extra.fields(),
+        [
+            ("z".into(), SourceValue::Number(1.into())),
+            ("z".into(), SourceValue::Number(2.into())),
+            ("a".into(), SourceValue::Boolean(false)),
+        ]
     );
 }
 
@@ -1170,6 +1162,10 @@ fn checked_construction_derives_identity_and_preserves_the_complete_body() {
     for pack in ["", "bad pack", "bad:pack"] {
         let source = admitted("Item", item("spell"));
         let before = source.clone();
+        assert_eq!(
+            source_record_key(pack, &source),
+            Err(SourceIdentityError::InvalidPack)
+        );
         let error = SourceBackedRecord::new(pack, source).unwrap_err();
         assert_eq!(error.reason, SourceIdentityError::InvalidPack);
         assert_eq!(error.source, before);
@@ -1178,6 +1174,7 @@ fn checked_construction_derives_identity_and_preserves_the_complete_body() {
         (None, SourceIdentityError::MissingId),
         (Some(json!(null)), SourceIdentityError::NullId),
         (Some(json!(7)), SourceIdentityError::RejectedId),
+        (Some(json!("")), SourceIdentityError::InvalidId),
         (Some(json!("bad")), SourceIdentityError::InvalidId),
     ] {
         let mut input = json!({"type":"spell"});
@@ -1186,6 +1183,7 @@ fn checked_construction_derives_identity_and_preserves_the_complete_body() {
         }
         let source = admitted("Item", input);
         let before = source.clone();
+        assert_eq!(source_record_key("test", &source), Err(expected));
         let error = SourceBackedRecord::new("spells", source).unwrap_err();
         assert_eq!(error.reason, expected);
         assert_eq!(error.source, before);
@@ -1307,15 +1305,22 @@ fn action_navigation_requires_an_exact_unique_admitted_action_name() {
         admitted("Item", json!({"_id":CHILD,"name":"Seek","type":"action"})),
     )
     .unwrap();
-    let mut index = SourceReferenceIndex::default();
-    for expected in [false, true, false] {
-        if expected {
-            index.insert_source(action.key(), action.source());
-        } else if index
-            .resolve_global_reference("Compendium.pf2e.actionspf2e.Item.Seek")
-            .is_some()
-        {
-            index.insert_source(duplicate.key(), duplicate.source());
+    for (records, expected) in [
+        (vec![], ContentReferenceResolution::Unresolved),
+        (
+            vec![&action],
+            ContentReferenceResolution::Resolved(ContentReferenceTarget::Record {
+                key: action.key().clone(),
+            }),
+        ),
+        (
+            vec![&action, &duplicate],
+            ContentReferenceResolution::Unresolved,
+        ),
+    ] {
+        let mut index = SourceReferenceIndex::default();
+        for entry in &records {
+            index.insert_source(entry.key(), entry.source());
         }
         let prepared = prepare_record_content(&record, public(), Some(&English), Some(&index));
         let SourceContentStatus::Prepared(content) = &prepared
@@ -1328,11 +1333,10 @@ fn action_navigation_requires_an_exact_unique_admitted_action_name() {
         };
         assert!(content.text.contains("Seek one action"));
         assert_eq!(
-            matches!(
-                content.references[0].resolution,
-                ContentReferenceResolution::Resolved(_)
-            ),
-            expected
+            content.references[0].resolution,
+            expected,
+            "{} candidates",
+            records.len()
         );
     }
 }

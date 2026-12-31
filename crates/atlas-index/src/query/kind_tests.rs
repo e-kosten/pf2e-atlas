@@ -276,6 +276,38 @@ fn spell(system: Value) -> (&'static str, Value) {
     ("Item", json!({"type":"spell","system":system}))
 }
 
+fn assert_spell_counts(db: &Connection, field: &str, expression: &str, expected: &[(&str, u64)]) {
+    let counts = crate::discovery::field_values(
+        db,
+        None,
+        &crate::discovery::QueryValuesRequest {
+            only_matching: true,
+            field: field.into(),
+            clause_id: None,
+            query: parse_where(expression).unwrap(),
+            context: Default::default(),
+            text: None,
+            offset: 0,
+            limit: 20,
+        },
+    )
+    .unwrap();
+    let atlas_domain::QueryFacetOutcome::Available { value } = counts else {
+        panic!("missing counts for {field}");
+    };
+    let count = |choice: &str| {
+        value
+            .options
+            .iter()
+            .find(|entry| entry.value == atlas_domain::QueryLiteral::String(choice.to_owned()))
+            .unwrap_or_else(|| panic!("missing {field} option {choice}"))
+            .distinct_roots
+    };
+    for &(choice, expected) in expected {
+        assert_eq!(count(choice), expected, "{field} {choice}");
+    }
+}
+
 #[test]
 fn spell_cast_actions_match_listed_costs_from_base_and_override_forms() {
     let db = fixtures(vec![
@@ -346,38 +378,12 @@ fn spell_cast_actions_match_listed_costs_from_base_and_override_forms() {
         assert_eq!(result(&db, query), expected, "{query}");
     }
 
-    let query =
-        parse_where("spell.casting_form == 'one_or_two' || spell.casting_form == 'one_to_three'")
-            .unwrap();
-    let counts = crate::discovery::field_values(
+    assert_spell_counts(
         &db,
-        None,
-        &crate::discovery::QueryValuesRequest {
-            only_matching: true,
-            field: "spell.cast_actions".into(),
-            clause_id: None,
-            query,
-            context: Default::default(),
-            text: None,
-            offset: 0,
-            limit: 20,
-        },
-    )
-    .unwrap();
-    let atlas_domain::QueryFacetOutcome::Available { value } = counts else {
-        panic!("expected counts for available spell casting options");
-    };
-    let count = |choice: &str| {
-        value
-            .options
-            .iter()
-            .find(|entry| entry.value == atlas_domain::QueryLiteral::String(choice.to_owned()))
-            .unwrap()
-            .distinct_roots
-    };
-    assert_eq!(count("one_action"), 2);
-    assert_eq!(count("two_actions"), 2);
-    assert_eq!(count("three_actions"), 1);
+        "spell.cast_actions",
+        "spell.casting_form == 'one_or_two' || spell.casting_form == 'one_to_three'",
+        &[("one_action", 2), ("two_actions", 2), ("three_actions", 1)],
+    );
 }
 
 #[test]
@@ -427,37 +433,12 @@ fn spell_defense_filters_preserve_foundry_defaults_and_unknown_members() {
         vec![7]
     );
 
-    let query =
-        parse_where("!('reflex' in spell.recorded_defenses || 'will' in spell.recorded_defenses)")
-            .unwrap();
-    let counts = crate::discovery::field_values(
+    assert_spell_counts(
         &db,
-        None,
-        &crate::discovery::QueryValuesRequest {
-            only_matching: true,
-            field: "spell.recorded_defenses".into(),
-            clause_id: None,
-            query,
-            context: Default::default(),
-            text: None,
-            offset: 0,
-            limit: 20,
-        },
-    )
-    .unwrap();
-    let atlas_domain::QueryFacetOutcome::Available { value } = counts else {
-        panic!("expected counts for available defense values");
-    };
-    let count = |choice: &str| {
-        value
-            .options
-            .iter()
-            .find(|entry| entry.value == atlas_domain::QueryLiteral::String(choice.to_owned()))
-            .unwrap()
-            .distinct_roots
-    };
-    assert_eq!(count("ac"), 2);
-    assert_eq!(count("fortitude"), 1);
+        "spell.recorded_defenses",
+        "!('reflex' in spell.recorded_defenses || 'will' in spell.recorded_defenses)",
+        &[("ac", 2), ("fortitude", 1)],
+    );
     assert!(parse_where("embedded.spells.exists(s, 'ac' in s.spell.recorded_defenses)").is_err());
 }
 

@@ -63,9 +63,17 @@ vi.mock("./EncounterSpellControls", () => ({
     onAction,
   }: {
     disabled: boolean;
-    onAction: () => void;
+    onAction: (
+      action: { kind: "cast"; selection: ReturnType<typeof rootNavigation> },
+      expectedRevision: number,
+    ) => void;
   }) => (
-    <button disabled={disabled} onClick={onAction}>
+    <button
+      disabled={disabled}
+      onClick={() =>
+        onAction({ kind: "cast", selection: rootNavigation("actors:mage") }, 1)
+      }
+    >
       Cast
     </button>
   ),
@@ -144,6 +152,12 @@ it("keeps retained spell content read-only during refresh failure and pending na
   expect(screen.getByRole("button", { name: "Cast" })).toBeDisabled();
   rerender(<EncounterInspectorPane {...props} />);
   expect(screen.getByRole("button", { name: "Cast" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("button", { name: "Cast" }));
+  expect(onSpellAction).toHaveBeenCalledExactlyOnceWith(
+    props.participant,
+    { kind: "cast", selection: rootNavigation("actors:mage") },
+    1,
+  );
   rerender(
     <EncounterInspectorPane
       {...props}

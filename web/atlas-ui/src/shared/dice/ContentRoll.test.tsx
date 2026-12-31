@@ -173,7 +173,10 @@ it("promotes an authored purpose to the stable dialog heading without repeating 
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
 });
 
-it.each([1, 3])("shows time units beside a duration total of %s", async (value) => {
+it.each([
+  [1, "round"],
+  [3, "rounds"],
+] as const)("shows time units beside a duration total of %s", async (value, suffix) => {
   const unit = { singular: "round", plural: "rounds" };
   vi.mocked(rollContent).mockResolvedValue({
     components: [
@@ -210,7 +213,6 @@ it.each([1, 3])("shows time units beside a duration total of %s", async (value) 
     </ConfigProvider>,
   );
   fireEvent.click(screen.getByRole("button", { name: "Roll 1d4 rounds" }));
-  const suffix = value === 1 ? "round" : "rounds";
   await screen.findByRole("status", { name: `1d4: ${value} ${suffix}` });
   expect(screen.getByRole("dialog", { name: "Duration" })).toBeVisible();
   expect(screen.getAllByText(suffix, { exact: true })).toHaveLength(1);

@@ -229,7 +229,7 @@ test("overnight review reopens a stale draft and checks current values after a l
     ).toBeVisible();
     expect(submissions).toBe(1);
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -415,6 +415,7 @@ test("persistent form uses visible workarea, flat DC, accessible damage row and 
   const created = await page.request.post("/api/encounters", {
     data: { name: `Forms checkpoint ${Date.now()}` },
   });
+  expect(created.ok()).toBe(true);
   const { encounter } = await created.json();
   const path = `/api/encounters/${encounter.encounter_key}`;
   try {
@@ -517,7 +518,7 @@ test("persistent form uses visible workarea, flat DC, accessible damage row and 
       recovery: { kind: "specified", dc: 15 },
     });
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -614,6 +615,7 @@ test("incomplete persistent damage is a reminder without eager errors or automat
       "Burning until the blessing ends",
     );
     const previousEpisode = detail.participants[0].conditions[0].parameters.episode_id;
+    expect(previousEpisode).toMatch(/\S/);
     await activate(
       page.getByRole("button", { name: "Edit Persistent Damage", exact: true }),
       info,
@@ -633,6 +635,7 @@ test("incomplete persistent damage is a reminder without eager errors or automat
       formula: "1d6",
       damage_type: "cold",
     });
+    expect(detail.participants[0].conditions[0].parameters.episode_id).toMatch(/\S/);
     expect(detail.participants[0].conditions[0].parameters.episode_id).not.toBe(
       previousEpisode,
     );
@@ -718,6 +721,7 @@ test("life status stays compact and stable while saving, without replacing the s
         optionWidth: labels.reduce((n, r) => n + r.width, 0),
       };
     });
+    expect(geometry.trailing).toBeGreaterThanOrEqual(-1);
     expect(geometry.trailing).toBeLessThan(8);
     expect(geometry.width - geometry.optionWidth).toBeLessThan(12);
     await expect(
@@ -734,18 +738,21 @@ test("life status stays compact and stable while saving, without replacing the s
       await held;
       await route.continue();
     });
-    await activate(dead.locator(".."), info);
-    await expect(dead).toBeChecked();
-    await expect(name).toBeEnabled();
-    // Ant can retain the loading icon's accessible name during its exit motion.
-    await expect(
-      dialog.getByRole("button", { name: /^(?:loading )?Save$/ }),
-    ).toBeDisabled();
-    await page.screenshot({
-      path: info.outputPath("life-status-pending.png"),
-      animations: "disabled",
-    });
-    release();
+    try {
+      await activate(dead.locator(".."), info);
+      await expect(dead).toBeChecked();
+      await expect(name).toBeEnabled();
+      // Ant can retain the loading icon's accessible name during its exit motion.
+      await expect(
+        dialog.getByRole("button", { name: /^(?:loading )?Save$/ }),
+      ).toBeDisabled();
+      await page.screenshot({
+        path: info.outputPath("life-status-pending.png"),
+        animations: "disabled",
+      });
+    } finally {
+      release();
+    }
     await expect(dead).toBeEnabled();
     await expect(dead).toBeChecked();
     expect(await nameNode!.evaluate((element) => element.isConnected)).toBe(true);
@@ -776,7 +783,7 @@ test("life status stays compact and stable while saving, without replacing the s
       "/records/browser-actors:sentinel00000001",
     );
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 
@@ -820,8 +827,11 @@ test("overnight review preserves zero healing and unavailable HP through the rea
     const preview = page.waitForResponse((response) => {
       if (!response.url().endsWith("/recovery/preview")) return false;
       const input = response.request().postDataJSON();
-      return input.action.participants.every(
-        (participant: { healing: number | null }) => participant.healing === 0,
+      return (
+        input.action.participants.length === 2 &&
+        input.action.participants.every(
+          (participant: { healing: number | null }) => participant.healing === 0,
+        )
       );
     });
     await dialog
@@ -868,7 +878,7 @@ test("overnight review preserves zero healing and unavailable HP through the rea
       ),
     ).not.toHaveProperty("current_hp");
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });
 

@@ -149,13 +149,21 @@ test("Similar entry and applied link chips reflow without changing search-contro
         entry: box(".reference-search-entry--similar"),
         run: box('button[aria-label="Run similar search"]'),
         settings: box('button[aria-label="Search settings"]'),
+        disclosure: box(".filter-controls__disclosure"),
         tools: box(".filter-controls__tools"),
         chip: box(".relationship-filter"),
       };
     });
     expect(geometry.entry.height).toBeCloseTo(geometry.run.height, 0);
     expect(geometry.entry.height).toBeCloseTo(geometry.settings.height, 0);
-    expect(geometry.entry.y).toBeCloseTo(geometry.settings.y, 0);
+    expect(geometry.run.y).toBeCloseTo(geometry.entry.y, 0);
+    expect(geometry.settings.y).toBeCloseTo(geometry.disclosure.y, 0);
+    if (width < 768) {
+      expect(geometry.settings.y).toBeGreaterThanOrEqual(geometry.entry.bottom);
+      expect(geometry.chip.y).toBeGreaterThanOrEqual(geometry.settings.bottom);
+    } else {
+      expect(geometry.settings.y).toBeCloseTo(geometry.entry.y, 0);
+    }
     expect(geometry.chip.y).toBeGreaterThanOrEqual(geometry.tools.bottom);
     expect(geometry.chip.x + geometry.chip.width).toBeLessThanOrEqual(width);
     await expect(
@@ -288,14 +296,14 @@ test("search and filter rows align and the results bar keeps its wide-screen chr
       const controls = await page.locator(".filter-controls__tools").boundingBox();
       expect(search!.x).toBeCloseTo(controls!.x, 0);
       expect(search!.width).toBeCloseTo(controls!.width, 0);
-      const settings = await page
-        .getByRole("button", { name: "Search settings", exact: true })
+      const disclosure = await page
+        .getByRole("button", { name: "Hide filters", exact: true })
         .boundingBox();
       const lastFilter = await page
         .locator(".filter-controls__tools button")
         .last()
         .boundingBox();
-      expect(settings!.x + settings!.width).toBeCloseTo(
+      expect(disclosure!.x + disclosure!.width).toBeCloseTo(
         lastFilter!.x + lastFilter!.width,
         0,
       );
@@ -576,6 +584,8 @@ test("Advanced link edits inside OR disclose all-entry discovery and send static
   await page.setViewportSize({ width: 320, height: 740 });
   await page.goto("/search");
   const trigger = page.getByRole("button", { name: "Advanced filters", exact: true });
+  const expand = page.getByRole("button", { name: /^Filters/, expanded: false });
+  await expand.click();
   await expect(trigger).toBeVisible();
   await page.evaluate(() => document.fonts.ready);
   const labelCenterOffset = () =>
@@ -590,6 +600,7 @@ test("Advanced link edits inside OR disclose all-entry discovery and send static
   await expect(trigger.locator(".filter-controls__advanced-dot")).toHaveCount(0);
   expect(await labelCenterOffset()).toBeLessThan(1);
   await page.goto(`/search?q=cat&filter=${encodeURIComponent(filter)}`);
+  await expand.click();
   await expect(trigger).toHaveAttribute(
     "aria-description",
     "Additional filters applied",

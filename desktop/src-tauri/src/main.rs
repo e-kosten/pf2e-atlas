@@ -1505,18 +1505,19 @@ mod tests {
         #[cfg(windows)]
         let bundled = "http://tauri.localhost/";
         assert!(bundled_origin(&Url::parse(bundled).unwrap()));
-        assert!(!bundled_origin(
-            &Url::parse("http://tauri.localhost:8080/").unwrap()
-        ));
-        assert!(!bundled_origin(
-            &Url::parse("http://tauri.localhost.example/").unwrap()
-        ));
-        assert!(!bundled_origin(
-            &Url::parse("http://127.0.0.1:3000/").unwrap()
-        ));
+        for address in [
+            bundled.replace("localhost", "localhost:8080"),
+            bundled.replace("localhost", "localhost.example"),
+            bundled.replace("//", "//guest@"),
+            "http://127.0.0.1:3000/".to_owned(),
+        ] {
+            assert!(!bundled_origin(&Url::parse(&address).unwrap()), "{address}");
+        }
         assert!(verified_url("http://127.0.0.1:3000/").is_ok());
         for address in [
             "http://localhost:3000/",
+            "http://127.0.0.1:3000/#fragment",
+            "http://127.0.0.1:3000/search",
             "http://127.0.0.1/",
             "http://127.0.0.1:3000/?other",
             "http://user@127.0.0.1:3000/",

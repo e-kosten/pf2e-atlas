@@ -484,14 +484,21 @@ mod tests {
                     ]
                 }),
             );
+            let mut selections = vec![];
             input.record.visit_immediate_actor_items(|_, _, item| {
                 if let ItemSourceView::SpellSource(spell) = item {
-                    assert_eq!(
-                        rank_selection(&input.record, spell, RankContext::Encounter(level)),
-                        (expected.clone(), true)
-                    );
+                    selections.push(rank_selection(
+                        &input.record,
+                        spell,
+                        RankContext::Encounter(level),
+                    ));
                 }
             });
+            assert_eq!(
+                selections,
+                [(expected, true)],
+                "spell {spell_override:?}, entry {entry_override:?}, level {level:?}"
+            );
         }
     }
 }

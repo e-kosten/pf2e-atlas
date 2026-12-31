@@ -129,8 +129,16 @@ fn prior_training_only_controls_additional_armor_and_stays_with_every_rank() {
 
 #[test]
 fn class_proficiency_is_a_trigger_not_an_automatic_increase_at_thirteen() {
+    let trigger = |category, rank| {
+        Condition::Test(GuardTest::ClassFeatureRank {
+            class: None,
+            subject: ProficiencySubject::ClassCategory { category },
+            rank,
+        })
+    };
     for level in [2, 15] {
         let grant = award(false, level);
+        assert_eq!(grant.rank_steps().count(), 12);
         for (_, branch) in grant.rank_steps() {
             let p = branch.effect;
             assert!(p.level.is_none());
@@ -148,12 +156,12 @@ fn class_proficiency_is_a_trigger_not_an_automatic_increase_at_thirteen() {
             assert_eq!(triggers.len(), 2 + usize::from(p.rank == Expert));
             for category in [Light, Medium, Heavy] {
                 assert_eq!(
-                    triggers.contains(&class_rank(category, p.rank, None)),
+                    triggers.contains(&trigger(category, p.rank)),
                     p.subject != subject(category)
                 );
             }
             let unarmored = Condition::All(vec![
-                class_rank(Unarmored, Expert, None),
+                trigger(Unarmored, Expert),
                 ActivationCondition::Test(GuardTest::Level {
                     comparison: GrantComparison::AtLeast,
                     level: 13,

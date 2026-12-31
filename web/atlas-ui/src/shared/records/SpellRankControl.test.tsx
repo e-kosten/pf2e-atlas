@@ -2,6 +2,20 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { SpellRankControl } from "./SpellRankControl";
 import { numberFact, spellFixture } from "../../test/fixtures";
 
+function renderRank() {
+  const onChange = vi.fn();
+  render(
+    <SpellRankControl
+      classification="Spell 1"
+      spell={spellFixture()}
+      embedded={false}
+      onChange={onChange}
+    />,
+  );
+  const trigger = screen.getByRole("button", { name: /Change rank/ });
+  return { trigger, onChange };
+}
+
 it.each([false, true])(
   "returns to the correct opening rank and retains the trigger and focus (embedded=%s)",
   async (embedded) => {
@@ -34,16 +48,7 @@ it.each([false, true])(
 );
 
 it("opens from ArrowDown without its default scrolling behavior and selects an explicit rank", async () => {
-  const onChange = vi.fn();
-  render(
-    <SpellRankControl
-      classification="Spell 1"
-      spell={spellFixture()}
-      embedded={false}
-      onChange={onChange}
-    />,
-  );
-  const trigger = screen.getByRole("button", { name: /Change rank/ });
+  const { trigger, onChange } = renderRank();
   trigger.focus();
   expect(fireEvent.keyDown(trigger, { key: "ArrowDown" })).toBe(false);
   await waitFor(() =>
@@ -88,16 +93,7 @@ it.each([
 });
 
 it("closes its menu on Escape and restores the initiating control without selecting a rank", async () => {
-  const onChange = vi.fn();
-  render(
-    <SpellRankControl
-      classification="Spell 1"
-      spell={spellFixture()}
-      embedded={false}
-      onChange={onChange}
-    />,
-  );
-  const trigger = screen.getByRole("button", { name: /Change rank/ });
+  const { trigger, onChange } = renderRank();
   fireEvent.click(trigger);
   const item = await screen.findByRole("menuitem", { name: "Rank 5" });
   item.focus();
@@ -110,18 +106,12 @@ it("closes its menu on Escape and restores the initiating control without select
 it("keeps focus on the trigger after a quick selection and the opening animation frames", async () => {
   vi.useFakeTimers();
   try {
-    render(
-      <SpellRankControl
-        classification="Spell 1"
-        spell={spellFixture()}
-        embedded={false}
-        onChange={vi.fn()}
-      />,
-    );
-    const trigger = screen.getByRole("button", { name: /Change rank/ });
+    const { trigger, onChange } = renderRank();
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole("menuitem", { name: "Rank 5" }));
     await act(() => vi.advanceTimersByTimeAsync(250));
+    expect(onChange).toHaveBeenCalledExactlyOnceWith(5);
+    expect(trigger).toHaveAttribute("aria-expanded", "false");
     expect(trigger).toHaveFocus();
   } finally {
     vi.useRealTimers();
@@ -143,6 +133,7 @@ it("respects focus deliberately moved before the menu's opening frame", async ()
       </>,
     );
     fireEvent.click(screen.getByRole("button", { name: /Change rank/ }));
+    expect(screen.getByRole("menuitem", { name: "Rank 5" })).toBeInTheDocument();
     const destination = screen.getByRole("button", { name: "Another action" });
     destination.focus();
     await act(() => vi.advanceTimersByTimeAsync(250));
@@ -153,16 +144,7 @@ it("respects focus deliberately moved before the menu's opening frame", async ()
 });
 
 it("consumes Enter activation when selection returns focus to the button", async () => {
-  const onChange = vi.fn();
-  render(
-    <SpellRankControl
-      classification="Spell 1"
-      spell={spellFixture()}
-      embedded={false}
-      onChange={onChange}
-    />,
-  );
-  const trigger = screen.getByRole("button", { name: /Change rank/ });
+  const { trigger, onChange } = renderRank();
   fireEvent.click(trigger);
   const item = await screen.findByRole("menuitem", { name: "Rank 5" });
   expect(fireEvent.keyDown(item, { key: "Enter", keyCode: 13 })).toBe(false);

@@ -1,3 +1,4 @@
+import { openAdvanced } from "./advancedFilters";
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import type {
   ProgressionView,
@@ -17,17 +18,6 @@ const connectionTypes = [
   "Conditional grants",
   "Required dedications",
 ];
-
-async function openAdvanced(page: Page) {
-  const advanced = page.getByRole("button", { name: "Advanced filters", exact: true });
-  const disclosure = page.getByRole("button", { name: /^Filters/ });
-  await expect
-    .poll(async () => (await advanced.isVisible()) || (await disclosure.isVisible()))
-    .toBe(true);
-  if (!(await advanced.isVisible())) await disclosure.click();
-  await advanced.click();
-  return page.getByRole("dialog", { name: "Advanced filters", exact: true });
-}
 
 async function addCondition(drawer: Locator, name: string) {
   const add = drawer.getByRole("combobox", { name: "Add condition" }).first();
@@ -703,6 +693,9 @@ test("Second Adept grants a conditional benefit and has no direct offer for the 
   });
   await expect(conditions).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
+  // Wait for the narrow reader to replace the split view before sending Enter.
+  await expect(benefit).toBeHidden();
+  await expect(conditions).toBeVisible();
   await conditions.press("Enter");
   await expect(
     page.getByRole("link", { name: "Adept Benefit (Regalia)", exact: true }),
@@ -711,6 +704,7 @@ test("Second Adept grants a conditional benefit and has no direct offer for the 
   await expect(conditions).toBeFocused();
   await page.goto("/search?filter=" + direct("offers"));
   await expect(page.getByText("0 results", { exact: true }).first()).toBeAttached();
+  await expect(page.getByText("No matching records.", { exact: true })).toBeVisible();
   await expect(benefit).toHaveCount(0);
 });
 
@@ -766,6 +760,7 @@ test("Search progression proofs bind input and outcome on one member in both dir
     target,
     role: "offers",
     direction: "outgoing",
+    decision: expect.stringMatching(/\S/),
   });
   const feat = (await search(reverse(contributor))).find(
     (row) => row.record.record_key === provider,
@@ -790,11 +785,15 @@ test("Search progression proofs bind input and outcome on one member in both dir
     "Glimpse Weakness",
     "Guidance",
   ]);
-  expect(
-    (await search(offers(contributor, provider), "records")).every(
-      (row) => row.progression_matches === undefined,
-    ),
-  ).toBe(true);
+  const records = await search(offers(contributor, provider), "records");
+  expect(records.map((row) => row.record.title).sort()).toEqual([
+    "Figment",
+    "Imaginary Weapon",
+    "Shield",
+  ]);
+  for (const row of records) {
+    expect(row.progression_matches, row.record.record_key).toBeUndefined();
+  }
   const paragon = "classfeatures:QEtgbY8N2V4wTbsI";
   expect(await search(offers("classfeatures:DhdLzrcMvB93Rjmt", paragon))).toEqual([]);
   expect(
@@ -830,6 +829,7 @@ test("Search progression proofs page all 18 distinct Psi Development choices and
   });
   const targets = offered.rows.map((row) => row.record.record_key);
   expect(targets).toHaveLength(18);
+  expect(new Set(targets).size).toBe(18);
   const reverse: QueryPredicate = {
     kind: "exists",
     collection: "progression_effects",
@@ -873,7 +873,7 @@ test("Search progression proofs page all 18 distinct Psi Development choices and
   }
   expect(paths.map((action) => action.target).sort()).toEqual([...targets].sort());
   expect((await continuation(2, "stale")).status()).toBe(409);
-  expect((await continuation(7)).ok()).toBe(false);
+  expect((await continuation(7)).status()).toBe(400);
 
   await page.goto("/search?filter=" + encodeFilterUrl(reverse));
   const results = page.getByRole("region", { name: "Search results" });

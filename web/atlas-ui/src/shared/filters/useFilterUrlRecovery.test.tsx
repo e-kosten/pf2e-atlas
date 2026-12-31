@@ -1,5 +1,5 @@
 import { atlasRouter } from "../../test/router";
-import { createBrowserHistory, RouterContextProvider } from "@tanstack/react-router";
+import { RouterContextProvider } from "@tanstack/react-router";
 import { StrictMode, useState } from "react";
 import { renderHook, waitFor } from "@testing-library/react";
 import {
@@ -51,25 +51,24 @@ it("keeps decoded predicates for backend validation instead of dropping unavaila
 
 it("treats conflicting filter duplicates as unreadable but accepts equal duplicates", () => {
   const filter = encodeFilterUrl({ kind: "boolean_constant", value: false });
-  expect(
-    decodeSearchStateFromParams(new URLSearchParams({ filter })).filterWasReset,
-  ).toBeUndefined();
-  expect(
-    decodeSearchStateFromParams(
-      new URLSearchParams([
-        ["filter", filter],
-        ["filter", filter],
-      ]),
-    ).filterWasReset,
-  ).toBeUndefined();
-  expect(
-    decodeSearchStateFromParams(
-      new URLSearchParams([
-        ["filter", filter],
-        ["filter", "2.old"],
-      ]),
-    ),
-  ).toEqual({ ...DEFAULT_SEARCH_STATE, filterWasReset: true });
+  const other = encodeFilterUrl({ kind: "boolean_constant", value: true });
+  for (const tokens of [[filter], [filter, filter]]) {
+    const state = decodeSearchStateFromParams(
+      new URLSearchParams(tokens.map((token) => ["filter", token])),
+    );
+    expect(state.filterWasReset).toBeUndefined();
+    expect(state.filter).toMatchObject({ kind: "boolean_constant", value: false });
+  }
+  for (const conflict of [other, "2.old"]) {
+    expect(
+      decodeSearchStateFromParams(
+        new URLSearchParams([
+          ["filter", filter],
+          ["filter", conflict],
+        ]),
+      ),
+    ).toEqual({ ...DEFAULT_SEARCH_STATE, filterWasReset: true });
+  }
 });
 
 it("rejects the whole ambiguous retired expression", () => {
@@ -97,7 +96,6 @@ it.each(["/search/records/items:chosen", "/lists/my-list/records/items:chosen"])
       page: "9",
       record_view: "explore",
     });
-    atlasRouter.update({ history: createBrowserHistory() });
     history.replaceState(null, "", path + "?" + params + "#section");
     atlasRouter.updateLatestLocation();
     const initialLength = history.length;

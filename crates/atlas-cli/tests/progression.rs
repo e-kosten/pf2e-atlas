@@ -194,6 +194,10 @@ fn text_and_json_keep_alternative_requirements_and_record_get_handoffs() {
         requirements[0]["body"]["children"][0]["body"]["record_key"],
         BATTLE_MEDICINE
     );
+    assert_eq!(
+        requirements[0]["body"]["children"][1]["body"]["record_key"],
+        "feats:steadyhands00001"
+    );
     let link = &requirements[0]["body"]["children"][0]["navigation"];
     assert_eq!(link["record_key"], BATTLE_MEDICINE);
     let navigation = link.to_string();
@@ -290,35 +294,35 @@ fn progression_reports_resolution_and_flag_errors() {
         }
     }
 
-    for controls in [
-        &["--pool", "archetype-feats"][..],
-        &["--direction", "pool"],
-        &["--access-section", "providers"],
-        &[
-            "--direction",
-            "available-through",
-            "--offset",
-            "12",
-            "--artifact-generation",
-            "old",
-        ],
-        &[
-            "--direction",
-            "required-by",
-            "--offset",
-            "12",
-            "--artifact-generation",
-            "old",
-        ],
+    for (subject, controls) in [
+        (BATTLE_MEDICINE, &["--pool", "archetype-feats"][..]),
+        (BATTLE_MEDICINE, &["--direction", "pool"]),
+        (BATTLE_MEDICINE, &["--access-section", "providers"]),
+        (
+            BATTLE_MEDICINE,
+            &[
+                "--direction",
+                "available-through",
+                "--offset",
+                "12",
+                "--artifact-generation",
+                "old",
+            ],
+        ),
+        (
+            "Battle Medicine",
+            &[
+                "--direction",
+                "required-by",
+                "--offset",
+                "12",
+                "--artifact-generation",
+                "old",
+            ],
+        ),
     ] {
         let output = command()
-            .args([
-                "record",
-                "progression",
-                "Battle Medicine",
-                "--json",
-                "--index",
-            ])
+            .args(["record", "progression", subject, "--json", "--index"])
             .arg(fixture.index.with_file_name("missing.sqlite"))
             .args(controls)
             .output()
@@ -385,22 +389,22 @@ fn focused_connections_continue_their_own_witness_pages() {
         "--json",
     ]));
     assert_eq!(incoming["result"]["direction"], "incoming");
-    assert!(incoming["result"]["page"]["record_routes"].is_array());
-    assert!(
-        !fixture
-            .run(&[
-                "record",
-                "progression",
-                BATTLE_MEDICINE,
-                "--direction",
-                "outgoing-connections",
-                "--offset=12",
-                "--artifact-generation=old",
-                "--json",
-            ])
-            .status
-            .success()
-    );
+    let mut sources = keys(&incoming);
+    sources.sort_unstable();
+    assert_eq!(sources, [BATTLE_MEDICINE, "feats:steadyhands00001"]);
+    let stale = fixture.run(&[
+        "record",
+        "progression",
+        BATTLE_MEDICINE,
+        "--direction",
+        "outgoing-connections",
+        "--offset=12",
+        "--artifact-generation=old",
+        "--json",
+    ]);
+    assert_eq!(stale.status.code(), Some(3));
+    let error: Value = serde_json::from_slice(&stale.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "artifact_generation_changed");
 }
 
 #[test]
@@ -412,9 +416,19 @@ fn entry_evidence_is_an_explicit_access_json_option() {
         BATTLE_MEDICINE,
         "--include-entry-requirements",
     ];
-    assert!(!fixture.run(&base).status.success());
+    let plain = fixture.run(&base);
+    assert_eq!(plain.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&plain.stderr).contains("--json"));
     let invalid = fixture.run(&[&base[..], &["--json", "--direction", "prerequisites"]].concat());
-    assert!(!invalid.status.success());
+    assert_eq!(invalid.status.code(), Some(2));
+    let error: Value = serde_json::from_slice(&invalid.stdout).unwrap();
+    assert_eq!(error["error"]["code"], "invalid_request");
+    assert!(
+        error["error"]["message"]
+            .as_str()
+            .unwrap()
+            .contains("--include-entry-requirements")
+    );
     let view = successful_data(&fixture.run(&[&base[..], &["--json"]].concat()));
     let continuation = view["result"]["required_by"]["next_args"]
         .as_array()

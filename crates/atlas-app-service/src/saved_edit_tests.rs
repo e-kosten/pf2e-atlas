@@ -324,6 +324,8 @@ fn encounter_metadata_patches_preserve_other_fields_and_validate_atomically() {
     };
     let before_conflict = saved();
     assert!(before_conflict.archived);
+    assert_eq!(before_conflict.name, "Forest patrol");
+    assert_eq!(before_conflict.description.as_deref(), Some("Bridge"));
     assert_eq!(before_conflict.note, None);
     let error = worker
         .update_encounter(

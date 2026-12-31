@@ -37,13 +37,16 @@ fn audit_progression_view_parity() {
     };
     for offset in [0, 72] {
         // Deity (Champion) has a named choice and grants, but no local candidates.
-        assert!(
+        assert_eq!(
             request(
                 "classfeatures:ehL7mnkqxN5wIkgu",
                 None,
                 ProgressionRead::DirectOptions { offset },
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code,
+            atlas_app_model::AppErrorCode::InvalidRequest
         );
     }
     let read = |id: &str, scope: Option<&str>, read: ProgressionRead| {

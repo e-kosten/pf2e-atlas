@@ -107,15 +107,22 @@ mod owned_manifest_tests {
     #[test]
     fn owned_manifest_compatibility_preserves_untyped_identity_semantics() {
         let path = std::path::Path::new("module.json");
-        for bytes in [
-            br#"{"id":42,"version":null,"packs":[]}"#.as_slice(),
-            br#"{"id":"pf2e","id":"custom","version":"local","packs":[]}"#,
-            br#"{"id":"custom","id":"pf2e","version":"incompatible","packs":[]}"#,
+        for (bytes, compatible) in [
+            (br#"{"id":42,"version":null,"packs":[]}"#.as_slice(), true),
+            (
+                br#"{"id":"pf2e","id":"custom","version":"local","packs":[]}"#,
+                true,
+            ),
+            (
+                br#"{"id":"custom","id":"pf2e","version":"incompatible","packs":[]}"#,
+                false,
+            ),
         ] {
             let parsed = crate::source::discovery::parse_manifest_bytes(bytes).unwrap();
+            assert_eq!(super::validate_manifest(path, bytes).is_ok(), compatible);
             assert_eq!(
-                super::validate_manifest(path, bytes).is_ok(),
-                super::validate_parsed_manifest(path, &parsed.manifest).is_ok()
+                super::validate_parsed_manifest(path, &parsed.manifest).is_ok(),
+                compatible
             );
         }
         // Known manifest shape validation still rejects ambiguous declarations.

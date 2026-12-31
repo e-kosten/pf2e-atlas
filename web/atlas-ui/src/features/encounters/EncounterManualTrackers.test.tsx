@@ -1,4 +1,5 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { deferred } from "../../test/deferred";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { EncounterManualTrackers } from "./EncounterManualTrackers";
 import { encounterParticipant, renderEncounter } from "./encounterTestFixtures";
 
@@ -55,7 +56,19 @@ it("retains an unsuccessful tracker draft and its original revisions across refr
   onChange.mockResolvedValue({ active: true, refreshed: true });
   fireEvent.click(screen.getByRole("button", { name: "Save tracker" }));
   await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
-  expect(onChange.mock.calls[1][1].expected_encounter_revision).toBe(9);
+  expect(onChange).toHaveBeenNthCalledWith(2, "dragon", {
+    expected_encounter_revision: 9,
+    expected_participant_revision: 5,
+    action: {
+      kind: "add",
+      name: "Breath ready",
+      duration: {
+        amount: 3,
+        unit: "rounds",
+        timing: { participant_key: "dragon", event: "start" },
+      },
+    },
+  });
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
 });
 
@@ -95,28 +108,25 @@ it("keeps a ready tracker visible and sends separate restart and removal actions
   expect(screen.queryByText("End of Dragon’s turn")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Restart Breath ready" }));
   await waitFor(() =>
-    expect(onChange).toHaveBeenCalledWith(
-      "dragon",
-      expect.objectContaining({ action: { kind: "restart", tracker_key: "breath" } }),
-    ),
+    expect(onChange).toHaveBeenNthCalledWith(1, "dragon", {
+      expected_encounter_revision: 7,
+      expected_participant_revision: 1,
+      action: { kind: "restart", tracker_key: "breath" },
+    }),
   );
   fireEvent.click(screen.getByRole("button", { name: "Remove tracker Breath ready" }));
   await waitFor(() =>
-    expect(onChange).toHaveBeenCalledWith(
-      "dragon",
-      expect.objectContaining({ action: { kind: "remove", tracker_key: "breath" } }),
-    ),
+    expect(onChange).toHaveBeenNthCalledWith(2, "dragon", {
+      expected_encounter_revision: 7,
+      expected_participant_revision: 1,
+      action: { kind: "remove", tracker_key: "breath" },
+    }),
   );
 });
 
 it("prevents resubmitting a saved tracker while its failed refresh recovers", async () => {
-  let finish!: (result: { active: boolean; refreshed: boolean }) => void;
-  const onChange = vi.fn(
-    () =>
-      new Promise<{ active: boolean; refreshed: boolean }>((resolve) => {
-        finish = resolve;
-      }),
-  );
+  const write = deferred<{ active: boolean; refreshed: boolean }>();
+  const onChange = vi.fn(() => write.promise);
   const participant = encounterParticipant();
   const props = {
     participant,
@@ -141,7 +151,7 @@ it("prevents resubmitting a saved tracker while its failed refresh recovers", as
       recovery={<p>Saved, but the encounter could not refresh</p>}
     />,
   );
-  finish({ active: true, refreshed: false });
+  await act(async () => write.resolve({ active: true, refreshed: false }));
   await waitFor(() =>
     expect(
       screen.getByText("Saved, but the encounter could not refresh"),

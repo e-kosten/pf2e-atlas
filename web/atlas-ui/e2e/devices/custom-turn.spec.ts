@@ -145,11 +145,12 @@ test("a custom turn previews its linked notes and becomes the active turn", asyn
     const formatted = withLink.replace("font", "**font**");
     await expect.poll(() => markdownSource(note)).toBe(formatted);
     await expect(note).toBeFocused();
-    const height = await expanded.locator(".markdown-editor").boundingBox();
+    const editorBox = (await expanded.locator(".markdown-editor").boundingBox())!;
+    expect(editorBox.height).toBeGreaterThan(0);
     await expanded.screenshot({ path: info.outputPath("custom-turn-write.png") });
     await switchEditorMode(expanded, "Preview");
     expect((await expanded.locator(".markdown-editor").boundingBox())?.height).toBe(
-      height?.height,
+      editorBox.height,
     );
     await expanded.screenshot({ path: info.outputPath("custom-turn-preview.png") });
     await collapse.click();

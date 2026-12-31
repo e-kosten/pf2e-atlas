@@ -1,3 +1,4 @@
+import { onTestFinished } from "vitest";
 import { renderHook } from "@testing-library/react";
 import { detailFixture } from "../../test/fixtures";
 import { usePreviewReadingPosition } from "./usePreviewReadingPosition";
@@ -11,6 +12,7 @@ it("restores the actual Drawer scroll host only after addressed content arrives 
   content.append(link);
   outer.append(content);
   document.body.append(outer);
+  onTestFinished(() => outer.remove());
   const scroll = outer;
   const previous: NonNullable<RecordPreviewContentProps["readingHistory"]> = {
     address: "exact-owner-field-fingerprint",
@@ -48,5 +50,4 @@ it("restores the actual Drawer scroll host only after addressed content arrives 
   expect(scroll.scrollTop).toBe(480);
   expect(link).toHaveFocus();
   unmount();
-  outer.remove();
 });

@@ -513,9 +513,16 @@ mod tests {
             .read_declared_grant_paths(&owner, Outgoing, 1, 1)
             .unwrap();
         assert!(first.has_more && !second.has_more);
-        assert_ne!(
-            first.entries[0].award.receipt.target,
-            second.entries[0].award.receipt.target
+        assert_eq!(first.entries.len(), 1);
+        assert_eq!(second.entries.len(), 1);
+        let mut targets = [
+            first.entries[0].award.receipt.target.to_string(),
+            second.entries[0].award.receipt.target.to_string(),
+        ];
+        targets.sort();
+        assert_eq!(
+            targets,
+            ["feats-srd:BStw1cANwx5baL6d", "feats-srd:Lc4dJZivRwU3QEmT"]
         );
         for entry in first.entries.iter().chain(&second.entries) {
             let pair = entry.award.receipt.substitution.as_ref().unwrap();

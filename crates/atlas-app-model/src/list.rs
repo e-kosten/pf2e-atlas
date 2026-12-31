@@ -433,7 +433,6 @@ mod tests {
         let wire: Value = serde_json::from_str(&encoded).unwrap();
         assert_eq!(wire["list"]["item_count"], json!(2));
         assert!(wire["items"][0].get("position").is_none());
-        assert!(wire["list"]["item_count"].is_number());
         let decoded: SavedListDetailView = serde_json::from_str(&encoded).unwrap();
         assert_eq!(decoded.list, summary);
         assert_eq!(decoded.items, [item]);

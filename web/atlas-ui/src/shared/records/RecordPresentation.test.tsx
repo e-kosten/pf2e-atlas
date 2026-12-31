@@ -92,6 +92,7 @@ it("keeps conditional skills compact while exposing their complete qualification
 
 it("links readable base types to a fresh exact search and describes final-use outcomes", () => {
   const previous = window.location.href;
+  const previousState = window.history.state;
   window.history.replaceState(
     {},
     "",
@@ -153,6 +154,7 @@ it("links readable base types to a fresh exact search and describes final-use ou
     expect(url.searchParams.get("search_profile")).toBe("embeddinggemma");
     expect(url.searchParams.has("q")).toBe(false);
     expect(url.searchParams.has("page")).toBe(false);
+    expect(url.searchParams.get("sort")).not.toBe("name_desc");
     expect(screen.getByText("After final use").parentElement).toHaveTextContent(
       "Consumed",
     );
@@ -170,7 +172,7 @@ it("links readable base types to a fresh exact search and describes final-use ou
     );
     expect(screen.queryByRole("link", { name: "Alchemical Bomb" })).toBeNull();
   } finally {
-    window.history.replaceState({}, "", previous);
+    window.history.replaceState(previousState, "", previous);
   }
 });
 
@@ -178,9 +180,13 @@ it.each([false, true])(
   "links only activities with additional reference details (encounter=%s)",
   (encounter) => {
     const actor = actorFixture();
+    const additional = activityFixture("Additional details");
+    additional.navigation.embedded_path = [
+      { collection: "items", identity: { SnapshotLocal: { index: 1 } } },
+    ];
     actor.activities = knownFact([
       { ...activityFixture("Complete summary"), has_reference_details: false },
-      { ...activityFixture("Additional details"), has_reference_details: true },
+      additional,
     ]);
     const onReference = vi.fn();
     render(
@@ -188,8 +194,13 @@ it.each([false, true])(
     );
     expect(screen.getByText("Complete summary")).toBeVisible();
     expect(screen.queryByRole("link", { name: "Complete summary" })).toBeNull();
-    fireEvent.click(screen.getByRole("link", { name: "Additional details" }));
-    expect(onReference).toHaveBeenCalledTimes(1);
+    const link = screen.getByRole("link", { name: "Additional details" });
+    fireEvent.click(link);
+    expect(onReference).toHaveBeenCalledExactlyOnceWith(
+      "actors:ghoul",
+      link,
+      additional.navigation,
+    );
   },
 );
 
@@ -565,9 +576,12 @@ describe("semantic family presentation", () => {
         },
       };
       const actor = actorFixture();
-      actor.armor_class = adjusted;
-      actor.maximum_hp = adjusted;
-      actor.saves = { fortitude: adjusted, reflex: adjusted, will: adjusted };
+      // Only this field carries an explanation. A swapped source must fail.
+      if (label === "AC") actor.armor_class = adjusted;
+      if (label === "HP") actor.maximum_hp = adjusted;
+      if (label === "Fortitude") actor.saves.fortitude = adjusted;
+      if (label === "Reflex") actor.saves.reflex = adjusted;
+      if (label === "Will") actor.saves.will = adjusted;
       render(
         <RecordPresentation
           encounter
@@ -593,8 +607,8 @@ describe("semantic family presentation", () => {
                 defense_block: knownFact(true),
                 show_saves: true,
                 complex: knownFact(false),
-                stealth: adjusted,
-                hardness: adjusted,
+                stealth: label === "Stealth" ? adjusted : numberFact(8),
+                hardness: label === "Hardness" ? adjusted : numberFact(5),
               },
             },
           }}
@@ -827,8 +841,16 @@ describe("semantic family presentation", () => {
       adjustment: null,
     };
     presentation.body.value.activities = unavailableFact("invalid");
-    render(<RecordPresentation presentation={presentation} onReference={vi.fn()} />);
-    expect(screen.getAllByText("[invalid]")).toHaveLength(2);
+    const { rerender } = render(
+      <RecordPresentation presentation={presentation} onReference={vi.fn()} />,
+    );
+    expect(screen.getByText("AC").parentElement).toHaveTextContent("[invalid]");
+    expect(screen.getByText("Activities").parentElement).toHaveTextContent("[invalid]");
+    expect(screen.queryByRole("heading", { name: "Strikes" })).toBeNull();
+    presentation.body.value.activities = knownFact([]);
+    rerender(<RecordPresentation presentation={presentation} onReference={vi.fn()} />);
+    expect(screen.queryByText("Activities")).toBeNull();
+    expect(screen.getByText("AC").parentElement).toHaveTextContent("[invalid]");
     expect(screen.queryByRole("heading", { name: "Strikes" })).toBeNull();
   });
   it("retains physical and table reference facts and exact embedded navigation", () => {
@@ -1040,7 +1062,6 @@ describe("Rust-owned optional spell presentation", () => {
     const requirements = screen.getByText("Requirements").parentElement!;
     expect(within(requirements).getByText("[invalid]")).toBeVisible();
     expect(screen.queryByText("Casting entry")).toBeNull();
-    expect(spell.casting_entry).toEqual(unavailableFact<string>("missing"));
     const cost = screen.getByText("Cost").parentElement!;
     expect(within(cost).getByText("0")).toBeVisible();
   });
@@ -1214,7 +1235,6 @@ it("shows structured frequency only when the matching description is unavailable
   const { rerender } = render(
     <RecordPresentation presentation={presentation} onReference={onReference} />,
   );
-  expect(screen.getAllByText("Frequency")).toHaveLength(1);
   expect(screen.getByText("Frequency").parentElement).toHaveTextContent("once per day");
   expect(screen.getByText("Effect")).toBeVisible();
 

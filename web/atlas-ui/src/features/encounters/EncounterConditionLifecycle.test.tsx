@@ -1,4 +1,5 @@
-import { encounterParticipant } from "./encounterTestFixtures";
+import { deferred } from "../../test/deferred";
+import { encounterParticipant, renderEncounter } from "./encounterTestFixtures";
 import { useState } from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -16,6 +17,9 @@ import type {
 } from "../../generated/atlas";
 const api = vi.hoisted(() => ({ getEncounterConditionLifecycleActions: vi.fn() }));
 vi.mock("../../api/atlasApi", () => api);
+beforeEach(() => {
+  api.getEncounterConditionLifecycleActions.mockReset();
+});
 const condition = {
   condition_id: 1,
   name: "Condition",
@@ -94,14 +98,10 @@ function setup(action: ConditionLifecycleOptionView, removes = false) {
       </EncounterConditionRecovery>
     );
   }
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <Harness />
-      </ConfigProvider>
-    </QueryClientProvider>,
+  renderEncounter(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <Harness />
+    </ConfigProvider>,
   );
   return onApply;
 }
@@ -131,6 +131,7 @@ it("requires new recovery choices after the reference generation changes at the 
     option({ kind: "dying_recovery", check: { dc: 12, modifier: 0 } }),
   );
   await open();
+  expect(screen.getByRole("button", { name: "Roll · DC 12" })).toBeEnabled();
   api.getEncounterConditionLifecycleActions.mockResolvedValue({
     encounter_revision: 4,
     actions: [option({ kind: "dying_recovery", check: { dc: 14, modifier: 0 } })],
@@ -151,8 +152,10 @@ it("uses a direct table outcome for Dying without a result-entry form", async ()
   expect(screen.getByRole("button", { name: "Roll · DC 12" })).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Success" }));
   await waitFor(() =>
-    expect(onApply).toHaveBeenCalledWith(
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
+        participant_key: "actor",
+        expected_encounter_revision: 4,
         action: {
           kind: "dying_recovery",
           check: { kind: "table_degree", degree: "success" },
@@ -165,25 +168,32 @@ it("uses a direct table outcome for Dying without a result-entry form", async ()
 it.each([
   { dc: null, modifier: 5 },
   { dc: 20, modifier: null },
-])("does not ask for missing Retch facts", async (check) => {
-  const onApply = setup(option({ kind: "retch", condition_id: 1, check, issues: [] }));
-  await open();
-  expect(screen.queryByRole("button", { name: /^Roll ·/ })).toBeNull();
-  expect(screen.queryByRole("spinbutton")).toBeNull();
-  expect(screen.queryByRole("checkbox")).toBeNull();
-  fireEvent.click(screen.getByRole("button", { name: "Critical success" }));
-  await waitFor(() =>
-    expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({
-        action: {
-          kind: "retch",
-          condition_id: 1,
-          check: { kind: "table_degree", degree: "critical_success" },
-        },
-      }),
-    ),
-  );
-});
+])(
+  "does not ask for missing Retch facts with DC $dc and modifier $modifier",
+  async (check) => {
+    const onApply = setup(
+      option({ kind: "retch", condition_id: 1, check, issues: [] }),
+    );
+    await open();
+    expect(screen.queryByRole("button", { name: /^Roll ·/ })).toBeNull();
+    expect(screen.queryByRole("spinbutton")).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Critical success" }));
+    await waitFor(() =>
+      expect(onApply).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({
+          participant_key: "actor",
+          expected_encounter_revision: 4,
+          action: {
+            kind: "retch",
+            condition_id: 1,
+            check: { kind: "table_degree", degree: "critical_success" },
+          },
+        }),
+      ),
+    );
+  },
+);
 it("keeps known Retch as an optional integrated check", async () => {
   const onApply = setup(
     option({
@@ -196,8 +206,10 @@ it("keeps known Retch as an optional integrated check", async () => {
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Roll · DC 20" }));
   await waitFor(() =>
-    expect(onApply).toHaveBeenCalledWith(
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
+        participant_key: "actor",
+        expected_encounter_revision: 4,
         action: {
           kind: "retch",
           condition_id: 1,
@@ -241,8 +253,12 @@ it("reduces eligible Frightened directly without a minimum questionnaire", async
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Reduce by 1" }));
   await waitFor(() =>
-    expect(onApply).toHaveBeenCalledWith(
-      expect.objectContaining({ action: { kind: "frightened_end_turn" } }),
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        participant_key: "actor",
+        expected_encounter_revision: 4,
+        action: { kind: "frightened_end_turn" },
+      }),
     ),
   );
   expect(screen.queryByRole("spinbutton")).toBeNull();
@@ -255,8 +271,10 @@ it("uses the server's Stunned loss and retains the row until the result closes",
   await open();
   fireEvent.click(screen.getByRole("button", { name: "Apply reduction" }));
   await waitFor(() =>
-    expect(onApply).toHaveBeenCalledWith(
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
+        participant_key: "actor",
+        expected_encounter_revision: 4,
         action: { kind: "stunned_actions_lost", condition_id: 1, actions_lost: 2 },
       }),
     ),
@@ -287,8 +305,10 @@ it.each([
   expect(screen.queryByRole("combobox")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: button }));
   await waitFor(() =>
-    expect(onApply).toHaveBeenCalledWith(
+    expect(onApply).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
+        participant_key: "actor",
+        expected_encounter_revision: 4,
         action: {
           kind: "confused_damage_recovery",
           consequence_key: "damage",
@@ -315,24 +335,20 @@ it("offers Frightened reduction directly in turn reminders without opening a dic
     });
     return { encounter_key: "encounter", request_id: "reduce", check: null };
   });
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <EncounterConditionRecovery
-          encounterRef="encounter"
-          boundaryKey="outgoing"
-          contextualTurnActions
-          revision={4}
-          participant={encounterParticipant({ conditions: [condition] })}
-          disabled={false}
-          onApply={onApply}
-        >
-          <EncounterTurnRecoveryActions />
-        </EncounterConditionRecovery>
-      </ConfigProvider>
-    </QueryClientProvider>,
+  renderEncounter(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <EncounterConditionRecovery
+        encounterRef="encounter"
+        boundaryKey="outgoing"
+        contextualTurnActions
+        revision={4}
+        participant={encounterParticipant({ conditions: [condition] })}
+        disabled={false}
+        onApply={onApply}
+      >
+        <EncounterTurnRecoveryActions />
+      </EncounterConditionRecovery>
+    </ConfigProvider>,
   );
   const button = await screen.findByRole("button", {
     name: "Reduce by 1",
@@ -354,22 +370,18 @@ it("offers Frightened reduction directly in turn reminders without opening a dic
 
 it("keeps a failed turn-recovery read visible with Retry", async () => {
   api.getEncounterConditionLifecycleActions.mockRejectedValue(new Error("Unavailable"));
-  render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+  renderEncounter(
+    <EncounterConditionRecovery
+      encounterRef="encounter"
+      boundaryKey="outgoing"
+      revision={4}
+      participant={encounterParticipant()}
+      disabled={false}
+      contextualTurnActions
+      onApply={vi.fn()}
     >
-      <EncounterConditionRecovery
-        encounterRef="encounter"
-        boundaryKey="outgoing"
-        revision={4}
-        participant={encounterParticipant()}
-        disabled={false}
-        contextualTurnActions
-        onApply={vi.fn()}
-      >
-        <EncounterTurnRecoveryActions />
-      </EncounterConditionRecovery>
-    </QueryClientProvider>,
+      <EncounterTurnRecoveryActions />
+    </EncounterConditionRecovery>,
   );
   expect(await screen.findByText("Recovery choices unavailable")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Reduce by 1" })).toBeNull();
@@ -396,14 +408,8 @@ it("retains the pending reduction control until the owner's canonical refresh fi
     encounter_revision: 4,
     actions: [action],
   });
-  let finish!: () => void;
-  const onApply = vi.fn(
-    () =>
-      new Promise<ConditionLifecycleResultView>((resolve) => {
-        finish = () =>
-          resolve({ encounter_key: "encounter", request_id: "reduce", check: null });
-      }),
-  );
+  const pending = deferred<ConditionLifecycleResultView>();
+  const onApply = vi.fn(() => pending.promise);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const show = (revision: number) => (
     <QueryClientProvider client={client}>
@@ -443,7 +449,7 @@ it("retains the pending reduction control until the owner's canonical refresh fi
   );
   expect(screen.getByRole("button", { name: /Reduce by 1$/ })).toBe(button);
   expect(button).toBeDisabled();
-  finish();
+  pending.resolve({ encounter_key: "encounter", request_id: "reduce", check: null });
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: /Reduce by 1$/ })).toBeNull(),
   );

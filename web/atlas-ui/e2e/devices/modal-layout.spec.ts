@@ -296,6 +296,12 @@ for (const visualOnly of [false, true]) {
       await expect(quantity).toHaveValue("2");
       const add = picker.getByRole("button", { name: /^(?:loading )?Add$/ });
       await insideViewport(page, add);
+      if (visualOnly) {
+        // Playwright still reports the 844px layout viewport with our emulated keyboard.
+        const box = (await picker.boundingBox())!;
+        expect(box.y).toBeGreaterThanOrEqual(15);
+        expect(box.y + box.height).toBeLessThanOrEqual(385);
+      }
       await info.attach("Creature picker at constrained height", {
         body: await picker.screenshot(),
         contentType: "image/png",
@@ -334,10 +340,13 @@ for (const visualOnly of [false, true]) {
           picker.getByText("Added 2 × Atlas Sentinel.", { exact: true }),
         ).toBeVisible();
       }
-      await insideViewport(
-        page,
-        picker.getByRole("button", { name: "Done", exact: true }),
-      );
+      const done = picker.getByRole("button", { name: "Done", exact: true });
+      await insideViewport(page, done);
+      if (visualOnly)
+        for (const action of [add, done]) {
+          const box = (await action.boundingBox())!;
+          expect(box.y + box.height).toBeLessThanOrEqual(385);
+        }
     } finally {
       await page.request.delete(path);
     }

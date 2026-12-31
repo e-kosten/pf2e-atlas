@@ -874,6 +874,7 @@ mod tests {
         MEMBER_LOOKUPS.set(0);
         retrieval.reset_read_metrics();
         let displays = retrieval.creature_displays(std::iter::repeat_n(&spell, 50));
+        assert_eq!(displays.len(), 50);
         assert!(displays.iter().all(Option::is_none));
         assert_eq!(MEMBER_LOOKUPS.get(), 0);
         assert_eq!(retrieval.read_metrics().sql_statements, 0);

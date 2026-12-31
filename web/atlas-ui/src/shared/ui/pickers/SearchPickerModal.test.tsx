@@ -80,6 +80,21 @@ function result(
     ],
   };
 }
+function textResult(
+  query: string,
+  title: string,
+  generation = "generation-a",
+  profile = "bge-base",
+): SearchResultsPage {
+  return {
+    ...result(title, generation, profile),
+    mode: { kind: "text_search", mode: "hybrid", query },
+    sort: { kind: "relevance" },
+  };
+}
+
+const selectionChanged = vi.fn();
+
 function Picker({
   disabled = false,
   open = true,
@@ -119,6 +134,7 @@ function Picker({
       emptyResults="No matching records"
       selectedRecordKey={selected}
       onSelectionChange={(selection) => {
+        selectionChanged(selection?.record.record_key ?? null);
         setSelected(selection?.record.record_key ?? null);
         setPreparedAdjustment(selection?.detail.encounter_adjustment ?? undefined);
       }}
@@ -238,9 +254,8 @@ beforeEach(() => {
   });
 });
 it("keeps the root selection default when a match opens an exact embedded document", async () => {
-  const page = result();
+  const page = textResult("command", "Ghoul");
   const navigation = activityFixture("Command", "actors:ghoul").navigation;
-  page.mode = { kind: "text_search", query: "command", mode: "hybrid" };
   page.rows[0].matching_sections = [{ navigation, label: "Command", preview: null }];
   page.rows[0].matches = [
     {
@@ -266,7 +281,7 @@ it("keeps the root selection default when a match opens an exact embedded docume
   vi.mocked(getRecordDetail).mockImplementation((request) =>
     Promise.resolve(request?.embedded_path?.length ? child : parent),
   );
-  renderPicker();
+  renderPicker({ initialQuery: "command" });
   fireEvent.click(await screen.findByRole("link", { name: /^Ghoul/ }));
   fireEvent.click(await screen.findByRole("link", { name: /Command/ }));
   expect(await screen.findByRole("heading", { name: "Command" })).toBeVisible();
@@ -341,7 +356,9 @@ it("inherits lazy contextual counts in Add pickers and leaves text searches coun
     }),
     expect.any(AbortSignal),
   );
+  search.mockResolvedValue(textResult("dragon", "Dragon"));
   await submit("dragon");
+  expect(await screen.findByRole("link", { name: /^Dragon/ })).toBeVisible();
   await waitFor(() =>
     expect(screen.queryByLabelText("4 matching records")).not.toBeInTheDocument(),
   );
@@ -501,13 +518,16 @@ it("previews before explicit Add and retains the candidate when a later query ha
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Add" })).toBeEnabled(),
   );
+  const empty = textResult("dragon", "Dragon");
   search.mockResolvedValue({
-    ...result(),
+    ...empty,
     rows: [],
-    page: { ...result().page, count: 0, total: 0 },
+    page: { ...empty.page, count: 0, total: 0 },
   });
   await submit("dragon");
-  await waitFor(() => expect(screen.queryByRole("link", { name: /Ghoul/ })).toBeNull());
+  expect(await screen.findByText("No matching records")).toBeVisible();
+  expect(screen.queryByRole("link", { name: /Ghoul/ })).toBeNull();
+  expect(addSelected).not.toHaveBeenCalled();
   await expectRetainedCandidate();
   expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
 });
@@ -635,6 +655,8 @@ it.each(["superseded", "closed", "disabled"] as const)(
     );
     expect(screen.queryByRole("heading", { name: "Ogre" })).toBeNull();
     expect(addSelected).not.toHaveBeenCalled();
+    expect(selectionChanged).toHaveBeenCalledWith("actors:ghoul");
+    expect(selectionChanged).not.toHaveBeenCalledWith("actors:ogre");
     if (reason === "superseded") {
       fireEvent.click(screen.getByRole("button", { name: "Add" }));
       await waitFor(() =>
@@ -777,10 +799,7 @@ it("adopts generation once and explicitly refreshes conflicts without clearing c
         recoverable_action: "refresh_results",
       }),
     )
-    .mockResolvedValue({
-      ...result("Dragon", "generation-b"),
-      sort: { kind: "relevance" } as const,
-    });
+    .mockResolvedValue(textResult("dragon", "Dragon", "generation-b"));
   await submit("dragon");
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "The reference collection changed.",
@@ -825,10 +844,9 @@ it("runs an inline handoff query with the resolved workspace model and picker ev
   });
   await waitFor(() => expect(resolveWorkspaceDefault).toHaveBeenCalledOnce());
   expect(search).not.toHaveBeenCalled();
-  const response = result("Lantern Ward", "generation-a", "embeddinggemma");
-  response.mode = { kind: "text_search", mode: "hybrid", query: "Lantern Ward" };
-  response.sort = { kind: "relevance" };
-  search.mockResolvedValue(response);
+  search.mockResolvedValue(
+    textResult("Lantern Ward", "Lantern Ward", "generation-a", "embeddinggemma"),
+  );
   await act(async () => finish({ id: "embeddinggemma", generation: "generation-a" }));
   expect(await screen.findByRole("link", { name: /Lantern Ward/ })).toBeVisible();
   expect(client.getQueryData(graph)).toEqual({ selected: "action" });
@@ -861,10 +879,7 @@ it.each(["bge-base", "embeddinggemma"])(
     );
     const picker = renderPicker({ initialQuery: "Lantern", resolveWorkspaceDefault });
     await waitFor(() => expect(resolveWorkspaceDefault).toHaveBeenCalledOnce());
-    const page = result("Lantern", "generation-a", profile);
-    page.mode = { kind: "text_search", mode: "hybrid", query: "Lantern" };
-    page.sort = { kind: "relevance" };
-    search.mockResolvedValue(page);
+    search.mockResolvedValue(textResult("Lantern", "Lantern", "generation-a", profile));
     picker.setProfile(profile);
     expect(await screen.findByRole("link", { name: /Lantern/ })).toBeVisible();
     await act(async () =>
@@ -900,10 +915,9 @@ it.each([
     expect(await screen.findByText(message)).toBeVisible();
     expect(search).not.toHaveBeenCalled();
 
-    const response = result("Dragon", "generation-b", "embeddinggemma");
-    response.mode = { kind: "text_search", mode: "hybrid", query: "dragon" };
-    response.sort = { kind: "relevance" };
-    search.mockResolvedValue(response);
+    search.mockResolvedValue(
+      textResult("dragon", "Dragon", "generation-b", "embeddinggemma"),
+    );
     await submit("dragon");
     expect(await screen.findByRole("link", { name: /Dragon/ })).toBeVisible();
     expect(search).toHaveBeenCalledOnce();
@@ -943,10 +957,9 @@ it.each(["replace", "clear", "close"] as const)(
     expect(search).not.toHaveBeenCalled();
 
     if (action === "replace") {
-      const response = result("Dragon", "generation-b", "embeddinggemma");
-      response.mode = { kind: "text_search", mode: "hybrid", query: "dragon" };
-      response.sort = { kind: "relevance" };
-      search.mockResolvedValue(response);
+      search.mockResolvedValue(
+        textResult("dragon", "Dragon", "generation-b", "embeddinggemma"),
+      );
       await submit("dragon");
       expect(resolveWorkspaceDefault).toHaveBeenCalledTimes(2);
       expect(search).not.toHaveBeenCalled();

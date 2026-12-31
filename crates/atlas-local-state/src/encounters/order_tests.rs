@@ -101,15 +101,25 @@ fn quantity_reserves_positions_and_ties_before_initializing_any_copy() -> LocalS
                 .collect(),
         )?;
         let after = write.get_with_participants("test")?.unwrap();
+        assert_eq!(
+            added
+                .iter()
+                .map(|p| (p.display_name.as_str(), p.position, p.initiative_order))
+                .collect::<Vec<_>>(),
+            [("B", 2, 2), ("C", 3, 3)],
+            "position={position} tie={tie}"
+        );
         assert_eq!(after.participants[1..], added);
         for copy in &added {
             assert_eq!(copy.revision, 0);
             write.initialize_participant_hp(&copy.participant_key, Some(18))?;
         }
-        assert!(
+        assert_eq!(
             write.get_with_participants("test")?.unwrap().participants[1..]
                 .iter()
-                .all(|p| p.current_hp == Some(18))
+                .map(|p| p.current_hp)
+                .collect::<Vec<_>>(),
+            [Some(18), Some(18)]
         );
     }
     Ok(())
@@ -218,11 +228,10 @@ fn revision_exhaustion_rolls_back_the_entire_action() -> LocalStateResult<()> {
     write.add_participant("test", creature("A", None, 20))?;
     tx.execute("UPDATE encounters SET revision=?1", [i64::MAX - 1])?;
     let before = write.get_with_participants("test")?.unwrap();
-    assert!(
-        write
-            .add_participant("test", creature("B", None, 20))
-            .is_err()
-    );
+    assert!(matches!(
+        write.add_participant("test", creature("B", None, 20)),
+        Err(crate::LocalStateError::SavedRange("encounter revision"))
+    ));
     assert_eq!(write.get_with_participants("test")?.unwrap(), before);
     tx.execute("UPDATE encounters SET revision=1", [])?;
     tx.execute(
@@ -232,9 +241,15 @@ fn revision_exhaustion_rolls_back_the_entire_action() -> LocalStateResult<()> {
     let before = write.get_with_participants("test")?.unwrap();
     let mut change = edit(&before.participants[0]);
     change.note = Some("Must not persist".into());
-    assert!(write.update_participant(change).is_err());
+    assert!(matches!(
+        write.update_participant(change),
+        Err(crate::LocalStateError::SavedRange("encounter revision"))
+    ));
     assert_eq!(write.get_with_participants("test")?.unwrap(), before);
-    assert!(write.set_turn_state("test", None, i64::MAX).is_err());
+    assert!(matches!(
+        write.set_turn_state("test", None, i64::MAX),
+        Err(crate::LocalStateError::SavedRange("round number"))
+    ));
     assert_eq!(write.get_with_participants("test")?.unwrap(), before);
     Ok(())
 }

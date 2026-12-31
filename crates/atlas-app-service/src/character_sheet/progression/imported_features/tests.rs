@@ -1,7 +1,5 @@
 use super::*;
-use atlas_search::test_support::{
-    ReferencePreparation, hash, input, open_input_fixture, reference_inventory_identity,
-};
+use atlas_search::test_support::{input, open_input_fixture};
 use serde_json::{Value, json};
 
 fn feature(id: &str, name: &str, tags: Value, rules: Value) -> Value {
@@ -194,17 +192,10 @@ fn corpus(
         ],
         false,
     );
-    let (expected_entry_count, entry_keys_sha256) =
-        reference_inventory_identity(std::iter::empty()).unwrap();
-    fixture.context.reference_preparation = Some(ReferencePreparation {
-        source_package: Some("pf2e".into()),
-        pack_systems: Default::default(),
-        recipe: "test/v1".into(),
-        input_hash: hash(b"imported class features"),
-        coverage: atlas_search::ReferenceCoverage::Complete,
-        expected_entry_count,
-        entry_keys_sha256,
-    });
+    fixture.context.reference_preparation = Some(crate::test_support::pf2e_preparation(
+        b"imported class features",
+        &[],
+    ));
     open_input_fixture(fixture).unwrap()
 }
 
@@ -380,7 +371,7 @@ fn preserves_repeated_occurrences_when_an_awarded_feat_already_exists() {
     assert_eq!(
         rows_at_level
             .iter()
-            .filter_map(|row| row.occurrence_id.as_deref())
+            .map(|row| row.occurrence_id.as_deref().unwrap())
             .collect::<Vec<_>>(),
         ["feat-0", "special-0", "special-1"],
     );

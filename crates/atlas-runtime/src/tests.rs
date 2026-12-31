@@ -155,6 +155,16 @@ fn assert_projection_backfill(query_changed: bool, lexical_changed: bool) {
     assert!(!vectors_before.is_empty());
     let before = write.reference_revision().unwrap();
     if query_changed {
+        assert_eq!(
+            write
+                .connection()
+                .execute(
+                    "UPDATE actor_projection SET ability_str=9,skill_athletics_modifier=11",
+                    []
+                )
+                .unwrap(),
+            1
+        );
         write
             .connection()
             .execute(
@@ -337,7 +347,13 @@ fn assert_projection_backfill(query_changed: bool, lexical_changed: bool) {
         )
         .unwrap();
     write.commit().unwrap();
-    assert!(runtime.upgrade_workspace_if_present().is_err());
+    let error = runtime.upgrade_workspace_if_present().unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("filter catalog differs from executable bindings"),
+        "{error}"
+    );
     assert_eq!(
         workspace
             .read(crate::WORKSPACE_SCHEMA_VERSION)
@@ -409,7 +425,14 @@ fn stored_vector_runtime_needs_no_query_model_but_full_mode_does() {
 }
 #[test]
 fn unsupported_runtime_default_fails_without_opening_assets_or_artifacts() {
+    let root = tempfile::tempdir().unwrap();
+    let paths = paths(root.path());
     let result = AtlasRuntime::resolve(AtlasRuntimeOptions {
+        overrides: AtlasPathOverrides {
+            source_root: Some(paths.source_root),
+            embedding_cache_root: Some(paths.embedding_cache_root),
+            index_path: Some(paths.index_path),
+        },
         default_search_profile: Some(atlas_domain::SearchProfileId::new("unknown")),
         ..Default::default()
     });
@@ -419,6 +442,7 @@ fn unsupported_runtime_default_fails_without_opening_assets_or_artifacts() {
         &crate::RuntimeErrorKind::UnsupportedSearchProfile
     );
     assert!(error.to_string().contains("unknown"));
+    assert_eq!(root.path().read_dir().unwrap().count(), 0);
 }
 
 #[test]

@@ -29,16 +29,29 @@ fn populated_workspace() -> (tempfile::TempDir, Workspace) {
 fn integrity_constraints_reject_invalid_writes_and_defer_current_turn_until_commit() {
     let (_directory, workspace) = populated_workspace();
     let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
+    use rusqlite::ffi::{SQLITE_CONSTRAINT_CHECK, SQLITE_CONSTRAINT_FOREIGNKEY};
+    let rejected = |sql: &str, expected| {
+        let error = write.connection().execute_batch(sql).unwrap_err();
+        assert_eq!(
+            error.sqlite_error().unwrap().extended_code,
+            expected,
+            "{sql}: {error}"
+        );
+    };
     for sql in [
         "UPDATE encounters SET archived=2 WHERE id=1",
         "UPDATE encounter_participants SET participant_kind='hazrad' WHERE id=11",
         "UPDATE encounter_participants SET participant_variant='eliet' WHERE id=11",
         "UPDATE encounter_participants SET side='allly' WHERE id=11",
+    ] {
+        rejected(sql, SQLITE_CONSTRAINT_CHECK);
+    }
+    for sql in [
         "UPDATE encounter_pending_consequences SET participant_key='foreign'",
         "UPDATE encounter_boundary_claims SET participant_key='foreign'",
         "UPDATE encounter_condition_applications SET participant_key='foreign'",
     ] {
-        assert!(write.connection().execute_batch(sql).is_err(), "{sql}");
+        rejected(sql, SQLITE_CONSTRAINT_FOREIGNKEY);
     }
     write
         .connection()
@@ -47,7 +60,11 @@ fn integrity_constraints_reject_invalid_writes_and_defer_current_turn_until_comm
             [],
         )
         .unwrap();
-    assert!(write.commit().is_err());
+    let error = write.commit().unwrap_err();
+    assert!(
+        matches!(&error, atlas_storage::StorageError::Sqlite(sqlite) if sqlite.sqlite_error().unwrap().extended_code==SQLITE_CONSTRAINT_FOREIGNKEY),
+        "{error}"
+    );
     let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
     assert_eq!(
         LocalStateRead::for_local(&read)
@@ -113,17 +130,29 @@ fn integrity_constraints_allow_current_participant_and_encounter_deletion() {
                 .unwrap(),
             1
         );
-        if !remove_encounter {
+        for query in [
+            "SELECT * FROM encounter_boundary_claims",
+            "SELECT * FROM encounter_participants WHERE participant_key='actor'",
+        ] {
             assert!(
-                LocalStateRead::for_local(&read)
+                !read
+                    .connection()
+                    .prepare(query)
                     .unwrap()
-                    .encounters()
-                    .get("one")
-                    .unwrap()
-                    .unwrap()
-                    .current_turn_participant_key
-                    .is_none()
+                    .exists([])
+                    .unwrap(),
+                "{query}"
             );
+        }
+        let remaining = LocalStateRead::for_local(&read)
+            .unwrap()
+            .encounters()
+            .get("one")
+            .unwrap();
+        if remove_encounter {
+            assert!(remaining.is_none());
+        } else {
+            assert!(remaining.unwrap().current_turn_participant_key.is_none());
         }
     }
 }

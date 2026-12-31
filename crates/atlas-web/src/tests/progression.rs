@@ -146,15 +146,15 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
             .is_none()
     );
 
+    let mut graph = json!({
+        "record_key": "feats:prerequisite0003", "artifact_generation": generation,
+        "read":{"kind":"graph_root"}
+    });
     let (status, graph_root) = fixture
         .json(
             Method::POST,
             "/api/records/progression",
-            Some(json!({
-                "record_key": "feats:prerequisite0003",
-                "artifact_generation": generation,
-                "read": {"kind": "graph_root"},
-            })),
+            Some(graph.clone()),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{graph_root}");
@@ -241,22 +241,10 @@ async fn progression_transport_projects_both_directions_and_alternative_witness(
     assert_eq!(status, StatusCode::OK, "{end}");
     assert_eq!(end["result"]["page"]["entries"], json!([]));
 
-    let mut graph = json!({
-        "record_key": "feats:prerequisite0003", "artifact_generation": generation,
-
-        "read":{"kind":"graph_root"}
-    });
-    let (status, root) = fixture
-        .json(
-            Method::POST,
-            "/api/records/progression",
-            Some(graph.clone()),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{root}");
-    let header = &root["result"]["workspace_header"];
-    assert_eq!(header["has_progression"], true);
-    assert_eq!(header["option_count"], listed["option_count"]);
+    assert_eq!(
+        graph_root["result"]["workspace_header"]["option_count"],
+        listed["option_count"]
+    );
     graph["visit_scope"] = json!("v1:{}");
     let (status, _) = fixture
         .json(Method::POST, "/api/records/progression", Some(graph))
@@ -372,6 +360,23 @@ async fn progression_transport_checks_root_and_generation() {
     assert_eq!(view["result"]["required_by"], json!({"entries":[]}));
     assert_eq!(view["result"]["prerequisites"], json!([]));
     assert_eq!(view["record"]["navigation"]["record_key"], ACTION);
+
+    let read = |read| {
+        fixture.json(
+            Method::POST,
+            "/api/records/progression",
+            Some(request(ACTION, generation, read)),
+        )
+    };
+    let (status, composite) = read(json!({"kind":"available_through"})).await;
+    assert_eq!(status, StatusCode::OK, "{composite}");
+    for section in ["access_providers", "ancestry_routes"] {
+        let (status, focused) = read(json!({"kind":section,"offset":0})).await;
+        assert_eq!(status, StatusCode::OK, "{focused}");
+        assert_eq!(focused["result"]["kind"], section);
+        assert_eq!(focused["result"]["page"]["entries"], json!([]));
+        assert_eq!(composite["result"][section], focused["result"]["page"]);
+    }
 
     for obsolete in [
         "browse_selections",
@@ -593,37 +598,6 @@ async fn progression_access_pages_check_list_budget_and_generation() {
         if list {
             assert_eq!(view["result"]["family"]["kind"], "ancestry");
         }
-    }
-}
-
-#[tokio::test]
-async fn progression_composite_access_uses_the_same_first_pages_as_focused_reads() {
-    let fixture = Fixture::new();
-    let (_, detail) = fixture
-        .json(
-            Method::POST,
-            "/api/records/detail",
-            Some(json!({"record_key": ACTION})),
-        )
-        .await;
-    let read = |read| {
-        fixture.json(
-            Method::POST,
-            "/api/records/progression",
-            Some(json!({
-                "record_key":ACTION,
-                "artifact_generation": detail["artifact_generation"],
-                "read": read,
-            })),
-        )
-    };
-    let (status, composite) = read(json!({"kind":"available_through"})).await;
-    assert_eq!(status, StatusCode::OK, "{composite}");
-    for section in ["access_providers", "ancestry_routes"] {
-        let (status, focused) = read(json!({"kind":section,"offset":0})).await;
-        assert_eq!(status, StatusCode::OK, "{focused}");
-        assert_eq!(focused["result"]["kind"], section);
-        assert_eq!(composite["result"][section], focused["result"]["page"]);
     }
 }
 

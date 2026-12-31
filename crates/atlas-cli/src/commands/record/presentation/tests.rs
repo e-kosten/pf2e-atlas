@@ -38,6 +38,12 @@ fn render_record(
     )
 }
 
+const UNAVAILABLE_STATES: [(QueryFieldState, &str); 3] = [
+    (QueryFieldState::Missing, "[missing]"),
+    (QueryFieldState::Null, "[null]"),
+    (QueryFieldState::Invalid, "[invalid]"),
+];
+
 fn known<T>(value: T) -> FactView<T> {
     FactView {
         state: QueryFieldState::Value,
@@ -148,11 +154,7 @@ fn price_units_and_table_collections_preserve_unavailable_and_zero_facts() {
     )
     .unwrap();
     assert!(output.contains("Price: 0 pp · 3 gp · 2 sp · 0 cp"));
-    for state in [
-        QueryFieldState::Missing,
-        QueryFieldState::Null,
-        QueryFieldState::Invalid,
-    ] {
+    for (state, expected) in UNAVAILABLE_STATES {
         let table = RollTablePresentationView {
             roll_note: "Reference rolls may repeat; results are not consumed.".into(),
             formula: known(" ".into()),
@@ -165,7 +167,7 @@ fn price_units_and_table_collections_preserve_unavailable_and_zero_facts() {
         )
         .unwrap();
         assert!(output.contains("Formula: Empty"));
-        assert!(output.contains(&format!("Results: [{}]", state.as_str())));
+        assert!(output.contains(&format!("Results: {expected}")));
     }
     let result = TableResultPresentationView {
         range: known("".into()),
@@ -185,12 +187,10 @@ fn price_units_and_table_collections_preserve_unavailable_and_zero_facts() {
 
 #[test]
 fn optional_spell_structures_show_unknown_parents_and_omit_inapplicable_baselines() {
-    for state in [
-        QueryFieldState::Missing,
-        QueryFieldState::Null,
-        QueryFieldState::Invalid,
-        QueryFieldState::NotApplicable,
-    ] {
+    for (state, expected) in UNAVAILABLE_STATES
+        .into_iter()
+        .chain([(QueryFieldState::NotApplicable, "")])
+    {
         let mut spell = spell();
         spell.heightening = FactView { state, value: None };
         spell.forms = FactView { state, value: None };
@@ -204,8 +204,8 @@ fn optional_spell_structures_show_unknown_parents_and_omit_inapplicable_baseline
             assert!(!output.contains("Heightening:"));
             assert!(!output.contains("Forms:"));
         } else {
-            assert!(output.contains(&format!("Heightening: [{}]", state.as_str())));
-            assert!(output.contains(&format!("Forms: [{}]", state.as_str())));
+            assert!(output.contains(&format!("Heightening: {expected}")));
+            assert!(output.contains(&format!("Forms: {expected}")));
         }
     }
 }
@@ -213,11 +213,7 @@ fn optional_spell_structures_show_unknown_parents_and_omit_inapplicable_baseline
 #[test]
 fn optional_spell_prose_keeps_unavailable_parents_without_exposing_known_absent_leaves() {
     let labels = ["Requirements", "Cost"];
-    for state in [
-        QueryFieldState::Missing,
-        QueryFieldState::Null,
-        QueryFieldState::Invalid,
-    ] {
+    for (state, expected) in UNAVAILABLE_STATES {
         let mut spell = spell();
         spell.requirements = Some(FactView { state, value: None });
         spell.cost = Some(FactView { state, value: None });
@@ -228,11 +224,9 @@ fn optional_spell_prose_keeps_unavailable_parents_without_exposing_known_absent_
             80,
         )
         .unwrap();
+        assert!(!output.contains("Casting entry:"), "{output}");
         for label in labels {
-            assert!(
-                output.contains(&format!("{label}: [{}]", state.as_str())),
-                "{output}"
-            );
+            assert!(output.contains(&format!("{label}: {expected}")), "{output}");
         }
     }
     // The service omits these optional leaves only under a known typed parent.
@@ -266,6 +260,7 @@ fn optional_spell_prose_keeps_unavailable_parents_without_exposing_known_absent_
             80,
         )
         .unwrap();
+        assert!(!output.contains("Casting entry:"), "{output}");
         for label in labels {
             assert!(!output.contains(&format!("{label}:")), "{output}");
         }
@@ -549,10 +544,13 @@ fn fixed_heightening_and_forms_remain_authored_changes_with_no_formula_execution
         80,
     )
     .unwrap();
-    assert!(output.contains("Heightening (rank 5)"));
-    assert!(output.contains("Blue dragon"));
-    assert!(output.contains("Damage: Empty"));
-    assert!(output.contains("2d6+1"));
+    let (base, alternatives) = output.split_once("Heightening (rank 5)").unwrap();
+    assert!(base.contains("2d6+1"));
+    let (heightened, form) = alternatives.split_once("Blue dragon").unwrap();
+    for section in [heightened, form] {
+        assert!(section.contains("Range: 60 feet"), "{section}");
+        assert!(section.contains("Damage: Empty"), "{section}");
+    }
 }
 
 #[test]
@@ -569,11 +567,7 @@ fn absent_baseline_spell_area_and_defense_have_no_rows_but_unavailable_facts_sta
     assert!(!output.contains("Area:"));
     assert!(!output.contains("Defense:"));
     assert!(!output.contains("Casting entry:"));
-    for state in [
-        QueryFieldState::Missing,
-        QueryFieldState::Null,
-        QueryFieldState::Invalid,
-    ] {
+    for (state, expected) in UNAVAILABLE_STATES {
         spell.area = Some(FactView { state, value: None });
         spell.defense = Some(FactView { state, value: None });
         let output = render_record(
@@ -582,8 +576,8 @@ fn absent_baseline_spell_area_and_defense_have_no_rows_but_unavailable_facts_sta
             80,
         )
         .unwrap();
-        assert!(output.contains(&format!("Area: {}", super::unavailable(state))));
-        assert!(output.contains(&format!("Defense: {}", super::unavailable(state))));
+        assert!(output.contains(&format!("Area: {expected}")));
+        assert!(output.contains(&format!("Defense: {expected}")));
     }
 }
 
@@ -779,12 +773,14 @@ fn selected_strike_retains_attack_damage_usage_and_parent_context() {
 #[test]
 fn recipient_grants_are_readable_while_json_retains_the_exact_destination() {
     let mut record = detail(RecordBodyView::Content);
-    record.selected.field = None;
     record.presentation.grants = Some(RecordGrantsView {
         entries: vec![RecordGrantLinkView {
             title: "Granted benefit".into(),
             record: None,
-            navigation: address(),
+            navigation: RecordNavigationView {
+                record_key: "actors:actor00000000000".into(),
+                ..address()
+            },
         }],
         unavailable_count: 1,
         truncated: false,
@@ -793,11 +789,16 @@ fn recipient_grants_are_readable_while_json_retains_the_exact_destination() {
     assert!(output.contains("Grants\n- Granted benefit"));
     assert!(output.contains("One granted reference is unavailable."));
     assert!(!output.contains("embedded_path"));
+    assert!(!output.contains("custom-spell"));
     assert!(!output.contains("actor00000000000"));
     let json = serde_json::to_value(record).unwrap();
     assert_eq!(
         json["presentation"]["grants"]["entries"][0]["navigation"],
-        serde_json::to_value(address()).unwrap()
+        serde_json::json!({
+            "record_key": "actors:actor00000000000",
+            "embedded_path": [{"collection":"/items","identity":{"Stable":"custom-spell"}}],
+            "field":null, "passage":null, "source_fingerprint":null
+        })
     );
 }
 
@@ -809,7 +810,9 @@ fn human_reading_omits_internal_navigation_while_json_retains_exact_selection() 
     record.selected.field = Some("/system/description/value".into());
     let output = render_record(&record, TerminalDetail::Summary, 80).unwrap();
     assert!(!output.contains("atlas record get"));
+    assert!(output.contains("Custom Fireball"));
     assert!(!output.contains("SnapshotLocal"));
+    assert!(!output.contains(&"a".repeat(64)));
     let json = serde_json::to_value(record).unwrap();
     assert_eq!(
         json["selected"]["embedded_path"][0]["identity"]["SnapshotLocal"]["index"],
@@ -833,6 +836,8 @@ fn hazard_uses_known_zero_and_dedicated_detection_structure_facts() {
     let output = render_record(&record, TerminalDetail::Standard, 80).unwrap();
     assert!(output.contains("Hazard: Simple"));
     assert!(output.contains("Stealth: +0"));
+    assert!(output.contains("Detection DC: 10"));
+    assert!(output.contains("Broken Threshold: 0"));
     assert!(output.contains("Hardness: 10"));
 }
 
@@ -1027,8 +1032,7 @@ fn sparse_forms_show_authored_changes_explicit_clears_and_heightening_formula() 
     )
     .unwrap();
     for expected in [
-        "2 actions",
-        "Changes to base",
+        "\n2 actions\nChanges to base\nCasting: 2 actions",
         "Defense: cleared (null)",
         "Damage component changes: kinds: damage",
         "Damage increase: 1d8+8",
@@ -1143,7 +1147,11 @@ fn prerequisites_render_prepared_content_once_before_description() {
     record.presentation.content.push(description);
     let output = render_record(&record, TerminalDetail::Standard, 80).unwrap();
     assert_eq!(output.matches("Prerequisites:").count(), 1);
-    assert!(output.contains("in Medicine; [missing]"), "{output}");
+    assert_eq!(
+        output.matches("**expert** in Medicine; [missing]").count(),
+        1,
+        "{output}"
+    );
     assert!(!output.contains("<strong>"));
     assert!(output.find("Prerequisites:").unwrap() < output.find("Description body").unwrap());
 }
@@ -1166,6 +1174,9 @@ fn omitted_hazard_statistics_retain_meaningful_defense_notes() {
             hardness: numeric(0),
         })));
         let text = render_record(&record, TerminalDetail::Standard, 100).unwrap();
+        assert!(text.contains("No primary defenses."), "{text}");
+        assert_eq!(text.contains("No saving throws."), !show_saves, "{text}");
+        assert_eq!(text.contains("Fortitude: +0"), show_saves, "{text}");
         assert!(text.contains("+2 against magic"), "{text}");
         assert!(text.contains("Disperse the haunting presence"), "{text}");
     }

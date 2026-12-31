@@ -1840,12 +1840,18 @@ mod tests {
 
     #[test]
     fn embedded_evidence_is_explicit_and_independent_of_paging_and_ancestry_navigation() {
-        for mut wire in [
-            json!({"kind":"overview", "include_first_pool":true}),
-            json!({"kind":"available_through", "include_ancestry_evidence":true}),
-            json!({"kind":"access_providers", "offset":12}),
-            json!({"kind":"ancestry_routes", "offset":12}),
-            json!({"kind":"pool", "pool":{"kind":"ancestry","trait_key":"elf"}, "offset":12}),
+        for (mut wire, offset) in [
+            (json!({"kind":"overview", "include_first_pool":true}), 0),
+            (
+                json!({"kind":"available_through", "include_ancestry_evidence":true}),
+                0,
+            ),
+            (json!({"kind":"access_providers", "offset":12}), 12),
+            (json!({"kind":"ancestry_routes", "offset":12}), 12),
+            (
+                json!({"kind":"pool", "pool":{"kind":"ancestry","trait_key":"elf"}, "offset":12}),
+                12,
+            ),
         ] {
             let compact: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
             assert!(!compact.include_entry_requirements());
@@ -1854,7 +1860,8 @@ mod tests {
             let full: ProgressionRead = serde_json::from_value(wire.clone()).unwrap();
             assert!(full.include_entry_requirements());
             assert_eq!(serde_json::to_value(&full).unwrap(), wire);
-            assert_eq!(full.offset(), compact.offset());
+            assert_eq!(compact.offset(), offset);
+            assert_eq!(full.offset(), offset);
             wire["include_entry_requirements"] = json!(null);
             assert!(serde_json::from_value::<ProgressionRead>(wire).is_err());
         }

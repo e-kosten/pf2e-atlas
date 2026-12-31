@@ -235,11 +235,13 @@ fn explicit_selection_has_exact_role_coverage_and_filtering_reports_each_key() {
         })
         .unwrap();
     assert_eq!(filtered.eligible_candidates, 0);
-    assert!(
+    assert_eq!(
         filtered.runs[0]
             .rows
             .iter()
-            .all(|row| row.disposition == "ineligible_or_seed")
+            .map(|row| (&row.record_key, row.disposition.as_str()))
+            .collect::<Vec<_>>(),
+        keys.each_ref().map(|key| (key, "ineligible_or_seed"))
     );
 }
 #[test]
@@ -342,7 +344,7 @@ fn duplicate_keys_and_cancellation_are_explicit_failures() {
         "hazards:bbbbbbbbbbbbbbbb".parse().unwrap(),
         "hazards:bbbbbbbbbbbbbbbb".parse().unwrap(),
     ];
-    assert!(
+    assert_eq!(
         service
             .evaluate_similarity_candidates(SimilarityEvaluationRequest {
                 seed: &seed,
@@ -352,7 +354,9 @@ fn duplicate_keys_and_cancellation_are_explicit_failures() {
                 filter: None,
                 cancelled: None
             })
-            .is_err()
+            .unwrap_err()
+            .kind(),
+        crate::SearchErrorKind::InvalidOptions
     );
     assert_eq!(
         service

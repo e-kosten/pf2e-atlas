@@ -121,7 +121,8 @@ test("Rogue distinguishes simultaneous picks and the class archetype requirement
   await page.getByRole("radio", { name: /Dedications/ }).click();
   await expect(choice(page, "Medic Dedication")).toBeVisible();
   await expect(choice(page, "Rogue Dedication")).toHaveCount(0);
-  await expect(options(page).first()).not.toContainText("Avenger Dedication");
+  const avenger = options(page).filter({ has: choice(page, "Avenger Dedication") });
+  await expect(avenger).toContainText("Prerequisites Avenger");
 });
 
 async function selectArchetype(page: Page, kind: string, name: string) {
@@ -322,15 +323,22 @@ test("General only respects the level and source of General Training", async ({
   await expect(options(page)).toHaveCount(103);
   await only.click();
   await expect(only).toHaveAttribute("aria-pressed", "true");
-  await expect(options(page)).not.toHaveCount(103);
+  await expect(options(page)).toHaveCount(15);
+  await expect(choice(page, "Armor Proficiency")).toBeVisible();
+  await expect(choice(page, "Battle Medicine")).toHaveCount(0);
   await toggle(page).click();
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(catalogOptions(page)).toContainText("Through General Training");
+  await expect(options(page)).toHaveCount(6);
+  await expect(choice(page, "Armor Proficiency")).toHaveCount(0);
+  await expect(choice(page, "Shield Block")).toBeVisible();
   await expect(catalogOptions(page)).not.toContainText("Level 2");
   await page.reload();
   await expect(only).toHaveAttribute("aria-pressed", "true");
   await expect(toggle(page)).toHaveAttribute("aria-pressed", "true");
   await expect(catalogOptions(page)).toContainText("Through General Training");
+  await expect(options(page)).toHaveCount(6);
+  await expect(choice(page, "Shield Block")).toBeVisible();
 });
 
 test("Fighter quick-add groups missing connections and searches closed sections", async ({
@@ -700,6 +708,7 @@ test("quick-add filters downstream matches locally and keeps explicit hidden che
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(card(page, "Battle Medicine")).toHaveCount(0);
   await expect(card(page, "Natural Medicine")).toHaveCount(0);
+  await expect(card(page, "Prepare Elemental Medicine")).toHaveCount(0);
 });
 
 test("a quick-add book retains the filtered list across delayed, nested and history reads", async ({
@@ -836,7 +845,7 @@ test("quick-add lets a second book replace a pending read and keeps the original
   try {
     const pending = page.waitForRequest(detail);
     await first.press("Enter");
-    await pending;
+    const request = await pending;
     await second.press("Enter");
     const drawer = page.getByRole("dialog", {
       name: "Additional Circus Trick",
@@ -844,6 +853,7 @@ test("quick-add lets a second book replace a pending read and keeps the original
     });
     await expect(drawer).toBeVisible();
     blocked.resolve();
+    await (await request.response())?.finished();
     await expect(
       drawer.getByRole("link", { name: "Explore from Additional Circus Trick" }),
     ).toHaveAttribute("href", /scope=/);
@@ -974,7 +984,7 @@ test("adding while a book is pending retires the old preview and keeps the picke
     await add.click();
     await expect(card(page, "Natural Medicine")).toHaveCount(1);
     release.resolve();
-    await request.response();
+    await (await request.response())?.finished();
     await expect(search).toBeFocused();
     await expect(search).toHaveValue("Natural Medicine");
     await expect(picker).toHaveJSProperty("inert", false);
@@ -1105,10 +1115,11 @@ test("the reverse path protects Social Purview and removes the unsupported branc
   const panel = page.getByRole("region", { name: "Remove cards" });
   await expect(panel).toContainText("Keeps Social Purview");
   await panel.getByRole("button", { name: "Remove 3" }).click();
-  await expect(card(page, "Natural Medicine")).toHaveCount(0);
+  const removed = ["Dedication feats", "Herbalist Dedication", "Natural Medicine"];
+  for (const name of removed) await expect(card(page, name)).toHaveCount(0);
   await expect(card(page, "Social Purview")).toBeVisible();
   await page.getByRole("button", { name: "Undo graph change" }).click();
-  await expect(card(page, "Natural Medicine")).toBeVisible();
+  for (const name of removed) await expect(card(page, name)).toBeVisible();
 });
 
 test("a prerequisite without an add button fits the checklist and restores from the rules", async ({
@@ -1749,7 +1760,7 @@ test("Fighter groups drawn options, extracts a branch and restores its exact sel
   await expect(stackedCards(page, 2)).toHaveCount(13);
 });
 
-test("large General feat stacks keep every card reachable and undo as one change", async ({
+test("large General feat stacks keep the last card reachable and undo as one change", async ({
   page,
 }) => {
   await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");

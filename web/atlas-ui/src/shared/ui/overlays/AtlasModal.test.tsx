@@ -66,6 +66,7 @@ it("suspends a tab modal without reporting a close, and completes an inactive lo
     opener.focus();
     view.rerender(tree(true, true));
     const freshDraft = await screen.findByRole("textbox", { name: "Draft" });
+    expect(freshDraft).toHaveValue("Original draft");
     await waitFor(() =>
       expect(afterOpenChange.mock.calls).toEqual([[true], [false], [true]]),
     );

@@ -250,8 +250,12 @@ it.each(["top-down", "left-to-right"] as const)(
       expect(cut.uses).toHaveLength(group.members.length);
       const plan = planRemoval(frame, cut)!;
       expect(plan.effects.removed).toHaveLength(cut.members.length);
-      expect(graphContents(plan.graph).items.size).toBe(59 - cut.members.length);
-      expect(graphContents(plan.graph).items.has("record:Source43")).toBe(true);
+      const removed = new Set(group.members.map((member) => member.id));
+      const retained = graphContents(plan.graph).items;
+      expect(new Set(retained.keys())).toEqual(
+        new Set([...frame.canvas.items.keys()].filter((id) => !removed.has(id))),
+      );
+      expect(retained.has("record:Source43")).toBe(true);
       const revised = {
         ...frame,
         layoutRevision: Symbol(),
@@ -285,12 +289,19 @@ it.each(["scheduled", "fixed"] as const)(
     }
     const frame = await paint(model(grants), "top-down");
     expect(frame.layout.edges).toHaveLength(2);
-    expect(new Set(frame.layout.edges.map((e) => e.data?.targetOffset)).size).toBe(2);
-    expect(
-      frame.layout.edges.every(
-        (e) => e.target === lore && e.group?.members.length === 3,
-      ),
-    ).toBe(true);
+    const offsets = frame.layout.edges.map((edge) => edge.data?.targetOffset);
+    expect(offsets.every(Number.isFinite)).toBe(true);
+    expect(new Set(offsets).size).toBe(2);
+    const groups = frame.layout.edges.map((edge) => {
+      expect(edge.target).toBe(lore);
+      return edge.group!.members.map((member) => member.id).sort();
+    });
+    expect(groups).toEqual(
+      expect.arrayContaining([
+        ["record:Source0", "record:Source1", "record:Source2"],
+        ["record:Source3", "record:Source4", "record:Source5"],
+      ]),
+    );
   },
 );
 it.each(["top-down", "left-to-right"] as const)(

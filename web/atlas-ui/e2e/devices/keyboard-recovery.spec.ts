@@ -1,5 +1,5 @@
 import { addEncounterPc } from "../encounterPc";
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 
 test("Escape closes the Sort mode menu before closing Sort and restoring focus", async ({
   page,
@@ -61,6 +61,9 @@ test("entity action menus focus the first command and return focus on Escape", a
         menu.getByRole("menuitem", { name: first, exact: true }),
       ).toBeFocused();
       await page.keyboard.press("ArrowDown");
+      await expect(menu.getByRole("menuitem").and(page.locator(":focus"))).toHaveCount(
+        1,
+      );
       await expect(
         menu.getByRole("menuitem", { name: first, exact: true }),
       ).not.toBeFocused();

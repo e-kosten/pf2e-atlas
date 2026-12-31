@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { ConfigProvider, Grid } from "antd";
+import { ConfigProvider } from "antd";
 import { StrictMode } from "react";
 import {
   getDefinitionDetail,
@@ -41,19 +41,12 @@ vi.mock("../../api/atlasApi", async (original) => ({
 }));
 
 it.each([
-  ["desktop", "strike", "landed"],
-  ["narrow", "strike", "landed"],
-  ["desktop", "ability", "landed"],
-  ["narrow", "ability", "landed"],
-  ["desktop", "ability", "selected"],
-  ["narrow", "ability", "selected"],
+  ["strike", "landed"],
+  ["ability", "landed"],
+  ["ability", "selected"],
 ] as const)(
-  "restores %s history after the %s mounts in %s reading, retaining position and final opener",
-  async (host, kind, reading) => {
-    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({
-      md: host === "desktop",
-      xs: host === "narrow",
-    });
+  "restores history after the %s mounts in %s reading, retaining position and final opener",
+  async (kind, reading) => {
     const activity = {
       ...activityFixture("Jaws", "actors:ghoul"),
       kind,
@@ -166,8 +159,8 @@ it.each([
       });
     }
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
-    // The desktop host mounts only with ready content. Install jsdom dimensions
-    // on its first layout measurement, before the real landing effect runs.
+    // Install jsdom dimensions on the first measurement
+    // before the real landing effect runs.
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
       function (this: HTMLElement) {
         const scroll = document.querySelector<HTMLElement>(selector);
@@ -177,7 +170,10 @@ it.each([
         return originalRect.call(this);
       },
     );
-    const originalScroll = HTMLElement.prototype.scrollIntoView;
+    const originalScroll = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollIntoView",
+    );
     HTMLElement.prototype.scrollIntoView = function () {
       const scroll = this.closest<HTMLElement>(selector);
       if (scroll) {
@@ -215,11 +211,12 @@ it.each([
       fireEvent.click(nested);
       await waitFor(() =>
         expect(
-          screen.getByRole(host === "narrow" ? "dialog" : "heading", {
+          screen.getByRole("dialog", {
             name: "Linked rule",
           }),
         ).toBeVisible(),
       );
+      expect(screen.getByRole("heading", { name: "Linked rule" })).toBeVisible();
       let finish: (() => void) | undefined;
       if (kind === "ability" && reading === "landed") {
         client.removeQueries({ queryKey: ["embedded-reading"] });
@@ -265,7 +262,9 @@ it.each([
       cleanup();
       client.clear();
       vi.restoreAllMocks();
-      HTMLElement.prototype.scrollIntoView = originalScroll;
+      if (originalScroll)
+        Object.defineProperty(HTMLElement.prototype, "scrollIntoView", originalScroll);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
       root.scrollTop = priorOuterScroll;
     }
   },
@@ -482,10 +481,12 @@ test("a pending graph reference has one history entry before and after its loadi
   expect(flow.visit()).toBe(graphVisit);
   await waitFor(() => expect(pending.has("rules:third")).toBe(true));
 
+  expect(pending.has("rules:second")).toBe(true);
   await act(async () => {
     pending.get("rules:first")?.(detailFixture("rules:first", "First record"));
     pending.get("rules:second")?.(detailFixture("rules:second", "Second record"));
   });
+  expect(screen.queryByRole("heading", { name: "First record" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Second record" })).toBeNull();
 
   const opener = screen.getByTestId("third");
@@ -497,6 +498,8 @@ test("a pending graph reference has one history entry before and after its loadi
   expect(dialogAtFocus).toHaveReturnedWith(null);
   expect(flow.visit()).toBe(graphVisit);
 
+  // Forward must supply a live request after Back cancelled the pending one.
+  pending.delete("rules:third");
   await act(async () => flow.history.forward());
   await waitFor(() => expect(pending.has("rules:third")).toBe(true));
   await act(async () =>
@@ -532,7 +535,8 @@ test("a nested graph preview opens its full page from the exact graph entry", as
   const fullPage = within(second).getByRole("link", {
     name: "Open reference full page",
   });
-  const fullHref = fullPage.getAttribute("href");
+  const fullHref = "/records/rules:second";
+  expect(fullPage).toHaveAttribute("href", fullHref);
   fireEvent.click(fullPage);
   await waitFor(() => expect(flow.history.location.href).toBe(fullHref));
   expect(flow.rememberHandoff).toHaveBeenCalledTimes(1);
@@ -602,7 +606,8 @@ test("a drawer family link returns to its standalone graph before opening the fa
   flow.open("first");
   const drawer = await screen.findByRole("dialog", { name: "First record" });
   const family = within(drawer).getByRole("link", { name: "Related family" });
-  const href = family.getAttribute("href");
+  const href = "/families/equipment/test-family";
+  expect(family).toHaveAttribute("href", href);
   fireEvent.click(family);
   await waitFor(() => expect(flow.history.location.href).toBe(href));
   expect(screen.queryByRole("dialog")).toBeNull();

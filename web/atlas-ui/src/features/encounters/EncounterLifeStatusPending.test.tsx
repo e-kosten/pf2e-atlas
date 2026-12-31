@@ -1,8 +1,11 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { ConfigProvider } from "antd";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+
 import { EncounterLifeStatus } from "./EncounterLifeStatus";
-import { encounterParticipant } from "./encounterTestFixtures";
+import {
+  encounterParticipant,
+  renderEncounter as render,
+} from "./encounterTestFixtures";
 import type { PendingHpLifecycleView } from "../../generated/atlas";
 const api = vi.hoisted(() => ({ getEncounterHpLifecycle: vi.fn() }));
 vi.mock("../../api/atlasApi", () => api);
@@ -50,51 +53,46 @@ function setup(value = row) {
       knockout_options: value.unavailable_reason ? [] : actor.knockout_options,
     },
   ]);
-  const onResolve = vi
-    .fn()
-    .mockRejectedValueOnce(new Error("Connection lost"))
-    .mockResolvedValue(true);
+  const onResolve = vi.fn().mockResolvedValue(true);
   render(
-    <QueryClientProvider
-      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
-    >
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <EncounterLifeStatus
-          encounterRef="encounter"
-          participant={actor}
-          onSave={vi.fn()}
-          onDefeated={vi.fn()}
-          revision={4}
-          participants={[
-            actor,
-            encounterParticipant({
-              participant_key: "ogre",
-              display_name: "Ogre",
-              initiative: 20,
-            }),
-          ]}
-          currentTurnKey="ogre"
-          disabled={false}
-          onResolve={onResolve}
-        />
-      </ConfigProvider>
-    </QueryClientProvider>,
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <EncounterLifeStatus
+        encounterRef="encounter"
+        participant={actor}
+        onSave={vi.fn()}
+        onDefeated={vi.fn()}
+        revision={4}
+        participants={[
+          actor,
+          encounterParticipant({
+            participant_key: "ogre",
+            display_name: "Ogre",
+            initiative: 20,
+          }),
+        ]}
+        currentTurnKey="ogre"
+        disabled={false}
+        onResolve={onResolve}
+      />
+    </ConfigProvider>,
   );
   return onResolve;
 }
 it("combines the projected knockout outcome and suggested initiative and retains them after a failed save", async () => {
-  const onResolve = setup();
+  const onResolve = setup().mockRejectedValueOnce(new Error("Connection lost"));
   fireEvent.click(await screen.findByRole("button", { name: "More status actions" }));
   await screen.findByText("Dying 1 · Unconscious");
   await screen.findByText("Initiative · Before Ogre");
   expect(screen.queryByRole("combobox", { name: "Damage lethality" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   await screen.findByText("Could not save knockout.");
+  const failed = structuredClone(onResolve.mock.calls[0][0]);
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   await waitFor(() => expect(onResolve).toHaveBeenCalledTimes(2));
-  expect(onResolve.mock.calls[0][0]).toEqual(onResolve.mock.calls[1][0]);
+  expect(failed).toEqual(onResolve.mock.calls[1][0]);
   expect(onResolve).toHaveBeenLastCalledWith(
     expect.objectContaining({
+      expected_encounter_revision: 4,
       consequence_key: "damage-1",
       resolution: "apply",
       context: expect.objectContaining({
@@ -117,8 +115,11 @@ it("presents an initiative-only task without asking for a knockout outcome", asy
   expect(screen.queryByRole("combobox", { name: "Knockout outcome" })).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   await waitFor(() =>
-    expect(onResolve).toHaveBeenCalledWith(
+    expect(onResolve).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({
+        expected_encounter_revision: 4,
+        consequence_key: "damage-1",
+        resolution: "apply",
         context: expect.objectContaining({
           keep_current_initiative: true,
           responsible_participant_key: null,

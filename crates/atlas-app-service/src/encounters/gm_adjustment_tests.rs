@@ -127,6 +127,14 @@ fn apply(
     (preview, request)
 }
 
+fn assert_ac_preview(preview: &EncounterAdjustmentPreviewView, before: i64, after: i64) {
+    let [row] = preview.rows.as_slice() else {
+        panic!("expected one AC row, got {:?}", preview.rows)
+    };
+    assert_eq!(row.before, Some(before.into()));
+    assert_eq!(row.after, Some(after.into()));
+}
+
 #[test]
 fn gm_adjustment_recomputes_ac_and_initiative_and_replays_without_duplication() {
     let (f, encounter, actor) = fixture();
@@ -142,7 +150,11 @@ fn gm_adjustment_recomputes_ac_and_initiative_and_replays_without_duplication() 
         };
         record.armor_class
     };
-    for (id, before, after) in [("first", 22, 20), ("second", 20, 18), ("third", 18, 16)] {
+    for (id, before, after, applied) in [
+        ("first", 22, 20, 1),
+        ("second", 20, 18, 2),
+        ("third", 18, 16, 3),
+    ] {
         let (preview, saved) = apply(
             &f,
             &encounter,
@@ -156,20 +168,7 @@ fn gm_adjustment_recomputes_ac_and_initiative_and_replays_without_duplication() 
                 },
             ),
         );
-        assert_eq!(
-            preview.rows[0]
-                .before
-                .as_ref()
-                .and_then(serde_json::Number::as_i64),
-            Some(before)
-        );
-        assert_eq!(
-            preview.rows[0]
-                .after
-                .as_ref()
-                .and_then(serde_json::Number::as_i64),
-            Some(after)
-        );
+        assert_ac_preview(&preview, before, after);
         f.worker
             .update_encounter_adjustment(&encounter, &actor, saved)
             .unwrap();
@@ -178,10 +177,7 @@ fn gm_adjustment_recomputes_ac_and_initiative_and_replays_without_duplication() 
             fact.value.as_ref().and_then(serde_json::Number::as_i64),
             Some(after)
         );
-        assert_eq!(
-            fact.adjustment.unwrap().applied.len(),
-            (22 - after) as usize / 2
-        );
+        assert_eq!(fact.adjustment.unwrap().applied.len(), applied);
     }
 
     apply(
@@ -274,7 +270,18 @@ fn timed_gm_adjustment_expires_once_and_standalone_import_remaps_its_anchor() {
     }
     document["version"] = 1.into();
     let mislabeled = serde_json::to_vec(&document).unwrap();
-    assert!(f.worker.import_encounter(&mislabeled[..], None).is_err());
+    let error = f
+        .worker
+        .import_encounter(&mislabeled[..], None)
+        .unwrap_err();
+    assert_eq!(error.app_error().code, AppErrorCode::InvalidRequest);
+    assert!(
+        error
+            .app_error()
+            .message
+            .contains("unsupported encounter file version"),
+        "{error}"
+    );
 
     let new = f
         .worker
@@ -382,6 +389,7 @@ fn overnight_gm_adjustment_advances_exact_seconds_and_keeps_manual_changes() {
             .as_ref()
             .unwrap()
             .entries;
+        assert_eq!(adjustments.len(), if remaining.is_some() { 2 } else { 1 });
         assert_eq!(
             adjustments
                 .iter()
@@ -420,20 +428,7 @@ fn gm_item_adjustments_compete_by_sign_and_restore_suppressed_contributions() {
             &actor,
             request(&f, &encounter, id, EncounterAdjustmentAction::Add { value }),
         );
-        assert_eq!(
-            preview.rows[0]
-                .before
-                .as_ref()
-                .and_then(serde_json::Number::as_i64),
-            Some(before)
-        );
-        assert_eq!(
-            preview.rows[0]
-                .after
-                .as_ref()
-                .and_then(serde_json::Number::as_i64),
-            Some(after)
-        );
+        assert_ac_preview(&preview, before, after);
         before = after;
     }
     let detail = f.worker.encounter(&encounter).unwrap();
@@ -478,18 +473,5 @@ fn gm_item_adjustments_compete_by_sign_and_restore_suppressed_contributions() {
             },
         ),
     );
-    assert_eq!(
-        preview.rows[0]
-            .before
-            .as_ref()
-            .and_then(serde_json::Number::as_i64),
-        Some(23)
-    );
-    assert_eq!(
-        preview.rows[0]
-            .after
-            .as_ref()
-            .and_then(serde_json::Number::as_i64),
-        Some(25)
-    );
+    assert_ac_preview(&preview, 23, 25);
 }

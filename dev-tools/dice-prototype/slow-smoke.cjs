@@ -31,8 +31,10 @@ const assert = require("node:assert/strict");
     assert.equal(data.groups[0].formula, "1d20-1");
     await ogre.getByRole("button", { name: "Breakdown" }).waitFor();
     assert.equal(await ogre.locator(".rolling").count(), 0);
+    assert.equal(await ogre.locator(".die-face > span").textContent(), String(data.groups[0].dice[0].value));
+    assert.equal(await ogre.locator(".roll-total").textContent(), `−1 = ${data.groups[0].total}`);
     console.log(
-      "PASS: unlisted Stealth -1, slow response retains animation and resolves actual result",
+      "PASS: unlisted Stealth -1, pending feedback and actual result after a slow response",
     );
   } finally {
     await browser.close();

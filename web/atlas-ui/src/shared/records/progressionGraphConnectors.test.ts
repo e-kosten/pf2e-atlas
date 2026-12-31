@@ -110,7 +110,10 @@ describe("Progression connector clearance", () => {
   });
 
   it("rejects paths that cross unrelated cards", () => {
-    expect(progressionConnectorsAreClear(fixture([aBlocked, bDetour]))).toBe(false);
+    expect(connectorConflict(fixture([aBlocked, bDetour]))).toEqual({
+      reason: "card",
+      edges: ["a"],
+    });
   });
 
   it("rejects a short arrow approach after X6 trims and rounds the path", () => {
@@ -122,7 +125,10 @@ describe("Progression connector clearance", () => {
       [20, 186],
       [20, 200],
     ]);
-    expect(progressionConnectorsAreClear(fixture([short, bDetour]))).toBe(false);
+    expect(connectorConflict(fixture([short, bDetour]))).toEqual({
+      reason: "short approach",
+      edges: ["a"],
+    });
   });
 
   it("rejects a rounded stroke that enters a card between clear orthogonal legs", () => {
@@ -160,6 +166,9 @@ describe("Progression connector clearance", () => {
   });
 
   it("rejects overlapping tracks from distinct inputs", () => {
-    expect(progressionConnectorsAreClear(fixture([aDetour, bShared]))).toBe(false);
+    expect(connectorConflict(fixture([aDetour, bShared]))).toEqual({
+      reason: "shared track",
+      edges: expect.arrayContaining(["a", "b"]),
+    });
   });
 });

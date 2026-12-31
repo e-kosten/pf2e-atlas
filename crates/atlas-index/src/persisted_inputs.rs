@@ -364,17 +364,17 @@ mod tests {
             !plan.iter().any(|step| step.starts_with("SCAN r")),
             "{plan:?}"
         );
-        let expected =
-            super::collect_persisted_inputs_for_fixture(&connection, &input.context).unwrap();
-        let selected = super::read_attested_persisted_input(
-            &connection,
-            &input.context,
-            input.records[0].record.key(),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(selected.record, expected[0].record);
-        assert_eq!(selected.content, expected[0].content);
+        for expected in &input.records[..2] {
+            let selected = super::read_attested_persisted_input(
+                &connection,
+                &input.context,
+                expected.record.key(),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(selected.record, expected.record);
+            assert_eq!(selected.content, expected.content);
+        }
         let missing = "actors:zzzzzzzzzzzzzzzz".parse().unwrap();
         assert!(
             super::read_attested_persisted_input(&connection, &input.context, &missing)

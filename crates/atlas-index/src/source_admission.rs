@@ -154,19 +154,54 @@ mod tests {
             CompleteSourceInventory::checked(&hash, ["a".into(), "a".into()], ["a".into()])
                 .is_err()
         );
-        let mut input = crate::foundation_tests::fixture(false);
-        input.inventory =
-            CompleteSourceInventory::checked(&hash, ["items".into()], ["items".into()]).unwrap();
-        let (_directory, path) =
-            crate::foundation_tests::build(&crate::foundation_tests::fixture(false));
-        assert!(crate::test_support::publish_input(&path, &input).is_err());
-        input.inventory = CompleteSourceInventory::checked(
-            &"b".repeat(64),
-            input.packs.iter().map(|p| p.pack_id.clone()),
-            input.packs.iter().map(|p| p.pack_id.clone()),
-        )
-        .unwrap();
-        assert!(crate::test_support::publish_input(&path, &input).is_err());
+        assert!(
+            CompleteSourceInventory::checked(&hash, ["a".into()], ["a".into(), "a".into()])
+                .is_err()
+        );
+        let input = crate::foundation_tests::fixture(false);
+        let (_directory, path) = crate::foundation_tests::build(&input);
+        let expected = crate::test_support::open_reader(&path)
+            .unwrap()
+            .artifact_instance()
+            .clone();
+        let workspace = crate::test_support::initialize_workspace(&path).unwrap();
+        let owner = workspace.update_owner().unwrap();
+        for inventory in [
+            CompleteSourceInventory::checked(&hash, ["items".into()], ["items".into()]).unwrap(),
+            CompleteSourceInventory::checked(
+                &"b".repeat(64),
+                input.packs.iter().map(|p| p.pack_id.clone()),
+                input.packs.iter().map(|p| p.pack_id.clone()),
+            )
+            .unwrap(),
+        ] {
+            let scratch = crate::BuildScratch::new(&owner).unwrap();
+            // Install invalid evidence after the fixture's own inventory check.
+            let mut metadata =
+                crate::test_support::publication_spool_in(scratch.path(), &input, expected.clone())
+                    .unwrap();
+            metadata.inventory = inventory;
+            let Err(error) = crate::PreparedPublication::new_in(
+                &owner,
+                crate::test_support::TEST_WORKSPACE_SCHEMA_VERSION,
+                scratch.path(),
+                metadata,
+            ) else {
+                panic!("accepted inventory for a different publication")
+            };
+            assert!(
+                error
+                    .to_string()
+                    .contains("complete source inventory differs from publication input"),
+                "{error}"
+            );
+        }
+        assert_eq!(
+            crate::test_support::open_reader(&path)
+                .unwrap()
+                .artifact_instance(),
+            &expected
+        );
     }
     #[test]
     fn historical_absent_admission_does_not_change_context_hash() {

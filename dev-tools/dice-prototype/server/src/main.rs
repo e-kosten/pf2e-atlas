@@ -274,6 +274,13 @@ mod tests {
             result.dice.iter().map(|d| d.sides).collect::<Vec<_>>(),
             vec![8, 6]
         );
+        assert_eq!(result.modifier, 4);
+        assert!(
+            result
+                .dice
+                .iter()
+                .all(|die| die.kept && (1..=die.sides).contains(&die.value))
+        );
         assert_eq!(
             result.total,
             result.dice.iter().map(|d| d.value as i64).sum::<i64>() + 4
@@ -281,6 +288,7 @@ mod tests {
     }
     #[test]
     fn keep_retains_discarded_faces_and_one_winner_even_on_ties() {
+        let mut tied = false;
         for seed in 0..500 {
             for (formula, high) in [("2d20K1+8", true), ("2d20k1+8", false)] {
                 let r = evaluate(
@@ -296,10 +304,15 @@ mod tests {
                     r.dice.iter().map(|d| d.value).min()
                 }
                 .unwrap();
-                assert_eq!(r.total, expected as i64 + 8);
+                assert_eq!(r.total, expected as i64 + 8, "{formula} seed {seed}");
+                if r.dice[0].value == r.dice[1].value {
+                    tied = true;
+                    assert!(r.dice[0].kept, "{formula} seed {seed}");
+                }
                 assert_eq!(r.dice.iter().find(|d| d.kept).unwrap().value, expected);
             }
         }
+        assert!(tied, "seed range must exercise tied faces");
     }
     #[test]
     fn rejects_unbounded_and_nonpreset_formulas() {
@@ -311,8 +324,11 @@ mod tests {
             "@actor.level",
             "1d20/0",
         ] {
-            assert!(preset(formula).is_err());
+            assert!(preset(formula).is_err(), "{formula}");
         }
+        assert_eq!(preset("1d20+100").unwrap().2, 100);
+        assert_eq!(preset("1d20-100").unwrap().2, -100);
+        assert!(preset(&format!("{}1d20", " ".repeat(37))).is_err());
     }
     #[test]
     fn retry_is_same_roll_and_conflicting_payload_is_rejected() {
@@ -325,11 +341,17 @@ mod tests {
         };
         let first = cache.roll(&request).unwrap();
         assert_eq!(first, cache.roll(&request).unwrap());
+        // A fresh roll could produce the same faces by chance.
+        let mut cached = first;
+        cached.groups[0].breakdown = "cached response".into();
+        cache.0.front_mut().unwrap().response = cached.clone();
         request.groups = vec![group("1d20")];
         assert_eq!(cache.roll(&request).unwrap_err().0, StatusCode::CONFLICT);
+        request.groups = vec![group("2d6+4")];
+        assert_eq!(cache.roll(&request).unwrap(), cached);
     }
     #[test]
-    fn dicexp_probe_confirms_numeric_result_without_face_history() {
+    fn dicexp_probe_checks_mixed_bounds_and_unsupported_keep_syntax() {
         let mut bag = dicexp::DiceBag::new(dicexp::simple_rng(42));
         let result = bag.eval("1d8+1d6+4").unwrap();
         assert_eq!((result.min, result.max), (6, 18));

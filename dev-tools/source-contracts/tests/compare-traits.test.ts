@@ -104,17 +104,20 @@ test('read snapshots bind exact artifact hashes and reject incomplete, duplicate
   await writeSnapshot(directory, value);
   const parsed = await readTraitSnapshot(directory);
   assert.equal(parsed.evidence.catalogSha256, createHash('sha256').update(await readFile(path.join(directory, 'trait-catalog.json'))).digest('hex'));
-  for (const mutate of [
-    (catalog: TraitCatalog) => { catalog.complete = false; },
-    (catalog: TraitCatalog) => { catalog.catalogs[0].complete = false; },
-    (catalog: TraitCatalog) => { catalog.catalogs[0].entries.push(entry('agile')); },
-    (catalog: TraitCatalog) => { catalog.catalogs.push(group('traits', [])); },
-    (catalog: TraitCatalog) => { catalog.diagnostics.push({ severity: 'error', code: 'incomplete', message: 'No', source }); },
-    (catalog: TraitCatalog) => { delete (catalog.catalogs[0].entries[0] as Partial<Catalog['entries'][number]>).label; },
-  ]) {
-    const changed = structuredClone(value); mutate(changed.catalog);
+  assert.equal(parsed.evidence.summarySha256, createHash('sha256').update(await readFile(path.join(directory, 'summary.json'))).digest('hex'));
+  const cases: [(catalog: TraitCatalog) => void, RegExp][] = [
+    [catalog => { catalog.complete = false; }, /complete trait catalog required/],
+    [catalog => { catalog.catalogs[0].complete = false; }, /invalid, duplicate or incomplete catalog/],
+    [catalog => { catalog.catalogs[0].entries.push(entry('agile')); }, /invalid or duplicate entry in traits/],
+    [catalog => { catalog.catalogs.push(group('traits', [])); }, /invalid, duplicate or incomplete catalog/],
+    [catalog => { catalog.diagnostics.push({ severity: 'error', code: 'incomplete', message: 'No', source }); }, /catalog has extraction errors/],
+    [catalog => { delete (catalog.catalogs[0].entries[0] as Partial<Catalog['entries'][number]>).label; }, /invalid or duplicate entry in traits/],
+  ];
+  for (const [mutate, expected] of cases) {
+    const changed = structuredClone(value);
+    mutate(changed.catalog);
     await writeSnapshot(directory, changed);
-    await assert.rejects(readTraitSnapshot(directory));
+    await assert.rejects(readTraitSnapshot(directory), expected);
   }
   await writeSnapshot(directory, value);
   const summary = JSON.parse(await readFile(path.join(directory, 'summary.json'), 'utf8'));
@@ -137,16 +140,18 @@ test('CLI resolves caller paths, returns success for reviewed changes, and prese
   assert.equal(JSON.parse(result.stdout).added, 1);
   const output = await readFile(path.join(out, 'trait-changes.json'), 'utf8');
   const review = await readFile(path.join(out, 'trait-changes.md'), 'utf8');
-  assert(review.includes('Changed'));
+  assert(review.includes('```text\nChanged\n```'));
   assert.equal(JSON.parse(output).changed[0].before.description, 'Definition');
   assert.equal(JSON.parse(output).changed[0].after.description, 'Changed');
   const invalid = snapshot([group('traits', [entry('agile')])]); invalid.catalog.complete = false;
   await writeSnapshot(after, invalid);
-  await assert.rejects(compareTraits({ before, after, out }));
+  await assert.rejects(compareTraits({ before, after, out }), /complete trait catalog required/);
   assert.equal(await readFile(path.join(out, 'trait-changes.json'), 'utf8'), output);
   assert.equal(await readFile(path.join(out, 'trait-changes.md'), 'utf8'), review);
   const failure = spawnSync(process.execPath, [cli, '--before', before, '--after', after, '--out', out], { encoding: 'utf8' });
   assert.equal(failure.status, 1);
+  assert.match(failure.stderr, /complete trait catalog required/);
+  assert.equal(await readFile(path.join(out, 'trait-changes.md'), 'utf8'), review);
   assert.equal(await readFile(path.join(out, 'trait-changes.json'), 'utf8'), output);
   const missing = spawnSync(process.execPath, [cli, '--before', before], { encoding: 'utf8' });
   assert.equal(missing.status, 1);

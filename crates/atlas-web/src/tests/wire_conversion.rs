@@ -1,7 +1,7 @@
 //! Checked client input from the real router; only volatile strings are canonicalized.
 //! The flat-check outcome is a deterministic typed serialization control, separate
 //! from live HTTP dice assertions. Numeric response fields are never canonicalized.
-use super::{ACTOR, Fixture, Method, StatusCode, TABLE, Value, json};
+use super::{ACTOR, Fixture, Method, StatusCode, Value, json};
 use atlas_app_model::FlatCheckRollView;
 use std::{collections::BTreeMap, path::Path};
 
@@ -442,35 +442,15 @@ async fn browser_wire_fixture_matches_real_router_and_serialized_controls() {
     assert_eq!(armor["adjustment"]["authored"], 16);
     assert_eq!(armor["adjustment"]["applied"][0]["value"], 2);
     assert_eq!(armor["adjustment"]["applied"][1]["value"], -1);
-    let table = response(
-        &fixture,
-        Method::POST,
-        "/api/rolls/table",
-        Some(json!({"artifact_generation":generation,"selection":{"address":{"record_key":TABLE,"embedded_path":[],"source_fingerprint":null},"fields":[],"passage":null}})),
-    ).await;
-    assert!((1..=2).contains(&table["outcome"]["total"].as_i64().unwrap()));
-    assert_eq!(table["matches"].as_array().unwrap().len(), 1);
-    let matched = &table["matches"][0];
-    assert!(matched["title"].is_string());
-    assert_eq!(matched["navigation"]["record_key"], TABLE);
-    assert!(matched["content"].is_array());
-    assert!(matched["relationships"].is_array());
-    assert!(matched.get("presentation").is_none());
-    let flat = response(
-        &fixture,
-        Method::POST,
-        "/api/rolls/flat-check",
-        Some(json!({"dc":11})),
-    )
-    .await;
-    assert_eq!(flat["dc"], 11);
-    assert!((1..=20).contains(&flat["outcome"]["total"].as_i64().unwrap()));
-    let mut flat_control: FlatCheckRollView = serde_json::from_value(flat).unwrap();
-    flat_control.outcome = serde_json::from_value(
-        json!({"formula":"11","total":11,"expression":{"kind":"number","value":11}}),
-    )
-    .unwrap();
-    flat_control.success = true;
+    // The live dice route is checked in records::dice_routes_forward_typed_requests_and_conflicts.
+    let flat_control = FlatCheckRollView {
+        dc: 11,
+        outcome: serde_json::from_value(
+            json!({"formula":"11","total":11,"expression":{"kind":"number","value":11}}),
+        )
+        .unwrap(),
+        success: true,
+    };
     let mut payload = json!({
         "trait_records":trait_records,
         "encounter":encounter,

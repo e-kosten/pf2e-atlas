@@ -430,7 +430,12 @@ mod tests {
                 .contains("Unsupported workspace archive format")
         );
         assert!(!manual.exists());
-        assert!(archive.publish(&upgrade, true).is_err());
+        assert!(
+            archive
+                .publish(&upgrade, true)
+                .unwrap_err()
+                .contains("Unsupported workspace archive format")
+        );
         assert_eq!(std::fs::read(&upgrade).unwrap(), b"prior upgrade");
 
         archive.format = FORMAT.into();
@@ -502,7 +507,12 @@ mod tests {
         assert!(read(&old).err().unwrap().contains("version 8.0"));
         let mut bad = raw.clone();
         bad["saved"]["owners"][0]["encounters"][entry]["tags"] = json!(["Forest", "forest"]);
-        assert!(read(&bad).is_err());
+        assert!(
+            read(&bad)
+                .err()
+                .unwrap()
+                .contains("duplicate encounter tag")
+        );
         let restored = runtime(target.path());
         let preflight = restored.preflight_workspace_restore().unwrap();
         restored
@@ -799,7 +809,12 @@ mod tests {
         let validated =
             WorkspaceArchive::read(serde_json::to_vec(&archive).unwrap().as_slice()).unwrap();
         archive["version"] = "2.0".into();
-        assert!(WorkspaceArchive::read(serde_json::to_vec(&archive).unwrap().as_slice()).is_err());
+        assert!(
+            WorkspaceArchive::read(serde_json::to_vec(&archive).unwrap().as_slice())
+                .err()
+                .unwrap()
+                .contains("GM adjustments require workspace archive version 3.0")
+        );
 
         let runtime = runtime(&dest);
         let preflight = runtime.preflight_workspace_restore().unwrap();
@@ -839,12 +854,22 @@ mod tests {
                 .unwrap_err()
                 .contains("changed")
         );
+        assert_eq!(
+            read_requested_reference_config(&workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap())
+                .unwrap(),
+            Some(config("/intervening"))
+        );
         let fresh = runtime.preflight_workspace_restore().unwrap();
         runtime
             .restore_workspace_archive(&archive, &fresh, true)
             .unwrap();
         let read = workspace.read(WORKSPACE_SCHEMA_VERSION).unwrap();
         assert!(read_requested_reference_config(&read).unwrap().is_none());
+        let restored = capture_json(WorkspaceArchive::capture(&read).unwrap());
+        let list = &restored["saved"]["owners"][0]["lists"][0];
+        assert_eq!(list["key"], "recovery-fixture");
+        assert_eq!(list["revision"], 4);
+        assert_eq!(list["tags"][0]["name"], "travel");
     }
 
     fn config(source: &str) -> RequestedReferenceConfig {

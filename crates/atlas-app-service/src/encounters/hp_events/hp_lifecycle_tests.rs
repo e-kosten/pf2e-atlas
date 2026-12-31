@@ -22,6 +22,23 @@ fn fixture() -> (AtlasAppService, String, String) {
         .clone();
     (worker, encounter.encounter_key, participant)
 }
+fn saved_participant(
+    worker: &AtlasAppService,
+    key: &str,
+) -> atlas_local_state::EncounterParticipant {
+    worker
+        .with_state(|session| {
+            Ok(session
+                .local_state()?
+                .encounters()
+                .get_with_participants(key)?
+                .unwrap()
+                .participants
+                .remove(0))
+        })
+        .unwrap()
+}
+
 fn add(
     worker: &AtlasAppService,
     key: &str,
@@ -220,9 +237,16 @@ fn positive_hp_healing_clears_dying_increases_wounded_and_preserves_source_contr
             .iter()
             .any(|c| c.condition_key.as_deref() == Some(key_for(ConditionRule::Dying)))
     );
-    assert!(
-        rows.iter()
-            .any(|c| c.condition_key.as_deref() == Some(key_for(ConditionRule::Unconscious)))
+    let sleep = rows
+        .iter()
+        .filter(|c| c.condition_key.as_deref() == Some(key_for(ConditionRule::Unconscious)))
+        .map(|c| &c.parameters)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        sleep,
+        [&ConditionParametersView::Unconscious {
+            waking: WakingRuleView::SourceControlled
+        }]
     );
     assert!(
         rows.iter()
@@ -308,22 +332,41 @@ fn dying_recovery_normalizes_all_sources_and_new_request_cannot_repeat_boundary(
         condition.condition_key.as_deref() == Some(rule(ConditionRule::Wounded))
             && condition.value == Some(1)
     }));
-    assert!(
+    let retry = |revision| {
         worker
             .apply_condition_lifecycle(
                 &key,
                 ApplyConditionLifecycleRequest {
                     boundary_key: None,
                     request_id: "second-recovery".into(),
-                    expected_encounter_revision: detail.revision,
-                    participant_key: participant,
+                    expected_encounter_revision: revision,
+                    participant_key: participant.clone(),
                     action: ConditionLifecycleActionView::DyingRecovery {
-                        check: LifecycleCheckInputView::Roll
-                    }
-                }
+                        check: LifecycleCheckInputView::Roll,
+                    },
+                },
             )
-            .is_err()
+            .unwrap_err()
+            .into_app_error()
+            .code
+    };
+    assert_eq!(retry(detail.revision), AppErrorCode::InvalidRequest);
+    // Restore eligibility so only the already claimed round blocks another recovery.
+    add(
+        &worker,
+        &key,
+        &participant,
+        ConditionRule::Dying,
+        "restore-dying",
+        Some(1),
+        Default::default(),
     );
+    let restored = worker.encounter(&key).unwrap();
+    assert_eq!(
+        retry(restored.revision),
+        AppErrorCode::EncounterTurnConflict
+    );
+    assert_eq!(worker.encounter(&key).unwrap(), restored);
 }
 #[test]
 fn retch_changes_selected_source_and_preserves_other_source_and_receipt() {
@@ -343,17 +386,24 @@ fn retch_changes_selected_source_and_preserves_other_source_and_receipt() {
     }
     let detail = worker.encounter(&key).unwrap();
     let selected = detail.participants[0].conditions[0].condition_id;
-    let result = lifecycle(
-        &worker,
-        &key,
-        &participant,
-        "retch",
-        ConditionLifecycleActionView::Retch {
+    let request = ApplyConditionLifecycleRequest {
+        boundary_key: None,
+        request_id: "retch".into(),
+        expected_encounter_revision: detail.revision,
+        participant_key: participant.clone(),
+        action: ConditionLifecycleActionView::Retch {
             condition_id: selected,
             check: LifecycleCheckInputView::TableDegree {
                 degree: CheckDegreeView::Success,
             },
         },
+    };
+    let result = worker
+        .apply_condition_lifecycle(&key, request.clone())
+        .unwrap();
+    assert_eq!(
+        worker.apply_condition_lifecycle(&key, request).unwrap(),
+        result
     );
     assert_eq!(result.check.unwrap().dc, Some(20));
     let detail = worker.encounter(&key).unwrap();
@@ -501,6 +551,17 @@ fn frightened_end_turn_respects_held_source_and_independent_floor() {
             recovery: FrightenedRecoveryView::Held,
         },
     );
+    add(
+        &worker,
+        &key,
+        &participant,
+        ConditionRule::Frightened,
+        "at-floor",
+        Some(2),
+        ConditionParametersInputView::Frightened {
+            recovery: FrightenedRecoveryView::EndTurn { minimum: 2 },
+        },
+    );
     lifecycle(
         &worker,
         &key,
@@ -509,7 +570,7 @@ fn frightened_end_turn_respects_held_source_and_independent_floor() {
         ConditionLifecycleActionView::FrightenedEndTurn,
     );
     let detail = worker.encounter(&key).unwrap();
-    assert_eq!(detail.participants[0].conditions.len(), 2);
+    assert_eq!(detail.participants[0].conditions.len(), 3);
     assert!(
         detail.participants[0]
             .conditions
@@ -526,23 +587,16 @@ fn frightened_end_turn_respects_held_source_and_independent_floor() {
             action: ConditionLifecycleActionView::FrightenedEndTurn,
         },
     );
-    assert!(retry.is_err());
+    assert_eq!(
+        retry.unwrap_err().app_error().code,
+        AppErrorCode::EncounterTurnConflict
+    );
 }
 
 #[test]
 fn broken_crossing_has_one_damage_change_and_petrified_dies_without_dying() {
     let (worker, key, participant) = fixture();
-    let mut saved = worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?
-                .unwrap()
-                .participants
-                .remove(0))
-        })
-        .unwrap();
+    let mut saved = saved_participant(&worker, &key);
     saved.participant_kind = atlas_local_state::ParticipantKind::Hazard;
     saved.track_dying = false;
     let changes = rules::hp_events::plan_hp_event(
@@ -715,49 +769,29 @@ fn unknown_existing_mortality_counter_is_not_zero() {
         Some(1),
         Default::default(),
     );
-    let mut saved = worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?
-                .unwrap()
-                .participants
-                .remove(0))
-        })
-        .unwrap();
+    let mut saved = saved_participant(&worker, &key);
     saved.conditions[0].value = None;
-    assert!(
-        rules::hp_events::plan_hp_event(
-            &saved,
-            &Default::default(),
-            &HpEventInput::ResolvedDamage { amount: 10 },
-            &SavedHpEventContext {
-                lethality: Some(atlas_local_state::DamageLethality::Lethal),
-                critical: Some(false),
-                keep_current_initiative: Some(true),
-                ..Default::default()
-            },
-            Some(10),
-            "unknown-counter"
-        )
-        .is_err()
-    );
+    let result = rules::hp_events::plan_hp_event(
+        &saved,
+        &Default::default(),
+        &HpEventInput::ResolvedDamage { amount: 10 },
+        &SavedHpEventContext {
+            lethality: Some(atlas_local_state::DamageLethality::Lethal),
+            critical: Some(false),
+            keep_current_initiative: Some(true),
+            ..Default::default()
+        },
+        Some(10),
+        "unknown-counter",
+    )
+    .expect_err("unknown Dying must reject damage");
+    assert_eq!(result.app_error().code, AppErrorCode::InvalidRequest);
+    assert!(result.app_error().message.contains("Dying"), "{result}");
 }
 #[test]
 fn known_prone_immunity_prevents_knockout_prone_but_not_unconscious() {
     let (worker, key, _) = fixture();
-    let participant = worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?
-                .unwrap()
-                .participants
-                .remove(0))
-        })
-        .unwrap();
+    let participant = saved_participant(&worker, &key);
     let subject = workflow::ConditionSubjectContext {
         source_conditions: Default::default(),
         participant: participant.clone(),
@@ -811,6 +845,13 @@ fn healing_wakes_stable_creature_and_natural_healing_preserves_sleep() {
             ..Default::default()
         },
     );
+    let unconscious = ConditionRule::Unconscious.definition().record_key;
+    assert!(
+        worker.encounter(&key).unwrap().participants[0]
+            .conditions
+            .iter()
+            .any(|c| c.condition_key.as_deref() == Some(unconscious))
+    );
     event(
         &worker,
         &key,
@@ -845,14 +886,13 @@ fn healing_wakes_stable_creature_and_natural_healing_preserves_sleep() {
             ..Default::default()
         },
     );
-    let unconscious = modeled_condition_by_rule(ConditionRule::Unconscious)
-        .unwrap()
-        .condition_ref;
+    let healed = worker.encounter(&key).unwrap();
+    assert_eq!(healed.participants[0].current_hp, Some(2));
     assert!(
-        worker.encounter(&key).unwrap().participants[0]
+        healed.participants[0]
             .conditions
             .iter()
-            .any(|condition| condition.condition_key.as_deref() == Some(unconscious))
+            .any(|c| c.condition_key.as_deref() == Some(unconscious))
     );
 }
 #[test]
@@ -972,6 +1012,13 @@ fn dying_wounded_and_doomed_edits_retire_the_old_knockout() {
             "knockout",
             HpEventInput::ResolvedDamage { amount: 10 },
             Default::default(),
+        );
+        assert_eq!(
+            worker
+                .pending_encounter_hp_lifecycle(&key, Default::default())
+                .unwrap()
+                .len(),
+            1
         );
         add(
             &worker,
@@ -1097,19 +1144,21 @@ fn retch_without_known_facts_accepts_table_outcome_but_cannot_roll() {
         condition_id: id,
         check,
     };
+    let error = worker
+        .apply_condition_lifecycle(
+            &key,
+            ApplyConditionLifecycleRequest {
+                boundary_key: None,
+                request_id: "missing-facts".into(),
+                expected_encounter_revision: detail.revision,
+                participant_key: participant.clone(),
+                action: action(LifecycleCheckInputView::Roll),
+            },
+        )
+        .unwrap_err();
     assert!(
-        worker
-            .apply_condition_lifecycle(
-                &key,
-                ApplyConditionLifecycleRequest {
-                    boundary_key: None,
-                    request_id: "missing-facts".into(),
-                    expected_encounter_revision: detail.revision,
-                    participant_key: participant.clone(),
-                    action: action(LifecycleCheckInputView::Roll),
-                }
-            )
-            .is_err()
+        error.app_error().message.contains("known recovery DC"),
+        "{error}"
     );
     let result = lifecycle(
         &worker,
@@ -1130,17 +1179,7 @@ fn retch_without_known_facts_accepts_table_outcome_but_cannot_roll() {
 #[test]
 fn direct_broken_entry_caps_once_and_never_raises_hp() {
     let (worker, key, _) = fixture();
-    let mut participant = worker
-        .with_state(|session| {
-            Ok(session
-                .local_state()?
-                .encounters()
-                .get_with_participants(&key)?
-                .unwrap()
-                .participants
-                .remove(0))
-        })
-        .unwrap();
+    let mut participant = saved_participant(&worker, &key);
     participant.participant_kind = atlas_local_state::ParticipantKind::Hazard;
     let definition = modeled_condition_by_rule(ConditionRule::Broken).unwrap();
     for (before, after) in [(20, 10), (5, 5)] {
@@ -1171,6 +1210,7 @@ fn direct_broken_entry_caps_once_and_never_raises_hp() {
             "direct-broken",
         )
         .unwrap();
+        assert!(planned.changes.participant_changes.len() <= 1);
         assert_eq!(
             planned
                 .changes
@@ -1213,34 +1253,27 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
         consequence_key: pending.consequence_key.clone(),
         context,
     };
-    let contradiction = request(
-        "contradict-lethality",
-        HpEventContextView {
-            lethality: Some(DamageLethalityView::Nonlethal),
-            ..Default::default()
-        },
-    );
-    assert!(
-        worker
-            .resolve_encounter_hp_lifecycle(&key, contradiction)
-            .is_err()
-    );
-    let false_upright = request(
-        "contradict-upright",
-        HpEventContextView {
-            critical: Some(false),
-            keep_upright: Some(false),
-            ..Default::default()
-        },
-    );
-    assert!(
-        worker
-            .resolve_encounter_hp_lifecycle(&key, false_upright)
-            .is_err()
-    );
-    for (id, context) in [
+    for (id, field, context) in [
+        (
+            "contradict-lethality",
+            "damage lethality",
+            HpEventContextView {
+                lethality: Some(DamageLethalityView::Nonlethal),
+                ..Default::default()
+            },
+        ),
+        (
+            "contradict-upright",
+            "upright decision",
+            HpEventContextView {
+                critical: Some(false),
+                keep_upright: Some(false),
+                ..Default::default()
+            },
+        ),
         (
             "contradict-enemy",
+            "enemy source",
             HpEventContextView {
                 critical: Some(false),
                 enemy_source: Some(true),
@@ -1249,6 +1282,7 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
         ),
         (
             "contradict-threshold",
+            "death threshold",
             HpEventContextView {
                 critical: Some(false),
                 base_death_threshold: Some(4),
@@ -1257,6 +1291,7 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
         ),
         (
             "contradict-waking-qualification",
+            "healing qualification",
             HpEventContextView {
                 critical: Some(false),
                 natural_rest_healing: Some(true),
@@ -1265,6 +1300,7 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
         ),
         (
             "contradict-damage-kind",
+            "damage qualification",
             HpEventContextView {
                 critical: Some(false),
                 attack_or_spell_damage: Some(true),
@@ -1272,11 +1308,11 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
             },
         ),
     ] {
-        assert!(
-            worker
-                .resolve_encounter_hp_lifecycle(&key, request(id, context))
-                .is_err()
-        );
+        let error = worker
+            .resolve_encounter_hp_lifecycle(&key, request(id, context))
+            .unwrap_err();
+        assert_eq!(error.app_error().code, AppErrorCode::InvalidRequest, "{id}");
+        assert!(error.app_error().message.contains(field), "{id}: {error}");
     }
     let omitted = request(
         "fill-critical",
@@ -1291,7 +1327,10 @@ fn pending_apply_rejects_contradiction_and_preserves_recorded_choices_when_omitt
         .into_iter()
         .find(|p| p.consequence_key == omitted.consequence_key)
         .unwrap();
-    assert!(!preview.required_facts.is_empty());
+    assert_eq!(
+        preview.required_facts,
+        [HpLifecycleRequiredFactView::Critical]
+    );
     assert_eq!(
         preview.context.responsible_participant_key,
         Some(participant.clone())

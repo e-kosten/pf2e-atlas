@@ -261,10 +261,17 @@ mod tests {
                         message: "fixture".into(),
                     })
                 });
-                assert!(result.is_err());
+                assert!(matches!(
+                    result,
+                    Err(EmbeddingError::ModelCacheDownloadFailed { .. })
+                ));
             }
         });
+        assert!(!files.is_empty());
         assert_eq!(events.len(), files.len());
+        for (event, file) in events.iter().zip(&files) {
+            assert_eq!(event["asset"], file.source_path);
+        }
         let phases = events
             .iter()
             .map(|event| &event["phase"])

@@ -50,11 +50,11 @@ fn real_producer_judged_retrieval_and_witness_evidence() {
         .collect();
     assert_eq!(selected.len(), 220);
     let corpus = primary.join("scratch/source-contracts-full/pf2e");
-    let source = evidence.join("selected-source");
-    if source.exists() {
-        fs::remove_dir_all(&source).unwrap();
-    }
-    fs::create_dir_all(&source).unwrap();
+    let staging = tempfile::Builder::new()
+        .prefix("selected-source-")
+        .tempdir_in(&evidence)
+        .unwrap();
+    let source = staging.path().to_path_buf();
     let loaded = load_foundry_documents(&corpus, None).unwrap();
     let manifest = source.join(loaded.metadata.manifest_path.strip_prefix(&corpus).unwrap());
     fs::create_dir_all(manifest.parent().unwrap()).unwrap();
@@ -64,7 +64,7 @@ fn real_producer_judged_retrieval_and_witness_evidence() {
     if migrations.is_dir() {
         copy_tree(&migrations, &source.join("src/module/migration"));
     }
-    let mut copied = 0;
+    let mut copied = BTreeSet::new();
     for pack in loaded.packs {
         fs::create_dir_all(source.join(pack.metadata.resolved_path.strip_prefix(&corpus).unwrap()))
             .unwrap();
@@ -75,11 +75,11 @@ fn real_producer_judged_retrieval_and_witness_evidence() {
                 let target = source.join(&document.provenance.source_path);
                 fs::create_dir_all(target.parent().unwrap()).unwrap();
                 fs::write(target, &document.bytes).unwrap();
-                copied += 1;
+                assert!(copied.insert(key));
             }
         }
     }
-    assert_eq!(copied, 220);
+    assert_eq!(copied, selected);
     let cache = primary.join(".cache/hf-models");
     let output = evidence.join("judged-current.sqlite");
     let durable_workspace = atlas_runtime::initialize_workspace(&output).unwrap();
@@ -119,11 +119,13 @@ fn real_producer_judged_retrieval_and_witness_evidence() {
         .unwrap()
         .clone();
     let mut observations = vec![];
+    let mut judged = BTreeSet::new();
     for q in queries["queries"].as_array().unwrap() {
         if q.get("pair_fixture").is_some() {
             observations.push(json!({"id":q["id"],"status":"synthetic policy fixture excluded from source proof","basis":q["pair_fixture"]}));
             continue;
         }
+        assert!(judged.insert(q["id"].as_str().unwrap()));
         let keys: Vec<RecordKey> = q["scope"]["keys"]
             .as_array()
             .into_iter()
@@ -259,6 +261,10 @@ fn real_producer_judged_retrieval_and_witness_evidence() {
             observations.push(json!({"id":q["id"],"query":q["text"],"mode":mode,"expected":expected,"expected_rank":rank,"elapsed_ms":elapsed,"coverage":result.coverage,"rows":rows}));
         }
     }
+    assert!(
+        !judged.is_empty(),
+        "expected source-backed retrieval queries"
+    );
     let build = json!({"record_count":report.record_count,"semantic_unit_count":report.semantic_unit_count,"inferred_inputs":report.inferred_inputs,"reused_inputs":report.reused_inputs,"duration_ms":report.build_duration_ms,"source_fingerprint":report.source_fingerprint});
     fs::write(evidence.join("judged-current-evidence.json"),serde_json::to_vec_pretty(&json!({"basis":"Current production ingest, real pinned inference, checked reader/search; unjudged results are not declared irrelevant. Synthetic remaster pair remains a separate policy fixture; baseline study files are unchanged.","build":build,"validation":validation,"context":context,"statistics":statistics,"observations":observations})).unwrap()).unwrap();
     println!("retrieval evidence saved to {}", evidence.display());

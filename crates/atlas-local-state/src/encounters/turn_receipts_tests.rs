@@ -116,9 +116,13 @@ fn context_failure_rolls_back_new_receipt_and_preserves_previous_boundary()
     advance(&store, &participant.participant_key, "first", true)?;
     let connection = store.connection()?;
     let before = EncountersRead::from_connection(&connection, 1).latest_outgoing_turn("test")?;
+    assert!(before.is_some());
     let state = store.encounters().get_with_participants("test")?.unwrap();
     connection.execute_batch("CREATE TRIGGER reject_current_context BEFORE UPDATE ON encounter_outgoing_turns BEGIN SELECT RAISE(ABORT,'context failure'); END;")?;
-    assert!(advance(&store, &participant.participant_key, "second", true).is_err());
+    assert_trigger(
+        advance(&store, &participant.participant_key, "second", true).unwrap_err(),
+        "context failure",
+    );
     assert_eq!(
         store.encounters().get_with_participants("test")?.unwrap(),
         state
@@ -147,15 +151,13 @@ fn encounter_deletion_removes_lifetime_receipts_and_current_context() -> crate::
         .add_participant("test", creature("Actor", Some(10), 20))?;
     advance(&store, &participant.participant_key, "first", true)?;
     let key = store.encounters().get("test")?.unwrap().encounter_key;
-    assert!(store.encounters().delete(&key)?);
     let connection = store.connection()?;
-    for table in ["encounter_command_receipts", "encounter_outgoing_turns"] {
-        assert_eq!(
-            connection.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row
-                .get::<_, i64>(0))?,
-            0
-        );
-    }
+    let counts = || -> rusqlite::Result<(i64, i64)> {
+        connection.query_row("SELECT (SELECT count(*) FROM encounter_command_receipts), (SELECT count(*) FROM encounter_outgoing_turns)",[], |row|Ok((row.get(0)?,row.get(1)?)))
+    };
+    assert_eq!(counts()?, (1, 1));
+    assert!(store.encounters().delete(&key)?);
+    assert_eq!(counts()?, (0, 0));
     Ok(())
 }
 
@@ -238,41 +240,40 @@ fn tracker_turn_changes_are_atomic_and_lifetime_retries_after_reset_or_rest_do_n
             after.participants[0].manual_trackers[0].progress,
             TrackerProgress::Rounds(0)
         );
-        assert!(
-            domain
-                .advance_turn_once(
-                    &current.encounter_key,
-                    "bad",
-                    &serde_json::json!({"bad":true}),
-                    after.encounter.revision,
-                    |_| Ok((
-                        EncounterTurnUpdate {
-                            adjustments: vec![],
-                            turn: EncounterTurnState {
-                                participant_key: Some(actor.participant_key.clone()),
-                                round_number: 2,
-                            },
-                            durations: vec![],
-                            start_event: None,
-                            start_claims: vec![],
-                            manual_trackers: vec![
-                                ManualTrackerChange {
-                                    participant_key: actor.participant_key.clone(),
-                                    tracker_key: "timer".into(),
-                                    value: Some(tracker.clone()),
-                                },
-                                ManualTrackerChange {
-                                    participant_key: "missing".into(),
-                                    tracker_key: "timer".into(),
-                                    value: Some(tracker.clone()),
-                                },
-                            ],
+        assert!(matches!(
+            domain.advance_turn_once(
+                &current.encounter_key,
+                "bad",
+                &serde_json::json!({"bad":true}),
+                after.encounter.revision,
+                |_| Ok((
+                    EncounterTurnUpdate {
+                        adjustments: vec![],
+                        turn: EncounterTurnState {
+                            participant_key: Some(actor.participant_key.clone()),
+                            round_number: 2,
                         },
-                        true
-                    ))
-                )
-                .is_err()
-        );
+                        durations: vec![],
+                        start_event: None,
+                        start_claims: vec![],
+                        manual_trackers: vec![
+                            ManualTrackerChange {
+                                participant_key: actor.participant_key.clone(),
+                                tracker_key: "timer".into(),
+                                value: Some(tracker.clone()),
+                            },
+                            ManualTrackerChange {
+                                participant_key: "missing".into(),
+                                tracker_key: "timer".into(),
+                                value: Some(tracker.clone()),
+                            },
+                        ],
+                    },
+                    true
+                ))
+            ),
+            Err(crate::LocalStateError::ParticipantNotFound(_))
+        ));
         assert_eq!(domain.get_with_participants("test")?.unwrap(), after);
         domain.advance_turn_once(
             &current.encounter_key,
@@ -321,15 +322,14 @@ fn tracker_turn_changes_are_atomic_and_lifetime_retries_after_reset_or_rest_do_n
             domain.advance_turn_receipt(&current.encounter_key, "first", &intent)?,
             Some(first.clone())
         );
-        assert!(
-            domain
-                .advance_turn_receipt(
-                    &current.encounter_key,
-                    "first",
-                    &serde_json::json!({"different":true})
-                )
-                .is_err()
-        );
+        assert!(matches!(
+            domain.advance_turn_receipt(
+                &current.encounter_key,
+                "first",
+                &serde_json::json!({"different":true})
+            ),
+            Err(crate::LocalStateError::InvalidRollRequest(_))
+        ));
         assert_eq!(
             domain.advance_turn_once(&current.encounter_key, "first", &intent, -1, |_| panic!(
                 "retry must recover before preparing or ticking timers"

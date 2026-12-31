@@ -1,10 +1,6 @@
 import { recordUrl, readUrl } from "./readingUrl";
 import { expect, test, type APIRequestContext } from "@playwright/test";
-import type {
-  DefinitionDetailView,
-  TraitRecordsPage,
-  RecordNavigationView,
-} from "../src/generated/atlas";
+import type { DefinitionDetailView, TraitRecordsPage } from "../src/generated/atlas";
 
 // Every POST in this file is an ordinary read API. The caller supplies the real
 // server and isolated full-corpus workspace; no source or saved state is changed.
@@ -13,7 +9,9 @@ async function definition(request: APIRequestContext, traitKey: string) {
     data: { definition_key: traitKey, expected_artifact_generation: null },
   });
   expect(response.ok(), await response.text()).toBeTruthy();
-  return (await response.json()) as DefinitionDetailView;
+  const detail = (await response.json()) as DefinitionDetailView;
+  expect(detail.definition_key).toBe(traitKey);
+  return detail;
 }
 async function memberships(request: APIRequestContext, detail: DefinitionDetailView) {
   const response = await request.post("/api/traits/records", {
@@ -26,10 +24,6 @@ async function memberships(request: APIRequestContext, detail: DefinitionDetailV
   expect(response.ok(), await response.text()).toBeTruthy();
   return (await response.json()) as TraitRecordsPage;
 }
-function recordPath(navigation: RecordNavigationView) {
-  return recordUrl(navigation);
-}
-
 test("real trait chip opens its definition and Back returns to the selected source", async ({
   page,
   request,
@@ -108,7 +102,7 @@ test("definition references retain authored labels and checked record links", as
   for (const label of ["Stupefied 1", "Stupefied 2"]) {
     await expect(
       content.getByRole("link", { name: label, exact: true }),
-    ).toHaveAttribute("href", /\/records\/conditionitems:/);
+    ).toHaveAttribute("href", "/records/conditionitems:e1XGnhKNSQIm5IXg");
   }
   await expect(page.getByRole("tab", { name: "References", exact: true })).toHaveCount(
     0,
@@ -127,7 +121,7 @@ test("definition references retain authored labels and checked record links", as
     .getByRole("dialog")
     .getByRole("link", { name: "Open reference full page", exact: true })
     .click();
-  await expect(page).toHaveURL(/\/records\/conditionitems:/);
+  await expect(page).toHaveURL("/records/conditionitems:e1XGnhKNSQIm5IXg");
   await expect(
     page.getByRole("heading", { name: "Stupefied", exact: true }),
   ).toBeVisible();
@@ -151,7 +145,7 @@ test("trait membership opens the exact embedded source", async ({
     name: "Records with this trait",
     exact: true,
   });
-  const destination = recordPath(member!.navigation);
+  const destination = recordUrl(member!.navigation);
   const link = region.locator(`a[href=${JSON.stringify(destination)}]`).first();
   await expect(link).toBeVisible();
   await expect(link).toContainText(member!.record.title);

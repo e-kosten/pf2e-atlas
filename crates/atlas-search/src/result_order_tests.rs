@@ -581,10 +581,8 @@ fn sorting_rule_precedence_continues_unavailable_ties_and_only_reverses_values()
     ];
     let (service, _artifact) = open_input_fixture(input(records, false)).unwrap();
     let keys = (0..7).map(key).collect::<Vec<_>>();
-    for (direction, expected) in [
-        (Asc, vec![2, 1, 0, 4, 5, 3, 6]),
-        (Desc, vec![2, 1, 0, 4, 5, 3, 6]),
-    ] {
+    let expected = [2, 1, 0, 4, 5, 3, 6].map(key);
+    for direction in [Asc, Desc] {
         let sort = ResultSort::Attributes {
             rules: vec![
                 SortRule {
@@ -601,10 +599,7 @@ fn sorting_rule_precedence_continues_unavailable_ties_and_only_reverses_values()
                 },
             ],
         };
-        assert_eq!(
-            service.order_record_keys(&keys, sort).unwrap(),
-            expected.into_iter().map(key).collect::<Vec<_>>()
-        );
+        assert_eq!(service.order_record_keys(&keys, sort).unwrap(), expected);
     }
     // All price values unavailable: level remains an active second rule, including
     // valid negative values. Unavailable level ties fall through to name descending.

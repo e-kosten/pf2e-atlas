@@ -34,7 +34,18 @@ const check = (runs, options = {}) =>
   });
 
 test("only successful exact-source main-push CI and its completed gates qualify", async () => {
-  assert.equal((await check([run()])).verify, false);
+  const reuse = await check([run({ id: 41, run_number: 9 }), run()], {
+    getJobs: async (id) => {
+      assert.equal(id, 42);
+      return jobs();
+    },
+  });
+  assert.equal(reuse.verify, false);
+  assert.equal(reuse.runId, 42);
+  const duplicate = await check([run()], {
+    getJobs: async () => [...jobs(), success("validation complete")],
+  });
+  assert.equal(duplicate.verify, true);
   for (const mismatch of [
     { head_sha: "b".repeat(40) },
     { head_branch: "feature" },
@@ -100,6 +111,7 @@ test("pending latest run is awaited; superseded success and timeout do not quali
   });
   assert.equal(timeout.verify, true);
   assert.equal(calls, 1);
+  assert.equal(time, 10);
   assert.equal(
     (
       await check([
@@ -132,7 +144,11 @@ test("manual force bypasses evidence; API errors cannot become successful reuse"
   await assert.rejects(check([], { sha: "main" }), /exact source SHA/);
   await assert.rejects(
     check([], { listRuns: async () => ({}) }),
-    /Invalid main CI/,
+    /Invalid main CI run/,
+  );
+  await assert.rejects(
+    check([run()], { getJobs: async () => ({}) }),
+    /Invalid main CI job/,
   );
 });
 
@@ -141,6 +157,7 @@ test("nightly reuse requires exactly one successful lockfile scan in the grouped
     undefined,
     [],
     [audit, audit],
+    [{ ...audit, status: "queued" }],
     [{ ...audit, conclusion: "failure" }],
     [{ ...audit, conclusion: "skipped" }],
   ]) {

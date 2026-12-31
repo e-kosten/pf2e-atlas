@@ -26,7 +26,7 @@ test("encounter titles and plain row clicks navigate once in the same document",
     await page.goto("/encounters");
     const title = page.getByRole("link", { name, exact: true });
     await expect(title).toHaveAttribute("href", href);
-    await page.waitForLoadState("networkidle");
+    await expect(title).toBeVisible();
     const identity = await documentIdentity(page);
     const bootstrap: string[] = [];
     page.on("request", (request) => {
@@ -61,7 +61,6 @@ test("encounter titles and plain row clicks navigate once in the same document",
       await expect(title).toBeVisible();
     }
     expect(bootstrap).toEqual([]);
-    const historyLength = await page.evaluate(() => history.length);
     await edit.click();
     const editor = page.getByRole("dialog", { name: "Settings", exact: true });
     await expect(editor.getByRole("textbox", { name: /Name$/ })).toHaveValue(name);
@@ -69,10 +68,18 @@ test("encounter titles and plain row clicks navigate once in the same document",
     await expect(editor).toBeHidden();
     await expect(edit).toBeFocused();
     await expect(page).toHaveURL(/\/encounters$/);
-    expect(await page.evaluate(() => history.length)).toBe(historyLength);
+    // A stray push replaces the forward entry even if history.length is unchanged.
+    await page.goForward();
+    await expect(page).toHaveURL(new RegExp(`${href}$`));
+    await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+    await page.goBack();
+    await expect(title).toBeVisible();
+    await expect(page).toHaveURL(/\/encounters$/);
     expect(await documentIdentity(page)).toEqual(identity);
   } finally {
-    await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
+    expect(
+      (await page.request.delete(`/api/encounters/${encounter.encounter_key}`)).ok(),
+    ).toBe(true);
   }
 });
 
@@ -121,7 +128,9 @@ test("encounter titles retain native new-tab and middle-click activation", async
       expect(await documentIdentity(page)).toEqual(identity);
     }
   } finally {
-    await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
+    expect(
+      (await page.request.delete(`/api/encounters/${encounter.encounter_key}`)).ok(),
+    ).toBe(true);
   }
 });
 
@@ -220,6 +229,8 @@ test("encounter title trips preserve Search criteria, page, reader, drafts and s
       await page.keyboard.press("Escape");
     }
   } finally {
-    await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
+    expect(
+      (await page.request.delete(`/api/encounters/${encounter.encounter_key}`)).ok(),
+    ).toBe(true);
   }
 });

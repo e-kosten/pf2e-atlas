@@ -504,8 +504,7 @@ mod tests {
     fn asset(
         model: SourceSearchProfileIdentity,
         rows: usize,
-        keys: &[[u8; 32]],
-        vector: &[f32],
+        entries: &[([u8; 32], &[f32])],
         tail: &[u8],
     ) -> (File, EmbeddingSeedFile) {
         let header = EmbeddingSeedHeader {
@@ -525,7 +524,7 @@ mod tests {
             .write_all(&(metadata.len() as u32).to_le_bytes())
             .unwrap();
         output.write_all(&metadata).unwrap();
-        for key in keys {
+        for (key, vector) in entries {
             output.write_all(key).unwrap();
             output.write_all(&12_u32.to_le_bytes()).unwrap();
             output
@@ -566,7 +565,7 @@ mod tests {
             .finish();
         let model = model();
         let vector = vector(&model);
-        let (file, pin) = asset(model, 2, &[[1; 32], [2; 32]], &vector, &[]);
+        let (file, pin) = asset(model, 2, &[([1; 32], &vector), ([2; 32], &vector)], &[]);
         let scratch = tempfile::tempdir().unwrap();
         tracing::subscriber::with_default(subscriber, || {
             EmbeddingSeed::read_with_progress(file, &pin, scratch.path(), "BGE Base").unwrap();
@@ -621,7 +620,14 @@ mod tests {
     fn admitted_seed_matches_the_exact_input_and_token_count() {
         let model = model();
         let vector = vector(&model);
-        let (file, pin) = asset(model.clone(), 2, &[[1; 32], [2; 32]], &vector, &[]);
+        let mut first = vector.clone();
+        first.swap(0, 1);
+        let (file, pin) = asset(
+            model.clone(),
+            2,
+            &[([1; 32], &first), ([2; 32], &vector)],
+            &[],
+        );
         let directory = tempfile::tempdir().unwrap();
         let mut seed = EmbeddingSeed::read(file, &pin, directory.path()).unwrap();
         assert!(seed.try_bind(&model));
@@ -631,6 +637,8 @@ mod tests {
         };
         let (selected, missing) = seed.partition(&[input.clone()]).unwrap();
         assert!(missing.is_empty());
+        assert_eq!(selected.values.len(), 1);
+        assert_eq!(selected.values[0].0.hash(), &[2; 32]);
         assert_eq!(
             selected.values[0].1,
             crate::read_units::vector_bytes(&vector)
@@ -643,7 +651,14 @@ mod tests {
     fn partition_reports_absent_rows_and_checks_present_rows_after_a_miss() {
         let model = model();
         let vector = vector(&model);
-        let (file, pin) = asset(model.clone(), 2, &[[1; 32], [2; 32]], &vector, &[]);
+        let mut first = vector.clone();
+        first.swap(0, 1);
+        let (file, pin) = asset(
+            model.clone(),
+            2,
+            &[([1; 32], &first), ([2; 32], &vector)],
+            &[],
+        );
         let directory = tempfile::tempdir().unwrap();
         let mut seed = EmbeddingSeed::read(file, &pin, directory.path()).unwrap();
         assert!(seed.try_bind(&model));
@@ -660,6 +675,7 @@ mod tests {
         let (matched, missing) = seed.partition(&descriptors).unwrap();
         assert_eq!(missing, vec![0]);
         assert_eq!(matched.values.len(), 1);
+        assert_eq!(matched.values[0].0.hash(), &[2; 32]);
         assert_eq!(
             matched.values[0].1,
             crate::read_units::vector_bytes(&vector)
@@ -674,7 +690,7 @@ mod tests {
         let vector = vector(&model);
         let scratch = tempfile::tempdir().unwrap();
         let read = |model, hash| {
-            let (file, pin) = asset(model, 1, &[hash], &vector, &[]);
+            let (file, pin) = asset(model, 1, &[(hash, &vector)], &[]);
             EmbeddingSeed::read(file, &pin, scratch.path()).unwrap()
         };
         let base = read(model.clone(), [1; 32]);
@@ -694,19 +710,36 @@ mod tests {
         incompatible.execution_policy.push_str("-different");
         let mut invalid_vector = vector.clone();
         invalid_vector[0] = f32::NAN;
-        for (file, pin) in [
-            asset(model.clone(), 2, &[[1; 32]], &vector, &[]),
-            asset(model.clone(), 2, &[[1; 32], [1; 32]], &vector, &[]),
-            asset(model.clone(), MAX_ROWS + 1, &[], &vector, &[]),
-            asset(model.clone(), 1, &[[1; 32]], &invalid_vector, &[]),
-            asset(model.clone(), 1, &[[1; 32]], &vector, &[0]),
+        let row = ([1; 32], vector.as_slice());
+        let (file, pin) = asset(model.clone(), 2, &[row], &[]);
+        assert!(matches!(
+            EmbeddingSeed::read(file, &pin, directory.path()),
+            Err(IndexError::Operation(_))
+        ));
+        for ((file, pin), reason) in [
+            (
+                asset(model.clone(), 2, &[row, row], &[]),
+                "duplicated or out of order",
+            ),
+            (asset(model.clone(), MAX_ROWS + 1, &[], &[]), "row count"),
+            (
+                asset(model.clone(), 1, &[([1; 32], &invalid_vector)], &[]),
+                "nonfinite",
+            ),
+            (
+                asset(model.clone(), 1, &[row], &[0]),
+                "unexpected data after the final row",
+            ),
         ] {
-            assert!(EmbeddingSeed::read(file, &pin, directory.path()).is_err());
+            let error = EmbeddingSeed::read(file, &pin, directory.path())
+                .err()
+                .expect(reason);
+            assert!(error.to_string().contains(reason), "{reason}: {error}");
         }
-        let (file, pin) = asset(incompatible, 1, &[[1; 32]], &vector, &[]);
+        let (file, pin) = asset(incompatible, 1, &[row], &[]);
         let mut seed = EmbeddingSeed::read(file, &pin, directory.path()).unwrap();
         assert!(!seed.try_bind(&model));
-        let (file, mut pin) = asset(model.clone(), 1, &[[1; 32]], &vector, &[]);
+        let (file, mut pin) = asset(model.clone(), 1, &[row], &[]);
         pin.sha256 = "0".repeat(64);
         assert!(EmbeddingSeed::read(file, &pin, directory.path()).is_err());
     }

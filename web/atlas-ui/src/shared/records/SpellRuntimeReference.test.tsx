@@ -11,11 +11,13 @@ it("renders the supplied runtime spell attack and DC without replacing authored 
   const { rerender } = render(<SpellReference spell={spell} />);
   expect(screen.getByText("Spell attack").parentElement).toHaveTextContent("+9");
   expect(screen.getByText("Spell DC").parentElement).toHaveTextContent("21");
+  expect(screen.getByText("Basic Reflex")).toBeVisible();
   rerender(
     <SpellReference
       spell={{ ...spell, runtime_attack: null, runtime_difficulty_class: null }}
     />,
   );
+  expect(screen.getByText("Basic Reflex")).toBeVisible();
   expect(screen.queryByText("Spell attack")).toBeNull();
   expect(screen.queryByText("Spell DC")).toBeNull();
 });

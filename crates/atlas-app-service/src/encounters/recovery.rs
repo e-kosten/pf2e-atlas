@@ -450,7 +450,13 @@ mod tests {
         assert_eq!(conditions.len(), 1);
         assert_eq!(conditions[0].name, "Drained");
         assert_eq!(conditions[0].value, Some(1));
-        assert!(w.apply_encounter_recovery(&key, request).is_err());
+        assert_eq!(
+            w.apply_encounter_recovery(&key, request)
+                .unwrap_err()
+                .app_error()
+                .code,
+            AppErrorCode::EncounterTurnConflict
+        );
         assert_eq!(w.encounter(&key).unwrap(), after);
         w.apply_encounter_recovery(
             &key,

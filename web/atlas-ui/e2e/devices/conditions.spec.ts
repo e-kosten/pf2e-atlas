@@ -245,6 +245,9 @@ test("persistent sources stay visible after reload and Remove acts directly with
     await expect(links).toHaveCount(2);
     await expect(links.first()).toBeVisible();
     await expect(links.last()).toBeVisible();
+    await expect(links.filter({ hasText: "1d6" })).toHaveCount(1);
+    await expect(links.filter({ hasText: "1d4" })).toHaveCount(1);
+    const survivor = await links.last().innerText();
     await expect(conditions.getByText("Superseded", { exact: true })).toBeVisible();
     const remove = page.getByRole("button", {
       name: `Remove ${definition.name}`,
@@ -267,6 +270,7 @@ test("persistent sources stay visible after reload and Remove acts directly with
     await activate(remove.first(), info);
     await expect.poll(sourceCount).toBe(1);
     await expect(remove).toHaveCount(1);
+    await expect(links).toHaveText([survivor]);
     await expect(remove.first()).toBeEnabled();
     await expect(page.getByRole("dialog", { name: /Remove|Confirm/ })).toHaveCount(0);
     await noPageOverflow(page);
@@ -276,6 +280,6 @@ test("persistent sources stay visible after reload and Remove acts directly with
       animations: "disabled",
     });
   } finally {
-    await page.request.delete(path, { timeout: 5000 }).catch(() => undefined);
+    expect((await page.request.delete(path, { timeout: 5000 })).ok()).toBe(true);
   }
 });

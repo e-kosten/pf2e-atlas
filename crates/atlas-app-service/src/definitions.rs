@@ -329,6 +329,16 @@ mod tests {
                 expected_labels
             );
         }
-        assert!(property_action("invented.field", "x", "", &catalog).is_err());
+        assert!(catalog.fields.iter().any(|f| f.scope.is_none()
+            && f.id == "level"
+            && f.field_type == QueryFieldType::Number));
+        for field in ["level", "invented.field"] {
+            let error = property_action(field, "x", "", &catalog).unwrap_err();
+            assert_eq!(
+                error.app_error().code,
+                AppErrorCode::ArtifactIncompatible,
+                "{field}"
+            );
+        }
     }
 }

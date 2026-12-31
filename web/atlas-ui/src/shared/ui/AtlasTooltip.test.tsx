@@ -57,13 +57,20 @@ it("cancels pending captions on activation and closes after mouse leave", async 
     </AtlasTooltip>,
   );
   const roll = screen.getByRole("button", { name: "Roll" });
-  pointerOver(roll, "touch");
-  fireEvent.pointerDown(roll, { pointerType: "touch" });
-  fireEvent.click(roll);
-  pointerOver(roll, "mouse");
-  fireEvent.pointerDown(roll, { pointerType: "mouse" });
-  fireEvent.click(roll);
-  await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+  vi.useFakeTimers();
+  try {
+    pointerOver(roll, "touch");
+    fireEvent.pointerDown(roll, { pointerType: "touch" });
+    fireEvent.click(roll);
+    pointerOver(roll, "mouse");
+    fireEvent.pointerDown(roll, { pointerType: "mouse" });
+    fireEvent.click(roll);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
+  } finally {
+    vi.useRealTimers();
+  }
   expect(action).toHaveBeenCalledTimes(2);
   expect(screen.queryByRole("tooltip")).toBeNull();
 
@@ -84,14 +91,18 @@ it("cancels a pending hover when the document is hidden and resumes silently", a
         <button>Back</button>
       </AtlasTooltip>,
     );
+    vi.useFakeTimers();
     pointerOver(screen.getByRole("button", { name: "Back" }), "mouse");
     visibility.mockReturnValue("hidden");
     fireEvent(document, new Event("visibilitychange"));
     visibility.mockReturnValue("visible");
     fireEvent(document, new Event("visibilitychange"));
-    await act(() => new Promise((resolve) => setTimeout(resolve, 150)));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(150);
+    });
     expect(screen.queryByRole("tooltip")).toBeNull();
   } finally {
+    vi.useRealTimers();
     visibility.mockRestore();
   }
 });

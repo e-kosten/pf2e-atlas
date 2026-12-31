@@ -97,13 +97,6 @@ fn audit_independent_choice_sets() {
     ] {
         let route = catalog.from_provider(&source).next().unwrap();
         assert_eq!(&route.candidates, expected, "{}", source);
-        let reverse = |member: &RecordKey| {
-            catalog
-                .routes
-                .iter()
-                .any(|r| r.provider == source && r.candidates.contains(member))
-        };
-        assert!(expected.iter().all(reverse));
         if route.decision.choice == Some(BuildChoice::Deity) {
             let scope = ChoiceScope {
                 choice: BuildChoice::Deity,

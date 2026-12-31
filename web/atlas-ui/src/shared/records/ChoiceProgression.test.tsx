@@ -6,7 +6,15 @@ import {
   QueryClientProvider,
 } from "@tanstack/react-query";
 import { createMemoryHistory } from "@tanstack/react-router";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { deferred } from "../../test/deferred";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+} from "@testing-library/react";
 import { retireReferenceQueries } from "../queries/referenceQueries";
 import { getProgression } from "../../api/atlasApi";
 import { emptyPathContext } from "../../test/progression";
@@ -213,13 +221,10 @@ it("offers routes on a direct visit without inventing a selected path, or a rule
 });
 
 it("keeps the current path and rows together while the next route is pending and restores the exact opener on Back", async () => {
-  let finish!: (response: ProgressionSubjectResponse) => void;
-  const pending = new Promise<ProgressionSubjectResponse>((resolve) => {
-    finish = resolve;
-  });
+  const pending = pendingSubject();
   vi.mocked(getProgressionSubject)
     .mockResolvedValueOnce(overview(cleric))
-    .mockReturnValueOnce(pending);
+    .mockReturnValueOnce(pending.promise);
   const router = setup("one");
   const options = await screen.findByRole("region", { name: "Options" });
   const link = within(options).getByRole("link", { name: "Torag" });
@@ -238,7 +243,7 @@ it("keeps the current path and rows together while the next route is pending and
   await waitFor(() => expect(getProgressionSubject).toHaveBeenCalledTimes(2));
   expect(link).toBeVisible();
   expect(screen.getByText("Current path").closest("li")).toHaveTextContent("Cleric");
-  finish(overview(avenger));
+  pending.resolve(overview(avenger));
   expect(await screen.findByRole("link", { name: "Angradd" })).toBeVisible();
   expect(screen.queryByRole("link", { name: "Torag" })).toBeNull();
   expect(screen.getByText("Current path").closest("li")).toHaveTextContent("Avenger");
@@ -257,15 +262,36 @@ it("rejects a mismatched or partially counted choice page before it can replace 
   if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
   const read = () =>
     client.fetchQuery(choiceOverviewQuery(subject.key, generation, "one"));
-  vi.mocked(getProgressionSubject)
-    .mockResolvedValueOnce({ ...view, visit_scope: "two" })
-    .mockResolvedValueOnce({
-      ...view,
-      result: { ...view.result, options: { ...view.result.options, next_offset: 5 } },
-    })
-    .mockResolvedValueOnce({ ...view, result: { ...view.result, active: avenger } });
-  for (let i = 0; i < 3; i++)
-    await expect(read()).rejects.toThrow("Invalid progression response");
+  const result = view.result;
+  const options = view.result.options;
+  for (const [reason, response] of [
+    ["wrong response scope", { ...view, visit_scope: "two" }],
+    [
+      "discontinuous cursor",
+      { ...view, result: { ...result, options: { ...options, next_offset: 5 } } },
+    ],
+    ["wrong active path", { ...view, result: { ...result, active: avenger } }],
+    [
+      "wrong active scope",
+      {
+        ...view,
+        result: {
+          ...result,
+          active: { ...cleric, choice: { ...cleric.choice, visit_scope: "two" } },
+        },
+      },
+    ],
+    [
+      "incomplete member counts",
+      {
+        ...view,
+        result: { ...result, options: { ...options, member_counts_complete: false } },
+      },
+    ],
+  ] as const) {
+    getProgressionSubject.mockResolvedValueOnce(response);
+    await expect(read(), reason).rejects.toThrow("Invalid progression response");
+  }
 });
 
 it("isolates requirement reads across scopes and keeps the typed continuation offset", async () => {
@@ -302,25 +328,16 @@ it("isolates requirement reads across scopes and keeps the typed continuation of
     requirementListConnectionsQuery(key, generation, "incoming", 100, "one"),
   );
   const calls = vi.mocked(getProgressionSubject).mock.calls.map(([request]) => request);
-  expect(calls).toHaveLength(5);
-  for (const i of [0, 2])
-    expect(calls[i]).toMatchObject({
-      visit_scope: "one",
-    });
-  for (const i of [1, 3])
-    expect(calls[i]).toEqual({
-      artifact_generation: generation,
-      key,
-      read: calls[i].read,
-    });
-  expect(calls[2].read).toEqual({
-    kind: "connections",
-    offset: 100,
-    direction: "outgoing",
-  });
-  expect(calls[4]).toMatchObject({
-    visit_scope: "one",
-  });
+  const base = { key, artifact_generation: generation };
+  const scoped = { ...base, visit_scope: "one" };
+  const outgoing = { kind: "connections", offset: 100, direction: "outgoing" };
+  expect(calls).toEqual([
+    { ...scoped, read: { kind: "overview" } },
+    { ...base, read: { kind: "overview" } },
+    { ...scoped, read: outgoing },
+    { ...base, read: outgoing },
+    { ...scoped, read: { kind: "connections", offset: 100, direction: "incoming" } },
+  ]);
 });
 
 it("offers later paths in the graph inspector without a mounted List", async () => {
@@ -452,7 +469,8 @@ it("rejects another slot from the same provider even when the answer and witness
 it("rejects candidates attributed to a different provider", async () => {
   const view = overview(cleric);
   if (view.result.kind !== "choice_overview" || !view.result.options) throw new Error();
-  view.result.options.entries = [candidate("Torag", avenger)];
+  view.result.options.entries[0].routes[0].provider =
+    avenger.provider.navigation!.record_key;
   vi.mocked(getProgressionSubject).mockResolvedValueOnce(view);
   await expect(
     new QueryClient().fetchQuery(choiceOverviewQuery(subject.key, generation, "one")),
@@ -760,7 +778,7 @@ it("shares the 73rd option across List and Graph, including concurrent opens and
 
 it("separates visits, providers, steps and generations even with the same subject", () => {
   const { owner, first, list, graph } = optionContinuation();
-  const alternative = { ...first, step: avenger.choice.step };
+  const alternative = { ...first, step: { ...first.step!, offer: "another-slot" } };
   expect(optionPagesQuery(owner, generation, "one", alternative).queryKey).not.toEqual(
     list.queryKey,
   );
@@ -823,13 +841,7 @@ it("rejects a sibling's page and permits a fresh retry without replacing the ini
 });
 
 function pendingSubject() {
-  let resolve!: (result: ProgressionSubjectResponse) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<ProgressionSubjectResponse>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { resolve, reject, promise };
+  return deferred<ProgressionSubjectResponse>();
 }
 
 const pool = { kind: "pool", key: "pool:elf" } as const;
@@ -1096,6 +1108,8 @@ it("keeps separate slot actions and counts under one answer and one Read", async
   const other = within(options).getByRole("link", { name: broad + " · Slot 2" });
   expect(first.getAttribute("href")).not.toEqual(other.getAttribute("href"));
   expect(first.closest("li")).toHaveTextContent("Leads to 1 option");
+  expect(first.closest("li")).toHaveTextContent("Available at level 1");
+  expect(other.closest("li")).toHaveTextContent("Leads to 2 options");
   expect(other.closest("li")).toHaveTextContent("Available at level 2");
   expect(within(options).queryByRole("link", { name: broad })).toBeNull();
   expect(within(options).getAllByRole("link", { name: "Read " + broad })).toHaveLength(
@@ -1198,7 +1212,6 @@ it("stages a resolved edit once, updates options and count together, then restor
     visit_scope: "wizard",
     read: { subject: pool, edit: { input: "class", operation: "clear" } },
   });
-  expect(pathRead.mock.calls[2][0].read).toHaveProperty("subject", pool);
 });
 
 it("retries a failed answer against the original scope and leaves an unreachable destination for explicit recovery", async () => {
@@ -1250,8 +1263,7 @@ it("ignores a late superseded answer and never publishes its stale scope", async
   await chooseClass("Wizard");
   await chooseClass("Fighter");
   expect(await screen.findByRole("link", { name: restricted })).toBeVisible();
-  late.resolve(contextRead("wizard"));
-  await late.promise;
+  await act(async () => late.resolve(contextRead("wizard")));
   expect(
     getProgressionSubject.mock.calls.map(([request]) => request.visit_scope),
   ).toEqual([undefined, "fighter"]);
@@ -1276,8 +1288,7 @@ it("reselecting the current answer cancels a pending change to the same field", 
   expect(path).toHaveTextContent("Fighter…");
   await chooseClass("Wizard");
   expect(path).not.toHaveTextContent("Fighter…");
-  late.resolve(contextRead("fighter", "wizard"));
-  await late.promise;
+  await act(async () => late.resolve(contextRead("fighter", "wizard")));
   expect(
     getProgressionSubject.mock.calls.map(([request]) => request.visit_scope),
   ).toEqual([undefined, "wizard"]);
@@ -1438,10 +1449,17 @@ it("rejects answers and picker pages for another target, input, query, offset or
     .mockResolvedValueOnce(contextRead("two", "one"))
     .mockResolvedValueOnce(contextRead("one", "two"))
     .mockResolvedValueOnce({ ...view, artifact_generation: "later" });
-  for (let i = 0; i < 3; i++)
-    await expect(
-      client.fetchQuery(progressionContextQuery(target, generation)),
-    ).rejects.toThrow();
+  const context = () => client.fetchQuery(progressionContextQuery(target, generation));
+  await expect(context(), "returned context scope").rejects.toThrow(
+    "Invalid progression response",
+  );
+  await expect(context(), "response scope").rejects.toThrow(
+    "Invalid progression response",
+  );
+  await expect(context()).rejects.toMatchObject({
+    status: 409,
+    appError: { code: "artifact_generation_changed" },
+  });
   const read = inputOptionsQuery(
     target,
     generation,

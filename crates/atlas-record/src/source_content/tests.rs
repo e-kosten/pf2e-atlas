@@ -171,118 +171,104 @@ fn intact_prepared_text_requires_readable_words_but_no_link() {
 
 #[test]
 fn reference_bindings_check_all_visible_facts_without_inventing_hidden_markers() {
-    let content=prepare_source_content(locator(),"<p data-visibility='gm'>@UUID[secret]</p><p>@UUID[public]{Public} <a href='javascript:alert(1)'>Blocked</a> <a href='https://example.com'>External</a></p>",ContentAudience {include_gm:false,include_owner:false,implicit_check_dc:ContentVisibilityRule::None},ContentVisibilityRule::All,None,None,
-&crate::source_content::FormulaContext::default(),).unwrap();
+    let content = prepare_source_content(
+        locator(),
+        concat!(
+            "<p data-visibility='gm'>@UUID[secret]</p>",
+            "<p>@UUID[public]{Public} <a href='javascript:alert(1)'>Blocked</a> ",
+            "<a href='https://example.com'>External</a></p>",
+        ),
+        ContentAudience {
+            include_gm: false,
+            include_owner: false,
+            implicit_check_dc: ContentVisibilityRule::None,
+        },
+        ContentVisibilityRule::All,
+        None,
+        None,
+        &FormulaContext::default(),
+    )
+    .unwrap();
     assert!(!content.references[0].visible);
     assert!(content.references[1].visible);
-    let check = |html: &str,
-                 loc: &SourceContentLocator,
-                 hash: &str,
-                 refs: &[ContentReferenceOccurrence]| {
-        validate_prepared_reference_bindings(html, loc, hash, refs)
-    };
-    assert!(
-        check(
-            &content.html,
-            &content.locator,
-            &content.authored_markup_sha256,
-            &content.references
-        )
-        .is_ok()
-    );
     let visible = content
         .references
         .iter()
         .filter(|r| r.visible)
         .cloned()
         .collect::<Vec<_>>();
-    assert!(
-        check(
+    assert_eq!(visible.len(), 3);
+    let check_refs = |refs: &[ContentReferenceOccurrence]| {
+        validate_prepared_reference_bindings(
             &content.html,
             &content.locator,
             &content.authored_markup_sha256,
-            &visible
+            refs,
         )
-        .is_ok()
-    );
-    assert!(
-        check(
-            &content.html,
-            &content.locator,
-            &content.authored_markup_sha256,
-            &visible[1..]
-        )
-        .is_err()
-    );
+    };
+    check_refs(&content.references).unwrap();
+    check_refs(&visible).unwrap();
+    assert!(check_refs(&visible[1..]).is_err());
+    let check_source = |html: &str, locator: &SourceContentLocator, hash: &str| {
+        validate_prepared_reference_bindings(html, locator, hash, &visible)
+    };
     let mut changed_locator = content.locator.clone();
     changed_locator.field = "/other".into();
     assert!(
-        check(
+        check_source(
             &content.html,
             &changed_locator,
-            &content.authored_markup_sha256,
-            &visible
+            &content.authored_markup_sha256
         )
         .is_err()
     );
-    changed_locator = content.locator.clone();
-    changed_locator.owners.push(OwnedContentLocator {
+    let mut changed_owner = content.locator.clone();
+    changed_owner.owners.push(OwnedContentLocator {
         collection: "/items".into(),
         identity: OwnedContentIdentity::SnapshotLocal { index: 0 },
     });
     assert!(
-        check(
+        check_source(
             &content.html,
-            &changed_locator,
-            &content.authored_markup_sha256,
-            &visible
+            &changed_owner,
+            &content.authored_markup_sha256
         )
         .is_err()
     );
-    assert!(check(&content.html, &content.locator, &"0".repeat(64), &visible).is_err());
-    for mutate in 0..11 {
+    assert!(check_source(&content.html, &content.locator, &"0".repeat(64)).is_err());
+    type Mutation = fn(&mut ContentReferenceOccurrence);
+    let cases: &[(&str, Mutation)] = &[
+        ("ordinal", |r| r.ordinal += 100),
+        ("path", |r| r.path.push_str("/other")),
+        ("target", |r| r.authored_target.push_str("other")),
+        ("kind", |r| r.kind = ContentReferenceKind::Compendium),
+        ("resolution", |r| {
+            r.resolution = ContentReferenceResolution::Blocked
+        }),
+        ("audiences", |r| r.audiences.push("gm".into())),
+        ("visibility", |r| r.visible = false),
+        ("explicit label", |r| r.label.explicit = !r.label.explicit),
+        ("label block", |r| r.label.block.push_str("/other")),
+        ("target name", |r| {
+            r.label.target_name = Some("Different title".into())
+        }),
+        ("item family", |r| {
+            r.label.item_family = Some("effect".into())
+        }),
+    ];
+    for (field, mutate) in cases {
         let mut refs = visible.clone();
-        match mutate {
-            0 => refs[0].ordinal += 100,
-            1 => refs[0].path.push_str("/other"),
-            2 => refs[0].authored_target.push_str("other"),
-            3 => refs[0].kind = ContentReferenceKind::Compendium,
-            4 => refs[0].resolution = ContentReferenceResolution::Blocked,
-            5 => refs[0].audiences.push("gm".into()),
-            6 => refs[0].visible = false,
-            7 => refs[0].label.explicit = !refs[0].label.explicit,
-            8 => refs[0].label.block.push_str("/other"),
-            9 => refs[0].label.target_name = Some("Different title".into()),
-            _ => refs[0].label.item_family = Some("effect".into()),
-        }
-        assert!(
-            check(
-                &content.html,
-                &content.locator,
-                &content.authored_markup_sha256,
-                &refs
-            )
-            .is_err(),
-            "mutation {mutate}"
-        );
+        mutate(&mut refs[0]);
+        assert!(check_refs(&refs).is_err(), "accepted altered {field}");
     }
     let mut duplicated = visible.clone();
     duplicated.push(visible[0].clone());
+    assert!(check_refs(&duplicated).is_err());
     assert!(
-        check(
-            &content.html,
+        check_source(
+            &content.html.repeat(2),
             &content.locator,
-            &content.authored_markup_sha256,
-            &duplicated
-        )
-        .is_err()
-    );
-    assert!(
-        check(
-            &format!("{}{}", content.html, content.html),
-            &content.locator,
-            &content.authored_markup_sha256,
-            &visible
+            &content.authored_markup_sha256
         )
         .is_err()
     );
@@ -454,15 +440,16 @@ fn occurrences_are_complete_before_visibility_and_interactions_are_projected() {
         &crate::source_content::FormulaContext::default(),
     )
     .unwrap();
-    assert_eq!(content.references.len(), 4);
-    assert_eq!(
-        content
+    let visible_targets = |prepared: &PreparedSourceContent| {
+        prepared
             .references
             .iter()
             .filter(|reference| reference.visible)
-            .count(),
-        1
-    );
+            .map(|reference| reference.authored_target.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(content.references.len(), 4);
+    assert_eq!(visible_targets(&content), ["public"]);
     assert!(!content.html.contains("Secret"));
     assert!(!content.text.contains("20"));
     assert!(!content.text.contains("99"));
@@ -480,14 +467,7 @@ fn occurrences_are_complete_before_visibility_and_interactions_are_projected() {
         &crate::source_content::FormulaContext::default(),
     )
     .unwrap();
-    assert_eq!(
-        inspection
-            .references
-            .iter()
-            .filter(|reference| reference.visible)
-            .count(),
-        3
-    );
+    assert_eq!(visible_targets(&inspection), ["public", "secret", "owner"]);
     assert_eq!(
         inspection
             .references

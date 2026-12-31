@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { nightlyVersion, planNightly, prepareNightly, publishNightly, type Run } from '../src/nightly.js';
+import { planNightly, prepareNightly, publishNightly, type Run } from '../src/nightly.js';
 import { macosDmg, publicAssetNames, windowsInstaller } from '../src/release-data.js';
 
 const sha = 'abcdef123456' + '0'.repeat(28);
@@ -68,25 +68,28 @@ test('invalid versions and inconsistent locks fail before changing either file',
   const { root, manifest, lock } = fixture(t);
   for (const invalid of ['nightly', 'v0.1.0', packageTag + '\n', packageTag.replace('0.1.0', '9.0.0')]) {
     const before = [readFileSync(manifest, 'utf8'), readFileSync(lock, 'utf8')];
-    assert.throws(() => prepareNightly(root, invalid));
+    assert.throws(() => prepareNightly(root, invalid), invalid.startsWith('v9.') ? /source version core/ : /Invalid nightly tag/);
     assert.deepEqual([readFileSync(manifest, 'utf8'), readFileSync(lock, 'utf8')], before);
   }
-  writeFileSync(lock, readFileSync(lock, 'utf8').replace('name = "atlas-cli"', 'name = "missing"'));
+  const unchanged = readFileSync(manifest, 'utf8');
+  const missing = readFileSync(lock, 'utf8').replace('name = "atlas-cli"', 'name = "missing"');
+  writeFileSync(lock, missing);
   assert.throws(() => prepareNightly(root, packageTag), /one CLI lockfile entry/);
-  assert.match(readFileSync(manifest, 'utf8'), /0.1.0-rc.6/);
+  assert.equal(readFileSync(manifest, 'utf8'), unchanged);
+  assert.equal(readFileSync(lock, 'utf8'), missing);
 });
 
 test('ambiguous CLI packages and mismatched versions preserve both input files', (t) => {
   const { root, manifest, lock } = fixture(t);
   const original = { manifest: readFileSync(manifest, 'utf8'), lock: readFileSync(lock, 'utf8') };
-  for (const [manifestText, lockText] of [
-    [original.manifest, original.lock.replace('0.1.0-rc.6', '0.0.9')],
-    [original.manifest, original.lock + '\n[[package]]\nname = "atlas-cli"\nversion = "0.0.9"\n'],
-    [original.manifest + '\n[package]\nname = "atlas-cli"\nversion = "0.0.9"\n', original.lock],
-  ]) {
+  for (const [manifestText, lockText, reason] of [
+    [original.manifest, original.lock.replace('0.1.0-rc.6', '0.0.9'), /manifest and lockfile disagree/],
+    [original.manifest, original.lock + '\n[[package]]\nname = "atlas-cli"\nversion = "0.0.9"\n', /one CLI lockfile entry/],
+    [original.manifest + '\n[package]\nname = "atlas-cli"\nversion = "0.0.9"\n', original.lock, /one CLI package manifest/],
+  ] as const) {
     writeFileSync(manifest, manifestText);
     writeFileSync(lock, lockText);
-    assert.throws(() => prepareNightly(root, packageTag));
+    assert.throws(() => prepareNightly(root, packageTag), reason);
     assert.equal(readFileSync(manifest, 'utf8'), manifestText);
     assert.equal(readFileSync(lock, 'utf8'), lockText);
   }
@@ -94,9 +97,9 @@ test('ambiguous CLI packages and mismatched versions preserve both input files',
 
 test('scheduled skip requires the published channel to point to this exact source', (t) => {
   const { root } = fixture(t);
-  for (const scenario of ['same', 'changed', 'draft', 'missing-channel', 'missing-pointer', 'missing-dmg', 'missing-windows', 'manual']) {
+  for (const scenario of ['same', 'changed', 'draft', 'missing-channel', 'missing-pointer', 'missing-dmg', 'missing-windows', 'invalid-digest', 'manual']) {
     const dated = { tag_name: tag, target_commitish: scenario === 'changed' ? '1'.repeat(40) : sha, draft: scenario === 'draft', prerelease: true,
-      assets: [dmgAsset, windowsAsset].filter((asset) => !(scenario === 'missing-dmg' && asset === dmgAsset)
+      assets: [dmgAsset, scenario === 'invalid-digest' ? { ...windowsAsset, digest: 'wrong' } : windowsAsset].filter((asset) => !(scenario === 'missing-dmg' && asset === dmgAsset)
         && !(scenario === 'missing-windows' && asset === windowsAsset)) };
     const channelRelease = { tag_name: channel, draft: false, assets: scenario === 'missing-pointer' ? [] : [{ name: 'nightly-version.txt' }] };
     const run: Run = (program, args) => {
@@ -110,7 +113,7 @@ test('scheduled skip requires the published channel to point to this exact sourc
   }
 });
 
-function publisher(t: TestContext, options: { existing?: object[]; failInstall?: boolean; wrongVersion?: boolean; failValidation?: boolean; gap?: boolean; badCoverage?: boolean; remoteFault?: 'extra' | 'duplicate' | 'missing' | 'corrupt' | 'after-publication'; channelTag?: string; staleList?: boolean; listPublishedAsDraft?: boolean } = {}) {
+function publisher(t: TestContext, options: { existing?: object[]; failInstall?: boolean; wrongVersion?: boolean; wrongVariant?: boolean; failValidation?: boolean; gap?: boolean; badCoverage?: boolean; remoteFault?: 'extra' | 'duplicate' | 'missing' | 'corrupt' | 'after-publication'; channelTag?: string; staleList?: boolean; listPublishedAsDraft?: boolean } = {}) {
   const { root, dist } = fixture(t);
   const coverage = path.join(root, 'embedding-coverage.json');
   const covered = { status: 'covered', inferred_inputs: 0, reused_inputs: 3 };
@@ -192,9 +195,12 @@ function publisher(t: TestContext, options: { existing?: object[]; failInstall?:
     if (args[0] === 'release' && args[1] === 'download' && args[2] === channel && options.channelTag) {
       writeFileSync(path.join(args[args.indexOf('--dir') + 1], 'nightly-version.txt'), options.channelTag);
     }
+    if (program === 'gh' && args[1] === 'upload' && args[2] === channel && path.basename(args[3]) === 'nightly-version.txt') {
+      assert.equal(readFileSync(args[3], 'utf8'), tag + '\n');
+    }
     if (program === 'sh' && options.failInstall) throw new Error('install failed');
-    if (path.basename(program) === 'atlas' && args[0] === 'build-info') return JSON.stringify({ status: 'ok', data: { version: nightlyVersion(packageTag), variant: 'cli-only' } });
-    if (path.basename(program) === 'atlas') return options.wrongVersion ? 'atlas wrong' : `atlas ${nightlyVersion(packageTag)}`;
+    if (path.basename(program) === 'atlas' && args[0] === 'build-info') return JSON.stringify({ status: 'ok', data: { version: packageTag.slice(1), variant: options.wrongVariant ? 'full' : 'cli-only' } });
+    if (path.basename(program) === 'atlas') return options.wrongVersion ? 'atlas wrong' : `atlas ${packageTag.slice(1)}`;
     return '';
   };
   const validate = async () => { if (options.failValidation) throw new Error('invalid assets'); };
@@ -240,9 +246,14 @@ test('retry resumes the existing draft by ID and replaces its partial uploads', 
 });
 
 test('validation, installation and binary-version failures preserve the channel', async (t) => {
-  for (const options of [{ failValidation: true }, { failInstall: true }, { wrongVersion: true }]) {
+  for (const [options, reason] of [
+    [{ failValidation: true }, /invalid assets/],
+    [{ failInstall: true }, /install failed/],
+    [{ wrongVersion: true }, /Downloaded binary version mismatch/],
+    [{ wrongVariant: true }, /CLI-only binary version or build variant mismatch/],
+  ] as const) {
     const { execute, calls } = publisher(t, options);
-    await assert.rejects(execute);
+    await assert.rejects(execute, reason);
     assert.ok(!calls.some((call) => call[3] === channel));
     if ('failValidation' in options) assert.deepEqual(calls, []);
   }
@@ -321,7 +332,7 @@ test('nightly discloses the affected profile before install instructions', async
   const notes = create.find((argument) => argument.startsWith('body='))!;
   assert.match(notes, /\*\*EmbeddingGemma\*\*/);
   assert.match(notes, /--build-embeddings-locally/);
-  assert.ok(notes.indexOf('Embedding coverage gap') < notes.indexOf('CLI installation instructions'));
+  assert.match(notes, /### Embedding coverage gap.*CLI installation instructions/s);
 });
 
 test('bad report and missing notice on a published nightly block the channel', async (t) => {

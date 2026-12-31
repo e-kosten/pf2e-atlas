@@ -1261,10 +1261,20 @@ mod tests {
             ]
         );
         let encoded = serde_json::to_string(&sections).unwrap();
-        assert!(!encoded.contains("hiddenPack000001"));
-        assert!(!encoded.contains("Unidentified backpack"));
-        assert!(!encoded.contains("sharedPack000001"));
-        assert!(!encoded.contains("Unidentified duplicate"));
+        for hidden in [
+            "hiddenPack000001",
+            "Unidentified backpack",
+            "sharedPack000001",
+            "Unidentified duplicate",
+            "nestedShy0000001",
+            "Unidentified charm",
+            "nestedHidden0001",
+            "Unidentified parent",
+            "nestedSecret0001",
+            "Hidden descendant",
+        ] {
+            assert!(!encoded.contains(hidden), "exposed {hidden}");
+        }
     }
 
     #[test]

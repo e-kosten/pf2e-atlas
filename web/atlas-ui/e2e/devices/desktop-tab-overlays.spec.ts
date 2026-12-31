@@ -236,6 +236,8 @@ test("only visible desktop tab overlays receive Escape and suspended drafts resu
     await page.keyboard.press("Control+Tab");
     await page.keyboard.press("Escape");
     await expect(settings).toBeHidden();
+    await page.keyboard.press("Control+Shift+Tab");
+    await expect(difficulty).toBeVisible();
   } finally {
     await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
   }

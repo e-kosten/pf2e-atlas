@@ -19,6 +19,7 @@ import type {
   RecordNavigationView,
 } from "../../generated/atlas";
 import { RouterTestContext } from "../../test/router";
+import { deferred } from "../../test/deferred";
 import { emptyPathContext } from "../../test/progression";
 import { detailFixture } from "../../test/fixtures";
 import { ContentFields } from "./ContentFields";
@@ -463,13 +464,10 @@ describe("graph layout recovery", () => {
     const horizontal = screen.getByRole("radio", { name: "Left to right" });
     const vertical = screen.getByRole("radio", { name: "Top down" });
     const feedback = within(screen.getByRole("status"));
-    let release!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const pending = deferred<void>();
     vi.spyOn(graphCards, "measureProgressionCards").mockImplementationOnce(
       async (...args) => {
-        await pending;
+        await pending.promise;
         return originalMeasure(...args);
       },
     );
@@ -483,7 +481,7 @@ describe("graph layout recovery", () => {
     expect(readGraphOrientation()).toBe("left-to-right");
 
     fireEvent.click(horizontal);
-    await act(async () => release());
+    await act(async () => pending.resolve());
     expect(horizontal).toBeChecked();
     expect(painted).toHaveAttribute("data-orientation", "left-to-right");
     expect(feedback.queryByText("Switching layout…")).not.toBeInTheDocument();
@@ -543,14 +541,11 @@ describe("graph layout recovery", () => {
 
 it("keeps the mounted List while a cold Graph layout is prepared", async () => {
   const originalMeasure = graphCards.measureProgressionCards;
-  let release!: () => void;
-  const pending = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const pending = deferred<void>();
   const measure = vi
     .spyOn(graphCards, "measureProgressionCards")
     .mockImplementationOnce(async (...args) => {
-      await pending;
+      await pending.promise;
       return originalMeasure(...args);
     });
   getProgression.mockImplementation(async (request: ProgressionRequest) => {
@@ -592,7 +587,7 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
     expect(screen.getByRole("link", { name: "Budding Speaker" })).toBe(item);
     expect(screen.queryByTestId("painted-graph")).not.toBeInTheDocument();
 
-    await act(async () => release());
+    await act(async () => pending.resolve());
     expect(await screen.findByTestId("painted-graph")).toBeVisible();
     expect(item).not.toBeInTheDocument();
     expect(
@@ -604,7 +599,7 @@ it("keeps the mounted List while a cold Graph layout is prepared", async () => {
       ),
     ).toHaveLength(1);
   } finally {
-    release();
+    pending.resolve();
     measure.mockRestore();
   }
 });
@@ -762,14 +757,11 @@ it("shows a terminal match’s additional conditions without loading the branch"
     },
   ] satisfies ProgressionRequirementView[];
   const reload = vi.fn();
-  let release!: () => void;
-  const continuation = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const continuation = deferred<void>();
   const stalledBranch = new Promise<ProgressionView>(() => {});
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.read.kind === "required_by"
-      ? continuation.then(() =>
+      ? continuation.promise.then(() =>
           response(
             request,
             { kind: "required_by", page: { entries: [] } },
@@ -811,7 +803,7 @@ it("shows a terminal match’s additional conditions without loading the branch"
       ),
     ).toBe(true),
   );
-  release();
+  continuation.resolve();
   fireEvent.click(await screen.findByRole("button", { name: "Reload record" }));
   expect(reload).toHaveBeenCalledOnce();
   expect(screen.queryByText("can't have a patron deity")).not.toBeInTheDocument();
@@ -839,7 +831,10 @@ it("keeps access evidence modes separate through continuation and rejects mismat
       if (request.read.kind !== "pool") throw Error("wrong read");
       const { offset, include_entry_requirements } = request.read;
       expect(Boolean(include_entry_requirements)).toBe(full);
-      const requirements = full === offset < 2 ? included : omitted;
+      // Only page 2 should disagree with the requested coverage.
+      const requirements = full
+        ? [included, included, omitted][offset]
+        : [omitted, omitted, included][offset];
       return response(request, {
         kind: "pool",
         pool,
@@ -1039,13 +1034,10 @@ it("pages access routes independently and opens a route's record in the drawer",
       },
     ] satisfies ProgressionAccessOccurrenceView[],
   };
-  let release!: () => void;
-  const continuation = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const continuation = deferred<void>();
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     request.read.kind === "access_providers"
-      ? continuation.then(() =>
+      ? continuation.promise.then(() =>
           response(request, {
             kind: "access_providers",
             page: {
@@ -1105,7 +1097,7 @@ it("pages access routes independently and opens a route's record in the drawer",
   expect(screen.queryByRole("link", { name: /^Read rule$/ })).not.toBeInTheDocument();
   expect(screen.queryByText("No additional requirements")).not.toBeInTheDocument();
 
-  release();
+  continuation.resolve();
   expect(await screen.findByRole("link", { name: "Second route" })).toBeVisible();
   expect(screen.getByText("Granted at level 4")).toBeVisible();
   expect(screen.getByText("Selected for you — forest")).toBeVisible();
@@ -1399,9 +1391,11 @@ it("keeps option counts without expanding or loading downstream dependents", asy
     screen.getByRole("link", { name: "No later choices" }).closest("li"),
   ).not.toHaveTextContent("Leads to");
   expect(getProgression).toHaveBeenCalledTimes(1);
-  expect(getProgression.mock.lastCall?.[0]).toMatchObject({});
+  expect(getProgression.mock.lastCall?.[0]).toMatchObject({
+    record_key: speaker.record_key,
+    read: { kind: "overview" },
+  });
   expect(screen.queryByRole("button", { name: "Expand Full catalog" })).toBeNull();
-  expect(screen.getAllByRole("link", { name: "No later choices" })).toHaveLength(1);
 });
 
 it("shows scoped choices and facts even if no legacy providers exist", async () => {
@@ -1480,6 +1474,8 @@ it("shows scoped choices and facts even if no legacy providers exist", async () 
 
 it("keeps an embedded candidate's scope on full links, Graph reads and List return", async () => {
   const route = "v1:via-speaker";
+  const pathHref = (view: "list" | "graph") =>
+    `/characters/progression?record=${encodeURIComponent(training.record_key)}&scope=${btoa(route).replace(/=+$/, "")}&view=${view}`;
   const trainingOffer = {
     subject: { kind: "choice" as const, key: "training" },
     witness: "test:training",
@@ -1624,10 +1620,7 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
   fireEvent.click(screen.getByRole("button", { name: "Progression" }));
   const candidate = await screen.findByRole("link", { name: "Speaker Training" });
   expect(candidate.closest("li")).toHaveTextContent("Leads to 8 options");
-  expect(candidate).toHaveAttribute(
-    "href",
-    expect.stringMatching(/record=.+&scope=.+&view=list/),
-  );
+  expect(candidate).toHaveAttribute("href", pathHref("list"));
   const direct = screen.getByRole("region", { name: "Options" });
   const decisions = screen.getByRole("region", { name: "Choices" });
   expect(
@@ -1649,10 +1642,7 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
   expect(await screen.findByText("Through Speaker")).toBeVisible();
   expect(screen.getByRole("link", { name: "Starting benefit" })).toBeVisible();
   const full = () => screen.getByRole("link", { name: "Open this path in Characters" });
-  expect(full()).toHaveAttribute(
-    "href",
-    expect.stringMatching(/record=.+&scope=.+&view=list/),
-  );
+  expect(full()).toHaveAttribute("href", pathHref("list"));
   expect(screen.getByRole("link", { name: "View ordinary training" })).toHaveAttribute(
     "href",
     expect.not.stringContaining("scope="),
@@ -1660,28 +1650,21 @@ it("keeps an embedded candidate's scope on full links, Graph reads and List retu
   fireEvent.click(screen.getByRole("radio", { name: "Graph" }));
   expect(await screen.findByTestId("painted-graph")).toBeVisible();
   expect(screen.queryByText("Through Speaker")).toBeNull();
-  expect(full()).toHaveAttribute(
-    "href",
-    expect.stringMatching(/record=.+&scope=.+&view=graph/),
-  );
+  expect(full()).toHaveAttribute("href", pathHref("graph"));
   const requests = getProgression.mock.calls.map(
     ([request]) => request as ProgressionRequest,
   );
   const graph = requests.filter(
     (request) => request.read.kind === "graph_root" || request.read.kind === "graph",
   );
-  expect(graph.length).toBeGreaterThan(0);
-  for (const request of graph) {
-    expect(request).toMatchObject({});
-    if (request.record_key === training.record_key)
-      expect(request.visit_scope).toBe(route);
-  }
+  const trainingReads = graph.filter(
+    (request) => request.record_key === training.record_key,
+  );
+  expect(trainingReads.map(({ read }) => read.kind)).toContain("graph_root");
+  for (const request of trainingReads) expect(request.visit_scope).toBe(route);
   fireEvent.click(screen.getByRole("radio", { name: "List" }));
   expect(await screen.findByText("Through Speaker")).toBeVisible();
-  expect(full()).toHaveAttribute(
-    "href",
-    expect.stringMatching(/record=.+&scope=.+&view=list/),
-  );
+  expect(full()).toHaveAttribute("href", pathHref("list"));
   fireEvent.click(screen.getByRole("link", { name: "View ordinary training" }));
   expect(await screen.findByText("Ordinary training")).toBeVisible();
   expect(screen.queryByRole("link", { name: "Starting benefit" })).toBeNull();
@@ -1746,7 +1729,6 @@ it("rejects a reverse choice without its traced route and a shared member return
 });
 
 it("opens Explore without requesting a membership directory", async () => {
-  pathRead.mockImplementation(emptyPathContext);
   getProgression.mockImplementation(async (request: ProgressionRequest) =>
     overview(request),
   );
@@ -1755,5 +1737,9 @@ it("opens Explore without requesting a membership directory", async () => {
   await waitFor(() => expect(pathRead).toHaveBeenCalled());
   expect(screen.queryByRole("region", { name: "Belongs to" })).toBeNull();
   expect(pathRead).toHaveBeenCalledTimes(1);
+  expect(pathRead.mock.calls[0][0].read).toMatchObject({
+    kind: "path_context",
+    subject: { kind: "record", record_key: speaker.record_key },
+  });
   expect(router.latestLocation.pathname).toBe("/records/" + speaker.record_key);
 });

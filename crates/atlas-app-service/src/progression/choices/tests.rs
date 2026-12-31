@@ -57,14 +57,32 @@ fn canonical_scopes_keep_bindings_separate() {
         member: Some(key("deities:a")),
         fact: Some("individual-deity".into()),
     };
-    assert_eq!(ChoiceScope::parse(&scope.encode().unwrap()).unwrap(), scope);
+    let canonical = scope.encode().unwrap();
+    assert_eq!(ChoiceScope::parse(&canonical).unwrap(), scope);
+    let mut boundary = ChoiceScope {
+        fact: Some(String::new()),
+        ..scope
+    };
+    let available = 4096 - boundary.encode().unwrap().len();
+    boundary.fact = Some("x".repeat(available));
+    assert_eq!(
+        ChoiceScope::parse(&boundary.encode().unwrap()).unwrap(),
+        boundary
+    );
+    boundary.fact = Some("x".repeat(available + 1));
     for invalid in [
-        "v1:{}",
-        "v2:{}",
-        &format!("{} ", scope.encode().unwrap()),
-        &"x".repeat(4097),
+        "v1:{}".to_owned(),
+        canonical.replacen("v1:", "v2:", 1),
+        format!("{canonical} "),
+        boundary.encode().unwrap(),
     ] {
-        assert!(ChoiceScope::parse(invalid).is_err())
+        assert_eq!(
+            ChoiceScope::parse(&invalid)
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            atlas_app_model::AppErrorCode::InvalidRequest
+        );
     }
 }
 
@@ -454,11 +472,11 @@ fn audit_choice_pages_and_measure_batches() {
                     ));
                     assert_eq!(entry.actions[0].title, "Elf feats")
                 }
-                if let Some(scope) = answer_scope(&entry) {
-                    let visit = ChoiceScope::parse(&scope).unwrap();
-                    assert_eq!(visit.member, Some(key(&entry.navigation.record_key)));
-                    assert_eq!(visit.active(catalog).unwrap().provider, route.provider);
-                }
+                let visit =
+                    ChoiceScope::parse(&answer_scope(&entry).expect("missing answer scope"))
+                        .unwrap();
+                assert_eq!(visit.member, Some(key(&entry.navigation.record_key)));
+                assert_eq!(visit.active(catalog).unwrap().provider, route.provider);
             }
             let Some(next) = page.next_offset else { break };
             assert_eq!(next, offset + LIST_PAGE_SIZE);

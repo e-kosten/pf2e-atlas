@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -17,9 +18,11 @@ const group = (name: string, specialization: unknown = ['The target takes {@dama
 
 test('exact PC1 selection retains context and excludes legacy, Wildsong and unrelated lore', () => {
   const payload = extractReferenceSupplement({ language: [language('Common'), language('Shadowtongue', ['Nidalese', 'Netherworld creatures']),
-    language('Wildsong', ['{@unsupported Not a selected payload}']), { ...language('Common'), source: 'CRB', remaster: false },
+    language('Wildsong', ['{@unsupported Not a selected payload}']), { ...language('Common'), source: 'CRB' },
+    { ...language('Common'), remaster: false },
     { name: 'Regional', source: 'PC1', remaster: true, page: 89, entries: ['Unselected lore'] }] },
-  { group: [group('Crossbow'), group('Crossbow'), group('Pick'), { ...group('Crossbow'), source: 'CRB', remaster: false }] }, mapping);
+  { group: [group('Crossbow'), group('Crossbow'), group('Pick'),
+    { ...group('Crossbow', ['Legacy']), source: 'CRB' }, { ...group('Crossbow', ['Legacy']), remaster: false }] }, mapping);
   assert.deepEqual(payload.language_speakers, [
     ['common', ['humans']], ['shadowtongue', ['Nidalese', 'Netherworld creatures']],
   ]);
@@ -77,16 +80,25 @@ test('maintainer candidate writes a new review artifact without changing approve
   await writeFile(languages, JSON.stringify({ language: [language('Common')] }));
   await writeFile(groups, JSON.stringify({ group: [group('Crossbow'), group('Crossbow')] }));
   const original = await readFile(path.join(approvedReferenceData, 'manifest.json'));
+  const originalPayload = await readFile(path.join(approvedReferenceData, 'payload.json'));
   const args = { languages, groups, sourceCommit: 'b'.repeat(40), out: path.join(root, 'candidate') };
   const result = await prepareReferenceSupplementCandidate(args);
   assert.equal(result.entries, 2);
   assert.deepEqual(await readFile(path.join(approvedReferenceData, 'manifest.json')), original);
+  assert.deepEqual(await readFile(path.join(approvedReferenceData, 'payload.json')), originalPayload);
   assert.deepEqual(JSON.parse(await readFile(path.join(args.out, 'payload.json'), 'utf8')), payload);
   assert.deepEqual(await readFile(path.join(args.out, 'orc-license.pdf')), await readFile(path.join(approvedReferenceData, 'orc-license.pdf')));
   const selected = JSON.parse(await readFile(path.join(args.out, 'manifest.json'), 'utf8'));
   assert.equal(selected.source_commit, 'b'.repeat(40));
-  assert.match(selected.source_files['data/languages.json'].sha256, /^[a-f0-9]{64}$/);
-  assert.ok((await readdir(args.out)).includes('changes.json'));
+  for (const file of [languages, groups]) {
+    const digest = createHash('sha256').update(await readFile(file)).digest('hex');
+    assert.equal(selected.source_files['data/' + path.basename(file)].sha256, digest);
+  }
+  const diff = JSON.parse(await readFile(path.join(args.out, 'changes.json'), 'utf8'));
+  assert.equal(diff.source.after_commit, args.sourceCommit);
+  assert.deepEqual(diff.mapping.after_selection, {
+    language_contexts: 1, weapon_groups: 1, wildsong_existing_record: mapping.wildsong_existing_record,
+  });
   await assert.rejects(prepareReferenceSupplementCandidate(args), /already exists/);
   await assert.rejects(prepareReferenceSupplementCandidate({ ...args, out: path.join(approvedReferenceData, 'nested') }), /separate/);
   if (process.platform !== 'win32') {
