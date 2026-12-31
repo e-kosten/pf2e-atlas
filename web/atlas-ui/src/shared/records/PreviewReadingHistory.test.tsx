@@ -177,7 +177,10 @@ it.each([
         return originalRect.call(this);
       },
     );
-    const originalScroll = HTMLElement.prototype.scrollIntoView;
+    const originalScroll = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "scrollIntoView",
+    );
     HTMLElement.prototype.scrollIntoView = function () {
       const scroll = this.closest<HTMLElement>(selector);
       if (scroll) {
@@ -265,7 +268,9 @@ it.each([
       cleanup();
       client.clear();
       vi.restoreAllMocks();
-      HTMLElement.prototype.scrollIntoView = originalScroll;
+      if (originalScroll)
+        Object.defineProperty(HTMLElement.prototype, "scrollIntoView", originalScroll);
+      else Reflect.deleteProperty(HTMLElement.prototype, "scrollIntoView");
       root.scrollTop = priorOuterScroll;
     }
   },
@@ -482,10 +487,12 @@ test("a pending graph reference has one history entry before and after its loadi
   expect(flow.visit()).toBe(graphVisit);
   await waitFor(() => expect(pending.has("rules:third")).toBe(true));
 
+  expect(pending.has("rules:second")).toBe(true);
   await act(async () => {
     pending.get("rules:first")?.(detailFixture("rules:first", "First record"));
     pending.get("rules:second")?.(detailFixture("rules:second", "Second record"));
   });
+  expect(screen.queryByRole("heading", { name: "First record" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Second record" })).toBeNull();
 
   const opener = screen.getByTestId("third");
@@ -497,6 +504,8 @@ test("a pending graph reference has one history entry before and after its loadi
   expect(dialogAtFocus).toHaveReturnedWith(null);
   expect(flow.visit()).toBe(graphVisit);
 
+  // Forward must supply a live request after Back cancelled the pending one.
+  pending.delete("rules:third");
   await act(async () => flow.history.forward());
   await waitFor(() => expect(pending.has("rules:third")).toBe(true));
   await act(async () =>
@@ -532,7 +541,8 @@ test("a nested graph preview opens its full page from the exact graph entry", as
   const fullPage = within(second).getByRole("link", {
     name: "Open reference full page",
   });
-  const fullHref = fullPage.getAttribute("href");
+  const fullHref = "/records/rules:second";
+  expect(fullPage).toHaveAttribute("href", fullHref);
   fireEvent.click(fullPage);
   await waitFor(() => expect(flow.history.location.href).toBe(fullHref));
   expect(flow.rememberHandoff).toHaveBeenCalledTimes(1);
@@ -602,7 +612,8 @@ test("a drawer family link returns to its standalone graph before opening the fa
   flow.open("first");
   const drawer = await screen.findByRole("dialog", { name: "First record" });
   const family = within(drawer).getByRole("link", { name: "Related family" });
-  const href = family.getAttribute("href");
+  const href = "/families/equipment/test-family";
+  expect(family).toHaveAttribute("href", href);
   fireEvent.click(family);
   await waitFor(() => expect(flow.history.location.href).toBe(href));
   expect(screen.queryByRole("dialog")).toBeNull();

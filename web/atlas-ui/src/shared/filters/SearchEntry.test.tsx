@@ -1,5 +1,6 @@
 import { ReferenceHelpHost } from "../records/ReferenceHelpHost";
 import { ConfigProvider } from "antd";
+import { useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { detailFixture } from "../../test/fixtures";
 import { RouterTestContext } from "../../test/router";
@@ -15,7 +16,9 @@ vi.mock("../../api/atlasApi", async (original) => ({
 }));
 const seed = { kind: "record", record_key: "items:leather-armor" } as const;
 function wrapper({ children }: { children: React.ReactNode }) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const [client] = useState(
+    () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+  );
   return (
     <QueryClientProvider client={client}>
       <ConfigProvider theme={{ token: { motion: false } }}>

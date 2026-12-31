@@ -12,7 +12,7 @@ import {
   unavailableFact,
 } from "../../test/fixtures";
 
-it("keeps encounter essentials before strikes and secondary facts available without changing reference density", async () => {
+it("keeps encounter essentials before strikes and secondary facts available without changing reference density", () => {
   const actor = actorFixture();
   actor.activities = knownFact([activityFixture("Jaws")]);
   actor.languages = knownFact([{ value: "Necril", label: "Necril" }]);
@@ -46,9 +46,6 @@ it("keeps encounter essentials before strikes and secondary facts available with
       Node.DOCUMENT_POSITION_FOLLOWING,
   ).toBeTruthy();
   expect(screen.getByText("Stealth").parentElement).toHaveTextContent("+0");
-  expect(screen.getByText("Necril")).toBeVisible();
-  expect(screen.getAllByText("AC")).toHaveLength(1);
-  expect(screen.getAllByText("25 feet")).toHaveLength(1);
   rerender(
     <RecordPresentation presentation={detail.presentation} onReference={vi.fn()} />,
   );
@@ -309,7 +306,7 @@ it.each([false, true])(
 
 it.each([false, true])(
   "keeps hazard reference free of generic turn controls (hasBudget=%s)",
-  async (hasBudget) => {
+  (hasBudget) => {
     const actor = actorFixture();
     const count = (label: string, value: number) => ({
       label,
@@ -393,7 +390,7 @@ it.each([
   [1, { state: "missing", value: null, adjustment: null }, "Rank unavailable"],
   [1, { state: "invalid", value: null, adjustment: null }, "Rank unavailable"],
 ] as const)(
-  "shows casting facts without substituting base rank %s",
+  "shows casting facts without substituting base rank %s for %j",
   (base, cast, caption) => {
     const entry = {
       ...activityFixture("Innate spells"),

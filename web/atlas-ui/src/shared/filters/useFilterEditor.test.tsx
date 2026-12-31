@@ -162,20 +162,24 @@ describe("persistent filter editing lifecycle", () => {
   });
 });
 
+function armorLink(): QueryRelationship {
+  return {
+    direction: "incoming",
+    include_contents: true,
+    selection: {
+      record_key: "items:armor",
+      embedded_path: [],
+      field: null,
+      passage: null,
+      source_fingerprint: null,
+    },
+  };
+}
+
 it.each(["edit", "remove"] as const)(
   "keeps a repeated condition independent after a chip %s and later Advanced edit",
   (operation) => {
-    const relationship: QueryRelationship = {
-      direction: "incoming",
-      include_contents: true,
-      selection: {
-        record_key: "items:armor",
-        embedded_path: [],
-        field: null,
-        passage: null,
-        source_fingerprint: null,
-      },
-    };
+    const relationship = armorLink();
     const first: Extract<QueryPredicate, { kind: "relationship" }> = {
       kind: "relationship",
       clause_id: "first",
@@ -213,17 +217,7 @@ it("ANDs a link with the entire committed tree while retaining an unfinished num
     rules: [{ id: "hp", field: hp.id, operator: "gte", value: "-" }],
   };
   act(() => result.current.editor.change(query));
-  const relationship = {
-    direction: "incoming" as const,
-    include_contents: true,
-    selection: {
-      record_key: "items:armor",
-      embedded_path: [],
-      field: null,
-      passage: null,
-      source_fingerprint: null,
-    },
-  };
+  const relationship = armorLink();
   act(() => {
     expect(result.current.editor.addLink(relationship, "new-link")).toBeNull();
   });
@@ -250,17 +244,7 @@ it.each([
 ] as const)(
   "$operation affects only restored URL occurrence $selectedIndex and preserves an unfinished sibling",
   ({ selectedIndex, operation }) => {
-    const relationship: QueryRelationship = {
-      direction: "incoming",
-      include_contents: true,
-      selection: {
-        record_key: "items:armor",
-        embedded_path: [],
-        field: null,
-        passage: null,
-        source_fingerprint: null,
-      },
-    };
+    const relationship = armorLink();
     const repeated = ["first", "second"].map((clause_id) => ({
       kind: "relationship" as const,
       clause_id,

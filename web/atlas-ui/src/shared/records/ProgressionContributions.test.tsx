@@ -209,6 +209,10 @@ function prune(
   )!;
 }
 
+beforeEach(() => {
+  getProgression.mockReset();
+});
+
 describe("contributed choices", () => {
   it.each(["list", "graph"] as const)(
     "validates the focused contribution against this %s path even after a broad read",
@@ -317,10 +321,7 @@ describe("contributed choices", () => {
       ...link,
       contribution: { ...link.contribution!, decision_id: decision },
     }));
-    let finish!: () => void;
-    const pending = new Promise<void>((resolve) => {
-      finish = resolve;
-    });
+    const pending = deferred<void>();
     const read = {
       kind: "contribution",
       contributor: input.label,
@@ -357,7 +358,7 @@ describe("contributed choices", () => {
           return answer({ kind: "required_by", page: { entries: [] } });
         case "graph": {
           const outgoing = request.read.direction === "outgoing";
-          if (outgoing) await pending;
+          if (outgoing) await pending.promise;
           return answer({
             ...request.read,
             subject: provider.subject,
@@ -378,7 +379,7 @@ describe("contributed choices", () => {
         { ...read, contributor: "Other" },
         signal,
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Invalid progression response");
     await expect(
       loadProgression(
         provider.label,
@@ -386,7 +387,8 @@ describe("contributed choices", () => {
         { ...read, role: "conditional_grants" },
         signal,
       ),
-    ).rejects.toThrow();
+    ).rejects.toThrow("Invalid progression response");
+    expect(getProgression.mock.calls[0][0].read).toEqual(read);
     expect(getProgression.mock.calls[0][0]).not.toHaveProperty(
       "include_prerequisite_branches",
     );
@@ -423,7 +425,7 @@ describe("contributed choices", () => {
       const item = await screen.findByRole("button", { name: /^Imaginary Weapon/ });
       expect(screen.queryByRole("button", { name: add(3) })).not.toBeInTheDocument();
       await waitFor(() => expect(item).toHaveFocus());
-      finish();
+      pending.resolve();
       await screen.findByRole("button", { name: add(3) });
       expect(screen.getAllByText(instruction)).toHaveLength(1);
       expect(screen.getAllByRole("button", { name: /^Imaginary Weapon/ })).toHaveLength(
@@ -457,7 +459,7 @@ describe("contributed choices", () => {
         ).not.toBeInTheDocument(),
       );
     } finally {
-      finish();
+      pending.resolve();
       mounted.unmount();
       client.clear();
     }
@@ -958,9 +960,6 @@ describe("focused progression admission", () => {
   });
   const open = (client: QueryClient) =>
     workspaceRoot(client, generation, provider.subject, "graph", focus);
-  beforeEach(() => {
-    getProgression.mockReset();
-  });
 
   it("starts both reads together, tracks shared ownership and reuses the admitted pages", async () => {
     const client = new QueryClient();
@@ -1020,7 +1019,7 @@ describe("focused progression admission", () => {
     client.clear();
   });
 
-  it.each(["group", "decision", "field", "provider", "member", "generation"])(
+  it.each(["group", "decision", "field", "provider", "member", "generation", "role"])(
     "rejects a mismatched focused %s",
     async (cause) => {
       const client = new QueryClient();
@@ -1031,6 +1030,7 @@ describe("focused progression admission", () => {
       if (cause === "decision") c.decision_id = "other";
       if (cause === "field") c.decision_field = "/other";
       if (cause === "provider") c.provider = subject("different");
+      if (cause === "role") c.role = "conditional_grants";
       if (cause === "member") first.neighbor = subject("different");
       const answer = {
         ...group(links),
@@ -1039,8 +1039,12 @@ describe("focused progression admission", () => {
       getProgression.mockImplementation(async ({ read }) =>
         read.kind === "graph_root" ? root() : answer,
       );
-      await expect(client.fetchQuery(open(client))).rejects.toBeInstanceOf(
-        AtlasApiError,
+      const request = client.fetchQuery(open(client));
+      await expect(request).rejects.toBeInstanceOf(AtlasApiError);
+      await expect(request).rejects.toMatchObject(
+        cause === "generation"
+          ? { status: 409, appError: { code: "artifact_generation_changed" } }
+          : { status: 200, message: "Invalid progression response" },
       );
       client.clear();
     },

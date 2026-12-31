@@ -235,6 +235,7 @@ it("reads a sole page under the journal identity with exact child outline destin
       false,
     ),
   ).toEqual(child.navigation);
+  expect(section.hash).toMatch(/^#.+/);
   expect(section.hash.slice(1)).toBe(
     screen.getByRole("heading", { name: "First outcome" }).id,
   );
