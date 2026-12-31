@@ -285,6 +285,7 @@ impl<'a> ResolvedVisit<'a> {
         &'b self,
         key: &'b RecordKey,
         counts: bool,
+        ranked: bool,
     ) -> Option<choices::RecordChoices<'b>> {
         self.projection
             .as_ref()
@@ -293,6 +294,7 @@ impl<'a> ResolvedVisit<'a> {
                 key,
                 binding: self.binding(),
                 counts,
+                ranked,
             })
     }
 }
@@ -338,7 +340,13 @@ fn record_page(
             ..options.clone()
         },
     );
-    let choices = visit.choices(&key, options.include_option_counts);
+    let ranked = !options.list_page
+        && options.graph.browse_selections
+        && matches!(
+            read,
+            ProgressionRead::Graph { .. } | ProgressionRead::GraphRoot {}
+        );
+    let choices = visit.choices(&key, options.include_option_counts, ranked);
     let ancestry_only = access.graph.ancestry_only;
     let mut result = match read {
         ProgressionRead::DirectOptions { offset } => ProgressionResult::DirectOptions {
@@ -507,8 +515,8 @@ fn record_page(
     } else {
         choices::attach_spell_offers(retrieval, &key, &mut result)?;
     }
-    if options.list_page {
-        outcomes::spells::place(retrieval, &key, &mut result)?;
+    if options.list_page || ranked {
+        outcomes::spells::place(retrieval, &key, &mut result, ranked)?;
     }
     let mut prerequisite_branches = options
         .include_prerequisite_branches

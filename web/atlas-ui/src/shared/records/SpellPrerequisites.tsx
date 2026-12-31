@@ -21,12 +21,9 @@ type Source = {
   previousLabel?: string;
 };
 
-export function useSpellPaths(
-  { scope, label, previousLabel }: Source,
-  surface: "list" | "graph",
-) {
+function useSpellPaths({ scope, label, previousLabel }: Source) {
   const scoped = "visit_scope" in scope;
-  const queryKey = [scoped ? "spell-paths" : "tradition-spell-paths", surface, scope];
+  const queryKey = [scoped ? "spell-paths" : "tradition-spell-paths", scope];
   const query = useInfiniteQuery({
     queryKey,
     meta: boundReferenceMeta(scope.artifact_generation),
@@ -42,7 +39,7 @@ export function useSpellPaths(
           ? {
               kind: "spell_paths",
               offset: pageParam,
-              ...(surface === "list" && { list_order: true }),
+              list_order: true,
             }
           : { kind: "tradition_spell_paths", offset: pageParam },
         signal,
@@ -70,7 +67,7 @@ export function useSpellPaths(
 
   // Keep the offer, header action and other sections available during this
   // independent read. Only continuations need the List queue.
-  useCompleteList(queryKey, query, surface === "list" && !!query.data);
+  useCompleteList(queryKey, query, !!query.data);
   return query;
 }
 
@@ -119,7 +116,7 @@ function Conditions({
 }
 
 export function SpellPrerequisites(props: Source) {
-  const query = useSpellPaths(props, "list");
+  const query = useSpellPaths(props);
   const pages = isArtifactGenerationChanged(query.error)
     ? undefined
     : query.data?.pages;

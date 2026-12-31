@@ -2219,8 +2219,8 @@ separate from daily totals. Keep the selected benefit and Search
 accessible near early rows when space allows. Keep keyboard focus clear
 of the docked benefit. When a resize changes layout, reveal a displaced
 picker or selected row.
-In narrower reading columns and in the Graph
-inspector, show one level with stepping and direct selection. Keep the
+In narrower List columns, show one level with stepping and direct
+selection. Keep the
 source beside the first track, footnotes outside the scroller, and level,
 rank and track in each cell’s accessible label. Scroll wide tables locally.
 Sparse rules keep their own timing. Use the service’s track, level and
@@ -2234,15 +2234,25 @@ In both List hosts, show all named spells and targets with the remaining
 requirements. Keep the outline independent of the active result height.
 Use the confirmed unscoped list for tradition-wide links. Keep its access
 sources and Search link usable during prerequisite loading and recovery.
-Use the outgoing List's `spell_placement` to keep independent acquisition
+Use outgoing `spell_placement` to keep independent acquisition
 and changes beside their benefits, outside the live level detail and before
 prerequisite paths. Keep reference-only instructions in Read. Preserve
 explicit evidence visits and any continuation or retry even when no visible
 effect remains. Share a read action only for identical landings in the
 same context. For casting conditions
 use the service’s matched path before separating additional requirements.
-Keep alternatives and qualified requirements intact. Graph keeps its
-separate inspector controls.
+Keep alternatives and qualified requirements intact.
+
+In both Graph hosts use the service's ranked offers for exploration.
+Keep broad ranks with onward paths in the connection picker. Show every
+rank in the inspector with a scoped Search link, including empty path
+sets. Preserve the shared pick count and provider timing. Distinguish
+onward spell counts from the number of connections left to add and
+the full Search count. Use **Compare paths** for other sources at that
+rank. Show opening capacity with a link to the class table. Leave
+level stepping in List. Keep finite named options and grants drawable
+in both directions even at terminal spells. Group choices by their
+shared allowance and let users draw alternatives together.
 
 Keep the casting feature in the class advancement rows
 and avoid linking a feature back to itself. Use ordinary subject links

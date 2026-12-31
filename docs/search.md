@@ -360,8 +360,19 @@ to open the casting requirement. The three feats beside **Fireball**
 also require **Spell Trickster Dedication**. Adding Fireball to a
 spellbook alone leaves both requirements open. An **or** between
 requirements means either alternative works.
-In Graph, **Draw** adds the chosen path. Changing the inspected level
-leaves drawn paths in place.
+
+In Graph, open **Add connections** on **Wizard Spellcasting**. Draw
+**Rank 3 arcane spells**, then **Fireball**. The wizard can add two
+spells at level 5, shared across ranks 1 through 3. Drawing a second
+rank lets you explore another path without spending either pick.
+**Compare paths** lets you put **Basic Wizard Spellcasting** beside
+the class route and check its different trigger and common-spell limit.
+
+The picker shows broad ranks that lead to named prerequisites. For the
+full set, select the feature, choose a rank in the inspector and follow
+**Search**. This works even for a rank with no onward paths. For a bard,
+the rank you choose is the rank learned. A lower-rank spell can appear
+there if it can be learned heightened.
 
 Follow **Arcane spells** to see sources of access and which spells on the
 list appear in prerequisites. **Dispel Magic** leads to **Interweave
@@ -386,7 +397,9 @@ the source restriction and keeps the current Search filters. Use Back to
 return. If a reference update invalidates an offer, reopen the source.
 
 Open **School of Battle Magic** for a separate curriculum allowance.
-At level 5 follow **Earthbind** or **Fireball**. When a branch contributes
+At level 5 follow **Earthbind** or **Fireball**. You can draw both
+in Graph to compare them. The curriculum still gives one choice at
+that rank. When a branch contributes
 options to a shared allowance, compare the base and branch spells together.
 For example, Cascade Bearers adds Mystic Armor and Force Barrage alongside
 Alarm for the same two rank-1 choices.

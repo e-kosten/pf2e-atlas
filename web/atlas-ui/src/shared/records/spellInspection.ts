@@ -11,8 +11,6 @@ export const SpellVisit = createContext<string | undefined>(undefined);
 export type Inspection = {
   level: number | null;
   offer?: string;
-  expanded?: boolean;
-  path?: string;
 };
 
 export function milestone(link: Link, schedule?: ClassCastingView | null) {
@@ -45,21 +43,21 @@ export function atLevel(
   return links.filter((link) => milestone(link, schedule) === level);
 }
 
-export function useSpellInspection(identity: string) {
+export function useSpellInspection<T = Inspection>(identity: string) {
   const visit = useContext(SpellVisit);
   const client = useQueryClient();
   const key = ["spell-inspection", visit, identity];
-  const [local, setLocal] = useState<{ identity: string; value: Inspection }>();
+  const [local, setLocal] = useState<{ identity: string; value: T }>();
   const id = JSON.stringify(key);
   const value =
     local?.identity === id
       ? local.value
       : visit
-        ? client.getQueryData<Inspection>(key)
+        ? client.getQueryData<T>(key)
         : undefined;
   return [
     value,
-    (next: Inspection) => {
+    (next: T) => {
       setLocal({ identity: id, value: next });
       if (visit) client.setQueryData(key, next);
     },

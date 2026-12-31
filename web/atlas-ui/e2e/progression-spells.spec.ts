@@ -200,7 +200,10 @@ test("a spell offer opens scoped Search and the graph shows only onward paths", 
   await page.goBack();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const inspector = page.getByLabel("Selected graph entry");
-  await expect(inspector).toContainText(rule);
+  await expect(inspector).toContainText("Choose 4 common arcane cantrips");
+  await expect(inspector).toContainText(
+    "Prepare 2 cantrips from your spellbook each day.",
+  );
   await expect(
     inspector.getByRole("link", { name: /^Search [0-9]+ spells/ }),
   ).toBeVisible();
@@ -284,14 +287,13 @@ test("a spell list is one drawable capability, even when reached from two source
   expect(patterns.size).toBe(2);
 });
 
-test("casting totals stay local on narrow screens in the class, feature and Graph inspector", async ({
+test("casting totals stay local on narrow screens in class and feature Lists", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   for (const path of [
     "/records/classes%3A9KiqZVG9r5g8mC4V?record_view=explore&record_tab=progression",
     progression("classfeatures:iXwqJyBsjJNrKJae"),
-    progression("classfeatures:iXwqJyBsjJNrKJae", "graph"),
   ]) {
     await page.goto(path);
     const casting = page.locator(".progression-casting");
@@ -508,7 +510,7 @@ test("Imaginary Weapon previews the exact class or feat route and returns to its
   const picker = await openQuick(page, "The Tangible Dream");
   await picker.getByRole("textbox").fill("Imaginary Weapon");
   for (const [source, evidence] of [
-    ["Psychic class spells", "Grants at level 1"],
+    ["Psychic class spells", "Surface psi cantrip · Psychic level 1"],
     ["Parallel Breakthrough with The Tangible Dream", "Different conscious mind"],
     ["Psi Development with The Tangible Dream", "Mind chosen at Psychic Dedication"],
   ]) {
@@ -1158,7 +1160,7 @@ test("a later Finder result survives changing the preferred destination", async 
   await expect(result).toBeFocused();
 });
 
-test("retired casting index recovers in List and remains a Graph destination", async ({
+test("retired casting indexes recover through Find subject in both modes", async ({
   page,
 }) => {
   const key = btoa(
@@ -1184,18 +1186,18 @@ test("retired casting index recovers in List and remains a Graph destination", a
     page.getByRole("link", { name: "Wizard Spellcasting", exact: true }),
   ).toBeVisible();
   await expect(index).toHaveCount(0);
-  await page.goBack();
-  await page.getByText("Graph", { exact: true }).click();
-  await expect(page).toHaveURL(/view=graph/);
-  await find.click();
-  await search.fill("arcane spellcasting");
-  await expect(index).toBeVisible();
-  await index.click();
-  await expect(page).toHaveURL(/view=graph/);
-  await page.getByText("List", { exact: true }).click();
+  await page.goto(url.replace("view=list", "view=graph"));
   await expect(
     page.getByText(/This spellcasting overview has been removed/),
   ).toBeVisible();
+  await expect(page.locator("[data-graph-node]")).toHaveCount(0);
+  await find.click();
+  await search.fill("arcane spellcasting");
+  await expect(index).toHaveCount(0);
+  await page.getByRole("link", { name: "Wizard Spellcasting", exact: true }).click();
+  await expect(page).toHaveURL(/record=classfeatures%3AS6WW4Yyg4XonXGHD/);
+  await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
+  await expect(graphCard(page, "Wizard Spellcasting")).toBeVisible();
   await page.getByRole("link", { name: "Back to results" }).click();
   await expect(search).toHaveValue("arcane spellcasting");
   await expect(
@@ -1264,4 +1266,99 @@ test("late level focus remains visible through both responsive layouts", async (
   await expect(last).toBeFocused();
   await expect(last).toBeInViewport({ ratio: 1 });
   await expect(last).toHaveAttribute("aria-pressed", "true");
+});
+
+test("Wizard Graph keeps the Search rank independent of drawn paths and compares rank 3", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD", "graph"));
+  const selected = page.getByLabel("Selected graph entry");
+  const rank = selected.getByRole("combobox", { name: "Browse spellbook by rank" });
+  await expect(rank).toBeVisible();
+  await expect(selected.getByRole("combobox", { name: "Inspect level" })).toHaveCount(
+    0,
+  );
+  await rank.press("Enter");
+  await page
+    .getByText(/^Rank 6 arcane spells ·/)
+    .last()
+    .click();
+  const all = selected.getByRole("link", { name: "Search 65 spells" });
+  await expect(all).toBeVisible();
+  await expect(selected).toContainText("No spells used in prerequisites.");
+  await all.click();
+  const context = page.getByRole("region", { name: "Spell choice" });
+  await expect(context).toContainText("Rank 6 arcane spells");
+  await expect(context).toContainText("65 potential spells");
+  await page.goBack();
+  await expect(all).toBeVisible();
+  const menu = await openQuick(page);
+  await expect(menu).toContainText("Spellbook");
+  await expect(menu).not.toContainText("Arcane spellcasting");
+  await menu.getByRole("textbox").fill("arcane");
+  await expect(menu).toContainText("Arcane cantrips");
+  await expect(menu).toContainText("Rank 5 arcane spells");
+  await expect(menu).not.toContainText("Rank 6 arcane spells");
+  const third = "Rank 3 arcane spells";
+  await drawGraph(page, third);
+  await expect(all).toBeVisible();
+  await graphCard(page, third).click();
+  await expect(selected).toContainText("ranks 1–3");
+  const search = selected.getByRole("link", { name: "Search 134 spells" });
+  await expect(search).toBeVisible();
+  const compare = selected.getByRole("button", {
+    name: /^Compare Basic Wizard Spellcasting/,
+  });
+  await expect(compare).toHaveCount(1);
+  await compare.click();
+  await expect(graphCard(page, third)).toHaveCount(2);
+  await expect(search).toBeVisible();
+  const alternate = graphCard(page, third).and(page.locator('[aria-pressed="false"]'));
+  await alternate.click();
+  await expect(selected.getByRole("link", { name: "Search 95 spells" })).toBeVisible();
+  await graphCard(page, third).and(page.locator('[aria-pressed="false"]')).click();
+  await expect(search).toBeVisible();
+  const options = await openQuick(page);
+  await expect(options).toContainText("Spells used in prerequisites");
+  await expect(options).toContainText("Vampiric Feast");
+  await drawGraph(page, "Fireball");
+  await graphCard(page, "Fireball").click();
+  await drawGraph(page, "Lingering Flames");
+  await graphCard(page, "Lingering Flames").click();
+  await expect(selected).toContainText("Spell Trickster Dedication");
+  await expect(graphCard(page, "Can cast Fireball")).toBeVisible();
+});
+
+test("an embedded curriculum lets both options be explored despite one shared pick", async ({
+  page,
+}) => {
+  await page.goto(
+    "/records/classfeatures%3AE4GZDMn4DYk6qSEV?record_view=explore&record_tab=progression",
+  );
+  await expect(
+    page.getByRole("link", { name: "Earthbind", exact: true }),
+  ).toBeVisible();
+  await page.getByText("Graph", { exact: true }).click();
+  await expect(graphCard(page, "School of Battle Magic")).toBeVisible();
+  await drawGraph(page, "Earthbind");
+  await drawGraph(page, "Fireball");
+  await expect(graphCard(page, "Earthbind")).toBeVisible();
+  await expect(graphCard(page, "Fireball")).toBeVisible();
+  await graphCard(page, "Fireball").click();
+  await expect(page).toHaveURL(/records\/classfeatures%3AE4GZDMn4DYk6qSEV/);
+  await page.goto(progression("spells-srd:sxQZ6yqTn0czJxVd", "graph"));
+  const picker = await openQuick(page);
+  await expect(picker).toContainText("Spellbook choices");
+  await picker.getByRole("textbox").fill("Wizard Spellcasting");
+  await expect(picker.getByText("Wizard Spellcasting", { exact: true })).toHaveCount(1);
+  await expect(
+    picker.getByText("Basic Wizard Spellcasting", { exact: true }),
+  ).toHaveCount(1);
+  await drawGraph(page, "Wizard Spellcasting");
+  await expect(graphCard(page, "Rank 3 arcane spells")).toContainText(
+    "Through Wizard Spellcasting",
+  );
+  await expect(page.getByLabel("Selected graph entry")).not.toContainText(
+    "Through Fireball",
+  );
 });

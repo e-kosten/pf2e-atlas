@@ -1,0 +1,514 @@
+//! Graph browses one rank at a time. Keep the real, earliest acquisition as
+//! the address, and combine only equivalent opportunities at that rank.
+//! Old unranked URLs (including List and CLI) retain their original ranges.
+use super::*;
+use crate::progression::steps;
+use atlas_domain::{
+    Advancement, SpellAdvancementEffect as Benefit, SpellChange as Change, SpellLimit, SpellPool,
+    SpellRank, SpellRule, SpellTrigger,
+};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy)]
+struct Terms {
+    rank: u8,
+    change: Change,
+    printed: bool,
+    count: u8,
+    common: bool,
+    level: Option<u8>,
+}
+
+impl Terms {
+    fn read(offer: &PoolOffer) -> AppServiceResult<Self> {
+        let spell = offer.spell.as_ref().ok_or_else(invalid)?;
+        let Advancement::Spell(s) = &spell.advancement else {
+            return Err(invalid());
+        };
+        let mut printed = false;
+        let (rank, change, count, common) = match s.effect {
+            Benefit::Rule { rule } => {
+                let rank = match rule.learned_rank {
+                    SpellRank::Cantrip => 0,
+                    SpellRank::Exact { rank } => rank,
+                    SpellRank::Through { maximum } => {
+                        // The whole range shares a budget. Each new ceiling
+                        // introduces a printed rank. A heightened repertoire
+                        // pick instead keeps the entire eligible printed set.
+                        printed = true;
+                        maximum
+                    }
+                    _ => return Err(invalid()),
+                };
+                (
+                    rank,
+                    rule.change,
+                    rule.picks().ok_or_else(invalid)?,
+                    rule.pool == SpellPool::Common,
+                )
+            }
+            Benefit::SpellbookCantrips { count } => (0, Change::Book, count, true),
+            Benefit::RepertoireCantrips { count } => (0, Change::Repertoire, count, false),
+            Benefit::InnateCantrip { count, .. } => (0, Change::Innate, count, false),
+            Benefit::SpellbookAdditions { count } | Benefit::RepertoireAdditions { count } => {
+                let Benefit::SpellSlot { rank, .. } =
+                    spell.trigger.as_ref().ok_or_else(invalid)?.effect
+                else {
+                    return Err(invalid());
+                };
+                let book = matches!(s.effect, Benefit::SpellbookAdditions { .. });
+                (
+                    rank,
+                    if book {
+                        Change::Book
+                    } else {
+                        Change::Repertoire
+                    },
+                    count,
+                    book,
+                )
+            }
+            _ => return Err(invalid()),
+        };
+        Ok(Self {
+            rank,
+            change,
+            printed,
+            count,
+            common,
+            level: s.level.or_else(|| spell.trigger.as_ref()?.level),
+        })
+    }
+    fn includes(self, printed: &BTreeMap<RecordKey, SpellPathRank>, key: &RecordKey) -> bool {
+        !self.printed || printed.get(key) == Some(&SpellPathRank::Ranked { rank: self.rank })
+    }
+}
+
+struct Occasion<'a> {
+    offer: &'a PoolOffer,
+    terms: Terms,
+    route: Route,
+    key: &'a PoolKey,
+    link: ProgressionLinkView,
+    // Only the selected source carries the visit's checked display filters.
+    filtered: Option<&'a BTreeSet<RecordKey>>,
+}
+
+impl Occasion<'_> {
+    fn spell(&self) -> &SpellOfferView {
+        self.link.step.as_ref().unwrap().spell.as_ref().unwrap()
+    }
+
+    fn series(&self) -> AppServiceResult<String> {
+        let spell = self.spell();
+        let source = &spell.source;
+        // A class's initial rank-one picks and the subsequent level-two
+        // additions share the same candidates, but have separate quantities.
+        // Keep both as explicit occurrences in the inspector.
+        if spell.schedule_track.is_some()
+            && let Benefit::Rule { mut rule } = source.effect
+        {
+            rule.amount = atlas_domain::SpellAmount::Permission;
+            rule.learned_rank = SpellRank::Unspecified;
+            rule.trigger = SpellTrigger::Acquisition;
+            return steps::key((
+                &self.offer.provider,
+                self.key,
+                &self.route.inputs,
+                &spell.via,
+                &source.field,
+                &source.archetype,
+                source.mode,
+                &source.journal,
+                rule,
+                &spell.condition,
+                &spell.trigger,
+                &self.offer.members,
+                &self.offer.conditional_members,
+            ));
+        }
+        Ok(spell.series.clone())
+    }
+
+    fn detail(&self, later: bool) -> String {
+        let terms = self.terms;
+        let n = terms.count;
+        let rank = terms.rank;
+        let noun = if n == 1 { "spell" } else { "spells" };
+        let common = if terms.common { "common " } else { "" };
+        if rank == 0 {
+            let cantrip = if n == 1 { "cantrip" } else { "cantrips" };
+            format!("Choose {n} {common}{cantrip}.")
+        } else if terms.printed {
+            let range = if rank > 1 {
+                format!("ranks 1–{rank}")
+            } else {
+                "rank 1".into()
+            };
+            let when = if later && let Some(level) = terms.level {
+                format!("From level {level}, add")
+            } else {
+                "Add".into()
+            };
+            format!(
+                "{when} {n} {noun} each level, shared across {range} and higher ranks as you gain slots."
+            )
+        } else if self.spell().trigger.is_some() {
+            format!("When you gain the rank-{rank} slot, add {n} {common}{noun} of that rank.")
+        } else if later && let Some(level) = terms.level {
+            format!("At level {level}, add {n} more.")
+        } else {
+            format!("Add {n} rank-{rank} {noun}.")
+        }
+    }
+}
+
+impl RecordOffers {
+    pub(in crate::progression) fn graph_ranks(
+        &self,
+        reader: &ChoiceProjection<'_>,
+        links: &mut Vec<ProgressionLinkView>,
+    ) -> AppServiceResult<()> {
+        let mut occasions = vec![];
+        let mut rest = vec![];
+        for link in std::mem::take(links) {
+            let Some(spell) = link.step.as_ref().and_then(|step| step.spell.as_ref()) else {
+                rest.push(link);
+                continue;
+            };
+            let key = PoolKey::Spells(spell.source.tradition.ok_or_else(invalid)?);
+            let (key, pool) = self.0.pools.get_key_value(&key).ok_or_else(invalid)?;
+            let route = Route::parse(key, link.visit_scope.as_deref())?;
+            let (provider, source) = route.source.as_ref().ok_or_else(invalid)?;
+            let offer = pool
+                .offers
+                .iter()
+                .find(|offer| {
+                    &offer.provider == provider
+                        && encode("", &offer.source.identity()).as_ref().ok() == Some(source)
+                })
+                .ok_or_else(invalid)?;
+            occasions.push(Occasion {
+                terms: Terms::read(offer)?,
+                offer,
+                route,
+                key,
+                link,
+                filtered: None,
+            });
+        }
+        rest.extend(project(reader, occasions)?.into_iter().map(|s| s.choice));
+        *links = rest;
+        Ok(())
+    }
+}
+
+impl Visit<'_> {
+    pub(super) fn bind_rank(
+        &mut self,
+        reader: &ChoiceProjection<'_>,
+        rank: u8,
+    ) -> AppServiceResult<()> {
+        if !matches!(self.key, PoolKey::Spells(_)) {
+            return Err(invalid());
+        }
+        let terms = Terms::read(self.active.ok_or_else(invalid)?)?;
+        if terms.rank != rank {
+            return Err(invalid());
+        }
+        if terms.printed {
+            let ranks = spell_search::printed_ranks(reader, self.domain())?;
+            self.qualified = Some(
+                self.domain()
+                    .iter()
+                    .filter(|key| terms.includes(&ranks, key))
+                    .cloned()
+                    .collect(),
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn rank_sources(
+        &self,
+        reader: &ChoiceProjection<'_>,
+        rank: u8,
+        offset: usize,
+        active_only: bool,
+    ) -> AppServiceResult<ProgressionChoiceSourcesView> {
+        let active = self.active.ok_or_else(invalid)?;
+        let mut occasions = vec![];
+        for offer in &self.collection.offers {
+            if !offer.spell.as_ref().is_some_and(|s| s.is_selection())
+                || active_only && offer.provider != active.provider
+                || self
+                    .route
+                    .member
+                    .as_ref()
+                    .is_some_and(|m| !offer.members.contains(m))
+            {
+                continue;
+            }
+            let terms = Terms::read(offer)?;
+            if terms.rank != rank {
+                continue;
+            }
+            let link = self.source(reader, offer)?;
+            let route = Route::parse(self.key, link.visit_scope.as_deref())?;
+            occasions.push(Occasion {
+                terms,
+                offer,
+                route,
+                key: self.key,
+                link,
+                filtered: std::ptr::eq(active, offer).then(|| self.members()),
+            });
+        }
+        let mut rows = project(reader, occasions)?;
+        // Keep the active source even for an empty filtered visit. Only
+        // comparable sources with actual paths may be drawn alongside it.
+        let active_scope = self.address().scope(self.key)?;
+        rows.retain(|row| {
+            row.choice.visit_scope == active_scope
+                || !active_only
+                    && row
+                        .choice
+                        .step
+                        .as_ref()
+                        .and_then(|s| s.spell.as_ref())
+                        .and_then(|s| s.graph.as_ref())
+                        .is_some_and(|g| g.onward > 0)
+        });
+        let next_offset = (offset + LIST_PAGE_SIZE < rows.len()).then_some(offset + LIST_PAGE_SIZE);
+        Ok(ProgressionChoiceSourcesView {
+            entries: rows.into_iter().skip(offset).take(LIST_PAGE_SIZE).collect(),
+            next_offset,
+        })
+    }
+}
+
+fn project(
+    reader: &ChoiceProjection<'_>,
+    mut occasions: Vec<Occasion<'_>>,
+) -> AppServiceResult<Vec<ProgressionChoiceSourceView>> {
+    if occasions.is_empty() {
+        return Ok(vec![]);
+    }
+    occasions.sort_by_key(|o| (o.terms.rank, o.terms.level));
+    let providers = record_summaries(reader, occasions.iter().map(|o| &o.offer.provider))?;
+    let keys = occasions
+        .iter()
+        .filter(|o| o.terms.printed)
+        .flat_map(|o| o.offer.members.iter().cloned())
+        .collect();
+    let printed = spell_search::printed_ranks(reader, &keys)?;
+    let mut changes = vec![];
+    let mut groups: Vec<Vec<Occasion<'_>>> = vec![];
+    let mut index = BTreeMap::new();
+    for o in occasions {
+        if o.route
+            .member
+            .as_ref()
+            .is_some_and(|m| !o.terms.includes(&printed, m))
+        {
+            continue;
+        }
+        if !changes.contains(&o.terms.change) {
+            changes.push(o.terms.change)
+        }
+        let group = index.entry((o.terms.rank, o.series()?)).or_insert_with(|| {
+            groups.push(vec![]);
+            groups.len() - 1
+        });
+        groups[*group].push(o);
+    }
+    let keys = groups
+        .iter()
+        .flat_map(|g| {
+            g[0].filtered
+                .unwrap_or(&g[0].offer.members)
+                .iter()
+                .filter(|k| g[0].terms.includes(&printed, k))
+                .cloned()
+        })
+        .collect();
+    let paths = spell_search::onward(reader, &keys, &changes)?;
+    let mut rows = vec![];
+    for mut group in groups {
+        let summary = providers
+            .get(&group[0].offer.provider)
+            .ok_or_else(invalid)?;
+        let level = display_level(summary);
+        let mut details = Vec::new();
+        for (i, o) in group.iter().enumerate() {
+            if i > 0
+                && o.terms.printed
+                && group[i - 1].terms.printed
+                && group[i - 1].terms.count == o.terms.count
+            {
+                continue;
+            }
+            if o.terms.rank != 0 || o.spell().schedule_track.is_some() {
+                details.push(o.detail(i > 0));
+            }
+        }
+        let Occasion {
+            offer,
+            terms,
+            mut route,
+            key,
+            mut link,
+            filtered,
+        } = group.remove(0);
+        let domain: BTreeSet<_> = offer
+            .members
+            .iter()
+            .filter(|k| terms.includes(&printed, k))
+            .cloned()
+            .collect();
+        let eligible = &paths[changes
+            .iter()
+            .position(|c| *c == terms.change)
+            .ok_or_else(invalid)?];
+        // A scoped Search visit remains traceable even for a terminal spell.
+        // General reverse discovery shows the same spell paths as forward.
+        if route.graph_rank.is_none()
+            && route.member.as_ref().is_some_and(|m| !eligible.contains(m))
+        {
+            continue;
+        }
+        let onward = filtered.unwrap_or(&domain).intersection(eligible).count();
+        route.graph_rank = Some(terms.rank);
+        link.visit_scope = route.scope(key)?;
+        link.witness = encode("collection:", &(key, &route))?;
+        if route.spells.is_empty() {
+            link.option_count = Some(domain.len());
+        }
+        route.member = None;
+        let mut step =
+            steps::collection(key, offer, &route.inputs, &domain, levels::maximum(offer))?;
+        let spell = link
+            .step
+            .as_mut()
+            .and_then(|s| s.spell.take())
+            .ok_or_else(invalid)?;
+        step.spell = Some(spell);
+        let spell = step.spell.as_mut().ok_or_else(invalid)?;
+        spell.offer_scope = route.scope(key)?;
+        spell.structural_count = domain.len();
+        spell.conditional_candidates = domain.intersection(&offer.conditional_members).count();
+        if !route.spells.is_empty()
+            && let Some(members) = filtered
+        {
+            details.push(spells::filter_note(members.len(), domain.len()));
+        }
+        let mut filters = route.spells;
+        if terms.printed {
+            filters.insert("spell_rank".into(), terms.rank.to_string());
+        }
+        spell.browse = spells::search_action(key, offer, &filters);
+        let PoolKey::Spells(tradition) = key else {
+            return Err(invalid());
+        };
+        let tradition = tradition.as_str();
+        let rank = terms.rank;
+        let label = if rank == 0 && spell.schedule_track.is_some() {
+            format!(
+                "{}{} cantrips",
+                tradition[..1].to_uppercase(),
+                &tradition[1..]
+            )
+        } else if rank == 0 {
+            let common = if terms.common { "common " } else { "" };
+            let noun = if terms.count == 1 {
+                "cantrip"
+            } else {
+                "cantrips"
+            };
+            format!("Choose {} {common}{tradition} {noun}", terms.count)
+        } else {
+            format!("Rank {rank} {tradition} spells")
+        };
+        let mut timing = if spell.schedule_track.is_some() {
+            format!("From level {}", terms.level.unwrap_or(1))
+        } else if spell.trigger.is_some() {
+            terms.level.or(level).map_or_else(
+                || format!("Rank-{rank} slot"),
+                |level| format!("Rank-{rank} slot · Normally level {level}"),
+            )
+        } else {
+            terms
+                .level
+                .or(level)
+                .map_or_else(|| "On acquisition".into(), |level| format!("Level {level}"))
+        };
+        if let Some(condition) = &spell.condition {
+            use atlas_domain::{Condition, GrantOption, GuardTest};
+            if let Condition::Test(GuardTest::Option {
+                family: GrantOption::Class,
+                value,
+                ..
+            }) = condition
+            {
+                // A scheduled class track already identifies its class. A
+                // shared feat such as Cantrip Expansion needs the qualifier.
+                if spell.schedule_track.is_none() {
+                    timing = format!(
+                        "{} · {timing}",
+                        crate::progression::qualification::option_label(value)
+                    );
+                }
+            } else {
+                let guard = crate::progression::qualification::outcome_guard(condition)
+                    .unwrap_or_else(|| "Check the source for additional conditions.".into());
+                details.insert(0, guard);
+            }
+        }
+        if matches!(
+            spell.source.effect,
+            Benefit::InnateCantrip { at_will: true, .. }
+                | Benefit::Rule {
+                    rule: SpellRule {
+                        change: Change::Innate,
+                        limit: SpellLimit::AtWill,
+                        ..
+                    }
+                }
+        ) {
+            details.push("Cast at will as an innate spell.".into());
+        }
+        let group = match terms.change {
+            Change::Book => "Spellbook",
+            Change::Repertoire => "Repertoire",
+            Change::Innate => "Innate spells",
+            _ => "Spells",
+        };
+        if terms.change == Change::Repertoire && rank > 1 && !spell.cadence.is_empty() {
+            details.push("You can learn lower-rank spells heightened to this rank.".into());
+        }
+        if let Some(access) = &spell.access_qualification {
+            details.push(access.clone())
+        } else if spell.conditional_candidates > 0 {
+            details
+                .push("Other than common spells, only those learned or discovered qualify.".into())
+        }
+        spell.graph = Some(SpellGraphRankView {
+            rank,
+            label,
+            timing,
+            details,
+            onward,
+            group: group.into(),
+            provider: record_title(summary),
+        });
+        link.step = Some(step);
+        rows.push(ProgressionChoiceSourceView {
+            provider: graph::record_node(reader, summary),
+            choice: link,
+            via: None,
+            through: None,
+            member: None,
+        });
+    }
+    Ok(rows)
+}

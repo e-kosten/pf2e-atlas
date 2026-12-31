@@ -246,7 +246,7 @@ fn annotated(
     mut result: ProgressionResult,
 ) -> AppServiceResult<ProgressionResult> {
     visit
-        .choices(key, false)
+        .choices(key, false, true)
         .ok_or_else(choices::invalid)?
         .annotate(&mut result, true)?;
     Ok(result)
@@ -266,7 +266,7 @@ fn graph_page(
     });
     let mut page = graph::record_paths(retrieval, key, direction, 0, None, PAGE_SIZE, options)?;
     visit
-        .choices(key, false)
+        .choices(key, false, true)
         .ok_or_else(choices::invalid)?
         .graph(direction, 0, None, &mut page)?;
     let result = ProgressionResult::Graph {

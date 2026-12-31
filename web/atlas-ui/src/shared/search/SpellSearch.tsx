@@ -46,18 +46,22 @@ export function SpellSearchHeader({
           <AtlasLink
             {...progressionDestination(
               { kind: "requirement", key: scope.key, visit_scope: scope.visit_scope },
-              "list",
+              spell?.graph ? "graph" : "list",
             )}
           >
             {offer?.source.provider.label ?? "Return to spell choice"}
-            {level ? " · Level " + level : ""}
+            {spell?.graph
+              ? " · " + spell.graph.label + " · " + spell.graph.timing
+              : level
+                ? " · Level " + level
+                : ""}
           </AtlasLink>
         </strong>
         {offer && (
           <>
             {" "}
             · {offer.candidates} potential {offer.candidates === 1 ? "spell" : "spells"}{" "}
-            · {offer.source.choice.qualifications?.join(" ")}
+            · {(spell?.graph?.details ?? offer.source.choice.qualifications)?.join(" ")}
           </>
         )}
       </div>

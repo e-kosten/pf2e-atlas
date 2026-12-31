@@ -4219,6 +4219,21 @@ export interface ReferenceFilterActionView {
   predicate: QueryPredicate;
 }
 
+export interface SpellGraphRankView {
+  details: string[];
+  group: string;
+  label: string;
+  /** @minimum 0 */
+  onward: number;
+  provider: string;
+  /**
+     * Zero denotes cantrips. A learned rank can include lower printed ranks.
+     * @minimum 0
+     */
+  rank: number;
+  timing: string;
+}
+
 export interface SpellOfferView {
   /** The access clause among the choice qualifications, when supplied. */
   access_qualification?: string;
@@ -4228,6 +4243,8 @@ export interface SpellOfferView {
   condition?: Condition;
   /** @minimum 0 */
   conditional_candidates: number;
+  /** Graph-only grouping of a checked spell choice, without consuming picks. */
+  graph?: SpellGraphRankView;
   offer_scope?: string;
   /** @minimum 0 */
   picks?: number;

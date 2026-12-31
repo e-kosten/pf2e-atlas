@@ -1,5 +1,4 @@
-.spell-offer,
-.spell-rules {
+.spell-offer {
   container-type: inline-size;
   min-inline-size: 0;
   margin-block: var(--space-control);
@@ -8,9 +7,7 @@
 .spell-matrix,
 .spell-track,
 .spell-focus,
-.spell-paths,
-.spell-targets,
-.spell-rules {
+.spell-paths {
   min-inline-size: 0;
 }
 .spell-matrix p,
@@ -80,6 +77,9 @@
 .spell-browse {
   margin-block: var(--space-control);
 }
+.graph-spell-ranks a.ant-typography,
+.graph-spell-capacity a.ant-typography,
+.graph-spell-source a,
 .spell-offer a,
 .spell-list-search a.ant-typography,
 .spell-changes a.ant-typography,
@@ -109,8 +109,7 @@
 }
 .spell-track + .spell-track,
 .spell-focus .spell-track,
-.spell-paths,
-.spell-rules {
+.spell-paths {
   margin-block-start: var(--space-group);
   padding-block-start: var(--space-group);
   border-block-start: 1px solid var(--line);
@@ -193,32 +192,8 @@
   margin-block-end: var(--space-control);
   font-size: 1rem;
 }
-.spell-path {
-  border-block-start: 1px solid var(--line);
-  padding-block: var(--space-control);
-  font-size: 0.9rem;
-}
-.spell-path .spell-line > div {
-  flex: 1;
-  min-inline-size: 7rem;
-  font-weight: 600;
-}
-.spell-targets {
-  display: grid;
-  gap: var(--space-control);
-  border-inline-start: 2px solid var(--action-border);
-  padding-inline-start: var(--space-control);
-  margin-block: var(--space-control);
-}
 .spell-paths[aria-busy="true"] {
   color: var(--muted);
-}
-.spell-rules ul {
-  margin: var(--space-control) 0;
-  padding-inline-start: var(--space-group);
-}
-.spell-rules li + li {
-  margin-block-start: var(--space-control);
 }
 .spell-offer .record-progression__note {
   max-inline-size: none;
@@ -479,4 +454,19 @@
 }
 [data-spell-tradition] .spell-prerequisites .spell-paths {
   margin-block-start: 0;
+}
+
+.graph-spell-ranks a.ant-typography {
+  font-weight: 600;
+}
+.graph-spell-source {
+  margin-block-start: var(--space-control);
+}
+.graph-spell-ranks {
+  display: grid;
+  gap: var(--space-control);
+}
+.graph-spell-ranks .ant-select {
+  inline-size: 100%;
+  min-inline-size: 0;
 }

@@ -42,6 +42,7 @@ import {
 } from "./progressionGraphModel";
 import {
   accessLabel,
+  namedSpellAward,
   connectionRole,
   connectionStyles,
   connectionTreatment,
@@ -231,10 +232,7 @@ export function inspectorRowPresentation(
     choice?.kind === "access" &&
     choice.action?.step?.member_routes?.length;
   const comparison =
-    accessRoute &&
-    "mechanism" in accessRoute &&
-    accessRoute.award?.receipt.spell &&
-    !accessRoute.award.receipt.contributor
+    accessRoute && namedSpellAward(accessRoute)
       ? providerComparison(routes, subject.level)
       : undefined;
   if (
@@ -246,6 +244,8 @@ export function inspectorRowPresentation(
     if (condition) comparison.notes.push(...condition.notes);
   }
   const summaries = routes.map((route) => {
+    // The named award comparison already carries the role, timing and notes.
+    if (comparison && routes.length === 1) return [];
     if (choice?.kind === "access" && choice.contribution) {
       // The decision already states when this route becomes available.
       return item.level != null && item.level !== routeLevel(route)
@@ -998,6 +998,10 @@ export function sectionOptions(
 
 function optionKey(choice: Offer, direction: GraphDirection) {
   const { route } = choice;
+  // The same provider can supply the same spell under more than one
+  // restriction or learned rank. Keep independently drawable occurrences.
+  if (choice.action?.step?.spell?.graph || namedSpellAward(route))
+    return JSON.stringify(["spell", choice.id]);
   if (
     direction === "up" &&
     !choice.supplier &&

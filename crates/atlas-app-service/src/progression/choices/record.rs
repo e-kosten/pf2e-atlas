@@ -8,6 +8,7 @@ pub(in crate::progression) struct RecordChoices<'a> {
     pub key: &'a RecordKey,
     pub binding: Option<&'a RecordBinding>,
     pub counts: bool,
+    pub ranked: bool,
 }
 
 fn instructions(dest: &totals::Destinations<'_>) -> Vec<String> {
@@ -304,6 +305,21 @@ impl RecordChoices<'_> {
                 Some(binding) => {
                     totals::ancestry_count(&self.reader.catalog, self.key, &binding.route)
                 }
+                None if self.ranked => {
+                    let spells = self
+                        .reader
+                        .immediate_spell_offers(&BTreeSet::from([self.key.clone()]))?;
+                    // A candidate total is not a count of onward Graph paths.
+                    if spells.is_empty() {
+                        let n = self
+                            .reader
+                            .record_destinations(self.key, self.binding, &[])?
+                            .total;
+                        (n > 0).then_some(n)
+                    } else {
+                        None
+                    }
+                }
                 None => self.reader.member_count(self.key, self.binding)?,
             };
         }
@@ -323,13 +339,28 @@ impl RecordChoices<'_> {
             return Ok(());
         }
         let decisions = match direction {
-            ProgressionPathDirection::Incoming => ProgressionDecisionsView {
-                choices: self.incoming(None)?,
-                ..Default::default()
-            },
+            ProgressionPathDirection::Incoming => {
+                let choices =
+                    if self.ranked && self.reader.member_origin.is_none() && self.binding.is_none()
+                    {
+                        let offers = RecordOffers::load(self.reader, PoolQuery::Record(self.key))?;
+                        let mut links = self.incoming(Some(&offers))?;
+                        offers.graph_ranks(self.reader, &mut links)?;
+                        links
+                    } else {
+                        self.incoming(None)?
+                    };
+                ProgressionDecisionsView {
+                    choices,
+                    ..Default::default()
+                }
+            }
             ProgressionPathDirection::Outgoing => {
                 let offers = RecordOffers::load(self.reader, PoolQuery::Provider(self.key))?;
                 let mut view = self.outgoing(&offers)?;
+                if self.ranked {
+                    offers.graph_ranks(self.reader, &mut view.choices)?;
+                }
                 if self.binding.is_none_or(RecordBinding::ordinary)
                     && self.key.pack().as_str() == "classes"
                 {
@@ -351,7 +382,7 @@ impl RecordChoices<'_> {
         browse: bool,
     ) -> AppServiceResult<()> {
         if self.counts {
-            totals::record(self.reader, result, browse)?;
+            totals::record(self.reader, result, browse, self.ranked)?;
         }
         if let Some(binding) = self.binding {
             paths::contributions::inherit(self.reader, binding, result, self.counts)?;

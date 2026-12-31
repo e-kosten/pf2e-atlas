@@ -1738,7 +1738,24 @@ pub struct ProgressionScheduledPickView {
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellGraphRankView {
+    /// Zero denotes cantrips. A learned rank can include lower printed ranks.
+    pub rank: u8,
+    pub label: String,
+    pub timing: String,
+    pub details: Vec<String>,
+    pub onward: usize,
+    pub group: String,
+    pub provider: String,
+}
+
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SpellOfferView {
+    /// Graph-only grouping of a checked spell choice, without consuming picks.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub graph: Option<SpellGraphRankView>,
     /// The access clause among the choice qualifications, when supplied.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]

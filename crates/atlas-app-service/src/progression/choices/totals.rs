@@ -108,6 +108,14 @@ pub(super) fn destinations<'a>(
     }
 }
 
+fn ranked_spell(choice: &ProgressionLinkView) -> bool {
+    choice
+        .step
+        .as_ref()
+        .and_then(|s| s.spell.as_ref())
+        .is_some_and(|s| s.graph.is_some())
+}
+
 struct Row<'a> {
     key: RecordKey,
     selected: Option<&'a BuildRoute>,
@@ -177,7 +185,9 @@ impl<'a> Rows<'a> {
     }
     fn sources(&mut self, sources: &'a mut ProgressionChoiceSourcesView) {
         for row in &mut sources.entries {
-            self.node(&mut row.provider);
+            if !ranked_spell(&row.choice) {
+                self.node(&mut row.provider);
+            }
         }
     }
     fn node(&mut self, node: &'a mut ProgressionSubjectView) {
@@ -251,12 +261,16 @@ impl<'a> Rows<'a> {
         }
     }
     fn apply(self, retrieval: &ChoiceProjection<'_>) -> AppServiceResult<()> {
+        self.apply_counts(retrieval, false)
+    }
+    fn apply_counts(self, retrieval: &ChoiceProjection<'_>, ranked: bool) -> AppServiceResult<()> {
         if self.0.is_empty() {
             return Ok(());
         }
         let catalog = &retrieval.catalog;
         let keys = self.0.iter().map(|row| row.key.clone()).collect();
-        let counts = retrieval.build_options(&keys)?;
+        let spells = retrieval.immediate_spell_offers(&keys)?;
+        let counts = retrieval.options_with_spells(&keys, &spells)?;
         let expanded = (!catalog.deferred.is_disjoint(&keys))
             .then(|| retrieval.build_catalog(Some(&keys), None, false))
             .transpose()?;
@@ -268,7 +282,9 @@ impl<'a> Rows<'a> {
                 .transpose()?
                 .or(row.selected);
             let dest = destinations(catalog, &row.key, counts.get(&row.key), selected);
-            *row.count = (dest.total > 0).then_some(dest.total);
+            *row.count = (dest.total > 0
+                && !(ranked && spells.iter().any(|o| o.provider == row.key)))
+            .then_some(dest.total);
             if let Some(notes) = row.qualifications
                 && selected.is_some_and(|r| {
                     matches!(
@@ -399,6 +415,7 @@ pub(super) fn record(
     retrieval: &ChoiceProjection<'_>,
     result: &mut ProgressionResult,
     browse: bool,
+    ranked: bool,
 ) -> AppServiceResult<()> {
     let mut rows = Rows::default();
     match result {
@@ -432,7 +449,7 @@ pub(super) fn record(
         | ProgressionResult::AccessProviders { .. }
         | ProgressionResult::AncestryRoutes { .. } => {}
     }
-    rows.apply(retrieval)
+    rows.apply_counts(retrieval, ranked)
 }
 pub(in crate::progression) fn subject(
     retrieval: &ChoiceProjection<'_>,
@@ -451,7 +468,9 @@ pub(in crate::progression) fn subject(
             sources, active, ..
         } => {
             rows.sources(sources);
-            if let Some(current) = active {
+            if let Some(current) = active
+                && !ranked_spell(&current.choice)
+            {
                 rows.node(&mut current.provider);
             }
         }

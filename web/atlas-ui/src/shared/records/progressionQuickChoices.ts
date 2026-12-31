@@ -14,6 +14,12 @@ import {
 } from "./progressionGraphInspection";
 import { recordCaptions } from "./progressionRecordIdentity";
 import { optionSummary } from "./ProgressionRelationship";
+import {
+  namedSpellDetails,
+  spellPickerSections,
+  spellRankOffer,
+} from "./progressionQuickSpells";
+import { spellOnwardSummary } from "./progressionGraphPresentation";
 
 export const quickLevelLimit = 10;
 
@@ -114,15 +120,22 @@ export function quickSections(
   const subject = items.get(id) ?? (preview?.id === id ? preview.item : undefined);
   if (!subject || source.ambiguous) return result;
   for (const [direction, sections] of source.sections) {
-    for (const section of sections) {
-      const label = heading(section);
+    for (const { section, title, budgets } of spellPickerSections(
+      sections,
+      subject,
+      direction,
+    )) {
+      const label = title ?? heading(section);
       const scope = [id, subjectId(source.owner), direction, section.key];
-      const children = contributionSections(section);
+      if (title) scope.push(title);
+      const children = budgets ?? contributionSections(section);
       // A full first page can contain only one level. Keep its section key
       // and every row stable while later levels are still being read.
       const parts = children.length
         ? children
-        : levelSections(section, section.rows.length > quickLevelLimit);
+        : title
+          ? []
+          : levelSections(section, section.rows.length > quickLevelLimit);
       const complete = source.complete.has(section.key);
       const nested = parts.map((part) =>
         buildSection(
@@ -188,19 +201,34 @@ export function quickSections(
           available.map((r) => r.presentation),
           subject,
         );
-        const direct = available.map(({ row, presentation }) => ({
-          key: JSON.stringify([path, choiceKey(row)]),
-          title: presentation.label,
-          navigation: presentation.navigation,
-          target: presentation.target,
-          leadsTo: optionSummary(presentation.optionCount),
-          details: entryDetails(
-            presentation,
-            row.choice,
-            recordCaption(presentation)?.text,
-          ),
-          addition: { direction, row },
-        }));
+        const direct = available.map(({ row, presentation }) => {
+          const rank = spellRankOffer(row.choice);
+          const caption = recordCaption(presentation)?.text;
+          const named = namedSpellDetails(row.choice, !!budgets && group !== section);
+          return {
+            key: JSON.stringify([path, choiceKey(row)]),
+            title: rank
+              ? direction === "up"
+                ? rank.provider
+                : rank.label
+              : presentation.label,
+            navigation: presentation.navigation,
+            target: presentation.target,
+            leadsTo: rank
+              ? spellOnwardSummary(rank)
+              : optionSummary(presentation.optionCount),
+            details: rank
+              ? [direction === "up" && rank.label, rank.timing, row.choice.distinction]
+                  .filter(Boolean)
+                  .join(" · ")
+              : named
+                ? [caption, ...named, row.choice.distinction]
+                    .filter(Boolean)
+                    .join(" · ")
+                : entryDetails(presentation, row.choice, caption),
+            addition: { direction, row },
+          };
+        });
         return {
           key: JSON.stringify(path),
           heading: name,

@@ -418,6 +418,7 @@ fn project(
         key: id,
         binding: binding.as_ref(),
         counts: true,
+        ranked: false,
     };
     match &mut view {
         ProgressionResult::Overview(overview) => choices.overview(overview).unwrap(),

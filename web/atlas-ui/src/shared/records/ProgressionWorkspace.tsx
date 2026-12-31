@@ -949,10 +949,7 @@ export function ProgressionWorkspace({
           active?.overview.node.label ??
           "Progression"),
     spellMatch: active?.spellMatch,
-    retired:
-      currentMode !== "graph" &&
-      active?.kind === "requirement" &&
-      active.overview.spellcasting_index,
+    retired: active?.kind === "requirement" && active.overview.spellcasting_index,
     attribute: active?.kind === "requirement" ? active.overview.attribute : undefined,
     context:
       active?.kind === "requirement"

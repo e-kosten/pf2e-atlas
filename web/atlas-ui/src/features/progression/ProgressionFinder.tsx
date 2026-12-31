@@ -18,7 +18,6 @@ import {
   PawPrint,
 } from "lucide-react";
 import {
-  useContext,
   useEffect,
   useId,
   useLayoutEffect,
@@ -28,7 +27,6 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { ProgressionActivation } from "../../shared/records/ProgressionSubjectLink";
 import { AtlasButtonLink, AtlasLink } from "../../app/AtlasLink";
 import {
   browseCategories,
@@ -75,7 +73,6 @@ export type FinderBookmark = {
   subject?: string;
   rules?: boolean;
   pages?: number;
-  changedMode?: boolean;
 };
 type FinderPage = ProgressionFinderView & { finderInput: ProgressionFinderInput };
 
@@ -131,12 +128,11 @@ export function ProgressionFinder({
     const timer = window.setTimeout(() => setSettledText(text), 200);
     return () => window.clearTimeout(timer);
   }, [settledText, text]);
-  const graph = useContext(ProgressionActivation)?.mode === "graph";
   const input: ProgressionFinderInput = text
     ? {
         kind: "search",
         text: settledText,
-        ...(!graph && { omit_spellcasting_indexes: true }),
+        omit_spellcasting_indexes: true,
       }
     : { kind: "browse", category: draft.category };
   const pendingText = !!text && text !== settledText;
@@ -347,14 +343,8 @@ export function ProgressionFinder({
         link.dataset.progressionSubject === bookmark.subject &&
         link.hasAttribute("data-directory-rules") === Boolean(bookmark.rules),
     );
-    // A different destination mode can shift the result across a page
-    // boundary. Restore the subject by identity, never by its old offset.
-    const { changedMode, ...saved } = bookmark;
-    if (
-      query.hasNextPage &&
-      (pages < (saved.pages ?? 0) ||
-        (changedMode && graph && saved.subject && !target && pages === saved.pages))
-    ) {
+    const saved = bookmark;
+    if (query.hasNextPage && pages < (saved.pages ?? 0)) {
       if (!query.error && !query.isFetching) void query.fetchNextPage();
       if (!query.error) return;
     }

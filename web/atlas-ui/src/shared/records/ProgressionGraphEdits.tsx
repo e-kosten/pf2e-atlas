@@ -26,6 +26,7 @@ import type { ProgressionTarget } from "../../app/progressionLocation";
 import { isPrimaryActivation } from "../../app/navigation";
 import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { InlineIconButton } from "../ui/actions/InlineAction";
+import { spellRankOffer } from "./progressionQuickSpells";
 import { previewTicket, QuickRuleView } from "./ProgressionQuickPreview";
 import { ReferenceHelpProvider } from "./ReferenceHelp";
 import type { RecordReferenceHandler } from "./PreparedContent";
@@ -1130,15 +1131,21 @@ function ConnectionRow({
   const { key, title, details, addition } = entry;
   const { request, pending, submit, toggle } = actions;
   const { checked } = request;
+  const choice = addition.row.choice;
+  const inlineCount = entry.leadsTo && spellRankOffer(choice);
   const content = (
     <span>
       <strong>{title}</strong>
-      {details && <small>{details}</small>}
-      {entry.leadsTo && <small>{entry.leadsTo}</small>}
+      {details && (
+        <small>
+          {details}
+          {inlineCount && " · " + entry.leadsTo}
+        </small>
+      )}
+      {!inlineCount && entry.leadsTo && <small>{entry.leadsTo}</small>}
       {also && <small>{also}</small>}
     </span>
   );
-  const choice = addition.row.choice;
   return (
     <>
       {header && <small className="progression-graph__role">{header}</small>}

@@ -33751,6 +33751,48 @@
         ],
         "type": "string"
       },
+      "SpellGraphRankView": {
+        "properties": {
+          "details": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "group": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "onward": {
+            "minimum": 0,
+            "type": "integer"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "rank": {
+            "description": "Zero denotes cantrips. A learned rank can include lower printed ranks.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "timing": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "rank",
+          "label",
+          "timing",
+          "details",
+          "onward",
+          "group",
+          "provider"
+        ],
+        "type": "object"
+      },
       "SpellLimit": {
         "oneOf": [
           {
@@ -34278,6 +34320,10 @@
           "conditional_candidates": {
             "minimum": 0,
             "type": "integer"
+          },
+          "graph": {
+            "$ref": "#/components/schemas/SpellGraphRankView",
+            "description": "Graph-only grouping of a checked spell choice, without consuming picks."
           },
           "offer_scope": {
             "type": "string"

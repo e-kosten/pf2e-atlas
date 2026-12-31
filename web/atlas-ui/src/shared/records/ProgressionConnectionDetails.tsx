@@ -31,7 +31,7 @@ import {
   qualificationDetails,
 } from "./progressionAccessPresentation";
 import { isScheduledMember } from "./progressionGraphModel";
-import { accessLabel } from "./progressionGraphPresentation";
+import { accessLabel, namedSpellAward } from "./progressionGraphPresentation";
 import { ProgressionRelationshipIdentity } from "./ProgressionRelationship";
 import { ContributionSubject, DecisionHeading } from "./ProgressionContributions";
 import {
@@ -313,6 +313,7 @@ export function ConnectionFacts({
                         facts={[
                           ...(count > 1 ? [count + " declarations"] : []),
                           ...(route.label === description ||
+                          namedSpellAward(route) ||
                           route.kind === "effect" ||
                           (preview && route.kind === "declared_grant")
                             ? []

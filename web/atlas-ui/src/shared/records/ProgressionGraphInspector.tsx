@@ -12,8 +12,6 @@ import { GraphClearanceError } from "./progressionGraphSession";
 import { useGraphRemoval } from "./ProgressionGraphRemoval";
 import { useGraphEdits } from "./progressionGraphEditContext";
 import { ProgressionGrants } from "./ProgressionOutcomes";
-import { SpellProgression, SpellSources, SpellRules } from "./SpellProgression";
-import { ProgressionCasting } from "./ProgressionCasting";
 import { grantHasOverview } from "./progressionSections";
 import { ProgressionSubjectLink } from "./ProgressionSubjectLink";
 import { ReadRecord } from "./ProgressionRelationship";
@@ -68,13 +66,16 @@ export function GraphSources({ item }: { item: GraphItem }) {
         const { comparison, supplier } = choice;
         const operation = graph.choiceOperation(choice);
         const limit = supplier?.choice.offer_maximum;
-        const description = [
-          comparison.label,
-          limit != null && "Up to level " + limit,
-          comparison.optionCount != null && comparison.optionCount + " options",
-        ]
-          .filter(Boolean)
-          .join(" · ");
+        const rank = comparison.step?.spell?.graph;
+        const description = rank
+          ? [rank.timing, ...rank.details].filter(Boolean).join(" · ")
+          : [
+              comparison.label,
+              limit != null && "Up to level " + limit,
+              comparison.optionCount != null && comparison.optionCount + " options",
+            ]
+              .filter(Boolean)
+              .join(" · ");
         return (
           <div
             className="progression-graph__compare"
@@ -119,67 +120,21 @@ export function GraphSources({ item }: { item: GraphItem }) {
   );
 }
 
-export function SourceFacts({
-  sections,
-  incoming,
-}: {
-  sections: InspectorSection[];
-  incoming: InspectorSection[];
-}) {
+export function SourceFacts({ sections }: { sections: InspectorSection[] }) {
   const { graph } = useGraphEdits();
   const schedules = {
     isOpen: (id: string) => graph.disclosures?.get(id) === true,
     setOpen: graph.setDisclosure,
   };
-  // Keep the spell schedule and source details in the inspector. The card's
-  // connection picker owns edits, including the underlying spell offers.
-  return [
-    ...incoming.filter((group) => group.outcome === "spellcasting"),
-    ...sections,
-  ].map((group) => {
-    const reverse = incoming.includes(group);
-    const offers = group.rows.flatMap((row) =>
-      "choice" in row && row.choice.kind === "access" && row.choice.action?.step?.spell
-        ? [row.choice.action]
-        : [],
-    );
-    const effects = group.rows.flatMap((row) => {
-      if (reverse || !("choice" in row) || row.choice.kind !== "access") return [];
-      const { route, item } = row.choice;
-      if (
-        route.kind !== "effect" ||
-        route.outcome.effect.kind !== "advancement" ||
-        route.outcome.effect.value.kind !== "spell" ||
-        !item.target
-      )
-        return [];
-      return [
-        {
-          route,
-          neighbor: {
-            label: item.label,
-            subject: item.target,
-            level: item.level ?? null,
-            navigation: item.navigation ?? null,
-          },
-        },
-      ];
-    });
+  return sections.map((group) => {
     const notes = group.kind !== "direct_options" ? group.notes : undefined;
     const grants = group.grants?.filter(grantHasOverview);
-    if (
-      !notes?.length &&
-      !grants?.length &&
-      !group.casting &&
-      !offers.length &&
-      !effects.length
-    )
-      return null;
+    if (!notes?.length && !grants?.length) return null;
     return (
       <section
         aria-label={group.title}
         className="progression-graph__requirements"
-        key={(reverse ? "up/" : "down/") + group.key}
+        key={group.key}
         data-inspector-row={group.key}
       >
         <strong>{group.title}</strong>
@@ -189,35 +144,6 @@ export function SourceFacts({
         {!!grants?.length && (
           <ProgressionGrants grants={grants} schedules={schedules} />
         )}
-        {offers.length > 0 ? (
-          reverse ? (
-            <SpellSources
-              frame={graph.selected}
-              links={offers}
-              generation={graph.generation}
-            />
-          ) : (
-            <SpellProgression
-              links={offers}
-              generation={graph.generation}
-              schedule={group.casting}
-              frame={graph.selected}
-            />
-          )
-        ) : (
-          group.casting && (
-            <ProgressionCasting
-              compact
-              identity={JSON.stringify([
-                graph.generation,
-                graph.selected,
-                group.casting.feature.record_key,
-              ])}
-              schedule={group.casting}
-            />
-          )
-        )}
-        {effects.length > 0 && <SpellRules connections={effects} offers={offers} />}
       </section>
     );
   });

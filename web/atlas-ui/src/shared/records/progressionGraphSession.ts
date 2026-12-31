@@ -961,7 +961,10 @@ function initialProgressionGraph(
         maximum: item.offerMaximum,
         label: provider.label,
         target: graphSubject(item)!,
-        count: context?.anchor?.option_count ?? choice.option_count,
+        count:
+          item.step.spell?.graph?.onward ??
+          context?.anchor?.option_count ??
+          choice.option_count,
       };
     }
     item.visitLabel = "Through " + root.overview.active.provider.label;

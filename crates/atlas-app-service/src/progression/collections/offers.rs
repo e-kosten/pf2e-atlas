@@ -52,7 +52,7 @@ pub(super) fn immediate_pick(offer: &PoolOffer) -> Option<ImmediatePick> {
     }
 }
 
-pub(in crate::progression) struct RecordOffers(PoolCatalog);
+pub(in crate::progression) struct RecordOffers(pub(super) PoolCatalog);
 impl RecordOffers {
     pub(in crate::progression) fn load(
         reader: &ChoiceProjection<'_>,
@@ -283,7 +283,9 @@ impl Visit<'_> {
         member: &RecordKey,
         evidence: &mut page::Selection,
     ) -> AppServiceResult<()> {
-        link.witness = witness(self.key, member)?;
+        if self.route.graph_rank.is_none() {
+            link.witness = witness(self.key, member)?;
+        }
         if matches!(offer.source, PoolSource::Archetype | PoolSource::Native) {
             let step = link.step.as_mut().ok_or_else(invalid)?;
             step.member_routes = self.member_occurrences(offer, member, evidence)?;

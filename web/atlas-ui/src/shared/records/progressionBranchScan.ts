@@ -22,6 +22,7 @@ import {
   intermediate,
   type Arrival,
   graphNodeItem,
+  isSpellAdvancement,
   graphSubject,
   linkedTarget,
   linkItem,
@@ -349,12 +350,12 @@ export function providerChoice(
                   kind: "offer",
                   step,
                   predecessor: prior,
-                  title: offer.title,
+                  title: step.spell?.graph?.label ?? offer.title,
                   qualifications: offer.qualifications,
                   maximum: offer.offer_maximum,
                   label: provider.label,
                   target: linkedTarget(offer),
-                  count: offer.option_count,
+                  count: step.spell?.graph?.onward ?? offer.option_count,
                 },
               }
             : undefined),
@@ -516,7 +517,9 @@ export function scanBranch(
           (page.page.grants ||
             page.page.source_notes ||
             page.page.contributions ||
-            page.page.casting)
+            page.page.casting ||
+            page.page.decisions?.choices?.some((link) => link.step?.spell) ||
+            page.page.links.some(({ route }) => isSpellAdvancement(route)))
         )
           outcomePages.push(page.page);
       }

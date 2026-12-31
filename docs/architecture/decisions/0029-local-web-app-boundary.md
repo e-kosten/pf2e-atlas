@@ -413,21 +413,30 @@ a tradition lookup. The unscoped read creates no choice actions.
 
 The generic spellcasting capability keys group effects by tradition.
 These effects can change slots, grant an innate spell or add a book
-entry. They do not imply the same qualification. List Finder requests
+entry. They do not imply the same qualification. Both Finder modes request
 `omit_spellcasting_indexes` on search so the service excludes those
-keys before paging. An overview marked `spellcasting_index` keeps the
-existing Graph routes and provides recovery for old List links. The
-List-only `spell_index` comparison metadata is removed. Source effects,
-scoped spell choices, spell lists and casting requirements stay distinct.
+keys before paging. An overview marked `spellcasting_index` provides
+recovery for old links. Source effects, scoped spell choices, spell
+lists and casting requirements stay distinct.
 
-Outgoing record List reads can include `presentation.spell_placement`
+For Graph, `SpellOfferView.graph` describes a browsable rank bound to
+an actual source occurrence. Recheck that rank and source on every
+visit. The book rank narrows a range to a printed rank. A learned rank
+can still include lower printed ranks. Keep the original allowance and
+evidence. Compare compatible sources at that rank before paging. Old
+visits without this restriction retain their full scope. The onward
+count covers distinct relevant spells, while the offer count covers
+the entire scoped Search. Neither measures remaining picks.
+
+Outgoing List and Graph record reads can include `presentation.spell_placement`
 on spell advancements. The service classifies prepared facts for display
 without changing the effect, its address or its evidence. A reference-only
 instruction remains available for explicit visits. Independent learning can
 link to the published activity only when the current generation confirms
 both permission and success on that activity. Missing proof omits the
 optional link. No declaration lookup or acquisition edge is needed at
-read time. Graph and CLI retain the underlying effects without placement.
+read time. Graph also uses placement to avoid repeating acquisitions already
+represented by a ranked choice. CLI retains the underlying effects.
 
 Scoped `spell_paths` requests with `list_order` and the unscoped
 `tradition_spell_paths` read order cantrips before ranked spells.

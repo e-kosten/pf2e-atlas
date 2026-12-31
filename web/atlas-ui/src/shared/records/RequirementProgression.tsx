@@ -184,6 +184,15 @@ export function RequirementProgression({
     );
   }
 
+  if (overview.kind !== "choice_overview" && overview.spellcasting_index)
+    return renderLayout(
+      null,
+      <p role="status">
+        This spellcasting overview has been removed. Find a class feature or feat to see
+        what it grants or changes.
+      </p>,
+    );
+
   return renderLayout(
     <ProgressionModeControl
       mode={mode}
@@ -215,11 +224,6 @@ export function RequirementProgression({
                 reloadLabel={reloadLabel}
               />
             )
-          ) : overview.spellcasting_index ? (
-            <p role="status">
-              This spellcasting overview has been removed. Find a class feature or feat
-              to see what it grants or changes.
-            </p>
           ) : (
             <RequirementListVisit
               visit={visit}

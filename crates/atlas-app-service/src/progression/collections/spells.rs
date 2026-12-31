@@ -9,6 +9,10 @@ pub(super) fn restriction(offer: &PoolOffer) -> &'static str {
     }
 }
 
+pub(super) fn filter_note(count: usize, total: usize) -> String {
+    format!("Filtered to {count} of {total} candidates by the original link.")
+}
+
 pub(super) fn source_notes(offer: &PoolOffer, member: Option<&RecordKey>) -> Vec<String> {
     let mut notes = catalog::notes(offer);
     if member.is_some_and(|m| offer.conditional_members.contains(m)) {

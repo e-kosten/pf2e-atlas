@@ -36,7 +36,7 @@ fn graph(
 
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
-fn only_list_reads_place_spell_effects_and_link_the_verified_activity() {
+fn graph_moves_list_acquisitions_to_rank_choices_and_keeps_the_verified_activity() {
     let atlas = Atlas::open();
     let read = |list_page| {
         let result = atlas
@@ -66,10 +66,7 @@ fn only_list_reads_place_spell_effects_and_link_the_verified_activity() {
     for link in list["page"]["links"].as_array_mut().unwrap() {
         let outcome = &mut link["route"]["outcome"];
         let spell = outcome.get("spell_address").is_some();
-        let placement = outcome["presentation"]
-            .as_object_mut()
-            .unwrap()
-            .remove("spell_placement");
+        let placement = outcome["presentation"].get_mut("spell_placement");
         assert_eq!(placement.is_some(), spell);
         if let Some(value) = placement {
             match value["kind"].as_str().unwrap() {
@@ -81,7 +78,7 @@ fn only_list_reads_place_spell_effects_and_link_the_verified_activity() {
                     );
                     activities += 1;
                 }
-                "acquisition" => (),
+                "acquisition" => value["kind"] = "reference_only".into(),
                 other => panic!("unexpected placement {other}"),
             }
         }
@@ -720,5 +717,294 @@ fn ordinary_lists_are_independent_of_offers() {
                 .is_err()
         );
         assert!(atlas.subject(&format!(" {key}"), None, read).is_err());
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn graph_rank_visits_preserve_the_source_and_learning_rank() {
+    let atlas = Atlas::with_metrics(true);
+    let read = |key: &str, direction| {
+        let result = atlas
+            .app
+            .record_progression(
+                ProgressionRequest {
+                    record_key: key.into(),
+                    artifact_generation: atlas.generation.clone(),
+                    visit_scope: None,
+                    list_page: false,
+                    read: ProgressionRead::Graph {
+                        direction,
+                        offset: 0,
+                        scope: None,
+                    },
+                },
+                &ReadExecutionContext::uncancellable(),
+            )
+            .unwrap()
+            .result;
+        let ProgressionResult::Graph { page, .. } = result else {
+            panic!()
+        };
+        let choices = page.decisions.unwrap().choices;
+        choices
+            .into_iter()
+            .filter(|l| l.step.as_ref().is_some_and(|s| s.spell.is_some()))
+            .collect::<Vec<_>>()
+    };
+    let wizard = read("classfeatures:S6WW4Yyg4XonXGHD", Outgoing);
+    let bard = read("classfeatures:fEOj0eOBe34qYdAa", Outgoing);
+    fn rank(link: &ProgressionLinkView) -> &atlas_app_model::SpellGraphRankView {
+        link.step
+            .as_ref()
+            .unwrap()
+            .spell
+            .as_ref()
+            .unwrap()
+            .graph
+            .as_ref()
+            .unwrap()
+    }
+    let dedication = read(WIZARD, Outgoing);
+    assert_eq!(
+        rank(&dedication[0]).label,
+        "Choose 4 common arcane cantrips"
+    );
+    assert_eq!(rank(&wizard[0]).label, "Arcane cantrips");
+    let expansion = read(EXPANSION, Outgoing);
+    assert_eq!(expansion.len(), 2);
+    for class in ["Bard", "Psychic"] {
+        assert!(
+            expansion
+                .iter()
+                .any(|l| rank(l).timing == format!("{class} · Level 2"))
+        );
+    }
+    let studious = read("feats-srd:jNDjLsqpq13RqzD4", Outgoing);
+    assert!(
+        rank(&studious[0])
+            .details
+            .iter()
+            .any(|detail| detail.contains("at will as an innate spell"))
+    );
+    assert_ne!(expansion[0].witness, expansion[1].witness);
+    let ProgressionResult::GraphRoot {
+        workspace_header, ..
+    } = atlas
+        .app
+        .record_progression(
+            ProgressionRequest {
+                record_key: "classfeatures:S6WW4Yyg4XonXGHD".into(),
+                artifact_generation: atlas.generation.clone(),
+                visit_scope: None,
+                list_page: false,
+                read: ProgressionRead::GraphRoot {},
+            },
+            &ReadExecutionContext::uncancellable(),
+        )
+        .unwrap()
+        .result
+    else {
+        panic!()
+    };
+    assert_eq!(workspace_header.option_count, None);
+    assert_eq!(wizard.len(), 11);
+    assert_eq!(
+        wizard.iter().map(|l| rank(l).onward).collect::<Vec<_>>(),
+        [6, 6, 3, 2, 2, 2, 0, 0, 0, 0, 0]
+    );
+    assert_eq!(wizard[3].option_count, Some(134));
+    assert_eq!(wizard[6].option_count, Some(65));
+    assert_eq!(bard[3].option_count, Some(353));
+    assert_eq!(rank(&bard[3]).onward, 9);
+    let third = &wizard[3];
+    let ProgressionSubjectResult::ChoiceOverview {
+        active, sources, ..
+    } = atlas
+        .subject(
+            id(&third.subject),
+            third.visit_scope.as_deref(),
+            ProgressionSubjectRead::ChoiceOverview { paths_only: true },
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(rank(third).timing, "From level 5");
+    assert!(
+        rank(third)
+            .details
+            .iter()
+            .any(|d| d.contains("shared across ranks 1–3"))
+    );
+    assert!(rank(&bard[3]).details.iter().any(|d| d.contains("level 6")));
+    assert_eq!(sources.entries.len(), 2);
+    assert!(sources.entries.iter().all(|e| rank(&e.choice).rank == 3));
+    assert_eq!(active.unwrap().choice.witness, third.witness);
+    let basic = sources
+        .entries
+        .iter()
+        .find(|e| e.choice.option_count == Some(95))
+        .unwrap();
+    assert_eq!(rank(&basic.choice).timing, "Rank-3 slot · Normally level 8");
+    assert_eq!(rank(&atlas.follow(third).anchor.unwrap()), rank(third));
+    let reader = super::super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
+    );
+    let resolve = |link: &ProgressionLinkView, scope: String| {
+        crate::progression::collections::spell_search::resolve(
+            &reader,
+            Some(&atlas_app_model::SpellSearchScope {
+                artifact_generation: atlas.generation.clone(),
+                key: id(&link.subject).to_owned(),
+                visit_scope: scope,
+            }),
+        )
+    };
+    for (link, n) in [
+        (third, 134),
+        (&basic.choice, 95),
+        (&wizard[6], 65),
+        (&bard[3], 353),
+    ] {
+        let scope = link
+            .step
+            .as_ref()
+            .unwrap()
+            .spell
+            .as_ref()
+            .unwrap()
+            .offer_scope
+            .clone()
+            .unwrap();
+        assert_eq!(resolve(link, scope).unwrap().unwrap().keys().len(), n);
+    }
+    for (name, count) in [("Fireball", 1), ("nonexistentxyz", 0)] {
+        let edited = atlas
+            .edit(
+                third.subject.clone(),
+                third.visit_scope.as_deref(),
+                Some(("spell_name", Set, name)),
+            )
+            .unwrap();
+        let anchor = edited.anchor.unwrap();
+        let ProgressionSubjectResult::ChoiceOverview {
+            node,
+            active: Some(current),
+            sources,
+            ..
+        } = atlas
+            .subject(
+                id(&third.subject),
+                edited.visit_scope.as_deref(),
+                ProgressionSubjectRead::ChoiceOverview { paths_only: true },
+            )
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(node.option_count, Some(count));
+        assert_eq!(current.choice.option_count, Some(count));
+        assert_eq!(rank(&current.choice).onward, count);
+        assert!(rank(&current.choice).details.contains(&format!(
+            "Filtered to {count} of 134 candidates by the original link."
+        )));
+        assert_eq!(anchor.step, current.choice.step);
+        assert_eq!(anchor.qualifications, current.choice.qualifications);
+        assert!(
+            anchor
+                .qualifications
+                .iter()
+                .any(|q| q.contains("of 134 candidates"))
+        );
+        assert_eq!(atlas.follow(&anchor).anchor.unwrap(), anchor);
+        let spell = anchor.step.unwrap().spell.unwrap();
+        assert_eq!(spell.structural_count, 134);
+        assert_eq!(
+            resolve(third, spell.offer_scope.unwrap())
+                .unwrap()
+                .unwrap()
+                .keys()
+                .len(),
+            count
+        );
+        assert!(sources.entries.iter().any(|s| s.choice == current.choice));
+        assert!(
+            sources
+                .entries
+                .iter()
+                .any(|s| s.choice.option_count == Some(95) && rank(&s.choice).onward == 2)
+        );
+    }
+    let ProgressionSubjectResult::ChoiceOverview {
+        sources,
+        active: Some(current),
+        ..
+    } = atlas
+        .subject(
+            id(&wizard[6].subject),
+            wizard[6].visit_scope.as_deref(),
+            ProgressionSubjectRead::ChoiceOverview { paths_only: true },
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(rank(&current.choice).onward, 0);
+    assert_eq!(sources.entries, vec![*current]);
+    // Expert Bard (rank 6) and Master Bard (7–8) have no onward
+    // spells at the printed rank. The class can learn lower ranks heightened.
+    for pick in &bard[6..=8] {
+        let ProgressionSubjectResult::ChoiceOverview {
+            sources,
+            active: Some(current),
+            ..
+        } = atlas
+            .subject(
+                id(&pick.subject),
+                pick.visit_scope.as_deref(),
+                ProgressionSubjectRead::ChoiceOverview { paths_only: true },
+            )
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert!(rank(&current.choice).onward > 0);
+        assert_eq!(sources.entries, vec![*current]);
+        assert_eq!(sources.next_offset, None);
+    }
+    let stale = third
+        .visit_scope
+        .as_ref()
+        .unwrap()
+        .replace(r#""graph_rank":3"#, r#""graph_rank":4"#);
+    assert!(resolve(third, stale).is_err());
+    let ProgressionSubjectResult::SpellPaths { options, .. } = atlas
+        .subject(
+            id(&third.subject),
+            third.visit_scope.as_deref(),
+            ProgressionSubjectRead::SpellPaths {
+                offset: 0,
+                list_order: false,
+            },
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    for member in options.entries {
+        let reverse = read(&member.navigation.record_key, Incoming);
+        assert!(
+            reverse
+                .iter()
+                .any(|l| l.step.as_ref().unwrap().pool == third.step.as_ref().unwrap().pool)
+        );
+        assert_eq!(
+            reverse
+                .iter()
+                .filter(|l| rank(l).provider == rank(third).provider)
+                .count(),
+            1
+        );
     }
 }

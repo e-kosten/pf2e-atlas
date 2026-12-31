@@ -165,7 +165,7 @@ fn casting_path(tree: &[ProgressionRequirementView], key: &RecordKey) -> Option<
     .then(|| leaf.path.clone())
 }
 
-fn printed_ranks(
+pub(super) fn printed_ranks(
     reader: &ChoiceProjection<'_>,
     keys: &BTreeSet<RecordKey>,
 ) -> AppServiceResult<BTreeMap<RecordKey, SpellPathRank>> {
@@ -235,14 +235,14 @@ pub(super) fn paths(
     matches_page(reader, visit, offset, Scope::Offer(change), display)
 }
 
-fn matches_page(
-    reader: &ChoiceProjection<'_>,
-    mut visit: Visit<'_>,
-    offset: usize,
-    scope: Scope,
-    display: Display,
-) -> AppServiceResult<ProgressionSubjectResult> {
-    let options = reader.build_options(visit.members())?;
+// Read prerequisites once for the union of the requested ranks. A spell may
+// be relevant to a repertoire and not to a spellbook, even in the same list.
+fn dependents<'a>(
+    reader: &'a ChoiceProjection<'_>,
+    keys: &BTreeSet<RecordKey>,
+    mut apply: impl FnMut(&RecordKey, &RecordKey, &[ProgressionRequirementView]),
+) -> AppServiceResult<page::SelectedPage<'a>> {
+    let options = reader.build_options(keys)?;
     let neighbors = options
         .values()
         .flat_map(|o| o.dependents.iter().cloned())
@@ -255,22 +255,51 @@ fn matches_page(
         },
         &BTreeSet::new(),
     )?;
-    let mut matches = BTreeMap::new();
     for (key, o) in options {
         for target in o.dependents {
-            if target != key
-                && selected
-                    .requirements(&target)
-                    .iter()
-                    .any(|r| relevant(r, &key, scope))
-            {
-                matches
-                    .entry(key.clone())
-                    .or_insert_with(Vec::new)
-                    .push(target);
+            if target != key {
+                apply(&key, &target, selected.requirements(&target));
             }
         }
     }
+    Ok(selected)
+}
+
+pub(super) fn onward(
+    reader: &ChoiceProjection<'_>,
+    keys: &BTreeSet<RecordKey>,
+    changes: &[SpellChange],
+) -> AppServiceResult<Vec<BTreeSet<RecordKey>>> {
+    let mut sets = vec![BTreeSet::new(); changes.len()];
+    dependents(reader, keys, |key, _, requirements| {
+        for (change, matches) in changes.iter().zip(&mut sets) {
+            if requirements
+                .iter()
+                .any(|r| relevant(r, key, Scope::Offer(*change)))
+            {
+                matches.insert(key.clone());
+            }
+        }
+    })?;
+    Ok(sets)
+}
+
+fn matches_page(
+    reader: &ChoiceProjection<'_>,
+    mut visit: Visit<'_>,
+    offset: usize,
+    scope: Scope,
+    display: Display,
+) -> AppServiceResult<ProgressionSubjectResult> {
+    let mut matches = BTreeMap::new();
+    let mut selected = dependents(reader, visit.members(), |key, target, requirements| {
+        if requirements.iter().any(|r| relevant(r, key, scope)) {
+            matches
+                .entry(key.clone())
+                .or_insert_with(Vec::new)
+                .push(target.clone());
+        }
+    })?;
     if matches!(scope, Scope::Tradition) && offset > 0 && offset >= matches.len() {
         return Err(invalid());
     }

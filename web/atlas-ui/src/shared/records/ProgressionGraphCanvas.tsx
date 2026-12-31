@@ -38,7 +38,6 @@ import {
 import type { GraphItem } from "./progressionGraphModel";
 import { GraphRemovalCheck } from "./ProgressionGraphRemoval";
 import "./progressionGraphSchedule.css";
-import { optionSummary } from "./ProgressionRelationship";
 import { CardMenu, QuickAdd } from "./ProgressionGraphEdits";
 import { PaneIconButton } from "../ui/actions/PaneAction";
 import {
@@ -71,7 +70,11 @@ import {
   viewAt,
 } from "./progressionGraphNavigation";
 import { graphSubject } from "./progressionGraphModel";
-import { cardContext, connectionStyles } from "./progressionGraphPresentation";
+import {
+  cardContext,
+  connectionStyles,
+  graphOptionSummary,
+} from "./progressionGraphPresentation";
 import type { GraphOrientation } from "./progressionGraphOrientation";
 import {
   edgeStyle,
@@ -1283,7 +1286,7 @@ function ProgressionCard({
   onFocus?: React.FocusEventHandler<HTMLDivElement>;
 }) {
   const context = cardContext(data);
-  const summary = optionSummary(data.optionCount);
+  const summary = graphOptionSummary(data);
   const descriptionId = useId();
   const hasDirections = graphSubject(data) !== undefined;
   return (

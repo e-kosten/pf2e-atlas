@@ -1,5 +1,6 @@
 export { prepareProgressionGraph } from "./progressionGraphSession";
 import { SpellBrowse } from "./SpellProgression";
+import { GraphSpellFacts } from "./GraphSpellFacts";
 import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import type { ListTarget } from "./ProgressionListLayout";
 import type { GraphJump, JumpBookmark } from "./progressionGraphTransition";
@@ -1059,6 +1060,7 @@ function GraphWorkspace({
     optionSource,
     groups,
   } = inspectorFor(frame);
+  const rank = activeProvider?.choice.step?.spell?.graph;
   const navigation = item.navigation;
   const alreadyReading =
     readerSelection && navigation && sameSelection(navigation, readerSelection);
@@ -1415,6 +1417,7 @@ function GraphWorkspace({
               </div>
             ) : null}
             {optionSource ||
+            rank ||
             qualifications.size > 0 ||
             optionRules?.length ||
             downstream?.related?.length ? (
@@ -1433,15 +1436,29 @@ function GraphWorkspace({
                     )}
                   </div>
                 )}
+                {rank && !graph.ambiguous && (
+                  <>
+                    <div className="progression-graph__meta">{rank.timing}</div>
+                    <Qualifications notes={rank.details} />
+                  </>
+                )}
                 <Qualifications notes={[...qualifications]} />
                 {!graph.ambiguous && (
                   <>
-                    <Qualifications notes={optionRules} />
+                    {!rank && <Qualifications notes={optionRules} />}
                     <ListLinks links={downstream?.related} />
                   </>
                 )}
               </div>
             ) : null}
+            <GraphSpellFacts
+              key={selected}
+              pages={downstream?.outcomePages}
+              incoming={groups.up}
+              item={item}
+              complete={!!downstream && !downstream.pending && !downstream.error}
+              onReference={readReference}
+            />
             <GraphRequirements id={selected} onReference={showReference} />
             {item.kind === "record" && navigation && (
               <ProgressionRecordFacts
@@ -1457,7 +1474,7 @@ function GraphWorkspace({
                 reloadLabel={reloadLabel}
               />
             )}
-            <SourceFacts sections={groups.down} incoming={groups.up} />
+            <SourceFacts sections={groups.down} />
             <GraphSources item={item} />
             {(["up", "down"] as const).map((direction) => {
               const inspection = direction === "up" ? upstream : downstream;

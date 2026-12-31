@@ -280,6 +280,7 @@ pub(super) fn collection(
             return Err(AppServiceError::invalid_request("Unknown spell source."));
         };
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
+            graph: None,
             access_qualification: None,
             schedule_track,
             picks: quantity,

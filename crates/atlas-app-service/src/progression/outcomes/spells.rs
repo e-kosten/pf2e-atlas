@@ -18,6 +18,7 @@ pub(in crate::progression) fn place(
     retrieval: &AtlasRetrievalService,
     provider: &RecordKey,
     result: &mut ProgressionResult,
+    graph: bool,
 ) -> AppServiceResult<()> {
     let page = match result {
         ProgressionResult::Graph {
@@ -45,6 +46,19 @@ pub(in crate::progression) fn place(
             continue;
         };
         let mut placement = classify(spell);
+        // The first Graph page carries all of the rank choices. Later effect
+        // pages must not reintroduce individual acquisition occurrences.
+        if graph
+            && match spell.effect {
+                Benefit::Rule { rule } => rule.is_list_pick(),
+                Benefit::SpellbookCantrips { .. }
+                | Benefit::RepertoireCantrips { .. }
+                | Benefit::InnateCantrip { .. } => true,
+                _ => false,
+            }
+        {
+            placement = Place::ReferenceOnly;
+        }
         if let Place::IndependentLearning { activity, .. } = &mut placement {
             let reference = match &learning {
                 Some(loaded) => loaded,

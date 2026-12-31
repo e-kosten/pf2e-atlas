@@ -54,7 +54,6 @@ import {
 const defaultResults: ProgressionResults = { text: "", category: "skills" };
 const defaultBookmark: FinderBookmark = { scroll: 0 };
 type ResultsBookmark = {
-  graph: boolean;
   criteria: ProgressionResults;
   bookmark: FinderBookmark;
 };
@@ -141,17 +140,13 @@ export function ProgressionPage() {
     );
   }, [client, finderOpen, generation, resultsVisit, router, tabId]);
   const getBookmark = (criteria: ProgressionResults) => {
-    const restore = (saved: ResultsBookmark): FinderBookmark =>
-      saved.graph === graph || !criteria.text
-        ? saved.bookmark
-        : { ...saved.bookmark, scroll: 0, changedMode: true };
     const local = client.getQueryData<ResultsBookmark>(resultsBookmarkKey);
-    if (local && sameResults(criteria, local.criteria)) return restore(local);
+    if (local && sameResults(criteria, local.criteria)) return local.bookmark;
     if (resultsOrigin && sameResults(criteria, resultsOrigin.results)) {
       const origin = client.getQueryData<ResultsBookmark>(
         bookmarkKey(resultsOrigin.visit),
       );
-      if (origin && sameResults(criteria, origin.criteria)) return restore(origin);
+      if (origin && sameResults(criteria, origin.criteria)) return origin.bookmark;
     }
     return defaultBookmark;
   };
@@ -163,7 +158,7 @@ export function ProgressionPage() {
         ...progressionVisitQueryOptions,
         queryKey: resultsBookmarkKey,
       })
-      .setData({ criteria, bookmark, graph });
+      .setData({ criteria, bookmark });
   };
   const replaceResults = useCallback(
     (criteria: ProgressionResults) =>

@@ -3,6 +3,7 @@
 mod catalog;
 mod levels;
 mod offers;
+mod ranks;
 pub(crate) mod slots;
 pub(super) use offers::{RecordOffers, member_origin};
 pub(crate) mod spell_search;
@@ -73,6 +74,9 @@ pub(super) fn key(text: &str) -> AppServiceResult<Option<PoolKey>> {
 struct Route {
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     spells: spells::Filters,
+    /// Rank browse is part of the checked source, separate from editable filters.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    graph_rank: Option<u8>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     positive: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -345,6 +349,9 @@ impl<'a> Visit<'a> {
             choice,
             return_choice,
         };
+        if let Some(rank) = visit.route.graph_rank {
+            visit.bind_rank(reader, rank)?;
+        }
         visit.filter(maximum, exact)?;
         visit.spell_filters(reader, None)?;
         if visit.route.general_only {
@@ -430,10 +437,9 @@ impl<'a> Visit<'a> {
             link.visit_scope = self.address().scope(self.key)?;
             if !self.route.spells.is_empty() {
                 link.option_count = Some(self.members().len());
-                link.qualifications.push(format!(
-                    "Filtered to {} of {} candidates by the original link.",
+                link.qualifications.push(spells::filter_note(
                     self.members().len(),
-                    self.domain().len()
+                    self.domain().len(),
                 ));
             }
             return Ok(link);
@@ -520,6 +526,9 @@ impl<'a> Visit<'a> {
         offset: usize,
         active_only: bool,
     ) -> AppServiceResult<ProgressionChoiceSourcesView> {
+        if let Some(rank) = self.route.graph_rank {
+            return self.rank_sources(reader, rank, offset, active_only);
+        }
         let entries = self
             .collection
             .offers
@@ -902,12 +911,18 @@ pub(super) fn describe(
             {
                 // The card names the destination, not the action that opened it.
                 // The step keeps the full source budget and structural domain.
+                if visit.route.graph_rank.is_some() {
+                    let source = visit.chosen_source(reader)?.ok_or_else(invalid)?.choice;
+                    anchor.step = source.step;
+                    anchor.qualifications = source.qualifications;
+                } else {
+                    anchor.qualifications.splice(
+                        0..0,
+                        spells::source_notes(offer, visit.route.member.as_ref()),
+                    );
+                }
                 anchor.title = catalog::title(reader, &key)?;
                 anchor.option_count = ctx.option_count;
-                anchor.qualifications.splice(
-                    0..0,
-                    spells::source_notes(offer, visit.route.member.as_ref()),
-                );
             }
             if let PoolKey::Class(owner) = &key
                 && visit.active.is_none()
