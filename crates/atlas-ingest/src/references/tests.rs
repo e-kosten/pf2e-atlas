@@ -451,8 +451,14 @@ fn source_free_publication_reuses_actual_record_and_preserves_attribution() {
         license: "CUP".into(),
         scope: ReferenceGrantScope::DescriptiveReferences,
     };
-    assert_eq!(language.permission.body_grants, [functional.clone()]);
-    assert_eq!(language.permission.label_grants, [descriptive.clone()]);
+    assert_eq!(
+        language.permission.body_grants,
+        std::slice::from_ref(&functional)
+    );
+    assert_eq!(
+        language.permission.label_grants,
+        std::slice::from_ref(&descriptive)
+    );
     let shadowtongue = fixture.entry("language:shadowtongue");
     assert!(shadowtongue.permission.body_grants.contains(&functional));
     assert!(shadowtongue.permission.body_grants.contains(&descriptive));
