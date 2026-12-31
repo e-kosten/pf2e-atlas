@@ -21,6 +21,13 @@ fn cursor(
     index: usize,
     link: &ProgressionLinkView,
 ) -> Option<String> {
+    if side == 0
+        && let ProgressionSubject::Choice { key } = &link.subject
+        && link.visit_scope.is_some()
+        && atlas_record::progression::decisions::spell_source(f.key, key)
+    {
+        return Some(format!("v2/{}/{}/{index}", f.generation, f.key));
+    }
     if !matches!(link.subject, ProgressionSubject::Requirement { .. })
         || link.visit_scope.is_none()
         || link.step.as_ref().and_then(|s| s.spell.as_ref()).is_none()
@@ -78,6 +85,13 @@ pub(super) fn follow(
     if token.len() > 512 || options.direction != Direction::Overview {
         return invalid();
     }
+    let (base, hop) = if token.starts_with("v2/")
+        && let Some((base, member)) = token.split_once('#')
+    {
+        (base, Some(member))
+    } else {
+        (token, None)
+    };
     let Some(link) = links(&view.result)
         .into_iter()
         .enumerate()
@@ -85,12 +99,57 @@ pub(super) fn follow(
             items
                 .iter()
                 .enumerate()
-                .find_map(|(i, l)| (cursor(f, side, i, l).as_deref() == Some(token)).then_some(l))
+                .find_map(|(i, l)| (cursor(f, side, i, l).as_deref() == Some(base)).then_some(l))
         })
     else {
         return invalid();
     };
-    let ProgressionSubject::Requirement { key } = &link.subject else {
+    let nested;
+    let mut link = link;
+    if let ProgressionSubject::Choice { key } = &link.subject {
+        if options.spell_name.is_some()
+            || options.spell_rank.is_some()
+            || options.spell_trait.is_some()
+            || options.spell_rarity.is_some()
+        {
+            return invalid();
+        }
+        if let Some(member) = hop {
+            let request = ProgressionSubjectRequest {
+                artifact_generation: f.generation.into(),
+                key: key.clone(),
+                visit_scope: link.visit_scope.clone(),
+                read: Read::ChoiceMembers {
+                    members: vec![member.to_owned()],
+                },
+            };
+            let response = match app_result(
+                service.progression_subject(request, &ReadExecutionContext::uncancellable()),
+                f.json,
+            )? {
+                ControlFlow::Continue(v) => v,
+                ControlFlow::Break(exit) => return Ok(exit),
+            };
+            let ResultView::ChoiceMembers { page, .. } = response.result else {
+                return invalid();
+            };
+            let [entry] = page.entries.as_slice() else {
+                return invalid();
+            };
+            if entry.navigation.record_key != member {
+                return invalid();
+            }
+            let mut onward=entry.facts.iter().filter(|l|matches!(&l.subject,ProgressionSubject::Choice{key} if atlas_record::progression::decisions::spell_source(f.key,key)));
+            let (Some(next), None) = (onward.next(), onward.next()) else {
+                return invalid();
+            };
+            nested = next.clone();
+            link = &nested;
+        }
+    }
+    let (ProgressionSubject::Requirement { key } | ProgressionSubject::Choice { key }) =
+        &link.subject
+    else {
         return invalid();
     };
     let mut scope = link.visit_scope.clone();
@@ -161,9 +220,27 @@ pub(super) fn follow(
         args.extend([format!("--offset={offset}"), "--".into(), f.key.into()]);
         Some(args)
     });
+    let follow_member = |entry: &atlas_app_model::ProgressionAccessEntryView| {
+        if hop.is_some() || !token.starts_with("v2/") || !entry.facts.iter().any(|l|matches!(&l.subject,ProgressionSubject::Choice{key} if atlas_record::progression::decisions::spell_source(f.key,key))){return None}
+        let mut command = args(f, &format!("{token}#{}", entry.navigation.record_key))?;
+        command.extend(["--".into(), f.key.into()]);
+        Some(command)
+    };
     if f.json {
         let mut value = json!(response);
         value["offer"] = json!(link);
+        if let Some(page) = page {
+            let field = if options.offset.is_some() {
+                "page"
+            } else {
+                "options"
+            };
+            for (i, entry) in page.entries.iter().enumerate() {
+                if let Some(command) = follow_member(entry) {
+                    value["result"][field]["entries"][i]["open_args"] = json!(command);
+                }
+            }
+        }
         super::super::navigation::bind_nested(&mut value, f.generation);
         if let Some(args) = more {
             value["next_args"] = json!(args)
@@ -191,6 +268,9 @@ pub(super) fn follow(
                     2,
                     &format!("{} [{}]", entry.title, entry.navigation.record_key),
                 );
+                if let Some(command) = follow_member(entry) {
+                    line(4, &shell_command(&command));
+                }
                 for note in &entry.qualifications {
                     line(4, note)
                 }

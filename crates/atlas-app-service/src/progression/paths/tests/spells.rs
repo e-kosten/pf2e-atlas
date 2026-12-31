@@ -970,7 +970,19 @@ fn graph_rank_visits_preserve_the_source_and_learning_rank() {
             panic!()
         };
         assert!(rank(&current.choice).onward > 0);
-        assert_eq!(sources.entries, vec![*current]);
+        assert!(sources.entries.contains(current.as_ref()));
+        assert!(
+            sources
+                .entries
+                .iter()
+                .any(|s| s.provider.label == "Psychic Spellcasting")
+        );
+        assert!(
+            sources
+                .entries
+                .iter()
+                .all(|s| rank(&s.choice).rank == rank(pick).rank && rank(&s.choice).onward > 0)
+        );
         assert_eq!(sources.next_offset, None);
     }
     let stale = third
@@ -1007,4 +1019,62 @@ fn graph_rank_visits_preserve_the_source_and_learning_rank() {
             1
         );
     }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn divine_access_uses_the_prior_mystery_and_never_reuses_a_worship_offer() {
+    use ProgressionSubjectRead::ChoiceMembers;
+    let atlas = Atlas::open();
+    let access = "classfeatures:iwAzV1IlQ2pMHQoB";
+    let mystery = "classfeatures:GTSvbFb36InvuH0w";
+    let moloch = "deities:g1VxllMjs2YRIJAm";
+    let choices = list(&atlas, access).choices.clone();
+    let root = choices
+        .iter()
+        .find(|l| matches!(&l.subject,ProgressionSubject::Choice{key} if key=="oracle-mystery"))
+        .unwrap();
+    assert!(
+        !choices
+            .iter()
+            .any(|l| matches!(&l.subject,ProgressionSubject::Choice{key} if key=="deity"))
+    );
+    let ProgressionSubjectResult::ChoiceMembers { page, .. } = atlas
+        .subject(
+            "oracle-mystery",
+            root.visit_scope.as_deref(),
+            ChoiceMembers {
+                members: vec![mystery.into()],
+            },
+        )
+        .unwrap()
+    else {
+        panic!()
+    };
+    let next = page.entries[0]
+        .facts
+        .iter()
+        .find(|l| matches!(&l.subject,ProgressionSubject::Choice{key} if key=="deity"))
+        .unwrap();
+    let scope = next.visit_scope.as_deref().unwrap();
+    let read = |value: &str| {
+        atlas.subject(
+            "deity",
+            Some(value),
+            ChoiceMembers {
+                members: vec![moloch.into()],
+            },
+        )
+    };
+    let ProgressionSubjectResult::ChoiceMembers { page, .. } = read(scope).unwrap() else {
+        panic!()
+    };
+    assert!(
+        page.entries[0]
+            .qualifications
+            .iter()
+            .any(|t| t.contains("fire"))
+    );
+    assert!(read(&scope.replace(mystery, access)).is_err());
+    assert!(read(&scope.replace(access, mystery)).is_err());
 }

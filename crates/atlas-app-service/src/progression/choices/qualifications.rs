@@ -304,6 +304,9 @@ pub(in crate::progression) fn qualifications(
 /// Source instructions apply to the whole pick in either direction.
 pub(super) fn local_instruction(provider: &RecordKey) -> &'static str {
     match provider.to_string().as_str() {
+        "classfeatures:AHMjKkIx21AoMc9W" => {
+            "Attune to 2 apparitions, 3 at level 7 and 4 at level 15. Choose one of them as primary."
+        }
         "feats-srd:Ekk2iEYMAXYT3EK2" => "Choose one 7th-rank innate spell to cast once per day.",
         "feats-srd:Dq4JSejEdCzGNeTc" => {
             "Choose a school and gain its cantrip as an innate arcane spell at will."

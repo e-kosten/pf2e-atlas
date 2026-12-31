@@ -186,6 +186,18 @@ impl ChoiceScope {
         Ok(scope)
     }
     fn matches(&self, catalog: &BuildCatalog, r: &BuildRoute, member: &RecordKey) -> bool {
+        if r.decision.mode == Terms::SpellSource {
+            if self.fact.is_some() || !r.candidates.contains(member) {
+                return false;
+            }
+            return match (self.choice, self.prior.as_ref()) {
+                (BuildChoice::Mystery, None) => true,
+                (BuildChoice::Deity, Some(mystery)) => {
+                    spell_overlap(catalog, &r.provider, mystery, member).is_some()
+                }
+                _ => false,
+            };
+        }
         if let Some(deity) = &self.prior
             && (self.choice != BuildChoice::Cause
                 || self.fact.is_some()
@@ -252,6 +264,37 @@ impl ChoiceScope {
         Ok(active)
     }
 }
+/// Rejoin the exact parent and selected member in the admitted generation.
+fn spell_overlap(
+    catalog: &BuildCatalog,
+    provider: &RecordKey,
+    mystery: &RecordKey,
+    deity: &RecordKey,
+) -> Option<(String, bool)> {
+    use atlas_record::progression::decisions::FaithKind;
+    if !catalog.from_provider(provider).any(|r| {
+        r.decision.mode == Terms::SpellSource
+            && r.decision.choice == Some(BuildChoice::Mystery)
+            && r.candidates.contains(mystery)
+    }) {
+        return None;
+    }
+    let parent = &catalog.members.get(mystery)?.spell_domains;
+    let source = catalog.members.get(deity)?;
+    let uncertain = source.faith.as_ref()?.kind != FaithKind::Deity;
+    [
+        (false, &source.spell_domains),
+        (true, &source.alternate_spell_domains),
+    ]
+    .into_iter()
+    .find_map(|(alt, domains)| {
+        parent
+            .iter()
+            .find(|d| domains.contains(d))
+            .map(|d| (d.clone(), alt || uncertain))
+    })
+}
+
 pub(super) fn providers(
     retrieval: &ChoiceProjection<'_>,
     scope: &ChoiceScope,
@@ -313,6 +356,12 @@ pub(super) fn labels(route: &BuildRoute) -> Vec<String> {
         Patron => "Choose a deity or pantheon for this path.",
         Devotion | Champion if route.provider.pack().as_str() == "feats-srd" => {
             "Choose only if you don’t already follow a deity."
+        }
+        SpellSource if route.decision.choice == Some(BuildChoice::Mystery) => {
+            "Use your existing mystery to find deities with a shared domain."
+        }
+        SpellSource => {
+            "Select up to 3 cleric spells from one source. Add them to your list now and to your repertoire when their ranks become available. No worship or other deity benefits."
         }
         ExistingDeity => {
             "If you already follow a deity, choose a cause compatible with your sanctification. Gain its edicts and anathema only."
@@ -584,10 +633,12 @@ pub(super) fn subject(
             let mut qualifications = vec![];
             if let Some(deity) = &scope.prior {
                 let names = record_summaries(retrieval, [deity])?;
-                qualifications.push(format!(
-                    "Causes available with {}.",
-                    record_title(names.get(deity).ok_or_else(invalid)?)
-                ));
+                let name = record_title(names.get(deity).ok_or_else(invalid)?);
+                qualifications.push(if scope.choice == BuildChoice::Deity {
+                    format!("Deities sharing a domain with {name}.")
+                } else {
+                    format!("Causes available with {name}.")
+                });
             }
             if let Some(member) = &scope.member {
                 let summaries = record_summaries(retrieval, [member])?;
@@ -742,6 +793,13 @@ fn candidate_page(
                     qualifications.push(note);
                 }
             }
+        }
+        if route.decision.mode == Terms::SpellSource
+            && let Some(prior) = scope.and_then(|s| s.prior.as_ref())
+        {
+            let (domain, check) =
+                spell_overlap(catalog, provider, prior, &key).ok_or_else(invalid)?;
+            qualifications.push(if check{format!("Shared domain · {domain}. Confirm whether this source or alternate domain qualifies.")}else{format!("Shared domain · {domain}")});
         }
         if let Some(tier) = catalog.members.get(&key).and_then(|m| m.tactic_tier)
             && tier > 0
@@ -964,6 +1022,19 @@ pub(super) fn attach_spell_offers(
     let offers = RecordOffers::load(&reader, PoolQuery::Record(key))?;
     let spell = |link: &ProgressionLinkView| link.step.as_ref().is_some_and(|s| s.spell.is_some());
     if let Some(links) = outgoing {
+        // A dependent spell route starts at the prior choice. Replay the
+        // same destinations as the browser, never an unbound deity list.
+        for (choice, routes) in totals::destinations(&reader.catalog, key, None, None).shared {
+            for route in routes
+                .into_iter()
+                .filter(|r| r.decision.mode == Terms::SpellSource)
+            {
+                let scope = ChoiceScope::offered(&reader.catalog, route, choice);
+                let mut next = link(&scope, Some(route), Some(route.candidates.len()))?;
+                next.step = Some(scope.step(&reader.catalog, route, &reader.answers)?);
+                links.push(next);
+            }
+        }
         links.extend(
             offers
                 .forward(&reader, key, None)?

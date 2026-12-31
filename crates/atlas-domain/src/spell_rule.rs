@@ -29,7 +29,7 @@ terms!(SpellRank {
 });
 terms!(SpellTrigger {
     Acquisition, Level, NewRank, OrdinarySlot, LevelWithLearning, LearningSuccess,
-    DailyPreparations, Retraining, Attunement, Cast, FirstFocus, Recovery, Substitution { minutes: u8 }
+    DailyPreparations, Retraining, Attunement, Dispersal, Cast, FirstFocus, Recovery, Substitution { minutes: u8 }
 });
 terms!(SpellDuration {
     Lasting,
@@ -89,7 +89,9 @@ terms!(SpellLimit {
     SameRankIncludingCantrip, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
     TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, PriorSelection,
     SignatureVersions, SameRankInputs { maximum_increase: u8 }, OneSlotOnly,
-    FocusCap { maximum: u8 }, RequiresAttunement, Disputed
+    FocusCap { maximum: u8 }, RequiresAttunement, PrimaryApparition, PsiRecovery, AttunedSignature, MysteryGift, InitialRevelation,
+    AdvancedRevelation, GreaterRevelation, DivineAccess, FontPermission, MysterySlot,
+    DomainSpell, AdvancedDomain, ApparitionSlot, Disputed
 });
 
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -111,7 +113,7 @@ pub struct SpellRule {
 }
 
 impl SpellRule {
-    /// A bard can learn a heightened version at the new slot rank.
+    /// A spontaneous caster can learn a heightened version at the new slot rank.
     pub fn candidate_rank(self) -> SpellRank {
         if self.trigger == SpellTrigger::OrdinarySlot
             && let SpellRank::Exact { rank } = self.learned_rank

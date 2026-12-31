@@ -43,7 +43,7 @@ pub(crate) fn summary(
     let spell = receipt.spell?;
     let mut notes = Vec::new();
     let base = target.and_then(super::super::spell_rank);
-    let mut ranked = |label: &str, listed: u8| {
+    let ranked = |notes: &mut Vec<String>, label: &str, listed: u8| {
         if let Some(printed) = base
             && printed != listed
         {
@@ -77,9 +77,27 @@ pub(crate) fn summary(
                         _ => "Curriculum cantrip".into(),
                     }
                 }
-                Repertoire => ranked("Add to repertoire", 1),
-                Innate => ranked("Arcane innate spell · once per day", 2),
+                Repertoire => {
+                    let title = match rule.limit {
+                        AttunedSignature => {
+                            notes.push("While attuned, this is a signature spell. Dispersal removes this source.".into());
+                            "Apparition repertoire"
+                        }
+                        MysteryGift => "Mystery spell",
+                        _ => "Add to repertoire",
+                    };
+                    match rule.learned_rank {
+                        Cantrip => format!("{title} · Cantrip"),
+                        Exact { rank } => ranked(&mut notes, title, rank),
+                        _ => title.into(),
+                    }
+                }
+                Innate => ranked(&mut notes, "Arcane innate spell · once per day", 2),
                 Focus => match rule.limit {
+                    PrimaryApparition => "Vessel spell · While this apparition is primary".into(),
+                    InitialRevelation => "Initial revelation spell".into(),
+                    AdvancedRevelation => "Requires Advanced Revelation".into(),
+                    GreaterRevelation => "Requires Greater Revelation".into(),
                     AdvancedSchool => "Requires Advanced School Spell".into(),
                     InitialSchool => "Initial school spell".into(),
                     ProtectedCantrip => "Composition cantrip".into(),
@@ -88,7 +106,7 @@ pub(crate) fn summary(
                 _ => "Spell benefit".into(),
             }
         }
-        SpellBenefit::ClericList { rank } => ranked("Cleric spell list", rank),
+        SpellBenefit::ClericList { rank } => ranked(&mut notes, "Cleric spell list", rank),
         SpellBenefit::Devotion { requires_font } => {
             if let Some(font) = requires_font {
                 let font = match font {
@@ -108,7 +126,7 @@ pub(crate) fn summary(
             master_arcana,
             legendary_arcana,
         } => {
-            let label = ranked("Arcane innate spell at will", rank);
+            let label = ranked(&mut notes, "Arcane innate spell at will", rank);
             notes.push(format!(
                 "Rank {master_arcana} if you’re a master in Arcana, or rank {legendary_arcana} if you’re legendary."
             ));
@@ -124,7 +142,7 @@ pub(crate) fn summary(
             };
             format!("{role} psi cantrip")
         }
-        SpellBenefit::Repertoire { rank } => ranked("Psychic repertoire", rank),
+        SpellBenefit::Repertoire { rank } => ranked(&mut notes, "Psychic repertoire", rank),
     };
     Some((label, notes))
 }

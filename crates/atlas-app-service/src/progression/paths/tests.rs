@@ -345,8 +345,13 @@ fn audit_path_visits() {
     let spells = atlas.offers("feats-srd:oQ6EZRFXbHWCx08C", None);
     let cantrips = spells
         .iter()
-        .find(|p| p.title == "Arcane spells" && p.option_count == Some(50))
-        .unwrap();
+        .find(|p| {
+            p.step
+                .as_ref()
+                .and_then(|s| s.spell.as_ref())
+                .is_some_and(|s| s.structural_count == 50)
+        })
+        .unwrap_or_else(|| panic!("{spells:?}"));
     let (_, options) = open(cantrips);
     assert_eq!(options.entries.len(), 50);
     let ProgressionSubjectResult::Overview { node, .. } = atlas
@@ -359,7 +364,20 @@ fn audit_path_visits() {
     else {
         unreachable!()
     };
-    assert!(node.spell_search.is_some());
+    // This visit is already scoped to the dedication. Search belongs to the offer.
+    assert!(node.spell_search.is_none());
+    assert!(
+        cantrips
+            .step
+            .as_ref()
+            .unwrap()
+            .spell
+            .as_ref()
+            .unwrap()
+            .offer_scope
+            .is_some()
+    );
+    let general = atlas.offers("classes:RwjIZzIxzPpUglnK", None);
     for choice in [
         BuildChoice::Deity,
         BuildChoice::Lesson,

@@ -59,7 +59,8 @@ fn purpose(d: &Decision) -> Terms {
         | Specialization | Devout | Multiclass | GoblinHeritage | Synergy | Skill | Lineage
         | Dedication | Kashrishi | Spellshape | Wizard | Evolution | Literal | Armor | Fury
         | InstinctAbility | Monk | Kinetic | Surki | AirImpulse | WaterImpulse | FireImpulse
-        | EarthImpulse | MetalImpulse | WoodImpulse | ExpandedTactics | HigherTactics => d.mode,
+        | EarthImpulse | MetalImpulse | WoodImpulse | ExpandedTactics | HigherTactics
+        | SpellSource => d.mode,
     }
 }
 

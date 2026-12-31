@@ -103,7 +103,14 @@ impl SpellTarget {
                         }
                 }
                 atlas_domain::SpellChange::Repertoire => {
-                    !self.focus && !self.cantrip && self.rank == 1
+                    !self.focus
+                        && match rule.learned_rank {
+                            atlas_domain::SpellRank::Cantrip => self.cantrip,
+                            atlas_domain::SpellRank::Exact { rank } => {
+                                !self.cantrip && self.rank == rank
+                            }
+                            _ => false,
+                        }
                 }
                 atlas_domain::SpellChange::Innate => !self.focus && !self.cantrip && self.rank == 2,
                 _ => false,

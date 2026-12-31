@@ -19,23 +19,45 @@ pub(super) mod sources;
 pub(super) const DECLARATIONS: &str = include_str!("spell_advancement/sources.json");
 mod benefits;
 impl SpellAdvancementPreparation {
-    /// The generic repertoire feature contains localization keys shared by
-    /// several classes. Only the four English Bard passages support this rule.
+    /// Each class resolves the same localization keys to different acquisition terms.
     pub fn verify_repertoire<'a>(
         mut lookup: impl FnMut(&str) -> Option<&'a str>,
     ) -> Result<(), String> {
         use sha2::{Digest, Sha256};
-        let mut digest = Sha256::new();
-        for part in ["PartOne", "PartTwo", "PartThree", "SpellSwapping"] {
-            let key = format!("PF2E.SpecificRule.ClassFeatures.SpellRepertoire.bard.{part}");
-            digest.update(
-                lookup(&key).ok_or_else(|| format!("Missing Bard repertoire evidence at {key}"))?,
-            );
-        }
-        if format!("{:x}", digest.finalize())
-            != "98bc678ad00d325e2a2e1167516c6c0ff05af646f5fac419efaa4902279fe655"
-        {
-            return Err("Bard repertoire wording changed. Review the spell declarations.".into());
+        for (class, expected) in [
+            (
+                "bard",
+                "98bc678ad00d325e2a2e1167516c6c0ff05af646f5fac419efaa4902279fe655",
+            ),
+            (
+                "oracle",
+                "ff69ef3a57af2373f45b23f9a8d8806eb544f68573ef88c2ac9c2d21b9efae51",
+            ),
+            (
+                "psychic",
+                "492043762e33c7a437f4ff10f1ba8531eee7b40c8e0e404eaa5aeacbf1024309",
+            ),
+            (
+                "sorcerer",
+                "816c761b20c6653c00956c1e215f2c5b25f4ad4751a601f48ecdcc8c056b9abc",
+            ),
+            (
+                "summoner",
+                "956ee46f6b8264f42e24bcb51e36c6f36362cde36ad1724b3616dcec6a7ba486",
+            ),
+        ] {
+            let mut digest = Sha256::new();
+            for part in ["PartOne", "PartTwo", "PartThree", "SpellSwapping"] {
+                let key = format!("PF2E.SpecificRule.ClassFeatures.SpellRepertoire.{class}.{part}");
+                digest.update(
+                    lookup(&key).ok_or_else(|| format!("Missing repertoire evidence at {key}"))?,
+                );
+            }
+            if format!("{:x}", digest.finalize()) != expected {
+                return Err(format!(
+                    "Changed {class} repertoire wording. Review the spell declarations."
+                ));
+            }
         }
         Ok(())
     }
@@ -62,15 +84,7 @@ impl SpellAdvancementPreparation {
         if rule.spells.is_empty() && rule.curriculum.is_empty() {
             return None;
         }
-        match rule.origin() {
-            atlas_domain::SpellOrigin::Class {
-                tradition: SpellTradition::Arcane,
-            } => Some("Wizard"),
-            atlas_domain::SpellOrigin::Class {
-                tradition: SpellTradition::Occult,
-            } => Some("Bard"),
-            _ => None,
-        }
+        rule.class_name.as_deref()
     }
     pub fn named(
         &self,

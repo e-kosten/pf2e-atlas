@@ -77,6 +77,7 @@ pub enum Terms {
     ExpandedTactics,
     HigherTactics,
     SchoolMembership,
+    SpellSource,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -120,6 +121,17 @@ pub fn literal_candidates(key: &RecordKey) -> Option<&'static BTreeMap<RecordKey
         .get(&key.to_string())
         .map(|d| &d.targets)
         .filter(|t| !t.is_empty())
+}
+
+/// The CLI may replay only a spell-specific decision on a verified overview.
+pub fn spell_source(provider: &str, choice: &str) -> bool {
+    CATALOG.as_ref().is_ok_and(|catalog| {
+        catalog.get(provider).is_some_and(|d| {
+            d.routes
+                .iter()
+                .any(|r| r.mode == Terms::SpellSource && r.choice.is_some_and(|c| c.id() == choice))
+        })
+    })
 }
 
 #[derive(Default)]
@@ -195,6 +207,11 @@ pub struct Member {
     pub families: Vec<BuildChoice>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub faith: Option<Faith>,
+    /// Structured evidence for dependent spell offers only.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub spell_domains: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternate_spell_domains: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sanctity: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -242,6 +259,22 @@ pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
                 .and_then(|s| s.what.as_value())
                 .map(Vec::as_slice)
                 .unwrap_or_default();
+            let domains = |values: Option<
+                &[atlas_foundry_model::generated::DeitySystemSourceDomainsAlternateEntry],
+            >| {
+                values
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|value| {
+                        serde_json::to_value(value)
+                            .ok()?
+                            .as_str()
+                            .map(str::to_owned)
+                    })
+                    .collect()
+            };
+            data.spell_domains = domains(item.deity_domains_primary().value());
+            data.alternate_spell_domains = domains(item.deity_domains_alternate().value());
             data.families.push(BuildChoice::Deity);
             data.faith = Some(Faith {
                 kind,
@@ -314,6 +347,11 @@ pub fn member(rules: &RuleInputs<'_>) -> Option<Member> {
                 {
                     data.families.push(c);
                 }
+            }
+            if data.families.contains(&BuildChoice::Mystery)
+                && let Some(row) = super::spell_advancement::sources::source(rules.record().key())
+            {
+                data.spell_domains.clone_from(&row.domains);
             }
             data.armor_modification = tags.iter().any(|s| s == "armor-innovation-modification");
             if data.families.is_empty() && !data.armor_modification {

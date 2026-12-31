@@ -142,7 +142,10 @@ pub fn supports(
     let Some(choice) = route.choice else {
         return false;
     };
-    if !target.permits(choice) || target.member().is_some_and(|member| member != key) {
+    if route.mode == Terms::SpellSource
+        || !target.permits(choice)
+        || target.member().is_some_and(|member| member != key)
+    {
         return false;
     }
     let Some(data) = data.filter(|data| data.families.contains(&choice)) else {

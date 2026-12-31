@@ -276,6 +276,7 @@ pub fn advancement(provider: Option<u8>, effect: &Advancement) -> OutcomeTiming 
                 | Substitution { .. }
                 | Cast
                 | Attunement
+                | Dispersal
                 | LearningSuccess
                 | FirstFocus
                 | Recovery

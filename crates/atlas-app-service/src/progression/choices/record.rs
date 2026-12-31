@@ -152,6 +152,13 @@ impl RecordChoices<'_> {
                 notes.push("Gain this cause’s edicts and anathema only.".into());
             } else {
                 notes.extend(labels(route));
+                if route.decision.mode == Terms::SpellSource
+                    && let Some(prior) = scope.and_then(|s| s.prior.as_ref())
+                    && let Some((domain, check)) =
+                        spell_overlap(&retrieval.catalog, &route.provider, prior, self.key)
+                {
+                    notes.push(if check{format!("Shared domain · {domain}. Confirm whether this source or alternate domain qualifies.")}else{format!("Shared domain · {domain}")});
+                }
             }
         }
         Ok(notes)
@@ -182,7 +189,11 @@ impl RecordChoices<'_> {
         }
         let initial = matches!(mode, Some(Terms::AdditionalMuse | Terms::AdditionalOrder));
         let decisions = ordinary && catalog.from_provider(key).any(|r| !r.candidates.is_empty());
-        if initial || decisions || selected.is_some_and(|r| r.decision.mode == Terms::Champion) {
+        if initial
+            || decisions
+            || selected
+                .is_some_and(|r| matches!(r.decision.mode, Terms::Champion | Terms::SpellSource))
+        {
             let dest = self.destinations(offers)?;
             if let Some(choice) = &dest.continuation {
                 view.choices.push(choice.link(catalog, counts)?);

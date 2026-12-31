@@ -225,6 +225,13 @@ def expected(owner, review, minds, system, index):
                 yield dict(field=DESCRIPTION, target=target, proposed="book", listed=rank,
                            picks=2 if rank == 1 else 1, level=max(1, 2 * rank - 1), conditions=kind)
         for number, target in enumerate(source.get("spells", [])):
+            if kind in ("apparition", "mystery"):
+                focus = number >= (10 if kind == "apparition" else 4)
+                rank = source["printed_ranks"][number]
+                level = (1 if kind == "apparition" else (1, 6, 12)[number-4]) if focus else max(1, rank*2-1)
+                yield dict(field=DESCRIPTION, target=target, proposed=kind + ("_focus" if focus else "_repertoire"),
+                           conditions=kind, level=level, listed=rank)
+                continue
             role = {"muse": "muse_repertoire", "innate": "innate"}.get(kind, "focus")
             advanced = kind == "runelord" or (number and kind not in ("composition", "innate", "muse"))
             yield dict(field=DESCRIPTION, target=target, proposed=role, conditions=kind,
@@ -280,6 +287,16 @@ def psychic_guard(condition):
 def compatible(event, receipt):
     kind = event["proposed"]
     benefit = receipt["benefit"] or {}
+    if kind.startswith(("mystery_", "apparition_")):
+        rule = benefit.get("rule", {})
+        listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
+        return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
+                and receipt["timing"]["earliest_level"] == event["level"]
+                and receipt["role"] == "automatic" and benefit.get("kind") == "rule"
+                and rule.get("listed_rank") == listed
+                and rule.get("duration", {}).get("kind") ==
+                ("while_attuned" if kind.startswith("apparition_") else "lasting")
+                and rule.get("change", {}).get("kind") == kind.split("_")[1])
     if kind in ("book", "muse_repertoire", "innate", "focus"):
         rule = benefit.get("rule", {})
         rank = rule.get("listed_rank", {})
@@ -440,6 +457,10 @@ def acceptance(report):
                     ("book", "muse_repertoire", "focus", "innate"))
     if named != {"book": 550, "muse_repertoire": 6, "focus": 48, "innate": 2}:
         problems.append(["spell_sources", dict(named)])
+    for role, total in {"mystery_focus": 33, "mystery_repertoire": 44,
+                        "apparition_focus": 14, "apparition_repertoire": 140}.items():
+        if report["counts"].get(role) != total:
+            problems.append([role, report["counts"].get(role), total])
     expected_counts = {"lists": 1478, "list_differences": 12, "psi_cantrip": 30, "repertoire": 54,
                        DEDICATION: 12, DEVELOPMENT: 18, PARALLEL: 18}
     if counts != expected_counts:

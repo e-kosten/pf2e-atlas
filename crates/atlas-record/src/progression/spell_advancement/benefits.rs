@@ -24,15 +24,15 @@ impl Benefits<'_> {
             field: description().into(),
             level,
             tradition,
-            mode: match terms.origin {
-                SpellOrigin::Innate { .. } => None,
-                _ => tradition.map(|t| {
-                    if t == SpellTradition::Arcane {
-                        CastingMode::Prepared
-                    } else {
-                        CastingMode::Repertoire
-                    }
+            mode: match self.source.kind {
+                Kind::Expansion => Some(if terms.change == Change::Capacity {
+                    CastingMode::Prepared
+                } else {
+                    CastingMode::Repertoire
                 }),
+                Kind::Breadth | Kind::SpontaneousArchetype => Some(CastingMode::Repertoire),
+                Kind::PreparedArchetype => Some(CastingMode::Prepared),
+                _ => self.source.mode,
             },
             archetype: match self.source.kind {
                 Kind::Breadth | Kind::SpontaneousArchetype => {
@@ -50,24 +50,43 @@ impl Benefits<'_> {
             return;
         }
         let mut grant = schedule(self.provider, vec![(Advancement::Spell(stage), None)]);
-        grant.steps[0].condition =
-            if self.source.kind == Kind::Expansion && tradition == Some(SpellTradition::Occult) {
-                Some(sources::class_guard("bard"))
+        grant.steps[0].condition = if self.source.kind == Kind::Expansion {
+            Some(sources::class_guard(if terms.change == Change::Capacity {
+                "wizard"
             } else {
-                self.source.condition(terms.limit)
-            };
+                "bard"
+            }))
+        } else {
+            self.source.condition(terms.limit)
+        };
         self.grants.push(grant);
     }
     fn class(&mut self, table: &ClassCasting) {
-        let wizard = self.source.kind == Kind::Wizard;
         let origin = self.source.origin();
-        let destination = if wizard {
-            Change::Book
-        } else {
-            Change::Repertoire
+        let Some(tradition) = self.source.tradition else {
+            return;
         };
-        let list = if wizard { "arcane" } else { "occult" };
-        let book = if wizard { "spellbook" } else { "repertoire" };
+        let list = tradition.as_str();
+        let owner = self.source.class_name.as_deref();
+        let (destination, book, cantrips, first) = match owner {
+            Some("Wizard") => (Change::Book, "spellbook", 10, 5),
+            Some("Bard") => (Change::Repertoire, "repertoire", 5, 2),
+            Some("Oracle") => (Change::Repertoire, "repertoire", 5, 3),
+            Some("Psychic") => (Change::Repertoire, "repertoire", 3, 1),
+            Some("Cleric" | "Animist" | "Druid") => {
+                self.add(None,SpellRule{
+                    trigger:Trigger::DailyPreparations, pool:Pool::CommonOrLearned,
+                    slot_rank:Rank::EachAvailable,learned_rank:Rank::Printed,
+                    ..rule(origin,Change::Preparation)
+                },format!("Prepare common {list} spells or other {list} spells you’ve accessed and learned, using available slots of the spell’s rank or higher."));
+                if owner == Some("Animist") {
+                    self.initial_focus(1);
+                    self.add(None,SpellRule{trigger:Trigger::Attunement,duration:atlas_domain::SpellDuration::WhileAttuned,pool:Pool::ChosenSource,limit:Limit::AttunedSignature,learned_rank:Rank::EachAvailable,..rule(origin,Change::Signature)},"All spells from attuned apparitions are signature spells in the separate apparition repertoire.");
+                }
+                return;
+            }
+            _ => return,
+        };
         let pick = |count, rank, trigger| SpellRule {
             pool: Pool::CommonOrAccess,
             amount: choose(count),
@@ -75,7 +94,7 @@ impl Benefits<'_> {
             trigger,
             ..rule(origin, destination)
         };
-        let (cantrips, first) = if wizard { (10, 5) } else { (5, 2) };
+
         self.add(
             None,
             pick(cantrips, Rank::Cantrip, Trigger::Acquisition),
@@ -95,7 +114,7 @@ impl Benefits<'_> {
             },
             "Cantrips automatically heighten to half your level, rounded up.",
         );
-        if wizard {
+        if destination == Change::Book {
             self.add(
                 None,
                 SpellRule {
@@ -151,7 +170,7 @@ impl Benefits<'_> {
         }
         for pair in table.levels.windows(2) {
             let [before, now] = pair else { continue };
-            if wizard {
+            if destination == Change::Book {
                 let Some(i) = now.slots.iter().rposition(|s| s.count > 0) else {
                     continue;
                 };
@@ -180,11 +199,26 @@ impl Benefits<'_> {
                                 Trigger::OrdinarySlot,
                             )
                         },
-                        format!("Add {count} rank-{rank} occult {} to your repertoire. You can choose a heightened version.", if count == 1 { "spell" } else { "spells" }),
+                        format!("Add {count} rank-{rank} {list} {} to your repertoire. You can choose a heightened version.", if count == 1 { "spell" } else { "spells" }),
                     );
                 }
             }
         }
+    }
+    fn initial_focus(&mut self, count: u8) {
+        self.add(
+            None,
+            SpellRule {
+                trigger: Trigger::FirstFocus,
+                amount: Amount::Minimum { count },
+                limit: Limit::FocusCap { maximum: 3 },
+                ..rule(self.source.origin(), Change::FocusPool)
+            },
+            format!(
+                "Start with {count} Focus {} in a shared pool of up to 3.",
+                if count == 1 { "Point" } else { "Points" }
+            ),
+        );
     }
     fn prepare(&mut self, table: Option<&ClassCasting>) {
         use Kind::*;
@@ -202,11 +236,48 @@ impl Benefits<'_> {
             )
         }
         match src.kind {
-            Wizard | Bard => {
+            Wizard | Bard | Casting => {
                 if let Some(table) = table {
                     self.class(table)
                 }
             }
+            InitialFocus=>{
+                let psychic=src.class_name.as_deref()==Some("Psychic");
+                self.initial_focus(if psychic {2}else{1});
+                if psychic{
+                    self.add(None,SpellRule{trigger:Trigger::Recovery,amount:Amount::Add{count:2},limit:Limit::PsiRecovery,..base(Change::FocusPool)},"Refocus restores 2 points instead of 1 if you’ve spent points only on amps or psychic abilities since your last Refocus.");
+                }
+            }
+            FocusGrowth=>self.add(None,SpellRule{amount:Amount::Add{count:1},limit:Limit::FocusCap{maximum:3},..base(Change::FocusPool)},"Increase your focus pool by 1, up to 3 points."),
+            DivineAccess=>{
+                self.add(None,SpellRule{pool:Pool::ChosenSource,amount:Amount::Choose{minimum:0,maximum:3,distinct:true},listed_rank:Rank::EachAvailable,limit:Limit::DivineAccess,..base(Change::List)},"Choose one deity that grants a domain of your mystery. Add up to 3 of that deity’s cleric spells to your list.");
+                self.add(None,SpellRule{pool:Pool::ChosenSource,trigger:Trigger::NewRank,learned_rank:Rank::EachAvailable,limit:Limit::PriorSelection,..base(Change::Repertoire)},"Add each selected spell to your repertoire as soon as you can cast its rank. An existing spell gives no extra pick.");
+            }
+            Attunement=>{
+                let count=match self.provider {Some(15)=>4,Some(7)=>3,_=>2};
+                self.add(None,SpellRule{pool:Pool::ChosenSource,trigger:Trigger::Attunement,duration:atlas_domain::SpellDuration::WhileAttuned,amount:Amount::Total{count},limit:Limit::RequiresAttunement,..base(Change::Repertoire)},format!("Attune to {count} different apparitions during daily preparations. Each contributes its spells as you gain the appropriate ranks."));
+                if count>2 {
+                    self.add(None,SpellRule{amount:Amount::Add{count:1},limit:Limit::FocusCap{maximum:3},..base(Change::FocusPool)},"Increase your focus pool by 1, up to 3 points.");
+                }
+                if count==2{
+                    self.add(None,SpellRule{pool:Pool::ChosenSource,trigger:Trigger::Attunement,duration:atlas_domain::SpellDuration::WhileAttuned,amount:choose(1),limit:Limit::PrimaryApparition,cast_rank:Rank::HalfLevelUp,..base(Change::Focus)},"Choose one attuned apparition as primary to gain its vessel spell. You can change your primary when you Refocus.");
+                    self.add(None,SpellRule{pool:Pool::ChosenSource,trigger:Trigger::Dispersal,limit:Limit::RequiresAttunement,..base(Change::Withdrawal)},"Dispersal removes only that apparition’s gifts until you attune again. If it was primary, choose another remaining apparition.");
+                }
+            }
+            Font=>{
+                for (level,count) in [(None,4),(Some(5),5),(Some(15),6)]{
+                    self.add(level,SpellRule{amount:Amount::Total{count},pool:Pool::Named,limit:Limit::FontPermission,slot_rank:Rank::Highest{offset:0},..base(Change::Capacity)},format!("{count} additional slots at your highest cleric rank for Heal or Harm as permitted by your deity.{}",if level.is_none() {" If both are allowed, choose once. Only divine intervention can change this choice."}else{""}));
+                }
+            }
+            WidenFont=>self.add(None,SpellRule{trigger:Trigger::DailyPreparations,pool:Pool::Named,limit:Limit::FontPermission,..base(Change::Preparation)},"Prepare Heal or Harm in your font slots, in any combination."),
+            Channel=>self.add(None,SpellRule{trigger:Trigger::Cast,pool:Pool::Named,limit:Limit::FontPermission,duration:atlas_domain::SpellDuration::OneCast,..base(Change::Substitution)},"Use a healing font spell for an eligible restorative spell of the same rank when casting."),
+            RestrictedSlot=>self.add(None,SpellRule{amount:Amount::Add{count:1},slot_rank:Rank::Highest{offset:0},limit:Limit::MysterySlot,pool:Pool::ChosenSource,..base(Change::Capacity)},"1 additional highest-rank slot for heightened mystery spells or spells learned through Divine Access or Mysterious Repertoire."),
+            Domain=>{
+                let advanced=self.provider==Some(8);
+                self.add(None,SpellRule{pool:Pool::ChosenSource,cast_rank:Rank::HalfLevelUp,amount:choose(1),limit:if advanced{Limit::AdvancedDomain}else{Limit::DomainSpell},..base(Change::Focus)},if advanced{"Gain an advanced spell for a domain whose initial spell you already have."}else{"Choose a domain of your deity and gain its initial domain spell."});
+            }
+            Incarnation=>self.add(None,SpellRule{slot_rank:tenth,cast_rank:tenth,limit:Limit::ApparitionSlot,pool:Pool::ChosenSource,..base(Change::Casting)},"The rank-10 apparition slot can cast heightened apparition spells or Avatar using your primary apparition’s form."),
+            PreparedTenth=>self.add(None,SpellRule{slot_rank:tenth,amount:Amount::Add{count:1},limit:Limit::RankTen,..base(Change::Capacity)},"Gain a rank-10 prepared animist slot, separate from your apparition slot."),
             School | Trunk | Runelord | Elemental => {
                 for (slot_rank, text) in [(Rank::Cantrip, "Prepare 1 additional curriculum cantrip."), (Rank::EachAvailable, "Prepare 1 additional curriculum spell per available rank through rank 9. It can be a curriculum spell learned elsewhere.")] {
                     self.add(
@@ -337,7 +408,7 @@ impl Benefits<'_> {
                             limit: Limit::RankTen,
                             ..base(Change::Repertoire)
                         },
-                        "Add 2 common rank-10 occult spells to your repertoire.",
+                        format!("Add 2 common rank-10 {} spells to your repertoire.",src.tradition.map_or("eligible",|t|t.as_str())),
                     )
                 }
                 self.add(

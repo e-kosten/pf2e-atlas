@@ -9,9 +9,29 @@
     "source_hash": "3ecc76d9ea64f4504142e1517aa84d37ea1412234188ea9532924e44971d2fbf",
     "kind": "evidence"
   },
+  "classes:9KiqZVG9r5g8mC4V": {
+    "name": "Animist",
+    "source_hash": "519a8f950106a27567b83a0bf5de763cde431cf9146769436270f840095ae190",
+    "kind": "evidence"
+  },
+  "classes:EizrWvUPMS67Pahd": {
+    "name": "Cleric",
+    "source_hash": "352075f15f436dd82f35e9a94072018452ae2bb97e45381799b12196ee4666dd",
+    "kind": "evidence"
+  },
+  "classes:Inq4gH3P5PYjSQbD": {
+    "name": "Psychic",
+    "source_hash": "a46087c7347a27525c863b8250722d988e087050433e5df33da3fec492c4bacc",
+    "kind": "evidence"
+  },
   "classes:RwjIZzIxzPpUglnK": {
     "name": "Wizard",
     "source_hash": "e3aa77c2325950e9a9325abdb2f16bb6795afe36074017b1e26e08500124c273",
+    "kind": "evidence"
+  },
+  "classes:pWHx4SXcft9O2udP": {
+    "name": "Oracle",
+    "source_hash": "414f5ddd35a548fb4754b025e7cc88dc9c2a7e56a33f26ee6570fd97995db11a",
     "kind": "evidence"
   },
   "classfeatures:0QAFC61tpP63GUQa": {
@@ -66,12 +86,106 @@
     "printed_ranks": [
       1,
       1
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:1MHXjNczVZfVvDP6": {
+    "name": "Supreme Incarnation",
+    "source_hash": "1b0694d7995c435c9fcabde786ff12914f299cd0cac2414475fcd4bc272eab7c",
+    "kind": "incarnation",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire"
+  },
+  "classfeatures:1PHDn7WJFtR3NgTr": {
+    "name": "Blight",
+    "source_hash": "f5f29f41e9f37ec62b6bf1bdc12563f03b0ce453b00cfe0ec330d6b261cd038c",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:thAHF1zxNplLCJPO",
+      "spells-srd:1meVElIu1CEVYWkv",
+      "spells-srd:3VxVbZqIRvpKkg3O",
+      "spells-srd:MlpbeZ61Euhl0d60",
+      "spells-srd:DnVTBGCsai6zqMwL",
+      "spells-srd:CBPcGH1FFDG9vf4Z",
+      "spells-srd:rqoWAxQv4RWbwyAr"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      5,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      5
+    ],
+    "domains": [
+      "death",
+      "decay",
+      "disorientation",
+      "plague"
     ]
   },
   "classfeatures:1RfnAiyQ5FR7vnuH": {
     "name": "Spell Repertoire",
     "source_hash": "62ae280d17f3ca31364c03a9aa75897aa7e5c5b590de6673182ae61f799b88e6",
-    "kind": "repertoire"
+    "kind": "repertoire",
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
+  "classfeatures:1tyNn9sduyexXLfL": {
+    "name": "Psi Cantrips and Amps",
+    "source_hash": "6ee5d086869fc190367b845902a20187a93d69e1b6d6e5344c31e2272b34bb0f",
+    "kind": "initial_focus",
+    "class_name": "Psychic",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
+  "classfeatures:2XlUg9JXtwnSbWOY": {
+    "name": "Speaker in Sibilance",
+    "source_hash": "43e8ad1dd2372660784da4cdc14c77a8fc9501f1f29924d0e1edb38dfab2f561",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:D7ZEhTNIDWDLC2J4",
+      "spells-srd:6ZIKB0151LUR19Rw",
+      "spells-srd:CQb8HtQ1BPeZmu9h",
+      "spells-srd:ZYoC630tNGutgbE0",
+      "spells-srd:wLWMswY7aBHEFTRb",
+      "spells-srd:xFp4EwVcYwSG336t",
+      "spells-srd:znv4ECL7ZtuiagtA",
+      "spells-srd:O6VQC1Bs4aSYDa6R",
+      "spells-srd:y2cQYLr5mljDSu1G",
+      "spells-srd:FmNDwqMEjeTEGPrY",
+      "spells-srd:h2DLv8TQV0Z83tQp"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
+    ]
   },
   "classfeatures:4fmks2barqWlLtik": {
     "name": "Cascade Bearers",
@@ -111,7 +225,10 @@
         "spells-srd:kUSShxXzY1sPtJA0"
       ]
     ],
-    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+    "parent": "classfeatures:KGkWSv9rARpwWzXW",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:4ripp6EfdVpS0d60": {
     "name": "Enigma",
@@ -122,12 +239,26 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
+  "classfeatures:571c1aGnvNVwfF6b": {
+    "name": "Oracular Clarity",
+    "source_hash": "fc22e5bc4f9138b1c1b30118fbfe86ea1d371db198559689a65139b0f9c0f3b8",
+    "kind": "magnum",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire"
   },
   "classfeatures:5rFzX6JK6CXLFxUP": {
     "name": "Elemental School",
     "source_hash": "9048e8f72ab9f4154d410f94bacf34a9aebeaab393320243735656958605d9ec",
-    "kind": "elemental"
+    "kind": "elemental",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:647kka4fCkR1TwZL": {
     "name": "School of Breathtaking Influence",
@@ -183,12 +314,107 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:7AVspOB6ITNzGFZi": {
+    "name": "Oracle Spellcasting",
+    "source_hash": "3312f6a43c7a4465ef8a2ab225f9690faf2759ba7cc435c1446d5d2bea2c0701",
+    "kind": "casting",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire"
   },
   "classfeatures:7nbKDBGvwSx9T27G": {
     "name": "Arcane School",
     "kind": "evidence",
     "source_hash": "0c721c741b8d192c67609bc2ae5f162d7d88e2022712348a64aeb6a8754ec662"
+  },
+  "classfeatures:95maDg6AsCTLPAmS": {
+    "name": "Monarch of the Fey Courts",
+    "source_hash": "a707176189de6941c9c2379b8137d58c623cdb77f1eaa9093866d0614bd9c685",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:uZK2BYzPnxUBnDjr",
+      "spells-srd:vLA0q0WOK2YPuJs6",
+      "spells-srd:Mt6ZzkVX8Q4xigFq",
+      "spells-srd:IihxWhRfpsBgQ5jS",
+      "spells-srd:qwlh6aDgi86U3Q7H",
+      "spells-srd:U58aQWJ47VrI36yP",
+      "spells-srd:OsOhx3TGIZ7AhD0P",
+      "spells-srd:O6VQC1Bs4aSYDa6R",
+      "spells-srd:Jvyy6oVIQsD34MHB",
+      "spells-srd:FmNDwqMEjeTEGPrY",
+      "spells-srd:SAmyaiVKTDrUNjot"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
+    ]
+  },
+  "classfeatures:9PYHXFMmbHyp4aTL": {
+    "name": "Reveler in Lost Glee",
+    "source_hash": "87977b1c0b31dea6a81d0c6503547efde1d144c77ca2b07b1ad95b253e802291",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:Qw3fnUlaUbnn7ipC",
+      "spells-srd:UKsIOWmMx4hSpafl",
+      "spells-srd:tlSE7Ly8vi1Dgddv",
+      "spells-srd:K2WpC3FFoHrqX9Q5",
+      "spells-srd:LiGbewa9pO0yjbsY",
+      "spells-srd:Ucf8eynbZMfUucjE",
+      "spells-srd:RQjSQVZRG497cJhX",
+      "spells-srd:8kJbiBEjMWG4VUjs",
+      "spells-srd:Oj1PJBMQD9vuwCv7",
+      "spells-srd:FEsuyf203wTNE2et",
+      "spells-srd:cuKVbWWNzJj1GDpZ"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
+    ]
+  },
+  "classfeatures:AHMjKkIx21AoMc9W": {
+    "name": "Apparition Attunement",
+    "source_hash": "6995d05f235a5aa0ccd9aece96071a922dc3787ae859564baafa4d8ab6a3d388",
+    "kind": "attunement",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire"
+  },
+  "classfeatures:AvNbdGSOTWNRgcxs": {
+    "name": "Cleric Spellcasting",
+    "source_hash": "556d6f2698e388b53bf33386c488b775ed44fd140b316c52e3a11e761ec9ee00",
+    "kind": "casting",
+    "class_name": "Cleric",
+    "tradition": "divine",
+    "mode": "prepared"
   },
   "classfeatures:COMhWWNBJOdaJqp7": {
     "name": "Greed",
@@ -240,7 +466,10 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:E4GZDMn4DYk6qSEV": {
     "name": "School of Battle Magic",
@@ -295,6 +524,81 @@
     "printed_ranks": [
       1,
       4
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:EslxR2sbDK9XJaAl": {
+    "name": "Time",
+    "source_hash": "e947f4a3489bc9bdc38bb2f86678cf320a17efac3d968c2c0c9fea7815fdd39e",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:BvNbDwFYaidKJG9j",
+      "spells-srd:rerNA6YZsdxuJYt3",
+      "spells-srd:0Rl3W7kiq9xVZRcr",
+      "spells-srd:G56DJkxlUjFv0C4Z",
+      "spells-srd:UbHK19RYbxRXWgWX",
+      "spells-srd:LbqunTurwXB3u9Vp",
+      "spells-srd:MT8usUfwudDVUm5H"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      3,
+      7,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      3,
+      7
+    ],
+    "domains": [
+      "change",
+      "fate",
+      "nothingness",
+      "time"
+    ]
+  },
+  "classfeatures:EyRHVD4h2eZYIsk5": {
+    "name": "Custodian of Groves and Gardens",
+    "source_hash": "3a10a8a14bbb82305231c55e7bbac755071466ce55ed26989d2807861195fb92",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:uZK2BYzPnxUBnDjr",
+      "spells-srd:K9gI08enGtmih5X1",
+      "spells-srd:C0D2eqzTAhiKm4j9",
+      "spells-srd:IFuEzfmmWyNwVbhY",
+      "spells-srd:onjZCEHs3JJJRTD0",
+      "spells-srd:SwUiVavHKMWG7t5K",
+      "spells-srd:x5rGOmhDRDVQPrnW",
+      "spells-srd:HES5jvGiNZZnJycK",
+      "spells-srd:4MOew29Z1oCX8O28",
+      "spells-srd:Tc5NLaMu71vrGTJQ",
+      "spells-srd:w4M6Vqvq8k6MOFvj"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
     ]
   },
   "classfeatures:Eygg2xIAFtc4xZgQ": {
@@ -350,7 +654,10 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:Fh5Khtx5bgGpBeOu": {
     "name": "Envy",
@@ -402,7 +709,10 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:GI09dKNZVCPdSGZC": {
     "name": "Pride",
@@ -452,6 +762,187 @@
     ],
     "printed_ranks": [
       1
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:GTSvbFb36InvuH0w": {
+    "name": "Flames",
+    "source_hash": "0803f2c94fe0a23bd5d0b04087380be0a320cef6d75b4552739408daf1910059",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:6DfLZBl8wKIV03Iq",
+      "spells-srd:y6rAdMK6EFlV6U0t",
+      "spells-srd:ZxHC7V7HtjUsB8zH",
+      "spells-srd:sxQZ6yqTn0czJxVd",
+      "spells-srd:AspA30tzKCHFWRf0",
+      "spells-srd:Wi2HcreCfujKiCvW",
+      "spells-srd:bynT1UKaDqr8dLNM"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "domains": [
+      "dust",
+      "fire",
+      "star",
+      "sun"
+    ]
+  },
+  "classfeatures:Gss5cYmRySgi1UxP": {
+    "name": "Impostor in Hidden Places",
+    "source_hash": "926d60a1601131b7ba25304b750a7d30e4b7e1d987e5ef36993c4a4f6229cae1",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:pwzdSlJgYqN7bs2w",
+      "spells-srd:6ZIKB0151LUR19Rw",
+      "spells-srd:XXqE1eY3w3z6xJCB",
+      "spells-srd:EoKBlgf6Smt8opaU",
+      "spells-srd:OM5NeD7a1CYNqy8S",
+      "spells-srd:m4Mc5XbdML92BKOE",
+      "spells-srd:WPXzPl7YbMEIGWfi",
+      "spells-srd:vPWMEyVTreMOoFnm",
+      "spells-srd:wfleiawxsfhpRRwf",
+      "spells-srd:MJx7DmjsWYzDZ3a4",
+      "spells-srd:t1e3U2eluRsp2izf"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
+    ]
+  },
+  "classfeatures:ILGq8LQBnwsAz2jK": {
+    "name": "Steward of Stone and Fire",
+    "source_hash": "4b354a2e5d070b9311e5fcf9c9334672e0aa55103c6f1f2fbebb8854ce0eeb39",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:6DfLZBl8wKIV03Iq",
+      "spells-srd:HokKyQl5g655xx9U",
+      "spells-srd:v89KwyaBd6g5rWVS",
+      "spells-srd:sxQZ6yqTn0czJxVd",
+      "spells-srd:IarZrgCeaiUqOuRu",
+      "spells-srd:kOa055FIrO9Smnya",
+      "spells-srd:znv4ECL7ZtuiagtA",
+      "spells-srd:O7ZEqWjwdKyo2CUv",
+      "spells-srd:x7SPrsRxGb2Vy2nu",
+      "spells-srd:jrBa9deU2ULFWvSl",
+      "spells-srd:PrlR2sLWeiuTcPF2"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
+    ]
+  },
+  "classfeatures:IaxmCkdsPlA52spu": {
+    "name": "Bones",
+    "source_hash": "9d454edd37411798c181ee49fdd6172f56e0b50d9ce6e7ab994f416acbc43427",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:mAMEt4FFbdqoRnkN",
+      "spells-srd:k34hDOfIIMAxNL4a",
+      "spells-srd:8ViwItUgwT4lOvvb",
+      "spells-srd:AMEu5zzLN7uCX645",
+      "spells-srd:D6T17BdazhNy3KPm",
+      "spells-srd:pSNLufPPsReKQtJR",
+      "spells-srd:GzN9bG6cKZ96YC6l"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3
+    ],
+    "domains": [
+      "death",
+      "decay",
+      "undeath",
+      "vigil"
+    ]
+  },
+  "classfeatures:ImJ09rEZW5WtS26L": {
+    "name": "Stalker in Darkened Boughs",
+    "source_hash": "ebe1008b549e5ab428d11229214e65f75aabb26e61fc55d922fa2385660aba0e",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:MPxbKoR54gkYkqLO",
+      "spells-srd:EE7Q5BHIrfWNCPtT",
+      "spells-srd:cB17yFc9456Pyfec",
+      "spells-srd:KsWhliKfUs3IpW3c",
+      "spells-srd:VuPDHoVEPLbMfCJC",
+      "spells-srd:YtesyvfAIwXOqISq",
+      "spells-srd:JbAcSLu62TU1OgNF",
+      "spells-srd:bVtkBJvGLP69qVGI",
+      "spells-srd:8AMvNVOUEtxBCDvJ",
+      "spells-srd:yLJROsQtyrPIKcDx",
+      "spells-srd:BhJtCTLbngvZm8EA"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
     ]
   },
   "classfeatures:JhczMKRuy53BxqBi": {
@@ -491,7 +982,10 @@
         "spells-srd:qsNeG9KZpODSACMq"
       ]
     ],
-    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+    "parent": "classfeatures:KGkWSv9rARpwWzXW",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:KGkWSv9rARpwWzXW": {
     "name": "School of Rooted Wisdom",
@@ -534,12 +1028,18 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:Klb35AwlkNrq1gpB": {
     "name": "Staff Nexus",
     "source_hash": "5432127f207aa1a1359de53498c1a51164d78c2254d104eaef0a723a4efe8856",
-    "kind": "staff"
+    "kind": "staff",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:L5FiuXsfW6Sa31gO": {
     "name": "School of Mentalism",
@@ -594,6 +1094,43 @@
     "printed_ranks": [
       1,
       4
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:M3q0KIyuMvSgUZH7": {
+    "name": "Vanguard of Roaring Waters",
+    "source_hash": "e4d9d8119b1228fe7f35947898518fd60c50d5777bba97754169186b469ca78a",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:zhDIiQlJmrd4UDNC",
+      "spells-srd:jfVCuOpzC6mUrf6f",
+      "spells-srd:9XHmC2JgTUIQ1CCm",
+      "spells-srd:T4QKmtYPeCgYxVGe",
+      "spells-srd:Y3G6Y6EDgCY0s3fq",
+      "spells-srd:zfn5RqAdF63neqpP",
+      "spells-srd:K2bTUhucPyhXlzjw",
+      "spells-srd:smiVuoFMSgY2FTOO",
+      "spells-srd:0fjz8qc9NfkmWmJZ",
+      "spells-srd:yLJROsQtyrPIKcDx",
+      "spells-srd:ew4ToaTU3o8ahKio"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
     ]
   },
   "classfeatures:M8JLdBPl8jKGBzcI": {
@@ -605,7 +1142,10 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
   },
   "classfeatures:MpZ0sdwMJ8fdZmtR": {
     "name": "Lust",
@@ -657,7 +1197,10 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:N03BtRvjX9TeHRa4": {
     "name": "Warrior",
@@ -668,17 +1211,68 @@
     ],
     "printed_ranks": [
       1
+    ],
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
+  "classfeatures:NNVkvA9fmyFy68ag": {
+    "name": "Lurker in Devouring Dark",
+    "source_hash": "389566c662200ca6722136fb82a31d77898e74e0ae1ba96cec1bc6d8856a6c77",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:thAHF1zxNplLCJPO",
+      "spells-srd:k34hDOfIIMAxNL4a",
+      "spells-srd:9h9YCncqah6VNsKf",
+      "spells-srd:oUDNCArkQTdhllxD",
+      "spells-srd:rwWtpZpkNYvypknx",
+      "spells-srd:R5FHRv7VqyRnxg2t",
+      "spells-srd:R5r4vtmlvOA8hDiF",
+      "spells-srd:0EzLXIpPPH0LOKqt",
+      "spells-srd:C2GYCH3TtUFqPfdX",
+      "spells-srd:4WS7HrFjwNvTn8T2",
+      "spells-srd:wTldMJx0vyBAehrI"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
     ]
+  },
+  "classfeatures:NXUOtO9NytHQurlg": {
+    "name": "Revelation Spells",
+    "source_hash": "779bf32526fff6bb9437b85656da2aae468cdcdeae2573e7fa7df460489cf80d",
+    "kind": "initial_focus",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire"
   },
   "classfeatures:NjsOpWbbzUY2Hpk3": {
     "name": "Magnum Opus",
     "source_hash": "54816220e22a8c6905273aed2301606d47b0b919808e9b27e5747cd78f8ab626",
-    "kind": "magnum"
+    "kind": "magnum",
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
   },
   "classfeatures:OAcxS625AXSGrQIC": {
     "name": "Spell Blending",
     "source_hash": "d16a271cf873deb50cf9e0c6f317d90c175139b0ca574693b4b69eb30ee2721c",
-    "kind": "blending"
+    "kind": "blending",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:Oa0ENh8Zh7BftViG": {
     "name": "Rain-Scribes",
@@ -719,22 +1313,175 @@
         "spells-srd:pswdik31kuHEvdno"
       ]
     ],
-    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+    "parent": "classfeatures:KGkWSv9rARpwWzXW",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:QWkvHt0godCcBAxG": {
+    "name": "Lamentation of Sinister Deals",
+    "source_hash": "d87d7fd723b658fe62e96fc1f8fb2020723e9c42c94ae97f9ccc3e7828207000",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:vLzFcIaSXs7YTIqJ",
+      "spells-srd:Gb7SeieEvd0pL2Eh",
+      "spells-srd:hoR6w8BqX2F35Tdx",
+      "spells-srd:ZYoC630tNGutgbE0",
+      "spells-srd:JyxTmqjYYn63V5LY",
+      "spells-srd:Hnc7eGi7vyZenAIm",
+      "spells-srd:MMCQsh12TPaDdPbV",
+      "spells-srd:WG91Z5TiR6oO5FOw",
+      "spells-srd:4MOew29Z1oCX8O28",
+      "spells-srd:KPDHmmjJiw7PhTYF",
+      "spells-srd:cYW9M2yE16dTTnCF"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
+    ]
   },
   "classfeatures:QzWXMCSGNfvvpYgF": {
     "name": "Spell Substitution",
     "source_hash": "f4430004bfdd44c69a9eca94ec863b2c52ffca4ce4ecdc7ab63b204211aaacee",
-    "kind": "substitution"
+    "kind": "substitution",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:RI2EMRBBPNSoTJXu": {
+    "name": "Cosmos",
+    "source_hash": "9a4283e24f01373085288e4b8f3b104d6a291a531cb4fa22ec2c8faaf62f4a25",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:WBmvzNDfpwka3qT4",
+      "spells-srd:UKsIOWmMx4hSpafl",
+      "spells-srd:4GE2ZdODgIQtg51c",
+      "spells-srd:YtesyvfAIwXOqISq",
+      "spells-srd:mlNYROcFrUF8nFgk",
+      "spells-srd:L37RTc7K79OUpZ7X",
+      "spells-srd:In2A7GCyxxaqZdPI"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      5,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      5
+    ],
+    "domains": [
+      "darkness",
+      "moon",
+      "nothingness",
+      "star"
+    ]
   },
   "classfeatures:S6WW4Yyg4XonXGHD": {
     "name": "Wizard Spellcasting",
     "source_hash": "0ff83eab74738cf4c52cbd4e77dbbc29cf1f03bcd9dd407c67e8ccc1b443270f",
-    "kind": "wizard"
+    "kind": "wizard",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:UbOFa3BBHO8HwLJR": {
+    "name": "Echo of Lost Moments",
+    "source_hash": "de426c6dc7229b6bb7ea3cadd14c97e1386e8e32f74ec611bbac9e8044edd063",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:0zU8CPejjQFnhZFI",
+      "spells-srd:rerNA6YZsdxuJYt3",
+      "spells-srd:9HpwDN4MYQJnW0LG",
+      "spells-srd:B3eLlbaPxOYHcs1o",
+      "spells-srd:Jmxru8zMdYMRuO5n",
+      "spells-srd:Ucf8eynbZMfUucjE",
+      "spells-srd:0XP2XOxT9VSiXFDr",
+      "spells-srd:rsZ5c0AUyywe5yoK",
+      "spells-srd:Oj1PJBMQD9vuwCv7",
+      "spells-srd:qsNeG9KZpODSACMq",
+      "spells-srd:FZMVLL7HvasjiM6D"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
+    ]
   },
   "classfeatures:VKRjmXxBFLrJK01c": {
     "name": "Signature Spells",
     "source_hash": "77719ec4d101def9ca256c09d01344cd1fa8dd15b1098deebdb35cf0c18c82ce",
     "kind": "signature"
+  },
+  "classfeatures:W9cF7wZztLDb1WGY": {
+    "name": "Tempest",
+    "source_hash": "7bd3b813a2707963a5c90a15d97d5af9435f275b5f2f8319a2d4d53187b2314c",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:kBhaPuzLUSwS6vVf",
+      "spells-srd:zDJS8E66UI0himqV",
+      "spells-srd:Y3G6Y6EDgCY0s3fq",
+      "spells-srd:TDNlDWbYb58Y55Da",
+      "spells-srd:EzB9i7R6aBRAtJCh",
+      "spells-srd:LFSwMtQVP05EzlZe",
+      "spells-srd:zhqnMOVPzVvWSUbC"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      4,
+      6,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      4,
+      6
+    ],
+    "domains": [
+      "air",
+      "cold",
+      "lightning",
+      "water"
+    ]
   },
   "classfeatures:X8BINW8OLQpIPpys": {
     "name": "School of Quantic Control",
@@ -789,7 +1536,10 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:XXnGHBxNZvRsdkKM": {
     "name": "School of Gates",
@@ -844,7 +1594,10 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:YMBsi4bndRAk5CX4": {
     "name": "Maestro",
@@ -855,7 +1608,10 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
   },
   "classfeatures:YZ2XPmx1WHyWtM0g": {
     "name": "School of Civic Wizardry",
@@ -910,7 +1666,10 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:ZBFICTkzUjE4BDGJ": {
     "name": "School of Protean Form",
@@ -965,12 +1724,18 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:ZjwJHmjPrSs6VDez": {
     "name": "Archwizard's Spellcraft",
     "source_hash": "c355ee884f2fb8b595848e4068e1b49257a0bee4a6ee3352a5394e35fcc6e61f",
-    "kind": "archwizard"
+    "kind": "archwizard",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:ZpFCZnVzIfZLfNii": {
     "name": "School of the Boundary",
@@ -1025,7 +1790,10 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:a7yKDVnAYduaKIrL": {
     "name": "School of Corentyn Armada",
@@ -1080,6 +1848,43 @@
     "printed_ranks": [
       1,
       4
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:aFVxfp7uQ0ac87GN": {
+    "name": "Shepherd of Errant Winds",
+    "source_hash": "da81503161ef3c055b3a2291422245e82803db0efb04c9167f99f601326063a1",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:1Yoipc5jNcMehtEW",
+      "spells-srd:KcLVELhCUcKXxiKE",
+      "spells-srd:jlOAXuIOM3YxZKmn",
+      "spells-srd:it4ZsAi6XgvGcodc",
+      "spells-srd:V8wXOsoejQhe6CyG",
+      "spells-srd:Ek5XI0aEdZhBgm21",
+      "spells-srd:WPXzPl7YbMEIGWfi",
+      "spells-srd:kk7JKox6MdGAWmCH",
+      "spells-srd:wi405lBjPcbF1DeR",
+      "spells-srd:yLJROsQtyrPIKcDx",
+      "spells-srd:x2Gf3lt64eoMocMd"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
     ]
   },
   "classfeatures:aYWPtW5T4Lx07Occ": {
@@ -1134,12 +1939,23 @@
     ],
     "printed_ranks": [
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:au0lwQ1nAcNQwcGh": {
     "name": "Arcane Bond",
     "kind": "evidence",
     "source_hash": "b782f446537b0d2a832d16821b56c1b10b1cb8c3102d8e12971d7f214bdd0816"
+  },
+  "classfeatures:avLo2Jl3mNWssp0W": {
+    "name": "Fourth Apparition",
+    "source_hash": "3b136d08c32731df5143da69a185de4337c3218c8b6e36d828f2abcd6d04feb8",
+    "kind": "attunement",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire"
   },
   "classfeatures:bCj5dSlq9VpjWXkU": {
     "name": "School of Keen Inquiry",
@@ -1194,7 +2010,18 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:bRAjde9LlavcOUuM": {
+    "name": "Third Apparition",
+    "source_hash": "4a7fea4ac9a2c892ece2bcf5b6b5ff7a111a6adb494c61178c6b8da360684971",
+    "kind": "attunement",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire"
   },
   "classfeatures:bYooavyooaCqdhYJ": {
     "name": "Tempest-Sun Mages",
@@ -1233,7 +2060,44 @@
         "spells-srd:4WS7HrFjwNvTn8T2"
       ]
     ],
-    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+    "parent": "classfeatures:KGkWSv9rARpwWzXW",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:csrF8UOWPl1rr6st": {
+    "name": "Crafter in the Vault",
+    "source_hash": "6aa532cab34b68511122fe29dbfccdc2b51e0e9375e07384d97ada25223025b5",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:AUctDF2fqPZN2w4W",
+      "spells-srd:dINQzhqGmIsqGMUY",
+      "spells-srd:6Ot4N22t5tPD51BO",
+      "spells-srd:AMEu5zzLN7uCX645",
+      "spells-srd:TUj8eugNqAvB1vVR",
+      "spells-srd:oXeEbcUdgJGWHGEJ",
+      "spells-srd:CB5TlGv5ZghtMifi",
+      "spells-srd:dKWc83KKiXoIJkhp",
+      "spells-srd:89Hj5QuqvcwVXcqj",
+      "spells-srd:KPDHmmjJiw7PhTYF",
+      "spells-srd:rzcXUF5YmJYxgxEa"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
+    ]
   },
   "classfeatures:cz9fwc6KSkqxD3Nn": {
     "name": "Sloth",
@@ -1284,7 +2148,10 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:dPAwM9IdabdH68mW": {
     "name": "School of Magical Technologies",
@@ -1339,12 +2206,110 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:fEOj0eOBe34qYdAa": {
     "name": "Bard Spellcasting",
     "source_hash": "ccac9bcdabe605d53cd617936a12d7e7d3c0e16ee48066f507a3bf6c279dba5e",
-    "kind": "bard"
+    "kind": "bard",
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
+  "classfeatures:g3HTg0z3doXZZzAV": {
+    "name": "Ashes",
+    "source_hash": "0f3e31a3a844019a7bc9439e742bc994aff3c5aa26fd33da53a4c3aa21786e8a",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:6DfLZBl8wKIV03Iq",
+      "spells-srd:y6rAdMK6EFlV6U0t",
+      "spells-srd:9XHmC2JgTUIQ1CCm",
+      "spells-srd:r7ihOgKv19eJQnik",
+      "spells-srd:NtzNCW32UlPdY2xS",
+      "spells-srd:OTd17oXwJH9qb1cS",
+      "spells-srd:2B0C22OuX9YrIJ5y"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      6,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      6
+    ],
+    "domains": [
+      "destruction",
+      "dust",
+      "fire",
+      "nothingness"
+    ]
+  },
+  "classfeatures:gblTFUOgolqFS9v4": {
+    "name": "Divine Font",
+    "source_hash": "159a077cc1ba0ebcc97472f437fed629c14b9aebd3a2b6af0ddb3621636d1c2d",
+    "kind": "font",
+    "class_name": "Cleric",
+    "tradition": "divine",
+    "mode": "prepared"
+  },
+  "classfeatures:gjOGOR30Czpnx3tM": {
+    "name": "Battle",
+    "source_hash": "cf0a087ecd63f610d6463ba62a2c29400797968dc52d327535077577d8bde7d7",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:TVKNbcgTee19PXZR",
+      "spells-srd:Gb7SeieEvd0pL2Eh",
+      "spells-srd:mrDi3v933gsmnw25",
+      "spells-srd:8M03UxGXjYyDFAoy",
+      "spells-srd:RpGB961b8FjXbGHi",
+      "spells-srd:2jWVNdVlbJq84dfT",
+      "spells-srd:Eed8QBWBtpufl1iP"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      4,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      4
+    ],
+    "domains": [
+      "destruction",
+      "might",
+      "protection",
+      "zeal"
+    ]
+  },
+  "classfeatures:h825m7hd9qDO3369": {
+    "name": "Animist & Apparition Spellcasting",
+    "source_hash": "e6db43b84fdfccd0dd992463300b6ab80342b9d52ac692ca3c4943168c55866d",
+    "kind": "casting",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "prepared"
   },
   "classfeatures:hzATJ1FV3lTPgeG9": {
     "name": "Gluttony",
@@ -1396,7 +2361,18 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:iXwqJyBsjJNrKJae": {
+    "name": "Psychic Spellcasting",
+    "source_hash": "55b96a494fe8d05412853ebffe009c61b9dcc3431e97a6ccbfb26dbfff7f0d40",
+    "kind": "casting",
+    "class_name": "Psychic",
+    "tradition": "occult",
+    "mode": "repertoire"
   },
   "classfeatures:ivtpFSNKYZGvApBe": {
     "name": "Uzunjati",
@@ -1436,7 +2412,18 @@
         "spells-srd:MJx7DmjsWYzDZ3a4"
       ]
     ],
-    "parent": "classfeatures:KGkWSv9rARpwWzXW"
+    "parent": "classfeatures:KGkWSv9rARpwWzXW",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:iwAzV1IlQ2pMHQoB": {
+    "name": "Divine Access",
+    "source_hash": "d288729db6e2f1ad33306546559f6af6be3918b03a63e9500a7a2a73b82d4d73",
+    "kind": "divine_access",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire"
   },
   "classfeatures:jHOlcSnGyjCnwoPP": {
     "name": "Zoophonia",
@@ -1447,7 +2434,10 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
   },
   "classfeatures:jtAqb5rnhQblZuM8": {
     "name": "School of Kalistrade",
@@ -1502,7 +2492,60 @@
     "printed_ranks": [
       1,
       4
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:k9MeSdp2DbGd1hFz": {
+    "name": "Clarity of Focus",
+    "source_hash": "dd3323b8b7ca7ec7a61d38da161eb8f2132320c50ec6c95c293fca0d374d210a",
+    "kind": "focus_growth",
+    "class_name": "Psychic",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
+  "classfeatures:k9P2mXRjyy5X24rH": {
+    "name": "Witness to Ancient Battles",
+    "source_hash": "9e252d7b9df3ff966d314e9f4a46444a212bc9e8971a31f77beec63184e8b036",
+    "kind": "apparition",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:TVKNbcgTee19PXZR",
+      "spells-srd:Gb7SeieEvd0pL2Eh",
+      "spells-srd:wzctak6BxOW8xvFV",
+      "spells-srd:AMEu5zzLN7uCX645",
+      "spells-srd:8M03UxGXjYyDFAoy",
+      "spells-srd:hghGRzOSzEl4UXdS",
+      "spells-srd:0XP2XOxT9VSiXFDr",
+      "spells-srd:AlbpWWN87yGegoAF",
+      "spells-srd:qlxM7Ik3uUeUIOcv",
+      "spells-srd:ZqmP9gijBmK7y8Xy",
+      "spells-srd:X4On99Nti8gjWywG"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1
     ]
+  },
+  "classfeatures:mZwD2brwXlyR9RAR": {
+    "name": "Infinite Mind",
+    "source_hash": "feaf86f5af1260aaf470c95ea16247473138372ba89202fccd915cfc4b665d05",
+    "kind": "magnum",
+    "class_name": "Psychic",
+    "tradition": "occult",
+    "mode": "repertoire"
   },
   "classfeatures:n2LRzksKVSzOuzqN": {
     "name": "School of the Reclamation",
@@ -1557,6 +2600,85 @@
     "printed_ranks": [
       1,
       4
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:o1gGG36wpn9mxeop": {
+    "name": "Life",
+    "source_hash": "200ec619edea5693b8894c07cc95266a2daf592a99abea2d4680387be77972ef",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:kcelf6IHl3L9VXXg",
+      "spells-srd:szIyEsvihc5e1w8n",
+      "spells-srd:8ViwItUgwT4lOvvb",
+      "spells-srd:d9sBzPOXX3KT8uTu",
+      "spells-srd:2gQYrCPwBmwau26O",
+      "spells-srd:ziHDISWkFSwz3pmn",
+      "spells-srd:9kOI14Jep97TzGO7"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      5,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      5
+    ],
+    "domains": [
+      "death",
+      "healing",
+      "pain",
+      "soul"
+    ]
+  },
+  "classfeatures:qvRlih3u7vK3FYUR": {
+    "name": "Ancestors",
+    "source_hash": "d408a20e4b6ecfcb27c715d549011c9513f00ff9060af78ddccb9a0c55123e66",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:izcxFQFwf3woCnFs",
+      "spells-srd:6ZIKB0151LUR19Rw",
+      "spells-srd:rthC6dGm3nNrt1xN",
+      "spells-srd:y0Vy7iNL3ET8K00C",
+      "spells-srd:d2pi7laQkzlr3wrS",
+      "spells-srd:J5KrjQKCg2PrF1vz",
+      "spells-srd:xEjGEBvTfDJECSki"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      5,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      5
+    ],
+    "domains": [
+      "death",
+      "duty",
+      "family",
+      "soul"
     ]
   },
   "classfeatures:s0VbbQJNlSgPocui": {
@@ -1570,7 +2692,10 @@
     "printed_ranks": [
       1,
       1
-    ]
+    ],
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
   },
   "classfeatures:srcPBNjhq7FBSmi3": {
     "name": "Red Mantis Magic School",
@@ -1625,6 +2750,47 @@
     "printed_ranks": [
       1,
       4
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:tZBb3Kh4nJcNoUFI": {
+    "name": "Lore",
+    "source_hash": "9983dfd993741788ce78c79d11ceccc46afc8f3f9829f672cbc57a8995677d92",
+    "kind": "mystery",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:OhD2Z6rIGGD5ocZA",
+      "spells-srd:D442XMADp01qJ7Cs",
+      "spells-srd:ZYoC630tNGutgbE0",
+      "spells-srd:5BbU1V6wGSGbrmRD",
+      "spells-srd:k2QrUk7jWMAWozMh",
+      "spells-srd:LbPLNWlLCxKCo5gF",
+      "spells-srd:XULNb8ItUsfupxqH"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      3,
+      6,
+      1,
+      3,
+      6
+    ],
+    "ranks": [
+      0,
+      1,
+      3,
+      6
+    ],
+    "domains": [
+      "knowledge",
+      "magic",
+      "secrecy",
+      "truth"
     ]
   },
   "classfeatures:wObrT6PytPdS5aUi": {
@@ -1681,7 +2847,10 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:wtPywk3wqEg3iYOP": {
     "name": "Wrath",
@@ -1733,7 +2902,10 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:xYYhJtGhFSWNifcO": {
     "name": "School of Unified Magical Theory",
@@ -1746,7 +2918,10 @@
     "printed_ranks": [
       1,
       4
-    ]
+    ],
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "classfeatures:y0jGimYdMGDJWrEq": {
     "name": "Polymath",
@@ -1757,7 +2932,18 @@
     ],
     "printed_ranks": [
       1
-    ]
+    ],
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
+  "feats-srd:0PcVi7eav6PMLOPl": {
+    "name": "Restorative Channel",
+    "source_hash": "ba4f0705039227ff431cd508ade067dcb1091e781c20b90426a6a9c86bb72107",
+    "kind": "channel",
+    "class_name": "Cleric",
+    "tradition": "divine",
+    "mode": "prepared"
   },
   "feats-srd:0RB3f3J7gOEv3fni": {
     "name": "Expert Bard Spellcasting",
@@ -1765,10 +2951,21 @@
     "source_hash": "10753adec833e1dfc1712c0ce8dfba8cc9ebb8326ee504b5c82661852a2e103c",
     "threshold": 12
   },
+  "feats-srd:1Yo3FD5HKJpGbQFD": {
+    "name": "True Channel Spell",
+    "source_hash": "19ec35ba60f7f5ec850b46b51d1387be5e3ec4045ef28f65a916b12d451f8081",
+    "kind": "prepared_tenth",
+    "class_name": "Animist",
+    "tradition": "divine",
+    "mode": "prepared"
+  },
   "feats-srd:5hUj7glY8YnO5sBI": {
     "name": "Advanced School Spell",
     "source_hash": "2593f520fb867438b6f5e35e1b7c6a94bd4ffd2efea512ef085c8c6700f35f16",
-    "kind": "advanced"
+    "kind": "advanced",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "feats-srd:A7ofsoPva0UtjqrX": {
     "name": "Cantrip Expansion",
@@ -1799,13 +2996,19 @@
     "name": "Spellbook Prodigy",
     "kind": "prodigy",
     "source_hash": "c73be611dcce63f7ec493f8bfafe0952e797d5e5b6b865f3c26fe6cf192971d0",
-    "threshold": 1
+    "threshold": 1,
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "feats-srd:LAHiW98iPJKplFyK": {
     "name": "Infinite Possibilities",
     "kind": "potential",
     "source_hash": "a0bc3a11cac47fadbc2ba2cd9ccf83e59183069e9492ee6b4dc69387c89c6548",
-    "threshold": 18
+    "threshold": 18,
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "feats-srd:NSyzjkDdQU2A75mX": {
     "name": "Basic Bard Spellcasting",
@@ -1831,11 +3034,22 @@
     "source_hash": "4109283b26a99d482313e49939acf2212ce0827cc4bdf811cfc2b4dbadbdea19",
     "threshold": 4
   },
+  "feats-srd:Ux9cBtDRP92EM6rl": {
+    "name": "Mind Over Matter",
+    "source_hash": "0cee80ffb6b1bf946087b137e1a95e99277b11f2f717e2bbaac1eee434b39286",
+    "kind": "encore",
+    "class_name": "Psychic",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
   "feats-srd:WAx7RABHDvVVcRI8": {
     "name": "Split Slot",
     "kind": "split",
     "source_hash": "886f187b057c9b676307bc829406bf8ff1a5c32ad67b66c00d675124a522c233",
-    "threshold": 6
+    "threshold": 6,
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "feats-srd:Yvxr1Q2TslWiKqqi": {
     "name": "Occult Breadth",
@@ -1846,13 +3060,19 @@
     "name": "Reprepare Spell",
     "kind": "reprepare",
     "source_hash": "9ac4666731f60af7f21773d0789cd49757f540015c8419c4a13f8e675aa2c379",
-    "threshold": 18
+    "threshold": 18,
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
   },
   "feats-srd:a898miJnjgD93ZsX": {
     "name": "Multifarious Muse",
     "kind": "extra_muse",
     "source_hash": "4f5844194150a6a2bfb0940661702b683ad5443cae3a56fd8864b1dd92a94061",
-    "threshold": 2
+    "threshold": 2,
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
   },
   "feats-srd:dIH771mt4PcVTyAs": {
     "name": "Bard Dedication",
@@ -1866,6 +3086,14 @@
     "source_hash": "8e21e5697aae81baf80fc94bf08335b0f5cd66599c48e7347b805ec5a16e352f",
     "threshold": 18
   },
+  "feats-srd:hT4INKGtly4QY8KN": {
+    "name": "Domain Initiate",
+    "source_hash": "cb8bbf283c3a9782f964aee8e0525b9e8bd0ea979b4c18f0a1b809cf009aa06c",
+    "kind": "domain",
+    "class_name": "Cleric",
+    "tradition": "divine",
+    "mode": "prepared"
+  },
   "feats-srd:hpCBELEKGA4ynYv4": {
     "name": "Expert Wizard Spellcasting",
     "kind": "prepared_archetype",
@@ -1877,6 +3105,14 @@
     "source_hash": "0c7ad5d488d63081bd3c49f2e636d3658636373c593bd33f340f981a6d743800",
     "kind": "studious"
   },
+  "feats-srd:lMlfoY76xIP9GD2F": {
+    "name": "Gifted Power",
+    "source_hash": "67cc6e566247c3bfa264700d392362c064918aab5419fa904f565a84f17bd47e",
+    "kind": "restricted_slot",
+    "class_name": "Oracle",
+    "tradition": "divine",
+    "mode": "repertoire"
+  },
   "feats-srd:oQ6EZRFXbHWCx08C": {
     "name": "Wizard Dedication",
     "kind": "prepared_archetype",
@@ -1886,12 +3122,34 @@
   "feats-srd:tP26mgaFPpr6df1i": {
     "name": "Archwizard's Might",
     "source_hash": "b5b9fe2efeb3a704ee2e500a94e672e744cf5d725729076454cd6bf0e67f1aad",
-    "kind": "archwizard_might"
+    "kind": "archwizard_might",
+    "class_name": "Wizard",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "feats-srd:uR44wELN9OlU68cL": {
+    "name": "Advanced Domain",
+    "source_hash": "5dbfd0f824daec9caec360de31245b97f273e95661e773fed108c1d762c1cccc",
+    "kind": "domain",
+    "class_name": "Cleric",
+    "tradition": "divine",
+    "mode": "prepared"
   },
   "feats-srd:xhuXpOFOxDpJgngm": {
     "name": "Perfect Encore",
     "source_hash": "c25f7830d43c98bdf500f2703d37504819bfb663cc1d3c74560e5d400a9d0a2e",
-    "kind": "encore"
+    "kind": "encore",
+    "class_name": "Bard",
+    "tradition": "occult",
+    "mode": "repertoire"
+  },
+  "feats-srd:yZ7EcM9CLddZz8Hl": {
+    "name": "Versatile Font",
+    "source_hash": "5c560d7df98c073cd4ae8b3bf222c6216799c2892ea6e64c574682b727816a00",
+    "kind": "widen_font",
+    "class_name": "Cleric",
+    "tradition": "divine",
+    "mode": "prepared"
   },
   "journals:kzxu2dI7tFxv6Ix6": {
     "name": "Classes",

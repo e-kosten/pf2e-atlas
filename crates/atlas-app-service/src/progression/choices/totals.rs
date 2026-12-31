@@ -60,6 +60,11 @@ pub(super) fn destinations<'a>(
         .iter()
         .filter(|r| r.provider == *key && !r.candidates.is_empty())
     {
+        if route.decision.mode == Terms::SpellSource
+            && route.decision.choice == Some(BuildChoice::Deity)
+        {
+            continue;
+        }
         if let Some(choice) = route.decision.choice {
             shared.entry(choice).or_default().push(route);
             others.retain(|k| !route.candidates.contains(k));
