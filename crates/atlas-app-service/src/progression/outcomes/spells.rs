@@ -263,7 +263,9 @@ fn learning_activity(
     retrieval: &AtlasRetrievalService,
     provider: &RecordKey,
 ) -> AppServiceResult<Option<Box<ProgressionRecordView>>> {
-    let key = RecordKey::parse(LEARN).expect("valid Learn a Spell identity");
+    let Ok(key) = RecordKey::parse(LEARN) else {
+        return Ok(None);
+    };
     if provider == &key {
         return Ok(None);
     }

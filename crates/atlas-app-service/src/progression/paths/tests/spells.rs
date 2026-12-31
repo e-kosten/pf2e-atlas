@@ -840,6 +840,16 @@ fn graph_rank_visits_preserve_the_source_and_learning_rank() {
     };
     assert_eq!(workspace_header.option_count, None);
     assert_eq!(wizard.len(), 11);
+    for (offer, later) in [(&wizard[1], "From level 2"), (&bard[3], "At level 6")] {
+        assert!(offer.qualifications.iter().any(|line| line.contains(later)));
+        assert!(offer.qualifications.contains(&rank(offer).timing));
+        assert!(
+            rank(offer)
+                .details
+                .iter()
+                .all(|d| offer.qualifications.contains(d))
+        );
+    }
     assert_eq!(
         wizard.iter().map(|l| rank(l).onward).collect::<Vec<_>>(),
         [6, 6, 3, 2, 2, 2, 0, 0, 0, 0, 0]

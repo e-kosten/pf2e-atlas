@@ -20,12 +20,12 @@ pub(super) const DECLARATIONS: &str = include_str!("spell_advancement/sources.js
 mod benefits;
 mod paths;
 type Milestones = (&'static [(Option<u8>, u8)], u8);
-fn milestones(level: u8) -> Milestones {
+fn milestones(level: u8) -> Option<(&'static str, Milestones)> {
     match level {
-        4 => (&[(None, 1), (Some(6), 2), (Some(8), 3)], 1),
-        12 => (&[(None, 4), (Some(14), 5), (Some(16), 6)], 2),
-        18 => (&[(None, 7), (Some(20), 8)], 3),
-        _ => unreachable!("only reviewed phases have a schedule"),
+        4 => Some(("Basic", (&[(None, 1), (Some(6), 2), (Some(8), 3)], 1))),
+        12 => Some(("Expert", (&[(None, 4), (Some(14), 5), (Some(16), 6)], 2))),
+        18 => Some(("Master", (&[(None, 7), (Some(20), 8)], 3))),
+        _ => None,
     }
 }
 impl SpellAdvancementPreparation {
@@ -352,13 +352,9 @@ impl SpellAdvancementPreparation {
         grants: &mut Vec<Grant>,
         unresolved: &mut Vec<SpellAdvancement>,
     ) {
-        let tier = match level {
-            4 => "Basic",
-            12 => "Expert",
-            18 => "Master",
-            _ => return,
+        let Some((tier, (slots, signature))) = milestones(level) else {
+            return;
         };
-        let (slots, signature) = milestones(level);
         let heading = format!("{tier} Spellcasting Feat");
         let grant = format!("You gain the {heading} benefits.");
         if !content.text.starts_with(&grant) {

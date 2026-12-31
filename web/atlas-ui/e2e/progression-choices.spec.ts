@@ -483,9 +483,9 @@ test("Explore preserves a scoped choice, flat option rows and its restricted Gra
   await expect(page.locator(".progression-graph__inspector")).toContainText(
     "Through Bard Dedication",
   );
-  await expect(
-    page.locator(".progression-graph__card").filter({ hasText: "Enigma" }),
-  ).toContainText("Leads to 8 options");
+  const card = page.locator(".progression-graph__card").filter({ hasText: "Enigma" });
+  await expect(card).toContainText("Through Bard Dedication");
+  await expect(card).not.toContainText("Leads to");
   await expect(await quickEntry(page, "Bardic Lore")).toBeVisible();
   await closePicker(page);
   await page.getByText("List", { exact: true }).click();
@@ -823,9 +823,9 @@ test("a failed Graph switch keeps the scoped record and retries its exact path",
   await retry.click();
   await expect(page.locator(".progression-graph__viewport")).toBeVisible();
   await expect(page).toHaveURL(url.replace("view=list", "view=graph"));
-  await expect(
-    page.locator(".progression-graph__card").filter({ hasText: "Enigma" }),
-  ).toContainText("Leads to 8 options");
+  const card = page.locator(".progression-graph__card").filter({ hasText: "Enigma" });
+  await expect(card).toContainText("Through Bard Dedication");
+  await expect(card).not.toContainText("Leads to");
   expect(graphReads).toHaveLength(2);
   for (const read of graphReads) {
     expect(read).toMatchObject({

@@ -491,7 +491,7 @@ fn progression_search_proofs_continue_in_the_original_workspace() {
     let search = |detail: &str| {
         let mut cmd = command();
         cmd.args([
-            "search", "--where", filter, "--index", &index, "--detail", detail,
+            "search", "--where", filter, "--index", &index, "--detail", detail, "--limit", "100",
         ]);
         cmd
     };

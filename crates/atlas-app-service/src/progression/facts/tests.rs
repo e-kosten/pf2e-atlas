@@ -49,7 +49,15 @@ fn prepare(
     super::super::open_graph_fixture(
         records
             .into_iter()
-            .map(|(pack, value)| record(pack, "Item", value))
+            .map(|(pack, value)| {
+                let mut entry = record(pack, "Item", value);
+                // This abbreviated prerequisite fixture represents the pinned dedication.
+                if entry.record.key().to_string() == INDIVIDUAL_OWNER {
+                    entry.content_hash =
+                        "6555bc62c3779855e2cd48454b414e6caa7b64de1d6de62a4f4aeec5c50c8b94".into();
+                }
+                entry
+            })
             .collect(),
     )
 }
@@ -83,8 +91,17 @@ fn the_restricted_occurrence_needs_both_evidence_and_a_compatible_member() {
             "feats-srd",
             json!({
                 "_id":"XmvIQ4iJ2euOgLYb","type":"feat","name":"Mortal Herald Dedication",
-                "system":{"category":"class","level":{"value":12},"prerequisites":{"value":[{"value":"worshipper of a specific deity"},{"value":"master in Religion"}]}}
+                "system":{"category":"class","level":{"value":12},"prerequisites":{"value":[{"value":"worshipper of a specific deity"},{"value":"master in Religion"}]},
+                    "description":{"value":"<p>@UUID[Compendium.pf2e.spells-srd.Item.Heal] or @UUID[Compendium.pf2e.spells-srd.Item.Harm]</p>"}}
             }),
+        ),
+        (
+            "spells-srd",
+            json!({"_id":"rfZpqmj0AIIdkVIs","type":"spell","name":"Heal","system":{"level":{"value":1},"traits":{"value":[],"traditions":["divine","primal"]}}}),
+        ),
+        (
+            "spells-srd",
+            json!({"_id":"wdA52JJnsuQWeyqz","type":"spell","name":"Harm","system":{"level":{"value":1},"traits":{"value":[],"traditions":["divine"]}}}),
         ),
         (
             "feats-srd",

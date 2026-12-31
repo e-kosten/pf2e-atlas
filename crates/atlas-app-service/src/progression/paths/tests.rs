@@ -380,7 +380,6 @@ fn audit_path_visits() {
     .unwrap()
     .unwrap();
     assert_eq!(candidates.keys().len(), 50);
-    let general = atlas.offers("classes:RwjIZzIxzPpUglnK", None);
     for choice in [
         BuildChoice::Deity,
         BuildChoice::Lesson,

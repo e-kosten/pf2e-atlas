@@ -98,12 +98,16 @@ struct Occasion<'a> {
 }
 
 impl Occasion<'_> {
-    fn spell(&self) -> &SpellOfferView {
-        self.link.step.as_ref().unwrap().spell.as_ref().unwrap()
+    fn spell(&self) -> AppServiceResult<&SpellOfferView> {
+        self.link
+            .step
+            .as_ref()
+            .and_then(|s| s.spell.as_deref())
+            .ok_or_else(invalid)
     }
 
     fn series(&self) -> AppServiceResult<String> {
-        let spell = self.spell();
+        let spell = self.spell()?;
         let source = &spell.source;
         // A class's initial rank-one picks and the subsequent level-two
         // additions share the same candidates, but have separate quantities.
@@ -133,7 +137,7 @@ impl Occasion<'_> {
         Ok(spell.series.clone())
     }
 
-    fn detail(&self, later: bool) -> String {
+    fn detail(&self, spell: &SpellOfferView, later: bool) -> String {
         let terms = self.terms;
         let n = terms.count;
         let rank = terms.rank;
@@ -142,9 +146,9 @@ impl Occasion<'_> {
         if rank == 0 {
             let cantrip = if n == 1 { "cantrip" } else { "cantrips" };
             format!("Choose {n} {common}{cantrip}.")
-        } else if let Some(trigger) = &self.spell().trigger
+        } else if let Some(trigger) = &spell.trigger
             && let Benefit::SpellSlot { rank: slot, .. } = trigger.effect
-            && matches!(self.spell().source.effect, Benefit::Rule { rule } if matches!(rule.learned_rank,SpellRank::Through{..}))
+            && matches!(spell.source.effect, Benefit::Rule { rule } if matches!(rule.learned_rank,SpellRank::Through{..}))
         {
             format!(
                 "When you gain the rank-{slot} slot, add {n} {common}{noun} of rank {rank} or lower."
@@ -163,7 +167,7 @@ impl Occasion<'_> {
             format!(
                 "{when} {n} {noun} each level, shared across {range} and higher ranks as you gain slots."
             )
-        } else if self.spell().trigger.is_some() {
+        } else if spell.trigger.is_some() {
             format!("When you gain the rank-{rank} slot, add {n} {common}{noun} of that rank.")
         } else if later && let Some(level) = terms.level {
             format!("At level {level}, add {n} more.")
@@ -358,10 +362,12 @@ fn project(
             {
                 continue;
             }
-            if o.terms.rank != 0 || o.spell().schedule_track.is_some() {
-                details.push(o.detail(i > 0));
+            let spell = o.spell()?;
+            if o.terms.rank != 0 || spell.schedule_track.is_some() {
+                details.push(o.detail(spell, i > 0));
             }
         }
+        let grouped = group.len() > 1;
         let Occasion {
             offer,
             terms,
@@ -522,6 +528,18 @@ fn project(
         } else if spell.conditional_candidates > 0 {
             details
                 .push("Other than common spells, only those learned or discovered qualify.".into())
+        }
+        // The connection previews the whole rank. Its first occasion alone
+        // would hide later additions to the same repertoire or spellbook.
+        if grouped {
+            // Keep member-specific access and earlier-choice qualifications.
+            link.qualifications.retain(|note| {
+                note != &spell.source.written && note != &timing && !details.contains(note)
+            });
+            link.qualifications.splice(
+                ..0,
+                std::iter::once(timing.clone()).chain(details.iter().cloned()),
+            );
         }
         spell.graph = Some(SpellGraphRankView {
             rank,

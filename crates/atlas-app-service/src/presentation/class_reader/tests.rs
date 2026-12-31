@@ -161,6 +161,32 @@ fn class_feature_links_prefer_exact_lists_and_require_a_unique_class() {
 }
 
 #[test]
+fn a_changed_spell_feature_is_rejected_before_class_search() {
+    let mut data = input(
+        vec![record(
+            "classfeatures",
+            "Item",
+            json!({
+                "_id":"AvNbdGSOTWNRgcxs","name":"Cleric Spellcasting","type":"feat",
+                "system":{"category":"classfeature","description":{"value":"Edited rules"}}
+            }),
+        )],
+        false,
+    );
+    data.context.reference_preparation = Some(crate::progression::graph_preparation());
+    data.records[0].preparation_context_hash = data.context.preparation_sha256().unwrap();
+    let error = open_input_fixture(data)
+        .err()
+        .expect("changed source was published");
+    assert!(
+        error
+            .to_string()
+            .contains("Spell source changed for Cleric Spellcasting"),
+        "{error}"
+    );
+}
+
+#[test]
 fn class_spell_searches_apply_the_projected_filters_and_verify_feature_provenance() {
     let class = |slug: &str, name: &str, feature: &str| {
         let source = CLASSES.iter().find(|class| class.slug == slug).unwrap();
@@ -220,14 +246,7 @@ fn class_spell_searches_apply_the_projected_filters_and_verify_feature_provenanc
             class("witch", "Witch", "zT6QiTMxxj8JYoN9"),
             witch_feature,
             class("cleric", "Cleric", "AvNbdGSOTWNRgcxs"),
-            record(
-                "classfeatures",
-                "Item",
-                json!({
-                    "_id":"AvNbdGSOTWNRgcxs","name":"Cleric Spellcasting","type":"feat",
-                    "system":{"category":"classfeature","description":{"value":"Edited rules"}}
-                }),
-            ),
+            // Without the referenced feature, the class alone cannot vouch for a list.
             class("ranger", "Ranger", ""),
             class("fighter", "Fighter", ""),
             record(

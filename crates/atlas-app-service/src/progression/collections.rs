@@ -774,7 +774,7 @@ pub(super) fn read(
             let Result::SpellPaths { options, total, .. } =
                 spell_search::paths(reader, visit, 0, spell_search::Display::Count)?
             else {
-                unreachable!()
+                return Err(invalid());
             };
             node.option_count = Some(total);
             Result::ChoiceOverview {

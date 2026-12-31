@@ -872,6 +872,7 @@ test("Animist keeps one reading edge across prerequisite, access, grant, schedul
   await expect(list.locator("[data-list-section]")).toHaveText([
     "Prerequisites",
     "Proficiencies",
+    "Spellcasting",
     /^Required by/,
     /^Choices/,
     /^Available through/,
@@ -885,6 +886,7 @@ test("Animist keeps one reading edge across prerequisite, access, grant, schedul
     for (const row of [
       list.getByRole("heading", { name: "Prerequisites", exact: true }),
       list.getByRole("link", { name: "Wisdom +2", exact: true }),
+      list.getByRole("heading", { name: "Spellcasting", exact: true }),
       list.getByRole("link", { name: "Choose a spellcasting archetype", exact: true }),
       list.getByRole("link", {
         name: "Multiclass dedications · Through Multitalented",

@@ -5565,8 +5565,8 @@ test("traces both Enhanced Familiar selector paths through their Wizard pools in
     .locator("[data-graph-node]")
     .filter({ hasText: "Wizard class feats" });
   await expect(pools).toHaveCount(2);
-  await expect(pools.filter({ hasText: "11 options" })).toContainText("Up to level 2");
-  await expect(pools.filter({ hasText: "62 options" })).toBeVisible();
+  await expect(pools.filter({ hasText: "Up to level 2" })).toHaveCount(1);
+  await expect(pools.filter({ hasText: /\d+ options/ })).toHaveCount(0);
   await showGraphRoute(page, "Basic Arcana · Up to level 2");
   await followGraphRoute(entry, "Basic Arcana");
   await expect(

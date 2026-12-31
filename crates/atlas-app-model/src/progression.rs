@@ -2032,6 +2032,18 @@ pub struct ProgressionPathContextView {
     pub recovery: Option<ProgressionLinkView>,
 }
 
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SpellDependentView {
+    /// The plain casting condition shown separately from its co-requisites.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub casting_path: Option<String>,
+    pub title: String,
+    pub navigation: RecordNavigationView,
+    pub requirements: Vec<ProgressionRequirementView>,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2083,16 +2095,4 @@ mod tests {
             assert!(serde_json::from_value::<ProgressionRead>(wire).is_err());
         }
     }
-}
-
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct SpellDependentView {
-    /// The plain casting condition shown separately from its co-requisites.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[cfg_attr(feature = "openapi", schema(nullable = false))]
-    pub casting_path: Option<String>,
-    pub title: String,
-    pub navigation: RecordNavigationView,
-    pub requirements: Vec<ProgressionRequirementView>,
 }

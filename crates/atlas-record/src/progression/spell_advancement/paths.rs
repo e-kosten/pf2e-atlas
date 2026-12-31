@@ -59,12 +59,12 @@ impl Path {
             _ => None,
         }
     }
-    fn milestones(&self) -> Option<(&'static str, u8)> {
+    fn tier_level(&self) -> Option<u8> {
         match self.phase {
-            Phase::Basic => Some(("Basic", 4)),
-            Phase::Expert => Some(("Expert", 12)),
-            Phase::Master => Some(("Master", 18)),
-            _ => None,
+            Phase::Basic => Some(4),
+            Phase::Expert => Some(12),
+            Phase::Master => Some(18),
+            Phase::Entry | Phase::Breadth => None,
         }
     }
     fn guard(&self, t: SpellTradition) -> Option<Guard> {
@@ -89,7 +89,9 @@ impl Path {
         let mut unresolved = vec![];
         let mut evidence = None;
         let mut schedule = None;
-        if let Some((name, base)) = self.milestones() {
+        if let Some(base) = self.tier_level()
+            && let Some((name, tiers)) = milestones(base)
+        {
             let heading = format!("{name} Spellcasting Feat");
             if self.linked {
                 evidence = prepared(record, vec![], description(), &state.resolver)
@@ -112,7 +114,7 @@ impl Path {
                     );
                 }
             }
-            schedule = Some(milestones(base));
+            schedule = Some(tiers);
         }
         for &tradition in &self.traditions {
             let guard = self.guard(tradition);

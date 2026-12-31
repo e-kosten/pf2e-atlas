@@ -1591,6 +1591,24 @@ test("Master Wizard Spellcasting keeps Search after all drawable paths are added
   );
 });
 
+test("a Fey repertoire choice states the arcane exception once in Search and its scoped List", async ({
+  page,
+}) => {
+  await page.goto(progression("classfeatures:gWcN75VNpSZ4FqNb"));
+  await page.getByRole("combobox", { name: /Explore/ }).click();
+  await page.getByText("Primal · Fey", { exact: true }).last().click();
+  await page.getByRole("link", { name: "Search 131 spells" }).click();
+  const details = await sourceDetails(page);
+  const terms = "Choose 1 rank-1 primal spell for your repertoire.";
+  const exception = "Arcane illusion or mental spells also qualify.";
+  await expect(details).toContainText(terms);
+  expect((await details.innerText()).split(exception)).toHaveLength(2);
+  await details.getByRole("link", { name: "View progression" }).click();
+  const main = page.getByRole("main");
+  await expect(main).toContainText(terms);
+  expect((await main.innerText()).split(exception)).toHaveLength(2);
+});
+
 test("an embedded Bard rank opens a qualified Search and keeps its record", async ({
   page,
 }) => {
@@ -1601,6 +1619,9 @@ test("an embedded Bard rank opens a qualified Search and keeps its record", asyn
   await page.getByText("Graph", { exact: true }).click();
   const menu = await openQuick(page);
   await menu.getByRole("textbox").fill("rank 3");
+  await menu.getByRole("button", { name: "Preview Rank 3 occult spells" }).click();
+  await expect(menu).toContainText("At level 6, add 1 more.");
+  await menu.getByRole("button", { name: "Back", exact: true }).click();
   const link = menu.getByRole("link", { name: "Search for Rank 3 occult spells" });
   await expect(link).toHaveAttribute("href", /offer=/);
   await expect(

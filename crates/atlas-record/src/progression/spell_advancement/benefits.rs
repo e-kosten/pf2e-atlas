@@ -103,9 +103,6 @@ impl Benefits<'_> {
                 terms.limit = Limit::FeyGift;
                 let mut stage = spell_stage;
                 stage.effect = Effect::Rule { rule: terms };
-                stage.written.push_str(
-                    " Arcane illusion or mental spells also qualify. Cast them as primal.",
-                );
                 let mut branch = schedule(self.provider, vec![(Advancement::Spell(stage), None)]);
                 branch.steps[0].condition = Some(alternate);
                 self.grants.push(branch);
@@ -159,10 +156,11 @@ impl Benefits<'_> {
             pick(cantrips, Rank::Cantrip, Trigger::Acquisition),
             format!("Choose {cantrips} {list} cantrips for your {book}."),
         );
+        let noun = if first == 1 { "spell" } else { "spells" };
         self.add(
             None,
             pick(first, Rank::Exact { rank: 1 }, Trigger::Acquisition),
-            format!("Choose {first} rank-1 {list} spells for your {book}."),
+            format!("Choose {first} rank-1 {list} {noun} for your {book}."),
         );
         self.add(
             None,

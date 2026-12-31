@@ -907,8 +907,8 @@ fn pinned_input(
             source["system"]["description"]["value"] = json!("<p>Changed action.</p>");
         }
         let mut prepared = record(pack, kind, source);
-        // Class slots and casting features bind the original source bytes.
-        if pack == "classes" || (pack == "classfeatures" && !changed) {
+        // Source-bound declarations verify the original file, including whitespace.
+        if !changed {
             prepared.content_hash = crate::codec::sha256(&bytes);
         }
         prepared.preparation_context_hash.clone_from(&hash);
