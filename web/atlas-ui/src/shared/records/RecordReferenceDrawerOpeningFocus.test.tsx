@@ -48,8 +48,10 @@ it.each(["body", "dialog"])(
   "focuses the heading when opening completes with focus on the %s",
   (initial) => {
     preview();
-    if (initial === "dialog") screen.getByRole("dialog").focus();
-    act(() => drawer.afterOpenChange?.(true));
+    const target = initial === "dialog" ? screen.getByRole("dialog") : document.body;
+    if (initial === "dialog") target.focus();
+    expect(target).toHaveFocus();
+    act(() => drawer.afterOpenChange!(true));
     expect(screen.getByRole("heading", { name: "Fear" })).toHaveFocus();
   },
 );
@@ -60,7 +62,8 @@ it.each(["Add to saved list", "Another action"])(
     preview();
     const destination = screen.getByRole("button", { name });
     destination.focus();
-    act(() => drawer.afterOpenChange?.(true));
+    expect(destination).toHaveFocus();
+    act(() => drawer.afterOpenChange!(true));
     expect(destination).toHaveFocus();
   },
 );

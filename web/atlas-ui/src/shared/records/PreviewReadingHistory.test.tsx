@@ -9,7 +9,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { ConfigProvider, Grid } from "antd";
+import { ConfigProvider } from "antd";
 import { StrictMode } from "react";
 import {
   getDefinitionDetail,
@@ -41,19 +41,12 @@ vi.mock("../../api/atlasApi", async (original) => ({
 }));
 
 it.each([
-  ["desktop", "strike", "landed"],
-  ["narrow", "strike", "landed"],
-  ["desktop", "ability", "landed"],
-  ["narrow", "ability", "landed"],
-  ["desktop", "ability", "selected"],
-  ["narrow", "ability", "selected"],
+  ["strike", "landed"],
+  ["ability", "landed"],
+  ["ability", "selected"],
 ] as const)(
-  "restores %s history after the %s mounts in %s reading, retaining position and final opener",
-  async (host, kind, reading) => {
-    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({
-      md: host === "desktop",
-      xs: host === "narrow",
-    });
+  "restores history after the %s mounts in %s reading, retaining position and final opener",
+  async (kind, reading) => {
     const activity = {
       ...activityFixture("Jaws", "actors:ghoul"),
       kind,
@@ -166,8 +159,8 @@ it.each([
       });
     }
     const originalRect = HTMLElement.prototype.getBoundingClientRect;
-    // The desktop host mounts only with ready content. Install jsdom dimensions
-    // on its first layout measurement, before the real landing effect runs.
+    // Install jsdom dimensions on the first measurement
+    // before the real landing effect runs.
     vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(
       function (this: HTMLElement) {
         const scroll = document.querySelector<HTMLElement>(selector);
@@ -218,11 +211,12 @@ it.each([
       fireEvent.click(nested);
       await waitFor(() =>
         expect(
-          screen.getByRole(host === "narrow" ? "dialog" : "heading", {
+          screen.getByRole("dialog", {
             name: "Linked rule",
           }),
         ).toBeVisible(),
       );
+      expect(screen.getByRole("heading", { name: "Linked rule" })).toBeVisible();
       let finish: (() => void) | undefined;
       if (kind === "ability" && reading === "landed") {
         client.removeQueries({ queryKey: ["embedded-reading"] });

@@ -47,8 +47,9 @@ describe("reference fact reading policy", () => {
         <FactLine label="Target" fact={unavailableFact("missing")} patch />
       </>,
     );
-    expect(screen.getAllByText("Empty")).toHaveLength(2);
-    expect(screen.getByText("Cleared")).toBeVisible();
+    for (const label of ["Notes", "Languages"])
+      expect(screen.getByText(label).parentElement).toHaveTextContent("Empty");
+    expect(screen.getByText("Range").parentElement).toHaveTextContent("Cleared");
     expect(screen.queryByText("Target")).toBeNull();
   });
 

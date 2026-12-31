@@ -12,7 +12,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { Button, ConfigProvider, Grid } from "antd";
+import { Button, ConfigProvider } from "antd";
 import { useState } from "react";
 import type { RecordDetailView } from "../../generated/atlas";
 import { useRecordPreview } from "./useRecordPreview";
@@ -149,11 +149,8 @@ it("returns focus to the original live trigger after following nested references
   ).not.toBeInTheDocument();
 });
 
-it("returns focus to the original trigger after dismissing a narrow reference drawer", async () => {
-  const breakpoint = vi
-    .spyOn(Grid, "useBreakpoint")
-    .mockReturnValue({ xs: true, md: false });
-  function NarrowPreviewFlow() {
+it("returns focus to the original trigger after dismissing a reference drawer", async () => {
+  function DrawerPreviewFlow() {
     const preview = useRecordPreview();
     return (
       <>
@@ -164,31 +161,28 @@ it("returns focus to the original trigger after dismissing a narrow reference dr
       </>
     );
   }
-  try {
-    render(
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <NarrowPreviewFlow />
-      </ConfigProvider>,
-      { wrapper: QueryWrapper },
-    );
-    const original = screen.getByRole("button", { name: "Ghoul reference" });
-    act(() => original.focus());
-    fireEvent.click(original);
-    await waitFor(() =>
-      expect(screen.getByRole("heading", { name: "Ghoul" })).toHaveFocus(),
-    );
-    const heading = screen.getByRole("heading", { name: "Ghoul" });
-    act(() => heading.focus());
-    fireEvent.keyDown(heading, { key: "Escape", keyCode: 27 });
-    await waitFor(() =>
-      expect(
-        screen.queryByRole("button", { name: "Close reference preview" }),
-      ).not.toBeInTheDocument(),
-    );
-    expect(original).toHaveFocus();
-  } finally {
-    breakpoint.mockRestore();
-  }
+
+  render(
+    <ConfigProvider theme={{ token: { motion: false } }}>
+      <DrawerPreviewFlow />
+    </ConfigProvider>,
+    { wrapper: QueryWrapper },
+  );
+  const original = screen.getByRole("button", { name: "Ghoul reference" });
+  act(() => original.focus());
+  fireEvent.click(original);
+  await waitFor(() =>
+    expect(screen.getByRole("heading", { name: "Ghoul" })).toHaveFocus(),
+  );
+  const heading = screen.getByRole("heading", { name: "Ghoul" });
+  act(() => heading.focus());
+  fireEvent.keyDown(heading, { key: "Escape", keyCode: 27 });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("button", { name: "Close reference preview" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(original).toHaveFocus();
 });
 
 it("returns a linked owner after the closing drawer releases focus", async () => {

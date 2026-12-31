@@ -90,7 +90,6 @@ it("groups identity facts in the Drawer header without repeating the title or sh
   expect(source).toHaveTextContent("Source: Pathfinder Player Core");
   expect(screen.queryByText("Activation")).toBeNull();
   expect(screen.queryByText("passive")).toBeNull();
-  expect(header.queryByRole("heading", { name: "Description" })).toBeNull();
   expect(screen.queryByRole("heading", { name: "Description" })).toBeNull();
   expect(screen.getByText(/Requirements: a healer's toolkit/)).toBeVisible();
 });

@@ -5,7 +5,7 @@ import { atlasRouter } from "../../test/router";
 import { immediateActivityAddress } from "./embeddedNavigation";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ConfigProvider, Grid } from "antd";
+import { ConfigProvider } from "antd";
 import {
   EmbeddedAbilityReading,
   type EmbeddedReadingContext,
@@ -316,13 +316,9 @@ it("cancels a pending old-generation read when identity changes and discards its
   expect(api.getEmbeddedReading).toHaveBeenCalledTimes(2);
 });
 
-it.each(["desktop", "narrow", "comparison"])(
+it.each(["drawer", "comparison"])(
   "uses the actual %s scrolling container and never drains a visible idle sentinel",
   async (surface) => {
-    vi.spyOn(Grid, "useBreakpoint").mockReturnValue({
-      md: surface !== "narrow",
-      xs: surface === "narrow",
-    });
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
     });
