@@ -389,3 +389,100 @@ test("Settings reopens in one tab and returns to the focused encounter draft", a
     await page.request.delete(`/api/encounters/${encounter.encounter_key}`);
   }
 });
+
+test("Windows party history confirms discard and waits for an in-flight save", async ({
+  page,
+}, info) => {
+  await page.addInitScript(() => {
+    Object.assign(window, {
+      __ATLAS_WINDOWS_TABS__: true,
+      __ATLAS_DESKTOP_SETUP__: {
+        token: "history-fixture",
+        historyNavigation: "windows",
+        setup: { job: 0, sequence: 1, status: "idle" },
+      },
+    });
+  });
+  const capture = async (name: string) =>
+    info.attach(name, {
+      body: await page.screenshot({ animations: "disabled" }),
+      contentType: "image/png",
+    });
+  const visit = async (name: string) => {
+    await page.getByRole("button", { name: "Characters", exact: true }).click();
+    await page.getByRole("link", { name, exact: true }).click();
+  };
+  const characters = page.getByRole("heading", { name: "Characters", exact: true });
+  const open = page.getByRole("button", { name: "New party", exact: true });
+  const input = page.getByRole("textbox", { name: "Party name" });
+  const question = page.getByRole("dialog", { name: "Discard new party?" });
+  const keep = question.getByRole("button", { name: "Keep editing" });
+  const writes: string[] = [];
+  let saved: { party_key: string; revision: number } | undefined;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.route("**/api/parties", async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    writes.push(route.request().postDataJSON().name);
+    await held;
+    const response = await route.fetch();
+    if (response.ok()) saved = await response.json();
+    await route.fulfill({ response });
+  });
+  try {
+    await page.goto("/characters");
+    await expect(characters).toBeVisible();
+    await visit("Parties");
+    await expect(open).toBeVisible();
+    await visit("All characters");
+    await expect(characters).toBeVisible();
+    await page.keyboard.press("Alt+ArrowLeft");
+    await open.click();
+    await input.fill("Keep this party draft");
+    await page.keyboard.press("Alt+ArrowRight");
+    await expect(keep).toBeFocused();
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(question).toHaveCount(1);
+    await capture("prompt-light");
+    await keep.click();
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("Keep this party draft");
+    await capture("retained-draft");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(keep).toBeFocused();
+    await capture("prompt-dark");
+    await question.getByRole("button", { name: "Discard", exact: true }).click();
+    await expect(characters).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Back", exact: true }),
+    ).toBeDisabled();
+    expect(writes).toEqual([]);
+    await page.keyboard.press("Alt+ArrowRight");
+    await open.click();
+    await expect(input).toHaveValue("");
+    const name = "Pending navigation " + Date.now();
+    await input.fill(name);
+    await page.getByRole("button", { name: "Create party", exact: true }).click();
+    await expect.poll(() => writes).toEqual([name]);
+    await page.keyboard.press("Alt+ArrowLeft");
+    await expect(input).toBeVisible();
+    await expect(question).toBeHidden();
+    release();
+    await expect(characters).toBeVisible();
+    await expect(
+      page.getByRole("button", { name: "Back", exact: true }),
+    ).toBeDisabled();
+    expect(writes).toEqual([name]);
+    await capture("after-save");
+  } finally {
+    release();
+    if (saved)
+      await page.request.delete(`/api/parties/${saved.party_key}`, {
+        data: { expected_revision: saved.revision },
+      });
+  }
+});
