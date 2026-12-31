@@ -38,6 +38,15 @@ test("macOS Settings scrolls long content below the pane selector", async ({
   expect(await toolbar.evaluate((nav) => nav.getBoundingClientRect().bottom)).toBe(
     toolbarBottom,
   );
+  expect(await toolbar.evaluate((nav) => nav.scrollWidth <= nav.clientWidth)).toBe(
+    true,
+  );
+  await toolbar.getByRole("link", { name: "Navigation" }).click();
+  await expect(page.getByRole("radio", { name: /Automatic/ })).toBeInViewport();
+  const trackpad = page.getByRole("radio", { name: /Trackpad/ });
+  await trackpad.check();
+  await expect(trackpad).toBeChecked();
+  await expect(toolbar).toBeInViewport({ ratio: 1 });
   await toolbar.getByRole("link", { name: "Updates" }).click();
   await expect(page.getByText("Update information is unavailable.")).toBeInViewport();
 });

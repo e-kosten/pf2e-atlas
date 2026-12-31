@@ -1,3 +1,4 @@
+import { GraphInputSettings } from "../shared/records/GraphInputSettings";
 import { AtlasTooltip } from "../shared/ui/AtlasTooltip";
 import { isPrimaryActivation } from "./navigation";
 import { rememberReturnOrigin, returnToOrigin } from "./contextualBack";
@@ -9,6 +10,7 @@ import {
   ArrowLeft,
   BookOpen,
   ChevronRight,
+  MousePointer2,
   Settings,
   Terminal,
 } from "lucide-react";
@@ -38,6 +40,7 @@ const paneNames = {
   updates: "Updates",
   channel: "Release channel",
   data: "Search & data",
+  navigation: "Navigation",
   terminal: "Terminal",
 };
 const windowsTitles = {
@@ -49,6 +52,7 @@ const windowsTitles = {
 const macPanes = [
   { key: "updates", icon: ArrowDownToLine },
   { key: "data", icon: BookOpen },
+  { key: "navigation", icon: MousePointer2 },
   { key: "terminal", icon: Terminal },
 ] as const;
 type Pane = keyof typeof paneNames;
@@ -162,7 +166,11 @@ function SettingsRow({
   label,
   value,
 }: {
-  to: "/settings/channel" | "/settings/data" | "/settings/terminal";
+  to:
+    | "/settings/channel"
+    | "/settings/data"
+    | "/settings/navigation"
+    | "/settings/terminal";
   label: string;
   value?: string;
 }) {
@@ -328,6 +336,10 @@ function SettingsPage({ pane, windows }: { pane: Pane; windows: boolean }) {
                 <>
                   <section className="desktop-settings__group">
                     <h2>Workspace</h2>
+                    <SettingsRow
+                      to="/settings/navigation"
+                      label={windowsTitles.navigation}
+                    />
                     <SettingsRow to="/settings/data" label={windowsTitles.data} />
                   </section>
                   <section className="desktop-settings__group">
@@ -342,6 +354,7 @@ function SettingsPage({ pane, windows }: { pane: Pane; windows: boolean }) {
             </>
           )}
           {windows && pane === "channel" && <DesktopUpdateSection view="channel" />}
+          {pane === "navigation" && <GraphInputSettings />}
           {pane === "data" && <SearchDataPane />}
           {pane === "terminal" && <DesktopTerminal />}
         </div>

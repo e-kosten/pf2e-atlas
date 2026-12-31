@@ -95,6 +95,15 @@ On macOS, **PF2e Atlas → Settings…** (⌘,) opens a separate window. Use its
 **Search & data** pane for workspace maintenance. On Windows, open **Settings**
 (Ctrl+,) and choose **Search and reference data**. Close the Settings tab to
 return to your work.
+
+To change how the Progression graph scrolls, open **Settings → Navigation**
+or choose **Graph controls and shortcuts** on the graph. Start with
+**Automatic**. If your mouse wheel pans when you want to zoom, choose
+**Mouse**. Choose **Trackpad** to pan by scrolling and zoom by pinching.
+These settings apply in Progression and fullscreen. Scrolling over a graph
+inside a record still moves the page. Atlas saves your choice locally.
+A different browser profile or local service port starts with its own setting.
+
 Each Atlas build pins a Foundry PF2e revision. After installing a build with
 a different pin, confirm **Apply bundled reference data** to prepare that
 build's reference data. Use **Check and repair reference data** to check the

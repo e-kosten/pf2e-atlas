@@ -300,3 +300,33 @@ it.each(["same-channel", "switch"])(
     expect(reopened.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "43");
   },
 );
+
+it.each([false, true])(
+  "changes the graph input preference in Navigation (Windows: %s)",
+  async (windows) => {
+    attach({ ...desktop, settingsWindow: !windows }, windows);
+    open(windows ? "/settings" : "/settings/updates", windows);
+    fireEvent.click(await screen.findByRole("link", { name: "Navigation" }));
+    const mouse = await screen.findByRole("radio", { name: /Mouse/ });
+    expect(screen.getByRole("radio", { name: /Automatic/ })).toBeChecked();
+    fireEvent.click(mouse);
+    expect(mouse).toBeChecked();
+    expect(localStorage.getItem("atlas.progression.graphInput")).toBe("mouse");
+    localStorage.removeItem("atlas.progression.graphInput");
+    window.dispatchEvent(
+      new StorageEvent("storage", { key: "atlas.progression.graphInput" }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("radio", { name: /Automatic/ })).toBeChecked(),
+    );
+    if (windows) {
+      fireEvent.click(screen.getByRole("link", { name: "Back to Settings" }));
+      expect(await screen.findByRole("link", { name: "Navigation" })).toHaveFocus();
+    } else {
+      expect(invoke).toHaveBeenCalledWith("desktop_settings_pane", {
+        token: desktop.token,
+        destination: "navigation",
+      });
+    }
+  },
+);
