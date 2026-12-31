@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { App, ConfigProvider } from "antd";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
@@ -74,13 +75,8 @@ afterEach(() => {
 });
 
 it("retains the dropped order during a slow save and refresh, blocks another move, and accepts canonical order", async () => {
-  let complete!: (value: boolean) => void;
-  const onReorder = vi.fn(
-    () =>
-      new Promise<boolean>((resolve) => {
-        complete = resolve;
-      }),
-  );
+  const write = deferred<boolean>();
+  const onReorder = vi.fn(() => write.promise);
   const view = render(pane({ onReorder }));
   await keyboardDrop();
   await waitFor(() =>
@@ -92,14 +88,14 @@ it("retains the dropped order during a slow save and refresh, blocks another mov
   view.rerender(pane({ onReorder, loading: true, mutating: true }));
   expect(order(view.container)).toEqual(["rules:item1", "rules:item0", "rules:item2"]);
   await act(async () => {
-    complete(true);
+    write.resolve(true);
   });
-  const canonical = [items[1], items[0], items[2]];
+  const canonical = [items[2], items[1], items[0]];
   view.rerender(pane({ onReorder, items: canonical }));
   await act(async () => {
     await vi.advanceTimersByTimeAsync(32);
   });
-  expect(order(view.container)).toEqual(["rules:item1", "rules:item0", "rules:item2"]);
+  expect(order(view.container)).toEqual(["rules:item2", "rules:item1", "rules:item0"]);
   expect(screen.getByRole("button", { name: "Reorder First" })).toBeEnabled();
   expect(screen.getByRole("button", { name: "Reorder First" })).toHaveFocus();
   expect(onReorder).toHaveBeenCalledOnce();
@@ -139,7 +135,11 @@ it("cancels without writing and hides reorder under active filters", async () =>
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1);
   });
+  const region = screen.getByRole("region", { name: "List items" });
+  expect(region).toHaveAttribute("data-sorting", "true");
+  fireEvent.keyDown(document, { code: "ArrowDown", key: "ArrowDown" });
   fireEvent.keyDown(document, { code: "Escape", key: "Escape" });
+  expect(region).toHaveAttribute("data-sorting", "false");
   expect(onReorder).not.toHaveBeenCalled();
   expect(order(view.container)).toEqual(items.map((item) => item.record_key));
   view.rerender(pane({ onReorder, filtered: true }));

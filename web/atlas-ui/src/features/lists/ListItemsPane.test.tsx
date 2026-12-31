@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { renderWithAtlas as render } from "../../test/render";
 import { App, ConfigProvider } from "antd";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
@@ -61,9 +62,20 @@ it("previews on Enter or Space and preserves native modified links and keyboard 
   const { onSelect } = mount([active(0), active(1)]);
   const first = screen.getByRole("link", { name: /Saved record 0/ });
   const second = screen.getByRole("link", { name: /Saved record 1/ });
-  fireEvent.click(first, { metaKey: true });
+  let preventedAtDocument: boolean | undefined;
+  function observeClick(event: MouseEvent) {
+    preventedAtDocument = event.defaultPrevented;
+    event.preventDefault();
+  }
+  document.addEventListener("click", observeClick);
+  try {
+    fireEvent.click(first, { metaKey: true });
+  } finally {
+    document.removeEventListener("click", observeClick);
+  }
+  expect(preventedAtDocument).toBe(false);
   expect(onSelect).not.toHaveBeenCalled();
-  fireEvent.keyDown(first, { key: " ", ctrlKey: true });
+  expect(fireEvent.keyDown(first, { key: " ", ctrlKey: true })).toBe(true);
   expect(onSelect).not.toHaveBeenCalled();
   fireEvent.keyDown(first, { key: " " });
   expect(onSelect).toHaveBeenLastCalledWith("rules:record-0");
@@ -77,14 +89,10 @@ it("previews on Enter or Space and preserves native modified links and keyboard 
 });
 
 it("allows cancellation and awaits failed member removal in one retryable confirmation without losing the snapshot", async () => {
-  let reject!: (error: Error) => void;
+  const removal = deferred<void>();
   const onRemove = vi
     .fn()
-    .mockReturnValueOnce(
-      new Promise<void>((_resolve, fail) => {
-        reject = fail;
-      }),
-    )
+    .mockReturnValueOnce(removal.promise)
     .mockResolvedValue(undefined);
   mount([unresolved], onRemove);
   const trigger = screen.getByRole("button", {
@@ -103,7 +111,7 @@ it("allows cancellation and awaits failed member removal in one retryable confir
   await waitFor(() => expect(onRemove).toHaveBeenCalledWith("rules:unavailable"));
   expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
   expect(screen.getByText("Retained unavailable record")).toBeVisible();
-  await act(async () => reject(new Error("Removal unavailable")));
+  await act(async () => removal.reject(new Error("Removal unavailable")));
   await waitFor(() =>
     expect(screen.getByText("Unable to remove. Try again.")).toBeVisible(),
   );
@@ -111,5 +119,6 @@ it("allows cancellation and awaits failed member removal in one retryable confir
   await waitFor(() =>
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument(),
   );
+  expect(onRemove).toHaveBeenNthCalledWith(2, "rules:unavailable");
   expect(onRemove).toHaveBeenCalledTimes(2);
 });

@@ -16,11 +16,11 @@ describe("Saved List request", () => {
       query: "  heal ",
       sort: { kind: "random" as const, seed: 7 },
     };
-    const request = savedListFilterRequest(state);
-    expect(request).toEqual({
+    const expected = {
       query: "heal",
       sort: { kind: "random", seed: 7 },
-    });
+    };
+    expect(savedListFilterRequest(state)).toStrictEqual(expected);
     expect(
       savedListFilterRequest({
         ...state,
@@ -29,7 +29,7 @@ describe("Saved List request", () => {
         ranking: "rrf",
         searchContent: "core",
       }),
-    ).toEqual(request);
+    ).toStrictEqual(expected);
   });
 });
 
@@ -51,6 +51,15 @@ it("enables saved-list discovery without a Search model", () => {
   expect(result.current.filterCountsEnabled).toBe(false);
   rerender({ ready: true });
   expect(result.current.filterCountsEnabled).toBe(true);
+  expect(result.current.filterApplicabilityCurrent).toBe(true);
+  expect(result.current.vocabularyScope).toEqual({
+    kind: "saved_list",
+    list_ref: "list-1",
+  });
+  expect(result.current.filterCountQueryKey).toEqual([
+    "saved-list-filter-discovery",
+    "list-1",
+  ]);
   expect(result.current.filterDiscoveryContext).toEqual({
     kind: "saved_list",
     list_ref: "list-1",

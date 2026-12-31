@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { createMemoryHistory } from "@tanstack/react-router";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { App, ConfigProvider } from "antd";
@@ -309,7 +310,7 @@ describe.each(["lists", "encounters"] as const)("%s directory", (kind) => {
       await waitFor(() => expect(atlasRouter.state.location.search.view).toBe("all"));
       const address = atlasRouter.state.location.href;
       const filters = new URLSearchParams(atlasRouter.state.location.searchStr);
-      expect(new Set(filters.getAll(param))).toEqual(new Set(["Prep", "prep"]));
+      expect(filters.getAll(param).sort()).toEqual(["Prep", "prep"]);
       expect(filters.get("q")).toBe("Cast");
       await act(async () => atlasRouter.history.back());
       await screen.findByRole("tab", { name: "Active", selected: true });
@@ -376,17 +377,17 @@ describe.each(["lists", "encounters"] as const)("%s directory", (kind) => {
       ).toHaveFocus(),
     );
     expect(screen.getByText("2 " + kind)).toBeVisible();
+    expect(update).toHaveBeenCalledExactlyOnceWith(key, {
+      archived: { expected: false, value: true },
+    });
   });
 
   it("keeps focus in search if the user moves on during a write", async () => {
     await startAt("/" + kind);
     mount(kind);
-    let release!: () => void;
-    const delay = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const delay = deferred<void>();
     update.mockImplementation(async () => {
-      await delay;
+      await delay.promise;
       read.mockResolvedValue(rows(true));
       return isList ? { list: { ...first, archived: true } } : { encounter_key: key };
     });
@@ -400,7 +401,7 @@ describe.each(["lists", "encounters"] as const)("%s directory", (kind) => {
       name: isList ? "Search saved lists" : "Search encounters",
     });
     search.focus();
-    await act(async () => release());
+    await act(async () => delay.resolve());
     await screen.findByText("1 active " + singular);
     await act(async () => {
       await new Promise(requestAnimationFrame);
@@ -451,7 +452,14 @@ describe.each(["lists", "encounters"] as const)("%s directory", (kind) => {
       fireEvent.click(screen.getByRole("button", { name: "Retry " + kind }));
       await waitFor(() => expect(screen.queryByText(message)).toBeNull());
       expect(screen.getByText("1 active " + singular)).toBeVisible();
-      expect(write).toHaveBeenCalledOnce();
+      expect(
+        screen.getByRole("button", { name: "More actions for Castle Hall" }),
+      ).toBeVisible();
+      if (deleting) expect(remove).toHaveBeenCalledExactlyOnceWith(key);
+      else
+        expect(update).toHaveBeenCalledExactlyOnceWith(key, {
+          archived: { expected: false, value: true },
+        });
     },
   );
 
@@ -471,6 +479,9 @@ describe.each(["lists", "encounters"] as const)("%s directory", (kind) => {
     await screen.findByText("1 active " + singular);
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(remove).toHaveBeenCalledExactlyOnceWith(key);
+    expect(
+      screen.getByRole("button", { name: "More actions for Castle Hall" }),
+    ).toBeVisible();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 });

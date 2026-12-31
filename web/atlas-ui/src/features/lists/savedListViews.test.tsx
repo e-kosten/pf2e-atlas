@@ -1,3 +1,5 @@
+import { deferred } from "../../test/deferred";
+import { encodeReadingAddress } from "../../app/readingUrl";
 import { renderWithAtlas as render } from "../../test/render";
 import { ReferencePreviews } from "../../app/ReferencePreviews";
 import { markdownSource, replaceMarkdown } from "../../test/markdownEditor";
@@ -37,7 +39,6 @@ import { EditListModal } from "./EditListModal";
 import { useListSettingsOpening } from "./useListSettingsOpening";
 import { SettingsOpeningError } from "../../shared/ui/overlays/SettingsOpeningError";
 import { ListIndexView } from "./ListIndexView";
-import { savedTagOptions } from "../../shared/savedTags";
 import { SearchProfileProvider } from "../../test/SearchProfileProvider";
 
 function ListSettingsFixture({ route }: { route: { slug: string } }) {
@@ -85,28 +86,18 @@ const apiMocks = vi.hoisted(() => ({
 
 vi.mock("../../api/atlasApi", async (original) => ({
   ...(await original<typeof import("../../api/atlasApi")>()),
-  searchPage: apiMocks.searchPage,
-  addSavedListItem: apiMocks.addSavedListItem,
-  createSavedList: apiMocks.createSavedList,
-  deleteSavedList: apiMocks.deleteSavedList,
-  discoverFilterEditor: apiMocks.discoverFilterEditor,
-  discoverFilterCounts: apiMocks.discoverFilterCounts,
-  discoverFilterValues: apiMocks.discoverFilterValues,
-  filterSavedList: apiMocks.filterSavedList,
-  getRecordDetail: apiMocks.getRecordDetail,
-  getSavedListHeader: apiMocks.getSavedListHeader,
-  getSavedListItemNote: apiMocks.getSavedListItemNote,
-  updateSavedListItemNote: apiMocks.updateSavedListItemNote,
-  getEncounters: apiMocks.getEncounters,
-  getSavedLists: apiMocks.getSavedLists,
-  removeSavedListItem: apiMocks.removeSavedListItem,
-  reorderSavedListItem: apiMocks.reorderSavedListItem,
-  updateSavedList: apiMocks.updateSavedList,
+  ...apiMocks,
 }));
 
 describe("list views", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
+  beforeEach(({ onTestFinished }) => {
+    const { href } = location;
+    const { state } = history;
+    onTestFinished(() => {
+      history.replaceState(state, "", href);
+      vi.restoreAllMocks();
+    });
+    for (const mock of Object.values(apiMocks)) mock.mockReset();
     vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true, xl: true });
     history.replaceState(null, "", "/lists");
     apiMocks.getEncounters.mockResolvedValue({ encounters: [] });
@@ -187,7 +178,7 @@ describe("list views", () => {
       list: {
         list_key: "list_boss_fight_prep",
         slug: "boss-fight-prep",
-        name: "Boss Fight Prep",
+        name: "Boss Fight Prep!",
         description: "Session prep",
         tags: ["boss"],
         created_at: "2026-01-01T00:00:00Z",
@@ -202,7 +193,7 @@ describe("list views", () => {
     });
 
     const listLink = (await screen.findByText("research")).closest("a");
-    expect(listLink).not.toBeNull();
+    expect(listLink).toHaveAttribute("href", "/lists/research");
     expect(screen.getByText("2 active lists")).toBeInTheDocument();
     const controls = screen
       .getByRole("textbox", { name: "Search saved lists" })
@@ -245,7 +236,6 @@ describe("list views", () => {
 
     const row = (await screen.findByText("Campaign prep")).closest("tr");
     expect(row).not.toBeNull();
-
     fireEvent.click(row!);
 
     await waitFor(() => expect(window.location.pathname).toBe("/lists/research"));
@@ -261,10 +251,16 @@ describe("list views", () => {
     fireEvent.click(opener);
     const dialog = within(await screen.findByRole("dialog", { name: "Edit list" }));
     expect(await dialog.findByLabelText("Name")).toHaveValue("Research");
+    fireEvent.change(dialog.getByLabelText("Name"), {
+      target: { value: "Renamed Research" },
+    });
     fireEvent.click(dialog.getByRole("button", { name: "Save" }));
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Edit list" })).toBeNull(),
     );
+    expect(apiMocks.updateSavedList).toHaveBeenCalledExactlyOnceWith("list_research", {
+      name: { expected: "Research", value: "Renamed Research" },
+    });
     expect(window.location.href).toBe(locationBeforeEdit);
     await waitFor(() => expect(opener).toHaveFocus());
   });
@@ -301,18 +297,15 @@ describe("list views", () => {
         { wrapper },
       );
 
-      let completeStaleRead!: (data: SavedListIndexView) => void;
-      const stale = new Promise<SavedListIndexView>((resolve) => {
-        completeStaleRead = resolve;
-      });
+      const stale = deferred<SavedListIndexView>();
       const pending = client
-        .fetchQuery({ queryKey: ["saved-lists"], queryFn: () => stale })
+        .fetchQuery({ queryKey: ["saved-lists"], queryFn: () => stale.promise })
         .catch(() => undefined);
 
       fireEvent.click(screen.getByRole("checkbox", { name: "Archived" }));
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() => expect(onClose).toHaveBeenCalledWith("research"));
-      completeStaleRead(active);
+      stale.resolve(active);
       await pending;
       expect(apiMocks.updateSavedList).toHaveBeenCalledWith("list_research", {
         archived: { expected: !archived, value: archived },
@@ -334,50 +327,62 @@ describe("list views", () => {
       const picker = await screen.findByRole("combobox", { name: "Saved list" });
       fireEvent.mouseDown(picker);
       await waitFor(() => expect(picker).toHaveAttribute("aria-expanded", "true"));
+      expect(apiMocks.getSavedLists).toHaveBeenCalledWith(false);
       expect(await screen.findByText("Encounters")).toBeInTheDocument();
       if (archived) expect(screen.queryByText("Research")).not.toBeInTheDocument();
       else expect(screen.getByText("Research")).toBeInTheDocument();
     },
   );
 
-  it.each(["arc-one", "constructor"])(
-    "filters saved-list index rows by the literal tag %s",
-    async (tag) => {
-      const fixture = savedListIndexFixture();
-      fixture.lists[0].tags = [tag, "boss"];
-      apiMocks.getSavedLists.mockResolvedValue(fixture);
-      render(<ListIndexView route={{}} />, {
-        wrapper: queryClientWrapper(),
-      });
+  it("filters saved-list index rows by the literal tag constructor", async () => {
+    const tag = "constructor";
+    const fixture = savedListIndexFixture();
+    fixture.lists[0].tags = [tag, "boss"];
+    apiMocks.getSavedLists.mockResolvedValue(fixture);
+    render(<ListIndexView route={{}} />, {
+      wrapper: queryClientWrapper(),
+    });
 
-      expect(await screen.findByText("Research")).toBeInTheDocument();
-      expect(screen.getByText("Encounters")).toBeInTheDocument();
+    expect(await screen.findByText("Research")).toBeInTheDocument();
+    expect(screen.getByText("Encounters")).toBeInTheDocument();
 
-      fireEvent.click(screen.getByRole("button", { name: "Edit Tags filter" }));
-      fireEvent.click(
-        await screen.findByRole("button", {
-          name: `Tags: ${tag}, neutral; activate to include`,
-        }),
-      );
+    fireEvent.click(screen.getByRole("button", { name: "Edit Tags filter" }));
+    fireEvent.click(
+      await screen.findByRole("button", {
+        name: `Tags: ${tag}, neutral; activate to include`,
+      }),
+    );
 
-      await waitFor(() =>
-        expect(screen.queryByText("Encounters")).not.toBeInTheDocument(),
-      );
-      expect(screen.getByText("Research")).toBeInTheDocument();
-      expect(screen.getByText("Matches 1 of 2")).toBeInTheDocument();
-    },
-  );
+    await waitFor(() =>
+      expect(screen.queryByText("Encounters")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByText("Research")).toBeInTheDocument();
+    expect(screen.getByText("Matches 1 of 2")).toBeInTheDocument();
+  });
 
   it("combines any included tag with no excluded tags, retaining searchable stable rows", async () => {
     render(<ListIndexView route={{}} />, {
       wrapper: queryClientWrapper(),
     });
     await screen.findByText("Research");
+    expect(screen.getByText("Encounters")).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Edit Tags filter" }));
     const one = await screen.findByRole("button", {
       name: "Tags: arc-one, neutral; activate to include",
     });
+    expect(
+      screen
+        .getAllByRole("button", { name: /^Tags: / })
+        .map((choice) => choice.getAttribute("aria-label")),
+    ).toEqual(
+      ["arc-one", "arc-two", "boss"].map(
+        (tag) => "Tags: " + tag + ", neutral; activate to include",
+      ),
+    );
     fireEvent.click(one);
+    expect(screen.getByText("Matches 1 of 2")).toBeVisible();
+    expect(screen.getByText("Research")).toBeVisible();
+    expect(screen.queryByText("Encounters")).toBeNull();
     fireEvent.click(
       screen.getByRole("button", {
         name: "Tags: arc-two, neutral; activate to include",
@@ -489,7 +494,7 @@ describe("list views", () => {
       "Saved lists could not load",
     );
     expect(
-      screen.queryByText("No saved lists. Create a list to collect records."),
+      screen.queryByText("No active lists. Create a list or view archived lists."),
     ).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Retry lists" }));
     expect(await screen.findByText("Campaign prep")).toBeVisible();
@@ -526,17 +531,13 @@ describe("list views", () => {
     expect(await screen.findByText("No lists match these filters")).toBeVisible();
     expect(screen.getByText("Matches 0 of 1")).toBeVisible();
     expect(
-      screen.queryByText("No saved lists. Create a list to collect records."),
+      screen.queryByText("No active lists. Create a list or view archived lists."),
     ).toBeNull();
   });
 
   it("cancels whole-list deletion, retains metadata through a pending rejection and retries once", async () => {
-    let fail!: (error: Error) => void;
-    apiMocks.deleteSavedList.mockReturnValueOnce(
-      new Promise<void>((_ok, reject) => {
-        fail = reject;
-      }),
-    );
+    const write = deferred<never>();
+    apiMocks.deleteSavedList.mockReturnValueOnce(write.promise);
     render(<ListSettingsFixture route={{ slug: "research" }} />, {
       wrapper: queryClientWrapper(),
     });
@@ -551,7 +552,9 @@ describe("list views", () => {
     expect(apiMocks.deleteSavedList).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Delete" }));
     fireEvent.click(await screen.findByRole("button", { name: "Delete list" }));
-    await waitFor(() => expect(apiMocks.deleteSavedList).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(apiMocks.deleteSavedList).toHaveBeenCalledExactlyOnceWith("list_research"),
+    );
     expect(
       within(await screen.findByRole("dialog", { name: "Delete Research?" })).getByRole(
         "button",
@@ -559,19 +562,22 @@ describe("list views", () => {
       ),
     ).toBeDisabled();
     expect(name).toHaveValue("Unsaved metadata");
-    await act(async () => fail(new Error("Delete rejected")));
+    await act(async () => write.reject(new Error("Delete rejected")));
     expect(
       await screen.findAllByText("Delete list could not be confirmed"),
     ).not.toHaveLength(0);
     expect(name).toHaveValue("Unsaved metadata");
     fireEvent.click(screen.getByRole("button", { name: "Delete list" }));
-    await waitFor(() => expect(apiMocks.deleteSavedList).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(apiMocks.deleteSavedList).toHaveBeenNthCalledWith(2, "list_research"),
+    );
+    expect(apiMocks.deleteSavedList).toHaveBeenCalledTimes(2);
     await waitFor(() =>
       expect(screen.queryByRole("dialog", { name: "Edit list" })).toBeNull(),
     );
   });
 
-  it("keeps a readable primary index column when long titles and twenty tags compete for table width", async () => {
+  it("sets the minimum title width and removes nested links from a long list excerpt", async () => {
     const fixture = savedListIndexFixture();
     fixture.lists[0].name =
       "Preparation for the planar expedition and the next several sessions";
@@ -597,14 +603,6 @@ describe("list views", () => {
     expect(description).toHaveTextContent("Campaign prep with Harm");
     expect(description).not.toHaveTextContent("record:");
     expect(description?.querySelector("a")).toBeNull();
-  });
-
-  it("derives saved-list tag options from existing lists", () => {
-    expect(savedTagOptions(savedListIndexFixture().lists)).toEqual([
-      "arc-one",
-      "arc-two",
-      "boss",
-    ]);
   });
 
   it("renders list contents, loads selected detail, and removes items", async () => {
@@ -728,9 +726,10 @@ describe("list views", () => {
     );
     for (const alias of [...aliases, "other-list"])
       await waitFor(() =>
-        expect(screen.getByLabelText(`values ${alias}`)).toHaveTextContent(
-          '"options":["fire"]',
-        ),
+        expect(
+          JSON.parse(screen.getByLabelText(`values ${alias}`).textContent || "{}")
+            .options,
+        ).toEqual(["fire"]),
       );
     await waitFor(() =>
       expect(screen.getByLabelText("artifact values")).toHaveTextContent("fire"),
@@ -746,11 +745,17 @@ describe("list views", () => {
     );
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
 
+    await waitFor(() =>
+      expect(apiMocks.removeSavedListItem).toHaveBeenCalledExactlyOnceWith(
+        "list_research",
+        { record_ref: "actions:testAction1" },
+      ),
+    );
     for (const alias of aliases) {
       await waitFor(() =>
-        expect(screen.getByLabelText(`values ${alias}`)).toHaveTextContent(
-          '"options":[],"selected":["retained"],"total":"0"',
-        ),
+        expect(
+          JSON.parse(screen.getByLabelText(`values ${alias}`).textContent || "{}"),
+        ).toEqual({ options: [], selected: ["retained"], total: "0" }),
       );
     }
     expect(screen.getByLabelText("values other-list")).toHaveTextContent("fire");
@@ -779,16 +784,14 @@ describe("list views", () => {
         const recordKey = request.record_key;
         return {
           ...recordDetailFixture(recordKey),
-          selected: request
-            ? {
-                record_key: recordKey,
-                embedded_path: request.embedded_path,
-                field: request.fields?.[0] ?? null,
-                passage: request.passage,
-                source_fingerprint: request.source_fingerprint,
-                spell_rank: request.spell_rank,
-              }
-            : recordDetailFixture(recordKey).selected,
+          selected: {
+            record_key: recordKey,
+            embedded_path: request.embedded_path,
+            field: request.fields?.[0] ?? null,
+            passage: request.passage,
+            source_fingerprint: request.source_fingerprint,
+            spell_rank: request.spell_rank,
+          },
         };
       },
     );
@@ -812,7 +815,7 @@ describe("list views", () => {
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Open full page" })).toHaveAttribute(
         "href",
-        expect.stringContaining("rank=0"),
+        expect.stringMatching(/[?&]rank=0(?:&|$)/),
       ),
     );
     view.rerender(
@@ -826,6 +829,9 @@ describe("list views", () => {
           record_key: key,
           embedded_path: selection.embedded_path,
           spell_rank: 8,
+          fields: [selection.field],
+          passage: selection.passage,
+          source_fingerprint: null,
         }),
         expect.any(AbortSignal),
       ),
@@ -833,7 +839,7 @@ describe("list views", () => {
     await waitFor(() =>
       expect(screen.getByRole("link", { name: "Open full page" })).toHaveAttribute(
         "href",
-        expect.stringContaining("rank=8"),
+        expect.stringMatching(/[?&]rank=8(?:&|$)/),
       ),
     );
     expect(apiMocks.removeSavedListItem).not.toHaveBeenCalled();
@@ -852,6 +858,12 @@ describe("list views", () => {
       ...first,
       embedded_path: [{ collection: "/items", identity: { Stable: "ability-two" } }],
     };
+    history.replaceState(
+      null,
+      "",
+      "/lists/research/records/actions:testAction1?focus=" +
+        encodeReadingAddress(key, first, true),
+    );
     const route = { slug: "research", selectedRecordKey: key, landing: first };
     const view = render(<ListDetailView route={route} />, {
       wrapper: queryClientWrapper(),
@@ -918,6 +930,9 @@ describe("list views", () => {
     expect(fullPage.pathname).toBe("/records/rules:nested");
     expect(fullPage.search).toBe("");
     fireEvent.click(screen.getByRole("button", { name: "Close reference preview" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Nested Rule" })).toBeNull(),
+    );
     expect(
       await screen.findByRole("heading", { name: "Test Action 1" }),
     ).toBeInTheDocument();
@@ -928,10 +943,18 @@ describe("list views", () => {
     expect(
       await screen.findByRole("heading", { name: "Test Action 1" }),
     ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Nested Rule" })).toBeNull(),
+    );
     expect(window.location.pathname).toBe("/lists/research/actions%3AtestAction1");
   });
 
   it("clears the selected URL of an unresolved member while preserving the list filter", async () => {
+    history.replaceState(
+      null,
+      "",
+      "/lists/research/records/actions:testAction1?q=action",
+    );
     const unresolved = savedListDetailFixture();
     unresolved.items[0] = {
       ...unresolved.items[0],
@@ -1064,21 +1087,12 @@ describe("list views", () => {
     "keeps the current preview mounted until a %s selection is ready",
     async (input) => {
       history.replaceState(null, "", "/lists/research/records/actions:testAction1");
-      const list = savedListDetailFixture();
-      list.items.push({
-        ...list.items[0],
-        record_key: "actions:testAction2",
-        snapshot: { title: "Test Action 2" },
-        record: summaryFixture("actions:testAction2", "Test Action 2"),
-      });
-      apiMocks.filterSavedList.mockResolvedValue(list);
-      let finish!: (detail: RecordDetailView) => void;
+      apiMocks.filterSavedList.mockResolvedValue(twoItemList());
+      const read = deferred<RecordDetailView>();
       apiMocks.getRecordDetail.mockImplementation(
         ({ record_key: key }: { record_key: string }) =>
           key === "actions:testAction2"
-            ? new Promise((resolve) => {
-                finish = resolve;
-              })
+            ? read.promise
             : Promise.resolve(recordDetailFixture(key)),
       );
       const frames: boolean[] = [];
@@ -1120,7 +1134,7 @@ describe("list views", () => {
         "/lists/research/records/actions:testAction1",
       );
       await act(async () =>
-        finish(detailFixture("actions:testAction2", "Test Action 2")),
+        read.resolve(detailFixture("actions:testAction2", "Test Action 2")),
       );
       expect(
         await screen.findByRole("heading", { name: "Test Action 2" }),
@@ -1130,6 +1144,7 @@ describe("list views", () => {
           "/lists/research/records/actions:testAction2",
         ),
       );
+      expect(frames.length).toBeGreaterThan(0);
       expect(frames.every(Boolean)).toBe(true);
     },
   );
@@ -1152,14 +1167,7 @@ describe("list views", () => {
 
   it("retains the current preview and note draft when selection fails, then retries in place", async () => {
     history.replaceState(null, "", "/lists/research/records/actions:testAction1");
-    const list = savedListDetailFixture();
-    list.items.push({
-      ...list.items[0],
-      record_key: "actions:testAction2",
-      snapshot: { title: "Test Action 2" },
-      record: summaryFixture("actions:testAction2", "Test Action 2"),
-    });
-    apiMocks.filterSavedList.mockResolvedValue(list);
+    apiMocks.filterSavedList.mockResolvedValue(twoItemList());
     apiMocks.getRecordDetail.mockImplementation(
       ({ record_key: key }: { record_key: string }) =>
         key === "actions:testAction2"
@@ -1206,9 +1214,11 @@ describe("list views", () => {
     ].map((record_key, index) => ({
       ...list.items[0],
       record_key,
+      record: summaryFixture(record_key, `Test Action ${index + 1}`),
       note: index === 2 ? undefined : "Shared preparation note",
       snapshot: { title: `Test Action ${index + 1}` },
     }));
+    list.list.item_count = list.items.length;
     apiMocks.filterSavedList.mockResolvedValue(list);
     apiMocks.getSavedListItemNote.mockImplementation(() => new Promise(() => {}));
     const frames: string[] = [];
@@ -1245,14 +1255,7 @@ describe("list views", () => {
   });
 
   it("keeps temporary order in list URLs and native links without enabling reorder writes", async () => {
-    const sortableList = savedListDetailFixture();
-    sortableList.items.push({
-      ...sortableList.items[0]!,
-      record_key: "actions:testAction2",
-      snapshot: { title: "Test Action 2", kind: "rule" },
-      record: summaryFixture("actions:testAction2", "Test Action 2"),
-    });
-    sortableList.list.item_count = sortableList.items.length;
+    const sortableList = twoItemList();
     apiMocks.filterSavedList.mockImplementation(
       async (_listRef: string, request: { sort?: ResultSort }) => ({
         ...sortableList,
@@ -1328,9 +1331,18 @@ describe("list views", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close reference preview" }));
     expect(await screen.findByRole("heading", { name: "Test Action 1" })).toBeVisible();
     expect(apiMocks.removeSavedListItem).not.toHaveBeenCalled();
+    expect(apiMocks.filterSavedList).toHaveBeenLastCalledWith(
+      "list_research",
+      { query: "no matching records" },
+      expect.any(AbortSignal),
+    );
     fireEvent.change(input, { target: { value: "" } });
     await waitFor(() =>
-      expect(apiMocks.filterSavedList.mock.lastCall?.[0].query).toBeUndefined(),
+      expect(apiMocks.filterSavedList).toHaveBeenLastCalledWith(
+        "list_research",
+        {},
+        expect.any(AbortSignal),
+      ),
     );
     expect(await screen.findByRole("link", { name: /Test Action 1/ })).toBeVisible();
   });
@@ -1376,6 +1388,10 @@ describe("list views", () => {
   it.each(["Renamed Research!", "🌙"])(
     "edits list metadata to %s while preserving its URL",
     async (name) => {
+      history.replaceState(null, "", "/lists/research");
+      apiMocks.updateSavedList.mockResolvedValueOnce({
+        list: { ...savedListDetailFixture().list, name, description: "Updated prep" },
+      });
       const beforeEdit = window.location.href;
       render(
         <ListSettingsFixture
@@ -1438,7 +1454,9 @@ describe("list views", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: "Retry list" }));
     await waitFor(() => expect(screen.queryByText(message)).toBeNull());
-    expect(apiMocks.updateSavedList).toHaveBeenCalledOnce();
+    expect(apiMocks.updateSavedList).toHaveBeenCalledExactlyOnceWith("list_research", {
+      archived: { expected: false, value: true },
+    });
     expect(screen.getByText("Archived")).toBeVisible();
     expect(screen.getByRole("heading", { name: "Test Action 1" })).toBeVisible();
   });
@@ -1576,6 +1594,7 @@ describe("list views", () => {
     });
     expect(screen.queryByDisplayValue("Research")).not.toBeInTheDocument();
     expect(await screen.findByDisplayValue("Replacement list")).toBeVisible();
+    apiMocks.getSavedListHeader.mockClear();
     await act(async () =>
       client.invalidateQueries({ queryKey: ["saved-list-header", "list_other"] }),
     );
@@ -1730,6 +1749,7 @@ describe("list views", () => {
   });
 
   it("returns to the saved-lists index using a native parent link without a duplicate switcher", async () => {
+    history.replaceState(null, "", "/lists/research");
     render(<ListDetailView route={{ slug: "research", selectedRecordKey: null }} />, {
       wrapper: queryClientWrapper(),
     });
@@ -1741,12 +1761,9 @@ describe("list views", () => {
   });
 
   it("adds records in the shared preview picker, retaining reader, search and candidate through pending failure and retry", async () => {
-    let reject!: (error: Error) => void;
-    apiMocks.addSavedListItem.mockReturnValueOnce(
-      new Promise((_resolve, no) => {
-        reject = no;
-      }),
-    );
+    history.replaceState(null, "", "/lists/research/records/actions:testAction1");
+    const write = deferred<never>();
+    apiMocks.addSavedListItem.mockReturnValueOnce(write.promise);
     render(
       <ListDetailView
         route={{
@@ -1759,6 +1776,7 @@ describe("list views", () => {
     await screen.findByRole("heading", { name: "Test Action 1" });
     fireEvent.click(screen.getByRole("button", { name: "Add records" }));
     const dialog = await screen.findByRole("dialog");
+    const nested = await within(dialog).findByRole("link", { name: /Nested Rule/ });
     fireEvent.click(await within(dialog).findByRole("link", { name: /Test Action 1/ }));
     await within(dialog).findByRole("heading", { name: "Test Action 1" });
     const input = within(dialog).getByRole("searchbox", { name: "Search records" });
@@ -1766,10 +1784,15 @@ describe("list views", () => {
     const add = within(dialog).getByRole("button", { name: "Add" });
     fireEvent.click(add);
     fireEvent.click(add);
-    await waitFor(() => expect(apiMocks.addSavedListItem).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(apiMocks.addSavedListItem).toHaveBeenCalledExactlyOnceWith(
+        "list_research",
+        { record_ref: "actions:testAction1" },
+      ),
+    );
     expect(add).toBeDisabled();
     expect(input).toHaveValue("Unsubmitted search");
-    await act(async () => reject(new Error("Add rejected")));
+    await act(async () => write.reject(new Error("Add rejected")));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
       "Record could not be added",
     );
@@ -1777,12 +1800,13 @@ describe("list views", () => {
     fireEvent.click(add);
     expect(await within(dialog).findByText("Added to list.")).toBeVisible();
     expect(apiMocks.addSavedListItem).toHaveBeenCalledTimes(2);
+    expect(apiMocks.addSavedListItem).toHaveBeenNthCalledWith(2, "list_research", {
+      record_ref: "actions:testAction1",
+    });
     expect(screen.getByRole("dialog")).toBeVisible();
     expect(input).toHaveValue("Unsubmitted search");
     expect(add).toBeDisabled();
-    fireEvent.click(
-      dialog.querySelector<HTMLElement>('[data-record-key="rules:nested"]')!,
-    );
+    fireEvent.click(nested);
     await waitFor(() => expect(add).toBeEnabled());
     apiMocks.addSavedListItem.mockResolvedValueOnce({
       list_key: "list_research",
@@ -1798,7 +1822,9 @@ describe("list views", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(screen.getByRole("heading", { name: "Test Action 1" })).toBeVisible();
-    expect(window.location.pathname).toBe("/lists");
+    expect(window.location.pathname).toBe(
+      "/lists/research/records/actions:testAction1",
+    );
   });
 
   it("explains the saved-list action on keyboard focus without loading lists", async () => {
@@ -1831,11 +1857,10 @@ describe("list views", () => {
     fireEvent.click(await screen.findByText("Research"));
     fireEvent.click(screen.getByRole("button", { name: "Add" }));
 
-    await waitFor(() =>
-      expect(apiMocks.addSavedListItem).toHaveBeenCalledWith("list_research", {
-        record_ref: "actions:testAction1",
-      }),
-    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(apiMocks.addSavedListItem).toHaveBeenCalledExactlyOnceWith("list_research", {
+      record_ref: "actions:testAction1",
+    });
   });
 
   it("creates lists from a name without asking for a slug", async () => {
@@ -1893,18 +1918,26 @@ describe("list views", () => {
     );
     expect(name).toHaveValue("treasure");
     expect(markdownSource(description)).toBe("Next session’s finds");
+    apiMocks.updateSavedList.mockResolvedValueOnce({
+      list: {
+        ...savedListDetailFixture().list,
+        name: "Treasure notes",
+        description: "Next session’s finds",
+      },
+    });
     fireEvent.change(name, { target: { value: "Treasure notes" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(apiMocks.updateSavedList).toHaveBeenLastCalledWith(
-        "list_research",
-        expect.objectContaining({
-          name: expect.objectContaining({ value: "Treasure notes" }),
-          description: expect.objectContaining({ value: "Next session’s finds" }),
-        }),
-      ),
+      expect(apiMocks.updateSavedList).toHaveBeenLastCalledWith("list_research", {
+        name: { expected: "Research", value: "Treasure notes" },
+        description: { expected: "Campaign prep", value: "Next session’s finds" },
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog", { name: "Edit list" })).toBeNull(),
     );
   });
+
   it("preserves touched list fields during same-identity refresh and resets entity switches", async () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const wrapper = ({ children }: { children: ReactNode }) => (
@@ -1948,6 +1981,7 @@ describe("list views", () => {
     rerender(<ListSettingsFixture route={{ slug: "other" }} />);
     expect(await screen.findByLabelText("Name")).toHaveValue("Other list");
   });
+
   it("retries a list settings read outside the dialog and opens with fresh values", async () => {
     const initial = savedListDetailFixture();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -2070,6 +2104,17 @@ function savedListDetailFixture(): SavedListDetailView {
       },
     ],
   };
+}
+function twoItemList() {
+  const list = savedListDetailFixture();
+  list.items.push({
+    ...list.items[0]!,
+    record_key: "actions:testAction2",
+    snapshot: { title: "Test Action 2", kind: "rule" },
+    record: summaryFixture("actions:testAction2", "Test Action 2"),
+  });
+  list.list.item_count = list.items.length;
+  return list;
 }
 
 function filterEditorFixture() {

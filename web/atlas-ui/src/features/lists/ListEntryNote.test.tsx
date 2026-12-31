@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { markdownSource, replaceMarkdown } from "../../test/markdownEditor";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
@@ -112,12 +113,8 @@ it("shows Note and Edit, preserves drafts through refresh and hidden reference r
 it("protects a changed note and its pending save from closing the desktop tab", async () => {
   const guards = new Set<TabCloseGuard>();
   const status = () => Array.from(guards, (guard) => guard()).filter(Boolean);
-  let finishSave!: (value: typeof entry) => void;
-  api.updateSavedListItemNote.mockReturnValue(
-    new Promise((resolve) => {
-      finishSave = resolve;
-    }),
-  );
+  const write = deferred<typeof entry>();
+  api.updateSavedListItemNote.mockReturnValue(write.promise);
   setup(undefined, {
     id: "desktop-tab",
     active: true,
@@ -138,7 +135,7 @@ it("protects a changed note and its pending save from closing the desktop tab", 
   await waitFor(() => expect(status()).toContain("pending"));
   const saved = { ...entry, note: "Draft note" };
   api.getSavedListItemNote.mockResolvedValue(saved);
-  await act(async () => finishSave(saved));
+  await act(async () => write.resolve(saved));
   await waitFor(() => expect(status()).toEqual([]));
 });
 
@@ -164,6 +161,12 @@ it("retains the draft on failure, retries, and clears a blank note without losin
     expect(screen.getByRole("button", { name: "Edit" })).toHaveFocus(),
   );
   expect(screen.getByText("New purpose")).toBeVisible();
+  expect(api.updateSavedListItemNote).toHaveBeenNthCalledWith(
+    2,
+    "list_research",
+    "actions:one",
+    { note: { expected: entry.note, value: "New purpose" } },
+  );
   fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   replaceMarkdown(screen.getByRole("textbox"), "  ");
   api.getSavedListItemNote.mockResolvedValue({ ...entry, note: null });
@@ -181,12 +184,8 @@ it("retains the draft on failure, retries, and clears a blank note without losin
 });
 
 it("isolates late mutation completions from a different selected entry", async () => {
-  let resolve!: (value: typeof entry) => void;
-  api.updateSavedListItemNote.mockReturnValue(
-    new Promise((yes) => {
-      resolve = yes;
-    }),
-  );
+  const write = deferred<typeof entry>();
+  api.updateSavedListItemNote.mockReturnValue(write.promise);
   const view = setup();
   fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
   replaceMarkdown(screen.getByRole("textbox"), "Old entry draft");
@@ -201,7 +200,7 @@ it("isolates late mutation completions from a different selected entry", async (
   });
   view.rerender(<ListEntryNote listRef="list_research" recordKey="actions:two" />);
   expect(await screen.findByText("Second entry")).toBeVisible();
-  await act(async () => resolve({ ...entry, note: "Old entry draft" }));
+  await act(async () => write.resolve({ ...entry, note: "Old entry draft" }));
   expect(screen.getByText("Second entry")).toBeVisible();
   expect(screen.queryByText("Old entry draft")).not.toBeInTheDocument();
 });
@@ -313,17 +312,13 @@ it.each([
     setup();
     fireEvent.click(await screen.findByRole("button", { name: "Edit" }));
     replaceMarkdown(screen.getByRole("textbox", { name: "Note" }), text);
-    let finishRead = () => {};
-    api.getSavedListItemNote.mockReturnValueOnce(
-      new Promise((resolve) => {
-        finishRead = () => resolve({ ...entry, note: saved });
-      }),
-    );
+    const read = deferred<{ note: string | null }>();
+    api.getSavedListItemNote.mockReturnValueOnce(read.promise);
     api.updateSavedListItemNote.mockRejectedValueOnce(conflict);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(api.getSavedListItemNote).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-    await act(async () => finishRead());
+    await act(async () => read.resolve({ ...entry, note: saved }));
     const edit = await screen.findByRole("button", {
       name: saved ? "Edit" : "Add note",
     });
