@@ -1,5 +1,12 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 
+export function graphCamera(canvas: Locator) {
+  return canvas.locator(".x6-graph-svg-viewport").evaluate((drawing) => {
+    const { a, e, f } = new DOMMatrix(drawing.getAttribute("transform") ?? undefined);
+    return { zoom: a, x: e, y: f };
+  });
+}
+
 export function graphCard(page: Page, name: string) {
   return page
     .locator("[data-graph-node]")

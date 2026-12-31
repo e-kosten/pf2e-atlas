@@ -14,6 +14,7 @@ pub enum Destination {
     Updates,
     Channel,
     Data,
+    Navigation,
     Terminal,
 }
 
@@ -26,6 +27,7 @@ impl Destination {
             "/settings" => Some(Self::General),
             "/settings/updates" => Some(Self::Updates),
             "/settings/channel" => Some(Self::Channel),
+            "/settings/navigation" => Some(Self::Navigation),
             "/settings/data" => Some(Self::Data),
             "/settings/terminal" => Some(Self::Terminal),
             _ => None,
@@ -41,6 +43,7 @@ impl Destination {
         match self {
             Self::Updates | Self::General => "/settings/updates",
             Self::Channel => "/settings/channel",
+            Self::Navigation => "/settings/navigation",
             Self::Data => "/settings/data",
             Self::Terminal => "/settings/terminal",
         }
@@ -49,6 +52,7 @@ impl Destination {
     #[cfg(target_os = "macos")]
     fn pane(self) -> (&'static str, Self) {
         match self {
+            Self::Navigation => ("Navigation", Self::Navigation),
             Self::Data => ("Search & data", Self::Data),
             Self::Terminal => ("Terminal", Self::Terminal),
             _ => ("Updates", Self::Updates),
@@ -395,6 +399,7 @@ mod tests {
         for (value, expected) in [
             ("terminal", Some(Destination::Terminal)),
             ("updates", Some(Destination::Updates)),
+            ("navigation", Some(Destination::Navigation)),
             ("data", Some(Destination::Data)),
             ("channel", Some(Destination::Updates)),
             ("general", Some(Destination::Updates)),
@@ -414,12 +419,15 @@ mod tests {
             "/settings",
             "/settings/updates",
             "/settings/channel",
+            "/settings/navigation",
             "/settings/data",
             "/settings/terminal",
         ] {
             assert!(internal_route(&base, &base.join(path).unwrap()));
         }
         for path in [
+            "/settings/navigation#tab",
+            "/settings/navigation?x=1",
             "/settings/other",
             "/settings?target=data",
             "/settings#other",

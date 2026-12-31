@@ -353,6 +353,11 @@ test("Settings reopens in one tab and returns to the focused encounter draft", a
     await expect(
       page.getByRole("heading", { name: "Settings", exact: true }),
     ).toBeVisible();
+    const navigation = page.getByRole("link", { name: "Navigation", exact: true });
+    await navigation.press("Enter");
+    await page.getByRole("radio", { name: /Mouse/ }).check();
+    await page.getByRole("link", { name: "Back to Settings" }).press("Enter");
+    await expect(navigation).toBeFocused();
     await page.getByRole("link", { name: "Terminal access" }).click();
     const terminal = page.getByRole("heading", {
       name: "Terminal access",

@@ -1,6 +1,8 @@
 import { EdgeView, type Graph } from "@antv/x6";
 import { select } from "d3-selection";
 import { zoom, zoomIdentity, zoomTransform, type ZoomTransform } from "d3-zoom";
+import { graphWheel } from "./progressionGraphWheel";
+import type { GraphInputMode } from "./graphInputPreference";
 import type { KeyboardEvent } from "react";
 import type { GraphViewport, PaintedGraph } from "./progressionGraphCamera";
 import type { GraphLayout } from "./progressionGraphLayout";
@@ -16,6 +18,7 @@ export function attachGraphGestures({
   instance,
   drawing: readDrawing,
   registerInput,
+  input,
   selectConnector,
   reportCamera,
 }: {
@@ -23,6 +26,7 @@ export function attachGraphGestures({
   instance: Graph;
   drawing: () => PaintedGraph | null;
   registerInput: () => void;
+  input: () => { dedicated: boolean; mode: GraphInputMode };
   selectConnector: (id?: string, point?: CanvasPoint) => void;
   reportCamera: (settled: boolean, transform?: ZoomTransform) => void;
 }) {
@@ -33,10 +37,13 @@ export function attachGraphGestures({
   let blankRelease: CanvasRelease | undefined;
   let doubleZoom: CanvasRelease | undefined;
   let handledRelease: CanvasRelease | undefined;
+  let longPress: number | undefined;
+  let movingOverview = false;
   const gestures = zoom<HTMLDivElement, unknown>()
     .scaleExtent(zoomBounds)
     .filter((event: MouseEvent | TouchEvent) => {
-      if (mousePress || event.type === "mousedown") return false;
+      if (mousePress || event.type === "mousedown" || event.type === "wheel")
+        return false;
       const buttonDown = "button" in event && event.button !== 0;
       if (event.type === "dblclick" || event.type === "touchend") {
         const release = doubleZoom;
@@ -61,9 +68,7 @@ export function attachGraphGestures({
         (event.type !== "touchstart" || !button.hasAttribute("data-graph-node"))
       )
         return false;
-      return event.type === "wheel"
-        ? event.ctrlKey || event.metaKey
-        : !buttonDown && !event.ctrlKey;
+      return !buttonDown && !event.ctrlKey;
     })
     .on("zoom.atlas", ({ sourceEvent, transform }) => {
       if (sourceEvent) registerInput();
@@ -72,13 +77,43 @@ export function attachGraphGestures({
       reportCamera(false, transform);
     })
     .on("end.atlas", ({ transform }) => {
-      if (!mousePress) reportCamera(true, transform);
+      if (!mousePress && !wheel.active() && !movingOverview)
+        reportCamera(true, transform);
     });
-  surface.call(gestures);
+  surface.call(gestures).on("wheel.zoom", null);
 
   // D3 keeps its touchstart/end bookkeeping while capture owns the movement slop.
   const listeners = new AbortController();
   const options = { signal: listeners.signal };
+  const wheel = graphWheel(
+    element,
+    input,
+    (motion, point) => {
+      registerInput();
+      if ("factor" in motion) surface.call(gestures.scaleBy, motion.factor, point);
+      else {
+        const { k } = zoomTransform(element);
+        surface.call(gestures.translateBy, motion.dx / k, motion.dy / k);
+      }
+    },
+    () => reportCamera(true),
+    listeners.signal,
+  );
+  // Embedded graphs leave a single vertical swipe to the reader. D3 tracks
+  // the initial touch for double tap and a possible second finger.
+  element.addEventListener(
+    "touchstart",
+    (event) => {
+      if (
+        !input().dedicated &&
+        event.touches.length === 2 &&
+        touchPointers.size === 2 &&
+        event.cancelable
+      )
+        event.preventDefault();
+    },
+    { ...options, capture: true, passive: false },
+  );
   element.addEventListener("pointerdown", startPress, options);
   element.addEventListener("pointermove", movePress, options);
   element.addEventListener("pointerup", endPress, options);
@@ -98,6 +133,7 @@ export function attachGraphGestures({
   }
 
   function startPress(event: PointerEvent) {
+    window.clearTimeout(longPress);
     handledRelease = undefined;
     doubleZoom = undefined;
     const touch = event.pointerType === "touch";
@@ -148,20 +184,36 @@ export function attachGraphGestures({
     };
     if (touch) {
       touchPress = press;
+      const button =
+        target instanceof Element && target.closest("button[data-graph-node]");
+      if (button && button.closest(".progression-graph__card-menu")) {
+        longPress = window.setTimeout(() => {
+          if (
+            touchPress !== press ||
+            press.dragged ||
+            readDrawing() !== drawing ||
+            !button.isConnected
+          )
+            return;
+          press.dragged = true;
+          button.dispatchEvent(
+            new MouseEvent("contextmenu", {
+              bubbles: true,
+              cancelable: true,
+              ...point,
+            }),
+          );
+        }, 500);
+      }
       return;
     }
     if (event.button || event.ctrlKey) return;
     // A large stack can fill the viewport. Leave native clicks on the
     // original button, but let a drag pan from a name or a gap in the grid.
     const control = target instanceof Element && target.closest("button, input");
-    if (
-      card &&
-      (!(target instanceof Element) ||
-        !target.closest(".progression-graph__choices") ||
-        (control && !control.hasAttribute("data-graph-node")))
-    )
-      return;
-    (control || element).setPointerCapture(event.pointerId);
+    if (control && !control.hasAttribute("data-graph-node")) return;
+    press.capture = control || element;
+    press.capture.setPointerCapture(event.pointerId);
     mousePress = press;
   }
 
@@ -204,8 +256,7 @@ export function attachGraphGestures({
     if (
       event.touches.length === 1 &&
       point &&
-      touchPress &&
-      !crossSlop(touchPress, point)
+      (!input().dedicated || (touchPress && !crossSlop(touchPress, point)))
     )
       event.stopImmediatePropagation();
   }
@@ -280,12 +331,13 @@ export function attachGraphGestures({
       if (!modified(event)) selectConnector(undefined);
     } else {
       resetDoubleZoom();
-      if (event.type === "pointerup" && (press.dragged || (touch && press.connector)))
+      if (press.dragged || !valid || (touch && press.connector))
         handledRelease = release;
     }
   }
 
   function endPress(event: PointerEvent) {
+    window.clearTimeout(longPress);
     if (event.pointerType === "touch") {
       if (!touchPointers.delete(event.pointerId)) return;
       const press = touchPress;
@@ -306,24 +358,30 @@ export function attachGraphGestures({
   }
 
   function cancelInput() {
+    window.clearTimeout(longPress);
     touchPointers.clear();
     touchPress = undefined;
-    handledRelease = undefined;
+    if (mousePress) {
+      handledRelease = { ...mousePress, time: performance.now() };
+      finishMousePress(mousePress);
+    }
     resetDoubleZoom();
-    if (mousePress) finishMousePress(mousePress);
   }
 
   function finishMousePress(press: CanvasPress) {
     mousePress = undefined;
     delete element.dataset.panning;
-    if (element.hasPointerCapture(press.id)) element.releasePointerCapture(press.id);
+    if (press.capture?.hasPointerCapture(press.id))
+      press.capture.releasePointerCapture(press.id);
     if (press.dragged) reportCamera(true);
   }
-  function move(view: GraphViewport) {
+  function move(view: GraphViewport, live = false) {
+    movingOverview = live;
     surface.call(
       gestures.transform,
       zoomIdentity.translate(view.x, view.y).scale(view.zoom),
     );
+    movingOverview = false;
   }
   function restore(view: GraphViewport) {
     gestures.scaleExtent([Math.min(zoomBounds[0], view.zoom), zoomBounds[1]]);
@@ -336,6 +394,7 @@ export function attachGraphGestures({
     by: (factor: number) => surface.call(gestures.scaleBy, factor),
     detach() {
       listeners.abort();
+      window.clearTimeout(longPress);
       delete element.dataset.panning;
       surface.on(".zoom", null);
       gestures.on(".atlas", null);
@@ -403,6 +462,7 @@ type CanvasPress = CanvasRelease & {
   blank: boolean;
   origin: CanvasPoint;
   dragged: boolean;
+  capture?: Element;
 };
 
 function distance(origin: CanvasPoint, point: CanvasPoint) {

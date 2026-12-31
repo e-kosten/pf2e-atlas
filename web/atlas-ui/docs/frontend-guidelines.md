@@ -2461,9 +2461,7 @@ goes away, it can share space with its siblings again. Determine eligibility
 from all actual uses, including independent providers. Keep scheduled slots
 distinct with their own timing, controls and outgoing ports. Measure and
 paint the same card bounds in either direction. Reveal the requested member
-even when the stack extends past the viewport. Allow dragging from stacked
-card names as well as gaps. Update the camera throughout a drag and refresh
-visible branch information when it ends. When a member leaves a stack, frame
+even when the stack extends past the viewport. When a member leaves a stack, frame
 its new connection without counting an existing offer as a new addition.
 
 Incoming grants can also share space. For example, keep matching automatic
@@ -2513,6 +2511,35 @@ Keep the selected path visible during keyboard focus and hover.
 Keep the same actions available on touch screens. When the drawing and
 inspector stack, let the host scroll both together. Restore the active row
 and its control when returning from details or changing orientation.
+
+**Moving around a graph**
+
+Dragging a card, line or gap pans the graph. Keep taps and clicks distinct
+from drags. Leave ordinary scrolling and one-finger swipes to the reader
+when a graph is embedded in a record. In the Progression workspace and
+fullscreen, use the graph's scrolling preference and let one finger pan.
+Keep two-finger pan and pinch available on the drawing. Preserve scrolling
+inside the picker, inspector and other controls.
+
+Share **Automatic**, **Mouse** and **Trackpad** between the graph controls
+and desktop Navigation settings. Apply changes to the next scroll gesture.
+In Automatic, pan on ambiguous pixel input and zoom on vertical line or
+page deltas. Keep the gesture's owner even if a button moves under the pointer.
+Update the camera and minimap during motion and refresh visible branches
+once the gesture ends.
+
+Keep one card and its actions in the Tab order, with a separate stop for
+connections. Arrow keys move focus spatially. The bracket keys reach every
+card in reading order. Preserve selection until activation. Let the reader
+find any drawn card, including a single slot or stack member, with **Find in
+graph**. Preview the match without changing selection. Escape restores the
+starting view unless the reader already moved the camera.
+
+Show the minimap automatically when a wide drawing overflows. Keep the
+toggle available in compact layouts. **Previous view** restores the center
+and zoom before a jump from Find, the minimap, Fit View or Focus selected.
+Keep this history through fullscreen and resize. Clear it when the drawing
+or visit changes. Keep edits, Follow navigation and their histories separate.
 
 ### Character sheets
 

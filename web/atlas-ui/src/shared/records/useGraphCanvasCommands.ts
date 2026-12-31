@@ -48,6 +48,7 @@ export function useGraphCanvasCommands({
     element: HTMLElement;
     card?: string;
     picker?: string;
+    removalIntent?: number;
   }>(null);
 
   useEffect(() => {
@@ -89,8 +90,12 @@ export function useGraphCanvasCommands({
     const card =
       id &&
       body?.querySelector<HTMLButtonElement>(`[data-graph-node="${CSS.escape(id)}"]`);
-    if (card) restoreGraphCardFocus(card);
-    else inspectorHeading.current?.focus({ preventScroll: true });
+    if (!card) inspectorHeading.current?.focus({ preventScroll: true });
+    // A keyboard removal can leave its fallback far outside a large stack.
+    // Allow the normal focus-visible reveal unless another gesture took over.
+    else if (focus.removalIntent === cameraIntent.current)
+      card.focus({ preventScroll: true });
+    else restoreGraphCardFocus(card);
   }, [frame, graph.selected, graph.branches, activeBody, inspectorHeading]);
 
   function registerCameraIntent() {
@@ -264,6 +269,10 @@ export function useGraphCanvasCommands({
       const picker = focused.closest<HTMLElement>("[data-picker]")?.dataset.picker;
       focusBeforeChange.current = {
         element: focused,
+        removalIntent:
+          edit.kind === "remove-card" && focused.matches(":focus-visible")
+            ? intent
+            : undefined,
         picker,
         card: picker || edit.kind === "remove-group" ? id : cardIdForControl(focused),
       };

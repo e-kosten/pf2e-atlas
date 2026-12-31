@@ -33,12 +33,26 @@
   background: var(--panel);
 }
 .progression-graph__viewport {
-  /* Leave a touch-scroll margin beside the pan surface, below the toolbar. */
-  margin-inline-end: var(--space-group);
   position: relative;
   overflow: hidden;
-  touch-action: none;
+  touch-action: pan-y;
   cursor: grab;
+}
+/* X6 disables native scrolling on its own nested container. */
+.progression-graph__viewport .x6-graph {
+  touch-action: inherit;
+}
+.progression-graph__viewport[data-dedicated] {
+  touch-action: none;
+}
+/* Leave a way to scroll to the inspector beside a dedicated touch canvas. */
+@media (any-pointer: coarse) {
+  .progression-graph__viewport[data-dedicated] {
+    margin-inline-end: var(--space-group);
+  }
+}
+.progression-graph__viewport .progression-graph__card-menu {
+  -webkit-touch-callout: none;
 }
 .progression-graph__highlight-connector,
 .progression-graph__selected-connector,
@@ -105,7 +119,7 @@
   min-block-size: var(--graph-control-size, 34px);
   padding: 0;
 }
-@container progression-canvas (max-width: 34rem) {
+@container progression-canvas (max-width: 38rem) {
   .progression-graph__toolbar {
     grid-template:
       "tools tools"
@@ -137,7 +151,7 @@
 }
 /* Keep the five actions together beside the jump on a 320px phone.
    Allow narrower panels and larger type to wrap instead of clipping. */
-@container progression-canvas (max-width: 17rem) {
+@container progression-canvas (max-width: 19rem) {
   .progression-graph__toolbar {
     padding: 3px;
     row-gap: 1px;
@@ -231,7 +245,11 @@
   color: var(--text);
   background: var(--panel);
 }
-.progression-graph__controls .pane-toggle:hover {
+.progression-graph__controls .pane-toggle:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.progression-graph__controls .pane-toggle:not(:disabled):hover {
   background: var(--selection-bg);
 }
 .progression-graph__controls .pane-toggle:focus-visible {
@@ -726,7 +744,7 @@
       min-block-size: 0;
       height: var(--graph-inline-height);
     }
-    .progression-graph__viewport {
+    .progression-graph__viewport[data-dedicated] {
       margin-inline-end: 0;
     }
     .progression-graph:not(.progression-graph--fullscreen)
@@ -815,7 +833,7 @@
   .progression-graph__recovery .progression-graph__orientation {
     --graph-control-size: 38px;
   }
-  @container progression-canvas (max-width: 17rem) {
+  @container progression-canvas (max-width: 19rem) {
     .progression-graph__toolbar {
       --graph-control-size: 36px;
     }

@@ -2,7 +2,7 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import type { UpdateAttachment } from "./DesktopUpdate";
 
 export type SettingsDestination =
-  "general" | "updates" | "channel" | "data" | "terminal";
+  "general" | "updates" | "channel" | "data" | "navigation" | "terminal";
 export type ModelSelection = { profiles: string[]; preferred: string | null };
 export type ReferenceStatus = {
   revision: string | null;
@@ -76,7 +76,7 @@ export function settingsPath(destination: SettingsDestination, windows: boolean)
 export function activeSettingsPane(path: string) {
   const page = path.replace(/\/$/, "");
   if (page === "/settings") return "updates";
-  return (["updates", "channel", "data", "terminal"] as const).find(
+  return (["updates", "channel", "data", "navigation", "terminal"] as const).find(
     (pane) => page === settingsPath(pane, false),
   );
 }

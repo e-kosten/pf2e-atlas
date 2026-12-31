@@ -1,0 +1,162 @@
+.progression-graph__canvas {
+  position: relative;
+}
+.graph-navigation__wide {
+  display: contents;
+}
+.graph-navigation__more {
+  display: none;
+  color: var(--text);
+  background: var(--panel);
+  width: var(--graph-control-size);
+  height: var(--graph-control-size);
+  border: none;
+  place-items: center;
+  cursor: pointer;
+}
+.graph-navigation__more:hover,
+.progression-graph__controls .pane-toggle[aria-pressed="true"] {
+  background: var(--selection-bg);
+}
+.graph-navigation__more:focus-visible {
+  outline-offset: -3px;
+}
+@container progression-canvas (max-width: 44rem) {
+  .graph-navigation__wide {
+    display: none;
+  }
+  .graph-navigation__more {
+    display: grid;
+  }
+}
+@container progression-canvas (max-width: 17rem) {
+  .progression-graph__tools {
+    --graph-control-size: 30px;
+    gap: 2px;
+  }
+}
+
+.progression-map,
+.graph-find {
+  position: absolute;
+  z-index: 3;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  inset-block-end: 8px;
+  inset-inline-end: 8px;
+}
+.progression-map {
+  width: min(180px, 55%);
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+}
+.progression-map:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.progression-map__window {
+  fill: var(--focus);
+  fill-opacity: 0.09;
+  stroke: var(--focus);
+  stroke-width: 1.5px;
+  cursor: grab;
+}
+.progression-map:active,
+.progression-map:active .progression-map__window {
+  cursor: grabbing;
+}
+.progression-graph__body:has(
+    .progression-graph__quick-panel,
+    .progression-graph__connections
+  )
+  .progression-map {
+  visibility: hidden;
+}
+.graph-find {
+  display: grid;
+  width: min(22rem, calc(100% - 16px));
+  padding: 6px;
+  container: graph-find / inline-size;
+}
+.graph-find__row,
+.graph-find__match {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.graph-find__row .ant-input-affix-wrapper {
+  min-width: 0;
+}
+.graph-find__match {
+  gap: 8px;
+  width: 100%;
+  padding: 6px;
+  text-align: start;
+  font: inherit;
+  font-size: 0.8125rem;
+  background: transparent;
+  color: var(--text);
+  border: 0;
+  cursor: pointer;
+  border-radius: 5px;
+}
+.graph-find__match:hover {
+  background: var(--selection-bg);
+}
+.graph-find__match span:first-child {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.graph-find__match span + span,
+.graph-find__empty {
+  color: var(--muted);
+}
+.graph-find__empty {
+  padding: 6px;
+}
+@container graph-find (max-width:15rem) {
+  .graph-find__row {
+    flex-wrap: wrap;
+    justify-content: end;
+  }
+}
+.progression-graph__viewport [data-find-match] {
+  outline: 2px solid var(--focus);
+  outline-offset: -3px;
+}
+.graph-help {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 12px 28px;
+}
+.graph-help h3 {
+  font-size: inherit;
+  margin-block: 14px 4px;
+}
+.graph-help h3:first-child {
+  margin-block-start: 0;
+}
+.graph-help p {
+  margin-block: 6px 10px;
+}
+.graph-help dl {
+  margin: 0;
+}
+.graph-help dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 5px;
+  border-block-start: 1px solid var(--line);
+}
+.graph-help dt {
+  white-space: nowrap;
+}
+.graph-help dd {
+  margin: 0;
+  text-align: end;
+}

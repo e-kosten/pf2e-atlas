@@ -3,6 +3,7 @@ import {
   closeQuick,
   drawGraph as draw,
   graphCard as card,
+  graphCamera,
   openQuick,
 } from "./progressionGraph";
 import { atlasPalettes } from "../src/shared/theme/themeDefinitions";
@@ -645,7 +646,7 @@ test("a stacked card opens its own removal menu by keyboard and pointer", async 
   const remove = page.getByRole("menuitem", { name: "Remove from graph" });
   await feat.press("Shift+F10");
   await expect(remove).toBeVisible();
-  await page.keyboard.press("Tab");
+  await expect(remove).toBeFocused();
   await page.keyboard.press("ArrowDown");
   await expect(remove).toBeFocused();
   await page.keyboard.press("Escape");
@@ -655,6 +656,7 @@ test("a stacked card opens its own removal menu by keyboard and pointer", async 
   await remove.click();
   await expect(feat).toHaveCount(0);
   await expect(stackedCards(page, 2)).toHaveCount(13);
+  await expect(page.locator("[data-graph-node]:focus")).toHaveCount(1);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(stackedCards(page, 2).and(feat)).toHaveCount(1);
 });
@@ -1831,4 +1833,188 @@ test("incoming grant stacks keep the slot steady, filter exact connections and u
     await expect(card(page, name)).toHaveCount(1);
   await page.getByRole("button", { name: "Undo graph change" }).click();
   await expect(members).toHaveCount(43);
+});
+
+async function openFighterStack(page: Page) {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4");
+  await scheduled(page, "General", 7);
+  await page.getByText("Graph", { exact: true }).click();
+  const slot = "Fighter · General feat · Level 7";
+  const choices = await openQuick(page, slot);
+  await choices.getByRole("button", { name: /^Offers\b/ }).click();
+  await choices.getByRole("button", { name: "Add 103 for Offers · Level 1" }).click();
+  await expect(stackedCards(page, 1)).toHaveCount(103);
+  await closeQuick(choices);
+  return slot;
+}
+
+test("Find and the minimap navigate individual drawn cards without editing the stack", async ({
+  page,
+}) => {
+  const slot = await openFighterStack(page);
+  const canvas = page.locator(".progression-graph__viewport");
+  const map = page.getByRole("group", { name: "Graph minimap" });
+  const windowRect = map.locator(".progression-map__window");
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const previous = button("Previous view");
+  const field = page.getByRole("textbox", { name: "Find drawn cards" });
+  await expect(map).toBeVisible();
+  await expect(previous).toBeDisabled();
+  const before = await graphCamera(canvas);
+  const initialWindow = await windowRect.boundingBox();
+  await map.click({ position: { x: 147, y: 27 } });
+  await expect.poll(() => graphCamera(canvas)).not.toEqual(before);
+  expect((await graphCamera(canvas)).zoom).toBe(before.zoom);
+  await expect.poll(() => windowRect.boundingBox()).not.toEqual(initialWindow);
+  await previous.click();
+  await expect.poll(() => graphCamera(canvas)).toEqual(before);
+  await expect(previous).toBeDisabled();
+
+  await map.press("ArrowDown");
+  await expect.poll(async () => (await graphCamera(canvas)).y).toBeLessThan(before.y);
+  const pan = await graphCamera(canvas);
+  const win = (await windowRect.boundingBox())!;
+  const x = win.x + win.width / 2,
+    y = win.y + win.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 215, y + 23, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => graphCamera(canvas)).not.toEqual(pan);
+  await previous.click();
+  await expect.poll(() => graphCamera(canvas)).toEqual(pan);
+  await previous.click();
+  await expect.poll(() => graphCamera(canvas)).toEqual(before);
+  await expect(previous).toBeDisabled();
+
+  const feat = card(page, "Dubious Knowledge");
+  await button("Find in graph").click();
+  await expect(map).toBeHidden();
+  await field.fill("not drawn anywhere");
+  await expect(page.getByText("No matching cards on this graph")).toBeVisible();
+  await field.fill("duBIous");
+  await expect(feat).toHaveAttribute("data-find-match", "");
+  await expect(feat).toBeInViewport({ ratio: 0.99 });
+  await expect(card(page, slot)).toHaveAttribute("aria-pressed", "true");
+  await field.press("Escape");
+  await expect(button("Find in graph")).toBeFocused();
+  await expect.poll(() => graphCamera(canvas)).toEqual(before);
+  await expect(previous).toBeDisabled();
+
+  await card(page, slot).focus();
+  const beforeShortcut = await graphCamera(canvas);
+  await page.keyboard.press("/");
+  await field.fill("Dubious Knowledge");
+  await field.press("Enter");
+  await expect(feat).toBeFocused();
+  await expect(feat).toHaveAttribute("aria-pressed", "true");
+  await expect(feat).not.toHaveAttribute("data-find-match", "");
+  await previous.click();
+  await expect.poll(() => graphCamera(canvas)).toEqual(beforeShortcut);
+  await expect(feat).toHaveAttribute("aria-pressed", "true");
+  await expect(previous).toBeDisabled();
+  await button("Focus selected").click();
+  await expect(feat).toBeInViewport({ ratio: 0.99 });
+  await feat.press("ArrowLeft");
+  await expect(card(page, "Dirty Trick")).toBeFocused();
+  await expect(feat).toHaveAttribute("aria-pressed", "true");
+  await page.keyboard.press("]");
+  await expect(feat).toBeFocused();
+  await feat.press("Tab");
+  await expect(button("Add connections for Dubious Knowledge")).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await feat.press("a");
+  const panel = page.getByRole("dialog", {
+    name: "Add connections for Dubious Knowledge",
+  });
+  await expect(panel).toBeVisible();
+  await expect(map).toBeHidden();
+  await closeQuick(panel);
+  await expect(map).toBeVisible();
+
+  await button("Undo graph change").click();
+  await expect(stackedCards(page, 1)).toHaveCount(0);
+  await expect(previous).toBeDisabled();
+});
+
+test("interrupting Find and removing a distant card keep keyboard focus visible", async ({
+  page,
+}) => {
+  const slot = await openFighterStack(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const field = page.getByRole("textbox", { name: "Find drawn cards" });
+  const feat = card(page, "Dubious Knowledge");
+  const canvas = page.locator(".progression-graph__viewport");
+  await button("Find in graph").click();
+  await field.fill("Dubious Knowledge");
+  await feat.hover();
+  const preview = await graphCamera(canvas);
+  await page.mouse.wheel(0, 61);
+  await expect(field).toBeHidden();
+  await expect(button("Find in graph")).toBeFocused();
+  await expect
+    .poll(() => graphCamera(canvas))
+    .toEqual({ ...preview, y: preview.y - 61 });
+  await feat.press("Shift+F10");
+  const remove = page.getByRole("menuitem", { name: "Remove from graph" });
+  await expect(remove).toBeFocused();
+  await remove.press("Enter");
+  await expect(feat).toHaveCount(0);
+  await expect(card(page, slot)).toBeFocused();
+  await expect(card(page, slot)).toBeInViewport({ ratio: 0.97 });
+  await button("Undo graph change").click();
+  await expect(stackedCards(page, 1)).toHaveCount(103);
+});
+
+test("keeps a scheduled slot active through its heading, actions, and compact navigation", async ({
+  page,
+}) => {
+  await openClass(page, "classes:8zn3cD6GSmoo1LW4", "graph");
+  const choices = await openQuick(page, "Fighter");
+  await choices.getByRole("button", { name: "Add 5 for General feat slots" }).click();
+  await closeQuick(choices);
+  const slot = "General feat · Level 7";
+  const target = card(page, slot);
+  const heading = page
+    .locator(".progression-graph__schedule-heading")
+    .getByRole("button");
+  await page.getByRole("button", { name: "Find in graph" }).click();
+  const field = page.getByRole("textbox", { name: "Find drawn cards" });
+  await field.fill(slot);
+  await field.press("Enter");
+  await expect(target).toBeFocused();
+  await target.press("Shift+Tab");
+  await expect(heading).toBeFocused();
+  await page.setViewportSize({ width: 390, height: 720 });
+  await heading.press("Tab");
+  await expect(target).toBeFocused();
+  await target.press("Tab");
+  await expect(
+    page.getByRole("button", { name: "Add connections for " + slot }),
+  ).toBeFocused();
+  const more = page.getByRole("button", { name: "Graph navigation", exact: true });
+  await more.click();
+  await page.getByRole("menuitem", { name: "Show minimap" }).click();
+  const map = page.getByRole("group", { name: "Graph minimap" });
+  await expect(map).toBeVisible();
+  await target.press("m");
+  await expect(map).toBeHidden();
+  await more.press("Enter");
+  await page.getByRole("menuitem", { name: "Find in graph" }).click();
+  await field.fill(slot);
+  await field.press("Escape");
+  await expect(more).toBeFocused();
+  const sibling = card(page, "General feat · Level 11");
+  await sibling.focus();
+  await expect(target).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Open fullscreen graph" }).click();
+  await expect(sibling).toHaveAttribute("tabindex", "0");
+  await expect(target).toHaveAttribute("tabindex", "-1");
+  await target.press("Shift+F10");
+  const remove = page.getByRole("menuitem", { name: "Remove from graph" });
+  await expect(remove).toBeFocused();
+  await remove.press("Escape");
+  await expect(target).toBeFocused();
+  await expect(page.getByRole("dialog", { name: "Progression graph" })).toBeVisible();
 });
