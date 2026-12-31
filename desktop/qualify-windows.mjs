@@ -11,6 +11,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import { answerDialog, qualifyUpdateGuards, reviewNightly } from "./qualify-windows-update.mjs";
 import { qualifyWindowsTabs } from "./qualify-windows-tabs.mjs";
+import { qualifyMissingBuild, runScenarios } from "./qualify-windows-recovery.mjs";
 
 if (process.platform !== "win32") throw new Error("This qualification requires native Windows.");
 if (process.env.GITHUB_ACTIONS !== "true") throw new Error("This installer qualification is restricted to a disposable CI runner.");
@@ -21,6 +22,7 @@ const root = realpathSync(plan.root);
 assert.equal(readFileSync(join(root, "qualification-root.txt"), "utf8").replace(/^\uFEFF/, "").trim(), root);
 assert.notEqual(plan.oldHostSha256, plan.targetHostSha256);
 assert.notEqual(plan.oldCliSha256, plan.targetCliSha256);
+assert.notEqual(plan.oldHostSha256, plan.recoveryHostSha256);
 const sha256 = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
 const windowsPath = (path) => resolve(path.replace(/^\\\\\?\\/, "")).toLowerCase();
 const log = (event, data = {}) => {
@@ -275,6 +277,32 @@ async function runCase(mode) {
     cli(["lists", "create", "Windows handoff saved work", "--slug", "handoff", "--record", "actions:aaaaaaaaaaaaaaaa", "--json"], env);
     const original = join(home, "pf2e-atlas/workspace.sqlite");
     const selectionPath = join(home, "pf2e-atlas/workspace-selection.json");
+    if (mode === "missing-target" || mode === "missing-previous") {
+      await qualifyMissingBuild({
+        mode, plan, server, caseRoot, home, setup, original, selectionPath,
+        nativePage, product, expect, log, windowsPath, payloadHashes,
+        cli: (args) => cli(args, env),
+        command: (args, input) => run(join(installDirectory, "atlas.exe"), args, { env, cwd: home, input }),
+        replaceStable() {
+          assert.deepEqual(installedProcesses(), []);
+          ps(`$p = Start-Process -FilePath ${literal(plan.recoveryInstaller)} -ArgumentList ${literal(`/P /D=${installDirectory}`)} -PassThru -Wait; if ($p.ExitCode -ne 0) { throw "Recovery Stable installation failed: $($p.ExitCode)" }`, env, 90_000);
+        },
+        launch(stage) {
+          const child = spawn(join(installDirectory, "atlas-desktop.exe"), [], { env, cwd: home, stdio: ["ignore", "pipe", "pipe"] });
+          captureHostOutput(child.stdout, join(caseRoot, stage + ".stdout.log"));
+          captureHostOutput(child.stderr, join(caseRoot, stage + ".stderr.log"));
+          child.on("error", (error) => log("host-error", { mode, stage, message: error.message }));
+          return child;
+        },
+        async exit(child) {
+          invokeMenu(child.pid, env, "Exit");
+          await until("clean recovery exit", () => child.exitCode === 0 && installedProcesses().length === 0);
+          if (browser?.isConnected()) await browser.close();
+          browser = null;
+        },
+      });
+      return;
+    }
     writeFileSync(join(root, "active-case.json"), JSON.stringify({ caseRoot, home, mode, installDirectory, cdpPort,
       targetVersion: plan.nightly, targetHostSha256: plan.targetHostSha256, targetCliSha256: plan.targetCliSha256 }));
     if (prior) {
@@ -526,8 +554,8 @@ async function runCase(mode) {
   }
 }
 try {
-  for (const mode of ["predecessor", "normal", "identity", "ledger", "late-lock"]) await runCase(mode);
-  writeFileSync(join(root, "result.json"), JSON.stringify({ status: "passed", commit: plan.commit, version: plan.nightly, cases: ["predecessor", "normal", "identity", "ledger", "late-lock"] }, null, 2));
+  const cases = await runScenarios(runCase, root);
+  writeFileSync(join(root, "result.json"), JSON.stringify({ status: "passed", commit: plan.commit, version: plan.nightly, cases }, null, 2));
   log("qualification-passed", { commit: plan.commit });
 } finally {
   await new Promise((done) => server.close(done));
