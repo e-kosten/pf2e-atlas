@@ -130,15 +130,16 @@ it.each([
       values: ["knowledge"],
     },
   };
-  api.mockImplementation(async (request) =>
-    page(
+  api.mockImplementation(async (request) => {
+    const filter =
+      request.criteria.kind === "list_records" ? request.criteria.filter : undefined;
+    return page(
       request,
-      JSON.stringify(request.criteria) ===
-        JSON.stringify({ kind: "list_records", filter: alternate.predicate })
+      filter?.kind === "set_match" && filter.field === "deity.alternate_domains"
         ? count
         : 0,
-    ),
-  );
+    );
+  });
   setup([action, alternate]);
   if (count) {
     expect(await screen.findByText("5 of 88 entries")).toBeVisible();
@@ -150,6 +151,14 @@ it.each([
     );
     expect(screen.queryByRole("link", { name: "Search records" })).toBeNull();
   }
+  expect(api.mock.calls.map(([request]) => request.criteria)).toEqual(
+    expect.arrayContaining(
+      [action, alternate].map(({ predicate }) => ({
+        kind: "list_records",
+        filter: predicate,
+      })),
+    ),
+  );
   expect(screen.queryByRole("tab", { name: action.label })).toBeNull();
   expect(screen.queryByText("0 of 0 entries")).toBeNull();
   expect(screen.queryByText("No matching records")).toBeNull();

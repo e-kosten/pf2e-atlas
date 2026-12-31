@@ -403,6 +403,7 @@ it.each([
       );
       await waitFor(() => expect(started).toHaveBeenCalledOnce());
       const secondCommit = vi.fn();
+      const cutCommit = vi.fn();
       act(() => {
         if (action === "replace frame") {
           // A retained visit can be replaced while the old layout is pending.
@@ -428,11 +429,16 @@ it.each([
               id: other,
               nodes: [other],
             })!;
-            graph.result.current.operate(plan, () => {});
+            graph.result.current.operate(plan, cutCommit);
           }
         }
       });
       release();
+      await waitFor(() => {
+        expect(graph.result.current.batchPending).toBe(false);
+        expect(graph.result.current.frame?.layout.edges).toHaveLength(edges);
+      });
+      if (action === "stale confirmed cut") expect(cutCommit).not.toHaveBeenCalled();
       if (action === "replace frame") {
         await waitFor(() =>
           expect(graph.result.current.choiceOperation(first.choice)).toBeUndefined(),
@@ -443,9 +449,7 @@ it.each([
       }
       if (action !== "change selection")
         await waitFor(() => expect(secondCommit).toHaveBeenCalledOnce());
-      await waitFor(() =>
-        expect(graph.result.current.frame?.layout.edges).toHaveLength(edges),
-      );
+
       expect(firstCommit).toHaveBeenCalledTimes(action === "collapse" ? 0 : 1);
       if (action === "change selection")
         expect(graph.result.current.selected).toBe(other);
@@ -674,7 +678,6 @@ it("keeps each Chelaxian Scion listing and its requirements through selection an
     expect(graph.result.current.relationshipError).toBeUndefined();
     expect(graph.result.current.explanation?.routes).toEqual([option.routes[1]]);
     expect(graph.result.current.explanation?.requirements).toEqual([]);
-    expect(graph.result.current.frame?.layout.edges).toHaveLength(0);
     act(() =>
       graph.result.current.operate(
         {

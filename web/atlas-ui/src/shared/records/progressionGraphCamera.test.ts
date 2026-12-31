@@ -63,7 +63,7 @@ describe("expansion framing", () => {
     expect(result).toEqual({ view: { ...camera, y: -120 }, offscreen: false });
   });
 
-  it("reveals new slot controls on a narrow canvas without clipping the anchor", () => {
+  it("reveals part of a tall slot rail on a narrow canvas without clipping the anchor", () => {
     const rail = card("rail", 330, -85, 128);
     rail.size.height = 540;
     rail.size.memberBoxes = new Map([
@@ -77,6 +77,9 @@ describe("expansion framing", () => {
     )!;
     expect(result.view.x + anchor.position.x).toBeGreaterThanOrEqual(0);
     expect(result.view.x + rail.position.x).toBeLessThan(viewport.width);
+    expect(result.view.x + anchor.position.x + anchor.size.width).toBeLessThanOrEqual(
+      viewport.width,
+    );
     expect(result.view.zoom).toBe(1);
     expect(result.offscreen).toBe(true);
   });

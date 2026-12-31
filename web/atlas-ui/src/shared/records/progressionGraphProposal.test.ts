@@ -67,7 +67,7 @@ function offer(from: string, item: GraphItem, key: string): GraphChoice {
 }
 
 function setup() {
-  const [slot, fact] = [
+  const choices = [
     ...branchChoices(fighter, {
       kind: "graph",
       subject: owner,
@@ -99,8 +99,12 @@ function setup() {
         },
       },
     }),
-  ].reverse();
-  const graph = addGraphChoices(startGraphForItem(fighter), fighter, [slot, fact])!;
+  ];
+  const slot = choices.find(
+    (choice) => choice.kind === "access" && choice.target === "choice:slot",
+  );
+  if (!slot) throw new Error("Missing scheduled class feat slot");
+  const graph = addGraphChoices(startGraphForItem(fighter), fighter, choices)!;
   const first = offer(graph.anchor, feat, "one"),
     second = offer("choice:slot", feat, "two");
   return { graph, first, second, slot };

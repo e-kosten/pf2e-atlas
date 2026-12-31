@@ -105,7 +105,15 @@ describe("support through shared steps", () => {
   );
   it("matches independent source paths through two joins and every removal subset", () => {
     const records = ["A", "B", "C"];
-    for (let mask = 1; mask < 8; mask++) {
+    for (const [sources, restricted, later, count, distinction] of [
+      ["A", "A", "A", 1, undefined],
+      ["B", "", "B", 2, undefined],
+      ["AB", "A", "AB", undefined, "Through A"],
+      ["C", "C", "", 2, undefined],
+      ["AC", "AC", "A", undefined, undefined],
+      ["BC", "C", "B", 2, "Through C"],
+      ["ABC", "AC", "AB", undefined, "Through A, C"],
+    ] as const) {
       const { graph, connect } = fixture();
       for (const id of records) connect(id, "pool", "offer", [id]);
       connect("pool", "selection", "member", records);
@@ -114,38 +122,30 @@ describe("support through shared steps", () => {
       connect("common", "later", "consequence", ["B"]);
       connect("restricted", "later", "consequence", ["A"]);
       const access = new Map(graph.access);
-      const retained = records.filter((_, index) => mask & (1 << index));
+      const retained = [...sources];
       for (const id of records) if (!retained.includes(id)) access.delete(id + "-pool");
       retractPaths(graph, access);
       const view = graphContents({ ...graph, access });
-      // Enumerate complete paths independently, using only the fixture rules.
-      for (const [result, allowed] of [
-        ["common", records],
-        ["restricted", ["A", "C"]],
-        ["later", ["A", "B"]],
+      for (const [result, expected] of [
+        ["common", sources],
+        ["restricted", restricted],
+        ["later", later],
       ] as const) {
         const actual = supportingPaths(view, result)?.nodes;
-        expect(records.filter((id) => actual?.has(id))).toEqual(
-          retained.filter((id) => allowed.some((a) => a === id)),
-        );
+        expect(
+          records.filter((id) => actual?.has(id)),
+          sources + " to " + result,
+        ).toEqual([...expected]);
       }
-      if (mask === 7) {
+      if (sources === "ABC") {
         expect(view.items.get("later")?.distinction).toBeUndefined();
         expect(view.relations.get("common-later")?.distinction).toBe("Through B");
         expect(view.relations.get("restricted-later")?.distinction).toBe("Through A");
       }
       const selected = view.items.get("selection")!;
       expect(selected.arrivals?.map((a) => a.label)).toEqual(retained);
-      expect(selected.optionCount).toBe(mask === 1 ? 1 : mask & 1 ? undefined : 2);
-      expect(view.items.get("restricted")?.distinction).toBe(
-        mask === 7
-          ? "Through A, C"
-          : mask === 3
-            ? "Through A"
-            : mask === 6
-              ? "Through C"
-              : undefined,
-      );
+      expect(selected.optionCount, sources).toBe(count);
+      expect(view.items.get("restricted")?.distinction, sources).toBe(distinction);
     }
   });
 
@@ -384,8 +384,7 @@ describe("provider routes", () => {
     });
     for (const c of [first, second, reverse])
       expect(choiceConnector(choiceConnectors(graph), c)).toBeDefined();
-    // The forward read can enrich a reverse leg with its prerequisites
-    // without creating an additional occurrence.
+    // Replaying a forward leg already present from the reverse read must not duplicate it.
     const enriched = addGraphChoices(model, step, [second]) ?? model;
     expect(enriched.access.size).toBe(2);
     expect([...enriched.access.values()].map((edge) => edge.routes.length)).toEqual([

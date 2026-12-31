@@ -57,9 +57,19 @@ it.each(["reader", "ability"])(
     const duplicate = createAtlasRouter(createMemoryHistory());
     const client = new QueryClient();
     const owner = host + "-instance";
+    const reader =
+      host === "reader"
+        ? input.reader
+        : {
+            ...input.reader,
+            embedded_path: [
+              { collection: "items", identity: { SnapshotLocal: { index: 3 } } },
+            ],
+            source_fingerprint: "ability-copy",
+          };
     const scoped = scopeProgressionVisit(router, input.visit);
     const key = progressionVisitKey(scoped, input.generation, reader, "position");
-    const saved = { ...bookmark, owner };
+    const saved = { ...bookmark, owner, reader };
     const release = retainProgressionVisit(
       router,
       client,
@@ -87,6 +97,7 @@ it.each(["reader", "ability"])(
     const restored = restoreEmbeddedPosition({
       ...input,
       owner,
+      reader,
       bookmark: structuredClone(saved),
     });
     expect(restored).toEqual({
@@ -94,6 +105,10 @@ it.each(["reader", "ability"])(
       mode: "graph",
       restored: true,
     });
+    if (host === "ability")
+      expect(
+        restoreEmbeddedPosition({ ...input, owner, bookmark: saved }),
+      ).toBeUndefined();
     discardProgressionVisits(router, client);
   },
 );

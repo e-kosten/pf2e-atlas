@@ -346,7 +346,10 @@ describe("Progression graph relationships", () => {
       ),
     ]);
     const layout = await layoutProgression(contents, sizes);
-    expect(new Set(layout.edges.map(({ data }) => data?.targetOffset)).size).toBe(4);
+    const offsets = layout.edges.map(({ data }) => data?.targetOffset);
+    expect(offsets).toHaveLength(4);
+    expect(offsets.every(Number.isFinite)).toBe(true);
+    expect(new Set(offsets).size).toBe(4);
     expect(progressionConnectorsAreClear(layout)).toBe(true);
   });
 
@@ -1739,7 +1742,7 @@ describe("Progression graph relationships", () => {
         ),
       ]),
     );
-    expect(canvasProgression(graph).relations).toEqual(graph.relations);
+    expectAllRelationsVisible(graph);
   });
 
   it("keeps separate sources and qualifications even on the same record card", () => {
@@ -1757,7 +1760,7 @@ describe("Progression graph relationships", () => {
       },
     ]) {
       const graph = graphContents(openNear(sharedPrerequisites(), [other]));
-      expect(canvasProgression(graph).relations).toEqual(graph.relations);
+      expectAllRelationsVisible(graph);
     }
   });
 
@@ -1767,7 +1770,7 @@ describe("Progression graph relationships", () => {
       prerequisites: [requirement("near", "/near")],
     });
     const graph = graphContents(openNear(source, [requirement("root", "/medic")]));
-    expect(canvasProgression(graph).relations).toEqual(graph.relations);
+    expectAllRelationsVisible(graph);
   });
 
   it("retains a prerequisite shared by records in a cycle", () => {
@@ -1781,9 +1784,15 @@ describe("Progression graph relationships", () => {
         ),
       ]),
     );
-    expect(canvasProgression(graph).relations).toEqual(graph.relations);
+    expectAllRelationsVisible(graph);
   });
 });
+
+function expectAllRelationsVisible(graph: GraphContents) {
+  const expected = structuredClone(graph.relations);
+  expect(expected.size).toBeGreaterThan(0);
+  expect(canvasProgression(graph).relations).toEqual(expected);
+}
 
 function sharedPrerequisites() {
   return withDependents(overview([dependentWithSharedPrerequisites()]));
@@ -2336,12 +2345,13 @@ describe("qualified graph visits", () => {
     },
   );
 
+  const node = (record_key: string) => ({
+    subject: { kind: "record" as const, record_key },
+    label: record_key,
+    navigation: navigation(record_key),
+  });
+
   it("keeps earlier cantrip draws separate when the dedication answer changes", () => {
-    const node = (record_key: string) => ({
-      subject: { kind: "record" as const, record_key },
-      label: record_key,
-      navigation: navigation(record_key),
-    });
     const psi = node("Psi Development");
     const mind = node("The Tangible Dream");
     const graph = startGraph(psi.navigation, [], psi.label, undefined, undefined, {
@@ -2458,11 +2468,6 @@ describe("qualified graph visits", () => {
   });
 
   it("uses the drawn mind as a joint input and keeps the other path when removed", () => {
-    const node = (record_key: string) => ({
-      subject: { kind: "record" as const, record_key },
-      label: record_key,
-      navigation: navigation(record_key),
-    });
     const graph = startGraph(navigation("mind"), [], "Mind", 1, undefined, {
       target: { ...node("mind").subject, visit_scope: "psychic" },
       optionCount: 3,
