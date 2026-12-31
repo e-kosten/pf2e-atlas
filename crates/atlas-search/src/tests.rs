@@ -920,19 +920,24 @@ fn real_ghoul_fever_and_soul_degradation_open_exact_owned_and_gm_sources() {
     );
     let soul = search(&mut service, "\"Soul Degradation\"");
     assert_eq!(soul.records.len(), 1);
-    let witness = soul.records[0]
-        .matches
-        .iter()
-        .find(|w| w.location.field.as_deref() == Some("/system/description/gm"))
-        .unwrap();
     assert_eq!(
-        soul.records[0].matches[0].location.field.as_deref(),
+        soul.records[0].record.key.to_string(),
+        "campaign-effects:Rzlo3kvFUavFQJ3S"
+    );
+    let witness = &soul.records[0].matches[0];
+    assert_eq!(
+        witness.location.field.as_deref(),
         Some("/system/description/gm"),
         "actual heading definition precedes the public mention"
     );
-    assert!(
-        matches!(&witness.preview, Some(atlas_record::source_record::SourceMatchPreview::Text { blocks, .. }) if blocks.iter().any(|block| block.contains("Curse 7")))
-    );
+    assert_eq!(witness.label.as_deref(), Some("Soul Degradation (Curse 7)"));
+    let Some(atlas_record::source_record::SourceMatchPreview::Text { blocks, truncated }) =
+        &witness.preview
+    else {
+        panic!("expected the GM definition excerpt");
+    };
+    assert_eq!(blocks, &["rare", "curse", "magical"]);
+    assert!(*truncated);
     let locator = atlas_record::source_content::SourceContentLocator {
         record: soul.records[0].record.key.clone(),
         owners: witness.location.owners.clone(),
