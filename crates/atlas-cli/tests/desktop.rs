@@ -188,7 +188,13 @@ fn transition_failures_are_one_line_and_preserve_the_failure_kind() {
         .env("LOCALAPPDATA", home.path());
     let snapshot = probe(&mut command, serde_json::json!({"operation":"inventory"}));
     let state: serde_json::Value = serde_json::from_slice(&snapshot.stdout).unwrap();
-    let path = std::path::PathBuf::from(state["data"]["workspaces"][0]["path"].as_str().unwrap());
+    let original = state["data"]["workspaces"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|w| w["role"] == "original")
+        .unwrap();
+    let path = std::path::PathBuf::from(original["path"].as_str().unwrap());
     atlas_runtime::initialize_workspace(&path).unwrap();
     let workspace = atlas_runtime::Workspace::at(&path).unwrap();
     let connection = rusqlite::Connection::open(&path).unwrap();

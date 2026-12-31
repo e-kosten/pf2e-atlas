@@ -292,16 +292,13 @@ fn major_minor_admission_and_conflicting_configuration_leave_no_partial_restore(
     archive["saved"]["owners"][0]["lists"][0]["future_display_hint"] = "ignored".into();
     write_archive(&input, &archive);
     let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
-    atlas_index::write_requested_reference_config(
-        &write,
-        &atlas_index::RequestedReferenceConfig {
-            source_root: "/fixture/source".into(),
-            manifest_path: None,
-            indexing_locale: "en".into(),
-            search_profiles: vec![],
-        },
-    )
-    .unwrap();
+    let config = atlas_index::RequestedReferenceConfig {
+        source_root: "/fixture/source".into(),
+        manifest_path: None,
+        indexing_locale: "en".into(),
+        search_profiles: vec![],
+    };
+    atlas_index::write_requested_reference_config(&write, &config).unwrap();
     write.commit().unwrap();
     failure(
         workspace_command(&db, "restore", &input, &[]),
@@ -320,10 +317,9 @@ fn major_minor_admission_and_conflicting_configuration_leave_no_partial_restore(
         .query_row("SELECT count(*) FROM saved_lists", [], |row| row.get(0))
         .unwrap();
     assert_eq!(count, 0);
-    assert!(
-        atlas_index::read_requested_reference_config(&read)
-            .unwrap()
-            .is_some()
+    assert_eq!(
+        atlas_index::read_requested_reference_config(&read).unwrap(),
+        Some(config)
     );
     drop(read);
     let write = workspace.write(WORKSPACE_SCHEMA_VERSION).unwrap();
@@ -473,7 +469,7 @@ fn all_owner_recovery_preserves_saved_archive_statuses_and_rolls_back_late_failu
     );
     assert_eq!(after_failure["saved"]["references"], serde_json::json!([]));
     assert_eq!(after_failure["saved"]["condition_floor"], 0);
-    assert!(after_failure["reference_config"].is_null());
+    assert_eq!(after_failure.get("reference_config"), Some(&Value::Null));
 
     let write = to.write(WORKSPACE_SCHEMA_VERSION).unwrap();
     write
@@ -597,39 +593,29 @@ fn rich_sample_round_trips_and_retries_through_the_app_offline() {
     .unwrap();
 
     success(workspace_command(&db, "export", &reexported, &[]));
-    let mut expected = read_archive(&sample);
+    let mut expected = archive;
     expected["version"] = "7.0".into();
-    for owner in expected["saved"]["owners"].as_array_mut().unwrap() {
-        for encounter in owner["encounters"].as_array_mut().unwrap() {
-            for path in ["/snapshot/encounter", "/outgoing/turn/snapshot/encounter"] {
-                if let Some(root) = encounter.pointer_mut(path).and_then(Value::as_object_mut) {
-                    let old_status = root.remove("status").unwrap();
-                    root.insert("archived".into(), Value::Bool(old_status == "archived"));
-                }
-            }
-        }
-        let mut characters = Vec::new();
-        let mut memberships = Vec::new();
-        for party in owner["parties"].as_array_mut().unwrap() {
-            let members = std::mem::take(party["members"].as_array_mut().unwrap());
-            for member in members {
-                characters.push(serde_json::json!({"character_key":member["key"],"name":member["name"],"level":member["level"],"revision":0,"reference":null}));
-                memberships.push(serde_json::json!({"party_key":party["key"],"character_key":member["key"],"position":member["position"]}));
-            }
-        }
-        if !characters.is_empty() {
-            characters.sort_by(|a, b| {
-                a["character_key"]
-                    .as_str()
-                    .cmp(&b["character_key"].as_str())
-            });
-            memberships.sort_by(|a, b| {
-                (a["party_key"].as_str(), a["position"].as_i64())
-                    .cmp(&(b["party_key"].as_str(), b["position"].as_i64()))
-            });
-            owner["pc"] = serde_json::json!({"characters":characters,"memberships":memberships});
-        }
+    let local = &mut expected["saved"]["owners"][1];
+    for (path, archived) in [
+        ("/encounters/0/snapshot/encounter", false),
+        ("/encounters/0/outgoing/turn/snapshot/encounter", false),
+        ("/encounters/1/snapshot/encounter", true),
+    ] {
+        let encounter = local.pointer_mut(path).unwrap().as_object_mut().unwrap();
+        encounter.remove("status");
+        encounter.insert("archived".into(), Value::Bool(archived));
     }
+    local["parties"][0]["members"] = serde_json::json!([]);
+    local["pc"] = serde_json::json!({
+        "characters":[
+            {"character_key":"pc-one","name":"Sera","level":5,"revision":0,"reference":null},
+            {"character_key":"pc-two","name":"Orrin","level":5,"revision":0,"reference":null}
+        ],
+        "memberships":[
+            {"party_key":"guest-party","character_key":"pc-one","position":3},
+            {"party_key":"guest-party","character_key":"pc-two","position":9}
+        ]
+    });
     assert_eq!(expected, read_archive(&reexported));
 }
 

@@ -225,6 +225,14 @@ fn desktop_launcher_releases_the_service_when_its_input_pipe_closes() {
     assert_eq!(report["data"]["version"], 2);
     assert!(report["data"]["api_contract"].as_str().is_some());
     let url = report["data"]["endpoint"].as_str().unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder()
+        .proxy(None)
+        .http_status_as_error(false)
+        .timeout_global(Some(Duration::from_secs(1)))
+        .build()
+        .into();
+    let endpoint = format!("{url}/api/compatibility");
+    assert_eq!(agent.get(&endpoint).call().unwrap().status(), 200);
     drop(launcher.0.stdin.take());
     let deadline = Instant::now() + Duration::from_secs(8);
     let status = loop {
@@ -238,12 +246,7 @@ fn desktop_launcher_releases_the_service_when_its_input_pipe_closes() {
         std::thread::sleep(Duration::from_millis(30));
     };
     assert!(status.success());
-    let agent: ureq::Agent = ureq::Agent::config_builder()
-        .proxy(None)
-        .timeout_global(Some(Duration::from_secs(1)))
-        .build()
-        .into();
-    while agent.get(format!("{url}/api/compatibility")).call().is_ok() {
+    while agent.get(&endpoint).call().is_ok() {
         assert!(
             Instant::now() < deadline,
             "backend remained after the desktop launcher exited"
@@ -356,6 +359,7 @@ fn preview_checks_running_bytes_and_releases_only_its_own_workspace_lease() {
     };
     let (mut first, line) = start("managed");
     let ready = serde_json::from_str::<Value>(&line.unwrap()).unwrap()["data"].clone();
+    assert_eq!(ready["endpoint"], format!("http://127.0.0.1:{port}"));
     assert_eq!(ready["candidate"], proof["candidate"]);
     assert_eq!(ready["candidate"]["api_contract"], atlas_web::API_CONTRACT);
     assert_eq!(
@@ -378,7 +382,12 @@ fn preview_checks_running_bytes_and_releases_only_its_own_workspace_lease() {
     assert!(first.0.wait().unwrap().success());
     let (mut rejected, result) = start("managed");
     assert!(result.is_none());
-    assert!(!rejected.0.wait().unwrap().success());
+    assert_eq!(rejected.0.wait().unwrap().code(), Some(2));
+    let diagnostic = std::io::read_to_string(rejected.0.stderr.take().unwrap()).unwrap();
+    assert!(
+        diagnostic.contains("Another Atlas worker owns this workspace"),
+        "{diagnostic}"
+    );
     assert!(other.0.try_wait().unwrap().is_none());
     assert!(matches!(
         workspace.service_guard(),
