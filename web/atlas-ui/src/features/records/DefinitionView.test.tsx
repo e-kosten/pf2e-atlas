@@ -49,6 +49,7 @@ function definition(): DefinitionDetailView {
   };
 }
 function setup(key = "language:chthonian") {
+  history.replaceState(null, "", "/definitions/" + key);
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <RouterTestContext>
@@ -62,9 +63,14 @@ function setup(key = "language:chthonian") {
     </RouterTestContext>,
   );
 }
-beforeEach(() => {
+beforeEach(({ onTestFinished }) => {
+  const { state } = history;
+  const { href } = location;
+  onTestFinished(() => {
+    history.replaceState(state, "", href);
+  });
   vi.clearAllMocks();
-  history.replaceState(null, "", "/definitions/language:chthonian");
+
   detailApi.mockResolvedValue(definition());
   searchApi.mockResolvedValue({
     search_content: "all",
@@ -91,6 +97,7 @@ it("places the trait-style association block after readable standalone content w
   const { container } = setup();
   expect(await screen.findByText("Readable language context.")).toBeVisible();
   expect(await screen.findByRole("tab", { name: "With this language" })).toBeVisible();
+  expect(await screen.findByRole("link", { name: /^Speaker/ })).toBeVisible();
   expect(container.textContent!.indexOf("Readable language context.")).toBeLessThan(
     container.textContent!.indexOf("With this language"),
   );

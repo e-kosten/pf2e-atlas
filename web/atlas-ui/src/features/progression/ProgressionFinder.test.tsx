@@ -8,6 +8,10 @@ vi.mock("../../api/atlasApi", () => ({
   findProgressionSubjects: vi.fn(),
 }));
 
+beforeEach(() => {
+  vi.mocked(findProgressionSubjects).mockReset();
+});
+
 it("commits a settled category once while its Results URL is still updating", async () => {
   vi.mocked(findProgressionSubjects).mockResolvedValue({
     artifact_generation: "generation",
@@ -64,6 +68,27 @@ it("binds the initial generation in place and resets the finder for a new genera
   expect(result.current).not.toBe(updated);
 });
 
+function renderDirectory() {
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <RouterTestContext>
+        <ProgressionFinder
+          active
+          criteria={{ text: "", category: "ancestries" }}
+          focusSearch={false}
+          generation="generation"
+          getBookmark={() => ({ scroll: 0 })}
+          onActivateResult={vi.fn()}
+          onCriteria={vi.fn()}
+          onEdit={vi.fn()}
+          onReload={vi.fn()}
+          setBookmark={vi.fn()}
+        />
+      </RouterTestContext>
+    </QueryClientProvider>,
+  );
+}
+
 it("labels rare directory groups and only reports linked heritage counts on ancestries", async () => {
   const entry = (label: string, count: number) => ({
     node: { label, subject: { kind: "record" as const, record_key: label } },
@@ -88,24 +113,10 @@ it("labels rare directory groups and only reports linked heritage counts on ance
       },
     ],
   });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <ProgressionFinder
-        active
-        criteria={{ text: "", category: "ancestries" }}
-        focusSearch={false}
-        generation="generation"
-        getBookmark={() => ({ scroll: 0 })}
-        onActivateResult={vi.fn()}
-        onCriteria={vi.fn()}
-        onEdit={vi.fn()}
-        onReload={vi.fn()}
-        setBookmark={vi.fn()}
-      />
-    </QueryClientProvider>,
-  );
+  renderDirectory();
   const other = await screen.findByRole("list", { name: "Other ancestries" });
-  expect(other).toHaveTextContent("2 heritages");
+  expect(other).toHaveTextContent("No links");
+  expect(screen.getByText("Known").closest("li")).toHaveTextContent("2 heritages");
   expect(other).not.toHaveTextContent("0 heritages");
   expect(screen.getByRole("list", { name: "Other heritages" })).toHaveTextContent(
     "Heritage without parent",
@@ -137,29 +148,19 @@ it("shows the supplied count for an explorable heritage without changing its tit
       },
     ],
   });
-  render(
-    <QueryClientProvider client={new QueryClient()}>
-      <RouterTestContext>
-        <ProgressionFinder
-          active
-          criteria={{ text: "", category: "ancestries" }}
-          focusSearch={false}
-          generation="generation"
-          getBookmark={() => ({ scroll: 0 })}
-          onActivateResult={vi.fn()}
-          onCriteria={vi.fn()}
-          onEdit={vi.fn()}
-          onReload={vi.fn()}
-          setBookmark={vi.fn()}
-        />
-      </RouterTestContext>
-    </QueryClientProvider>,
-  );
+  renderDirectory();
   const link = await screen.findByRole("link", { name: "Example heritage" });
   expect(link).toHaveAttribute(
     "href",
     "/characters/progression?record=heritages%3Aexample",
   );
   expect(link.closest("li")).toHaveTextContent("Leads to 2 options");
-  expect(vi.mocked(findProgressionSubjects).mock.lastCall?.[0]).toMatchObject({});
+  expect(findProgressionSubjects).toHaveBeenCalledExactlyOnceWith(
+    {
+      artifact_generation: "generation",
+      input: { kind: "browse", category: "ancestries" },
+      offset: 0,
+    },
+    expect.any(AbortSignal),
+  );
 });

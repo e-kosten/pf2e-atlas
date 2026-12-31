@@ -52,10 +52,20 @@ const actorMetricCatalog = () => {
   });
   return editor;
 };
+// Ant virtualizes Select menus. Its offscreen ARIA options are not click targets.
+function clickOpenOption(label: string) {
+  fireEvent.click(
+    screen.getByText(label, {
+      selector:
+        ".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option *",
+      exact: true,
+    }),
+  );
+}
 function chooseActorMetricOption(label: string, option: string) {
   const control = screen.getByRole("combobox", { name: label });
   fireEvent.mouseDown(control);
-  fireEvent.click(screen.getAllByText(option, { exact: true }).slice(-1)[0]);
+  clickOpenOption(option);
 }
 
 describe("combined ability and skill conditions", () => {
@@ -70,7 +80,7 @@ describe("combined ability and skill conditions", () => {
     expect(screen.getByRole("option", { name: "Skill" })).toBeInTheDocument();
     expect(screen.queryByRole("option", { name: "Strength Modifier" })).toBeNull();
     expect(screen.queryByRole("option", { name: "Athletics Rank" })).toBeNull();
-    fireEvent.click(screen.getAllByText("Ability", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Ability");
     expect(change).not.toHaveBeenCalled();
     chooseActorMetricOption("Ability", "Strength");
     expect(change).not.toHaveBeenCalled();
@@ -652,13 +662,10 @@ describe("shared common and maintained advanced filters", () => {
     expect(toolbar).toContainElement(
       screen.getByRole("button", { name: "Advanced filters" }),
     );
-    expect(screen.getAllByRole("searchbox", { name: "Search records" })).toHaveLength(
-      1,
-    );
     fireEvent.change(input, { target: { value: "masked spirit" } });
     expect(change).not.toHaveBeenCalled();
     fireEvent.keyDown(input, { key: "Enter", keyCode: 13, code: "Enter" });
-    expect(change).toHaveBeenLastCalledWith(
+    expect(change).toHaveBeenCalledExactlyOnceWith(
       expect.objectContaining({ query: "masked spirit", filter: predicate }),
     );
   });
@@ -673,16 +680,23 @@ describe("shared common and maintained advanced filters", () => {
       predicate: { kind: "in", field: kind.path, values: ["familiar"] },
     });
     fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
+    const included = expect.objectContaining({
+      kind: "in",
+      field: kind.path,
+      values: ["familiar"],
+    });
     const operator = screen.getByRole("combobox", { name: "Condition for Kind" });
     fireEvent.mouseDown(operator);
-    fireEvent.click(screen.getAllByText("in", { exact: true }).slice(-1)[0]);
+    clickOpenOption("in");
     expect(change).toHaveBeenLastCalledWith(
-      expect.objectContaining({ filter: expect.objectContaining({ kind: "in" }) }),
+      expect.objectContaining({ filter: included }),
     );
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Condition for Kind" }));
-    fireEvent.click(screen.getAllByText("is none of", { exact: true }).slice(-1)[0]);
+    clickOpenOption("is none of");
     expect(change).toHaveBeenLastCalledWith(
-      expect.objectContaining({ filter: expect.objectContaining({ kind: "not" }) }),
+      expect.objectContaining({
+        filter: expect.objectContaining({ kind: "not", predicate: included }),
+      }),
     );
   });
   it("converts a selected singleton when changing In to Is not", () => {
@@ -697,7 +711,7 @@ describe("shared common and maintained advanced filters", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Condition for Kind" }));
-    fireEvent.click(screen.getAllByText("neq", { exact: true }).slice(-1)[0]);
+    clickOpenOption("neq");
     expect(screen.queryByText("Enter a value")).toBeNull();
     expect(change).toHaveBeenLastCalledWith(
       expect.objectContaining({
@@ -722,7 +736,7 @@ describe("shared common and maintained advanced filters", () => {
     const value = screen.getByRole("combobox", { name: "Has reactions" });
     expect(value.parentElement).toHaveTextContent("No");
     fireEvent.mouseDown(value);
-    fireEvent.click(screen.getAllByText("Yes", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Yes");
     expect(change).toHaveBeenLastCalledWith(
       expect.objectContaining({
         filter: expect.objectContaining({ kind: "compare", value: true }),
@@ -744,7 +758,7 @@ describe("shared common and maintained advanced filters", () => {
     const choosers = screen.getAllByRole("combobox", { name: "Add condition" });
     expect(choosers).toHaveLength(2);
     fireEvent.mouseDown(choosers[1]);
-    fireEvent.click(screen.getAllByText("Maximum HP", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Maximum HP");
     expect(screen.getAllByRole("combobox", { name: "Filter field" })).toHaveLength(2);
   });
   it("shares unfinished common numeric input with Advanced and corrects it there", () => {
@@ -802,7 +816,7 @@ describe("shared common and maintained advanced filters", () => {
       target: { value: "-" },
     });
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Kind" }));
-    fireEvent.click(screen.getAllByText("Spell", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Spell");
     expect(change).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     fireEvent.click(screen.getByRole("button", { name: "Edit Kind filter" }));
@@ -830,7 +844,7 @@ describe("shared common and maintained advanced filters", () => {
   it("uses ordered backend common labels and keeps invalid ranges local", async () => {
     const editor = editorFixture([
       fieldFixture("level_or_rank", "number", "Level / rank"),
-      fieldFixture("rarity"),
+      fieldFixture("rarity", "string", "Unusual rarity"),
     ]);
     const onChange = renderControls(editor, {
       kind: "compare",
@@ -840,6 +854,10 @@ describe("shared common and maintained advanced filters", () => {
       value: 1,
     });
     const input = screen.getByRole("textbox", { name: "Level / rank minimum" });
+    const rarity = screen.getByRole("button", { name: "Edit Unusual rarity filter" });
+    expect(
+      input.compareDocumentPosition(rarity) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     fireEvent.change(input, { target: { value: "9007199254740993" } });
     expect(await screen.findByText(/exact numeric range/)).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
@@ -1039,14 +1057,14 @@ describe("shared common and maintained advanced filters", () => {
     const apply = dialog.getByRole("button", { name: "Apply" });
     expect(apply).toBeDisabled();
     fireEvent.mouseDown(dialog.getByRole("combobox", { name: "Add condition" }));
-    fireEvent.click(screen.getAllByText("Armor bonus", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Armor bonus");
     fireEvent.change(dialog.getByRole("textbox", { name: "Armor bonus" }), {
       target: { value: "3" },
     });
     expect(apply).toBeEnabled();
     for (const condition of ["Senses", "Casting requirement"]) {
       fireEvent.mouseDown(dialog.getByRole("combobox", { name: "Add condition" }));
-      fireEvent.click(screen.getAllByText(condition, { exact: true }).slice(-1)[0]);
+      clickOpenOption(condition);
       expect(apply).toBeDisabled();
       fireEvent.click(
         dialog.getAllByRole("button", { name: "Remove condition" }).slice(-1)[0],
@@ -1130,7 +1148,7 @@ describe("shared common and maintained advanced filters", () => {
     );
     fireEvent.mouseDown(reopened.getByRole("combobox", { name: "Add condition" }));
     expect(screen.queryByRole("option", { name: /^Kind$/ })).toBeNull();
-    fireEvent.click(screen.getAllByText("Spell rank", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Spell rank");
     expect(
       reopened.getByText("Find entries with a spell that matches this filter group."),
     ).toBeInTheDocument();
@@ -1320,7 +1338,7 @@ describe("per-value states and the complete query", () => {
       choices: ["creature", "spell"],
     };
     const change = renderControls(editorFixture([kind], kindLabels));
-    expect(screen.queryByText("creature")).not.toBeInTheDocument();
+    expect(screen.queryByText(/^creature$/i)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Edit Kind filter" }));
     fireEvent.click(
       screen.getByRole("button", {
@@ -1403,7 +1421,7 @@ describe("per-value states and the complete query", () => {
     expect(
       within(advanced).getAllByRole("combobox", { name: "Filter field" }),
     ).toHaveLength(1);
-    fireEvent.click(screen.getAllByText("Maximum HP", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Maximum HP");
     fireEvent.change(screen.getByRole("textbox", { name: "Maximum HP" }), {
       target: { value: "12" },
     });
@@ -1460,7 +1478,7 @@ describe("per-value states and the complete query", () => {
     expect(
       within(advanced).getAllByRole("combobox", { name: "Filter field" }),
     ).toHaveLength(1);
-    fireEvent.click(screen.getAllByText("Kind", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Kind");
     await waitFor(() =>
       expect(within(advanced).getAllByRole("combobox", { name: "Kind" })).toHaveLength(
         2,
@@ -1468,7 +1486,7 @@ describe("per-value states and the complete query", () => {
     );
     const value = within(advanced).getAllByRole("combobox", { name: "Kind" })[1];
     fireEvent.mouseDown(value);
-    fireEvent.click(screen.getAllByText("Creature", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Creature");
     await waitFor(() => expect(change).toHaveBeenCalled());
     expect(
       within(advanced).getAllByRole("combobox", { name: "Filter field" }),
@@ -1586,15 +1604,16 @@ describe("field applicability while editing Boolean groups", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
       fireEvent.mouseDown(screen.getByRole("combobox", { name: "Add condition" }));
-      fireEvent.click(screen.getAllByText("Base Type", { exact: true }).slice(-1)[0]);
+      clickOpenOption("Base Type");
 
       const kind = screen.getByRole("combobox", { name: "Kind" });
       const toggleKind = (label: string) => {
         fireEvent.mouseDown(kind);
-        fireEvent.click(screen.getAllByText(label, { exact: true }).slice(-1)[0]);
+        clickOpenOption(label);
         fireEvent.keyDown(kind, { key: "Escape", code: "Escape", keyCode: 27 });
       };
       const checkBaseTypes = async (kinds: string[]) => {
+        values.mockClear();
         const filter = expect.objectContaining({
           kind: "all_of",
           children: kinds.length
@@ -1736,7 +1755,7 @@ describe("field applicability while editing Boolean groups", () => {
     expect(screen.queryByRole("option", { name: "Base Type" })).not.toBeInTheDocument();
     fireEvent.keyDown(added, { key: "Escape", code: "Escape", keyCode: 27 });
     fireEvent.mouseDown(existing);
-    fireEvent.click(screen.getAllByText("Base Type", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Base Type");
     expect(screen.getByRole("button", { name: "Edit Base Type values" })).toBeEnabled();
     expect(change).toHaveBeenLastCalledWith(expect.objectContaining({ filter: null }));
     expect(screen.queryByText("Changes pending")).not.toBeInTheDocument();
@@ -1763,11 +1782,11 @@ describe("field applicability while editing Boolean groups", () => {
       );
       fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
       fireEvent.mouseDown(screen.getByRole("combobox", { name: "Add condition" }));
-      fireEvent.click(screen.getAllByText("Kind", { exact: true }).slice(-1)[0]);
+      clickOpenOption("Kind");
       const kind = screen.getAllByRole("combobox", { name: "Kind" })[1];
       fireEvent.mouseDown(kind);
       expect(counts).not.toHaveBeenCalled();
-      fireEvent.click(screen.getAllByText("Equipment", { exact: true }).slice(-1)[0]);
+      clickOpenOption("Equipment");
       expect(change).toHaveBeenLastCalledWith(
         expect.objectContaining({
           filter: expect.objectContaining({
@@ -1801,9 +1820,9 @@ describe("field applicability while editing Boolean groups", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Advanced filters" }));
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Match conditions" }));
-    fireEvent.click(screen.getAllByText(match, { exact: true }).slice(-1)[0]);
+    clickOpenOption(match);
     fireEvent.mouseDown(screen.getByRole("combobox", { name: "Add condition" }));
-    fireEvent.click(screen.getAllByText("Hardness", { exact: true }).slice(-1)[0]);
+    clickOpenOption("Hardness");
     expect(screen.getByRole("textbox", { name: "Hardness" })).toBeEnabled();
   });
 });
@@ -1864,7 +1883,7 @@ it("shows a negated Boolean comparison as Yes or No and writes a direct comparis
   ).toBeNull();
   expect(change).not.toHaveBeenCalled();
   fireEvent.mouseDown(choice);
-  fireEvent.click(screen.getAllByText("Yes", { exact: true }).slice(-1)[0]);
+  clickOpenOption("Yes");
   expect(change).toHaveBeenLastCalledWith(
     expect.objectContaining({
       filter: {
@@ -1907,7 +1926,13 @@ it("validates a level range after leaving both bounds, without committing an inv
   expect(screen.queryByText("Minimum exceeds maximum")).toBeNull();
   expect(change).toHaveBeenLastCalledWith(
     expect.objectContaining({
-      filter: expect.objectContaining({ kind: "all_of" }),
+      filter: expect.objectContaining({
+        kind: "all_of",
+        children: [
+          expect.objectContaining({ field: level.path, op: "gte", value: 4 }),
+          expect.objectContaining({ field: level.path, op: "lte", value: 10 }),
+        ],
+      }),
     }),
   );
 });
@@ -1977,8 +2002,11 @@ it("distinguishes a failed name lookup from an unavailable Links target", async 
   ).toBeVisible();
 });
 
-it("offers normalized spell duration and Sustained while retaining an authored duration condition", () => {
+it("offers normalized spell duration and Sustained while retaining an authored duration condition", ({
+  onTestFinished,
+}) => {
   const breakpoint = vi.spyOn(Grid, "useBreakpoint").mockReturnValue({ lg: true });
+  onTestFinished(() => breakpoint.mockRestore());
   const editor = editorFixture([
     fieldFixture("spell.duration_text", "string", "Authored duration"),
     fieldFixture("spell.duration.minutes", "number", "Duration"),
@@ -1997,5 +2025,4 @@ it("offers normalized spell duration and Sustained while retaining an authored d
   expect(screen.getByRole("option", { name: "Duration" })).toBeInTheDocument();
   expect(screen.getByRole("option", { name: "Sustained" })).toBeInTheDocument();
   expect(screen.queryByRole("option", { name: "Authored duration" })).toBeNull();
-  breakpoint.mockRestore();
 });

@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { renderWithAtlas as render } from "../../test/render";
 import {
   DesktopTabContext,
@@ -146,7 +147,7 @@ it("clears a stale list selection without losing the note or reselecting on rest
   );
 });
 
-it("offers archived encounter labels for list creation but never as destinations", async () => {
+it("offers archived encounter labels for list creation", async () => {
   api.getEncounters.mockResolvedValue({
     encounters: [{ ...encounter, archived: true, tags: ["Expedition"] }],
   });
@@ -248,7 +249,7 @@ it("creates and adds to a list in one submission, preserving the browsing locati
   fireEvent.change(name, { target: { value: "森林" } });
   fireEvent.click(screen.getByRole("button", { name: "Create & add" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(api.createSavedList).toHaveBeenCalledWith({
+  expect(api.createSavedList).toHaveBeenCalledExactlyOnceWith({
     name: "森林",
     tags: [],
     first_item: { record_ref: creature.record_key },
@@ -262,7 +263,7 @@ it("creates and adds to a list in one submission, preserving the browsing locati
   const destination = within(feedback).getByRole("link", { name: "Ambush" });
   expect(destination).toHaveStyle({ pointerEvents: "auto" });
   expect(destination).toHaveAttribute("href", "/lists/ambush");
-  fireEvent.click(destination, { ctrlKey: true });
+  expect(fireEvent.click(destination, { ctrlKey: true })).toBe(true);
   expect(window.location.href).toBe(location);
 });
 it("retains the reviewed creation request across a lost response and retries it unchanged", async () => {
@@ -285,6 +286,7 @@ it("retains the reviewed creation request across a lost response and retries it 
   expect(await screen.findByRole("alert")).toHaveTextContent(
     "Encounter creation could not be confirmed",
   );
+  const first = structuredClone(api.createEncounterWithAddition.mock.calls[0]);
   expect(name).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -292,9 +294,7 @@ it("retains the reviewed creation request across a lost response and retries it 
   fireEvent.click(screen.getByRole("button", { name: "Retry to confirm" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(api.createEncounterWithAddition).toHaveBeenCalledTimes(2);
-  expect(api.createEncounterWithAddition.mock.calls[1]).toEqual(
-    api.createEncounterWithAddition.mock.calls[0],
-  );
+  expect(api.createEncounterWithAddition.mock.calls[1]).toEqual(first);
   expect(api.createEncounterWithAddition).toHaveBeenCalledWith({
     name: "Ambush",
     tags: ["Prep"],
@@ -317,13 +317,10 @@ it("retains the reviewed creation request across a lost response and retries it 
 it("refreshes existing choices after an uncertain create so the same list can be selected", async () => {
   const later = { ...list, list_key: "list_second", name: "Cavern", slug: "cavern" };
   let committed = false;
-  let release!: () => void;
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const held = deferred<void>();
   api.getSavedLists.mockImplementation(async (archived) => {
     if (committed) return { lists: [list, later] };
-    if (archived) await held;
+    if (archived) await held.promise;
     return { lists: [list] };
   });
   api.createSavedList.mockImplementation(async () => {
@@ -349,9 +346,10 @@ it("refreshes existing choices after an uncertain create so the same list can be
   expect(await screen.findByText("List creation could not be confirmed")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Check list directory" }));
   await screen.findByText(/Couldn’t check whether/);
+  expect(api.getSavedLists).toHaveBeenCalledWith(true);
   await act(async () => {
-    release();
-    await held;
+    held.resolve();
+    await held.promise;
   });
   expect(
     screen.getByRole("button", { name: "Create another list & add" }),
@@ -409,7 +407,7 @@ it("checks the exact destination after losing the response to an existing list a
   expect(api.addSavedListItem).toHaveBeenCalledOnce();
 });
 
-it("reuses the new list after its record attachment fails", async () => {
+function failFirstAttachment() {
   api.createSavedList.mockResolvedValue({
     list,
     attachment: {
@@ -417,6 +415,10 @@ it("reuses the new list after its record attachment fails", async () => {
       error: { code: "setup_required", message: "Disconnected" },
     },
   });
+}
+
+it("reuses the new list after its record attachment fails", async () => {
+  failFirstAttachment();
   api.addSavedListItem.mockResolvedValueOnce({ ...list, outcome: "added" });
   setup();
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
@@ -427,21 +429,17 @@ it("reuses the new list after its record attachment fails", async () => {
   expect(await screen.findByText(/Ambush was created/)).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /^Add$/ }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-  expect(api.createSavedList).toHaveBeenCalledOnce();
-  expect(api.addSavedListItem).toHaveBeenCalledExactlyOnceWith(
-    list.list_key,
-    api.createSavedList.mock.calls[0][0].first_item,
-  );
+  const item = { record_ref: creature.record_key };
+  expect(api.createSavedList).toHaveBeenCalledExactlyOnceWith({
+    name: list.name,
+    tags: [],
+    first_item: item,
+  });
+  expect(api.addSavedListItem).toHaveBeenCalledExactlyOnceWith(list.list_key, item);
 });
 
 it("starts the next new list without the saved tags after an attachment failure", async () => {
-  api.createSavedList.mockResolvedValue({
-    list,
-    attachment: {
-      outcome: "failed",
-      error: { code: "setup_required", message: "Disconnected" },
-    },
-  });
+  failFirstAttachment();
   setup();
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
   fireEvent.change(screen.getByRole("textbox", { name: "New list name" }), {
@@ -452,6 +450,9 @@ it("starts the next new list without the saved tags after an attachment failure"
   });
   fireEvent.click(screen.getByRole("button", { name: "Create & add" }));
   expect(await screen.findByText(/Ambush was created/)).toBeVisible();
+  expect(api.createSavedList).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ tags: ["Prep"] }),
+  );
   fireEvent.click(screen.getByRole("button", { name: "New list" }));
   expect(screen.getByRole("textbox", { name: "New list name" })).toHaveValue("");
   expect(screen.getByRole("combobox", { name: "Tags" })).toBeEnabled();
@@ -459,23 +460,21 @@ it("starts the next new list without the saved tags after an attachment failure"
 });
 
 it("cannot submit a stale hazard quantity while its replacement preview is pending", async () => {
-  let finish!: (value: unknown) => void;
+  const pending = deferred<unknown>();
   const preview = {
     artifact_generation: "g",
     projected: { opposition: [{ name: "Rune" }], party_level: null, party_size: null },
   };
   api.previewDraftEncounterAddition
     .mockResolvedValueOnce(preview)
-    .mockImplementationOnce(
-      () =>
-        new Promise((resolve) => {
-          finish = resolve;
-        }),
-    );
+    .mockReturnValueOnce(pending.promise);
   setup({ ...creature, kind: "hazard" });
+  expectBothDestinations();
   fireEvent.click(screen.getByRole("tab", { name: "Encounters" }));
   fireEvent.click(screen.getByRole("button", { name: "New encounter" }));
   expect(await screen.findByText("1 × Rune")).toBeVisible();
+  const name = screen.getByRole("textbox", { name: "New encounter name" });
+  fireEvent.change(name, { target: { value: "Runes" } });
   fireEvent.change(screen.getByRole("spinbutton", { name: "Quantity" }), {
     target: { value: "2" },
   });
@@ -485,23 +484,29 @@ it("cannot submit a stale hazard quantity while its replacement preview is pendi
   await waitFor(() =>
     expect(api.previewDraftEncounterAddition).toHaveBeenCalledTimes(2),
   );
+  expect(api.previewDraftEncounterAddition).toHaveBeenLastCalledWith(
+    expect.objectContaining({ quantity: 2 }),
+    expect.any(AbortSignal),
+  );
+  await act(async () => {
+    fireEvent.submit(name.closest("form")!);
+  });
+  expect(api.createEncounterWithAddition).not.toHaveBeenCalled();
   await act(async () =>
-    finish({
+    pending.resolve({
       ...preview,
       projected: { ...preview.projected, opposition: [{ name: "2 × Rune" }] },
     }),
   );
   expect(await screen.findByText("2 × Rune")).toBeVisible();
+  expect(submit).toBeEnabled();
+  fireEvent.change(name, { target: { value: "" } });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(api.createEncounterWithAddition).not.toHaveBeenCalled();
 });
 it("guards a pending create-and-add against repeat submissions and dismissal", async () => {
-  let finish!: (value: unknown) => void;
-  api.createSavedList.mockReturnValue(
-    new Promise((resolve) => {
-      finish = resolve;
-    }),
-  );
+  const pending = deferred<unknown>();
+  api.createSavedList.mockReturnValue(pending.promise);
   api.addSavedListItem.mockResolvedValue({
     list_key: list.list_key,
     slug: list.slug,
@@ -522,7 +527,7 @@ it("guards a pending create-and-add against repeat submissions and dismissal", a
   );
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
   expect(screen.getByRole("dialog")).toBeVisible();
-  await act(async () => finish({ list, attachment: { outcome: "added" } }));
+  await act(async () => pending.resolve({ list, attachment: { outcome: "added" } }));
   await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(api.addSavedListItem).not.toHaveBeenCalled();
 });
@@ -545,19 +550,20 @@ it.each(["spell", "equipment", "action"])(
     expect(await screen.findByRole("tooltip")).toHaveTextContent(/^Add to list$/);
   },
 );
-it.each(["creature", "hazard"])("keeps both destinations for a %s", (kind) => {
-  setup({ ...creature, kind });
+function expectBothDestinations() {
   expect(screen.getByRole("tab", { name: "Lists" })).toBeVisible();
   expect(screen.getByRole("tab", { name: "Encounters" })).toBeVisible();
-});
+}
 
 it("blocks adding a creature while its adjustment lookup is unavailable and lets the user retry", async () => {
   api.getCreatureAdditionContext.mockRejectedValueOnce(new Error("Disconnected"));
   setup();
+  expectBothDestinations();
   fireEvent.click(screen.getByRole("tab", { name: "Encounters" }));
   fireEvent.click(screen.getByRole("button", { name: "New encounter" }));
   expect(await screen.findByText("Creature adjustment could not load")).toBeVisible();
   expect(screen.getByText("Unavailable")).toBeVisible();
+  expect(api.previewDraftEncounterAddition).not.toHaveBeenCalled();
   expect(screen.getByRole("button", { name: "Create & add" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: /^Retry$/ }));
   await waitFor(() =>

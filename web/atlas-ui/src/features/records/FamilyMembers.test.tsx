@@ -63,9 +63,11 @@ it("uses an authored flat default and can switch to an axis", async () => {
     </ConfigProvider>,
   );
 
+  expect(screen.getByRole("link", { name: /Adult dragon/ })).toBeVisible();
   expect(screen.getByText("All variants")).toBeVisible();
   expect(screen.queryByRole("heading", { name: "Adult" })).toBeNull();
   fireEvent.mouseDown(screen.getByRole("combobox", { name: "Group by" }));
   fireEvent.click(await screen.findByText("Age"));
   expect(screen.getByRole("heading", { name: "Adult" })).toBeVisible();
+  expect(screen.getByRole("link", { name: /Adult dragon/ })).toBeVisible();
 });

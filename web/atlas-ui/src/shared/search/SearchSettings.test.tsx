@@ -1,3 +1,4 @@
+import { selectSortOption } from "../../test/sortControls";
 import { createAtlasRouter } from "../../app/router";
 import { createMemoryHistory, RouterContextProvider } from "@tanstack/react-router";
 import { render } from "@testing-library/react";
@@ -204,31 +205,24 @@ it("defaults Similar to Matching sections and discards a canceled display change
   );
 });
 
-it("remembers a display-only change without submitting another search", async () => {
-  const { apply, remember } = setup();
-  chooseMatchDisplay("Detailed");
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(remember).toHaveBeenCalledWith(
-    expect.objectContaining({ matchDisplay: "detailed" }),
-  );
-  expect(apply).not.toHaveBeenCalled();
-});
-
-it("remembers an explicit selection of the contextual default", async () => {
-  const { remember, apply } = setup();
-  chooseMatchDisplay("Matching sections");
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
-  );
-  fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-  expect(remember).toHaveBeenCalledWith(
-    expect.objectContaining({ matchDisplay: "sections" }),
-  );
-  expect(apply).not.toHaveBeenCalled();
-});
+it.each([
+  ["Detailed", "detailed"],
+  ["Matching sections", "sections"],
+])(
+  "remembers an explicit %s choice without submitting another search",
+  async (label, matchDisplay) => {
+    const { apply, remember } = setup();
+    chooseMatchDisplay(label);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Apply" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(remember).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ matchDisplay }),
+    );
+    expect(apply).not.toHaveBeenCalled();
+  },
+);
 
 it("resets Similar match display to Matching sections", async () => {
   setup();
@@ -310,14 +304,20 @@ it("applies the full model and settings draft once and remembers general prefere
   );
 });
 
-it("rejects a manually typed decay outside the supported range", () => {
+it("rejects a manually typed decay outside the supported range", async () => {
   const { apply } = setup();
+  const button = screen.getByRole("button", { name: "Apply" });
+  await waitFor(() => expect(button).toBeEnabled());
   fireEvent.change(screen.getByRole("spinbutton", { name: "Match decay" }), {
     target: { value: "2" },
   });
   expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   expect(apply).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByRole("spinbutton", { name: "Match decay" }), {
+    target: { value: "0.75" },
+  });
+  expect(button).toBeEnabled();
 });
 
 it("discovers exact parts and carries their collection guard when applying", async () => {
@@ -338,11 +338,13 @@ it("discovers exact parts and carries their collection guard when applying", asy
 });
 
 it("flattens single-section entries while retaining independent source links and multi-section selection", async () => {
+  const owners = [{ collection: "/items", identity: { Stable: "leech-warmth" } }];
   const ability = {
     ...inventory.parts[0],
     selector: "part-ability",
     owner_label: "Leech Warmth",
-    owners: [{ collection: "/items", identity: { Stable: "leech-warmth" } }],
+    owners,
+    navigation: { ...inventory.parts[0].navigation, embedded_path: owners },
     label: "Ability",
     role: "ability",
     role_label: "Ability",
@@ -397,8 +399,11 @@ it("retains an exact selection and prevents Apply when inventory cannot validate
     similarSeed: seed.record_key,
     similarity: { ...options, parts: ["old-part"] },
     similarityGeneration: "old-generation",
+    sourceSections: "custom",
   });
   await screen.findByText("Unable to load comparison sections");
+  chooseSections();
+  expect(screen.getByText("1 selected section")).toBeVisible();
   expect(screen.getByRole("button", { name: "Apply" })).toBeDisabled();
   expect(apply).not.toHaveBeenCalled();
 });
@@ -971,8 +976,7 @@ it("distinguishes source and result content and explains their selected draft op
     "Uses Brown Mold’s name and identity plus the core sections chosen for this record kind.",
   );
   fireEvent.keyDown(sourceHelp, { key: "Escape" });
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Search content" }));
-  fireEvent.click(screen.getAllByText("Core sections").slice(-1)[0]);
+  await selectSortOption("Search content", "Core sections");
   fireEvent.click(contentHelp);
   await screen.findByText(
     "Limits content searches to a core set of fields, like name and description, while omitting details like a creature's spells.",
@@ -988,12 +992,6 @@ it("distinguishes source and result content and explains their selected draft op
   expect(remember).not.toHaveBeenCalled();
 });
 
-it("describes the searched content for ordinary text without source-selection copy", async () => {
-  setup({ ...DEFAULT_SEARCH_STATE, query: "fire" });
-
-  expect(screen.queryByText("Content from Brown Mold used for comparison.")).toBeNull();
-});
-
 it("applies Core source and result controls atomically without storing exact selectors", async () => {
   api.parts.mockResolvedValue(coreInventory());
   const { apply, remember } = setup();
@@ -1007,8 +1005,7 @@ it("applies Core source and result controls atomically without storing exact sel
     screen.getByRole("checkbox", { name: "Brown Mold: Name and identity" }),
   ).toBeChecked();
   backToSettings();
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Search content" }));
-  fireEvent.click(screen.getAllByText("Core sections").slice(-1)[0]);
+  await selectSortOption("Search content", "Core sections");
   expect(apply).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Apply" }));
   expect(apply).toHaveBeenCalledExactlyOnceWith(
@@ -1085,7 +1082,8 @@ it("shows identity-only Core and keeps a missing required identity actionable", 
 });
 
 it("offers only content, model, ranking and match-display settings for a text search", () => {
-  setup({ ...DEFAULT_SEARCH_STATE, query: "heal" });
+  setup({ ...DEFAULT_SEARCH_STATE, query: "fire" });
+  expect(screen.queryByText("Content from Brown Mold used for comparison.")).toBeNull();
   openMatchDisplay();
   const dialog = screen.getByRole("dialog", { name: "Search settings" });
   expect(
