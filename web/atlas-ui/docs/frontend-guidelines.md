@@ -2244,13 +2244,17 @@ use the service’s matched path before separating additional requirements.
 Keep alternatives and qualified requirements intact.
 
 In both Graph hosts use the service's ranked offers for exploration.
-Keep broad ranks with onward paths in the connection picker. Show every
-rank in the inspector with a scoped Search link, including empty path
-sets. Preserve the shared pick count and provider timing. Distinguish
-onward spell counts from the number of connections left to add and
-the full Search count. Use **Compare paths** for other sources at that
-rank. Show opening capacity with a link to the class table. Leave
-level stepping in List. Keep finite named options and grants drawable
+Use the card’s connection picker for paths in both directions. Put
+scoped **Search** beside every broad rank. A rank already drawn or
+without onward paths remains searchable and contributes no addition
+to the checklist or bulk action. Count drawable connections separately
+from onward spells and the full Search results.
+
+Keep the selected record’s description, prerequisites and distinct
+material facts in its inspector. Leave source directories in the picker
+and schedules in List. Show timing, shared allowance, Search and
+**Compare paths** when inspecting a rank. Keep qualifications and
+evidence with the relevant connection. Keep finite named options and grants drawable
 in both directions even at terminal spells. Group choices by their
 shared allowance and let users draw alternatives together.
 

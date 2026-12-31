@@ -77,9 +77,6 @@
 .spell-browse {
   margin-block: var(--space-control);
 }
-.graph-spell-ranks a.ant-typography,
-.graph-spell-capacity a.ant-typography,
-.graph-spell-source a,
 .spell-offer a,
 .spell-list-search a.ant-typography,
 .spell-changes a.ant-typography,
@@ -454,19 +451,4 @@
 }
 [data-spell-tradition] .spell-prerequisites .spell-paths {
   margin-block-start: 0;
-}
-
-.graph-spell-ranks a.ant-typography {
-  font-weight: 600;
-}
-.graph-spell-source {
-  margin-block-start: var(--space-control);
-}
-.graph-spell-ranks {
-  display: grid;
-  gap: var(--space-control);
-}
-.graph-spell-ranks .ant-select {
-  inline-size: 100%;
-  min-inline-size: 0;
 }

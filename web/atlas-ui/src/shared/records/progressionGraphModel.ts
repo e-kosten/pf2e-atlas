@@ -1352,7 +1352,7 @@ export function* branchChoices(
         ...(decisions?.choices ?? []),
         ...scheduled.keys(),
       ]) {
-        // Empty ranks remain searchable from the source inspector.
+        // The picker also offers Search for ranks without a drawable path.
         if (!incoming && link.step?.spell?.graph?.onward === 0) continue;
         const origins =
           incoming && !link.step

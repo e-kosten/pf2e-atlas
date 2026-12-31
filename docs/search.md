@@ -368,9 +368,10 @@ rank lets you explore another path without spending either pick.
 **Compare paths** lets you put **Basic Wizard Spellcasting** beside
 the class route and check its different trigger and common-spell limit.
 
-The picker shows broad ranks that lead to named prerequisites. For the
-full set, select the feature, choose a rank in the inspector and follow
-**Search**. This works even for a rank with no onward paths. For a bard,
+Open **Add connections** on the feature and use **Search** beside a
+rank to browse its full set of spells. You can still search a rank
+after drawing it. Ranks with no onward paths offer Search alone.
+Select a rank card to check its source and shared allowance. For a bard,
 the rank you choose is the rank learned. A lower-rank spell can appear
 there if it can be learned heightened.
 
@@ -380,7 +381,7 @@ Dispel**, which requires the spell in your repertoire. That link also
 appears for a qualifying bard repertoire choice. A wizard spellbook
 choice can include Dispel Magic in Search without showing this link.
 
-On **Wizard Spellcasting**, follow **Learn a Spell** below the schedule
+In List on **Wizard Spellcasting**, follow **Learn a Spell** below the schedule
 to read how to add a spell between levels. On **Bard Spellcasting**,
 look below the repertoire choices for when you can swap or retrain a
 spell. Use the book icon to read the full feature, including how to

@@ -200,14 +200,16 @@ test("a spell offer opens scoped Search and the graph shows only onward paths", 
   await page.goBack();
   await page.getByRole("radio", { name: "Graph", exact: true }).press("Space");
   const inspector = page.getByLabel("Selected graph entry");
-  await expect(inspector).toContainText("Choose 4 common arcane cantrips");
   await expect(inspector).toContainText(
     "Prepare 2 cantrips from your spellbook each day.",
   );
+  await expect(inspector.getByRole("combobox")).toHaveCount(0);
+  const picker = await openQuick(page);
+  await picker.getByRole("textbox").fill("cantrips");
   await expect(
-    inspector.getByRole("link", { name: /^Search [0-9]+ spells/ }),
-  ).toBeVisible();
-  await expect(inspector.getByText("Browse options", { exact: true })).toHaveCount(0);
+    picker.getByRole("link", { name: "Search for Choose 4 common arcane cantrips" }),
+  ).toHaveAttribute("href", /offer=/);
+  await closeQuick(picker);
 
   // The offer opens Search from List. Use that same qualified visit to
   // check the scoped Graph independently of the provider inspector.
@@ -1273,35 +1275,45 @@ test("Wizard Graph keeps the Search rank independent of drawn paths and compares
 }) => {
   await page.goto(progression("classfeatures:S6WW4Yyg4XonXGHD", "graph"));
   const selected = page.getByLabel("Selected graph entry");
-  const rank = selected.getByRole("combobox", { name: "Browse spellbook by rank" });
-  await expect(rank).toBeVisible();
-  await expect(selected.getByRole("combobox", { name: "Inspect level" })).toHaveCount(
-    0,
-  );
-  await rank.press("Enter");
-  await page
-    .getByText(/^Rank 6 arcane spells ·/)
-    .last()
-    .click();
-  const all = selected.getByRole("link", { name: "Search 65 spells" });
-  await expect(all).toBeVisible();
-  await expect(selected).toContainText("No spells used in prerequisites.");
-  await all.click();
+  await expect(selected).toContainText("Through dedicated study");
+  await expect(selected.getByRole("combobox")).toHaveCount(0);
+  await expect(selected).not.toContainText("Starting daily capacity");
+  await expect(selected.getByLabel("Spellcasting changes")).toHaveCount(0);
+  const menu = await openQuick(page);
+  const book = menu.getByRole("region", { name: "Spellbook" });
+  await expect(book.getByRole("button", { name: "Add 6 for Spellbook" })).toBeVisible();
+  await expect(menu).not.toContainText("Arcane spellcasting");
+  const all = book.getByRole("link", { name: "Search for Rank 6 arcane spells" });
+  await expect(all).toHaveAttribute("href", /offer=/);
+  await expect(book.getByRole("button", { name: /Rank 6/ })).toHaveCount(0);
+  await menu.getByRole("button", { name: "Select multiple" }).click();
+  await expect(book.getByRole("checkbox")).toHaveCount(7);
+  await expect(book).not.toContainText("Rank 6 arcane spells");
+  await menu.getByRole("button", { name: "Select multiple" }).click();
+  await menu.getByRole("textbox").fill("rank 6");
+  await all.press("Enter");
   const context = page.getByRole("region", { name: "Spell choice" });
   await expect(context).toContainText("Rank 6 arcane spells");
   await expect(context).toContainText("65 potential spells");
   await page.goBack();
+  await expect(
+    page.getByRole("button", { name: "Add connections for Wizard Spellcasting" }),
+  ).toBeFocused();
+  await openQuick(page);
+  await expect(menu.getByRole("textbox")).toHaveValue("rank 6");
   await expect(all).toBeVisible();
-  const menu = await openQuick(page);
-  await expect(menu).toContainText("Spellbook");
-  await expect(menu).not.toContainText("Arcane spellcasting");
   await menu.getByRole("textbox").fill("arcane");
   await expect(menu).toContainText("Arcane cantrips");
-  await expect(menu).toContainText("Rank 5 arcane spells");
-  await expect(menu).not.toContainText("Rank 6 arcane spells");
   const third = "Rank 3 arcane spells";
+  const link = book.getByRole("link", { name: "Search for " + third });
+  const url = await link.getAttribute("href");
+  expect(url).toContain("offer=");
   await drawGraph(page, third);
-  await expect(all).toBeVisible();
+  await openQuick(page);
+  await expect(link).toHaveAttribute("href", url!);
+  await expect(book).toContainText("On graph");
+  await expect(book).not.toContainText("0 matches");
+  await closeQuick(menu);
   await graphCard(page, third).click();
   await expect(selected).toContainText("ranks 1–3");
   const search = selected.getByRole("link", { name: "Search 134 spells" });
@@ -1349,6 +1361,11 @@ test("an embedded curriculum lets both options be explored despite one shared pi
   await page.goto(progression("spells-srd:sxQZ6yqTn0czJxVd", "graph"));
   const picker = await openQuick(page);
   await expect(picker).toContainText("Spellbook choices");
+  await expect(
+    page
+      .getByLabel("Selected graph entry")
+      .getByRole("region", { name: "Spell sources" }),
+  ).toHaveCount(0);
   await picker.getByRole("textbox").fill("Wizard Spellcasting");
   await expect(picker.getByText("Wizard Spellcasting", { exact: true })).toHaveCount(1);
   await expect(
@@ -1361,4 +1378,51 @@ test("an embedded curriculum lets both options be explored despite one shared pi
   await expect(page.getByLabel("Selected graph entry")).not.toContainText(
     "Through Fireball",
   );
+});
+
+test("Master Wizard Spellcasting keeps Search after all drawable paths are added", async ({
+  page,
+}) => {
+  const owner = "Master Wizard Spellcasting";
+  await page.goto(progression("feats-srd:PMckhnGYMyiwUNiL", "graph"));
+  const panel = await openQuick(page, owner);
+  const book = panel.getByRole("region", { name: "Spellbook" });
+  await expect(book.getByRole("button")).toHaveCount(0);
+  await expect(book.getByRole("link")).toHaveCount(2);
+  await expect(book).toContainText("Normally level 18");
+  await expect(book).toContainText("Normally level 20");
+  await drawGraph(page, "Master in spellcasting", owner);
+  await drawGraph(page, "Wizard archetype feats", owner);
+  await openQuick(page, owner);
+  await panel.getByRole("textbox").clear();
+  await expect(book.getByRole("link")).toHaveCount(2);
+  await expect(panel.getByRole("button", { name: "Select multiple" })).toHaveCount(0);
+  await expect(page.getByLabel("Selected graph entry")).toContainText(
+    "1 rank-8 spell slot",
+  );
+});
+
+test("an embedded Bard rank opens a qualified Search and keeps its record", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(
+    "/records/classfeatures%3AfEOj0eOBe34qYdAa?record_view=explore&record_tab=progression",
+  );
+  await page.getByText("Graph", { exact: true }).click();
+  const menu = await openQuick(page);
+  await menu.getByRole("textbox").fill("rank 3");
+  const link = menu.getByRole("link", { name: "Search for Rank 3 occult spells" });
+  await expect(link).toHaveAttribute("href", /offer=/);
+  await expect(
+    menu.evaluate((el) => el.scrollWidth - el.clientWidth),
+  ).resolves.toBeLessThanOrEqual(1);
+  await link.click();
+  const context = page.getByRole("region", { name: "Spell choice" });
+  await expect(context).toContainText("353 potential spells");
+  await expect(context).toContainText("learn lower-rank spells heightened");
+  await page.goBack();
+  await expect(page).toHaveURL(/records\/classfeatures%3AfEOj0eOBe34qYdAa/);
+  await openQuick(page);
+  await expect(menu.getByRole("textbox")).toHaveValue("rank 3");
 });

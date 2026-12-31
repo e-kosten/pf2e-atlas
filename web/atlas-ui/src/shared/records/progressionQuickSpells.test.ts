@@ -20,6 +20,7 @@ function picker(
   rows: InspectedChoice[],
   direction: GraphDirection = "down",
   subject = record,
+  rankOffers?: ProgressionLinkView[],
 ) {
   const items = new Map([["root", subject]]);
   const sections = inspectorGroups(
@@ -33,6 +34,7 @@ function picker(
     "root",
     {
       owner: root,
+      rankOffers,
       sections: new Map([[direction, sections]]),
       complete: new Set(sections.map((section) => section.key)),
       ambiguous: false,
@@ -134,6 +136,40 @@ it("orders rank choices, counts onward spells separately and keeps exact reverse
   ]);
   expect(reverse.entries[1].leadsTo).toBe("1 spell used in prerequisites");
   expect(picker([sixth], "up")[0].entries[0].leadsTo).toBeUndefined();
+});
+
+it("keeps scoped searches in rank order outside edits for drawn and terminal ranks", () => {
+  const third = rankOffer(3, 2);
+  const sixth = rankOffer(6, 0);
+  const first = rankOffer(1, 6);
+  const offers = [sixth, third, first, sixth].map((row) => row.choice.action);
+  const sections = picker(
+    [{ ...first, connector: "drawn" }, third],
+    "down",
+    record,
+    offers,
+  );
+  const [group] = sections;
+  expect(group.direct.map((entry) => entry.browse)).toEqual([
+    first.choice.action,
+    third.choice.action,
+    sixth.choice.action,
+  ]);
+  expect(group.drawn).toBe(1);
+  expect(group.entries.map((entry) => entry.title)).toEqual(["Rank 3 arcane spells"]);
+  expect(filterQuickSections(sections, { filter: "rank 6" })[0].entries).toEqual([]);
+  for (const criteria of [
+    { leadsOnly: true },
+    { additionsOnly: true },
+    { checked: new Set([group.entries[0].key]) },
+  ]) {
+    expect(filterQuickSections(sections, criteria)[0].direct).toEqual(group.entries);
+  }
+  const terminal = picker([], "down", record, [sixth.choice.action]);
+  expect(terminal[0].direct).toMatchObject([{ title: "Rank 6 arcane spells" }]);
+  expect(terminal[0].entries).toEqual([]);
+  expect(filterQuickSections(terminal, { additionsOnly: true })).toEqual([]);
+  expect(picker([], "up", record, offers)).toEqual([]);
 });
 
 it("uses one prerequisite section for current members even at different printed ranks", () => {

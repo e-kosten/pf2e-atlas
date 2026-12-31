@@ -26,6 +26,7 @@ import type { ProgressionTarget } from "../../app/progressionLocation";
 import { isPrimaryActivation } from "../../app/navigation";
 import { AtlasTooltip } from "../ui/AtlasTooltip";
 import { InlineIconButton } from "../ui/actions/InlineAction";
+import { SpellBrowse } from "./SpellProgression";
 import { spellRankOffer } from "./progressionQuickSpells";
 import { previewTicket, QuickRuleView } from "./ProgressionQuickPreview";
 import { ReferenceHelpProvider } from "./ReferenceHelp";
@@ -282,10 +283,15 @@ export function QuickAdd({
   const request = picker.request?.id === id ? picker.request : undefined;
   const states = graph.branches.get(id);
   const exhausted =
-    states?.size && [...states.values()].every((s) => s === "exhausted");
+    !graph.searchable.has(id) &&
+    states?.size &&
+    [...states.values()].every((s) => s === "exhausted");
   if (removal?.active || (!request && exhausted)) return null;
   const directions = graphAddDirections(graph, id);
-  const description = graphAddDescription(directions);
+  const description =
+    graph.searchable.has(id) && !directions.upstream && !directions.downstream
+      ? "Search spells by rank"
+      : graphAddDescription(directions);
   const close = () => {
     picker.dismiss();
     if (exhausted) focusEndpoint(id);
@@ -297,6 +303,7 @@ export function QuickAdd({
         className="progression-graph__quick"
         tabIndex={tabIndex}
         data-quick-for={id}
+        data-progression-path-trigger={"quick:" + id}
         type="button"
         ref={button}
         onClick={() => (request ? close() : picker.show(id))}
@@ -504,7 +511,9 @@ function QuickChoices({
   const matching = filterQuickSections(sections, { filter, leadsOnly });
   const visible = showingChecked
     ? filterQuickSections(sections, { checked })
-    : matching;
+    : checked
+      ? filterQuickSections(sections, { filter, leadsOnly, additionsOnly: true })
+      : matching;
   const selectedEntries = entries.filter((e) => checked?.has(e.key));
   const matchingKeys = new Set(
     matching.flatMap((section) => section.entries.map((e) => e.key)),
@@ -691,6 +700,7 @@ function QuickChoices({
       className="progression-graph__quick-panel"
       data-waiting={!reveal || undefined}
       data-picker={id}
+      data-progression-path-choice={"quick:" + id}
       inert={picker.covered || reader?.state === "presented"}
       role="dialog"
       aria-label={"Add connections for " + label}
@@ -748,7 +758,7 @@ function QuickChoices({
         </span>
         <div className="progression-graph__picker-title">
           <strong>{label}</strong>
-          {!complete && (
+          {(!!entries.length || !!checked) && (
             <PaneIconButton
               icon={<ListChecks size={17} aria-hidden />}
               label="Select multiple"
@@ -965,6 +975,7 @@ function ConnectionSection({
   const selected = checked
     ? entries.filter((entry) => checked.has(entry.key)).length
     : 0;
+  const matches = count + direct.filter((entry) => !("addition" in entry)).length;
   const noun = count === 1 ? "match" : "matches";
   const status = showingChecked
     ? count + " selected"
@@ -973,16 +984,18 @@ function ConnectionSection({
       : checked
         ? selected + " of " + count + (filtered ? " " + noun : "") + " selected"
         : filtered
-          ? count + " " + noun
+          ? matches + (matches === 1 ? " match" : " matches")
           : drawn
             ? drawn + " of " + (drawn + count) + " on graph"
-            : count + " available";
+            : count
+              ? count + " available"
+              : "Search only";
   const duplicate = open && (count === 1 || (children.length === 1 && !direct.length));
-  const bulk = complete && !duplicate && !showingChecked;
+  const bulk = count > 0 && complete && !duplicate && !showingChecked;
   const extra =
     bulk && !checked ? quickInputs?.(entries.map((e) => e.addition)) : undefined;
   const context = section.section.contribution;
-  const first = direct[0]?.addition.row.choice;
+  const first = entries[0]?.addition.row.choice;
   const subtitle = extra && <small>{extra}</small>;
   const content = (
     <span>
@@ -1059,7 +1072,7 @@ function ConnectionSection({
                 context={context}
                 route={first.route}
                 guidance={
-                  direct[0]?.addition.direction === "up" ||
+                  entries[0]?.addition.direction === "up" ||
                   section.section.kind === "contributes_to"
                     ? context.input_label
                     : context.guidance
@@ -1075,6 +1088,22 @@ function ConnectionSection({
             </div>
           )}
           {direct.map((entry) => {
+            if (!("addition" in entry))
+              return (
+                <div className="progression-graph__quick-row" key={entry.key}>
+                  <div className="progression-graph__rank">
+                    <strong>{entry.title}</strong>
+                    <small>{entry.details}</small>
+                    {!entry.browse.step!.spell!.schedule_track &&
+                      !entry.browse.step!.spell!.graph!.onward && (
+                        <small>
+                          {entry.browse.step!.spell!.graph!.details.join(" ")}
+                        </small>
+                      )}
+                  </div>
+                  <RankSearch entry={entry} />
+                </div>
+              );
             const choice = entry.addition.row.choice;
             const contribution = choice.kind === "access" && choice.contribution;
             const role = contribution && memberRoleKey(contribution, choice.route);
@@ -1114,6 +1143,18 @@ function ConnectionSection({
         </>
       )}
     </section>
+  );
+}
+
+function RankSearch({ entry }: { entry: Pick<QuickEntry, "title" | "browse"> }) {
+  const { generation } = useGraphEdits().graph;
+  if (!entry.browse) return null;
+  return (
+    <span className="progression-graph__rank-search">
+      <SpellBrowse link={entry.browse} generation={generation}>
+        Search<span className="sr-only"> for {entry.title}</span>
+      </SpellBrowse>
+    </span>
   );
 }
 
@@ -1177,6 +1218,7 @@ function ConnectionRow({
             <Plus size={15} aria-hidden />
           </button>
         )}
+        {!checked && entry.browse && <RankSearch entry={entry} />}
         {!checked && canPreviewChoice(entry) && (
           <span data-quick-read={key}>
             {entry.navigation ? (

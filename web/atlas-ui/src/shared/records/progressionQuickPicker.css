@@ -124,6 +124,36 @@
 .progression-graph__quick-row button.progression-graph__next > svg {
   justify-self: center;
 }
+.progression-graph__rank {
+  flex: 1;
+  min-width: 0;
+  padding: var(--space-control);
+}
+.progression-graph__rank strong {
+  font-weight: 560;
+}
+.progression-graph__rank small {
+  display: block;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.progression-graph__rank + .progression-graph__rank-search {
+  margin-inline-end: var(--quick-icon-width);
+}
+.progression-graph__scope:has(.progression-graph__quick-section)
+  ~ .progression-graph__quick-row
+  .progression-graph__rank {
+  padding-inline-start: 26px;
+}
+.progression-graph__rank-search {
+  flex: none;
+}
+.progression-graph__rank-search a.ant-typography {
+  display: inline-block;
+  padding: var(--space-control);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
 .progression-graph__quick-row > [data-quick-read] {
   display: grid;
   place-items: center;

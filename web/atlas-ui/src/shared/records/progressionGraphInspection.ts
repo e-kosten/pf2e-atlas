@@ -677,6 +677,15 @@ export function orderProviderRows(rows: readonly InspectorRow[]) {
   return [...standard.map((v) => v.row), ...other];
 }
 
+export function spellcastingSection(incoming: boolean) {
+  return {
+    kind: "outcomes",
+    outcome: "spellcasting",
+    key: "outcomes/spellcasting",
+    title: incoming ? "Spell sources" : "Spellcasting",
+  } as const;
+}
+
 export function inspectorGroups(
   selected: string,
   direction: GraphDirection,
@@ -818,13 +827,7 @@ export function inspectorGroups(
         !selectedItem?.decision
       )
         return section("contributes_to");
-      if (choice.action?.step?.spell)
-        return {
-          kind: "outcomes",
-          outcome: "spellcasting",
-          key: "outcomes/spellcasting",
-          title: incoming ? "Spell sources" : "Spellcasting",
-        } as const;
+      if (choice.action?.step?.spell) return spellcastingSection(incoming);
       if (!incoming && choice.scheduleGroup)
         return {
           ...section("choices", choice.scheduleGroup),

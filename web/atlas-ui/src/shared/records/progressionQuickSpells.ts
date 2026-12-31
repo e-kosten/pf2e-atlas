@@ -1,5 +1,9 @@
-import type { ProgressionAwardView } from "../../generated/atlas";
-import type { InspectorRow, InspectorSection } from "./progressionGraphInspection";
+import type { ProgressionAwardView, ProgressionLinkView } from "../../generated/atlas";
+import {
+  spellcastingSection,
+  type InspectorRow,
+  type InspectorSection,
+} from "./progressionGraphInspection";
 import type { GraphChoice, GraphDirection, GraphItem } from "./progressionGraphModel";
 import { namedSpellAward } from "./progressionGraphPresentation";
 import { routeLevel } from "./progressionAccessPresentation";
@@ -44,12 +48,14 @@ type PickerPart = {
   section: InspectorSection;
   title?: string;
   budgets?: InspectorSection[];
+  searches?: Map<string, ProgressionLinkView>;
 };
 
 export function spellPickerSections(
   sections: readonly InspectorSection[],
   subject: GraphItem,
   direction: GraphDirection,
+  offers: readonly ProgressionLinkView[] = [],
 ) {
   const incoming = direction === "up";
   const parts: PickerPart[] = [];
@@ -94,7 +100,30 @@ export function spellPickerSections(
       });
     }
   }
+  // Include the exact scopes even after a card has been drawn, or when
+  // its only opportunities have no paths and no inspector section exists.
+  if (!incoming && offers.length) {
+    const section = spellcastingSection(false);
+    for (const offer of offers) {
+      const title = offer.step!.spell!.graph!.group;
+      let part = parts.find((p) => p.section.key === section.key && p.title === title);
+      if (!part) {
+        part = { section: { ...section, rows: [] }, title };
+        parts.push(part);
+      }
+      (part.searches ??= new Map()).set(rankKey(offer), offer);
+    }
+  }
   return parts;
+}
+
+export function rankKey(link: ProgressionLinkView) {
+  return JSON.stringify([
+    link.step?.provider,
+    link.step?.offer,
+    link.visit_scope,
+    link.witness,
+  ]);
 }
 
 function byRank(a: InspectorRow, b: InspectorRow) {

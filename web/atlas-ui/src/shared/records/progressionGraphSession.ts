@@ -152,6 +152,7 @@ import {
 } from "./progressionBranchScan";
 
 export type QuickSource = {
+  rankOffers?: ProgressionLinkView[];
   owner: ProgressionTarget;
   sections: Map<GraphDirection, InspectorSection[]>;
   complete: Set<string>;
@@ -1235,6 +1236,7 @@ export function useProgressionGraph(
     const retries = new Map<GraphDirection, BranchRead[]>();
     const result = {
       branches,
+      searchable: new Set<string>(),
       reads,
       passive,
       inspection,
@@ -1305,6 +1307,10 @@ export function useProgressionGraph(
                 (!!initialPage && id === rootId))),
           inspect || source ? undefined : passive,
         );
+        if (scan.rankOffers.length) {
+          result.searchable.add(id);
+          if (source) source.rankOffers = scan.rankOffers;
+        }
         if (inspect && context.isPending) scan.pending = true;
         if (inspect && context.error) scan.error ??= context.error;
         const focused = new Set<string>();
@@ -2517,6 +2523,7 @@ export function useProgressionGraph(
         : undefined),
     retryRelationship,
     branches,
+    searchable: branchState.searchable,
     inspection,
     bookmark: saved.bookmark,
     rememberBookmark,

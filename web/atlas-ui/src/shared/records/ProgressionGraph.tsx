@@ -1451,14 +1451,6 @@ function GraphWorkspace({
                 )}
               </div>
             ) : null}
-            <GraphSpellFacts
-              key={selected}
-              pages={downstream?.outcomePages}
-              incoming={groups.up}
-              item={item}
-              complete={!!downstream && !downstream.pending && !downstream.error}
-              onReference={readReference}
-            />
             <GraphRequirements id={selected} onReference={showReference} />
             {item.kind === "record" && navigation && (
               <ProgressionRecordFacts
@@ -1474,6 +1466,13 @@ function GraphWorkspace({
                 reloadLabel={reloadLabel}
               />
             )}
+            <GraphSpellFacts
+              key={selected}
+              pages={downstream?.outcomePages}
+              label={item.label}
+              complete={!!downstream && !downstream.pending && !downstream.error}
+              onReference={readReference}
+            />
             <SourceFacts sections={groups.down} />
             <GraphSources item={item} />
             {(["up", "down"] as const).map((direction) => {
