@@ -10,6 +10,7 @@ import {
   detailsPanel,
   confirmation,
   quickEntry,
+  expectNoQuickEntry,
   closePicker as closeQuick,
 } from "./progressionGraph";
 import { renderedContrast } from "./renderedContrast";
@@ -558,7 +559,7 @@ test("a selector is the only route from Natural Ambition to its answers", async 
   const selector = "Choose a class feat";
   await drawGraph(page, selector);
   await expect(card(page, selector)).toHaveCount(1);
-  await expect(await quickEntry(page, "Reach Spell")).toHaveCount(0);
+  await expectNoQuickEntry(page, "Reach Spell");
   await closeQuick(page);
   await followPeer(page, selector);
   await chooseClass(page, "Wizard", 5);
@@ -585,7 +586,7 @@ test("Elf draws two genuine collections and the adopted ancestry trace has an in
     "/characters/progression?record=ancestries%3APgKmsA2aKdbLU6O0&view=graph",
   );
   await expect(card(page, "Elf")).toHaveAccessibleDescription("Leads to 58 options");
-  await expect(await quickEntry(page, "Adopted Ancestry")).toHaveCount(0);
+  await expectNoQuickEntry(page, "Adopted Ancestry");
   await closeQuick(page);
   await (
     await allChoices(page)
@@ -1145,7 +1146,7 @@ test("a cold scoped member returns through the same pool occurrence", async ({
   await drawGraph(page, "Elf feats");
   await followPeer(page, "Elf feats");
   await expectPeer(page, "Elven Lore");
-  await expect(await quickEntry(page, "Elven Lore")).toHaveCount(0);
+  await expectNoQuickEntry(page, "Elven Lore");
   await closeQuick(page);
   await expect(card(page, "Elven Lore")).toHaveCount(1);
   await expect(card(page, "Elf feats")).toHaveCount(1);

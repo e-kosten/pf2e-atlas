@@ -15,6 +15,7 @@ import {
   expectPeer,
   removePeer,
   quickEntry,
+  expectNoQuickEntry,
   closePicker,
 } from "./progressionGraph";
 
@@ -872,7 +873,7 @@ test("Graph compares destinations before drawing, follows a decision and switche
   await expectPeer(page, "Deity (Cleric)");
   await expect(await quickEntry(page, "Aakriti")).toBeInViewport();
   await expect(await quickEntry(page, "Torag")).toBeVisible({ timeout: 25000 });
-  await expect(await quickEntry(page, "Cleric Dedication")).toHaveCount(0);
+  await expectNoQuickEntry(page, "Cleric Dedication");
   await closePicker(page);
   await expect(panel.getByText("Other paths")).toHaveCount(0);
   await panel
@@ -1066,7 +1067,7 @@ test("one deity selection has one chain and ordinary references stay navigable",
     ).toBeVisible();
   }
   await expect(await quickEntry(page, "Choose a deity")).toBeVisible();
-  await expect(await quickEntry(page, "Aminara")).toHaveCount(0);
+  await expectNoQuickEntry(page, "Aminara");
   await follow("Choose a deity");
   await follow("Aminara");
   await expect(

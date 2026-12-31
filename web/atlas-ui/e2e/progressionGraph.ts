@@ -59,6 +59,15 @@ export async function quickEntry(page: Page, name: string) {
     .filter({ has: page.getByText(name, { exact: true }) });
 }
 
+export async function expectNoQuickEntry(page: Page, name: string) {
+  const row = await quickEntry(page, name);
+  const panel = page.locator(".progression-graph__quick-panel:visible");
+  await expect(
+    panel.getByText("No matching connections", { exact: true }),
+  ).toBeVisible();
+  await expect(row).toHaveCount(0);
+}
+
 export async function closePicker(page: Page) {
   const close = page.getByRole("button", { name: "Close connections", exact: true });
   if (await close.isVisible()) {
