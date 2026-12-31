@@ -54,6 +54,19 @@ fn known_values_resolve_only_the_bounded_arithmetic_subset() {
             .formula,
         "4d6"
     );
+    // Keep the syntax valid on both sides of each parser limit.
+    let nested = |n| format!("{}1{}", "(".repeat(n), ")".repeat(n));
+    let sum = |n| format!("{}1", "1+".repeat(n));
+    assert_eq!(
+        resolve_contextual_formula(&nested(32), &context).as_deref(),
+        Some("1")
+    );
+    assert!(resolve_contextual_formula(&nested(33), &context).is_none());
+    assert_eq!(
+        resolve_contextual_formula(&sum(255), &context).as_deref(),
+        Some("256")
+    );
+    assert!(resolve_contextual_formula(&sum(256), &context).is_none());
     for invalid in [
         "1/0",
         "max()",

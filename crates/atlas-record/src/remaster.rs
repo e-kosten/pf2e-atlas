@@ -131,21 +131,18 @@ mod tests {
                 scope: "Spells:".into(),
             })
             .collect::<Vec<_>>();
-        let mut partial = rows[..2].to_vec();
-        refine_context(&mut partial);
-        assert!(
-            partial
-                .iter()
-                .all(|c| c.relation == RemasterRelation::FormerName)
-        );
+        let unchanged = |mut incomplete: Vec<RecordRemasterContext>| {
+            let original = incomplete.clone();
+            refine_context(&mut incomplete);
+            assert_eq!(incomplete, original);
+        };
+        unchanged(rows[..2].to_vec());
         let mut mixed = rows.clone();
         mixed[2].journal = None;
-        refine_context(&mut mixed);
-        assert!(
-            mixed
-                .iter()
-                .all(|c| c.relation == RemasterRelation::FormerName)
-        );
+        unchanged(mixed);
+        let mut other_scope = rows.clone();
+        other_scope[2].scope = "Feats:".into();
+        unchanged(other_scope);
         refine_context(&mut rows);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].relation, RemasterRelation::Replaces);

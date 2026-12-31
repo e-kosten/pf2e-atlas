@@ -492,14 +492,18 @@ mod tests {
     }
     #[test]
     fn adjustment_distinguishes_declared_normal_missing_and_invalid() {
-        for (adjustment, expected) in [
-            (Some(Value::Null), FieldAvailability::Value),
-            (None, FieldAvailability::Missing),
+        use SourceNpcAdjustment::{Elite, Normal, Weak};
+        for (adjustment, availability, value) in [
+            (Some(Value::Null), FieldAvailability::Value, Some(Normal)),
+            (Some(json!("elite")), FieldAvailability::Value, Some(Elite)),
+            (Some(json!("weak")), FieldAvailability::Value, Some(Weak)),
+            (None, FieldAvailability::Missing, None),
             (
                 Some(json!("other")),
                 FieldAvailability::Invalid {
-                    source_path: String::new(),
+                    source_path: "$.system.attributes.adjustment".into(),
                 },
+                None,
             ),
         ] {
             let mut attributes = json!({"hp":{"max":60}});
@@ -509,21 +513,11 @@ mod tests {
             let r = record(
                 json!({"_id":"aaaaaaaaaaaaaaaa","type":"npc","system":{"attributes":attributes}}),
             );
-            let view = SourceQueryView::new(r.source(), "actors", "").actor();
-            match expected {
-                FieldAvailability::Value => assert_eq!(
-                    view.authored_adjustment().value(),
-                    Some(SourceNpcAdjustment::Normal)
-                ),
-                FieldAvailability::Missing => assert!(matches!(
-                    view.authored_adjustment(),
-                    SourceFieldView::Missing
-                )),
-                _ => assert!(matches!(
-                    view.authored_adjustment().availability(),
-                    FieldAvailability::Invalid { .. }
-                )),
-            }
+            let projected = SourceQueryView::new(r.source(), "actors", "")
+                .actor()
+                .authored_adjustment();
+            assert_eq!(projected.availability(), availability);
+            assert_eq!(projected.value(), value);
         }
     }
     #[test]

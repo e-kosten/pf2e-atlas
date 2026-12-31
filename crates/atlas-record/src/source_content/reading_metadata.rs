@@ -197,19 +197,25 @@ mod tests {
     use super::*;
     #[test]
     fn routine_budgets_preserve_body_markers_and_support_authored_variants() {
-        for (prefix, expected) in [
-            ("1 action; illusion, mental, occult, visual", "1 action"),
-            ("7 actions", "7 actions"),
-            ("3 Actions", "3 actions"),
-            ("twelve actions", "12 actions"),
-            ("1 to 3 actions", "1–3 actions"),
-            ("one or two actions; mental", "1 or 2 actions"),
+        for (prefix, expected, traits) in [
+            (
+                "1 action; illusion, mental, occult, visual",
+                "1 action",
+                &["illusion", "mental", "occult", "visual"][..],
+            ),
+            ("7 actions", "7 actions", &[]),
+            ("3 Actions", "3 actions", &[]),
+            ("twelve actions", "12 actions", &[]),
+            ("1 to 3 actions", "1–3 actions", &[]),
+            ("one or two actions; mental", "1 or 2 actions", &["mental"]),
         ] {
             let html = format!(
                 "<p data-atlas-source-section=\"0\">({prefix}) Body <span data-atlas-interaction=\"0\">DC 26 Will save</span>.</p><p>Next.</p>"
             );
             let header = routine_header(&html).unwrap();
             assert_eq!(header.actions, expected);
+            assert_eq!(header.traits, traits, "{prefix}");
+            assert!(header.html.contains("<p>Next.</p>"));
             assert!(header.html.contains("data-atlas-source-section=\"0\""));
             assert!(header.html.contains("data-atlas-interaction=\"0\""));
             assert!(header.html.contains("Body "));

@@ -152,6 +152,14 @@ fn record_addition_replays_one_batch_through_concurrency_removal_and_exchange() 
     }
 }
 
+fn execute_trigger_sql(workspace: &atlas_runtime::Workspace, sql: &str) {
+    let write = workspace
+        .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
+        .unwrap();
+    write.connection().execute_batch(sql).unwrap();
+    write.commit().unwrap();
+}
+
 #[test]
 fn failed_record_addition_saves_neither_participants_nor_a_receipt() {
     let service = encounter_fixture_worker().worker;
@@ -174,32 +182,32 @@ fn failed_record_addition_saves_neither_participants_nor_a_receipt() {
         creature_scenario: None,
     };
     let workspace = atlas_runtime::initialize_workspace(service.workspace_path()).unwrap();
-    let trigger = |sql: &str| {
-        let write = workspace
-            .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
-            .unwrap();
-        write.connection().execute_batch(sql).unwrap();
-        write.commit().unwrap();
-    };
     let invalid = AddEncounterRecordParticipantRequest {
         quantity: 0,
         ..request.clone()
     };
-    assert!(
+    assert_eq!(
         service
             .add_encounter_record_participant(key, invalid)
-            .is_err()
+            .unwrap_err()
+            .app_error()
+            .code,
+        AppErrorCode::InvalidRequest
     );
-    trigger(
+    execute_trigger_sql(
+        &workspace,
         "CREATE TRIGGER stop_addition BEFORE INSERT ON encounter_command_receipts WHEN NEW.family='record_addition' BEGIN SELECT RAISE(ABORT,'test rollback'); END;",
     );
+    let error = service
+        .add_encounter_record_participant(key, request.clone())
+        .unwrap_err();
+    assert_eq!(error.app_error().code, AppErrorCode::InternalError);
     assert!(
-        service
-            .add_encounter_record_participant(key, request.clone())
-            .is_err()
+        error.app_error().message.contains("test rollback"),
+        "{error}"
     );
     assert!(service.encounter(key).unwrap().participants.is_empty());
-    trigger("DROP TRIGGER stop_addition");
+    execute_trigger_sql(&workspace, "DROP TRIGGER stop_addition");
     service
         .add_encounter_record_participant(key, request)
         .unwrap();
@@ -233,23 +241,20 @@ fn draft_encounter_creation_rolls_back_the_batch_and_replays_concurrent_submissi
     };
     let before = service.encounters().unwrap();
     let workspace = atlas_runtime::initialize_workspace(service.workspace_path()).unwrap();
-    let execute = |sql: &str| {
-        let write = workspace
-            .write(atlas_runtime::WORKSPACE_SCHEMA_VERSION)
-            .unwrap();
-        write.connection().execute_batch(sql).unwrap();
-        write.commit().unwrap();
-    };
-    execute(
+    execute_trigger_sql(
+        &workspace,
         "CREATE TRIGGER stop_creation BEFORE INSERT ON encounter_creation_receipts BEGIN SELECT RAISE(ABORT,'receipt failure'); END;",
     );
+    let error = service
+        .create_encounter_with_addition(request.clone())
+        .unwrap_err();
+    assert_eq!(error.app_error().code, AppErrorCode::InternalError);
     assert!(
-        service
-            .create_encounter_with_addition(request.clone())
-            .is_err()
+        error.app_error().message.contains("receipt failure"),
+        "{error}"
     );
     assert_eq!(service.encounters().unwrap(), before);
-    execute("DROP TRIGGER stop_creation");
+    execute_trigger_sql(&workspace, "DROP TRIGGER stop_creation");
     let barrier = std::sync::Barrier::new(2);
     let [first, second] = std::thread::scope(|threads| {
         let submit = || {
