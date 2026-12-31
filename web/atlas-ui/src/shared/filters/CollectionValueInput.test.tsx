@@ -70,7 +70,7 @@ it("shows local errors for a malformed optional amount and clears them on correc
   expect(changed).toHaveBeenLastCalledWith({ combinator: "and", rules: [] });
 });
 
-it("edits one sense and its refinements in the same collection draft", async () => {
+function senseEditor() {
   const senses = fieldFixture("senses", "collection", "Senses");
   const member = (
     path: string,
@@ -102,6 +102,11 @@ it("edits one sense and its refinements in the same collection draft", async () 
     { sense: "tremorsense", acuity: "precise", has_range: true },
     { sense: "tremorsense", acuity: "imprecise", has_range: true },
   ];
+  return { field, editor };
+}
+
+it("edits one sense and its refinements in the same collection draft", async () => {
+  const { field, editor } = senseEditor();
   let current: RuleGroupType = {
     id: "same-sense",
     combinator: "and",
@@ -243,7 +248,10 @@ it("edits one sense and its refinements in the same collection draft", async () 
   ]);
   expect(screen.queryByRole("combobox", { name: "Acuity" })).toBeNull();
   expect(screen.queryByRole("button", { name: "Add range" })).toBeNull();
+});
 
+it("normalizes legacy sense lists while preserving compound groups and explicit Any", () => {
+  const { field, editor } = senseEditor();
   const definitions = editor.groups[0].fields.map((entry) => entry.definition);
   const legacy = {
     kind: "exists" as const,

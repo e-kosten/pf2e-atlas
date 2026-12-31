@@ -104,6 +104,7 @@ it("restores exact spell and access together and preserves other valid collectio
 
 it("keeps the spell clause identity when adding or clearing guards and drops access on a mode change", () => {
   const draft = castingModeQuery(group([]), "spell");
+  expect(draft.rules[0].id).toEqual(expect.any(String));
   const chosen = castingSpellQuery(draft, "spells:shield", "granted");
   expect(compactCastingSelection(chosen)).toMatchObject({
     spell: { id: draft.rules[0].id, value: "spells:shield" },

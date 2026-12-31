@@ -21,7 +21,7 @@ const leaf = linkLeaf(
   },
   "initial",
 );
-it("round trips exact link selections inside mixed AND/OR/NOT with independent sort", () => {
+it("round trips exact link selections inside OR and NOT with independent sort", () => {
   const filter = {
     kind: "any_of" as const,
     children: [
