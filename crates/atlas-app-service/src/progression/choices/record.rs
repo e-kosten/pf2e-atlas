@@ -344,6 +344,13 @@ impl RecordChoices<'_> {
         scope: Option<atlas_app_model::ProgressionConnectionScope>,
         page: &mut ProgressionGraphPageView,
     ) -> AppServiceResult<()> {
+        if direction == ProgressionPathDirection::Outgoing
+            && let Some(binding) = self.binding
+            && binding.route.decision.mode == Terms::SpellSource
+            && binding.scope.choice == BuildChoice::Deity
+        {
+            super::spell_source::annotate(self.reader, binding, page)?;
+        }
         // Choice collections travel with the first unfiltered graph page.
         // Connection continuations still receive their own annotations.
         if offset != 0 || scope.is_some() {

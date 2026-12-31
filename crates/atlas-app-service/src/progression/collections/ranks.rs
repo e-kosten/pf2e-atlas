@@ -35,7 +35,10 @@ impl Terms {
                         // The whole range shares a budget. Each new ceiling
                         // introduces a printed rank. A heightened repertoire
                         // pick instead keeps the entire eligible printed set.
-                        printed = true;
+                        // A tier may add a lower-rank spell when a
+                        // particular slot arrives. It has no parallel picks
+                        // at the lower ranks that would recover these options.
+                        printed = spell.trigger.is_none();
                         maximum
                     }
                     _ => return Err(invalid()),
@@ -139,6 +142,13 @@ impl Occasion<'_> {
         if rank == 0 {
             let cantrip = if n == 1 { "cantrip" } else { "cantrips" };
             format!("Choose {n} {common}{cantrip}.")
+        } else if let Some(trigger) = &self.spell().trigger
+            && let Benefit::SpellSlot { rank: slot, .. } = trigger.effect
+            && matches!(self.spell().source.effect, Benefit::Rule { rule } if matches!(rule.learned_rank,SpellRank::Through{..}))
+        {
+            format!(
+                "When you gain the rank-{slot} slot, add {n} {common}{noun} of rank {rank} or lower."
+            )
         } else if terms.printed {
             let range = if rank > 1 {
                 format!("ranks 1–{rank}")
@@ -429,9 +439,19 @@ fn project(
         } else {
             format!("Rank {rank} {tradition} spells")
         };
+        let label = if matches!(spell.source.effect, Benefit::Rule { rule } if rule.limit == SpellLimit::FeyGift)
+        {
+            format!("{label} · Fey")
+        } else {
+            label
+        };
         let mut timing = if spell.schedule_track.is_some() {
             format!("From level {}", terms.level.unwrap_or(1))
         } else if spell.trigger.is_some() {
+            let rank = match spell.trigger.as_ref().map(|t| &t.effect) {
+                Some(Benefit::SpellSlot { rank, .. }) => *rank,
+                _ => rank,
+            };
             terms.level.or(level).map_or_else(
                 || format!("Rank-{rank} slot"),
                 |level| format!("Rank-{rank} slot · Normally level {level}"),
@@ -459,8 +479,14 @@ fn project(
                     );
                 }
             } else {
-                let guard = crate::progression::qualification::outcome_guard(condition)
-                    .unwrap_or_else(|| "Check the source for additional conditions.".into());
+                let guard = match condition {
+                    Condition::Test(GuardTest::Capability {
+                        test: atlas_domain::CapabilityGuard::Restriction { text },
+                    }) => text.clone(),
+                    _ => crate::progression::qualification::outcome_guard(condition)
+                        .map(|text| format!("If {text}."))
+                        .unwrap_or_else(|| "Check the source for additional conditions.".into()),
+                };
                 details.insert(0, guard);
             }
         }
@@ -487,6 +513,9 @@ fn project(
         };
         if terms.change == Change::Repertoire && rank > 1 && !spell.cadence.is_empty() {
             details.push("You can learn lower-rank spells heightened to this rank.".into());
+        }
+        if matches!(spell.source.effect, Benefit::Rule { rule } if rule.limit == SpellLimit::Cold) {
+            details.push("Only cold spells qualify. You may learn a lower-rank spell heightened to this rank.".into());
         }
         if let Some(access) = &spell.access_qualification {
             details.push(access.clone())

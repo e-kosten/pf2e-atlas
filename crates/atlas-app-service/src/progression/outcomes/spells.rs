@@ -59,7 +59,14 @@ pub(in crate::progression) fn place(
         {
             placement = Place::ReferenceOnly;
         }
-        if let Place::IndependentLearning { activity, .. } = &mut placement {
+        if let Place::IndependentLearning { activity, text } = &mut placement {
+            if spell.tradition == Some(atlas_domain::SpellTradition::Arcane)
+                && !atlas_record::progression::SpellAdvancementPreparation::varies_by_tradition(
+                    provider,
+                )
+            {
+                *text = "On a successful check, you can add an arcane spell to your spellbook without gaining a level.".into();
+            }
             let reference = match &learning {
                 Some(loaded) => loaded,
                 None => learning.insert(learning_activity(retrieval, provider)?),
@@ -144,13 +151,12 @@ fn classify_rule(spell: &SpellAdvancement, rule: SpellRule) -> Place {
                 text: "Your first focus spell starts a shared pool with 1 Focus Point. The pool can hold up to 3 points.".into(),
             },
             Change::Learned if spell.mode == Some(CastingMode::Prepared)
-                && spell.tradition == Some(atlas_domain::SpellTradition::Arcane)
                 && rule == (SpellRule {
                     trigger: Trigger::LearningSuccess, pool: Pool::ChosenSource,
                     limit: Limit::SuccessfulCheckAndInstruction, ..ordinary
                 }) => return Place::IndependentLearning {
                     activity: None,
-                    text: "On a successful check, you can add an arcane spell to your spellbook without gaining a level.".into(),
+                    text: "A successful check adds a spell independently of leveling.".into(),
                 },
             _ => {}
         }

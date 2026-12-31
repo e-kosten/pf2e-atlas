@@ -50,6 +50,7 @@ impl Benefits<'_> {
             self.unresolved.push(stage);
             return;
         }
+        let spell_stage = stage.clone();
         let mut grant = schedule(self.provider, vec![(Advancement::Spell(stage), None)]);
         grant.steps[0].condition = if self.source.kind == Kind::Expansion {
             Some(sources::class_guard(if terms.change == Change::Capacity {
@@ -60,6 +61,17 @@ impl Benefits<'_> {
         } else {
             self.source.condition(terms.limit)
         };
+        if self.source.alternatives
+            && let Some(t) = tradition
+        {
+            grant.steps[0].condition = Some(atlas_domain::ActivationCondition::Test(
+                atlas_domain::GuardTest::Capability {
+                    test: atlas_domain::CapabilityGuard::Restriction {
+                        text: format!("If this selection uses the {} tradition.", t.as_str()),
+                    },
+                },
+            ));
+        }
         if let Some(selector) = self.source.selector
             && let Some(tradition) = tradition
         {
@@ -75,6 +87,29 @@ impl Benefits<'_> {
                 Some(class) => atlas_domain::ActivationCondition::All(vec![class, guard]),
                 None => guard,
             });
+        }
+        if self.source.selector == Some(atlas_domain::ClassTraditionSource::Eidolon)
+            && tradition == Some(SpellTradition::Primal)
+            && terms.is_list_pick()
+        {
+            use atlas_domain::{ActivationCondition as When, GrantOption};
+            let fey = sources::guard(GrantOption::Feature, "fey-eidolon");
+            if let Some(guard) = grant.steps[0].condition.take() {
+                grant.steps[0].condition = Some(When::All(vec![
+                    guard.clone(),
+                    When::Not(Box::new(fey.clone())),
+                ]));
+                let alternate = When::All(vec![guard, fey]);
+                terms.limit = Limit::FeyGift;
+                let mut stage = spell_stage;
+                stage.effect = Effect::Rule { rule: terms };
+                stage.written.push_str(
+                    " Arcane illusion or mental spells also qualify. Cast them as primal.",
+                );
+                let mut branch = schedule(self.provider, vec![(Advancement::Spell(stage), None)]);
+                branch.steps[0].condition = Some(alternate);
+                self.grants.push(branch);
+            }
         }
         self.grants.push(grant);
     }
@@ -269,8 +304,11 @@ impl Benefits<'_> {
                 text,
             )
         }
+        for event in &src.effects {
+            self.add(event.level, event.terms(src.origin()), event.text.clone());
+        }
         match src.kind {
-            Path=>{},
+            Path|Benefit=>{},
             Wizard | Bard | Casting => {
                 if let Some(table) = table {
                     for tradition in src.traditions(){

@@ -236,6 +236,11 @@ pub(super) fn collection(
             let tradition = source
                 .tradition
                 .map_or(String::new(), |t| format!("{} ", t.as_str()));
+            let tradition = if rule.limit == atlas_domain::SpellLimit::FeyGift {
+                String::new()
+            } else {
+                tradition
+            };
             let noun = if picks == 1 { "spell" } else { "spells" };
             let rank = match rule.learned_rank {
                 SpellRank::Cantrip => Some(format!(
@@ -291,14 +296,15 @@ pub(super) fn collection(
         else {
             return Err(AppServiceError::invalid_request("Unknown spell source."));
         };
-        let tradition_branch = source
-            .tradition
-            .filter(|_| {
-                atlas_record::progression::SpellAdvancementPreparation::varies_by_tradition(
-                    provider,
-                )
-            })
-            .map(|t| format!("{t:?}"));
+        let tradition_branch = source.tradition
+            .filter(|_| atlas_record::progression::SpellAdvancementPreparation::varies_by_tradition(provider))
+            .map(|t| {
+                if matches!(source.effect, SpellAdvancementEffect::Rule { rule } if rule.limit == atlas_domain::SpellLimit::FeyGift) {
+                    "Primal · Fey".to_owned()
+                } else {
+                    format!("{t:?}")
+                }
+            });
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
             tradition_branch,
             graph: None,

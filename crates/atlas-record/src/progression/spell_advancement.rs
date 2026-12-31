@@ -89,6 +89,15 @@ impl SpellAdvancementPreparation {
             amount: rule.amount,
         })
     }
+    /// Class schedule governing a dependent list selection. The source
+    /// record need not contain any spell names of its own.
+    pub fn selection_class(key: &RecordKey) -> Option<RecordKey> {
+        let name = sources::source(key)?.class_name.as_deref()?;
+        let class = super::class_sources::CLASSES
+            .iter()
+            .find(|c| c.slug.eq_ignore_ascii_case(name))?;
+        RecordKey::parse(&format!("classes:{}", class.id)).ok()
+    }
     pub fn spell_class(key: &RecordKey) -> Option<&'static str> {
         let rule = sources::source(key)?;
         if rule.spells.is_empty() && rule.curriculum.is_empty() {

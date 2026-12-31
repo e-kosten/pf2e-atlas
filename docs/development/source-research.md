@@ -258,6 +258,20 @@ written fact, update the owner's declaration and test the case that
 distinguishes it from an example, prerequisite, open pool or another
 recipient’s spell. Recheck both directions after preparing the new source.
 
+The comparison reports added, removed, changed and unchanged occurrences.
+A different trigger, recipient, role or target creates a different receipt.
+A change to the level on the same receipt appears under `changed`. For leads,
+look for reclassifications of the same passage separately from new evidence.
+Inspect the affected records in `changes` before accepting a difference.
+
+The inventory reads every admitted pack. Its description and prerequisite
+screen includes creatures and equipment. Check which actor receives a benefit
+and whether it persists. An activation, a prepared monster spell and a class
+grant can refer to the same spell. Keep the latter tied to its provider.
+The tier checks compare the slot ranks, source, tradition guard and linked
+page evidence for each schedule. A passing check only reconciles declared
+cases. Review `future_lead` entries separately before claiming coverage.
+
 ### Resolve disputed progression rules
 
 1. Follow clear official rules and applicable errata for the edition under review,

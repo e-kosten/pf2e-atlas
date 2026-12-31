@@ -23,7 +23,9 @@ function LevelPicker({
   level,
   select,
   compact,
+  acquisition,
 }: {
+  acquisition: boolean;
   compact: boolean;
   levels: (number | null)[];
   level: number | null;
@@ -55,7 +57,12 @@ function LevelPicker({
         onChange={(i) => select(levels[i])}
         options={levels.map((n, i) => ({
           value: i,
-          label: n == null ? "Other timing" : "Level " + n,
+          label:
+            n == null
+              ? acquisition
+                ? "On acquisition"
+                : "Other timing"
+              : "Level " + n,
         }))}
       />
       <Button
@@ -460,6 +467,9 @@ export function ProgressionCasting({
                   <h4>{reverse ? "Available levels" : "Advancement"}</h4>
                   <LevelPicker
                     compact={compact}
+                    acquisition={links.some(
+                      (l) => l.step?.spell?.trigger?.level === null,
+                    )}
                     level={level}
                     levels={levels}
                     select={inspect}

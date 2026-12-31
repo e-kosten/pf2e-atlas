@@ -963,6 +963,67 @@ fn candidate_page(
     Ok(page)
 }
 
+fn dependent_spell_sources(
+    reader: &ChoiceProjection<'_>,
+    member: &RecordKey,
+) -> AppServiceResult<Vec<ProgressionLinkView>> {
+    let catalog = &reader.catalog;
+    if catalog
+        .members
+        .get(member)
+        .is_none_or(|m| m.faith.is_none())
+    {
+        return Ok(vec![]);
+    }
+    let mut results = vec![];
+    for route in catalog.routes.iter().filter(|r| {
+        r.decision.mode == Terms::SpellSource
+            && r.decision.choice == Some(BuildChoice::Deity)
+            && r.candidates.contains(member)
+    }) {
+        let matches = catalog
+            .from_provider(&route.provider)
+            .filter(|r| {
+                r.decision.mode == Terms::SpellSource
+                    && r.decision.choice == Some(BuildChoice::Mystery)
+            })
+            .flat_map(|r| r.candidates.iter())
+            .filter_map(|m| {
+                spell_overlap(catalog, &route.provider, m, member).map(|domain| (m, domain))
+            })
+            .collect::<BTreeMap<_, _>>();
+        if matches.is_empty() {
+            continue;
+        }
+        let names = record_summaries(reader, matches.keys().copied().chain([&route.provider]))?;
+        let label = |k: &RecordKey| names.get(k).map(record_title).ok_or_else(invalid);
+        for (parent, (domain, uncertain)) in matches {
+            let mut scope = ChoiceScope::offered(catalog, route, BuildChoice::Deity);
+            scope.prior = Some(parent.clone());
+            scope.member = Some(member.clone());
+            // The scoped destination carries the complete selection terms.
+            // On a deity record, only the matching mystery and domain vary.
+            let mut source = link(&scope, None, None)?;
+            source.title = format!("{} · {}", label(&route.provider)?, label(parent)?);
+            source.witness = membership_witness(route, member)? + &format!("/{parent}");
+            source.qualifications.insert(
+                0,
+                format!(
+                    "Shared domain · {domain}{}",
+                    if uncertain {
+                        " · Confirm this match"
+                    } else {
+                        ""
+                    }
+                ),
+            );
+            results.push(source);
+        }
+    }
+    results.sort_by(|l, r| l.title.cmp(&r.title));
+    Ok(results)
+}
+
 fn record_sources(
     retrieval: &ChoiceProjection<'_>,
     key: &RecordKey,
@@ -970,6 +1031,9 @@ fn record_sources(
 ) -> AppServiceResult<Vec<ProgressionLinkView>> {
     let catalog = &retrieval.catalog;
     let mut choices = close_over(catalog, key)?;
+    // Spell-only access is reached through the qualifying mystery. An
+    // unqualified deity visit cannot represent this route (or its budget).
+    choices.extend(dependent_spell_sources(retrieval, key)?);
     choices.extend(offers.reverse(retrieval, key)?);
     let locals = catalog
         .routes
@@ -1162,4 +1226,5 @@ impl RecordBinding {
 }
 
 mod record;
+mod spell_source;
 pub(super) use record::RecordChoices;

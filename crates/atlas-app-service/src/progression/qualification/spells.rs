@@ -102,8 +102,42 @@ pub(crate) fn summary(
                         _ => title.into(),
                     }
                 }
-                Innate => ranked(&mut notes, "Arcane innate spell · once per day", 2),
+                Preparation if rule.limit == Creed => {
+                    "Eligible for creed slots · Prepare as divine".into()
+                }
+                Preparation if rule.limit == BothFonts => {
+                    "Either font permits this preparation".into()
+                }
+                Preparation => {
+                    "Font preparation · Requires deity permission and the corresponding font".into()
+                }
+                Substitution => {
+                    "Cast instead of a prepared healing font spell of the same rank".into()
+                }
+                List => "Add to your spell list · Learn separately".into(),
+                Casting if rule.limit == Medic => {
+                    "Familiar casts Heal on you once per day · Two ranks below your highest slot"
+                        .into()
+                }
+                Casting => "Cast from the restricted slot without adding to your repertoire".into(),
+                Innate => {
+                    let tr = rule
+                        .tradition()
+                        .map_or(String::new(), |t| format!("{t:?} "));
+                    let frequency = if matches!(rule.limit, AtWill | InnateChoice) {
+                        "at will"
+                    } else {
+                        "once per day"
+                    };
+                    let text = format!("{tr}innate spell · {frequency}");
+                    match rule.cast_rank {
+                        Exact { rank } => ranked(&mut notes, &text, rank),
+                        HalfLevelUp => format!("{text} · Heightens with level"),
+                        _ => text,
+                    }
+                }
                 Focus => match rule.limit {
+                    FocusGrant => "Focus spell".into(),
                     HexChoice => "Choose one initial hex".into(),
                     Hex => "Hex".into(),
                     Order => "Order spell".into(),

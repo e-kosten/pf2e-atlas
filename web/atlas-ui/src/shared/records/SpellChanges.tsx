@@ -15,6 +15,7 @@ type Change = {
   placement: SpellPlacement;
   context: string;
   note: string;
+  branch?: string;
 };
 
 // A triggered offer is addressed to the new slot. Its acquisition is a
@@ -43,9 +44,18 @@ function triggeredSources(entries: Connection[], offers: readonly Offer[]) {
         effect.kind === "advancement" &&
         effect.value.kind === "spell" &&
         !spell_search &&
-        (route.notes?.length ?? 0) <= 1 &&
+        (route.notes?.length ?? 0) <= (spell.source.journal ? 2 : 1) &&
         JSON.stringify(condition) === JSON.stringify(spell.condition) &&
-        JSON.stringify(effect.value.value) === JSON.stringify(spell.source)
+        (JSON.stringify(effect.value.value) === JSON.stringify(spell.source) ||
+          (spell.source.effect.kind === "rule" &&
+            (effect.value.value.effect.kind === "spellbook_additions" ||
+              effect.value.value.effect.kind === "repertoire_additions") &&
+            effect.value.value.archetype === spell.source.archetype &&
+            effect.value.value.mode === spell.source.mode &&
+            effect.value.value.tradition === spell.source.tradition &&
+            effect.value.value.field === spell.source.field &&
+            JSON.stringify(effect.value.value.journal) ===
+              JSON.stringify(spell.source.journal)))
       );
     });
     if (matches.length === 1) represented.add(matches[0].route.id);
@@ -86,6 +96,13 @@ export function spellChanges(
       )
     )
       continue;
+    const stage = route.outcome.effect.value.value;
+    const branch = offers.find(
+      ({ step }) =>
+        step?.provider === route.evidence?.record_key &&
+        step?.spell?.tradition_branch &&
+        step.spell.source.tradition === stage.tradition,
+    )?.step?.spell?.tradition_branch;
     const context = JSON.stringify([
       entry.neighbor.subject,
       entry.neighbor.visit_scope,
@@ -107,13 +124,27 @@ export function spellChanges(
     ) {
       prior.note += " " + note;
     } else {
-      changes.push({ route, placement, context, note });
+      changes.push({ route, placement, context, note, branch });
     }
   }
+  // A source with alternative traditions can give each branch the same
+  // schedule. Render matching lines once while retaining each distinct
+  // occurrence within the branch, each search and each source reading.
+  const counts = new Map<string, Map<string, number>>();
+  const lines = changes.filter(({ route, branch, note, placement }) => {
+    if (!branch || !route.evidence || route.outcome.spell_search) return true;
+    const key = JSON.stringify([route.evidence, route.level, placement, note]);
+    const seen = counts.get(key) ?? new Map<string, number>();
+    const n = seen.get(branch) ?? 0;
+    const keep = !Array.from(seen.values()).some((count) => count > n);
+    seen.set(branch, n + 1);
+    counts.set(key, seen);
+    return keep;
+  });
   return {
     others,
     changes: changes.length ? (
-      <SpellChanges changes={changes} source={source} onReference={onReference} />
+      <SpellChanges changes={lines} source={source} onReference={onReference} />
     ) : null,
   };
 }

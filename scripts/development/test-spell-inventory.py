@@ -163,6 +163,22 @@ class SpellInventory(unittest.TestCase):
         step["condition"] = dict(kind="test", value=dict(kind="option", family="class", value="psychic", producer=None))
         self.assertTrue(audit.compatible(fixed, step))
 
+    def test_reconciliation_preserves_repeats_and_separates_reclassification_from_new_evidence(self):
+        grant = dict(field="x", target="y", role="automatic", lane="fixed",
+                     timing={"trigger": "acquisition"}, benefit={"rule": {"recipient": "caster"}})
+        def receipts(*rows):
+            return {FEAT: {"receipts": rows}}
+        changed = dict(grant, timing={"trigger": "acquisition", "earliest_level": 6})
+        other = dict(grant, benefit={"rule": {"recipient": "familiar"}})
+        self.assertEqual(audit.compare_occurrences(receipts(grant, grant, grant), receipts(changed, grant, other),
+                                         "receipts"), dict(unchanged=1, changed=1, removed=1, added=1))
+        lead = dict(field="x", paragraph=1, occurrence=0, digest="abc", target="y",
+                    signals=["grant"], disposition="future_lead")
+        self.assertEqual(audit.compare_occurrences({FEAT: {"leads": [lead]}},
+                                         {FEAT: {"leads": [dict(lead, disposition="supported_grant"),
+                                                           dict(lead, digest="def")]}}, "leads"),
+                         dict(unchanged=0, changed=1, removed=0, added=1))
+
     def test_comparison_is_independent_of_row_ids_and_detects_pin_changes(self):
         source = {"description": {"value": f"<p>@UUID[{UUID}]</p>"}}
         self.add(FEAT, "Teaching", "feat", source)

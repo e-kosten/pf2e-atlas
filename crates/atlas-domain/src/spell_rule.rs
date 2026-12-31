@@ -89,7 +89,9 @@ terms!(SpellLimit {
     SameRankIncludingCantrip, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
     TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, PriorSelection,
     SignatureVersions, SameRankInputs { maximum_increase: u8 }, OneSlotOnly,
-    FocusCap { maximum: u8 }, RequiresAttunement, FixedCantrip, CantripChoice, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,
+    FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
+    AncestryInnate, LizardfolkTradition, OtherTradition, AtMost, RetrainingOnly,
+    MindOnly, FlexibleCollection, FixedCantrip, CantripChoice, Order, Conflux, StudiousSpell, Grave, Link, HexChoice, Hex, FamiliarChoice, Gift, Bloodline, AdvancedBloodline, GreaterBloodline, Dirge, Familiar, FeyGift, DestroyThrall,
     PrimaryApparition, PsiRecovery, AttunedSignature, MysteryGift, InitialRevelation,
     AdvancedRevelation, GreaterRevelation, DivineAccess, FontPermission, MysterySlot,
     DomainSpell, AdvancedDomain, ApparitionSlot, Disputed
@@ -116,7 +118,7 @@ pub struct SpellRule {
 impl SpellRule {
     /// A spontaneous caster can learn a heightened version at the new slot rank.
     pub fn candidate_rank(self) -> SpellRank {
-        if self.trigger == SpellTrigger::OrdinarySlot
+        if (self.trigger == SpellTrigger::OrdinarySlot || self.limit == SpellLimit::Cold)
             && let SpellRank::Exact { rank } = self.learned_rank
         {
             SpellRank::Through { maximum: rank }

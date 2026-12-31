@@ -203,6 +203,9 @@ pub(in crate::progression) fn search_action(
         ),
     };
     let mut children = atlas_record::progression::spell_choice_filters(*tradition, cantrip, common);
+    if let Benefit::Rule { rule } = source.effect {
+        atlas_record::progression::qualify_spell_pool(&mut children, rule.limit);
+    }
     let cmp = |field: &str, op, value| {
         QueryPredicate::new(QueryExpression::Compare {
             field: field.into(),

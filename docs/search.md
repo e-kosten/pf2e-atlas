@@ -388,6 +388,18 @@ spell. Use the book icon to read the full feature, including how to
 prepare or cast spells. If an older link opens a removed overview,
 choose **Find subject** and search for the feature or feat.
 
+On **Witch Spellcasting**, use **Explore a tradition** to view the spells
+available through a patron of that tradition. Switching traditions shows
+another way to use the same allowance. At level 1 your familiar learns ten
+cantrips and five rank-1 spells. The daily table shows how many you can
+prepare. Follow your patron or a lesson separately to see its named spells.
+
+For **Divine Access**, follow **Flames** to find deities sharing a domain
+with that mystery. **Moloch** shares fire. You can select up to three
+cleric spells from one source. You add them to your list at level 11 and to
+your repertoire when you can cast spells of their rank. A rank-7 spell
+such as **Fiery Body** normally joins the repertoire at level 13.
+
 Use the **Search** link beside an allowance to see all its potential
 spells. Open **From Wizard Spellcasting** beside the filters to check
 how many you can choose, when you get them and which conditions apply.

@@ -70,12 +70,20 @@ pub(super) enum Kind {
     Incarnation,
     PreparedTenth,
     Path,
+    Benefit,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(in crate::progression) struct SourceRule {
     pub(super) path: Option<super::paths::Path>,
     pub supplier: Option<RecordKey>,
+    #[serde(default)]
+    pub(super) effects: Vec<Supplement>,
+    #[serde(default)]
+    pub alternatives: bool,
+    pub requirement: Option<String>,
+    #[serde(default)]
+    pub mentions: Vec<usize>,
     pub name: String,
     pub class_name: Option<String>,
     pub mode: Option<CastingMode>,
@@ -102,6 +110,52 @@ pub(in crate::progression) struct SourceRule {
     pub parent: Option<RecordKey>,
     pub unresolved: Option<String>,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Supplement {
+    pub origin: Option<SpellOrigin>,
+    pub recipient: Option<SpellRecipient>,
+    pub pool: Option<Pool>,
+    pub text: String,
+    pub level: Option<u8>,
+    pub change: Change,
+    pub trigger: Option<Trigger>,
+    pub limit: Option<Limit>,
+    pub amount: Option<Amount>,
+    pub learned_rank: Option<Rank>,
+    pub cast_rank: Option<Rank>,
+    pub slot_rank: Option<Rank>,
+}
+impl Supplement {
+    pub fn terms(&self, origin: SpellOrigin) -> SpellRule {
+        let mut terms = rule(self.origin.unwrap_or(origin), self.change);
+        if let Some(v) = self.recipient {
+            terms.recipient = v
+        }
+        if let Some(v) = self.pool {
+            terms.pool = v
+        }
+        if let Some(v) = self.trigger {
+            terms.trigger = v
+        }
+        if let Some(v) = self.limit {
+            terms.limit = v
+        }
+        if let Some(v) = self.amount {
+            terms.amount = v
+        }
+        if let Some(v) = self.learned_rank {
+            terms.learned_rank = v
+        }
+        if let Some(v) = self.cast_rank {
+            terms.cast_rank = v
+        }
+        if let Some(v) = self.slot_rank {
+            terms.slot_rank = v
+        }
+        terms
+    }
+}
 static CATALOG: LazyLock<Result<BTreeMap<RecordKey, SourceRule>, serde_json::Error>> =
     LazyLock::new(|| serde_json::from_str(super::DECLARATIONS));
 pub(in crate::progression) fn source(key: &RecordKey) -> Option<&'static SourceRule> {
@@ -113,6 +167,7 @@ pub(super) fn check(key: &RecordKey, hash: &str) -> Result<Option<&'static Sourc
     };
     if row.spells.len() != row.printed_ranks.len()
         || (!row.roles.is_empty() && row.roles.len() != row.spells.len())
+        || !row.mentions.is_empty() && row.mentions.len() != row.spells.len()
         || row.branches.len() > row.spells.len()
         || row.selector.is_some() && row.tradition.is_some()
         || (row.kind == Kind::Mystery
@@ -156,7 +211,7 @@ pub(super) fn rule(origin: SpellOrigin, change: Change) -> SpellRule {
         limit: Limit::None,
     }
 }
-fn guard(family: GrantOption, value: &str) -> ActivationCondition {
+pub(super) fn guard(family: GrantOption, value: &str) -> ActivationCondition {
     ActivationCondition::Test(GuardTest::Option {
         family,
         value: value.into(),
@@ -180,6 +235,14 @@ impl SourceRule {
         use Kind::*;
         use SpellTradition::*;
         match self.kind {
+            Benefit => SpellOrigin::PreviousCastingSource,
+            Path => self
+                .path
+                .as_ref()
+                .and_then(|p| p.fixed())
+                .map_or(SpellOrigin::SelectedTradition, |tradition| {
+                    SpellOrigin::Archetype { tradition }
+                }),
             PreparedArchetype => SpellOrigin::Archetype { tradition: Arcane },
             Innate | Studious | Otherworldly => SpellOrigin::Innate { tradition: Arcane },
             Breadth | SpontaneousArchetype => SpellOrigin::Archetype { tradition: Occult },
@@ -240,6 +303,11 @@ impl SourceRule {
         limit: Limit,
     ) -> Option<ActivationCondition> {
         let base = self.condition(limit);
+        if let Some(text) = &self.requirement {
+            return Some(ActivationCondition::Test(GuardTest::Capability {
+                test: atlas_domain::CapabilityGuard::Restriction { text: text.clone() },
+            }));
+        }
         let Some(flag) = &self.branch else {
             return base;
         };
@@ -306,6 +374,107 @@ impl SourceRule {
             Rank::Exact { rank: printed }
         };
         if let Some(&role) = self.roles.get(index) {
+            if matches!(
+                role,
+                Limit::Creed | Limit::FontPermission | Limit::BothFonts | Limit::Channel
+            ) {
+                let level = if role == Limit::Creed {
+                    match index {
+                        0..=3 => self.threshold?,
+                        4..=5 => 10,
+                        _ => 14,
+                    }
+                } else {
+                    self.threshold?
+                };
+                let slot_rank = match role {
+                    Limit::Creed => Rank::Exact {
+                        rank: match index {
+                            0..=3 => 2,
+                            4..=5 => 3,
+                            _ => 4,
+                        },
+                    },
+                    Limit::Channel => Rank::SameAsReplaced,
+                    _ => Rank::Highest { offset: 0 },
+                };
+                let (change, trigger, duration) = if role == Limit::Channel {
+                    (Change::Substitution, Trigger::Cast, SpellDuration::OneCast)
+                } else {
+                    (
+                        Change::Preparation,
+                        Trigger::DailyPreparations,
+                        SpellDuration::UntilPreparation,
+                    )
+                };
+                return Some((
+                    SpellRule {
+                        trigger,
+                        duration,
+                        pool: Pool::Named,
+                        limit: role,
+                        listed_rank: listed,
+                        slot_rank,
+                        ..rule(
+                            SpellOrigin::Class {
+                                tradition: SpellTradition::Divine,
+                            },
+                            change,
+                        )
+                    },
+                    level,
+                ));
+            }
+            if self.kind == Kind::Benefit {
+                let change = match role {
+                    Limit::OncePerDayEach
+                    | Limit::AtWill
+                    | Limit::CovenChoice
+                    | Limit::InnateChoice => Change::Innate,
+                    Limit::ListOnly => Change::List,
+                    Limit::RestrictedCast | Limit::Medic => Change::Casting,
+                    Limit::FocusGrant => Change::Focus,
+                    _ => return None,
+                };
+                let origin = match (change, self.tradition) {
+                    (Change::Innate, Some(tradition)) => SpellOrigin::Innate { tradition },
+                    _ => self.origin(),
+                };
+                let cast_rank = match role {
+                    Limit::Medic => Rank::Highest { offset: 2 },
+                    Limit::RestrictedCast => Rank::Highest { offset: 0 },
+                    Limit::FocusGrant => Rank::HalfLevelUp,
+                    Limit::ListOnly => Rank::Unspecified,
+                    _ => match self.ranks.get(index).copied().unwrap_or(printed) {
+                        0 => Rank::HalfLevelUp,
+                        rank => Rank::Exact { rank },
+                    },
+                };
+                let amount = if matches!(role, Limit::CovenChoice | Limit::InnateChoice) {
+                    choose(1)
+                } else if change == Change::Casting {
+                    Amount::Permission
+                } else {
+                    Amount::Add { count: 1 }
+                };
+                let recipient = if role == Limit::Medic {
+                    SpellRecipient::Familiar
+                } else {
+                    SpellRecipient::Caster
+                };
+                return Some((
+                    SpellRule {
+                        pool: Pool::Named,
+                        limit: role,
+                        recipient,
+                        amount,
+                        listed_rank: listed,
+                        cast_rank,
+                        ..rule(origin, change)
+                    },
+                    self.threshold?,
+                ));
+            }
             let (change, level) = match role {
                 Limit::CantripChoice | Limit::FixedCantrip => (Change::Repertoire, self.threshold?),
                 Limit::StudiousSpell => (
@@ -439,6 +608,7 @@ impl SourceRule {
             }
             Kind::Innate => {
                 terms.change = Change::Innate;
+                terms.listed_rank = listed;
                 terms.cast_rank = Rank::Exact { rank: 2 };
                 Limit::OncePerDayEach
             }
@@ -491,7 +661,14 @@ impl SourceRule {
             };
             let duplicate = self.branch.as_deref() == Some("elementalBloodline")
                 && matches!(self.award_condition(key,target,rule.limit),Some(ActivationCondition::All(ref tests)) if tests.iter().any(|g|matches!(g,ActivationCondition::Any(_))));
-            if source.count() != usize::from(duplicate) {
+            let occurrences = self
+                .spells
+                .iter()
+                .position(|k| k == target)
+                .and_then(|i| self.mentions.get(i))
+                .copied()
+                .unwrap_or(1 + usize::from(duplicate));
+            if 1 + source.count() != occurrences {
                 return Err(format!("Spell link changed on {key} to {target}"));
             };
             if !permits(target, benefit) {

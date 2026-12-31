@@ -107,6 +107,13 @@ pub(super) fn text(expr: &Expression, timing: Timing) -> Option<String> {
             ))
         }
         Expression::Test(GuardTest::Choice { .. }) => Some(selected(choice_path(expr)?)),
+        Expression::Test(GuardTest::Capability {
+            test: atlas_domain::CapabilityGuard::ClassTradition { source, tradition },
+        }) => Some(format!(
+            "your {} gives you the {} tradition",
+            super::super::outcomes::tradition_source(*source),
+            tradition.as_str()
+        )),
         Expression::Test(GuardTest::Option {
             value,
             family,

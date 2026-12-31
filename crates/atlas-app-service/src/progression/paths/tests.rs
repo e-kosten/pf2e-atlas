@@ -366,17 +366,20 @@ fn audit_path_visits() {
     };
     // This visit is already scoped to the dedication. Search belongs to the offer.
     assert!(node.spell_search.is_none());
-    assert!(
-        cantrips
-            .step
-            .as_ref()
-            .unwrap()
-            .spell
-            .as_ref()
-            .unwrap()
-            .offer_scope
-            .is_some()
+    let reader = super::super::qualification_audit::audit_reader(
+        std::env::var_os("ATLAS_AUDIT_INDEX").unwrap().into(),
     );
+    let candidates = crate::progression::collections::spell_search::resolve(
+        &reader,
+        Some(&atlas_app_model::SpellSearchScope {
+            artifact_generation: atlas.generation.clone(),
+            key: id(&cantrips.subject).to_owned(),
+            visit_scope: cantrips.visit_scope.clone().unwrap(),
+        }),
+    )
+    .unwrap()
+    .unwrap();
+    assert_eq!(candidates.keys().len(), 50);
     let general = atlas.offers("classes:RwjIZzIxzPpUglnK", None);
     for choice in [
         BuildChoice::Deity,

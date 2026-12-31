@@ -28,6 +28,33 @@ pub fn spell_choice_filters(
     )
 }
 
+/// Add only the source-bound predicate. This is the same operation for
+/// editable Search clauses and the immutable candidate domain.
+pub fn qualify_spell_pool(children: &mut Vec<QueryPredicate>, limit: atlas_domain::SpellLimit) {
+    use atlas_domain::SpellLimit::*;
+    let traits = |values: &[&str]| {
+        QueryPredicate::new(QueryExpression::SetMatch {
+            field: "traits".into(),
+            op: QuerySetMatch::IncludesAny,
+            values: values.iter().map(|v| (*v).into()).collect(),
+        })
+    };
+    match limit{
+        Cold=>children.push(traits(&["cold"])),
+        SpellAttack=>children.push(traits(&["attack"])),
+        FeyGift=>{
+            if let Some(list)=children.iter_mut().find(|c|matches!(&c.expression,QueryExpression::SetMatch{field,..} if field=="spell.traditions")){
+                let extra=QueryPredicate::new(QueryExpression::AllOf{children:vec![
+                    QueryPredicate::new(QueryExpression::SetMatch{field:"spell.traditions".into(),op:QuerySetMatch::IncludesAny,values:vec!["arcane".into()]}),
+                    traits(&["illusion","mental"])
+                ]});
+                *list=QueryPredicate::new(QueryExpression::AnyOf{children:vec![list.clone(),extra]});
+            }
+        }
+        _=>{}
+    }
+}
+
 fn filters(tradition: SpellTradition, kinds: &[&str], common: bool) -> Vec<QueryPredicate> {
     let mut children = vec![
         QueryPredicate::new(QueryExpression::In {

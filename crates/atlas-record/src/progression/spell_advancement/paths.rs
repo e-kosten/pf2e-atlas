@@ -38,6 +38,14 @@ pub(super) struct Path {
     selector: Option<atlas_domain::ClassTraditionSource>,
     restriction: Option<String>,
     #[serde(default)]
+    lower: bool,
+    #[serde(default)]
+    common_only: bool,
+    #[serde(default)]
+    cold: bool,
+    #[serde(default)]
+    attack: bool,
+    #[serde(default)]
     linked: bool,
     #[serde(default)]
     cantrips: u8,
@@ -45,6 +53,12 @@ pub(super) struct Path {
     extra_slots: bool,
 }
 impl Path {
+    pub(super) fn fixed(&self) -> Option<SpellTradition> {
+        match self.traditions.as_slice() {
+            [t] => Some(*t),
+            _ => None,
+        }
+    }
     fn milestones(&self) -> Option<(&'static str, u8)> {
         match self.phase {
             Phase::Basic => Some(("Basic", 4)),
@@ -139,6 +153,11 @@ impl Path {
                             Pool::Common
                         },
                         learned_rank: Rank::Cantrip,
+                        limit: if self.attack {
+                            Limit::SpellAttack
+                        } else {
+                            Limit::None
+                        },
                         amount: choose(count),
                         recipient: if self.track == Track::Familiar {
                             atlas_domain::SpellRecipient::Familiar
@@ -240,10 +259,111 @@ impl Path {
     }
 }
 impl SpellAdvancementPreparation {
+    pub fn prepares_from_book(entry: &RecordKey) -> bool {
+        sources::source(entry).is_some_and(|s| {
+            matches!(s.kind, sources::Kind::PreparedArchetype)
+                || s.path.as_ref().is_some_and(|p| p.track == Track::Book)
+        })
+    }
+
     pub fn varies_by_tradition(key: &RecordKey) -> bool {
         sources::source(key).is_some_and(|s| {
-            s.selector.is_some() || s.path.as_ref().is_some_and(|p| p.traditions.len() > 1)
+            s.alternatives
+                || s.selector.is_some()
+                || s.path.as_ref().is_some_and(|p| p.traditions.len() > 1)
         })
+    }
+    /// Bind a verified ongoing addition to its actual triggering slot.
+    /// Storage, candidate ranks and casting capacity need not coincide.
+    pub fn triggered_learning(
+        provider: &RecordKey,
+        slot: &SpellAdvancement,
+        addition: &SpellAdvancement,
+    ) -> Option<SpellAdvancement> {
+        let path = sources::source(provider)?.path.as_ref()?;
+        let Effect::SpellSlot { rank, .. } = slot.effect else {
+            return None;
+        };
+        let (change, count) = match (path.track, &addition.effect) {
+            (Track::Repertoire, Effect::RepertoireAdditions { count }) => {
+                (Change::Repertoire, *count)
+            }
+            (Track::Dirge, Effect::SpellbookAdditions { count }) => (Change::Dirge, *count),
+            (Track::Familiar, Effect::SpellbookAdditions { count }) => (Change::Familiar, *count),
+            (Track::Book | Track::Keepsake, Effect::SpellbookAdditions { count }) => {
+                (Change::Book, *count)
+            }
+            _ => return None,
+        };
+        let learned_rank = if path.track == Track::Keepsake {
+            Rank::Through {
+                maximum: match path.phase {
+                    Phase::Basic => 1,
+                    Phase::Expert => 2,
+                    Phase::Master => 3,
+                    _ => return None,
+                },
+            }
+        } else if path.lower {
+            Rank::Through { maximum: rank }
+        } else {
+            Rank::Exact { rank }
+        };
+        let mut row = addition.clone();
+        let terms = SpellRule {
+            learned_rank,
+            slot_rank: Rank::Exact { rank },
+            amount: choose(count),
+            recipient: if path.track == Track::Familiar {
+                atlas_domain::SpellRecipient::Familiar
+            } else {
+                atlas_domain::SpellRecipient::Caster
+            },
+            pool: if path.cold {
+                Pool::CommonOrAccess
+            } else if path.track == Track::Repertoire && !path.common_only {
+                Pool::CommonOrLearned
+            } else {
+                Pool::Common
+            },
+            limit: if path.cold { Limit::Cold } else { Limit::None },
+            trigger: Trigger::NewRank,
+            ..rule(
+                SpellOrigin::Archetype {
+                    tradition: row.tradition?,
+                },
+                change,
+            )
+        };
+        let store = match path.track {
+            Track::Repertoire => "repertoire",
+            Track::Dirge => "dirge",
+            Track::Familiar => "familiar",
+            Track::Keepsake => "keepsake",
+            Track::Book => "spellbook",
+            Track::Prepare => return None,
+        };
+        let rarity = if terms.pool == Pool::Common {
+            "common "
+        } else {
+            ""
+        };
+        let noun = if count == 1 { "spell" } else { "spells" };
+        let range = match learned_rank {
+            Rank::Through { maximum } if maximum > 1 => format!("of ranks 1–{maximum}"),
+            Rank::Through { maximum } => format!("of rank {maximum}"),
+            _ => format!("of rank {rank}"),
+        };
+        let tradition = row.tradition?.as_str();
+        row.written = format!("Add {count} {rarity}{tradition} {noun} {range} to your {store}.");
+        if path.track != Track::Familiar
+            && let Some(text) = &path.restriction
+        {
+            row.written.push(' ');
+            row.written.push_str(text);
+        }
+        row.effect = Effect::Rule { rule: terms };
+        Some(row)
     }
     pub fn supplier(key: &RecordKey) -> Option<&'static RecordKey> {
         let source = sources::source(key)?;

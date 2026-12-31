@@ -125,7 +125,20 @@ impl SpellTarget {
                             _ => false,
                         }
                 }
-                atlas_domain::SpellChange::Innate => !self.focus && !self.cantrip && self.rank == 2,
+                atlas_domain::SpellChange::Innate
+                | atlas_domain::SpellChange::Casting
+                | atlas_domain::SpellChange::Preparation
+                | atlas_domain::SpellChange::Substitution
+                | atlas_domain::SpellChange::List => {
+                    !self.focus
+                        && match rule.listed_rank {
+                            atlas_domain::SpellRank::Cantrip => self.cantrip,
+                            atlas_domain::SpellRank::Exact { rank } => {
+                                !self.cantrip && self.rank == rank
+                            }
+                            _ => false,
+                        }
+                }
                 _ => false,
             },
             SpellBenefit::Ritual => false,

@@ -131,6 +131,12 @@ pub(super) fn notes(offer: &PoolOffer) -> Vec<String> {
             if let Some(trigger) = &spell.trigger
                 && let SpellAdvancementEffect::SpellSlot { rank, .. } = trigger.effect
             {
+                if let Advancement::Spell(addition) = &spell.advancement
+                    && matches!(addition.effect, SpellAdvancementEffect::Rule { .. })
+                {
+                    // The linked Basic journal supports the supplier, not the timing of this slot.
+                    notes = vec![addition.written.clone()];
+                }
                 let timing = trigger.level.map_or("on acquisition".to_owned(), |level| {
                     format!("at level {level}")
                 });

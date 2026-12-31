@@ -835,7 +835,7 @@ pub(super) fn deferred_notes(earlier: &Contributor, producer: Option<&str>) -> V
     }]
 }
 
-fn tradition_source(source: atlas_domain::ClassTraditionSource) -> &'static str {
+pub(super) fn tradition_source(source: atlas_domain::ClassTraditionSource) -> &'static str {
     use atlas_domain::ClassTraditionSource::*;
     match source {
         Bloodline => "bloodline",
@@ -946,7 +946,15 @@ pub(super) fn change_notes(
                     format!("Add {count} common arcane cantrips of your choice to your spellbook.")
                 }
                 Spell::PrepareCantrips { count } => {
-                    format!("Prepare {count} cantrips from your spellbook each day.")
+                    let noun = if count == 1 { "cantrip" } else { "cantrips" };
+                    let from = if s.archetype.as_ref().is_some_and(
+                        atlas_record::progression::SpellAdvancementPreparation::prepares_from_book,
+                    ) {
+                        " from your spellbook"
+                    } else {
+                        ""
+                    };
+                    format!("Prepare {count} {noun}{from} each day.")
                 }
                 Spell::RepertoireCantrips { .. }
                 | Spell::SpellbookAdditions { .. }

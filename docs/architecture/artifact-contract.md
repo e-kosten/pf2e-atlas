@@ -456,11 +456,15 @@ to refresh the reference, including previously prepared archetype offers.
 This change preserves the workspace schema, saved data and stable record
 identities. A binary expecting the previous recipe rejects the new reference.
 
-Schema 61 and `record-progression/v21` require a reference refresh. Run
+Schema 61 and `record-progression/v26` require a reference refresh. Run
 `atlas setup --check` and then `atlas setup` with the matching executable.
 Setup archives saved work and retains compatible embeddings. A downgrade
 requires a consistent pre-upgrade workspace backup. Use the frontend built
 against the same generated contract as the backend.
+
+The reference refresh includes named spell rosters, conditions on earlier
+selections and archetype spell schedules. An existing schema 61 database
+needs the new reference data even when its saved tables are current.
 
 Query catalog 28 adds `progression_effects[].spell_benefit`. A missing
 value means that the address has no searchable spell consequence. Finite

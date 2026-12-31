@@ -838,13 +838,26 @@ fn graph_rank_visits_preserve_the_source_and_learning_rank() {
             .any(|d| d.contains("shared across ranks 1–3"))
     );
     assert!(rank(&bard[3]).details.iter().any(|d| d.contains("level 6")));
-    assert_eq!(sources.entries.len(), 2);
+    for name in [
+        "Wizard Spellcasting",
+        "Basic Wizard Spellcasting",
+        "Magus Spellcasting",
+        "Witch Spellcasting",
+        "Sorcerer Spellcasting",
+    ] {
+        assert!(
+            sources.entries.iter().any(|e| e.provider.label == name),
+            "{name}"
+        );
+    }
     assert!(sources.entries.iter().all(|e| rank(&e.choice).rank == 3));
     assert_eq!(active.unwrap().choice.witness, third.witness);
     let basic = sources
         .entries
         .iter()
-        .find(|e| e.choice.option_count == Some(95))
+        .find(|e| {
+            e.provider.label == "Basic Wizard Spellcasting" && e.choice.option_count == Some(95)
+        })
         .unwrap();
     assert_eq!(rank(&basic.choice).timing, "Rank-3 slot · Normally level 8");
     assert_eq!(rank(&atlas.follow(third).anchor.unwrap()), rank(third));
@@ -951,7 +964,11 @@ fn graph_rank_visits_preserve_the_source_and_learning_rank() {
         panic!()
     };
     assert_eq!(rank(&current.choice).onward, 0);
-    assert_eq!(sources.entries, vec![*current]);
+    assert!(sources.entries.contains(&current));
+    assert!(sources.entries.iter().all(|source| {
+        rank(&source.choice).rank == 6
+            && (source == current.as_ref() || rank(&source.choice).onward > 0)
+    }));
     // Expert Bard (rank 6) and Master Bard (7–8) have no onward
     // spells at the printed rank. The class can learn lower ranks heightened.
     for pick in &bard[6..=8] {
@@ -1075,6 +1092,94 @@ fn divine_access_uses_the_prior_mystery_and_never_reuses_a_worship_offer() {
             .iter()
             .any(|t| t.contains("fire"))
     );
+    let reverse = list(&atlas, moloch);
+    let reverse_link = reverse
+        .available_through
+        .choices
+        .iter()
+        .find(|l| l.title.contains("Divine Access") && l.title.contains("Flames"))
+        .unwrap();
+    assert_eq!(
+        reverse_link.role,
+        atlas_app_model::ProgressionLinkRole::Decision
+    );
+    assert!(matches!(
+        read(reverse_link.visit_scope.as_deref().unwrap()).unwrap(),
+        ProgressionSubjectResult::ChoiceMembers { .. }
+    ));
+    let ProgressionResult::Graph { page, .. } = atlas.record(
+        moloch,
+        reverse_link.visit_scope.as_deref(),
+        ProgressionRead::Graph {
+            direction: Outgoing,
+            offset: 0,
+            scope: Some(atlas_app_model::ProgressionConnectionScope::DeclaredGrants),
+        },
+    ) else {
+        panic!()
+    };
+    let mut budgets = std::collections::BTreeSet::new();
+    assert_eq!(page.links.len(), 3);
+    for (link, (name, term)) in page.links.iter().zip([
+        ("Breathe Fire", "Already granted"),
+        ("Acid Storm", "level 11"),
+        ("Fiery Body", "level 13"),
+    ]) {
+        assert_eq!(link.neighbor.label, name);
+        let atlas_app_model::ProgressionPathAccessView::Access(r) = &link.route else {
+            panic!()
+        };
+        assert!(
+            r.notes.iter().any(|n| n.contains(term)),
+            "{name}: {:?}",
+            r.notes
+        );
+        budgets.insert(r.award.as_ref().unwrap().spell_budget.as_ref().unwrap());
+    }
+    assert_eq!(budgets.len(), 1);
     assert!(read(&scope.replace(mystery, access)).is_err());
     assert!(read(&scope.replace(access, mystery)).is_err());
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn mixed_spell_paths_keep_off_list_candidates_in_order() {
+    let atlas = Atlas::open();
+    let links = list(&atlas, "classfeatures:gWcN75VNpSZ4FqNb")
+        .choices
+        .clone();
+    for (branch, size) in [("Primal", 46), ("Primal · Fey", 52)] {
+        let mut checked = 0;
+        for link in &links {
+            let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) else {
+                continue;
+            };
+            if spell.tradition_branch.as_deref() != Some(branch) {
+                continue;
+            }
+            if checked == 0 {
+                assert_eq!(spell.structural_count, size);
+            }
+            let ProgressionSubjectResult::SpellPaths { options, total, .. } = atlas
+                .subject(
+                    id(&link.subject),
+                    link.visit_scope.as_deref(),
+                    ProgressionSubjectRead::SpellPaths {
+                        offset: 0,
+                        list_order: true,
+                    },
+                )
+                .unwrap()
+            else {
+                panic!()
+            };
+            assert_eq!(options.entries.len(), total);
+            assert!(options.next_offset.is_none());
+            checked += 1;
+            if checked == 2 {
+                break;
+            }
+        }
+        assert_eq!(checked, 2);
+    }
 }

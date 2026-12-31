@@ -4,6 +4,169 @@
     "source_hash": "a476d93aedc5f9ce3f94234265685eaa05670a1a343c8bbaa74bcabfe723e6e5",
     "kind": "learn"
   },
+  "actionspf2e:zRyF20WuVthAUvoC": {
+    "name": "Hellish Impression",
+    "source_hash": "c9edddfbccb9ba95f1e58f3af5c7fee220471781aa284ce93b47bc615e8d818a",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:vLA0q0WOK2YPuJs6"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      1
+    ]
+  },
+  "backgrounds:9pK15dQJVypSCjzO": {
+    "name": "Blessed",
+    "source_hash": "bd5918a1416897c9c6bda19683389ee6d7f40103a3e8b7fb1fb3dcc1298b01f3",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:izcxFQFwf3woCnFs"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "requirement": "The GM can grant a similar blessing instead of Guidance."
+  },
+  "backgrounds:ooMIa738pv6wY6Kb": {
+    "name": "Star-Browed",
+    "source_hash": "dc0ef28a6a11312989c80e28a51298d230fcf11a73d1ae50110a8c10d7528768",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:0qaqksrGGDj74HXE"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 1
+  },
+  "boons-and-curses:LwXdmLWOBUIV1By0": {
+    "name": "Kazutal - Moderate Boon",
+    "source_hash": "961db138a7f8d91ad7f004cbdc0b3142288c9ef1baecf54ff8b283481663e9f2",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:GzdgM0m7wXKuFSho"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      4
+    ]
+  },
+  "boons-and-curses:kCCrjskDIbG0e74O": {
+    "name": "Irori - Major Boon",
+    "source_hash": "c117f431c129f48e579a1cc561bb3ac68d73bde6107adc9e3be0f5fdbbd617ab",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:MMCQsh12TPaDdPbV"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      8
+    ]
+  },
+  "boons-and-curses:pf2pAvNcz1Qcbowg": {
+    "name": "Alseta - Moderate Boon",
+    "source_hash": "ebeb9323ab85c518fb3f414449061abc57b5a7ff68275dfd7fe7ca2c2f51f11b",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:6Ot4N22t5tPD51BO"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      2
+    ]
+  },
+  "boons-and-curses:tFnPBYcAZ0X3GbI5": {
+    "name": "Lamashtu - Moderate Boon",
+    "source_hash": "b84002cae2078de29a9bd82552f5ceec13e53f175f5af07e08bcac1cb6f9bff2",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:LiGbewa9pO0yjbsY"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      4
+    ]
+  },
+  "boons-and-curses:xwhPzOXxX1fON3j4": {
+    "name": "Achaekek - Moderate Boon",
+    "source_hash": "9facc937fdd99bcf435a2fc1c5e4b10dfcccfebcb5fa505afb490a7d6d2b301b",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:TaaMEYdZXQXF0Sks"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
+  },
   "classes:15Yc1r6s9CEhSTMe": {
     "name": "Sorcerer",
     "source_hash": "2cc1c50a4c55dc7616bb67b10875736ef74a2dd8e86bcc4ae62dba145b46dccc",
@@ -3105,6 +3268,35 @@
       1
     ]
   },
+  "classfeatures:Upf1LXtWNJ6eB5sm": {
+    "name": "Flexible Spell Preparation",
+    "source_hash": "086170d5aec1740c2568da1b169c0545253b17ff036465c13107df8ed0928a09",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "restriction"
+        },
+        "text": "Ordinary slots no longer increase from two to three at even levels. Prepare a collection instead of assigning spells to individual slots.",
+        "limit": {
+          "kind": "flexible_collection"
+        }
+      },
+      {
+        "change": {
+          "kind": "withdrawal"
+        },
+        "text": "Reduce class cantrips by two.",
+        "slot_rank": {
+          "kind": "cantrip"
+        },
+        "amount": {
+          "kind": "add",
+          "count": 2
+        }
+      }
+    ]
+  },
   "classfeatures:VKRjmXxBFLrJK01c": {
     "name": "Signature Spells",
     "source_hash": "77719ec4d101def9ca256c09d01344cd1fa8dd15b1098deebdb35cf0c18c82ce",
@@ -4812,7 +5004,24 @@
     "kind": "font",
     "class_name": "Cleric",
     "tradition": "divine",
-    "mode": "prepared"
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:rfZpqmj0AIIdkVIs",
+      "spells-srd:wdA52JJnsuQWeyqz"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "font_permission"
+      },
+      {
+        "kind": "font_permission"
+      }
+    ],
+    "threshold": 1
   },
   "classfeatures:ghIsqhEsJTvjJiNl": {
     "name": "Spinner of Threads",
@@ -5252,6 +5461,39 @@
       }
     ],
     "threshold": 1
+  },
+  "classfeatures:mRvyq7G0rqRP1EAr": {
+    "name": "Wellspring Magic",
+    "source_hash": "5a529b36355561a856f3b940e4af25c6074a4979422e03bc59a264562b104493",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "withdrawal"
+        },
+        "text": "Reduce slots at each rank by one. Learn spells normally.",
+        "slot_rank": {
+          "kind": "each_available"
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        }
+      },
+      {
+        "change": {
+          "kind": "withdrawal"
+        },
+        "text": "Reduce class cantrips by one.",
+        "slot_rank": {
+          "kind": "cantrip"
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        }
+      }
+    ]
   },
   "classfeatures:mZwD2brwXlyR9RAR": {
     "name": "Infinite Mind",
@@ -6566,13 +6808,118 @@
     ],
     "threshold": 1
   },
+  "familiar-abilities:ReIgBsaM95BTvHpN": {
+    "name": "Medic",
+    "source_hash": "98d9c428265f8560f5a4d9b786dce047b25571d85e45b76e291ca2635186c979",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:rfZpqmj0AIIdkVIs"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "medic"
+      }
+    ],
+    "threshold": 1,
+    "requirement": "Requires rank-3 spell slots. Your familiar can cast only the one-action version, only on you."
+  },
+  "familiar-abilities:Xanjwv4YU0CBnsMw": {
+    "name": "Spell Battery",
+    "source_hash": "c8a52f0c3083d55fa57497669891c8ee5d9549506b3a9d5cb524a4fc57034050",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Gain one slot at least 3 ranks below your highest slot. Requires rank-4 slots.",
+        "slot_rank": {
+          "kind": "highest",
+          "offset": 3
+        },
+        "limit": {
+          "kind": "at_most"
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        }
+      }
+    ]
+  },
+  "familiar-abilities:rs4Awf4k1e0Mj797": {
+    "name": "Cantrip Connection",
+    "source_hash": "038afcbbe7805d4d82bbcebbf921a274a4a62013c8bc1d5f38a3c0d5f09ac36b",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "preparation"
+        },
+        "text": "If you prepare cantrips, prepare one additional cantrip.",
+        "slot_rank": {
+          "kind": "cantrip"
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        }
+      },
+      {
+        "change": {
+          "kind": "repertoire"
+        },
+        "text": "If you have a repertoire, add a cantrip when you select this ability. You may change it only through retraining.",
+        "learned_rank": {
+          "kind": "cantrip"
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "retraining_only"
+        }
+      }
+    ]
+  },
   "feats-srd:0PcVi7eav6PMLOPl": {
     "name": "Restorative Channel",
     "source_hash": "ba4f0705039227ff431cd508ade067dcb1091e781c20b90426a6a9c86bb72107",
     "kind": "channel",
     "class_name": "Cleric",
     "tradition": "divine",
-    "mode": "prepared"
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:SUKaxVZW2TlM8lu0",
+      "spells-srd:EfFMLVbmkBWmzoLF",
+      "spells-srd:Et8RSCLx8w7uOLvo",
+      "spells-srd:BCuHKrDeJ4eq53M6"
+    ],
+    "printed_ranks": [
+      2,
+      2,
+      2,
+      2
+    ],
+    "roles": [
+      {
+        "kind": "channel"
+      },
+      {
+        "kind": "channel"
+      },
+      {
+        "kind": "channel"
+      },
+      {
+        "kind": "channel"
+      }
+    ],
+    "threshold": 8
   },
   "feats-srd:0RB3f3J7gOEv3fni": {
     "name": "Expert Bard Spellcasting",
@@ -6596,7 +6943,8 @@
       "phase": "master",
       "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
       "restriction": "Add spells of the new rank or lower to your dirge.",
-      "linked": true
+      "linked": true,
+      "lower": true
     }
   },
   "feats-srd:1Yo3FD5HKJpGbQFD": {
@@ -6666,6 +7014,303 @@
       "linked": true
     }
   },
+  "feats-srd:2e2Rv6SN3D2nX5M2": {
+    "name": "Manifold Conduit",
+    "source_hash": "533dda4de02761d03585c44674a3a9d237f48fd53f46054d1ff12df28ff74ff9",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:Vg4K3dTDswNQf4Bx"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 12
+  },
+  "feats-srd:2leK1eGVcIBTmx6J": {
+    "name": "Unseen Passage",
+    "source_hash": "4fd2058d089dbb54f15f8141644cde156704dee831d7b14b7749e4abb662d931",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:zlnXpME1T2uvn8Lr"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 8,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:3X8BkDZEDWp90U4u": {
+    "name": "Ancestor's Transformation",
+    "source_hash": "6186d8ee68448792df4ea23da697d2cff667b0c6f5c224375ae7ad22a406367a",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:NzXpEzcZAjuDTZjK"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:3omfgwa6waDNj0Eg": {
+    "name": "Animal Soul Siblings",
+    "source_hash": "f31f2226ba98d9d67a8044c713b4c501ac02b395b3ec01ca68a1f20037387e8f",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:BBvV7qoXGdw09q1C"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      2
+    ]
+  },
+  "feats-srd:3tm0TzyjO1I378fw": {
+    "name": "Conscious Spell Specialization",
+    "source_hash": "a804a085b872a82fdfe912ed94be0902afe2ec22da7fb1e14eeb8488dfd56da7",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "One additional rank-1 slot for a conscious mind spell.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "level": null,
+        "limit": {
+          "kind": "mind_only"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "One additional rank-2 slot for a conscious mind spell.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "level": null,
+        "limit": {
+          "kind": "mind_only"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "One additional rank-3 slot for a conscious mind spell.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "level": null,
+        "limit": {
+          "kind": "mind_only"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "One additional rank-4 slot for a conscious mind spell.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "level": null,
+        "limit": {
+          "kind": "mind_only"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "One additional rank-5 slot for a conscious mind spell.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "level": 18,
+        "limit": {
+          "kind": "mind_only"
+        }
+      }
+    ]
+  },
+  "feats-srd:3yLdRzh16sT8RgFV": {
+    "name": "Wheedle and Jig",
+    "source_hash": "cad11059abe1da9c033d001833a7b5dc9dcd866dfdb30789caa48c3bf292064f",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:IihxWhRfpsBgQ5jS"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      3
+    ]
+  },
+  "feats-srd:4Bum44iMs6tQz90v": {
+    "name": "Waking Dream",
+    "source_hash": "10be448a345e005b101476893b9f8185daa913398522cded98c151f64d211724",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:OmhnoYOzFhrp6rXv"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 8
+  },
+  "feats-srd:4E4121lbfWgxui4y": {
+    "name": "Song of the Fallen",
+    "source_hash": "c85166b427d1cb255a0ef86e8ebfcdf82bd36e1f69e6d97cb8a2596635563302",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:IGXGs9PlqUCvODcH"
+    ],
+    "printed_ranks": [
+      10
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 20
+  },
+  "feats-srd:4HZTLPKPteEFsa7n": {
+    "name": "Esoteric Polymath",
+    "source_hash": "45aec509a08cd7a06ab31618f90007359cf36b58242ee477b5e50796369393c1",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "book"
+        },
+        "text": "Copy your entire repertoire to an occult spellbook. Learn additional spells through Occultism.",
+        "pool": {
+          "kind": "known"
+        }
+      },
+      {
+        "change": {
+          "kind": "signature"
+        },
+        "text": "Choose one spell from your occult book. If the spell is already in your repertoire, it becomes a signature spell for the day.",
+        "trigger": {
+          "kind": "daily_preparations"
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "known_version"
+        }
+      },
+      {
+        "change": {
+          "kind": "repertoire"
+        },
+        "text": "Choose one spell from your occult book. Otherwise add it to your repertoire until your next daily preparations.",
+        "trigger": {
+          "kind": "daily_preparations"
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "missing_version"
+        }
+      }
+    ]
+  },
+  "feats-srd:4YeHOPzo3zOhZQCh": {
+    "name": "Mantis Form",
+    "source_hash": "5ac4bae024e52e796d3a1f12076df85055ec5278ed7cbef6477b6f320a3e8776",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:bKDsmKVosexwJ80i"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 8
+  },
   "feats-srd:4jl3w1ojlsnYVNZs": {
     "name": "Master Red Mantis Magic",
     "source_hash": "1c570378ae79d905e279aad63edb2d065b8c63fa9553a6dcf0ce2bb54f5b0b60",
@@ -6701,7 +7346,8 @@
       "phase": "basic",
       "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
       "restriction": "If you lack spell slots, choose a cantrip requiring a spell attack. Existing spellcasting uses its own tradition.",
-      "linked": true
+      "linked": true,
+      "attack": true
     }
   },
   "feats-srd:5NWZct5OvSiVvMn8": {
@@ -6772,6 +7418,23 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "feats-srd:61O9rBu1K0sfBfLT": {
+    "name": "Necrotic Bomber",
+    "source_hash": "ccc1b4cd69ba61bc91ee729eac1813ca5c29279a57c7ca907630ef656190ae8a",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:cg1l2AxBenLU6JFE"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
+  },
   "feats-srd:6RjilN93bgy34y3H": {
     "name": "Basic Red Mantis Magic",
     "source_hash": "ae5f38d8d0214fbc414c2f060e19a8ce5a76b1273097cb5f1329affd78d5b853",
@@ -6808,7 +7471,8 @@
       "phase": "master",
       "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
       "restriction": "If you lack spell slots, choose a cantrip requiring a spell attack. Existing spellcasting uses its own tradition.",
-      "linked": true
+      "linked": true,
+      "attack": true
     }
   },
   "feats-srd:6qNRVKwbnX381jVj": {
@@ -6828,6 +7492,73 @@
       "supplier": "feats-srd:gtHTr77BkK4CckEH",
       "linked": true
     }
+  },
+  "feats-srd:7fU6e3HIT4NvwLYa": {
+    "name": "Halcyon Speaker Dedication",
+    "source_hash": "227167e1c500a6f443ad903cb19df78976e7d3030106e50fb7df9e8c4a5f6938",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "Choose two common halcyon cantrips.",
+        "learned_rank": {
+          "kind": "cantrip"
+        },
+        "limit": {
+          "kind": "halcyon"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "Choose two rank-1 halcyon spells.",
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "limit": {
+          "kind": "halcyon"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Gain a rank-1 halcyon slot.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "halcyon"
+        }
+      }
+    ]
   },
   "feats-srd:7ycF0fgSw1ovUPit": {
     "name": "Basic Oracle Spellcasting",
@@ -6862,8 +7593,72 @@
       "phase": "basic",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
       "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
-      "linked": false
+      "linked": false,
+      "cold": true
     }
+  },
+  "feats-srd:93vQcuKBESXUKoH5": {
+    "name": "Killing Stone",
+    "source_hash": "554c6aaf4242af281e3830b4d968b2663d842117cb144ccc519cd971e0899fdf",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:MlpbeZ61Euhl0d60"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:9UD7TwyMIjbUun6U": {
+    "name": "Wooden Mantle",
+    "source_hash": "aa20dd398edce274626bebd329909ab3c7ad6c8bed3575bb5dd6d856205fce13",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:3526YUgCvB5ZsKuX"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:9mpjAbkfQD59RIpn": {
+    "name": "Fit for the Role",
+    "source_hash": "72d94da9c10159fc45280f0ae213983a3974403ce24fc66be915c2fe619f4c78",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:i35dpZFI7jZcRoBo"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 14,
+    "ranks": [
+      7
+    ]
   },
   "feats-srd:9oLtfp28J5DQfiIS": {
     "name": "Prolific Prophet Spellcasting",
@@ -6903,7 +7698,8 @@
       "phase": "master",
       "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
       "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
-      "linked": true
+      "linked": true,
+      "lower": true
     }
   },
   "feats-srd:AvfswILmh3BwNbyR": {
@@ -6949,6 +7745,48 @@
       "linked": true
     }
   },
+  "feats-srd:BS6UoGLyJ12xVD9P": {
+    "name": "Greater than the Sum",
+    "source_hash": "9a63c29bd432675cae46dc8d4644188720d5c94c3e30483a783503d555f1783c",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:wzctak6BxOW8xvFV"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      6
+    ]
+  },
+  "feats-srd:Bf5rqe6tJyR6GoS3": {
+    "name": "More Real Than Real",
+    "source_hash": "4cb28dfabec39bb301451fdabf9f028cc4e6ce10f638d5cda95519124d850635",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:6s0UW4bujggma9TC"
+    ],
+    "printed_ranks": [
+      10
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 20,
+    "ranks": [
+      10
+    ]
+  },
   "feats-srd:C2PmqTxQgWGTHluf": {
     "name": "Studious Adept",
     "source_hash": "f1de691417b11f443d064401b3e8480fbe3169813533c57f4379987bf33042a5",
@@ -6962,11 +7800,177 @@
       2
     ]
   },
+  "feats-srd:C4m59yjuDmZLnTqu": {
+    "name": "Shadow Illusion",
+    "source_hash": "64bf30c9f1058332ae68bf5248d0a410147e2e7c75179a354740674251c9214d",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:EOWh6VVcSjB3WPjX"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 12
+  },
+  "feats-srd:CNljtxbhWMEGrHVr": {
+    "name": "Icy Influence",
+    "source_hash": "64a3580b3050fb9de332f8b8d100a8afa307818f2055209ad6e57c36b86fbb89",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:IxhGEKl63R4QBvkj"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:CXC2aNz4ir4VFtn2": {
+    "name": "Shielding Formation",
+    "source_hash": "b55a297b7ea2ee16e4ce8849c520ad374ed691e29e919342b4926a2bca3015b4",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:6QEWTuCKRQQTyoeS"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 8
+  },
+  "feats-srd:Ce5xvrkgh9eyOJLL": {
+    "name": "Transcend the Azimuth",
+    "source_hash": "a878b1c4e8824c539d7bb1b8e1d7867f2ff51f1a4d932c1da49029b9613f9b1d",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:IHUs4qn27RrdFQ5Y"
+    ],
+    "printed_ranks": [
+      7
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      7
+    ]
+  },
+  "feats-srd:Ckglzh4dXcGWPNS3": {
+    "name": "Beastmaster's Trance",
+    "source_hash": "d506178b4a3a77b274405d54127734f646b33c92f939ef774d757d0f562ffce9",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:5WM3WjshXgrkVCg6"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 6
+  },
+  "feats-srd:ClVSyZxWk5L5KVLd": {
+    "name": "Aberration Kinship",
+    "source_hash": "6fff487b58926c30c4860f739609a61672432894f943d2bee628c53841353d9b",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:D442XMADp01qJ7Cs"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      1
+    ]
+  },
+  "feats-srd:DFtbxytrOrmkQRfm": {
+    "name": "Steal the Sky",
+    "source_hash": "cf372d4f425bb59f48186ddd4f3f680959ad6bd82ed45135dc076e43f984dc74",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:zoY0fQYTF1NzezTg"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 10
+  },
   "feats-srd:DwU6CmK4KsH8A3hu": {
     "name": "Arcane Breadth",
     "kind": "prepared_archetype",
     "source_hash": "4d92cc4763c33e3addb22251f942239adf52c4512bb514239ebc428cad520bbd",
     "threshold": 8
+  },
+  "feats-srd:EGtuOZ3E9y0qZ1oJ": {
+    "name": "Familiar Form",
+    "source_hash": "6f8a13fadc23bb3c3612794abe5048038dce83a969a6a5c9e721a183c2d17b8b",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:CHZQJg7O7991Vl4m"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 8
+  },
+  "feats-srd:Ea6Z5cxeBCCtPD5R": {
+    "name": "Ranger's Bramble",
+    "source_hash": "32ffdfb3e443ff6ed0e36e8e90f4f3efc7336d7ef512089542c89459ed600c75",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:KktHf7zIAWOr499h"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 6
   },
   "feats-srd:EcyPTxSwtdqrOtxY": {
     "name": "Bloodrager Dedication",
@@ -6984,8 +7988,51 @@
       "phase": "entry",
       "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
       "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
-      "cantrips": 2
+      "cantrips": 2,
+      "common_only": true
     }
+  },
+  "feats-srd:Eo8YhsaxIA2KxxW2": {
+    "name": "The Devil Inside",
+    "source_hash": "5833df07c8c6cad8f6d646158c9b9d67564b2515d9e26f350f122a3a8cda1cd8",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:dR53f0p15EW7D0xC"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 12,
+    "ranks": [
+      6
+    ]
+  },
+  "feats-srd:Eoy0zhpf8tYrTHN4": {
+    "name": "Shory Aeromancer",
+    "source_hash": "6c38c3acd90844f725b13b2e0e80f9dfe8432b6bae13c5c5e4e5250d50aaf3bf",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:A2JfEKe6BZcTG1S8"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      4
+    ]
   },
   "feats-srd:EwXyc7vjIDpIDtc2": {
     "name": "Basic Necromancer Spellcasting",
@@ -7002,8 +8049,30 @@
       "phase": "basic",
       "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
       "restriction": "Add spells of the new rank or lower to your dirge.",
-      "linked": true
+      "linked": true,
+      "lower": true
     }
+  },
+  "feats-srd:F7Ao9p17ocf3JVvy": {
+    "name": "Shadow Power",
+    "source_hash": "30b2815ba5829b6c8222380d4b3c7482231000c51bd824bfd01428f3f2c23e94",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:IqJ9URobmJ9L9UBG"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 14,
+    "ranks": [
+      5
+    ]
   },
   "feats-srd:FCzfh8QHMo7QJpAM": {
     "name": "Spellbook Prodigy",
@@ -7013,6 +8082,61 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "feats-srd:FhxkU6OftQeecpQW": {
+    "name": "Heal Companion",
+    "source_hash": "1dc5ca16f718294f0c35c166f52ac211a9e857b541bf546bda62fb2fac4f27e1",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:KIV2LqzS5KtqOItV"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 1
+  },
+  "feats-srd:FjuuX0vUWlYchRNM": {
+    "name": "Fortissimo Composition",
+    "source_hash": "112d48c699982c26bd313ad47c665a1eead9ff42ee132fcdf214dcdd1f357205",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:kF0rs9mCPvJGfAZE"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 8
+  },
+  "feats-srd:FqZKSSBU7M4zhsXM": {
+    "name": "Resist Ruin",
+    "source_hash": "f8a7ebf54293b2a499192ab027bd6c0d86139d0ac26a8933abe8f27ebe1e6073",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:8ViwItUgwT4lOvvb"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
   },
   "feats-srd:FtO8DjjMLBtWiRhZ": {
     "name": "Expert Oracle Spellcasting",
@@ -7032,6 +8156,23 @@
       "linked": true
     }
   },
+  "feats-srd:G43fiFtxFR24CWRs": {
+    "name": "Magic Warrior Aspect",
+    "source_hash": "e6c33a0de94f8e2e7bbbdc270599bb86ddefa3fcdd81eeb1864f889bee9b8c2b",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:b6UnLNikoq2Std1f"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
+  },
   "feats-srd:GChkYVGsDVimNB40": {
     "name": "Infernal Pactbreaker Dedication",
     "source_hash": "cfef37cdd91c89491dfa26ec5080684bfe07eb3ff8d46f640f74438997985ad8",
@@ -7050,6 +8191,44 @@
       "cantrips": 4
     }
   },
+  "feats-srd:GGlpvu7i24ZXXkmX": {
+    "name": "Tranquil Sanctuary",
+    "source_hash": "1a187a8094119141253c605478b3a56a02fc1fe38eedafd683ab5ebfb5a2f225",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:8xRzLhwGL7Dgy3EZ"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
+  },
+  "feats-srd:GTKzA1rfUtQwxvgz": {
+    "name": "Spirit of the Beast",
+    "source_hash": "a35466d2e2f8d670ec68056f2598036a580c48aabeaa70b6951ef609838453eb",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:wgAsL86ji5hulh7x"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
+  },
   "feats-srd:GoFebeHcKrYfLhRj": {
     "name": "Expert Necromancer Spellcasting",
     "source_hash": "dc1bac3e6fd706e7108cba3f622d29b24a066fee0849867481e646860583d427",
@@ -7065,8 +8244,115 @@
       "phase": "expert",
       "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
       "restriction": "Add spells of the new rank or lower to your dirge.",
-      "linked": true
+      "linked": true,
+      "lower": true
     }
+  },
+  "feats-srd:HCxmS8QGHL5O7LUf": {
+    "name": "Offensive Analysis",
+    "source_hash": "62b9cc154aca552b010259b2e9056bd934e6c9b074d15c5312cb940e57135a86",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:Gb7SeieEvd0pL2Eh"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
+  },
+  "feats-srd:HgBksiMTUibPK36M": {
+    "name": "Halcyon Spellcasting Initiate",
+    "source_hash": "d8b4b91c10fa1b8ab4c403f434486315654d0d759f5f7521604ad8f5b35bff19",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "Choose two rank-2 halcyon spells.",
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "limit": {
+          "kind": "halcyon"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Gain a rank-2 halcyon slot.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "halcyon"
+        }
+      },
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "Choose two rank-3 halcyon spells.",
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "limit": {
+          "kind": "halcyon"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Gain a rank-3 halcyon slot.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "halcyon"
+        }
+      }
+    ]
   },
   "feats-srd:I2DGiMcof703Cnjc": {
     "name": "Cantrip Casting",
@@ -7127,8 +8413,72 @@
       "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
       "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
       "linked": true,
-      "extra_slots": true
+      "extra_slots": true,
+      "common_only": true
     }
+  },
+  "feats-srd:IyFz7kVF8wzPdrfJ": {
+    "name": "Unfettering Prankster",
+    "source_hash": "8635918eedf003b824e9a1ce8034706192337b2866248c38534b02b34fcf6c6f",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:bVtkBJvGLP69qVGI"
+    ],
+    "printed_ranks": [
+      7
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      7
+    ]
+  },
+  "feats-srd:JBjRGWVtVaxLckfH": {
+    "name": "Mentor of Legends",
+    "source_hash": "ab864c355a20fb9a32a366ebb0a533e9e335d83c33d77caeea15b124a140a104",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:KqvqNAfGIE5a9wSv"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:JQ5djMcP4YoNDbmY": {
+    "name": "Prey Disguise",
+    "source_hash": "041a47ab9016e34184476739fc2b7615bf8fd4919802853f1c6220369b350fac",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:i35dpZFI7jZcRoBo"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
   },
   "feats-srd:JmHHdGC1p53BBedu": {
     "name": "Expert Magus Spellcasting",
@@ -7145,8 +8495,118 @@
       "phase": "expert",
       "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
       "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
-      "linked": true
+      "linked": true,
+      "lower": true
     }
+  },
+  "feats-srd:Ju03TtaUBaaJ0Yq7": {
+    "name": "Moment of Apotheosis",
+    "source_hash": "e877e214cfec809d057d6ba991934b697a2536e6925d677872f1f583a1c17852",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:ckUOoqOM7Kg7VqxB"
+    ],
+    "printed_ranks": [
+      10
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 20,
+    "ranks": [
+      10
+    ]
+  },
+  "feats-srd:K3TasgeZLJQ84qtZ": {
+    "name": "Primal Evolution",
+    "source_hash": "afa8cced9fad6a23bafa004039d2a86b655c5b0da130098d9cb88c39e1845786",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:4YnON9JHYqtLzccu",
+      "spells-srd:jSRAyd57kd4WZ4yE"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "restricted_cast"
+      },
+      {
+        "kind": "restricted_cast"
+      }
+    ],
+    "threshold": 4,
+    "effects": [
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "One additional slot of your highest rank for Summon Animal or Summon Plant or Fungus, even outside your repertoire.",
+        "slot_rank": {
+          "kind": "highest",
+          "offset": 0
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "restricted_cast"
+        }
+      }
+    ]
+  },
+  "feats-srd:K9SpdinLWc7YRVHP": {
+    "name": "Captivating Intensity",
+    "source_hash": "56a393a461adb660f4e2a847629d84b3deba8ee6f2200b366947f9809a20c458",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "casting"
+        },
+        "text": "One additional daily use of each Captivator innate spell except the two highest-ranked spells.",
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "exclude_highest",
+          "count": 2
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        }
+      }
+    ]
+  },
+  "feats-srd:KeE8Ky38dCX8XaTg": {
+    "name": "Tree's Ward",
+    "source_hash": "1f88273fa33ef4f445298a84a3744c752e0d3d174639d57f7a54b1af9e8c8811",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:K9gI08enGtmih5X1"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
   },
   "feats-srd:L1gD3VMD5X9JNJzE": {
     "name": "Beast Gunner Dedication",
@@ -7175,6 +8635,91 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "feats-srd:LDv6RVuDXJ9nOfhj": {
+    "name": "Halcyon Spellcasting Adept",
+    "source_hash": "ea76c420fceb22aeca70d2acbfa34b4923588dce81efda0953c8f24e614941ff",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "Choose two rank-4 halcyon spells.",
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "limit": {
+          "kind": "halcyon"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Gain a rank-4 halcyon slot.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "halcyon"
+        }
+      },
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "Choose two rank-5 halcyon spells.",
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "limit": {
+          "kind": "halcyon"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Gain a rank-5 halcyon slot.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "halcyon"
+        }
+      }
+    ]
+  },
   "feats-srd:LLhVVhDPv9Z8Kd1k": {
     "name": "Surging Blood Magic",
     "source_hash": "ffca15e5ff0461132729c1ddce0514155ae4f21ba117a403ad3b4c24ce5278b8",
@@ -7191,8 +8736,93 @@
       "phase": "expert",
       "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
       "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
-      "linked": true
+      "linked": true,
+      "common_only": true
     }
+  },
+  "feats-srd:LQ5YW01UD9hGKk0l": {
+    "name": "Corpse Tender's Font",
+    "source_hash": "d3ac37a24d7687953b5b2d798c71289da16f94bed7fa100b4f6dd5d70774f44f",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:wdA52JJnsuQWeyqz"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 4,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:LRBzEzpS19z3Eghd": {
+    "name": "Sense Thoughts",
+    "source_hash": "24bd4f31b840975daee4669111d20b3086feb981dca2382939193ae76c501bb9",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:KHnhPHL4x1AQHfbC"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      3
+    ]
+  },
+  "feats-srd:LgPi9WuhnEScqBMb": {
+    "name": "Devastating Beauty",
+    "source_hash": "ca59ddd3a151b15476974bd6befca0528f1b0b53dffca9dad26acea02982c875",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:O6VQC1Bs4aSYDa6R"
+    ],
+    "printed_ranks": [
+      7
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      7
+    ]
+  },
+  "feats-srd:M8pDuRo6tO0Kok9z": {
+    "name": "Secret Eyes",
+    "source_hash": "3289945712d1d3e1420dfc81e21f4146c7d3a45f9ea1840c841ee4deb30ccb74",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:Ek5XI0aEdZhBgm21"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
   },
   "feats-srd:NAgaDfwUSjPAon4o": {
     "name": "Master Spellcasting",
@@ -7215,12 +8845,68 @@
       "linked": true
     }
   },
+  "feats-srd:NPVi1iPfY1GpiC8A": {
+    "name": "Stone Soul Siblings",
+    "source_hash": "5f2d892c16cf2a3c743eec1947b636731d987fba39ae3422e180f119b17a9bec",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:YIMampGpij4Y30yE"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
   "feats-srd:NSyzjkDdQU2A75mX": {
     "name": "Basic Bard Spellcasting",
     "kind": "spontaneous_archetype",
     "source_hash": "e88c7699ffcc4286072ecf768588ac5f6c5ec7a75ef24b504597ef043b941ad4",
     "threshold": 4,
     "supplier": "feats-srd:NSyzjkDdQU2A75mX"
+  },
+  "feats-srd:NrCloSukzSUCprsM": {
+    "name": "Blessed Sacrifice",
+    "source_hash": "f3031db84701f01298f29ac728bef0d9df330de964e23301e17361f1bc8f333b",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:rQYob0QMJ0I1U2sU"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
+  },
+  "feats-srd:NrZt98r47sPSQ06j": {
+    "name": "Crystal Ward Spells",
+    "source_hash": "e2b1a1a092f48e9f6366b0ca8c54e92d5989da6879443344b0a9a0c9da4bf777",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:57ulIxg3Of2wCbEh"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
   },
   "feats-srd:OGCb4N1RL0w6JkR8": {
     "name": "Prophet of Kalistrade Dedication",
@@ -7291,6 +8977,45 @@
       "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
       "cantrips": 0
     }
+  },
+  "feats-srd:OljNnAAEwvD7qDOt": {
+    "name": "Mana Detonation",
+    "source_hash": "e5e6746e5c52181179b4187a71ceed8fa16401a7baccce1e6d4443d491db4703",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:KY2xyMavZHAoG69D"
+    ],
+    "printed_ranks": [
+      9
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 18
+  },
+  "feats-srd:P19AnciwNcSqxU7z": {
+    "name": "Distant Cackle",
+    "source_hash": "2297f9505b26315eb9448d5654d69239ee6e456c4e4685a379bb95fe2fcb13e2",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:yV7Ouzaoe7DHLESI"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
   },
   "feats-srd:PLTOCEAvqBS05pZu": {
     "name": "Expert Cleric Spellcasting",
@@ -7395,6 +9120,44 @@
       "linked": true
     }
   },
+  "feats-srd:Q7eH9GK8HL21DKMa": {
+    "name": "Miraculous Medic",
+    "source_hash": "a69e4852f8732d45ef2b11365a40099587aa61ce072a398e38d0474e5c1e4536",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:Hnc7eGi7vyZenAIm"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:QRnlCBpFkzqP1rBJ": {
+    "name": "Wildspell Dedication",
+    "source_hash": "f75ab492705de39daaddb5eca16a7b197d2eba42cd9592271cc320d3c4e70cc1",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:XIgvCPaSy5WXStVD"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 12
+  },
   "feats-srd:QRqs9NIWeh0ONRSP": {
     "name": "Rising Blood Magic",
     "source_hash": "c1be12077b50561a1f050d5f2d70924f7430eaedb62cc2417397a9e8e8c32369",
@@ -7411,7 +9174,8 @@
       "phase": "basic",
       "supplier": "feats-srd:QRqs9NIWeh0ONRSP",
       "restriction": "At least one of the two starting cantrips must require a spell attack roll. New ranks grant common spells only.",
-      "linked": true
+      "linked": true,
+      "common_only": true
     }
   },
   "feats-srd:QxsVOQ9lD2hMaVFu": {
@@ -7453,6 +9217,27 @@
       "cantrips": 4
     }
   },
+  "feats-srd:RFXzsfEgz7WbDCQO": {
+    "name": "Unhampered Passage",
+    "source_hash": "68eff1a4a1f21f25aa09ac99e3bbb8f898546ca14a45c73f23e5c0511dfb5fb1",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:aqRYNoSvxsVfqglH"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      4
+    ]
+  },
   "feats-srd:RJmnFuaGLXfhX3It": {
     "name": "Expert Psychic Spellcasting",
     "source_hash": "16aeba9fb2c5f7c1e9d07ef2954e891d4a9982fe062efa00b7de26e636d5186c",
@@ -7471,12 +9256,98 @@
       "linked": true
     }
   },
+  "feats-srd:RLWbx2itF1jmW0OL": {
+    "name": "Shadow Reservoir",
+    "source_hash": "a2b5dfdb6ed867f3342d9159d0818e2c98ddd45932122d739f863c337432e988",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "casting"
+        },
+        "text": "Choose one casting source. Store one accessible spell requiring an attack or save at each rank at least two below its highest. Use a matching slot, replacing its preparation.",
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "reservoir"
+        },
+        "learned_rank": {
+          "kind": "highest",
+          "offset": 2
+        },
+        "slot_rank": {
+          "kind": "same_as_replaced"
+        }
+      }
+    ]
+  },
+  "feats-srd:RTxPL1reRcJhhYeG": {
+    "name": "Analyze Information",
+    "source_hash": "21e47b0f0d879be0d7aeacb04602085522080b6c1091f07597fdefe88c98d96b",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:ZYoC630tNGutgbE0"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      3
+    ]
+  },
   "feats-srd:SHUfHzElHZPXJFiP": {
     "name": "Basic Wizard Spellcasting",
     "kind": "prepared_archetype",
     "source_hash": "4109283b26a99d482313e49939acf2212ce0827cc4bdf811cfc2b4dbadbdea19",
     "threshold": 4,
     "supplier": "feats-srd:SHUfHzElHZPXJFiP"
+  },
+  "feats-srd:SInV0npOgmsTBJVt": {
+    "name": "Venomous Touch",
+    "source_hash": "822592762cc733782af41508979d08c6d3fcf73389d59c67de3b1ea4ab59c673",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:ayRXv0wQH00TTNZe"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 12,
+    "ranks": [
+      6
+    ]
+  },
+  "feats-srd:SrTb0JpENFZ0i0mO": {
+    "name": "Immortal Lightness",
+    "source_hash": "f4ff660fe6ce4e6d1ace39d4b056aeb50347551e26795fa2edd1b2901f77e637",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:UGJzJRJDoonfWqqI"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
   },
   "feats-srd:SwzPqEsLzZpNufvm": {
     "name": "Summoner Dedication",
@@ -7500,6 +9371,61 @@
       "cantrips": 0
     }
   },
+  "feats-srd:ThqMksZRxNB18ivs": {
+    "name": "Advanced Targeting System",
+    "source_hash": "e101e7da447e0ba64404446cc496648e758038eb4b5713e28404415d3bbad455",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:Gb7SeieEvd0pL2Eh"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
+  },
+  "feats-srd:Tr2SnOE2WqFIIWIK": {
+    "name": "Enlarge Companion",
+    "source_hash": "076abc95b91a0e7a068d3af0959518ff0108732fd23131b83922095ae5abd7a7",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:8rj45fKzCFcB0fxs"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 8
+  },
+  "feats-srd:TszXKspPffCzCD0X": {
+    "name": "Disciple of Shade",
+    "source_hash": "8693eac2b4e70fc926ff8f97d0fda8a0272641221209a5f167014db4d439f779",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:YQWq1DZuLRk32M3h"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 6
+  },
   "feats-srd:Tt6WVxyR4YjmvZLO": {
     "name": "Necromancer Dedication",
     "source_hash": "03a5cd4e0c18be96442a12427b6cb5692c931be0fef19b97f567255212640469",
@@ -7515,7 +9441,8 @@
       "phase": "entry",
       "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
       "restriction": "Add spells of the new rank or lower to your dirge.",
-      "cantrips": 4
+      "cantrips": 4,
+      "lower": true
     }
   },
   "feats-srd:TxKWgxor49xntDlU": {
@@ -7533,7 +9460,8 @@
       "phase": "entry",
       "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
       "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
-      "cantrips": 4
+      "cantrips": 4,
+      "lower": true
     }
   },
   "feats-srd:UfuYHdozZD586RWd": {
@@ -7556,6 +9484,47 @@
       "selector": "bloodline",
       "restriction": "Your bloodline determines the tradition and can supply additional choices."
     }
+  },
+  "feats-srd:UqA9GdO2pGQwg9cd": {
+    "name": "Flexible Halcyon Spellcasting",
+    "source_hash": "e79be455a77070d4e61570d157085eddd7975f71e87691e430963ad310bef7f1",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "One additional halcyon slot per rank below the highest.",
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "exclude_highest",
+          "count": 1
+        },
+        "slot_rank": {
+          "kind": "each_available"
+        }
+      },
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "One additional common halcyon spell per rank below the highest, excluding cantrips.",
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "exclude_highest",
+          "count": 1
+        },
+        "slot_rank": {
+          "kind": "each_available"
+        }
+      }
+    ]
   },
   "feats-srd:UrFeYPLjbWNYMpYA": {
     "name": "Expert Animist Spellcasting",
@@ -7599,6 +9568,27 @@
     "tradition": "occult",
     "mode": "repertoire"
   },
+  "feats-srd:VbHuOvF1MM9ls6Tg": {
+    "name": "Favor of Heaven",
+    "source_hash": "f04a632c32b437c74543e0774a22f02fd1f85973b0c629fe00ee549dd78ad4fb",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:PHVHBbdHeQRfjLmE"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      6
+    ]
+  },
   "feats-srd:WAx7RABHDvVVcRI8": {
     "name": "Split Slot",
     "kind": "split",
@@ -7625,6 +9615,61 @@
       "linked": false
     }
   },
+  "feats-srd:WfbmFsRxbVyzMmCz": {
+    "name": "Magical Understudy",
+    "source_hash": "6f5f583db6c6ae55656a96e15b14d5ea84677f369f24da1c63ef4de1b7a86d67",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon learns two innate cantrips of its tradition.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "cantrip"
+        },
+        "cast_rank": {
+          "kind": "half_level_up"
+        },
+        "limit": {
+          "kind": "at_will"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      }
+    ]
+  },
+  "feats-srd:WlVPcOUu1GfbRSZy": {
+    "name": "Fearsome Form",
+    "source_hash": "eb87101bc54531b8f10ee409b28c12b7420d97bc7366d91385c2dc52828c8d7e",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:O6VQC1Bs4aSYDa6R"
+    ],
+    "printed_ranks": [
+      7
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      7
+    ]
+  },
   "feats-srd:WqAgDITfHmh1uGSm": {
     "name": "Master Rivethun Spellcasting",
     "source_hash": "fddd3994051a1cf46a505a195cd3c05ed34caf226ca22f8d2257af9d004c0878",
@@ -7642,6 +9687,27 @@
       "restriction": "Your bonded apparition can supply additional options.",
       "linked": true
     }
+  },
+  "feats-srd:Wu6refn3bqI1vYvi": {
+    "name": "Secrets of the Past",
+    "source_hash": "a48b5d5f32cf86b29e4731116e09f797118f4cc0cdb9b69805ceb7f0b246601e",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:ZYoC630tNGutgbE0"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      3
+    ]
   },
   "feats-srd:Wz0LLKjEi8GfKloV": {
     "name": "Patron's Breadth",
@@ -7682,6 +9748,41 @@
       "linked": true
     }
   },
+  "feats-srd:X9tKWtQrAcmn26Nv": {
+    "name": "Adapted Cantrip",
+    "source_hash": "6253fc9556bca0e9b45e934f2af94bde9640685b27d9b16f72db31f9bfa163b8",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "preparation"
+        },
+        "text": "You may prepare the cantrip chosen from another tradition using your own tradition.",
+        "learned_rank": {
+          "kind": "cantrip"
+        },
+        "limit": {
+          "kind": "other_tradition"
+        }
+      },
+      {
+        "change": {
+          "kind": "swap"
+        },
+        "text": "If you use a repertoire, replace one cantrip with that same off-list choice.",
+        "learned_rank": {
+          "kind": "cantrip"
+        },
+        "limit": {
+          "kind": "other_tradition"
+        },
+        "amount": {
+          "kind": "replace",
+          "count": 1
+        }
+      }
+    ]
+  },
   "feats-srd:XRIWWrXfghsQce4S": {
     "name": "Divine Breadth",
     "source_hash": "d6c2c754249c3ff648eaafa41d4e1eac6ef2b3f7742a3eb98c7397092f0ccf44",
@@ -7698,6 +9799,44 @@
       "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font."
     }
   },
+  "feats-srd:XdicxD5jMJ8JSVqk": {
+    "name": "Siphon Torment",
+    "source_hash": "e267c5a922379d46ac26551284524bb42f3f692b62090c412bc53085af429bd4",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:5OcZ3HBkrRFhSWCz"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      3
+    ]
+  },
+  "feats-srd:Y4gYfrxjSir2Enui": {
+    "name": "Perfect Strike",
+    "source_hash": "6e8a0aef9ea940117e0479c6cf37d3643a77b13d19adbdecf24985a2f86b1d36",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:GQopUYTuhmtb7WMG"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
+  },
   "feats-srd:YMrcnO2l3mA71ohM": {
     "name": "Frozen Breadth",
     "source_hash": "f7f7c95d653f6a873b4cbfd52fb063e7279dfdc42ad632a96f5e46418afc268f",
@@ -7712,8 +9851,25 @@
       ],
       "phase": "breadth",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
-      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify."
+      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
+      "cold": true
     }
+  },
+  "feats-srd:YNk0BekymS3bBvCT": {
+    "name": "Ancestral Mage",
+    "source_hash": "d76dc65450f8d2a29bb014c78c36586b3f0610b318cd072de40fefaf206fa75a",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "repertoire"
+        },
+        "text": "Add innate spells from heritages and ancestry feats to your repertoire.",
+        "limit": {
+          "kind": "ancestry_innate"
+        }
+      }
+    ]
   },
   "feats-srd:YY7wmYQ9ccAO8fut": {
     "name": "Basic Summoner Spellcasting",
@@ -7738,10 +9894,280 @@
       "cantrips": 2
     }
   },
+  "feats-srd:YdGHQjhUrNvP18AA": {
+    "name": "Spellmaster's Ward",
+    "source_hash": "058814fd4bfaf0881cb5350d64249689c2d7c871daa9abcd901ce12afb89faf8",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:VrhCpCIQB8PFax77"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 10
+  },
+  "feats-srd:YryDlMt3zARg6j7T": {
+    "name": "Arise, Ye Worthy!",
+    "source_hash": "8f69fee8ce061bd40af6c4c74d7120d269fff5854ca125ae0e7ceb5444fe3689",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:Hnc7eGi7vyZenAIm"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:YtfmSKoUFjnqEH0T": {
+    "name": "Esoteric Spellcasting",
+    "source_hash": "1825a6fc27ba82182dd2aae5ad992c693581a64f51dae430eb2bca204942b53c",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-1 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.",
+        "level": null,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "divine"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-1 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.",
+        "level": null,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-2 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.",
+        "level": 6,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "divine"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-2 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.",
+        "level": 6,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-3 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.",
+        "level": 8,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "divine"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-3 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition.",
+        "level": 8,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        }
+      }
+    ],
+    "alternatives": true
+  },
   "feats-srd:Yvxr1Q2TslWiKqqi": {
     "name": "Occult Breadth",
     "source_hash": "4a300d905999ca5d491a9fd1516ae5dc94a4f8d7a5df3599353f38ba58fd90e9",
     "kind": "breadth"
+  },
+  "feats-srd:Z9hrpFRKfLGMJXFp": {
+    "name": "Vindicator's Judgment",
+    "source_hash": "68b1c9d7b9bb71d0d36ab4c1f8917583ff1d2bb838ac4c51cabe8e7691316d2d",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:VMABZdZyplCKTAAP"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 10
+  },
+  "feats-srd:ZXLbIgL3NNplgnuB": {
+    "name": "Shared Dream",
+    "source_hash": "55544c9477b74897cc6b34529eb9a53126166861f13dcab46ec768621568dec5",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:rwCh2qTYPA44KEoK"
+    ],
+    "printed_ranks": [
+      8
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 16,
+    "ranks": [
+      8
+    ]
   },
   "feats-srd:ZkGhDEpqe7fzJuSr": {
     "name": "Master Oracle Spellcasting",
@@ -7761,6 +10187,27 @@
       "linked": true
     }
   },
+  "feats-srd:Zr1sspa9Q16V8uZV": {
+    "name": "Dig up Secrets",
+    "source_hash": "386dd2fc2fa7b9290904b6e6422524b1d09bc7ce65e88dc04015aa42985d5889",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:ZYoC630tNGutgbE0"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      3
+    ]
+  },
   "feats-srd:a1TSGGsA6b5gjP3H": {
     "name": "Reprepare Spell",
     "kind": "reprepare",
@@ -7778,6 +10225,27 @@
     "class_name": "Bard",
     "tradition": "occult",
     "mode": "repertoire"
+  },
+  "feats-srd:aEcK9cX64xDrbzwH": {
+    "name": "I Sense Malevolence",
+    "source_hash": "6d67c1432ef9832ec9f673c1e5b8ea5662614c01cf7000324d48cb5537e20833",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:3ehSrqTAm7IPqbIZ"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      6
+    ]
   },
   "feats-srd:aUQg6y0Q1sbpreoZ": {
     "name": "Basic Pactbreaker Spellcasting",
@@ -7797,6 +10265,452 @@
       "linked": false
     }
   },
+  "feats-srd:aajcuwKYihsinPCt": {
+    "name": "Wronged Monk's Wrath",
+    "source_hash": "8a8b679de6f354035736d8ee0ad6e24c7834dc38383aa846800a72e4f02c4f9e",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:8TBgEzjZxPaOJOm1"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 10
+  },
+  "feats-srd:aoIEVpJrQEold2Mi": {
+    "name": "Magical Master",
+    "source_hash": "5f047ba6cd7dd5671428ce0f1d47b322b061ed072e272783b7c0c36deb10e372",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-1 innate spell of its tradition once a day. Skip ranks already supplied by Magical Adept.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-2 innate spell of its tradition once a day. Skip ranks already supplied by Magical Adept.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-3 innate spell of its tradition once a day. Skip ranks already supplied by Magical Adept.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-4 innate spell of its tradition once a day. Skip ranks already supplied by Magical Adept.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-5 innate spell of its tradition once a day. Skip ranks already supplied by Magical Adept.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-6 innate spell of its tradition once a day. Skip ranks already supplied by Magical Adept.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 6
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 6
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-7 innate spell of its tradition once a day. Skip ranks already supplied by Magical Adept.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 7
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 7
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "swap"
+        },
+        "text": "On even levels swap spells while retaining at most one per rank.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "limit": {
+          "kind": "even_level"
+        },
+        "trigger": {
+          "kind": "level_with_learning"
+        }
+      }
+    ]
+  },
+  "feats-srd:arlZTqfppOAXBhdw": {
+    "name": "Irriseni Ice-Witch",
+    "source_hash": "88f1ae850a2980c9e78342b43f84422361a39d8fa95b7c7b2729d67879cc9669",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:R5FHRv7VqyRnxg2t"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:b1eGMNjBY3iqIt2S": {
+    "name": "Magical Adept",
+    "source_hash": "7aab406411c60282c8877866891734125df50bd83c4a321cadf836a481d70716",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-1 innate spell of its tradition once a day.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 1
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Your eidolon can cast one rank-2 innate spell of its tradition once a day.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "swap"
+        },
+        "text": "On later even levels swap an innate spell for one at least two ranks below your highest slot.",
+        "recipient": {
+          "kind": "eidolon"
+        },
+        "limit": {
+          "kind": "even_level"
+        },
+        "trigger": {
+          "kind": "level_with_learning"
+        }
+      }
+    ]
+  },
+  "feats-srd:b95x1RNTFtp5TCM3": {
+    "name": "Brilliant Vision",
+    "source_hash": "78edd6a5319e029185021f2f05cc9fecc8723632e9fd44e06a133f4a10470e2d",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:jwK43yKsHTkJQvQ9"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      2
+    ]
+  },
+  "feats-srd:bTNgHDqzfoqOLWu3": {
+    "name": "Speaking Sky",
+    "source_hash": "4aef6ee12e196861f4c83de9263eabc98418340bfdd4cef5639716b56bdef208",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:Zvg0FWzClGbzucFd"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 12
+  },
+  "feats-srd:bTQVvkEuPj9QAiAi": {
+    "name": "Time Mage Dedication",
+    "source_hash": "36305a5cceff49934e26ebc5271d899ef66ece47ad4576d27ab2b8dc5e84da9b",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:3wmX7htzOXiHLdAn",
+      "spells-srd:BvNbDwFYaidKJG9j"
+    ],
+    "printed_ranks": [
+      1,
+      0
+    ],
+    "threshold": 6,
+    "roles": [
+      {
+        "kind": "focus_grant"
+      },
+      {
+        "kind": "at_will"
+      }
+    ],
+    "requirement": "Use the tradition that qualified you for Time Mage. If you already chose Delay Consequence through a domain choice, you may retrain that choice."
+  },
+  "feats-srd:bWyY9NtLU5wXr03y": {
+    "name": "Storm's Lash",
+    "source_hash": "5ea12a50b8babe3a5891d8ead7de8340ca7341162fce36062915011b9a783e00",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:kBhaPuzLUSwS6vVf"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:bZGCOKLtCzMnrVwk": {
+    "name": "Replicate",
+    "source_hash": "302b1afd4bc75b85a27780e054ee507eafe1a700a5d6e20a9ab67bc4032de3b6",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:i35dpZFI7jZcRoBo"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
+  },
   "feats-srd:bc6tcXSzakyCbQsS": {
     "name": "Master Cleric Spellcasting",
     "source_hash": "56423f7c1057a017ba9c173abb17a5a25ecc07ef3b2be61ee2ebb179b2b4ad4a",
@@ -7813,6 +10727,27 @@
       "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
       "linked": true
     }
+  },
+  "feats-srd:bft7gWfibx3BY5BK": {
+    "name": "Splendid Illusion",
+    "source_hash": "308edf543e13908b68abd7c2228c35565953643661f5cdd4d8996edf1a2c7e01",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:Ucf8eynbZMfUucjE"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      6
+    ]
   },
   "feats-srd:bzKBUK6CH8tuLCfo": {
     "name": "Expert Red Mantis Magic",
@@ -7831,6 +10766,200 @@
       "linked": false
     }
   },
+  "feats-srd:cIClNoUqtX2SGWfz": {
+    "name": "Greater Esoteric Spellcasting",
+    "source_hash": "1558cdcc0a41a005b59c3bf947deddca9e469db8528ac9641ec7e40ae5c83de1",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-4 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.",
+        "level": null,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "prior_selection"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "divine"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-4 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.",
+        "level": null,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "prior_selection"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-5 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.",
+        "level": 12,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "prior_selection"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "divine"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-5 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.",
+        "level": 12,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 5
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "prior_selection"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-6 divine innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.",
+        "level": 14,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 6
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 6
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "prior_selection"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "divine"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "One rank-6 occult innate spell per day. Keep the tradition for this occurrence. A second selection must use the other tradition. Requires that tradition from Esoteric Spellcasting.",
+        "level": 14,
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 6
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 6
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 1,
+          "maximum": 1,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "common_or_access"
+        },
+        "limit": {
+          "kind": "prior_selection"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        }
+      }
+    ],
+    "alternatives": true
+  },
   "feats-srd:cppQZwnuoXqX8mgF": {
     "name": "Vernai Training",
     "source_hash": "06b4483d55e92c87879a329bc56ed84618c87521177c6533c6037fde34ac4b52",
@@ -7847,11 +10976,105 @@
       "restriction": "You can also prepare Red Mantis school spells as divine spells. Extra Vernai Training slots are restricted to the school."
     }
   },
+  "feats-srd:cpsyKarYRHiOF0Nd": {
+    "name": "None Shall Know",
+    "source_hash": "56c6696161f2bfc3bab003d93a18f6f18eeed2dd94d005486be29f78e669dfc4",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:EoKBlgf6Smt8opaU"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:d3RZo7V2lQNZ4bRv": {
+    "name": "Primal Guidance",
+    "source_hash": "1c7d15d370f9cfa6594b7b38ad7b51ddcdd0634fe5c501c896325afe6e0a02dd",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:izcxFQFwf3woCnFs"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
+  },
   "feats-srd:dIH771mt4PcVTyAs": {
     "name": "Bard Dedication",
     "kind": "spontaneous_archetype",
     "source_hash": "6d8fd465c32ddfdcf96a7589a655cf673a186ada5e5536b449140b056c285f26",
     "threshold": 2
+  },
+  "feats-srd:dJ1ZviNMpt4ID7lc": {
+    "name": "Spell Combination",
+    "source_hash": "99f2e4f34a48b8c300fd6584f50c8c2bb7a85c92a1fbca87acd734bf1099d4a8",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "exchange"
+        },
+        "text": "One slot per rank from rank 3 up becomes a combination slot. Choose two single-target spells at least two ranks below it with matching resolution.",
+        "trigger": {
+          "kind": "daily_preparations"
+        },
+        "slot_rank": {
+          "kind": "each_available"
+        },
+        "learned_rank": {
+          "kind": "slot_minus",
+          "ranks": 2
+        },
+        "amount": {
+          "kind": "exchange",
+          "input": 1,
+          "output": 1
+        },
+        "limit": {
+          "kind": "combination"
+        }
+      }
+    ]
+  },
+  "feats-srd:dftzUTOrj9dQyN3q": {
+    "name": "Restitch",
+    "source_hash": "4221b8dc640de311830d30bae437fd7dfadc37ec5775efad49fed3f8c26f43dd",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:2Vkd1IxylPceUAAF"
+    ],
+    "printed_ranks": [
+      7
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      7
+    ]
   },
   "feats-srd:dkuY22d3yLUBcqhq": {
     "name": "Cathartic Mage Dedication",
@@ -7873,6 +11096,65 @@
       "restriction": "If you already cast from slots, learn a cantrip from your own tradition instead.",
       "cantrips": 1
     }
+  },
+  "feats-srd:dor2F3g8gL2KVwX6": {
+    "name": "Skirt the Light",
+    "source_hash": "c8c94b63b9ff18ca702d2bc6adcd79f12ab21408b4c41b17f400d96afea85a97",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:rxvS7EMJ7qmexAyA"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:douVMHDuQQv8U8aq": {
+    "name": "Lingering Chill",
+    "source_hash": "808e415a456707a87dbcb646cfc891dc24c9308e7d7a7adffa9e7593c4250c3c",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:IxhGEKl63R4QBvkj"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 4,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:dzeiVab4Cogzl5XS": {
+    "name": "Gift of the Hoard",
+    "source_hash": "3350a2cd4393c259e82bbe51356c7424b09647e1bfc47cdf2db9d4dba6b3aeb2",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:JcobNl4iE9HmMYtE"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 10
   },
   "feats-srd:eJNzP21lFPV3zWkm": {
     "name": "Master Bard Spellcasting",
@@ -7917,7 +11199,8 @@
       "phase": "expert",
       "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
       "restriction": "If you lack spell slots, choose a cantrip requiring a spell attack. Existing spellcasting uses its own tradition.",
-      "linked": true
+      "linked": true,
+      "attack": true
     }
   },
   "feats-srd:eshvpnN9gTXXqwRd": {
@@ -7937,6 +11220,24 @@
       "restriction": "Your contract folio functions as a spellbook.",
       "linked": false
     }
+  },
+  "feats-srd:ewwhgHZbxHcpMdLn": {
+    "name": "Glamour",
+    "source_hash": "73b63396c0f2f74c9f77012adab99231c79457b14a0746bd7ad1be75561b5095",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:DdXKfIjDtORUtUvY"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 13
   },
   "feats-srd:fVP8jX7yRUpyrcVO": {
     "name": "Basic Cathartic Spellcasting",
@@ -7959,6 +11260,110 @@
       "linked": true
     }
   },
+  "feats-srd:g9nHhqb8Bl1njopV": {
+    "name": "Sheltering Jewel",
+    "source_hash": "14cf72d6baf671f53a8e6e4a2047fc3f4249f2d1fae90ec63a72077203c1dceb",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:ikSb3LRGnrwXJBVX"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:gEDi6gYNIozldcUe": {
+    "name": "Leave no Trace",
+    "source_hash": "409244fd91ebedf496f9147087a7ee55c5b4c989ecf4141e1f19249115f5eebf",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:zlnXpME1T2uvn8Lr"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
+  },
+  "feats-srd:gMPnLWLlHoNU9Lqv": {
+    "name": "Dragon Arcana",
+    "source_hash": "5b44ced856e1ab4c640d9cc85b7506ce6e914daf310f17e8e0b12af01a1563a0",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:TVKNbcgTee19PXZR",
+      "spells-srd:Gb7SeieEvd0pL2Eh",
+      "spells-srd:Fr58LDSrbndgld9n",
+      "spells-srd:o6YCGx4lycsYpww4",
+      "spells-srd:tgIhRUFtgDSELpJE",
+      "spells-srd:forsqeofEszBNtLq",
+      "spells-srd:5c692cCcTDXjSEzk",
+      "spells-srd:O6VQC1Bs4aSYDa6R",
+      "spells-srd:iL6TujgTCtRRa0Y0",
+      "spells-srd:fkDeKktdmbeplYRY"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ],
+    "roles": [
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      },
+      {
+        "kind": "list_only"
+      }
+    ],
+    "threshold": 4
+  },
   "feats-srd:gc24C5CyWgqn1Lbl": {
     "name": "Basic Cleric Spellcasting",
     "source_hash": "960efedc7d961cd2b542807b66c726b685ef96a361d0aed7690f1f25dbb6f383",
@@ -7975,6 +11380,27 @@
       "restriction": "You can prepare deity spells in appropriate archetype slots. This gives no divine font.",
       "linked": true
     }
+  },
+  "feats-srd:gio13ryyv0SJFHPb": {
+    "name": "Truespeech",
+    "source_hash": "ad44e3e13b67560ec0b4cd20061a1eccf6ed1247bf1c809ef022047e13e8ecf5",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:SwUiVavHKMWG7t5K"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
   },
   "feats-srd:gtHTr77BkK4CckEH": {
     "name": "Basic Beast Gunner Spellcasting",
@@ -7994,6 +11420,27 @@
       "linked": true
     }
   },
+  "feats-srd:hBCK5r3Jjd719Ydk": {
+    "name": "This Time, Bring the Body",
+    "source_hash": "df4990f4ed0d6a37485a44a3a786eb6bc2ff3ed74eb608c267172e158055f536",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:D2nPKbIS67m9199U"
+    ],
+    "printed_ranks": [
+      7
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      9
+    ]
+  },
   "feats-srd:hT4INKGtly4QY8KN": {
     "name": "Domain Initiate",
     "source_hash": "cb8bbf283c3a9782f964aee8e0525b9e8bd0ea979b4c18f0a1b809cf009aa06c",
@@ -8008,6 +11455,115 @@
     "source_hash": "213b890603dc5c3b87f9d54bf7119e84ed2fb6de45993728a9350ec0c667ebe3",
     "threshold": 12,
     "supplier": "feats-srd:SHUfHzElHZPXJFiP"
+  },
+  "feats-srd:hqasqwjrTzOFkDY3": {
+    "name": "Creed Magic",
+    "source_hash": "7ac2c3978a9bff029077eecdc7e3eec7fd84ea1bde86343d66bbd54b47c5d322",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:Fr58LDSrbndgld9n",
+      "spells-srd:jwK43yKsHTkJQvQ9",
+      "spells-srd:Gb7SeieEvd0pL2Eh",
+      "spells-srd:MZGkMsPBztFN0pUO",
+      "spells-srd:o6YCGx4lycsYpww4",
+      "spells-srd:KqvqNAfGIE5a9wSv",
+      "spells-srd:A2JfEKe6BZcTG1S8",
+      "spells-srd:aqRYNoSvxsVfqglH"
+    ],
+    "printed_ranks": [
+      2,
+      2,
+      1,
+      2,
+      3,
+      3,
+      4,
+      4
+    ],
+    "threshold": 8,
+    "roles": [
+      {
+        "kind": "creed"
+      },
+      {
+        "kind": "creed"
+      },
+      {
+        "kind": "creed"
+      },
+      {
+        "kind": "creed"
+      },
+      {
+        "kind": "creed"
+      },
+      {
+        "kind": "creed"
+      },
+      {
+        "kind": "creed"
+      },
+      {
+        "kind": "creed"
+      }
+    ],
+    "effects": [
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Your two creed slots are rank 2. Prepare eligible spells as divine spells.",
+        "amount": {
+          "kind": "total",
+          "count": 2
+        },
+        "level": null,
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 2
+        },
+        "limit": {
+          "kind": "creed"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Your two creed slots are rank 3. Prepare eligible spells as divine spells.",
+        "amount": {
+          "kind": "total",
+          "count": 2
+        },
+        "level": 10,
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 3
+        },
+        "limit": {
+          "kind": "creed"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Your two creed slots are rank 4. Prepare eligible spells as divine spells.",
+        "amount": {
+          "kind": "total",
+          "count": 2
+        },
+        "level": 14,
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "limit": {
+          "kind": "creed"
+        }
+      }
+    ]
   },
   "feats-srd:i7ibUqJCl1GXRFEa": {
     "name": "Master Witch Spellcasting",
@@ -8031,6 +11587,91 @@
       "linked": true
     }
   },
+  "feats-srd:iuLLw1X5RjRcR4rH": {
+    "name": "Halcyon Spellcasting Sage",
+    "source_hash": "3adf9559b829cdf1cc809f4fd3befeaf17c7045021ababffe4f6e1e921111d04",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "Choose two rank-6 halcyon spells.",
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 6
+        },
+        "limit": {
+          "kind": "halcyon"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Gain a rank-6 halcyon slot.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 6
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "halcyon"
+        }
+      },
+      {
+        "change": {
+          "kind": "learned"
+        },
+        "text": "Choose two rank-7 halcyon spells.",
+        "learned_rank": {
+          "kind": "exact",
+          "rank": 7
+        },
+        "limit": {
+          "kind": "halcyon"
+        },
+        "amount": {
+          "kind": "choose",
+          "minimum": 2,
+          "maximum": 2,
+          "distinct": true
+        },
+        "pool": {
+          "kind": "chosen_source"
+        }
+      },
+      {
+        "change": {
+          "kind": "capacity"
+        },
+        "text": "Gain a rank-7 halcyon slot.",
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 7
+        },
+        "amount": {
+          "kind": "add",
+          "count": 1
+        },
+        "limit": {
+          "kind": "halcyon"
+        }
+      }
+    ]
+  },
   "feats-srd:j2XKVhDuhdcI15kD": {
     "name": "First Frost",
     "source_hash": "5aef6ac104ccd7371cea25c80eccb3f136b8abc757b6e38e7d6c93d43fee5b98",
@@ -8046,7 +11687,8 @@
       "phase": "entry",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
       "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
-      "cantrips": 0
+      "cantrips": 0,
+      "cold": true
     },
     "spells": [
       "spells-srd:IxhGEKl63R4QBvkj",
@@ -8069,6 +11711,23 @@
     "name": "Studious Magic",
     "source_hash": "0c7ad5d488d63081bd3c49f2e636d3658636373c593bd33f340f981a6d743800",
     "kind": "studious"
+  },
+  "feats-srd:jQ8JntOdBFHPw5S4": {
+    "name": "Light of Revelation",
+    "source_hash": "085e0285debc9b2d3fae87b14b0a69d3a0919fb454a73198c814d0dbfec39a1a",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:ou56ShiFH7GWF8hX"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
   },
   "feats-srd:kICMuqy8BckRyN6p": {
     "name": "Expert Hedge Mage Spellcasting",
@@ -8134,6 +11793,27 @@
       "linked": true
     }
   },
+  "feats-srd:kt5UJEfTzO3LiInN": {
+    "name": "Crone's Cruelty",
+    "source_hash": "2745b454dc217fe3e19443a382850436093780417c65c74451188f54ecbdaac4",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:8kJbiBEjMWG4VUjs"
+    ],
+    "printed_ranks": [
+      7
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      7
+    ]
+  },
   "feats-srd:l64p70oQ6a3AtMq9": {
     "name": "Basic Animist Spellcasting",
     "source_hash": "2913bf1e98b0172425e00a42c6be3a3dd65bc3492fdfe24259511ca9ca21267d",
@@ -8151,6 +11831,44 @@
       "linked": false
     }
   },
+  "feats-srd:lCE4VYWM2HRPHocD": {
+    "name": "Desperate Wish",
+    "source_hash": "0846957e3386b9bf2c2651cc7819c7d2cba287339abf128fdf8bdd7381c0aaf3",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:Hnc7eGi7vyZenAIm"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 12,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:lIrPwGpJk9TldZ4c": {
+    "name": "Snare Hopping",
+    "source_hash": "efaf34b72ad7e6b623cd224373b58d845ad515a25bb03414e6b273b2915bce56",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:dDt8VFuLuhznT19v"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 2
+  },
   "feats-srd:lMlfoY76xIP9GD2F": {
     "name": "Gifted Power",
     "source_hash": "67cc6e566247c3bfa264700d392362c064918aab5419fa904f565a84f17bd47e",
@@ -8158,6 +11876,27 @@
     "class_name": "Oracle",
     "tradition": "divine",
     "mode": "repertoire"
+  },
+  "feats-srd:lfw7OFBNN7joVftG": {
+    "name": "Proscribe Devilry",
+    "source_hash": "894f28eb133d7a6589b89256c33361f53a8a6156bd315f9d8b82b771040ebb34",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:bay4AfSu2iIozNNW"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 10,
+    "ranks": [
+      5
+    ]
   },
   "feats-srd:llDw5DqnB4LbIUCV": {
     "name": "Expert Snowcasting",
@@ -8174,7 +11913,8 @@
       "phase": "expert",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
       "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
-      "linked": true
+      "linked": true,
+      "cold": true
     }
   },
   "feats-srd:lx8Wt813qavwLISv": {
@@ -8195,6 +11935,27 @@
       "linked": true
     }
   },
+  "feats-srd:mBYXOPc37AawNza6": {
+    "name": "Iivlar's Boundary Break",
+    "source_hash": "81ee254df8596df20fc0dee11fd7840b1aeffcce59629e3a85b1a37fc62d0bd2",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:zR67Rt3UMHKC5evy"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      4
+    ]
+  },
   "feats-srd:mWbIoWKDi1wANHDZ": {
     "name": "Basic Prophet Spellcasting",
     "source_hash": "986c08324a03f857ca6f340ed74ee0feb464ce3e22b9a6f7ec06bc31b12e7361",
@@ -8212,6 +11973,66 @@
       "restriction": "If you already cast from spell slots, check the existing casting branch.",
       "linked": true
     }
+  },
+  "feats-srd:nCVX6szvnW1Js57w": {
+    "name": "Adamantine Mantra",
+    "source_hash": "869c30548d5ea7fda0db9ffe53f77baaaed139722ad1a3b10c71e19e4178a4ac",
+    "kind": "benefit",
+    "tradition": "primal",
+    "spells": [
+      "spells-srd:1b55SgYTV65JvmQd"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:nJRcbt72wRk5Rmc4": {
+    "name": "Symphony of Blood",
+    "source_hash": "756d296bc1f8422c0fe879156ac216394f389dc586e227ad63366569282f273c",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:fd31tAHSSGXyOxW6"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      7
+    ]
+  },
+  "feats-srd:nRyfLEs9JfEX2CTc": {
+    "name": "Cultivator Dedication",
+    "source_hash": "a0de8389ad56afb9583f95adc51c228f6bcca76375bbcbd5ab8767163f0da446",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:GUnw9YXaW3YyaCAU"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 2
   },
   "feats-srd:nU5Pow4HMzoDHa8Z": {
     "name": "Basic Witch Spellcasting",
@@ -8250,6 +12071,22 @@
       "phase": "breadth"
     }
   },
+  "feats-srd:oHdUwzUUblg3neCT": {
+    "name": "Order Magic",
+    "source_hash": "db1778a6df1e2d15e9802d8538e7d4b0f848f62c0e696d20e37f53eed4758523",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "focus"
+        },
+        "text": "Gain the initial spell of a different order previously selected with Order Explorer.",
+        "limit": {
+          "kind": "prior_selection"
+        }
+      }
+    ]
+  },
   "feats-srd:oIfCpkpH0Jb1mzj9": {
     "name": "Basic Magus Spellcasting",
     "source_hash": "9caf55b6973c0819f2052091a01b3c8a3672930af52807d65fadf8513e57cef5",
@@ -8265,7 +12102,8 @@
       "phase": "basic",
       "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
       "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
-      "linked": true
+      "linked": true,
+      "lower": true
     }
   },
   "feats-srd:oQ6EZRFXbHWCx08C": {
@@ -8273,6 +12111,27 @@
     "kind": "prepared_archetype",
     "source_hash": "efe489fe33c156fbc04f48365de66e6a8e7969852d9a0a516f4ec306968e184e",
     "threshold": 2
+  },
+  "feats-srd:oSA1Ii6gTRGobeSO": {
+    "name": "Shadowy Disguise",
+    "source_hash": "59d88c86fddcb57c0665e72169c659b1578cf122d5f4735902f36465d5b506e2",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:i35dpZFI7jZcRoBo"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
   },
   "feats-srd:oyLkqhDGwGGj40ME": {
     "name": "Eldritch Archer Dedication",
@@ -8292,8 +12151,26 @@
       "phase": "entry",
       "supplier": "feats-srd:5MG4dBTsFZVbHcX7",
       "restriction": "If you lack spell slots, choose a cantrip requiring a spell attack. Existing spellcasting uses its own tradition.",
-      "cantrips": 1
+      "cantrips": 1,
+      "attack": true
     }
+  },
+  "feats-srd:p353WH847errsNvh": {
+    "name": "Apex Companion",
+    "source_hash": "8ed00df2925c480d1c6dfa2e25ffcd274b5003f245ec97718054112418e88c5b",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:qqQYrXaRJXr7uc4i"
+    ],
+    "printed_ranks": [
+      10
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 20
   },
   "feats-srd:phD0PbElkEeldZ2U": {
     "name": "Master Sorcerer Spellcasting",
@@ -8317,6 +12194,65 @@
       "linked": true
     }
   },
+  "feats-srd:q0DGOuLuJNLzgM8d": {
+    "name": "Unending Emptiness",
+    "source_hash": "475db08f77058b40a4c42ad5b2d9283cfe43be12491f6fd5a3c097a72d92a2ba",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:sFwoKj0TsacsmoWj"
+    ],
+    "printed_ranks": [
+      7
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 14
+  },
+  "feats-srd:rCajlx2KjGxzabAJ": {
+    "name": "Slip Sideways",
+    "source_hash": "fe19856c70acba347db26f1a170ac6ab5f3500fdc5b838cabe58dbba07756e1b",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:VlNcjmYyu95vOUe8"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:rjPSDCxSbWuQ6LaR": {
+    "name": "Swamp Gas Form",
+    "source_hash": "b15b7e097fd1731ffbf7a73026342626eb0b5ae02c643cbd3d3447900aaf87ff",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:V8wXOsoejQhe6CyG"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      4
+    ]
+  },
   "feats-srd:rmmqfzs9XYR9XDok": {
     "name": "Apparition Magic",
     "source_hash": "e20c4bfbc9cffd70615ebbed69e0178962fe708a17e5b7b0cd5207b23de19cac",
@@ -8332,6 +12268,27 @@
       "phase": "breadth",
       "restriction": "Your bonded apparition’s spells are also available to prepare."
     }
+  },
+  "feats-srd:rq0lnwZ51AtJ0aux": {
+    "name": "Breath of Calamity",
+    "source_hash": "08b9fd17814ec3f7b8f9ec2320ebcf272a2848f0b0bcc39ba7ead04786482a94",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:TDNlDWbYb58Y55Da"
+    ],
+    "printed_ranks": [
+      6
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 17,
+    "ranks": [
+      7
+    ]
   },
   "feats-srd:s6y6JzPW2K8k4m8k": {
     "name": "Expert Summoner Spellcasting",
@@ -8354,6 +12311,40 @@
       "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
       "linked": true
     }
+  },
+  "feats-srd:sNth17W3rRvtqjQp": {
+    "name": "Ki Cutting Sight",
+    "source_hash": "4a60d9eba2cee131617caea13c9c17e3a61d886c6019378227ad7c10a9e194f2",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:jrlCEw9rqBi4qU6g"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 6
+  },
+  "feats-srd:sVjATEo8eqkAosNp": {
+    "name": "Lingering Composition",
+    "source_hash": "1d96ed389c338897ab098cbc6600a1196d4a81db62d690992c8d7ff2d5b9fdc2",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:irTdhxTixU9u9YUm"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 1
   },
   "feats-srd:saEwTvJuiemEIfLm": {
     "name": "Expert Druid Spellcasting",
@@ -8403,8 +12394,38 @@
       "phase": "master",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
       "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
-      "linked": true
+      "linked": true,
+      "cold": true
     }
+  },
+  "feats-srd:t6GBBIwX7hvvxYyV": {
+    "name": "Hag Magic",
+    "source_hash": "77dceec74332c042ea7d25387122cb65d3564d6c7e3136e297e4ec1570bedb80",
+    "kind": "benefit",
+    "tradition": "occult",
+    "threshold": 13,
+    "effects": [
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Cast the chosen coven spell as a rank-4 occult innate spell once a day.",
+        "limit": {
+          "kind": "once_per_day_each"
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 4
+        },
+        "pool": {
+          "kind": "named"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "occult"
+        }
+      }
+    ]
   },
   "feats-srd:tP26mgaFPpr6df1i": {
     "name": "Archwizard's Might",
@@ -8413,6 +12434,27 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "feats-srd:uOFzs058hy144rzm": {
+    "name": "Captivating Curiosity",
+    "source_hash": "ab1b8dfa8683e4a9be34c25b462d4931eb8294f4460b07218f87aed825509ced",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:IihxWhRfpsBgQ5jS"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 9,
+    "ranks": [
+      3
+    ]
   },
   "feats-srd:uR44wELN9OlU68cL": {
     "name": "Advanced Domain",
@@ -8474,6 +12516,94 @@
       "linked": true
     }
   },
+  "feats-srd:wIAiDaNztd52ltT2": {
+    "name": "Positive Luminance",
+    "source_hash": "09f30212309943002014cfa3599e689746b2a6e2ac9b6c0bad3fa271c3fa8382",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:8XuNn0h0rHE24m3B"
+    ],
+    "printed_ranks": [
+      4
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 8
+  },
+  "feats-srd:wPjNjyh60fYKrDXl": {
+    "name": "Legendary Summoner",
+    "source_hash": "20c1156940ab17601923df992c3add2d4d730a2805aebb2d3b7f69c9e0772d00",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "casting"
+        },
+        "text": "Master Summoner can convert a rank-9 slot into two summoning slots that cast at rank 10. They remain rank-9 slots.",
+        "trigger": {
+          "kind": "daily_preparations"
+        },
+        "slot_rank": {
+          "kind": "exact",
+          "rank": 9
+        },
+        "cast_rank": {
+          "kind": "exact",
+          "rank": 10
+        },
+        "limit": {
+          "kind": "summon_or_incarnate"
+        }
+      }
+    ]
+  },
+  "feats-srd:wios5UDRwKXoUYUD": {
+    "name": "Master Summoner",
+    "source_hash": "e30157b144d8bcd3ff9f5728e04c8e68888c953cd81700e204ee03dacdb3a398",
+    "kind": "benefit",
+    "effects": [
+      {
+        "change": {
+          "kind": "exchange"
+        },
+        "text": "Convert one spell slot into two slots of the same rank for summon or incarnate spells.",
+        "trigger": {
+          "kind": "daily_preparations"
+        },
+        "amount": {
+          "kind": "exchange",
+          "input": 1,
+          "output": 2
+        },
+        "slot_rank": {
+          "kind": "same_as_replaced"
+        },
+        "limit": {
+          "kind": "summon_or_incarnate"
+        }
+      }
+    ]
+  },
+  "feats-srd:x62kd1CYJNqO2ZsS": {
+    "name": "Magic Warrior Transformation",
+    "source_hash": "2840497c09ff263fbf70cf1a24c79324b4e4aa5a03c506301d62470f63031b9d",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:tp4K7mYDL5MRHvJc"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 4
+  },
   "feats-srd:x7vMKBSrxXmfs5C2": {
     "name": "Expert Witch Spellcasting",
     "source_hash": "5d577ec9891814f8faa5887981eeafe05496bfa203f3e717af99e8c256f459a7",
@@ -8495,6 +12625,69 @@
       "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
       "linked": true
     }
+  },
+  "feats-srd:xANbzN9fbrrPSpZw": {
+    "name": "Wall of Roses",
+    "source_hash": "dcf5258b09819516ebba1f859ec22aee742377bd694e7678b50067a68b64164b",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:KsWhliKfUs3IpW3c"
+    ],
+    "printed_ranks": [
+      3
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 8,
+    "ranks": [
+      4
+    ]
+  },
+  "feats-srd:xOCmeskMkd8nCmba": {
+    "name": "Moon May",
+    "source_hash": "25ae0e44f8891098eeb30e4a57a9dd6cf775bc4ff67efa02a8ad055c72e1e11c",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:izcxFQFwf3woCnFs"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
+  },
+  "feats-srd:xSOpBaHbrjiaQsME": {
+    "name": "Linguistic Revival",
+    "source_hash": "fb5faa7546453e8e30d60bad6e08cdc30a4d6cd0e245fa623c76bb08b22a42bf",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:SwUiVavHKMWG7t5K"
+    ],
+    "printed_ranks": [
+      5
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
   },
   "feats-srd:xhuXpOFOxDpJgngm": {
     "name": "Perfect Encore",
@@ -8543,13 +12736,89 @@
       "restriction": "Your mystery’s granted spells can qualify."
     }
   },
+  "feats-srd:y8VecqdECqyH1h6o": {
+    "name": "Magic Hide",
+    "source_hash": "2c6d6041e548160aebbf13ff525f1580372f3a5f7f5586f2c14e302e0f0e2081",
+    "kind": "benefit",
+    "spells": [
+      "spells-srd:u2uSeH6YSbK1ajTy"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "focus_grant"
+      }
+    ],
+    "threshold": 2
+  },
   "feats-srd:yZ7EcM9CLddZz8Hl": {
     "name": "Versatile Font",
     "source_hash": "5c560d7df98c073cd4ae8b3bf222c6216799c2892ea6e64c574682b727816a00",
     "kind": "widen_font",
     "class_name": "Cleric",
     "tradition": "divine",
-    "mode": "prepared"
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:wdA52JJnsuQWeyqz",
+      "spells-srd:rfZpqmj0AIIdkVIs"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "both_fonts"
+      },
+      {
+        "kind": "both_fonts"
+      }
+    ],
+    "threshold": 2
+  },
+  "feats-srd:ytgmam8COVq8B7Do": {
+    "name": "Ancestor's Rage",
+    "source_hash": "809bc9d3f4fa2df8c51d110dd85bffbb40c65c2eda631119eaefa1464cd12c9b",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:wp09USMB3GIW1qbp"
+    ],
+    "printed_ranks": [
+      2
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 13,
+    "ranks": [
+      5
+    ]
+  },
+  "feats-srd:z0v9ENqGAwVodXpu": {
+    "name": "Devilish Wiles",
+    "source_hash": "127853c47291b6f4a225b361531753c8d8198b1bf48a9b53fd65de55fcdf694e",
+    "kind": "benefit",
+    "tradition": "divine",
+    "spells": [
+      "spells-srd:vLA0q0WOK2YPuJs6"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "once_per_day_each"
+      }
+    ],
+    "threshold": 5,
+    "ranks": [
+      1
+    ]
   },
   "feats-srd:zQazwiELy8Vhb1tS": {
     "name": "Master Prophet Spellcasting",
@@ -8568,6 +12837,127 @@
       "restriction": "If you already cast from spell slots, check the existing casting branch.",
       "linked": true
     }
+  },
+  "heritages:3F5ffk7cmnrBhPcT": {
+    "name": "Liminal Catfolk",
+    "source_hash": "1fd40b2a53a323d629706dcaab241434af42b71d0983be6e50c900702d160067",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:gpzpAAAJ1Lza2JVl"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
+  },
+  "heritages:e6ykfotynKPzR2PT": {
+    "name": "Makari Lizardfolk",
+    "source_hash": "8d93e9000698b3f21d2507f3f51647d58fed16205270ab4a067635aa51c9e763",
+    "kind": "benefit",
+    "tradition": "divine",
+    "threshold": 1,
+    "effects": [
+      {
+        "change": {
+          "kind": "restriction"
+        },
+        "text": "Lizardfolk heritage and ancestry feat spells use divine magic.",
+        "limit": {
+          "kind": "lizardfolk_tradition"
+        }
+      },
+      {
+        "change": {
+          "kind": "innate"
+        },
+        "text": "Cast your chosen divine innate cantrip at will.",
+        "limit": {
+          "kind": "at_will"
+        },
+        "cast_rank": {
+          "kind": "half_level_up"
+        },
+        "pool": {
+          "kind": "named"
+        },
+        "origin": {
+          "kind": "innate",
+          "tradition": "divine"
+        }
+      }
+    ]
+  },
+  "heritages:gf2CfXocpIQgRsCY": {
+    "name": "Dokkaebi Goblin",
+    "source_hash": "2ca6e127408decc445316e5066cb82c91f10a8f610458695384eb30899fbcdf9",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:0zU8CPejjQFnhZFI"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
+  },
+  "heritages:kXp8qRh5AgtD4Izi": {
+    "name": "Witch Kholo",
+    "source_hash": "e05b14907e9446cd3070e4bb192d3ceac563218400e578059e2c778bf7792508",
+    "kind": "benefit",
+    "tradition": "occult",
+    "spells": [
+      "spells-srd:0zU8CPejjQFnhZFI"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
+  },
+  "heritages:sGzhnQpgWErX1bmx": {
+    "name": "Vigilant Goloma",
+    "source_hash": "72c49013a5eb27a1a7e2700b45579876eefdbbb8b04c194df3afc419b36c0c86",
+    "kind": "benefit",
+    "tradition": "arcane",
+    "spells": [
+      "spells-srd:gpzpAAAJ1Lza2JVl"
+    ],
+    "printed_ranks": [
+      0
+    ],
+    "roles": [
+      {
+        "kind": "at_will"
+      }
+    ],
+    "threshold": 1,
+    "ranks": [
+      0
+    ]
   },
   "journals:kzxu2dI7tFxv6Ix6": {
     "name": "Classes",

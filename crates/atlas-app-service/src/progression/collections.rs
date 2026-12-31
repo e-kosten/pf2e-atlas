@@ -178,9 +178,15 @@ fn visit_link(
             || "Browse options".to_owned(),
             |level| format!("Level {level} · Browse options"),
         );
-        if matches!(s.effect,atlas_domain::SpellAdvancementEffect::Rule{rule} if rule.pool==atlas_domain::SpellPool::CommonOrAccess)
+        if let atlas_domain::SpellAdvancementEffect::Rule { rule } = s.effect
+            && rule.pool == atlas_domain::SpellPool::CommonOrAccess
         {
-            let clause = String::from("Choose common spells or others you have access to.");
+            let mut clause = String::from("Choose common spells or others you have access to.");
+            if rule.limit == atlas_domain::SpellLimit::FeyGift {
+                clause.push_str(
+                    " Arcane illusion or mental spells also qualify. Cast them as primal.",
+                );
+            }
             if let Some(view) = link.step.as_mut().and_then(|s| s.spell.as_mut()) {
                 view.access_qualification = Some(clause.clone());
             }

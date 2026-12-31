@@ -30,7 +30,6 @@ import tomllib
 CATALOG = Path(__file__).resolve().parents[2] / "crates/atlas-record/src/progression/records"
 SPELL_SOURCES = json.loads((CATALOG.parent / "spell_advancement/sources.json").read_text())
 DESCRIPTION = "/system/description/value"
-MEDIC = "familiar-abilities:ReIgBsaM95BTvHpN"
 DREAM = "classfeatures:8dAm3ULUqaK4N5a7"
 DEDICATION = "feats-srd:OW3W2vMARiojda7e"
 DEVELOPMENT = "feats-srd:HkbP5zbN2meRiP7w"
@@ -80,10 +79,8 @@ def admitted(db, root):
         SELECT key, source_path, content_hash, name, source_type, publication_title,
                publication_remaster
         FROM records
-        WHERE source_type IN ('feat','class','ancestry','background','heritage','deity','spell')
-           OR pack_id='journals' OR key=?
         ORDER BY key
-    """, (MEDIC,)):
+    """):
         key, path, digest, name, kind, book, remaster = row
         source = (root / path).resolve()
         if not source.is_relative_to(root):
@@ -99,7 +96,7 @@ def admitted(db, root):
 
 
 def fields(data):
-    system = data.get("system", {})
+    system = data.get("system") or {}
     yield DESCRIPTION, system.get("description", {}).get("value", "")
     for i, prerequisite in enumerate(system.get("prerequisites", {}).get("value", [])):
         yield f"/system/prerequisites/value/{i}/value", prerequisite.get("value", "")
@@ -193,7 +190,6 @@ def published(db):
 # The exclusions and symbolic access cases are reviewed separately because they
 # should never generate a personal receipt to an individual spell.
 BOUNDARIES = {
-    MEDIC: "The familiar can cast Heal on its owner once per day.",
     "feats-srd:IsQEDgcyM10kyHTq": "Awaken Others keeps the display-only Awaken Animal reference.",
     "feats-srd:Gu8IAYxwNdQM603P": "Read the Land keeps the display-only Commune reference.",
     "feats-srd:RDVkxam8T6khP1XX": "Undead Creator keeps the display-only Create Undead reference.",
@@ -228,6 +224,8 @@ def expected(owner, review, minds, system, index):
             if roles := source.get("roles"):
                 role = roles[number]["kind"]
                 level = source.get("threshold", 1)
+                if role == "creed" and number >= 4:
+                    level = 10 if number < 6 else 14
                 if role == "gift":
                     level = max(1, source["ranks"][number]*2-1)
                 elif role == "studious_spell":
@@ -411,7 +409,7 @@ def snapshot(db, root, catalog):
     for owner in sorted(set(catalog).union(receipts, OPEN, BOUNDARIES, PROVIDERS).difference(owners)):
         issues.append([owner, "missing_owner"])
     for key, (meta, data) in owners.items():
-        system = data.get("system", {})
+        system = data.get("system") or {}
         review = catalog.get(key)
         leads = [row for field, markup in fields(data) for row in discover(field, markup, index)]
         if review and sha256(system["description"]["value"].encode()).hexdigest() != review["description"]:
@@ -454,6 +452,57 @@ def snapshot(db, root, catalog):
     dispositions = Counter(lead["disposition"] for record in records.values() for lead in record["leads"])
     return dict(format=1, source=source, scanned=scanned, counts=counts, dispositions=dispositions, records=records,
                 spell_lists=lists, issues=issues)
+
+
+def check_tiers(records):
+    """Compare each guarded schedule with its own supplier and linked page."""
+    milestones = {"basic": [(1, None), (2, 6), (3, 8)],
+                  "expert": [(4, None), (5, 14), (6, 16)],
+                  "master": [(7, None), (8, 20)]}
+    tier_counts = Counter()
+    linked = 0
+    problems = []
+
+    def published_effects(provider):
+        for item in records.get(provider, {}).get("symbolic", []):
+            grant = item["grant"]
+            if "effect" in grant:
+                yield grant["effect"]["kind"], grant, item["condition"]
+
+    for owner, source in SPELL_SOURCES.items():
+        path = source.get("path", {})
+        phase = path.get("phase")
+        if source.get("supplier"):
+            phase = {4: "basic", 12: "expert", 18: "master"}[source["threshold"]]
+        if phase not in milestones:
+            continue
+        tier_counts[phase] += 1
+        linked += path.get("linked", True)
+        slots = [(grant, guard) for role, grant, guard in published_effects(owner) if role == "spell_slot"]
+        traditions = path.get("traditions") or ["arcane" if source["kind"] == "prepared_archetype" else "occult"]
+        if Counter((g["tradition"], g["effect"]["rank"], g["level"]) for g, _ in slots) != Counter(
+                (t, rank, level) for t in traditions for rank, level in milestones[phase]):
+            problems.append([owner, "tier_schedule"])
+        for grant, guard in slots:
+            if not grant["archetype"] or grant["effect"]["count"] != 1 or (
+                    path and (grant["archetype"] != path["entry"] or grant["mode"] != source["mode"])):
+                problems.append([owner, "wrong_slot_owner"])
+            if bool(grant["journal"]) != path.get("linked", True):
+                problems.append([owner, "schedule_evidence"])
+            if len(traditions) > 1 and not guard:
+                problems.append([owner, "missing_tradition_guard"])
+            supplier = path.get("supplier", source.get("supplier"))
+            if not supplier:
+                continue
+            role = "repertoire_additions" if grant["mode"] == "repertoire" else "spellbook_additions"
+            producers = [row for kind, row, condition in published_effects(supplier)
+                         if role == kind and condition == guard and
+                         all(grant[k] == row[k] for k in ("archetype", "mode", "tradition"))]
+            if len(producers) != 1:
+                problems.append([owner, "slot_supplier", supplier, len(producers)])
+    if tier_counts != {phase: 23 for phase in milestones} or linked != 59:
+        problems.append(["tier_coverage", tier_counts, linked])
+    return problems
 
 
 def acceptance(report):
@@ -540,6 +589,7 @@ def acceptance(report):
             problems.append([owner, "psychic_branch"])
         elif owner == OTHERWORLDLY and pools[0]["grant"]["effect"].get("at_will") is not True:
             problems.append([owner, "innate_at_will"])
+    problems.extend(check_tiers(records))
     problems.extend(check_spell_lists(report["spell_lists"], records))
     return problems
 
@@ -579,6 +629,39 @@ def check_spell_lists(lists, records):
     return problems
 
 
+def occurrences(records, kind):
+    """A multiset preserves repeated grants to the same target from the same field."""
+    result = defaultdict(Counter)
+    for owner, record in records.items():
+        for row in record[kind]:
+            if kind == "leads":
+                address = (owner, row["field"], row["paragraph"], row["occurrence"],
+                           row["digest"], row["target"], tuple(row["signals"]))
+                detail = row["disposition"]
+            else:
+                rule = (row.get("benefit") or {}).get("rule", {})
+                address = (owner, row["field"], row["target"], row["role"], row["lane"],
+                           row["timing"]["trigger"], json.dumps(rule.get("recipient"), sort_keys=True))
+                detail = json.dumps(row, sort_keys=True)
+            result[address][detail] += 1
+    return result
+
+
+def compare_occurrences(left, right, kind):
+    old, new = occurrences(left, kind), occurrences(right, kind)
+    counts = Counter(unchanged=0, changed=0, removed=0, added=0)
+    for address in old.keys() | new.keys():
+        a, b = old[address], new[address]
+        same = sum((a & b).values())
+        before = sum(a.values())
+        after = sum(b.values())
+        counts["unchanged"] += same
+        counts["changed"] += min(before, after) - same
+        counts["removed"] += max(0, before - after)
+        counts["added"] += max(0, after - before)
+    return counts
+
+
 def compare(before, after):
     if before["format"] != 1 or after["format"] != 1:
         raise ValueError("Regenerate snapshots with the same spell inventory format")
@@ -589,6 +672,7 @@ def compare(before, after):
         if old != new:
             changes[key] = dict(before=old, after=new)
     return dict(before=before["source"], after=after["source"], changes=changes,
+                occurrences={kind: compare_occurrences(left, right, kind) for kind in ("receipts", "leads")},
                 summary={k: [before[k], after[k]] for k in ("counts", "scanned", "dispositions", "issues", "spell_lists")
                          if before[k] != after[k]})
 

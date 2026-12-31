@@ -8,6 +8,24 @@ use crate::{
 use atlas_domain::{Capability, Effect, SpellAdvancementEffect as Benefit};
 use atlas_record::progression::spell_list_predicate;
 
+use atlas_domain::SpellLimit;
+pub(super) fn extends_tradition(offer: &PoolOffer) -> bool {
+    pool_limit(offer) == SpellLimit::FeyGift
+}
+
+fn pool_limit(offer: &PoolOffer) -> SpellLimit {
+    if let Some(Advancement::Spell(s)) = offer.spell.as_ref().map(|s| &s.advancement)
+        && let Benefit::Rule { rule } = s.effect
+        && matches!(
+            rule.limit,
+            SpellLimit::Cold | SpellLimit::SpellAttack | SpellLimit::FeyGift
+        )
+    {
+        return rule.limit;
+    }
+    SpellLimit::None
+}
+
 impl PoolSpell {
     pub fn is_selection(&self) -> bool {
         matches!(self.advancement, Advancement::Spell(_))
@@ -58,6 +76,7 @@ impl SqliteIndexReader {
         keys: Option<&BTreeSet<RecordKey>>,
         packs: &str,
         details: bool,
+        limit: SpellLimit,
     ) -> Result<List, IndexError> {
         let mut result = List::default();
         // Use the executable-owned eligibility compiler, including root kind,
@@ -66,8 +85,11 @@ impl SqliteIndexReader {
             if scope.is_some() && !details {
                 break;
             }
-            let query = validate_query(&spell_list_predicate(tradition, scope))
-                .map_err(|e| IndexError::Invalid(e.message))?;
+            let mut predicate = spell_list_predicate(tradition, scope);
+            if let atlas_domain::QueryExpression::AllOf { children } = &mut predicate.expression {
+                atlas_record::progression::qualify_spell_pool(children, limit);
+            }
+            let query = validate_query(&predicate).map_err(|e| IndexError::Invalid(e.message))?;
             let compiled = compile_predicate(&query, Some(self))?;
             let predicate = compiled.expression;
             let mut params = compiled.parameters;
@@ -78,6 +100,9 @@ impl SqliteIndexReader {
                     CROSS JOIN spell_projection s ON s.root_record_id=r.record_id WHERE 1",
                     parameter(&mut params, serde_json::to_string(keys)?.into())
                 )
+            } else if limit == SpellLimit::FeyGift {
+                "spell_projection s CROSS JOIN records r ON r.record_id=s.root_record_id WHERE 1"
+                    .to_owned()
             } else {
                 format!(
                     "spell_traditions t CROSS JOIN spell_projection s ON s.id=t.spell_id
@@ -224,7 +249,12 @@ impl SqliteIndexReader {
                 spell.via = Some(source.clone())
             }
             spell.trigger = Some(slot.clone());
-            spell.advancement = Advancement::Spell((*addition).clone());
+            spell.advancement = Advancement::Spell(
+                atlas_record::progression::SpellAdvancementPreparation::triggered_learning(
+                    provider, slot, addition,
+                )
+                .unwrap_or_else(|| (*addition).clone()),
+            );
             true
         });
         Ok(rules
@@ -253,10 +283,11 @@ impl SqliteIndexReader {
         for offer in &mut offers {
             let tradition = offer.spell_tradition()?;
             use std::collections::btree_map::Entry;
-            let list = match lists.entry(tradition) {
+            let limit = pool_limit(offer);
+            let list = match lists.entry((tradition, format!("{limit:?}"))) {
                 Entry::Occupied(entry) => entry.into_mut(),
                 Entry::Vacant(entry) => {
-                    entry.insert(self.list_members(tradition, None, &packs, true)?)
+                    entry.insert(self.list_members(tradition, None, &packs, true, limit)?)
                 }
             };
             list.apply(offer)?;
@@ -345,10 +376,26 @@ impl Builder<'_> {
                     && paths
                         .iter()
                         .any(|p| p.spell.as_ref().is_some_and(PoolSpell::is_selection)),
+                SpellLimit::None,
             )?;
             if self.scope.records.is_none() {
+                let mut extra = Vec::new();
                 for offer in &mut paths {
-                    list.apply(offer)?;
+                    let limit = pool_limit(offer);
+                    if limit == SpellLimit::None {
+                        list.apply(offer)?;
+                        continue;
+                    }
+                    if !extra.iter().any(|(l, _)| *l == limit) {
+                        extra.push((
+                            limit,
+                            self.reader
+                                .list_members(tradition, None, self.packs, true, limit)?,
+                        ));
+                    }
+                    if let Some((_, choices)) = extra.iter().find(|(l, _)| *l == limit) {
+                        choices.apply(offer)?
+                    }
                 }
             }
             let pool = self.result.pools.entry(key).or_default();

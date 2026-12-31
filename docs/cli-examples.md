@@ -498,6 +498,12 @@ The offer's `step.spell` retains the source, timing, unfiltered count and
 conditions. A curriculum member's `award.spell_selection` identifies
 the shared rank budget, including a branch or sin when applicable.
 
+To explore **Divine Access**, run `atlas record progression 'Divine Access' --json`.
+Follow the mystery choice’s `open_args`, then the command on **Flames**.
+Look for **Moloch** and the shared fire domain. The second command retains
+the selected mystery. Spell filters apply when browsing a spell pool.
+They do not apply to the mystery and deity steps.
+
 An offer can also add a spell to the cleric list. For Sarenrae, inspect
 the `cleric_list` benefit and its rank on each receipt. To browse a whole
 tradition, filter the spells themselves.

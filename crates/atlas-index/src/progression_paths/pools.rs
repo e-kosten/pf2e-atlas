@@ -189,8 +189,21 @@ impl PoolOffer {
 }
 
 impl PoolMembers {
+    // An offer can admit spells from outside its base list. Order those
+    // candidates for a scoped visit without changing list membership.
+    fn order_keys(&self) -> impl Iterator<Item = &RecordKey> {
+        self.members.iter().chain(
+            self.offers
+                .iter()
+                .filter(|o| spells::extends_tradition(o))
+                .flat_map(|o| o.members.difference(&self.members)),
+        )
+    }
     pub fn ordered(&self, keys: &BTreeSet<RecordKey>) -> Vec<RecordKey> {
-        let mut ordered: Vec<_> = keys.intersection(&self.members).collect();
+        let mut ordered: Vec<_> = keys
+            .iter()
+            .filter(|k| self.order.contains_key(*k))
+            .collect();
         ordered.sort_by_key(|k| {
             let (level, name) = &self.order[*k];
             (level.is_none(), *level, name, *k)
@@ -325,7 +338,7 @@ impl<'a> Builder<'a> {
             .result
             .pools
             .values()
-            .flat_map(|p| p.members.iter())
+            .flat_map(PoolMembers::order_keys)
             .collect();
         if keys.is_empty() {
             return Ok(());
@@ -350,9 +363,10 @@ impl<'a> Builder<'a> {
             return Err(IndexError::Invalid("unavailable collection member".into()));
         }
         for pool in self.result.pools.values_mut() {
-            for key in &pool.members {
-                pool.order.insert(key.clone(), order[key].clone());
-            }
+            pool.order = pool
+                .order_keys()
+                .map(|key| (key.clone(), order[key].clone()))
+                .collect();
         }
         Ok(())
     }
