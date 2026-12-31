@@ -12,5 +12,10 @@
   "scripts": {
     "generate": "node generate.mjs",
     "check": "node generate.mjs --check"
+  },
+  "overrides": {
+    "orval": {
+      "js-yaml@4.3.2": "4.3.3"
+    }
   }
 }
