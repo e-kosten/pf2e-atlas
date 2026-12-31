@@ -233,6 +233,10 @@ mod tests {
         );
         let neighbors = hits(&c);
         assert_eq!(neighbors.len(), 1024);
+        for (expected_id, &(id, distance)) in (1025..=2048).zip(&neighbors) {
+            assert_eq!(id, expected_id);
+            assert_eq!(f64::from_bits(distance), 0.0);
+        }
         c.execute_batch("VACUUM").unwrap();
         assert_eq!(snapshot(&c), before);
         assert_eq!(hits(&c), neighbors);
@@ -242,6 +246,10 @@ mod tests {
     fn threshold_requires_both_two_blocks_and_ten_percent() {
         assert!(!worthwhile(0, 0, 0).unwrap());
         assert!(!worthwhile(20, 20480, 19456).unwrap());
+        assert!(
+            !worthwhile(10, 10240, 9216).unwrap(),
+            "one block even at 10%"
+        );
         assert!(!worthwhile(21, 21504, 19456).unwrap());
         assert!(worthwhile(20, 20480, 18432).unwrap());
         assert!(worthwhile(1, 0, 0).is_err());

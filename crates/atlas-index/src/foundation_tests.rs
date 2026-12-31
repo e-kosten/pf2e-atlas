@@ -653,6 +653,7 @@ fn corrupted_snapshot_does_not_force_summary_or_batched_content_decode() {
         .read_content_for_record(input.records[1].record.key(), 256)
         .unwrap()
         .fields;
+    assert_eq!(fields.len(), 1);
     let batch = reader
         .read_content(&fields.iter().map(|f| f.locator.clone()).collect::<Vec<_>>())
         .unwrap();
@@ -675,7 +676,6 @@ fn reference_validation_rejects_missing_reference_sidecar() {
     staff.preparation_context_hash = input.context.preparation_sha256().unwrap();
     let key = staff.record.key().clone();
     input.records[1] = staff;
-    input.lexical_units.retain(|u| u.field.is_none());
     synchronize_fixture_terms(&mut input);
     let (_directory, path) = build(&input);
     let db = Connection::open(&path).unwrap();
@@ -707,6 +707,12 @@ fn stale_contract_and_projection_corruption_require_rebuild() {
     )
     .unwrap();
     assert!(validate_artifact(&path).is_err());
+    c.execute(
+        "UPDATE actor_projection SET hp_maximum=80 WHERE record_id=1",
+        [],
+    )
+    .unwrap();
+    validate_artifact(&path).unwrap();
     c.execute_batch("PRAGMA user_version=1").unwrap();
     assert!(matches!(
         crate::test_support::open_reader(path),
@@ -736,7 +742,6 @@ fn numeric_domain_keeps_integer_precision_and_rejects_unrepresentable_unsigned()
         json!({"_id":"aaaaaaaaaaaaaaaa","name":"Huge Level","type":"npc","system":{"details":{"level":{"value":9_007_199_254_740_993i64}}}}),
     );
     input.records[0].preparation_context_hash = input.context.preparation_sha256().unwrap();
-    input.lexical_units[0].identity_terms = "Huge Level".into();
     synchronize_fixture_terms(&mut input);
     let (_directory, path) = build(&input);
     assert_eq!(
@@ -786,7 +791,6 @@ fn bounded_reader_reopens_after_maintenance_publication() {
     );
     replacement.records[0].preparation_context_hash =
         replacement.context.preparation_sha256().unwrap();
-    replacement.lexical_units[0].identity_terms = "Replacement".into();
     synchronize_fixture_terms(&mut replacement);
     crate::test_support::publish_input(&path, &replacement).unwrap();
     let reader = crate::test_support::open_reader(&path).unwrap();
@@ -825,7 +829,11 @@ fn prepared_cache_declared_policy_and_complete_coverage_are_checked() {
     ] {
         let input = fixture(false);
         let (_directory, path) = build(&input);
-        Connection::open(&path).unwrap().execute_batch(sql).unwrap();
+        assert_eq!(
+            Connection::open(&path).unwrap().execute(sql, []).unwrap(),
+            1,
+            "{sql}"
+        );
         assert!(validate_artifact(path).is_err(), "{sql}");
     }
     let input = fixture(false);
@@ -857,9 +865,10 @@ fn explicit_audit_rejects_fts_posting_and_semantic_tail_corruption() {
         .iter_mut()
         .find(|u| u.field.is_some())
         .unwrap();
-    if let SourcePassageAddress::HtmlSection { chunk_bytes, .. } = &mut unit.address {
-        chunk_bytes.end -= 1;
-    }
+    let SourcePassageAddress::HtmlSection { chunk_bytes, .. } = &mut unit.address else {
+        panic!("expected HTML section");
+    };
+    chunk_bytes.end -= 1;
     let path = directory.path().join("tail.sqlite");
     crate::test_support::publish_input(&path, &input).unwrap();
     assert!(validate_artifact(&path).is_err());
@@ -883,17 +892,12 @@ fn reference_markers_and_sidecars_are_one_to_one_at_publication_and_selected_rea
         prepare_record_content(&input.records[0].record, audience(), None, Some(&resolver));
     synchronize_fixture_terms(&mut input);
     let locator = input.records[0].content[0].locator().clone();
-    for sql in [
-        "DELETE FROM relationship_occurrences WHERE record_id=1 AND origin='content' AND ordinal=0",
-        "UPDATE relationship_occurrences SET target_record_id=3 WHERE record_id=1 AND origin='content' AND ordinal=0",
-        "UPDATE relationship_occurrences SET ordinal=9 WHERE record_id=1 AND origin='content' AND ordinal=0",
-        "UPDATE relationship_occurrences SET authored_target='different authored target' WHERE record_id=1 AND origin='content' AND ordinal=0",
-        "UPDATE relationship_occurrences SET occurrence_path='different path' WHERE record_id=1 AND origin='content' AND ordinal=0",
-        "INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,authored_target,occurrence_path,details_json,resolution,target_record_id,target_owners_json,target_url) SELECT record_id,owners_json,field_path,ordinal,origin,kind,authored_target,occurrence_path,details_json,resolution,target_record_id,target_owners_json,target_url FROM relationship_occurrences WHERE record_id=1 AND origin='content' AND ordinal=0",
-    ] {
+    let html = {
+        use atlas_record::source_content::{ContentReferenceResolution, ContentReferenceTarget};
         let (_directory, path) = build(&input);
         let reader = crate::test_support::open_reader(&path).unwrap();
-        assert!(reader.read_content(std::slice::from_ref(&locator)).is_ok());
+        let mut content = reader.read_content(std::slice::from_ref(&locator)).unwrap();
+        assert_eq!(content.fields.len(), 1);
         let relationships = reader
             .read_relationships(&SourceRelationshipRequest {
                 record: locator.record.clone(),
@@ -903,8 +907,28 @@ fn reference_markers_and_sidecars_are_one_to_one_at_publication_and_selected_rea
                 limit: 10,
             })
             .unwrap();
-        assert!(!relationships.occurrences.iter().any(|edge|matches!(&edge.resolution,atlas_record::source_content::ContentReferenceResolution::Resolved(atlas_record::source_content::ContentReferenceTarget::Record{key}) if key.pack().as_str()=="macros")));
-        drop(reader);
+        let record_targets = relationships
+            .occurrences
+            .iter()
+            .filter_map(|edge| match &edge.resolution {
+                ContentReferenceResolution::Resolved(ContentReferenceTarget::Record { key }) => {
+                    Some(key)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(record_targets, [input.records[1].record.key()]);
+        content.fields.pop().unwrap().html.unwrap()
+    };
+    for sql in [
+        "DELETE FROM relationship_occurrences WHERE record_id=1 AND origin='content' AND ordinal=0",
+        "UPDATE relationship_occurrences SET target_record_id=3 WHERE record_id=1 AND origin='content' AND ordinal=0",
+        "UPDATE relationship_occurrences SET ordinal=9 WHERE record_id=1 AND origin='content' AND ordinal=0",
+        "UPDATE relationship_occurrences SET authored_target='different authored target' WHERE record_id=1 AND origin='content' AND ordinal=0",
+        "UPDATE relationship_occurrences SET occurrence_path='different path' WHERE record_id=1 AND origin='content' AND ordinal=0",
+        "INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,authored_target,occurrence_path,details_json,resolution,target_record_id,target_owners_json,target_url) SELECT record_id,owners_json,field_path,ordinal,origin,kind,authored_target,occurrence_path,details_json,resolution,target_record_id,target_owners_json,target_url FROM relationship_occurrences WHERE record_id=1 AND origin='content' AND ordinal=0",
+    ] {
+        let (_directory, path) = build(&input);
         assert_eq!(
             Connection::open(&path).unwrap().execute(sql, []).unwrap(),
             1,
@@ -924,66 +948,48 @@ fn reference_markers_and_sidecars_are_one_to_one_at_publication_and_selected_rea
             "record content accepted {sql}"
         );
     }
-    for (from, to) in [
-        ("https://example.com", "https://different.example"),
+    for (case, changed) in [
         (
-            "data-atlas-reference=\"0\"",
-            "href=\"https://example.com\" data-atlas-reference=\"0\"",
+            "retargeted URL",
+            html.replace("https://example.com", "https://different.example"),
         ),
         (
-            "data-atlas-reference=\"4\"",
-            "href=\"https://example.com\" data-atlas-reference=\"4\"",
+            "resolved marker",
+            html.replace(
+                r#"data-atlas-reference="0""#,
+                r#"href="https://example.com" data-atlas-reference="0""#,
+            ),
         ),
+        (
+            "unresolved marker",
+            html.replace(
+                r#"data-atlas-reference="4""#,
+                r#"href="https://example.com" data-atlas-reference="4""#,
+            ),
+        ),
+        ("duplicated markup", html.repeat(2)),
     ] {
+        assert_ne!(html, changed, "{case}");
         let (_directory, path) = build(&input);
         let c = Connection::open(&path).unwrap();
-        let compressed: Vec<u8> = c
-            .query_row(
-                "SELECT html_gzip FROM prepared_content WHERE record_id=1 AND outcome='prepared'",
-                [],
-                |r| r.get(0),
+        assert_eq!(
+            c.execute(
+                "UPDATE prepared_content SET html_gzip=? WHERE record_id=1",
+                [crate::codec::gzip(changed.as_bytes()).unwrap()],
             )
-            .unwrap();
-        let html = String::from_utf8(crate::codec::gunzip(&compressed).unwrap()).unwrap();
-        let changed = html.replace(from, to);
-        assert_ne!(html, changed, "{from}");
-        c.execute(
-            "UPDATE prepared_content SET html_gzip=? WHERE record_id=1",
-            [crate::codec::gzip(changed.as_bytes()).unwrap()],
-        )
-        .unwrap();
-        assert!(validate_artifact(&path).is_err(), "{from}");
+            .unwrap(),
+            1,
+            "{case}"
+        );
+        assert!(validate_artifact(&path).is_err(), "{case}");
         assert!(
             crate::test_support::open_reader(&path)
                 .unwrap()
                 .read_content(std::slice::from_ref(&locator))
                 .is_err(),
-            "{from}"
+            "{case}"
         );
     }
-    let (_directory, path) = build(&input);
-    let c = Connection::open(&path).unwrap();
-    let compressed: Vec<u8> = c
-        .query_row(
-            "SELECT html_gzip FROM prepared_content WHERE record_id=1 AND outcome='prepared'",
-            [],
-            |r| r.get(0),
-        )
-        .unwrap();
-    let html = crate::codec::gunzip(&compressed).unwrap();
-    let duplicated = [html.as_slice(), html.as_slice()].concat();
-    c.execute(
-        "UPDATE prepared_content SET html_gzip=? WHERE record_id=1",
-        [crate::codec::gzip(&duplicated).unwrap()],
-    )
-    .unwrap();
-    assert!(validate_artifact(&path).is_err());
-    assert!(
-        crate::test_support::open_reader(&path)
-            .unwrap()
-            .read_content(std::slice::from_ref(&locator))
-            .is_err()
-    );
 
     let (_directory, path) = build(&input);
     let original = validate_artifact(&path).unwrap();
@@ -1043,7 +1049,11 @@ fn shape_and_numeric_sql_constraints_reject_text_and_incoherent_states() {
         "UPDATE records SET level_state='missing' WHERE record_id=1",
         "UPDATE spell_projection SET root_record_id=NULL WHERE root_record_id=3",
     ] {
-        assert!(c.execute_batch(sql).is_err(), "{sql}");
+        assert_eq!(
+            c.execute_batch(sql).unwrap_err().sqlite_error_code(),
+            Some(rusqlite::ErrorCode::ConstraintViolation),
+            "{sql}"
+        );
     }
     assert_eq!(
         crate::test_support::open_reader(path)
@@ -1079,35 +1089,29 @@ fn world_table_result_cannot_resolve_into_the_compendium_namespace() {
         record.preparation_context_hash = hash.clone();
         resolver.insert_source(record.record.key(), record.record.source());
     }
+    let staff = input.records[1].record.key().clone();
     let table = &mut input.records[4];
     table.relationships = resolve_source_relationships(&table.record, Some(&resolver));
-    assert!(matches!(
+    assert_eq!(
         table.relationships[0].resolution,
-        atlas_record::source_content::ContentReferenceResolution::Resolved(_)
-    ));
+        atlas_record::source_content::ContentReferenceResolution::Resolved(
+            atlas_record::source_content::ContentReferenceTarget::Record { key: staff }
+        )
+    );
     assert_eq!(
         table.relationships[1].resolution,
         atlas_record::source_content::ContentReferenceResolution::Unresolved
     );
-    input.lexical_units.push(SourceLexicalUnitInput {
-        record: table.record.key().clone(),
-        owners: vec![],
-        field: None,
-        address: None,
-        kind: SourceLexicalUnitKind::RootName,
-        identity_terms: String::new(),
-        alias_terms: String::new(),
-        structured_terms: String::new(),
-        definition_terms: String::new(),
-    });
     synchronize_fixture_terms(&mut input);
-    for ordinal in [0, 1] {
+    for (ordinal, target) in [(0, 3), (1, 3), (1, 2)] {
         let (_directory, path) = build(&input);
+        validate_artifact(&path).unwrap();
         let connection = Connection::open(&path).unwrap();
-        assert_eq!(connection.execute("UPDATE relationship_occurrences SET resolution='resolved_record',target_record_id=3 WHERE record_id=5 AND ordinal=?",[ordinal]).unwrap(),1);
+        assert_eq!(connection.execute("UPDATE relationship_occurrences SET resolution='resolved_record',target_record_id=? WHERE record_id=5 AND ordinal=?",[target,ordinal]).unwrap(),1);
+        let error = validate_artifact(&path).unwrap_err();
         assert!(
-            validate_artifact(&path).is_err(),
-            "Pack/Document ordinal {ordinal}"
+            matches!(&error,IndexError::Invalid(message) if message.contains("resolved structured target")),
+            "ordinal {ordinal} target {target}: {error}"
         );
     }
 }
@@ -1154,18 +1158,26 @@ fn missing_vectors_and_wrong_model_identity_cannot_be_published() {
     let mut input = fixture(false);
     let directory = tempfile::tempdir().unwrap();
     input.semantic_units = fixture(true).semantic_units;
-    assert!(
-        crate::test_support::publish_input(directory.path().join("bad.sqlite"), &input).is_err()
-    );
+    // Bypass fixture_native_values, which would fail on lookup before writer validation.
+    let workspace =
+        crate::test_support::initialize_workspace(directory.path().join("missing-model.sqlite"))
+            .unwrap();
+    let owner = workspace.update_owner().unwrap();
+    let scratch = crate::BuildScratch::new(&owner).unwrap();
+    assert!(matches!(
+        crate::test_support::fixture_publication(&owner,crate::test_support::TEST_WORKSPACE_SCHEMA_VERSION,scratch.path(), &input),
+        Err(IndexError::Invalid(message)) if message.contains("without a model")
+    ));
     let mut input = fixture(true);
     input.context.search_profiles.first_mut().unwrap().revision = "other".into();
     let hash = input.context.preparation_sha256().unwrap();
     for r in &mut input.records {
         r.preparation_context_hash = hash.clone();
     }
-    assert!(
-        crate::test_support::publish_input(directory.path().join("bad.sqlite"), &input).is_err()
-    );
+    assert!(matches!(
+        crate::test_support::publish_input(directory.path().join("wrong-model.sqlite"), &input),
+        Err(IndexError::Unsupported(message)) if message.contains("exact current search profile")
+    ));
     let input = fixture(true);
     let (_directory, path) = build(&input);
     let c = Connection::open(&path).unwrap();
@@ -1254,25 +1266,6 @@ fn relationships_keep_source_owner_and_validate_owned_targets() {
     );
     input.records[0].relationships =
         resolve_source_relationships(&input.records[0].record, Some(&references));
-    for (id, name) in [
-        ("eeeeeeeeeeeeeeee", "Owned Fire"),
-        ("ffffffffffffffff", "Owned Ice"),
-    ] {
-        input.lexical_units.push(SourceLexicalUnitInput {
-            record: input.records[0].record.key().clone(),
-            owners: vec![OwnedContentLocator {
-                collection: "/items".into(),
-                identity: OwnedContentIdentity::Stable(id.into()),
-            }],
-            field: None,
-            address: None,
-            kind: SourceLexicalUnitKind::OwnedName,
-            identity_terms: "Dragon Guard".into(),
-            alias_terms: String::new(),
-            structured_terms: String::new(),
-            definition_terms: name.into(),
-        });
-    }
     synchronize_fixture_terms(&mut input);
     let (_directory, path) = build(&input);
     let reader = crate::test_support::open_reader(&path).unwrap();
@@ -1292,10 +1285,18 @@ fn relationships_keep_source_owner_and_validate_owned_targets() {
             .iter()
             .all(|r| r.locator.owners.len() == 1)
     );
-    assert!(bundle.occurrences.iter().any(|r| matches!(
-        r.resolution,
-        ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode { .. })
-    )));
+    let owned = |id: &str| OwnedContentLocator {
+        collection: "/items".into(),
+        identity: OwnedContentIdentity::Stable(id.into()),
+    };
+    let fire = owned("eeeeeeeeeeeeeeee");
+    let ice = owned("ffffffffffffffff");
+    for (from, to) in [(&fire, &ice), (&ice, &fire)] {
+        assert!(bundle.occurrences.iter().any(|r| r.locator.owners.first()==Some(from) && matches!(
+            &r.resolution,
+            ContentReferenceResolution::Resolved(ContentReferenceTarget::OwnedNode { key,owners }) if key==&request.record && owners==std::slice::from_ref(to)
+        )), "{from:?} -> {to:?}");
+    }
     let incoming = reader
         .read_relationships(&SourceRelationshipRequest {
             record: input.records[1].record.key().clone(),
@@ -1311,11 +1312,7 @@ fn relationships_keep_source_owner_and_validate_owned_targets() {
         *input.records[0].record.key()
     );
     let (_directory, wrong_path) = build(&input);
-    let wrong = serde_json::to_string(&vec![OwnedContentLocator {
-        collection: "/items".into(),
-        identity: OwnedContentIdentity::Stable("ffffffffffffffff".into()),
-    }])
-    .unwrap();
+    let wrong = serde_json::to_string(&[ice]).unwrap();
     assert_eq!(Connection::open(&wrong_path).unwrap().execute("UPDATE relationship_occurrences SET target_owners_json=? WHERE origin='structured' AND kind='GrantedBy'",[wrong]).unwrap(),1);
     assert!(validate_artifact(wrong_path).is_err());
 
@@ -1338,7 +1335,7 @@ fn relationships_keep_source_owner_and_validate_owned_targets() {
 }
 #[test]
 fn failure_outcomes_and_projection_diagnostics_remain_developer_only() {
-    use atlas_record::source_record::{SourceContentOutcome, SourceContentStatus};
+    use atlas_record::source_record::SourceContentStatus;
     let mut input = fixture(false);
     input.records[2] = record(
         "items",
@@ -1346,20 +1343,12 @@ fn failure_outcomes_and_projection_diagnostics_remain_developer_only() {
         json!({"_id":"cccccccccccccccc","name":"Dragon Spell","type":"spell","system":{"area":{"value":"30","type":"burst"}}}),
     );
     input.records[2].preparation_context_hash = input.context.preparation_sha256().unwrap();
-    let original = std::mem::take(&mut input.records[1].content);
-    for outcome in original {
-        let locator = outcome.locator().clone();
-        input.records[1].content.push(SourceContentOutcome {
-            role: outcome.role,
-            visibility: outcome.visibility,
-            visibility_availability: outcome.visibility_availability,
-            status: SourceContentStatus::PreparationFailed {
-                locator,
-                message: "synthetic preparation failure".into(),
-            },
-        });
+    for outcome in &mut input.records[1].content {
+        outcome.status = SourceContentStatus::PreparationFailed {
+            locator: outcome.locator().clone(),
+            message: "synthetic preparation failure".into(),
+        };
     }
-    input.lexical_units.retain(|u| u.field.is_none());
     synchronize_fixture_terms(&mut input);
     let (_directory, path) = build(&input);
     let reader = crate::test_support::open_reader(path).unwrap();
@@ -1794,6 +1783,9 @@ fn publication_preserves_projection_values_across_allocation_growth_and_reuse() 
         crate::test_support::publish_input(&path, &input).unwrap();
         // The deep audit derives expected rows independently with the actual ID seed.
         validate_artifact(&path).unwrap();
+        let prices = connection.prepare("SELECT p.price_per_item_cp FROM physical_projection p JOIN actor_items i ON i.id=p.actor_item_id WHERE i.record_id=?")
+        .unwrap().query_map([initial.0], |row| row.get::<_, f64>(0)).unwrap().collect::<Result<Vec<_>,_>>().unwrap();
+        assert_eq!(prices, [f64::from(price * 100) / 3.0; 2]);
         published.push(allocation());
     }
     assert_eq!(published[0].0, initial.0);
@@ -1826,7 +1818,16 @@ fn explicit_audit_rejects_invalid_typed_remaster_source() {
             provenance: Some(provenance),
         });
         crate::test_support::publish_input(&path, &next).unwrap();
-        assert!(validate_artifact(&path).is_err(), "{defect}");
+        let expected = if defect == "record" {
+            "remaster provenance source record is absent"
+        } else {
+            "remaster provenance source field is unavailable"
+        };
+        let error = validate_artifact(&path).unwrap_err();
+        assert!(
+            matches!(&error, IndexError::Invalid(message) if message==expected),
+            "{defect}: {error}"
+        );
     }
 }
 

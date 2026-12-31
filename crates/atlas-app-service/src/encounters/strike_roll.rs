@@ -1,6 +1,4 @@
 use crate::damage_roll_totals::{DamageGroup, damage_sum, group_damage};
-#[cfg(test)]
-use crate::presentation::strike::attack_options;
 use crate::{AppServiceError, AppServiceResult, AtlasAppService};
 use atlas_app_model::*;
 
@@ -211,56 +209,35 @@ mod tests {
             adjusted_formula: Some("1d6+".into()),
             ..valid.clone()
         };
-        assert!(matches!(
-            roll_damage(vec![valid.clone()], None).unwrap(),
-            StrikeRollResult::Damage { .. }
-        ));
-        assert!(roll_damage(vec![valid, invalid], None).is_err());
+        let StrikeRollResult::Damage { damage, .. } =
+            roll_damage(vec![valid.clone()], None).unwrap()
+        else {
+            panic!("expected damage")
+        };
+        assert_eq!(damage.len(), 1);
+        assert_eq!(damage[0].formula.as_deref(), Some("1d6"));
+        assert_eq!(
+            roll_damage(vec![valid, invalid], None)
+                .unwrap_err()
+                .into_app_error()
+                .code,
+            AppErrorCode::InvalidRequest
+        );
     }
 
     #[test]
     fn strike_attack_penalties_preserve_agile_and_unknown_modifiers() {
-        let mut activity: ActorActivityView = serde_json::from_value(serde_json::json!({
-            "effect_duration":{"state":"not_applicable","value":null},
-            "self_effect":{"state":"not_applicable","value":null},
-            "strike_effects":{"state":"value","value":[]},
-            "focus_capacity":{"state":"not_applicable","value":null,"adjustment":null},
-            "frequency":{"state":"not_applicable","value":null},
-            "strike_range":{"state":"not_applicable","value":null},
-            "reading_order":0,"casting_ranks":[],"attack_options":[],"has_reference_details":false,
-            "navigation":{"record_key":"pack:id","embedded_path":[]},"is_ranged":{"state":"value","value":false},"title":"Claw","family":"melee","kind":"strike",
-            "usage":null,"action_cost":{"state":"missing","value":null},"traits":[],
-            "attack":{"state":"value","value":12,"adjustment":null},
-            "lore_modifier":{"state":"missing","value":null,"adjustment":null},
-            "damage":{"state":"missing","value":null},
-            "difficulty_class":{"state":"missing","value":null,"adjustment":null},
-            "casting_tradition":{"state":"missing","value":null},"preparation":{"state":"missing","value":null},"casting_entry":null,
-            "association":{"state":"missing","value":null},
-            "base_rank":{"state":"missing","value":null,"adjustment":null},"authored_cast_rank":{"state":"missing","value":null,"adjustment":null},"casting_context":null,"notes":[]
-        })).unwrap();
-        assert_eq!(
-            attack_options(&activity)
-                .iter()
+        use crate::presentation::strike::project_attack_options;
+        let options = |modifier, agile| {
+            project_attack_options(modifier, agile)
+                .into_iter()
                 .map(|a| (a.attack_number, a.modifier))
-                .collect::<Vec<_>>(),
-            [(1, 12), (2, 7), (3, 2)]
-        );
-        activity.traits.push(RecordBadgeView {
-            help: None,
-            trait_key: Some("trait:agile".into()),
-            kind: "trait".into(),
-            label: "Agile".into(),
-            value: "agile".into(),
-        });
-        assert_eq!(
-            attack_options(&activity)
-                .iter()
-                .map(|a| (a.attack_number, a.modifier))
-                .collect::<Vec<_>>(),
-            [(1, 12), (2, 8), (3, 4)]
-        );
-        activity.attack.value = None;
-        assert!(attack_options(&activity).is_empty());
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(options(Some(12), Some(false)), [(1, 12), (2, 7), (3, 2)]);
+        assert_eq!(options(Some(12), Some(true)), [(1, 12), (2, 8), (3, 4)]);
+        assert_eq!(options(Some(12), None), [(1, 12)]);
+        assert!(options(None, Some(true)).is_empty());
     }
 }
 

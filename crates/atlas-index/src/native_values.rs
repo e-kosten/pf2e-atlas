@@ -492,7 +492,6 @@ pub(crate) fn install(
     bytes: &[u8],
     hash: &[u8],
 ) -> Result<i64, IndexError> {
-    check_bytes(bytes, hash, model)?;
     let keys = NativeModelKey::all(std::slice::from_ref(model))?;
     NativeModel::bind(c, &keys[0], true)?.install(&NativeInput::new(model, input)?, bytes, hash)
 }
@@ -680,7 +679,8 @@ mod tests {
         let bytes = crate::read_units::vector_bytes(&vector);
         let hash = crate::embedding_values::hash_bytes(&bytes);
         check_bytes(&bytes, &hash, &model).unwrap();
-        assert!(check_bytes(&bytes[..bytes.len() - 4], &hash, &model).is_err());
+        let short = &bytes[..bytes.len() - 4];
+        assert!(check_bytes(short, &crate::embedding_values::hash_bytes(short), &model).is_err());
         assert!(check_bytes(&bytes, &[0; 32], &model).is_err());
         vector[0] = f32::NAN;
         let bytes = crate::read_units::vector_bytes(&vector);
@@ -825,7 +825,10 @@ mod tests {
             [&hash],
         )
         .unwrap();
-        assert_eq!(published_checksum(&c, &model, &input).unwrap(), Some(hash));
+        assert_eq!(
+            published_checksum(&c, &model, &input).unwrap(),
+            Some(hash.clone())
+        );
         assert_eq!(read(&c, 7, &model).unwrap(), vector);
         c.execute(
             "UPDATE embedding_inputs SET published_hash=zeroblob(32)",
@@ -833,6 +836,17 @@ mod tests {
         )
         .unwrap();
         assert!(read(&c, 7, &model).is_err());
+        c.execute(
+            "UPDATE embedding_inputs SET published_hash=? WHERE input_id=7",
+            [&hash],
+        )
+        .unwrap();
+        assert_eq!(read(&c, 7, &model).unwrap(), vector);
+        c.execute_batch("SAVEPOINT missing_input; DELETE FROM embedding_inputs WHERE input_id=7;")
+            .unwrap();
+        assert!(read(&c, 7, &model).is_err());
+        c.execute_batch("ROLLBACK TO missing_input; RELEASE missing_input;")
+            .unwrap();
         c.execute(&format!("DELETE FROM {table} WHERE input_id=7"), [])
             .unwrap();
         assert!(read(&c, 7, &model).is_err());
@@ -897,7 +911,12 @@ mod tests {
         let mut wrong_tokens = input.clone();
         wrong_tokens.token_count += 1;
         assert!(install(&c, &model, &wrong_tokens, &bytes, &hash).is_err());
-        assert!(install(&c, &model, &input, &bytes, &[0; 32]).is_err());
+        let key = NativeModelKey::new(0, &model).unwrap();
+        let binding = NativeModel::bind(&c, &key, false).unwrap();
+        let checked = NativeInput::new(&model, &input).unwrap();
+        assert_eq!(binding.selected_input(&checked, &hash).unwrap(), 7);
+        assert!(binding.selected_input(&checked, &[0; 32]).is_err());
+        assert!(install(&c, &model, &input, &bytes, &hash[..31]).is_err());
         assert_eq!(read(&c, 7, &model).unwrap(), vector);
         let table = crate::schema::native_vector_table(&model).unwrap();
         // A synthetic malformed public relation exercises the allocation guard,

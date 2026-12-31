@@ -206,8 +206,12 @@ mod tests {
                 published_token_count_digest BLOB);
              CREATE TABLE embedding_inputs(model_id INTEGER, input_hash BLOB, token_count INTEGER,
                 published_hash BLOB);
-             INSERT INTO embedding_inputs VALUES (1,zeroblob(32),7,zeroblob(32));
-             INSERT INTO embedding_inputs VALUES (1,randomblob(32),8,NULL);",
+             INSERT INTO embedding_inputs VALUES (1,zeroblob(32),7,zeroblob(32));",
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO embedding_inputs VALUES (1,?,8,NULL)",
+            [[1_u8; 32]],
         )
         .unwrap();
         let model =
@@ -221,10 +225,9 @@ mod tests {
             params![key.identity_json(), proof.as_slice()],
         )
         .unwrap();
-        assert_eq!(
-            verify(&c, &key, true).unwrap().count_for(&"00".repeat(32)),
-            Some(7)
-        );
+        let counts = verify(&c, &key, true).unwrap();
+        assert_eq!(counts.count_for(&"00".repeat(32)), Some(7));
+        assert_eq!(counts.count_for(&"01".repeat(32)), None);
         c.execute(
             "UPDATE embedding_inputs SET token_count=9 WHERE published_hash IS NULL",
             [],
