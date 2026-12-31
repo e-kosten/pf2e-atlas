@@ -98,20 +98,27 @@ async fn family_header_identifies_root_field_but_not_owned_item() {
             "fields":["/system/description/value"]
         }))).await;
         assert_eq!(status, StatusCode::OK, "{detail}");
-        assert_eq!(detail["equipment_family"]["id"].as_str(), expected);
+        assert_eq!(
+            detail
+                .get("equipment_family")
+                .map(|family| family["id"].as_str().unwrap()),
+            expected
+        );
     }
 }
 
 #[tokio::test]
 async fn retained_record_generation_precedes_source_lookup_and_fingerprint_checks() {
     let fixture = Fixture::new();
-    let (_, current) = fixture
+    let (status, current) = fixture
         .json(
             Method::POST,
             "/api/records/detail",
             Some(serde_json::json!({"record_key":ACTION})),
         )
         .await;
+    assert_eq!(status, StatusCode::OK, "{current}");
+    let generation = current["artifact_generation"].as_str().unwrap();
     for mut request in [
         json!({"record_key":ACTION}),
         json!({"record_key":"actions:missing000000000"}),
@@ -125,9 +132,15 @@ async fn retained_record_generation_precedes_source_lookup_and_fingerprint_check
         assert_eq!(body["code"], "artifact_generation_changed");
         assert_eq!(body["recoverable_action"], "reload_record");
     }
-    let (status, body) = fixture.json(Method::POST, "/api/records/detail", Some(json!({
-        "record_key":"actions:missing000000000", "expected_artifact_generation":current["artifact_generation"],
-    }))).await;
+    let (status, body) = fixture
+        .json(
+            Method::POST,
+            "/api/records/detail",
+            Some(json!({
+                "record_key":"actions:missing000000000", "expected_artifact_generation":generation,
+            })),
+        )
+        .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
     assert_eq!(body["code"], "record_not_found");
 }
@@ -210,12 +223,11 @@ async fn dice_routes_forward_typed_requests_and_conflicts() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["dc"], 11);
-    assert_eq!(body["outcome"]["formula"], "1d20");
-    assert_eq!(
-        body["success"].as_bool().unwrap(),
-        body["outcome"]["total"].as_i64().unwrap() >= 11
-    );
+    let flat: atlas_app_model::FlatCheckRollView = serde_json::from_value(body).unwrap();
+    assert_eq!(flat.dc, 11);
+    assert_eq!(flat.outcome.formula, "1d20");
+    assert!((1..=20).contains(&flat.outcome.total));
+    assert_eq!(flat.success, flat.outcome.total >= 11);
     let (status, body) = fixture
         .json(
             Method::POST,
@@ -244,13 +256,17 @@ async fn dice_routes_forward_typed_requests_and_conflicts() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert!((1..=2).contains(&body["outcome"]["total"].as_i64().unwrap()));
-    assert!(
-        (1..=2).contains(
-            &body["outcome"]["expression"]["dice"][0]["value"]
-                .as_i64()
-                .unwrap()
-        )
+    assert_eq!(
+        body["outcome"]["expression"]["dice"][0]["value"],
+        body["outcome"]["total"]
     );
+    assert_eq!(body["matches"].as_array().unwrap().len(), 1);
+    let matched = &body["matches"][0];
+    assert!(matched["title"].is_string());
+    assert_eq!(matched["navigation"]["record_key"], TABLE);
+    assert!(matched["content"].is_array());
+    assert!(matched["relationships"].is_array());
+    assert!(matched.get("presentation").is_none());
     let (status, body) = fixture
         .json(
             Method::POST,
@@ -362,7 +378,7 @@ async fn dice_routes_forward_typed_requests_and_conflicts() {
         body["result"]["damage_totals"][0]["damage_type"],
         "slashing"
     );
-    assert!(body["result"]["persistent_total"].is_null());
+    assert_eq!(body["result"].get("persistent_total"), Some(&Value::Null));
     let (status, body) = fixture
         .json(
             Method::POST,
@@ -376,13 +392,14 @@ async fn dice_routes_forward_typed_requests_and_conflicts() {
 #[tokio::test]
 async fn related_request_transports_complete_selection_and_generation() {
     let fixture = Fixture::new();
-    let (_, detail) = fixture
+    let (status, detail) = fixture
         .json(
             Method::POST,
             "/api/records/detail",
             Some(json!({"record_key":ACTOR})),
         )
         .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
     let selection = json!({"record_key":ACTOR,"embedded_path":[{"collection":"/items","identity":{"SnapshotLocal":{"index":0}}}],"field":"/system/description/value","passage":null,"source_fingerprint":fixture.source_fingerprint});
     let generation = detail["artifact_generation"].clone();
     let (status, body) = fixture
@@ -450,20 +467,26 @@ async fn content_roll_reference_roll_transport_checks_the_request_shape() {
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(body["components"].is_array());
+    assert_eq!(body["components"].as_array().unwrap().len(), 1);
+    assert_eq!(body["components"][0]["outcome"]["formula"], "1d6");
     let mut tampered = offer.clone();
     tampered["authored_formula"] = json!("100d100");
     let mut stale = offer.clone();
     stale["source_fingerprint"] = json!("old");
-    for rejected in [
-        offer.clone(),
-        json!({"offer": tampered}),
-        json!({"offer": stale}),
+    for (rejected, reason) in [
+        (offer.clone(), "invalid JSON request body"),
+        (json!({"offer": tampered}), "roll expression changed"),
+        (json!({"offer": stale}), "source changed"),
     ] {
         let (status, body) = fixture
             .json(Method::POST, "/api/rolls/content", Some(rejected))
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "invalid_request");
+        assert!(
+            body["message"].as_str().unwrap().contains(reason),
+            "{reason}: {body}"
+        );
     }
 }
 
@@ -589,6 +612,7 @@ async fn compact_remaster_context_crosses_record_and_related_http_with_exact_jou
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let detail: atlas_app_model::RecordDetailView = serde_json::from_value(body.clone()).unwrap();
+    assert_eq!(body["remaster_relationships"]["kind"], "content");
     let relationship = &body["remaster_relationships"]["content"]["relationships"][0];
     assert_eq!(relationship["label"], "Replaced by");
     assert_eq!(
@@ -640,25 +664,6 @@ async fn publication_edition_crosses_real_http_for_known_and_unknown_sources() {
         }
         let _: atlas_app_model::RecordDetailView = serde_json::from_value(body).unwrap();
     }
-    let paired = Fixture::with_remaster(true);
-    let (status, body) = paired
-        .json(
-            Method::POST,
-            "/api/records/detail",
-            Some(serde_json::json!({"record_key":ACTION})),
-        )
-        .await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["remaster_relationships"]["kind"], "content");
-    assert_eq!(
-        body["remaster_relationships"]["content"]["relationships"][0]["parts"][0]["navigation"]["record_key"],
-        SECOND_ACTION
-    );
-    assert_eq!(
-        body["remaster_relationships"]["content"]["relationships"][0]["explanation_links"][0]["navigation"]
-            ["record_key"],
-        "journals:editionjournal01"
-    );
 }
 
 #[tokio::test]

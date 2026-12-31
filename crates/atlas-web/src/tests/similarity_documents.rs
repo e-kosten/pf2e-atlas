@@ -29,7 +29,7 @@ async fn journal_source_inventory_and_ranking_agree_on_the_open_document() {
     assert_eq!(status, StatusCode::OK, "{inventory}");
     assert_eq!(inventory["seed"], seed);
     assert_eq!(inventory["source"], source["source"]);
-    assert!(inventory["core"].is_null());
+    assert_eq!(inventory.get("core"), Some(&serde_json::Value::Null));
     let parts = inventory["parts"].as_array().unwrap();
     assert!(!parts.is_empty());
     assert!(
@@ -45,7 +45,14 @@ async fn journal_source_inventory_and_ranking_agree_on_the_open_document() {
     assert_eq!(status, StatusCode::OK, "{ranked}");
     assert_eq!(ranked["mode"]["source"], source["source"]);
     assert_eq!(ranked["mode"]["seed"]["record_key"], key);
-    assert!(!ranked["rows"].as_array().unwrap().is_empty());
+    assert!(
+        ranked["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|row| row["record"]["record_key"] == super::ACTION),
+        "{ranked}"
+    );
 
     let mut manual = page.clone();
     manual["criteria"]

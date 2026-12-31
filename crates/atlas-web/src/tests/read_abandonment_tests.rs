@@ -332,10 +332,18 @@ async fn complete_http1_disconnect_abandons_handler_before_running_read_is_relea
         observed_abandoned,
         "full HTTP/1 disconnect did not drop the pending read handler"
     );
-    assert!(busy.unwrap().starts_with("HTTP/1.1 503"));
+    let busy = busy.unwrap();
+    assert!(
+        busy.starts_with("HTTP/1.1 503") && busy.contains("service_busy"),
+        "{busy}"
+    );
     assert!(
         !completed.unwrap(),
         "abandoned read should skip its next projection checkpoint"
     );
-    assert!(fresh.unwrap().starts_with("HTTP/1.1 200"));
+    let fresh = fresh.unwrap();
+    assert!(
+        fresh.starts_with("HTTP/1.1 200") && fresh.contains(r#""completed":true"#),
+        "{fresh}"
+    );
 }

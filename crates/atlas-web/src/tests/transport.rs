@@ -53,6 +53,15 @@ async fn incompatible_requests_are_rejected_before_reads_or_mutations() {
             response.headers()[crate::compatibility::HEADER],
             crate::compatibility::CONTRACT
         );
+        let (_, body) = response_json(response).await;
+        assert!(
+            body["message"]
+                .as_str()
+                .unwrap()
+                .contains("versions differ"),
+            "{path}: {body}"
+        );
+        assert!(body.get("code").is_none());
     }
 }
 
@@ -124,19 +133,10 @@ async fn app_errors_preserve_their_identity_and_details_in_http_responses() {
 }
 
 #[tokio::test]
-async fn call_service_preserves_successful_result() {
-    let fixture = Fixture::without_reference();
-    let value = call_service(fixture.state(64), |_| Ok::<_, AppServiceError>("ready"))
-        .await
-        .expect("successful app-service call should pass through");
-
-    assert_eq!(value, "ready");
-}
-
-#[tokio::test]
 async fn call_service_maps_service_error_to_http_envelope() {
     let fixture = Fixture::without_reference();
-    let error = call_service(fixture.state(64), |_| {
+    let state = fixture.state(1);
+    let error = call_service(state.clone(), |_| {
         Err::<(), _>(AppServiceError::new(
             AppErrorCode::ArtifactGenerationChanged,
             "changed",
@@ -145,17 +145,16 @@ async fn call_service_maps_service_error_to_http_envelope() {
     .await
     .expect_err("service errors should map to web errors");
 
-    let response = error.into_response();
-    let (parts, body) = response.into_parts();
-    let body = to_bytes(body, usize::MAX)
-        .await
-        .expect("error body should be readable");
-    let app_error: AppError =
-        serde_json::from_slice(&body).expect("error body should be AppError JSON");
+    let (status, body) = response_json(error.into_response()).await;
+    let app_error: AppError = serde_json::from_value(body).unwrap();
 
-    assert_eq!(parts.status, StatusCode::CONFLICT);
+    assert_eq!(status, StatusCode::CONFLICT);
     assert_eq!(app_error.code, AppErrorCode::ArtifactGenerationChanged);
     assert_eq!(app_error.message, "changed");
+
+    // The failing call must release the only permit for the next call.
+    let value = call_service(state, |_| Ok("ready")).await.unwrap();
+    assert_eq!(value, "ready");
 }
 
 #[tokio::test]
@@ -167,15 +166,10 @@ async fn call_service_maps_panic_to_internal_error() {
     .await
     .expect_err("join errors should map to web errors");
 
-    let response = error.into_response();
-    let (parts, body) = response.into_parts();
-    let body = to_bytes(body, usize::MAX)
-        .await
-        .expect("error body should be readable");
-    let app_error: AppError =
-        serde_json::from_slice(&body).expect("error body should be AppError JSON");
+    let (status, body) = response_json(error.into_response()).await;
+    let app_error: AppError = serde_json::from_value(body).unwrap();
 
-    assert_eq!(parts.status, StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(app_error.code, AppErrorCode::InternalError);
 }
 
@@ -326,42 +320,28 @@ async fn embedded_frontend_assets_get_long_cache_headers() {
 #[tokio::test]
 async fn malformed_url_parameters_return_app_errors() {
     let fixture = Fixture::without_reference();
-    for (method, path) in [
+    for (method, path, request) in [
         (
             Method::PATCH,
             "/api/encounters/example/participants/example/conditions/9223372036854775808",
+            Some(
+                json!({"request_id":"edit-condition","expected_encounter_revision":0,"name":"Updated"}),
+            ),
         ),
-        (Method::GET, "/api/lists?include_archived=maybe"),
-        (Method::GET, "/api/lists/%FF/header"),
+        (Method::GET, "/api/lists?include_archived=maybe", None),
+        (Method::GET, "/api/lists/%FF/header", None),
     ] {
-        let (status, body) = fixture.json(method, path, None).await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        assert_eq!(body["code"], "invalid_request", "{body}");
+        let (status, body) = fixture.json(method, path, request).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{path}: {body}");
+        assert_eq!(body["code"], "invalid_request", "{path}: {body}");
+        assert!(
+            !body["message"]
+                .as_str()
+                .unwrap()
+                .contains("invalid JSON request body"),
+            "{path}: {body}"
+        );
     }
-}
-
-#[tokio::test]
-async fn malformed_json_route_body_returns_app_error_envelope() {
-    let fixture = Fixture::without_reference();
-    let response = fixture
-        .router()
-        .oneshot(
-            Request::post("/api/filters/editor")
-                .header(header::CONTENT_TYPE, "application/json")
-                .body(Body::from("{"))
-                .unwrap(),
-        )
-        .await
-        .unwrap();
-    let (status, body) = response_json(response).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(body["code"], "invalid_request");
-    assert!(
-        body["message"]
-            .as_str()
-            .unwrap()
-            .contains("invalid JSON request body")
-    );
 }
 
 #[tokio::test]

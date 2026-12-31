@@ -8,15 +8,17 @@ async fn stateless_search_route_carries_criteria_and_generation_and_rejects_stal
     assert_eq!(first["mode"]["kind"], "list_records");
     assert_eq!(first["rows"].as_array().unwrap().len(), 2);
     let generation = first["artifact_generation"].clone();
-    let mut request = json!({"criteria":{"kind":"text_search","query":"Flame","filter":null,"mode":"lexical"},"page":{"number":2,"size":1},"expected_artifact_generation":generation});
+    let mut request = json!({"criteria":{"kind":"text_search","query":"Test Action","filter":null,"mode":"lexical"},"page":{"number":2,"size":1},"expected_artifact_generation":generation});
     let (status, body) = fixture
         .json(Method::POST, "/api/search/page", Some(request.clone()))
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["page"]["number"], 2);
+    assert_eq!(body["page"]["total"], 2);
+    assert_eq!(body["rows"].as_array().unwrap().len(), 1);
     assert_eq!(
         body["mode"],
-        json!({"kind":"text_search","query":"Flame","mode":"lexical"})
+        json!({"kind":"text_search","query":"Test Action","mode":"lexical"})
     );
     request["expected_artifact_generation"] = json!("previous-generation");
     let (status, body) = fixture
@@ -109,9 +111,10 @@ async fn omitted_and_explicit_records_return_the_same_page_without_match_evidenc
     assert_eq!(status, StatusCode::OK, "{implicit}");
     let mut request = request;
     request["result_detail"] = json!("records");
-    let (_, explicit) = fixture
+    let (status, explicit) = fixture
         .json(Method::POST, "/api/search/page", Some(request.clone()))
         .await;
+    assert_eq!(status, StatusCode::OK, "{explicit}");
     assert_eq!(implicit, explicit);
     assert_eq!(implicit["result_detail"], "records");
     request["result_detail"] = json!("compact");
@@ -122,10 +125,15 @@ async fn omitted_and_explicit_records_return_the_same_page_without_match_evidenc
     assert_eq!(compact["result_detail"], "compact");
     assert_eq!(compact["page"], explicit["page"]);
     request["result_detail"] = json!("evidence");
-    let (_, evidence) = fixture
+    let (status, evidence) = fixture
         .json(Method::POST, "/api/search/page", Some(request.clone()))
         .await;
+    assert_eq!(status, StatusCode::OK, "{evidence}");
     assert_eq!(evidence["result_detail"], "evidence");
+    for page in [&explicit, &compact, &evidence] {
+        assert_eq!(page["rows"].as_array().unwrap().len(), 1);
+        assert_eq!(page["rows"][0]["record"]["record_key"], ACTION);
+    }
     for (compact, full) in compact["rows"]
         .as_array()
         .unwrap()
@@ -236,7 +244,14 @@ async fn description_filter_keeps_own_prose_through_the_search_route() {
         .await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["page"]["total"], 2);
-    assert_eq!(body["rows"].as_array().unwrap().len(), 2);
+    let mut keys = body["rows"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["record"]["record_key"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    keys.sort_unstable();
+    assert_eq!(keys, [ACTION, SECOND_ACTION]);
 }
 
 #[tokio::test]
@@ -380,7 +395,7 @@ async fn search_recovery_clears_filters_only_for_an_excluded_exact_match() {
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{response}");
-        assert_eq!(response["action"], expected, "{query} {filter}");
+        assert_eq!(response.get("action"), Some(&expected), "{query} {filter}");
     }
     let (status, _) = fixture
         .json(
@@ -485,14 +500,14 @@ async fn search_recovery_offers_whole_queries_without_embeddings() {
             )
             .await;
         assert_eq!(status, StatusCode::OK, "{response}");
-        assert_eq!(response["action"], expected, "{query}");
+        assert_eq!(response.get("action"), Some(&expected), "{query}");
     }
 }
 
 #[tokio::test]
 async fn search_page_bounds_and_lexical_defaults_match_the_request_contract() {
     let fixture = Fixture::new();
-    let text = json!({"kind":"text_search", "query":"Record", "mode":"lexical"});
+    let text = json!({"kind":"text_search", "query":"Lantern Signals", "mode":"lexical"});
     let mut baseline = None;
     for lexical in [
         None,
@@ -512,6 +527,8 @@ async fn search_page_bounds_and_lexical_defaults_match_the_request_contract() {
             .await;
         assert_eq!(status, StatusCode::OK, "{page}");
         assert_eq!(page["result_detail"], "records");
+        assert_eq!(page["page"]["total"], 1);
+        assert_eq!(page["rows"][0]["record"]["record_key"], ACTION);
         assert_eq!(baseline.get_or_insert_with(|| page.clone()), &page);
     }
     for (number, size, expected) in [
@@ -544,7 +561,7 @@ async fn filter_discovery_transport_keeps_explicit_vocabulary_and_optional_unava
     let(status,body)=fixture.json(Method::POST,"/api/filters/counts",Some(json!({"context":{"kind":"filtered","filter":{"kind":"not","predicate":{"kind":"all_of","children":[{"kind":"set_match","clause_id":"negative-condition","field":"traits","op":"includes_any","values":["fire"]}]}},"text":null},"field_id":"traits","clause_id":"negative-condition","values":["fire"]}))).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["counts"]["status"], "unavailable");
-    let(status,_)=fixture.json(Method::POST,"/api/filters/values",Some(json!({"kind":"vocabulary","scope":{"kind":"artifact"},"field_id":"traits","limit":20,"context":{"kind":"filtered","filter":null,"text":"dragon"}}))).await;
+    let(status,body)=fixture.json(Method::POST,"/api/filters/values",Some(json!({"kind":"vocabulary","scope":{"kind":"artifact"},"field_id":"traits","limit":20,"context":{"kind":"filtered","filter":null,"text":"dragon"}}))).await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }
 
@@ -605,6 +622,7 @@ async fn similarity_inventory_route_rejects_invalid_seeds() {
             )
             .await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "invalid_request", "{body}");
     }
 }
 
@@ -626,12 +644,9 @@ async fn picker_uses_contextual_counts_or_same_generation_vocabulary() {
     assert_eq!(body["kind"], "contextual");
     assert_eq!(body["artifact_generation"], generation);
     assert_eq!(body["outcome"]["status"], "available");
-    assert!(
-        body["outcome"]["value"]["options"][0]["distinct_roots"]
-            .as_u64()
-            .unwrap()
-            > 0
-    );
+    let option = &body["outcome"]["value"]["options"][0];
+    assert_eq!(option["value"], "actions");
+    assert_eq!(option["distinct_roots"], 2);
     let (status, body) = fixture
         .json(
             Method::POST,
@@ -688,10 +703,5 @@ async fn discovery_rejects_record_text_before_model_work_and_keeps_value_name_se
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["outcome"]["status"], "available");
     assert_eq!(body["outcome"]["value"]["exhaustive"], true);
-    assert!(
-        !body["outcome"]["value"]["options"]
-            .as_array()
-            .unwrap()
-            .is_empty()
-    );
+    assert_eq!(body["outcome"]["value"]["options"][0]["value"], "actions");
 }
