@@ -54,7 +54,10 @@ function restPreview(_ref: string, request: { action: EncounterRecoveryAction })
     })),
   });
 }
-it("selects every participant and submits entered recovery only for those left selected", async () => {
+beforeEach(() => {
+  api.previewEncounterRecovery.mockReset();
+});
+function setupRest() {
   api.previewEncounterRecovery.mockImplementation(restPreview);
   const run = vi.fn().mockResolvedValue({ active: true, refreshed: true });
   const onClose = vi.fn();
@@ -66,10 +69,15 @@ it("selects every participant and submits entered recovery only for those left s
       onClose={onClose}
     />,
   );
+  return { run, onClose };
+}
+it("selects every participant and submits entered recovery only for those left selected", async () => {
+  const { run, onClose } = setupRest();
   const apply = screen.getByRole("button", { name: "Rest overnight" });
   await screen.findByText("Enter the missing HP recovery amounts.");
   expect(screen.getAllByText("Enter the missing HP recovery amounts.")).toHaveLength(1);
   expect(screen.getByRole("checkbox", { name: "Rest Goblin" })).toBeChecked();
+  expect(screen.getByRole("checkbox", { name: "Rest Kyra" })).toBeChecked();
   expect(apply).toBeDisabled();
   fireEvent.click(screen.getByRole("checkbox", { name: "Rest Goblin" }));
   fireEvent.change(screen.getByRole("spinbutton", { name: "HP recovery for Kyra" }), {
@@ -90,19 +98,15 @@ it("selects every participant and submits entered recovery only for those left s
       },
     }),
   );
+  expect(api.previewEncounterRecovery).toHaveBeenLastCalledWith(
+    "encounter",
+    run.mock.calls[0][0].request,
+    expect.any(AbortSignal),
+  );
   expect(onClose).toHaveBeenCalledOnce();
 });
 it("offers full HP without requiring individual amounts", async () => {
-  api.previewEncounterRecovery.mockImplementation(restPreview);
-  const run = vi.fn().mockResolvedValue({ active: true, refreshed: true });
-  renderEncounter(
-    <EncounterRecoveryModal
-      encounter={encounter}
-      mode="rest_overnight"
-      mutations={recoveryMutations(run)}
-      onClose={vi.fn()}
-    />,
-  );
+  const { run } = setupRest();
   await screen.findByText("Enter the missing HP recovery amounts.");
   fireEvent.click(screen.getByRole("radio", { name: "Full HP" }));
   const apply = screen.getByRole("button", { name: "Rest overnight" });
@@ -110,7 +114,7 @@ it("offers full HP without requiring individual amounts", async () => {
   expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   fireEvent.click(apply);
   await waitFor(() =>
-    expect(run).toHaveBeenCalledWith({
+    expect(run).toHaveBeenCalledExactlyOnceWith({
       kind: "recovery",
       request: {
         expected_encounter_revision: 3,

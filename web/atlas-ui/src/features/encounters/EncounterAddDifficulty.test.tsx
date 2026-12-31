@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { refreshOpenEncounter } from "./encounterQueries";
 import { createAtlasQueryClient } from "../../app/queryClient";
 import * as api from "../../api/atlasApi";
@@ -23,6 +24,9 @@ import {
   encounterRecordAddition,
   type EncounterRecordAddForm,
 } from "./EncounterAddDifficulty";
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 const current: EncounterDifficultyView = {
   rules: [],
   reference: { party_level: null, party_size: null },
@@ -179,20 +183,23 @@ it("retains a named previous scenario across selections and failures, but not re
   expect(within(bar).getByText("Extreme · 160 XP")).toBeVisible();
   expect(within(bar).getByText("Moderate · 80 XP")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Refresh encounter" }));
+  expect(within(bar).queryByText("Extreme · 160 XP")).toBeNull();
+  expect(screen.getByRole("button", { name: "Add" })).toBeDisabled();
   expect(within(bar).getByText("Moderate · 80 XP")).toBeVisible();
 });
 
 it("replaces fast quantity and selection results without intermediate captions or mismatched totals", async () => {
-  let finish!: (value: EncounterDifficultyView) => void;
-  const onPreview = vi.fn(
-    () =>
-      new Promise<EncounterDifficultyView>((resolve) => {
-        finish = resolve;
-      }),
-  );
+  const first = deferred<EncounterDifficultyView>();
+  const second = deferred<EncounterDifficultyView>();
+  const trap = deferred<EncounterDifficultyView>();
+  const onPreview = vi
+    .fn()
+    .mockReturnValueOnce(first.promise)
+    .mockReturnValueOnce(second.promise)
+    .mockReturnValueOnce(trap.promise);
   const bar = setup(onPreview);
   fireEvent.click(screen.getByRole("button", { name: "Choose ogre" }));
-  await act(async () => finish({ ...current, total_xp: 120, rating: "Severe" }));
+  await act(async () => first.resolve({ ...current, total_xp: 120, rating: "Severe" }));
   await within(bar).findByText("After adding 1 × Ogre");
   const heading = within(bar).getByText("After adding 1 × Ogre").parentElement!;
   const frames: string[] = [heading.textContent!];
@@ -205,15 +212,18 @@ it("replaces fast quantity and selection results without intermediate captions o
     expect(heading).toHaveTextContent("After adding 1 × Ogre · Severe · 120 XP");
     await waitFor(() => expect(onPreview).toHaveBeenCalledTimes(2));
     expect(heading).toHaveTextContent("After adding 1 × Ogre · Severe · 120 XP");
-    await act(async () => finish({ ...current, total_xp: 160, rating: "Extreme" }));
+    await act(async () =>
+      second.resolve({ ...current, total_xp: 160, rating: "Extreme" }),
+    );
     await within(bar).findByText("After adding 2 × Ogre");
     fireEvent.click(screen.getByRole("button", { name: "Choose trap" }));
     expect(heading).toHaveTextContent("After adding 2 × Ogre · Extreme · 160 XP");
     await act(async () =>
-      finish({ ...current, total_xp: 200, rating: "Above Extreme" }),
+      trap.resolve({ ...current, total_xp: 200, rating: "Above Extreme" }),
     );
     await within(bar).findByText("After adding 2 × Trap");
     expect(frames.length).toBeGreaterThan(1);
+    expect(frames.at(-1)).toBe("After adding 2 × Trap · Above Extreme · 200 XP");
     for (const frame of frames) {
       expect([
         "After adding 1 × Ogre · Severe · 120 XP",
@@ -227,14 +237,10 @@ it("replaces fast quantity and selection results without intermediate captions o
 });
 
 it("starts a new selection immediately and ignores its late superseded response", async () => {
-  let finishOgre!: (value: EncounterDifficultyView) => void;
-  let finishTrap!: (value: EncounterDifficultyView) => void;
-  const onPreview = vi.fn(
-    (request: CompareEncounterAdditionRequest) =>
-      new Promise<EncounterDifficultyView>((resolve) => {
-        if (request.addition?.record_ref === "actors:ogre") finishOgre = resolve;
-        else finishTrap = resolve;
-      }),
+  const ogre = deferred<EncounterDifficultyView>();
+  const trap = deferred<EncounterDifficultyView>();
+  const onPreview = vi.fn((request: CompareEncounterAdditionRequest) =>
+    request.addition.record_ref === "actors:ogre" ? ogre.promise : trap.promise,
   );
   const bar = setup(onPreview);
   await act(async () =>
@@ -244,13 +250,16 @@ it("starts a new selection immediately and ignores its late superseded response"
   await act(async () =>
     fireEvent.click(screen.getByRole("button", { name: "Choose trap" })),
   );
-  expect(onPreview).toHaveBeenCalledTimes(2);
-  await act(async () => finishTrap({ ...current, total_xp: 160, rating: "Extreme" }));
+  expect(onPreview.mock.calls.map(([request]) => request.addition.record_ref)).toEqual([
+    "actors:ogre",
+    "actors:trap",
+  ]);
+  await act(async () => trap.resolve({ ...current, total_xp: 160, rating: "Extreme" }));
   await waitFor(() =>
     expect(within(bar).getByText("After adding 1 × Trap")).toBeVisible(),
   );
   expect(within(bar).getByText("Extreme · 160 XP")).toBeVisible();
-  await act(async () => finishOgre({ ...current, total_xp: 120, rating: "Severe" }));
+  await act(async () => ogre.resolve({ ...current, total_xp: 120, rating: "Severe" }));
   await waitFor(() =>
     expect(within(bar).getByText("After adding 1 × Trap")).toBeVisible(),
   );
@@ -330,10 +339,13 @@ it("checks the scenario, form and owner again before creating the guarded comman
   );
   expect(result.current.commandFor(addition)).toBeNull();
   await waitFor(() => expect(result.current.ready).toBe(true));
-  expect(result.current.commandFor(addition)).toMatchObject({
+  expect(result.current.commandFor(addition)).toEqual({
+    record_ref: "actors:ogre",
+    quantity: 1,
+    request_id: expect.stringMatching(/\S/),
     expected_revision: 3,
     expected_artifact_generation: "catalog",
-    creature_scenario: { expected: choice },
+    creature_scenario: { ...scenario, expected: choice },
   });
   expect(result.current.commandFor({ ...addition, quantity: 2 })).toBeNull();
   expect(
@@ -364,13 +376,10 @@ it.each(["pending", "warm"])(
         current,
         projected: current,
       }));
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
+    const held = deferred<void>();
     if (phase === "pending")
       compare.mockImplementationOnce(async () => {
-        await held;
+        await held.promise;
         return {
           encounter_key: "owned",
           record_key: addition.record_ref,
@@ -410,8 +419,8 @@ it.each(["pending", "warm"])(
       expect(result.current.commandFor(addition)?.expected_revision).toBe(2),
     );
     await act(async () => {
-      release();
-      await held;
+      held.resolve();
+      await held.promise;
     });
     expect(result.current.commandFor(addition)?.expected_revision).toBe(2);
     expect(compare).toHaveBeenCalledTimes(2);
