@@ -66,6 +66,28 @@ pub(super) fn present(result: &ProgressionResult, f: &Followup<'_>, mut out: Opt
     }
 }
 
+// A member may also have a record action. Its dependent choice takes precedence.
+fn continuation<'a>(
+    provider: &str,
+    entry: &'a ProgressionAccessEntryView,
+) -> Option<&'a ProgressionLinkView> {
+    let mut choices = entry.facts.iter().filter(|link| {
+        matches!(&link.subject, ProgressionSubject::Choice { key }
+            if atlas_record::progression::decisions::spell_source(provider, key))
+    });
+    if let Some(choice) = choices.next() {
+        return (choices.next().is_none() && choice.visit_scope.is_some()).then_some(choice);
+    }
+    let [action] = entry.actions.as_slice() else {
+        return None;
+    };
+    (action.role == atlas_app_model::ProgressionLinkRole::Decision
+        && action.visit_scope.is_some()
+        && matches!(&action.subject, ProgressionSubject::Record { record_key }
+            if record_key == &entry.navigation.record_key))
+    .then_some(action)
+}
+
 pub(super) fn follow(
     service: &AtlasAppService,
     view: &ProgressionView,
@@ -85,12 +107,9 @@ pub(super) fn follow(
     if token.len() > 512 || options.direction != Direction::Overview {
         return invalid();
     }
-    let (base, hop) = if token.starts_with("v2/")
-        && let Some((base, member)) = token.split_once('#')
-    {
-        (base, Some(member))
-    } else {
-        (token, None)
+    let mut parts = token.split('#');
+    let Some(base) = parts.next() else {
+        return invalid();
     };
     let Some(link) = links(&view.result)
         .into_iter()
@@ -104,9 +123,8 @@ pub(super) fn follow(
     else {
         return invalid();
     };
-    let nested;
-    let mut link = link;
-    if let ProgressionSubject::Choice { key } = &link.subject {
+    let mut link = link.clone();
+    if matches!(link.subject, ProgressionSubject::Choice { .. }) {
         if options.spell_name.is_some()
             || options.spell_rank.is_some()
             || options.spell_trait.is_some()
@@ -114,7 +132,13 @@ pub(super) fn follow(
         {
             return invalid();
         }
-        if let Some(member) = hop {
+        for member in parts {
+            let ProgressionSubject::Choice { key } = &link.subject else {
+                return invalid();
+            };
+            if member.is_empty() {
+                return invalid();
+            }
             let request = ProgressionSubjectRequest {
                 artifact_generation: f.generation.into(),
                 key: key.clone(),
@@ -139,13 +163,16 @@ pub(super) fn follow(
             if entry.navigation.record_key != member {
                 return invalid();
             }
-            let mut onward=entry.facts.iter().filter(|l|matches!(&l.subject,ProgressionSubject::Choice{key} if atlas_record::progression::decisions::spell_source(f.key,key)));
-            let (Some(next), None) = (onward.next(), onward.next()) else {
+            let Some(next) = continuation(f.key, entry) else {
                 return invalid();
             };
-            nested = next.clone();
-            link = &nested;
+            link = next.clone();
         }
+    } else if parts.next().is_some() {
+        return invalid();
+    }
+    if let ProgressionSubject::Record { record_key } = &link.subject {
+        return show_grants(service, f, token, options.offset, &link, record_key);
     }
     let (ProgressionSubject::Requirement { key } | ProgressionSubject::Choice { key }) =
         &link.subject
@@ -221,7 +248,10 @@ pub(super) fn follow(
         Some(args)
     });
     let follow_member = |entry: &atlas_app_model::ProgressionAccessEntryView| {
-        if hop.is_some() || !token.starts_with("v2/") || !entry.facts.iter().any(|l|matches!(&l.subject,ProgressionSubject::Choice{key} if atlas_record::progression::decisions::spell_source(f.key,key))){return None}
+        if !base.starts_with("v2/") {
+            return None;
+        }
+        continuation(f.key, entry)?;
         let mut command = args(f, &format!("{token}#{}", entry.navigation.record_key))?;
         command.extend(["--".into(), f.key.into()]);
         Some(command)
@@ -278,6 +308,74 @@ pub(super) fn follow(
         }
         if let Some(args) = more {
             println!("More options  {}", shell_command(&args))
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn show_grants(
+    service: &AtlasAppService,
+    f: &Followup<'_>,
+    token: &str,
+    offset: Option<usize>,
+    link: &ProgressionLinkView,
+    record_key: &str,
+) -> Result<ExitCode, String> {
+    let request = atlas_app_model::ProgressionRequest {
+        record_key: record_key.into(),
+        visit_scope: link.visit_scope.clone(),
+        artifact_generation: f.generation.into(),
+        list_page: false,
+        read: ProgressionRead::Graph {
+            direction: ProgressionPathDirection::Outgoing,
+            offset: offset.unwrap_or_default(),
+            scope: Some(atlas_app_model::ProgressionConnectionScope::DeclaredGrants),
+        },
+    };
+    let view = match app_result(
+        service.record_progression(request, &ReadExecutionContext::uncancellable()),
+        f.json,
+    )? {
+        ControlFlow::Continue(v) => v,
+        ControlFlow::Break(exit) => return Ok(exit),
+    };
+    let ProgressionResult::Graph {
+        page, direction, ..
+    } = &view.result
+    else {
+        return Err("Expected a scoped progression page.".into());
+    };
+    let more = page.next_offset.and_then(|offset| {
+        let mut command = args(f, token)?;
+        command.extend([format!("--offset={offset}"), "--".into(), f.key.into()]);
+        Some(command)
+    });
+    if f.json {
+        let mut value = json!(view);
+        value["offer"] = json!(link);
+        remove_graph_metadata(&mut value);
+        super::super::navigation::bind_nested(&mut value, f.generation);
+        if let Some(command) = more {
+            value["next_args"] = json!(command)
+        }
+        write_json_data(value)?;
+    } else {
+        println!("{}", link.title);
+        connection_rows(
+            page,
+            *direction,
+            usize::MAX,
+            &Followup {
+                workspace: None,
+                key: record_key,
+                ..*f
+            },
+        );
+        if !has_connections(page) {
+            line(2, "No matching spells.");
+        }
+        if let Some(command) = more {
+            println!("More options  {}", shell_command(&command))
         }
     }
     Ok(ExitCode::SUCCESS)
