@@ -142,6 +142,7 @@ fn picker_and_reverse_discovery_count_distinct_roots_for_each_role() {
         panic!("contributor discovery must be available")
     };
     assert_eq!(value.total_values, 2);
+    assert_eq!(value.options.len(), 2);
     for (i, option) in value.options.iter().enumerate() {
         assert_eq!(
             option.value,
@@ -212,8 +213,25 @@ fn pages_distinct_paths_per_result_after_checking_every_branch() {
         .chain(second)
         .chain(third)
         .map(|p| (p.provider, p.decision, p.contributor, p.target))
-        .collect::<std::collections::BTreeSet<_>>();
-    assert_eq!(paths.len(), 5);
+        .collect::<Vec<_>>();
+    let path = |provider: usize, ordinal, contributor: usize, target: usize| {
+        (
+            keys[provider - 1].clone(),
+            format!("/system/rules/{ordinal}"),
+            keys[contributor - 1].clone(),
+            keys[target - 1].clone(),
+        )
+    };
+    assert_eq!(
+        paths,
+        [
+            path(1, 0, 3, 5),
+            path(2, 1, 3, 5),
+            path(1, 2, 3, 5),
+            path(2, 0, 4, 5),
+            path(1, 1, 4, 6),
+        ]
+    );
 }
 
 #[test]
@@ -229,10 +247,17 @@ fn generated_progression_proof_ids_respect_supplied_ids() {
     let keys = [RecordKey::parse("test:0000000000000005").unwrap()];
     let proofs = read_proofs(&db, None, &query, &keys, 0, 3).unwrap();
     assert_eq!(proofs.len(), 3);
-    for proof in proofs {
-        assert_eq!(
-            proof.clause_id == "progression-0",
-            proof.contributor.to_string() == "test:0000000000000004"
-        );
-    }
+    let mut clauses = proofs
+        .iter()
+        .map(|proof| (proof.contributor.to_string(), proof.clause_id.as_str()))
+        .collect::<Vec<_>>();
+    clauses.sort_unstable();
+    assert_eq!(
+        clauses,
+        [
+            ("test:0000000000000003".into(), "progression-1"),
+            ("test:0000000000000003".into(), "progression-1"),
+            ("test:0000000000000004".into(), "progression-0"),
+        ]
+    );
 }

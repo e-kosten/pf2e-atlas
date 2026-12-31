@@ -16,31 +16,16 @@ fn cel_error_truth_table_accepts_only_true_like_sql_unknown() {
     // Unavailable selected values are omitted from the CEL environment; their
     // five-state metadata is separately known in availability. Exposing Null
     // as a literal instead would make unavailable != 80 evaluate true.
-    for left in ["true", "false", "missing >= 80"] {
-        for right in ["true", "false", "missing >= 80"] {
-            for operator in ["&&", "||"] {
+    let (t, f, unknown) = (Some(true), Some(false), None);
+    let operands = ["true", "false", "missing >= 80"];
+    for (operator, table) in [
+        ("&&", [[t, f, unknown], [f, f, f], [unknown, f, unknown]]),
+        ("||", [[t, t, t], [t, f, unknown], [t, unknown, unknown]]),
+    ] {
+        for (left, row) in operands.into_iter().zip(table) {
+            for (right, expected) in operands.into_iter().zip(row) {
                 let expression = format!("({left}) {operator} ({right})");
                 let result = evaluate(&expression, json!({}));
-                let expected = match operator {
-                    "&&" => {
-                        if left == "false" || right == "false" {
-                            Some(false)
-                        } else if left == "true" && right == "true" {
-                            Some(true)
-                        } else {
-                            None
-                        }
-                    }
-                    _ => {
-                        if left == "true" || right == "true" {
-                            Some(true)
-                        } else if left == "false" && right == "false" {
-                            Some(false)
-                        } else {
-                            None
-                        }
-                    }
-                };
                 match expected {
                     Some(value) => assert_eq!(result, Ok(Value::Bool(value)), "{expression}"),
                     None => assert!(result.is_err(), "{expression}"),

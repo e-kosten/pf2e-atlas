@@ -30,14 +30,11 @@ mod tests {
         let unit = input.semantic_units[0].clone();
         input.semantic_units.push(unit.clone());
         let values = crate::test_support::fixture_native_values(&input).unwrap();
-        assert_eq!(
-            values
-                .iter()
-                .find(|value| value.input.input_sha256 == unit.input_hash)
-                .unwrap()
-                .vector,
-            unit.vector
-        );
+        let mut matching = values.iter().filter(|value| {
+            value.model.profile_id == unit.profile_id && value.input.input_sha256 == unit.input_hash
+        });
+        assert_eq!(matching.next().unwrap().vector, unit.vector);
+        assert!(matching.next().is_none(), "duplicate native input retained");
         input.semantic_units.last_mut().unwrap().input_token_count += 1;
         assert!(
             crate::test_support::fixture_native_values(&input)

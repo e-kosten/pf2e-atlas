@@ -148,7 +148,6 @@ mod tests {
             (1, vec![grab.as_str(), push.as_str()]),
             (3, vec![push.as_str()]),
             (4, vec![]),
-            (13, vec![]),
         ] {
             db.execute(
                 "INSERT INTO owned_ability_evidence VALUES(?,?,NULL,1,?)",
@@ -168,7 +167,7 @@ mod tests {
             (7, 10),
             (9, 10),
             (9, 11),
-            (13, 10),
+            (13, 12), // Provenance from the family glossary is outside this vocabulary.
         ] {
             db.execute(
                 "INSERT INTO relationship_occurrences(record_id,owners_json,field_path,ordinal,origin,kind,resolution,target_record_id) VALUES(?,?,'/_stats/compendiumSource',0,?,?,'resolved_record',?)",
@@ -186,6 +185,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result(&db, &has_grab), [1, 2]);
+        assert!(result(&db, &format!("'{family}' in actions")).is_empty());
         assert_eq!(
             result(&db, &format!("{has_grab} && '{push}' in actions")),
             [1]
