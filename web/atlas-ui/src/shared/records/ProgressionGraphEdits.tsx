@@ -1165,6 +1165,7 @@ function RankSearch({ entry }: { entry: Pick<QuickEntry, "title" | "browse"> }) 
               ? " spells · "
               : " for "}
           {entry.title}
+          {spell?.casting_branch && " · " + spell.casting_branch}
         </span>
       </SpellBrowse>
     </span>
@@ -1186,12 +1187,18 @@ function ConnectionRow({
   const { request, pending, submit, toggle } = actions;
   const { checked } = request;
   const choice = addition.row.choice;
-  const inlineCount = entry.leadsTo && spellRankOffer(choice);
-  const spell = entry.browse?.step?.spell;
-  const preview =
-    "Preview " +
-    title +
-    (spell?.class_branch && !spell.schedule_track ? " · " + spell.class_branch : "");
+  const rank = spellRankOffer(choice);
+  const inlineCount = entry.leadsTo && rank;
+  const offer =
+    entry.browse ?? (rank && choice.kind === "access" ? choice.action : undefined);
+  const spell = offer?.step?.spell;
+  const preview = [
+    "Preview " + title,
+    !spell?.schedule_track && spell?.class_branch,
+    spell?.casting_branch,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const content = (
     <span>
       <strong>{title}</strong>

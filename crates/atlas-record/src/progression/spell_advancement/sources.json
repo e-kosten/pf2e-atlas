@@ -9267,7 +9267,10 @@
           "kind": "daily_preparations"
         },
         "duration": {
-          "kind": "while_equipped"
+          "kind": "until_preparation"
+        },
+        "limit": {
+          "kind": "grimoire_preparation"
         },
         "text": "Functions as a true endless grimoire. Prepare 1 additional rank-7 spell if you can prepare spells of this rank and use the codex during daily preparations."
       }
@@ -10306,7 +10309,10 @@
           "kind": "daily_preparations"
         },
         "duration": {
-          "kind": "while_equipped"
+          "kind": "until_preparation"
+        },
+        "limit": {
+          "kind": "grimoire_preparation"
         },
         "text": "Prepare 1 additional rank-5 spell if you can already prepare spells of this rank and use this grimoire during daily preparations."
       }
@@ -10362,7 +10368,10 @@
           "kind": "daily_preparations"
         },
         "duration": {
-          "kind": "while_equipped"
+          "kind": "until_preparation"
+        },
+        "limit": {
+          "kind": "grimoire_preparation"
         },
         "text": "Prepare 1 additional rank-3 spell if you can already prepare spells of this rank and use this grimoire during daily preparations."
       }
@@ -10392,7 +10401,10 @@
           "kind": "daily_preparations"
         },
         "duration": {
-          "kind": "while_equipped"
+          "kind": "until_preparation"
+        },
+        "limit": {
+          "kind": "grimoire_preparation"
         },
         "text": "Prepare 1 additional rank-1 spell if you can already prepare spells of this rank and use this grimoire during daily preparations."
       }
@@ -10836,7 +10848,10 @@
           "kind": "daily_preparations"
         },
         "duration": {
-          "kind": "while_equipped"
+          "kind": "until_preparation"
+        },
+        "limit": {
+          "kind": "grimoire_preparation"
         },
         "text": "Prepare 1 additional rank-7 spell if you can already prepare spells of this rank and use this grimoire during daily preparations."
       }
@@ -34484,7 +34499,7 @@
           "tradition": "arcane"
         },
         "pool": {
-          "kind": "known"
+          "kind": "spellbook"
         },
         "learned_rank": {
           "kind": "through",

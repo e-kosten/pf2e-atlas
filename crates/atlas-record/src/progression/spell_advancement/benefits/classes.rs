@@ -21,6 +21,7 @@ impl Benefits<'_> {
                     None,
                     SpellRule {
                         trigger: Trigger::DailyPreparations,
+                    duration: atlas_domain::SpellDuration::UntilPreparation,
                         pool: Pool::CommonOrAccessAndLearned,
                         slot_rank: Rank::EachAvailable,
                         learned_rank: Rank::Printed,
@@ -92,6 +93,7 @@ impl Benefits<'_> {
                 SpellRule {
                     pool: Pool::Known,
                     trigger: Trigger::DailyPreparations,
+                    duration: atlas_domain::SpellDuration::UntilPreparation,
                     slot_rank: Rank::EachAvailable,
                     learned_rank: Rank::Printed,
                     ..rule(origin, Change::Preparation)

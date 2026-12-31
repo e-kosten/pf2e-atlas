@@ -459,6 +459,9 @@ fn project(
                 .or(level)
                 .map_or_else(|| "On acquisition".into(), |level| format!("Level {level}"))
         };
+        if let Some(branch) = &spell.casting_branch {
+            timing = format!("{branch} · {timing}");
+        }
         if let Some(condition) = &spell.condition {
             use atlas_domain::{Condition, GuardTest};
             if let Some(class) = &spell.class_branch

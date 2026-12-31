@@ -1616,6 +1616,8 @@ export type SpellLimit = {
 } | {
   kind: 'other_witch_familiar';
 } | {
+  kind: 'grimoire_preparation';
+} | {
   kind: 'signature_versions';
 } | {
   kind: 'same_rank_inputs';

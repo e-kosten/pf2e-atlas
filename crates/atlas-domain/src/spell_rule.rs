@@ -135,6 +135,8 @@ terms!(SpellLimit {
     SignatureBattleForm { daily:u8 }, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
     TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, RetryAfterLevelGain, PriorSelection,
     ConsumeWrittenSpell { minutes:u8 }, OtherWitchFamiliar,
+    // Use this grimoire at preparation and already be able to prepare the stated rank.
+    GrimoirePreparation,
     SignatureVersions, SameRankInputs { maximum_increase: u8 }, OneSlotOnly,
     FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, MinimumSpellAttacks { count: u8 }, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
     AncestryInnate, LizardfolkTradition, OtherTradition, AtMost, RetrainingOnly,

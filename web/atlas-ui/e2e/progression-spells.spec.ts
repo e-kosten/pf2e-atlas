@@ -39,17 +39,39 @@ async function sourceDetails(page: Page) {
 test("equal cantrip counts distinguish prior casting and show the matching benefit", async ({
   page,
 }) => {
-  await page.goto(progression("feats-srd:dkuY22d3yLUBcqhq"));
-  for (const [label, detail] of [
+  const cathartic = "feats-srd:dkuY22d3yLUBcqhq";
+  const branches = [
     ["Prepared caster", "Prepare it in addition to your usual cantrips each day."],
     ["Spontaneous caster", "Add it to your repertoire."],
     ["No existing spell slots", "Choose 1 arcane cantrip for your repertoire."],
-  ] as const) {
+  ] as const;
+  await page.goto(progression(cathartic));
+  for (const [label, detail] of branches) {
     const button = page.getByRole("button", { name: label, exact: true });
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByText(detail, { exact: false })).toBeVisible();
   }
+  await page.goto(progression(cathartic, "graph"));
+  const picker = await openQuick(page);
+  await picker.getByRole("textbox").fill("arcane");
+  const scopes = new Set();
+  for (const [label] of branches) {
+    const title = "Choose 1 arcane cantrip · " + label;
+    const row = picker.locator(".progression-graph__quick-row").filter({
+      has: page.getByRole("link", { name: "Search spells · " + title, exact: true }),
+    });
+    await expect(row.locator(".progression-graph__next")).toContainText(label);
+    await expect(
+      row.getByRole("button", { name: "Preview " + title, exact: true }),
+    ).toBeVisible();
+    const href = await row.getByRole("link").getAttribute("href");
+    const params = new URL(href!, page.url()).searchParams;
+    const scope = decodeSearchStateFromParams(params).spellOffer?.visit_scope;
+    expect(scope).toBeTruthy();
+    scopes.add(scope);
+  }
+  expect(scopes.size).toBe(branches.length);
 });
 
 test("Parallel Breakthrough uses a different mind and excludes the deeper cantrip", async ({

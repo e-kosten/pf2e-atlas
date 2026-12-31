@@ -107,6 +107,7 @@ impl Benefits<'_> {
             SpellRule {
                 pool: Pool::AvailableSlots,
                 trigger: Trigger::DailyPreparations,
+                    duration: atlas_domain::SpellDuration::UntilPreparation,
                 amount: Amount::Exchange {
                     input: 2,
                     output: 1,
@@ -123,6 +124,7 @@ impl Benefits<'_> {
             SpellRule {
                 pool: Pool::AvailableSlots,
                 trigger: Trigger::DailyPreparations,
+                duration: atlas_domain::SpellDuration::UntilPreparation,
                 amount: Amount::Exchange {
                     input: 1,
                     output: 2,

@@ -36,9 +36,6 @@ impl Benefits<'_> {
         condition: Option<atlas_domain::ActivationCondition>,
         selector: Option<atlas_domain::ClassTraditionSource>,
     ) {
-        if terms.trigger == Trigger::DailyPreparations {
-            terms.duration = atlas_domain::SpellDuration::UntilPreparation;
-        }
         let tradition = terms.tradition();
         let text = text.into();
         let stage = SpellAdvancement {
@@ -214,6 +211,7 @@ impl Benefits<'_> {
                         recipient: atlas_domain::SpellRecipient::Familiar,
                         pool: Pool::Known,
                         trigger: Trigger::DailyPreparations,
+                    duration: atlas_domain::SpellDuration::Lasting,
                         ..base(Change::Recall)
                     },
                     "A replacement familiar retains the prior familiar’s spells. Existing preparations survive its loss.",
@@ -298,6 +296,7 @@ impl Benefits<'_> {
                 None,
                 SpellRule {
                     trigger: Trigger::DailyPreparations,
+                    duration: atlas_domain::SpellDuration::UntilPreparation,
                     pool: Pool::Named,
                     limit: Limit::FontPermission,
                     ..base(Change::Preparation)
@@ -444,6 +443,7 @@ impl Benefits<'_> {
                 SpellRule {
                     pool: Pool::Known,
                     trigger: Trigger::DailyPreparations,
+                    duration: atlas_domain::SpellDuration::UntilPreparation,
                     slot_rank: Rank::Highest {
                         offset: 1,
                     },
@@ -458,6 +458,7 @@ impl Benefits<'_> {
                 SpellRule {
                     pool: Pool::Known,
                     trigger: Trigger::DailyPreparations,
+                    duration: atlas_domain::SpellDuration::UntilPreparation,
                     cast_rank: Rank::SlotMinus {
                         ranks: 2,
                     },

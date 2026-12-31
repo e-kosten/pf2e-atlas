@@ -54,6 +54,180 @@ fn terms(stage: &SpellAdvancement) -> SpellRule {
     rule
 }
 
+fn pinned_feat_rules(path: &str, level: u8) -> Vec<(SpellRule, atlas_domain::OutcomeTrigger)> {
+    pinned_rules("feats-srd", &format!("feats/class/{path}"), Some(level))
+}
+
+fn pinned_rules(
+    pack: &str,
+    path: &str,
+    level: Option<u8>,
+) -> Vec<(SpellRule, atlas_domain::OutcomeTrigger)> {
+    use sha2::{Digest, Sha256};
+    let file = std::path::PathBuf::from(std::env::var_os("ATLAS_PF2E_SOURCE").unwrap())
+        .join(format!("packs/pf2e/{path}.json"));
+    let bytes = std::fs::read(file).unwrap();
+    let record = crate::progression::tests::record(pack, serde_json::from_slice(&bytes).unwrap());
+    sources::check(record.key(), &format!("{:x}", Sha256::digest(&bytes)))
+        .unwrap()
+        .expect("reviewed provider");
+    let mut grants = Vec::new();
+    let mut unresolved = Vec::new();
+    SpellAdvancementPreparation::default().benefits(&record, None, &mut grants, &mut unresolved);
+    assert!(unresolved.is_empty());
+    grants
+        .into_iter()
+        .flat_map(|grant| grant.steps)
+        .map(|step| {
+            if let Some(expected) = level {
+                assert_eq!(step.timing.earliest_level, Some(expected));
+            }
+            let [atlas_domain::Effect::Advancement(advancement)] = &step.effects[..] else {
+                panic!("expected a spell benefit for {path}")
+            };
+            let Advancement::Spell(spell) = advancement.as_ref() else {
+                panic!("expected a spell benefit for {path}")
+            };
+            (terms(spell), step.timing.trigger)
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn grimoire_use_qualifies_daily_preparation_without_requiring_continued_equipment() {
+    use atlas_domain::{OutcomeTrigger, SpellDuration};
+    for (path, rank) in [
+        ("endless-grimoire", 1),
+        ("endless-grimoire-greater", 3),
+        ("endless-grimoire-major", 5),
+        ("endless-grimoire-true", 7),
+        ("dullahan-codex", 7),
+    ] {
+        let rows = pinned_rules("equipment-srd", &format!("equipment/{path}"), None);
+        let [(rule, OutcomeTrigger::DailyPreparations)] = &rows[..] else {
+            panic!("{path}: {rows:?}")
+        };
+        assert_eq!(rule.duration, SpellDuration::UntilPreparation);
+        assert_eq!(rule.slot_rank, Rank::Exact { rank });
+        assert_eq!(rule.limit, Limit::GrimoirePreparation);
+    }
+}
+
+#[test]
+fn explicit_durations_survive_daily_preparation_defaults() {
+    let mut event: sources::Supplement = serde_json::from_value(serde_json::json!({
+        "text": "An explicitly limited use", "trigger":{"kind":"daily_preparations"},
+        "duration":{"kind":"one_cast"}, "change":{"kind":"preparation"}
+    }))
+    .unwrap();
+    use atlas_domain::{SpellDuration, SpellOrigin::PreviousCastingSource};
+    assert_eq!(
+        event.terms(PreviousCastingSource).duration,
+        SpellDuration::OneCast
+    );
+    event.duration = None;
+    assert_eq!(
+        event.terms(PreviousCastingSource).duration,
+        SpellDuration::UntilPreparation
+    );
+}
+
+pub(super) fn summoning_slots() -> [SpellRule; 2] {
+    [
+        ("summoner/level-6/master-summoner", 6),
+        ("summoner/level-20/legendary-summoner", 20),
+    ]
+    .map(|(path, level)| {
+        let rows = pinned_feat_rules(path, level);
+        let [(rule, atlas_domain::OutcomeTrigger::DailyPreparations)] = &rows[..] else {
+            panic!("expected one daily preparation benefit for {path}: {rows:?}")
+        };
+        *rule
+    })
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn master_summoner_exchanges_slots_and_legendary_only_increases_cast_rank() {
+    use atlas_domain::SpellAmount;
+    let [exchange, cast] = summoning_slots();
+    for rule in [exchange, cast] {
+        assert_eq!(rule.trigger, Trigger::DailyPreparations);
+        assert_eq!(rule.limit, Limit::SummonOrIncarnate);
+    }
+    assert_eq!(exchange.change, Change::Exchange);
+    assert_eq!(
+        exchange.amount,
+        SpellAmount::Exchange {
+            input: 1,
+            output: 2
+        }
+    );
+    assert_eq!(exchange.slot_rank, Rank::SameAsReplaced);
+    assert_eq!(cast.change, Change::Casting);
+    assert_eq!(cast.amount, SpellAmount::Permission);
+    assert_eq!(cast.slot_rank, Rank::Exact { rank: 9 });
+    assert_eq!(cast.cast_rank, Rank::Exact { rank: 10 });
+}
+
+#[test]
+#[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
+fn spell_mastery_prepares_the_same_four_choices_in_restricted_slots() {
+    use atlas_domain::{OutcomeTrigger as When, SpellAmount, SpellOrigin, SpellPool};
+    let rows = pinned_feat_rules("wizard/level-20/spell-mastery", 20);
+    assert_eq!(rows.len(), 4);
+    let benefit = |change, trigger, timing| {
+        let (rule, when) = rows
+            .iter()
+            .find(|(rule, _)| rule.change == change && rule.trigger == trigger)
+            .unwrap();
+        assert_eq!(*when, timing);
+        assert_eq!(
+            rule.origin,
+            SpellOrigin::Class {
+                tradition: SpellTradition::Arcane
+            }
+        );
+        *rule
+    };
+    let choice = benefit(Change::Preparation, Trigger::Acquisition, When::Acquisition);
+    assert_eq!(choice.pool, SpellPool::Spellbook);
+    assert_eq!(
+        choice.amount,
+        SpellAmount::Choose {
+            minimum: 4,
+            maximum: 4,
+            distinct: true
+        }
+    );
+    assert_eq!(choice.learned_rank, Rank::Through { maximum: 9 });
+    assert_eq!(choice.limit, Limit::DistinctRanks);
+    assert!(!choice.is_list_pick());
+
+    let prepared = benefit(
+        Change::Preparation,
+        Trigger::DailyPreparations,
+        When::DailyPreparations,
+    );
+    let slots = benefit(Change::Capacity, Trigger::Acquisition, When::Acquisition);
+    for rule in [prepared, slots] {
+        assert_eq!(rule.pool, SpellPool::ChosenSource);
+        assert_eq!(rule.limit, Limit::PriorSelection);
+        assert_eq!(rule.picks(), None);
+    }
+    assert_eq!(prepared.amount, SpellAmount::Total { count: 4 });
+    assert_eq!(slots.amount, SpellAmount::Add { count: 4 });
+    assert_eq!(slots.slot_rank, Rank::Printed);
+    let swap = benefit(
+        Change::Swap,
+        Trigger::RetrainingDays { days: 7 },
+        When::Event,
+    );
+    assert_eq!(swap.pool, SpellPool::ChosenSource);
+    assert_eq!(swap.limit, Limit::DistinctRanks);
+}
+
 #[test]
 fn learning_restricts_failed_retries_without_awarding_the_spell_on_attempt() {
     let record = crate::progression::tests::record(

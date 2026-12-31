@@ -35062,6 +35062,20 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "grimoire_preparation"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "signature_versions"
                 ],
                 "type": "string"

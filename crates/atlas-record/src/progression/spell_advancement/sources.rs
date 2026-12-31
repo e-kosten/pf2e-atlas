@@ -176,9 +176,12 @@ impl Supplement {
         if let Some(v) = self.trigger {
             terms.trigger = v
         }
-        if let Some(v) = self.duration {
-            terms.duration = v
-        }
+        // Apply defaults while omission is still distinguishable from an
+        // explicit duration. The grant projection never rewrites a rule.
+        terms.duration = self.duration.unwrap_or(match terms.trigger {
+            Trigger::DailyPreparations => SpellDuration::UntilPreparation,
+            _ => terms.duration,
+        });
         if let Some(v) = self.limit {
             terms.limit = v
         }
@@ -1561,29 +1564,7 @@ mod tests {
         let mut contributions = vec![known, temporary];
         contributions.retain(|rule| rule.duration != SpellDuration::WhileAttuned);
         assert_eq!(contributions, [known]);
-        let master = text("feats/class/summoner/level-6/master-summoner");
-        let legendary = text("feats/class/summoner/level-20/legendary-summoner");
-        assert!(master.contains("two summoning slots of the same spell rank"));
-        assert!(legendary.contains("9th-rank") && legendary.contains("heightened to 10th rank"));
-        let converted = SpellRule {
-            trigger: Trigger::DailyPreparations,
-            amount: Amount::Exchange {
-                input: 1,
-                output: 2,
-            },
-            slot_rank: Rank::Exact { rank: 9 },
-            limit: Limit::SummonOrIncarnate,
-            duration: SpellDuration::UntilPreparation,
-            ..rule(SpellOrigin::SelectedTradition, Change::Exchange)
-        };
-        let cast = SpellRule {
-            change: Change::Casting,
-            trigger: Trigger::Cast,
-            amount: Amount::Permission,
-            cast_rank: Rank::Exact { rank: 10 },
-            ..converted
-        };
-        assert_eq!(cast.slot_rank, Rank::Exact { rank: 9 });
+        let [converted, cast] = super::super::regression::summoning_slots();
         let uncertain = SpellRule {
             change: Change::Unknown,
             limit: Limit::Disputed,
