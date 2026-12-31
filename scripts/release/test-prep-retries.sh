@@ -81,11 +81,11 @@ case "$1 $2" in
     done
     [ "$base" = main ] && [ "$head" = "$(git branch --show-current)" ] && [ "$repository" = 'https://github.com/fixture/atlas' ] || exit 22
     [ ! -f "$ATLAS_FIXTURE/pr" ] || exit 23
-    [ ! -f "$ATLAS_FIXTURE/create-fail" ] || exit 24
+    [ ! -f "$ATLAS_FIXTURE/create-fail" ] || { echo "fixture create failed" >&2; exit 24; }
     printf '[{"url":"https://github.com/fixture/atlas/pull/1","state":"OPEN","isCrossRepository":false,"baseRefName":"main","headRefName":"%s","headRefOid":"%s"}]\n'  \
       "$(git branch --show-current)" "$(git rev-parse HEAD)" > "$ATLAS_FIXTURE/pr"
     echo created >> "$ATLAS_FIXTURE/created"
-    [ ! -f "$ATLAS_FIXTURE/create-lost" ] || exit 25
+    [ ! -f "$ATLAS_FIXTURE/create-lost" ] || { echo "fixture lost creation" >&2; exit 25; }
     echo https://github.com/fixture/atlas/pull/1 ;;
   *) echo "unexpected gh operation: $*" >&2; exit 1 ;;
 esac
@@ -96,6 +96,7 @@ cat > "$fixture/bin/git" <<'GIT'
 #!/bin/sh
 if [ "${1:-} ${2:-}" = 'push --no-verify' ] && [ -f "$ATLAS_FIXTURE/push-lost" ]; then
   "$ATLAS_FIXTURE_GIT" "$@" || exit $?
+  echo "fixture lost push" >&2
   exit 26
 fi
 exec "$ATLAS_FIXTURE_GIT" "$@"
@@ -108,39 +109,47 @@ git push -qu origin main
 prep() { scripts/prepare-release.sh --prepare-pr --version "$1" </dev/null; }
 open_pr() { scripts/prepare-release.sh --open-pr --yes "$@" </dev/null; }
 reject() {
+  expected=$1
+  shift
   if "$@" > "$fixture/rejection" 2>&1; then echo "unexpected success: $*" >&2; exit 1; fi
+  if ! grep -Fq -- "$expected" "$fixture/rejection"; then
+    echo "Expected failure containing '$expected' for $*" >&2
+    cat "$fixture/rejection" >&2
+    exit 1
+  fi
 }
 branch=release-prep/v0.1.0
-reject scripts/prepare-release.sh --prepare-pr --version 0.1.0 --notes-file ../invalid.md
+reject 'Choose a separate repository-relative release notes file' scripts/prepare-release.sh --prepare-pr --version 0.1.0 --notes-file ../invalid.md
 [ "$(git branch --show-current)" = main ]
 scripts/prepare-release.sh --prepare-pr --version 0.1.0 --notes-file ./docs/releases/v0.1.0.md </dev/null
 git diff --exit-code -- docs/releases/v0.1.0.md
-[ "$(grep -c 'version = "0.1.0-rc.6"' Cargo.lock)" = 1 ]
-[ "$(grep -c 'version = "0.1.0-rc.6"' crates/atlas-cli/Cargo.toml)" = 1 ]
+[ "$(grep -Fc 'version = "0.1.0-rc.6"' Cargo.lock)" = 1 ]
+[ "$(grep -Fc 'version = "0.1.0-rc.6"' crates/atlas-cli/Cargo.toml)" = 1 ]
 open_pr --notes-file ./docs/releases/v0.1.0.md --dry-run
 [ "$(git rev-parse HEAD)" = "$(git rev-parse main)" ]
 [ -z "$(git ls-remote --heads origin "refs/heads/$branch")" ]
 printf 'extra\n' >> Cargo.lock
-reject open_pr
+reject 'Unexpected release-prep contents in Cargo.lock' open_pr
 node -e 'const fs=require("node:fs");fs.writeFileSync("Cargo.lock",fs.readFileSync("Cargo.lock","utf8").replace(/extra\n$/,""));'
 touch unexpected
-reject open_pr
+reject 'Unexpected release-prep change: unexpected' open_pr
 rm unexpected
 touch "$fixture/release-error"
-reject open_pr
+reject 'could not determine whether GitHub release' open_pr
 rm "$fixture/release-error"
 touch "$fixture/pr-error"
-reject open_pr
+reject 'could not check existing pull requests' open_pr
 rm "$fixture/pr-error"
 [ "$(git rev-parse HEAD)" = "$(git rev-parse main)" ]
 
 # A failed push leaves one valid local commit. Advance main independently.
 cat > "$fixture/origin.git/hooks/pre-receive" <<'HOOK'
 #!/bin/sh
+echo "fixture push rejected" >&2
 exit 1
 HOOK
 chmod +x "$fixture/origin.git/hooks/pre-receive"
-reject open_pr
+reject 'fixture push rejected' open_pr
 candidate=$(git rev-parse HEAD)
 [ "$(git rev-list --count main..HEAD)" = 1 ]
 rm "$fixture/origin.git/hooks/pre-receive"
@@ -155,33 +164,34 @@ git switch -q "$branch"
 touch other
 git add other
 git commit -qm unrelated
-reject open_pr
+reject 'Expected an uncommitted release prep or one preparation commit' open_pr
 git reset -q --hard "$candidate"
 git push -q origin "main:refs/heads/$branch"
-reject open_pr
+reject 'points to a different release-preparation commit' open_pr
 git push -q origin --delete "$branch"
 
 # Lost push acknowledgement means the retry sees this same commit upstream.
 touch "$fixture/push-lost"
-reject open_pr
+reject 'fixture lost push' open_pr
 [ ! -e "$fixture/pr" ]
 rm "$fixture/push-lost"
 [ "$(git ls-remote --heads origin "refs/heads/$branch" | cut -f1)" = "$candidate" ]
 touch "$fixture/create-fail"
-reject open_pr
+reject 'fixture create failed' open_pr
 [ ! -e "$fixture/pr" ]
 rm "$fixture/create-fail"
 touch "$fixture/create-lost"
-reject open_pr
+reject 'fixture lost creation' open_pr
 [ -s "$fixture/pr" ]
 cp "$fixture/pr" "$fixture/good-pr"
 for pair in 'main wrong' 'release-prep/v0.1.0 different' 'OPEN CLOSED' 'false true' "$candidate deadbeef"; do
   set -- $pair
   sed "s|$1|$2|" "$fixture/good-pr" > "$fixture/pr"
-  reject open_pr
+  reject 'Existing pull request does not match' open_pr
 done
 cp "$fixture/good-pr" "$fixture/pr"
-open_pr --notes-file ./docs/releases/v0.1.0.md | grep -F 'https://github.com/fixture/atlas/pull/1'
+open_pr --notes-file ./docs/releases/v0.1.0.md > "$fixture/opened"
+grep -Fx 'https://github.com/fixture/atlas/pull/1' "$fixture/opened"
 [ "$(git rev-parse HEAD)" = "$candidate" ]
 [ "$(wc -l < "$fixture/created" | tr -d ' ')" = 1 ]
 for check in scripts/release/validate-release-tooling.sh 'npm --prefix web/atlas-ui ci' 'npm --prefix web/atlas-ui run build' scripts/verify.sh; do
@@ -192,20 +202,20 @@ git switch -q main
 mkdir -p web/atlas-ui/dist
 echo stale > web/atlas-ui/dist/index.html
 scripts/prepare-release.sh --prepare-pr --version 0.2.0 --notes-file ./docs/releases/v0.2.0.md </dev/null
-grep -q 'version = "0.2.0"' Cargo.lock
-grep -q 'version = "0.2.0"' crates/atlas-cli/Cargo.toml
+grep -Fq 'version = "0.2.0"' Cargo.lock
+grep -Fq 'version = "0.2.0"' crates/atlas-cli/Cargo.toml
 [ "$(cat web/atlas-ui/dist/index.html)" = stale ]
 # An interrupted prepare left one finished file. Retry from its prep branch.
 git restore -- Cargo.lock
 scripts/prepare-release.sh --prepare-pr --version 0.2.0 --dry-run </dev/null
 git diff --exit-code -- Cargo.lock
 scripts/prepare-release.sh --prepare-pr --version 0.2.0 --notes-file ./docs/releases/v0.2.0.md </dev/null
-grep -q 'version = "0.2.0"' Cargo.lock
+grep -Fq 'version = "0.2.0"' Cargo.lock
 printf '# v0.2.0\n\nAuthored notes.\n' > docs/releases/v0.2.0.md
 rm "$fixture/pr" "$fixture/create-lost"
 if [ "$(git config --type=bool --default true --get core.filemode)" = true ]; then
   chmod +x docs/releases/v0.2.0.md
-  reject open_pr
+  reject 'Unexpected executable release-prep file' open_pr
   chmod -x docs/releases/v0.2.0.md
   [ "$(git rev-parse HEAD)" = "$(git rev-parse main)" ]
 fi
@@ -218,7 +228,7 @@ mv Cargo.lock.changed Cargo.lock
 git add Cargo.lock
 git commit -qm 'inconsistent fixture'
 git push -q origin main
-reject prep 0.3.0
+reject 'CLI manifest and lockfile disagree' prep 0.3.0
 git diff --exit-code
 [ "$(git branch --show-current)" = main ]
 git restore --source=HEAD^ -- Cargo.lock
@@ -226,6 +236,6 @@ git add Cargo.lock
 git commit -qm 'correct inconsistent fixture'
 git push -q origin main
 prep 0.3.0
-grep -q 'version = "0.3.0"' Cargo.lock
-grep -q 'version = "0.3.0"' crates/atlas-cli/Cargo.toml
+grep -Fq 'version = "0.3.0"' Cargo.lock
+grep -Fq 'version = "0.3.0"' crates/atlas-cli/Cargo.toml
 echo 'Release preparation and PR retry fixtures passed'
