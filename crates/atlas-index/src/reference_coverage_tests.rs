@@ -84,15 +84,7 @@ fn retained_traits_only_coverage_keeps_visible_contract_without_requiring_hidden
         .trait_definition(&input.traits[0].key)
         .unwrap()
         .unwrap();
-    let prepared = definition.prepared.unwrap();
-    assert_eq!(
-        prepared
-            .references
-            .iter()
-            .filter(|reference| reference.visible)
-            .count(),
-        1
-    );
+    assert_eq!(definition.prepared, input.traits[0].prepared);
     drop(reader);
     validate_artifact(&path).unwrap();
 }
