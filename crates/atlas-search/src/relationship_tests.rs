@@ -506,8 +506,20 @@ fn progression_from_admission_preserves_available_zero_match_roots() {
         "true || progression_from('items:missing000000000', ['prerequisites'], 'indirect')",
     ] {
         let missing = atlas_index::parse_where(expression).unwrap();
-        assert!(service.validate_filter(missing.predicate()).is_err());
-        assert!(service.prepare_page_filter(missing.predicate()).is_err());
+        assert_eq!(
+            service
+                .validate_filter(missing.predicate())
+                .unwrap_err()
+                .kind(),
+            SearchErrorKind::ProgressionFromUnavailable
+        );
+        assert_eq!(
+            service
+                .prepare_page_filter(missing.predicate())
+                .unwrap_err()
+                .kind(),
+            SearchErrorKind::ProgressionFromUnavailable
+        );
         let labels = service
             .progression_from_records(missing.predicate())
             .unwrap();
@@ -551,7 +563,13 @@ fn progression_with_admits_both_inputs_at_the_relationship_limit() {
             .unwrap();
         assert_eq!(labels.records.len(), 30);
         assert_eq!(labels.missing, vec![key("items", "missing000000000")]);
-        assert!(service.prepare_page_filter(missing.predicate()).is_err());
+        assert_eq!(
+            service
+                .prepare_page_filter(missing.predicate())
+                .unwrap_err()
+                .kind(),
+            SearchErrorKind::ProgressionFromUnavailable
+        );
         assert!(atlas_index::parse_where(&format!("{source} && {matching}")).is_err());
     }
 }

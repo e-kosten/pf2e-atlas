@@ -1018,7 +1018,7 @@ mod tests {
         let catalog = catalog().unwrap();
         let family = &catalog.families["disguise-kit"];
         let kit = &family.members[0];
-        let refills = &catalog.exclusions[0].others;
+        let refill = RecordKey::parse("equipment-srd:FWMGkUotwUJuht7i").unwrap();
         let (retrieval, _artifact) = test_support::open_source_fixture(
             vec![
                 fixture(family, kit, &kit.name, Some(0)),
@@ -1026,7 +1026,7 @@ mod tests {
                     "equipment-srd",
                     "Item",
                     json!({
-                        "_id": refills[0].id().as_str(),
+                        "_id": refill.id().as_str(),
                         "type": "equipment",
                         "name": "Disguise Kit (Refill)",
                         "system": {}
@@ -1041,7 +1041,7 @@ mod tests {
             VariantGroupOutcome::Empty
         ));
         assert!(matches!(
-            variants(&retrieval, &refills[0]),
+            variants(&retrieval, &refill),
             VariantGroupOutcome::Empty
         ));
     }

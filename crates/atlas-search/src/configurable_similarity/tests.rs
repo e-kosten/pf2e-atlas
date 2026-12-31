@@ -412,13 +412,12 @@ fn section_navigation_combines_overlapping_chunks_across_profiles_without_hydrat
         let inventory = service
             .similarity_parts(&seed, Some(&SearchProfileId::new(profile)))
             .unwrap();
-        assert!(
-            inventory
-                .parts
-                .iter()
-                .filter_map(|component| component.part())
-                .all(|part| addresses.contains_key(&part.selector))
-        );
+        let selectors = inventory
+            .parts
+            .iter()
+            .filter_map(|component| component.part().map(|part| &part.selector))
+            .collect::<Vec<_>>();
+        assert_eq!(selectors, addresses.keys().collect::<Vec<_>>(), "{profile}");
     }
 }
 
@@ -509,7 +508,7 @@ fn corresponding_roles_filter_before_the_bounded_knn_and_other_never_corresponds
 }
 
 #[test]
-fn exact_part_inventory_is_profile_independent_and_models_are_not_loaded() {
+fn duplicate_reset_selection_counts_once_and_preserves_the_seed_preview() {
     let (service, _artifact) = open_input_fixture(fixture()).unwrap();
     let seed = SimilaritySeed::root("hazards:aaaaaaaaaaaaaaaa".parse().unwrap());
     let inventory = service.similarity_parts(&seed, None).unwrap();
@@ -781,6 +780,7 @@ fn page_explanations_share_prepared_fields_and_plain_snapshots_and_reuse_candida
             .find(|(key, _)| key == &row.record.key)
             .unwrap()
             .1;
+        assert!(!evidence.pairs.is_empty());
         assert_eq!(row.matches.len(), evidence.pairs.len());
         for (witness, pair) in row.matches.iter().zip(&evidence.pairs) {
             assert_eq!(witness.preview, pair.candidate.preview);
