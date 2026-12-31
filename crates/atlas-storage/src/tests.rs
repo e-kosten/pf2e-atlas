@@ -22,7 +22,9 @@ fn a_copy_preserves_saved_data_with_its_own_workspace_identity() {
     assert!(
         primary
             .seed_copy(&copy, history, "different-workspace", 1, || Ok(()))
-            .is_err()
+            .unwrap_err()
+            .to_string()
+            .contains("source workspace changed")
     );
     assert!(!copy.path().exists());
     primary
@@ -46,12 +48,16 @@ fn a_copy_preserves_saved_data_with_its_own_workspace_identity() {
     assert!(
         primary
             .seed_copy(&copy, history, &key, 1, || Ok(()))
-            .is_err()
+            .unwrap_err()
+            .to_string()
+            .contains("destination workspace already exists")
     );
     assert!(
         primary
             .seed_copy(&primary, history, &key, 1, || Ok(()))
-            .is_err()
+            .unwrap_err()
+            .to_string()
+            .contains("copy resolves to its source")
     );
 }
 
@@ -98,10 +104,12 @@ fn read_session_allows_local_validation_tables_but_cannot_change_saved_data() {
     read.connection()
         .execute_batch("CREATE TEMP TABLE validation_probe(value INTEGER);")
         .unwrap();
-    assert!(
+    assert_eq!(
         read.connection()
             .execute("UPDATE saved SET title='changed'", [])
-            .is_err()
+            .unwrap_err()
+            .sqlite_error_code(),
+        Some(rusqlite::ErrorCode::ReadOnly)
     );
     assert_eq!(
         read.connection()
@@ -164,6 +172,13 @@ fn abandoned_maintenance_requires_validated_recovery_without_new_revision() {
     let (_dir, workspace) = fixture();
     let owner = workspace.update_owner().unwrap();
     drop(owner.maintenance(1, "interrupted publication").unwrap());
+    workspace
+        .migrate(&[FIRST], |_| panic!("recovery requires domain coordinator"))
+        .unwrap();
+    assert!(matches!(
+        workspace.read(1),
+        Err(StorageError::Maintenance(_))
+    ));
     drop(owner);
     // Opening the known schema authenticates its ledger but cannot reopen it.
     workspace.migrate(&[FIRST], |_| Ok(())).unwrap();
@@ -175,7 +190,9 @@ fn abandoned_maintenance_requires_validated_recovery_without_new_revision() {
     let rejected: StorageResult<bool> = owner.recover_maintenance(1, |_| {
         Err(StorageError::Migration("invalid committed state".into()))
     });
-    assert!(rejected.is_err());
+    assert!(
+        matches!(rejected, Err(StorageError::Migration(message)) if message == "invalid committed state")
+    );
     assert!(matches!(
         workspace.read(1),
         Err(StorageError::Maintenance(_))
@@ -229,12 +246,15 @@ fn failed_upgrade_rolls_back_schema_data_and_ledger_and_keeps_backup() {
         name: "backfill",
         sql: "ALTER TABLE saved ADD COLUMN extra INTEGER; UPDATE saved SET extra=7,title='bad';",
     };
+    let failure = workspace.migrate(&[FIRST, second], |db| {
+        let value: i64 = db.query_row("SELECT extra FROM saved WHERE title='bad'", [], |row| {
+            row.get(0)
+        })?;
+        assert_eq!(value, 7);
+        Err(StorageError::Migration("failed invariant".into()))
+    });
     assert!(
-        workspace
-            .migrate(&[FIRST, second], |_| Err(StorageError::Migration(
-                "failed invariant".into()
-            )))
-            .is_err()
+        matches!(failure, Err(StorageError::Migration(message)) if message == "failed invariant")
     );
     let reader = workspace.read(1).unwrap();
     assert_eq!(
@@ -317,12 +337,6 @@ fn successful_upgrade_rejects_old_process_and_changed_migration_history() {
         workspace.migrate(&[changed], |_| Ok(())),
         Err(StorageError::Schema { .. })
     ));
-    let second = Migration {
-        backfill: None,
-        version: 2,
-        name: "backfill",
-        sql: "ALTER TABLE saved ADD COLUMN extra INTEGER; UPDATE saved SET extra=7;",
-    };
     assert!(matches!(
         workspace.migrate(&[changed, second], |_| Ok(())),
         Err(StorageError::Migration(_))
@@ -347,7 +361,10 @@ fn maintenance_waits_for_readers_and_failed_publication_requires_recovery() {
         c.execute("INSERT INTO saved VALUES(1,'duplicate')", [])?;
         Ok(())
     });
-    assert!(failed.is_err());
+    assert_eq!(
+        failed.unwrap_err().sqlite_error().unwrap().extended_code,
+        rusqlite::ffi::SQLITE_CONSTRAINT_PRIMARYKEY
+    );
     drop(maintenance);
     drop(owner);
     assert!(matches!(
@@ -502,7 +519,7 @@ fn composed_action_rolls_back_on_error_and_unwind() {
             .execute("UPDATE saved SET title='partial'", [])?;
         Err(StorageError::Migration("action failed".into()))
     });
-    assert!(failed.is_err());
+    assert!(matches!(failed, Err(StorageError::Migration(message)) if message == "action failed"));
     let panic = std::panic::catch_unwind(|| {
         let _: StorageResult<()> = workspace.write_action(1, |session| {
             session
@@ -511,7 +528,10 @@ fn composed_action_rolls_back_on_error_and_unwind() {
             panic!("action panicked");
         });
     });
-    assert!(panic.is_err());
+    assert_eq!(
+        panic.unwrap_err().downcast_ref::<&str>(),
+        Some(&"action panicked")
+    );
     assert_eq!(
         workspace
             .read(1)
@@ -585,10 +605,12 @@ fn current_schema_startup_does_not_contend_with_publisher_preparation() {
                 connection.query_row("SELECT title FROM saved", [], |r| r.get::<_, String>(0))?,
                 "retained"
             );
-            assert!(
+            assert_eq!(
                 connection
                     .execute("UPDATE saved SET title='changed'", [])
-                    .is_err()
+                    .unwrap_err()
+                    .sqlite_error_code(),
+                Some(rusqlite::ErrorCode::ReadOnly)
             );
             Ok(())
         })
@@ -696,26 +718,18 @@ fn pending_migration_still_requires_publisher_ownership() {
 }
 
 #[test]
-fn current_schema_fast_path_never_reopens_abandoned_maintenance() {
-    let (_dir, workspace) = fixture();
-    let owner = workspace.update_owner().unwrap();
-    drop(owner.maintenance(1, "interrupted").unwrap());
-    workspace
-        .migrate(&[FIRST], |_| panic!("recovery requires domain coordinator"))
-        .unwrap();
-    assert!(matches!(
-        workspace.read(1),
-        Err(StorageError::Maintenance(_))
-    ));
-}
-
-#[test]
 fn snapshots_include_live_wal_and_seeds_are_independent() {
     let (dir, workspace) = fixture();
     let writer = rusqlite::Connection::open(workspace.path()).unwrap();
     writer
-        .execute_batch("PRAGMA journal_mode=WAL; INSERT INTO saved VALUES(2,'wal row');")
+        .execute_batch("PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0; INSERT INTO saved VALUES(2,'wal row');")
         .unwrap();
+    assert!(
+        std::fs::metadata(locking::sidecar(workspace.path(), "-wal"))
+            .unwrap()
+            .len()
+            > 32
+    );
     let snapshot = dir.path().join("seed.sqlite");
     workspace.snapshot_to(&snapshot).unwrap();
     let seed = Workspace::at(&snapshot).unwrap();
@@ -733,7 +747,7 @@ fn snapshots_include_live_wal_and_seeds_are_independent() {
     drop(admission);
     target
         .write_action(1, |s| -> StorageResult<()> {
-            s.connection().execute("DELETE FROM saved", [])?;
+            assert_eq!(s.connection().execute("DELETE FROM saved", [])?, 2);
             Ok(())
         })
         .unwrap();
@@ -768,21 +782,30 @@ fn snapshot_and_seed_admission_preserve_existing_state() {
             Ok(())
         })
         .unwrap();
-    assert!(workspace.snapshot_to(&snapshot).is_err());
+    assert!(
+        matches!(workspace.snapshot_to(&snapshot), Err(StorageError::Io(error)) if error.kind()==std::io::ErrorKind::AlreadyExists)
+    );
     assert_eq!(std::fs::read(&snapshot).unwrap(), before);
     let target = Workspace::at(dir.path().join("copy.sqlite")).unwrap();
     let admission = target.begin_initialization().unwrap().unwrap();
+    let rejected = admission.install(&snapshot, |_| {
+        Err(StorageError::Unsupported("rejected hash".into()))
+    });
     assert!(
-        admission
-            .install(&snapshot, |_| Err(StorageError::Unsupported(
-                "rejected hash".into()
-            )))
-            .is_err()
+        matches!(rejected, Err(StorageError::Unsupported(message)) if message == "rejected hash")
     );
     assert!(!target.path().exists());
     drop(admission);
-    std::fs::write(locking::sidecar(target.path(), "-wal"), b"orphan").unwrap();
-    assert!(target.begin_initialization().is_err());
+    for suffix in ["-wal", "-shm", "-journal"] {
+        let sidecar = locking::sidecar(target.path(), suffix);
+        std::fs::write(&sidecar, b"orphan").unwrap();
+        assert!(
+            matches!(target.begin_initialization(), Err(StorageError::Unsupported(message)) if message.contains("sidecars")),
+            "{suffix}"
+        );
+        assert_eq!(std::fs::read(&sidecar).unwrap(), b"orphan");
+        std::fs::remove_file(sidecar).unwrap();
+    }
 }
 
 #[test]
@@ -801,12 +824,17 @@ fn typed_backfill_runs_atomically_and_its_identity_is_authenticated() {
             },
         }),
     };
-    assert!(workspace.migrate(&[FIRST, second], |_| Ok(())).is_err());
+    assert!(
+        matches!(workspace.migrate(&[FIRST, second], |_| Ok(())), Err(StorageError::Migration(message)) if message == "injected backfill failure")
+    );
     let read = workspace.read(1).unwrap();
     assert!(
-        read.connection()
-            .prepare("SELECT digest FROM saved")
-            .is_err()
+        !read
+            .connection()
+            .prepare("SELECT 1 FROM pragma_table_info('saved') WHERE name='digest'")
+            .unwrap()
+            .exists([])
+            .unwrap()
     );
     drop(read);
     let second = Migration {
@@ -939,6 +967,12 @@ fn mapping_is_connection_local_and_writes_remain_unmapped() {
 
 #[test]
 fn reconstruction_checks_foreign_keys_and_rolls_back_tables_history_and_rows() {
+    const REBUILD: &str = "
+        CREATE TABLE saved_rebuilt(id INTEGER PRIMARY KEY,title TEXT NOT NULL CHECK(length(title)>0)) STRICT;
+        INSERT INTO saved_rebuilt SELECT * FROM saved;
+        DROP TABLE saved;
+        ALTER TABLE saved_rebuilt RENAME TO saved;
+    ";
     let (_directory, workspace) = fixture();
     let graph = Migration {
         version: 2,
@@ -960,7 +994,7 @@ fn reconstruction_checks_foreign_keys_and_rolls_back_tables_history_and_rows() {
                     !connection
                         .query_row("PRAGMA foreign_keys", [], |row| row.get::<_, bool>(0))?
                 );
-                connection.execute_batch("CREATE TABLE saved_rebuilt(id INTEGER PRIMARY KEY,title TEXT NOT NULL CHECK(length(title)>0)) STRICT; INSERT INTO saved_rebuilt SELECT * FROM saved; DROP TABLE saved; ALTER TABLE saved_rebuilt RENAME TO saved;")?;
+                connection.execute_batch(REBUILD)?;
                 connection.execute("UPDATE child SET saved_id=999", [])?;
                 Ok(())
             },
@@ -968,7 +1002,7 @@ fn reconstruction_checks_foreign_keys_and_rolls_back_tables_history_and_rows() {
     };
     assert!(matches!(
         workspace.migrate(&[FIRST, graph, reconstruction], |_| Ok(())),
-        Err(StorageError::Migration(_))
+        Err(StorageError::Migration(message)) if message == "foreign-key check failed"
     ));
     let read = workspace.read(2).unwrap();
     assert_eq!(
@@ -993,9 +1027,12 @@ fn reconstruction_checks_foreign_keys_and_rolls_back_tables_history_and_rows() {
         2
     );
     assert!(
-        read.connection()
-            .prepare("SELECT * FROM saved_rebuilt")
-            .is_err()
+        !read
+            .connection()
+            .prepare("SELECT 1 FROM sqlite_schema WHERE name='saved_rebuilt'")
+            .unwrap()
+            .exists([])
+            .unwrap()
     );
     assert!(
         read.connection()
@@ -1006,7 +1043,7 @@ fn reconstruction_checks_foreign_keys_and_rolls_back_tables_history_and_rows() {
     let reconstruction = Migration {
         backfill: Some(DataBackfill {
             apply: |connection| {
-                connection.execute_batch("CREATE TABLE saved_rebuilt(id INTEGER PRIMARY KEY,title TEXT NOT NULL CHECK(length(title)>0)) STRICT; INSERT INTO saved_rebuilt SELECT * FROM saved; DROP TABLE saved; ALTER TABLE saved_rebuilt RENAME TO saved;")?;
+                connection.execute_batch(REBUILD)?;
                 Ok(())
             },
             ..reconstruction.backfill.unwrap()
@@ -1147,7 +1184,9 @@ fn atomic_publication_drains_sessions_and_rejects_existing_maintenance() {
         c.execute("UPDATE saved SET title='uncommitted'", [])?;
         Err(StorageError::Migration("injected failure".into()))
     });
-    assert!(failed.is_err());
+    assert!(
+        matches!(failed, Err(StorageError::Migration(message)) if message == "injected failure")
+    );
     let read = workspace.read(1).unwrap();
     assert_eq!(read.reference_revision().unwrap(), 0);
     assert_eq!(
@@ -1198,7 +1237,9 @@ fn incremental_schema_change_rolls_back_before_exclusive_replay() {
     let (_directory, workspace) = fixture();
     let owner = workspace.update_owner().unwrap();
     let read = workspace.read(1).unwrap();
+    let attempts = std::cell::Cell::new(0);
     let apply = |connection: &rusqlite::Connection| -> StorageResult<()> {
+        attempts.set(attempts.get() + 1);
         connection.execute("UPDATE saved SET title=title||' updated'", [])?;
         connection.execute_batch("CREATE TABLE rebuilt(value TEXT)")?;
         Ok(())
@@ -1208,6 +1249,7 @@ fn incremental_schema_change_rolls_back_before_exclusive_replay() {
         Err(StorageError::Busy)
     ));
     drop(read);
+    assert_eq!(attempts.get(), 1);
     let after_denial = workspace.read(1).unwrap();
     assert_eq!(after_denial.reference_revision().unwrap(), 0);
     assert_eq!(
@@ -1219,7 +1261,12 @@ fn incremental_schema_change_rolls_back_before_exclusive_replay() {
     );
     drop(after_denial);
     owner.publish_incremental(1, apply).unwrap();
+    assert_eq!(attempts.get(), 3);
     let committed = workspace.read(1).unwrap();
+    committed
+        .connection()
+        .prepare("SELECT value FROM rebuilt")
+        .unwrap();
     assert_eq!(committed.reference_revision().unwrap(), 1);
     assert_eq!(
         committed

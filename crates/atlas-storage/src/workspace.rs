@@ -261,7 +261,7 @@ mod mapping_tests {
         assert_eq!(read_mapping_bytes(u64::MAX, 32), 0);
         assert_eq!(read_mapping_bytes(0, 64), 0);
         assert_eq!(read_mapping_bytes(4096, 64), 4096);
-        assert_eq!(read_mapping_bytes(u64::MAX, 64), MAX_READ_MAPPING_BYTES);
+        assert_eq!(read_mapping_bytes(u64::MAX, 64), 2 * 1024 * 1024 * 1024);
     }
 
     #[test]
@@ -286,22 +286,24 @@ mod mapping_tests {
     fn concurrent_callers_cannot_multiply_mapping_capacity() {
         let budget = MappingBudget(AtomicUsize::new(0));
         let barrier = std::sync::Barrier::new(16);
-        let admitted = AtomicUsize::new(0);
-        std::thread::scope(|scope| {
-            for _ in 0..16 {
-                scope.spawn(|| {
-                    let lease = budget.acquire();
-                    if lease.is_some() {
-                        admitted.fetch_add(1, Ordering::Relaxed);
-                    }
-                    barrier.wait();
-                    assert_eq!(budget.0.load(Ordering::Relaxed), MAX_MAPPED_READERS);
-                    barrier.wait();
-                    drop(lease);
-                });
-            }
+        // Start together, then hold all acquired leases until every worker has finished.
+        let leases = std::thread::scope(|scope| {
+            let workers = (0..16)
+                .map(|_| {
+                    scope.spawn(|| {
+                        barrier.wait();
+                        budget.acquire()
+                    })
+                })
+                .collect::<Vec<_>>();
+            workers
+                .into_iter()
+                .filter_map(|worker| worker.join().unwrap())
+                .collect::<Vec<_>>()
         });
-        assert_eq!(admitted.load(Ordering::Relaxed), MAX_MAPPED_READERS);
+        assert_eq!(leases.len(), 2);
+        assert_eq!(budget.0.load(Ordering::Relaxed), 2);
+        drop(leases);
         assert_eq!(budget.0.load(Ordering::Relaxed), 0);
     }
 }
