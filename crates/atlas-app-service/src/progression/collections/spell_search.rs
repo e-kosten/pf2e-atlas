@@ -229,9 +229,7 @@ pub(super) fn paths(
     };
     let change = match s.effect {
         Benefit::Rule { rule } => rule.change,
-        Benefit::SpellbookCantrips { .. } => SpellChange::Book,
         Benefit::RepertoireCantrips { .. } => SpellChange::Repertoire,
-        Benefit::InnateCantrip { .. } => SpellChange::Innate,
         _ => return Err(invalid()),
     };
     matches_page(reader, visit, offset, Scope::Offer(change), display)

@@ -614,7 +614,13 @@ mod tests {
                     (rule.change, rule.pool, rule.amount),
                     (Change::Book, Pool::Common, sources::choose(4))
                 );
-                assert_eq!(dedication[1].effect, Effect::PrepareCantrips { count: 2 });
+                assert_eq!(
+                    dedication[1].effect,
+                    Effect::PrepareCantrips {
+                        count: 2,
+                        pool: Pool::Spellbook
+                    }
+                );
             } else {
                 assert_eq!(
                     (rule.change, rule.pool, rule.amount),
@@ -784,6 +790,102 @@ mod tests {
                 );
             }
         }
+        for (path, pool, count, wording) in [
+            (
+                "animist/level-2/animist-dedication",
+                Pool::CommonOrAccess,
+                2,
+                "have access to",
+            ),
+            (
+                "red-mantis-assassin/basic-red-mantis-magic",
+                Pool::CommonOrAccess,
+                2,
+                "have access to",
+            ),
+            (
+                "cleric/cleric-dedication",
+                Pool::CommonOrAccess,
+                2,
+                "have access to",
+            ),
+            (
+                "druid/level-2/druid-dedication",
+                Pool::CommonOrLearned,
+                2,
+                "learned or discovered",
+            ),
+            (
+                "magus/magus-dedication",
+                Pool::Spellbook,
+                2,
+                "from your spellbook",
+            ),
+            (
+                "necromancer/level-2/necromancer-dedication",
+                Pool::Dirge,
+                2,
+                "from your dirge",
+            ),
+            (
+                "witch/witch-dedication",
+                Pool::Familiar,
+                1,
+                "from your familiar",
+            ),
+            (
+                "hedge-mage/level-2/hedge-mage-dedication",
+                Pool::Keepsake,
+                2,
+                "from your keepsake",
+            ),
+            (
+                "infernal-pactbreaker/level-2/infernal-pactbreaker-dedication",
+                Pool::ContractFolio,
+                2,
+                "from your contract folio",
+            ),
+        ] {
+            let stages = rows(&format!("feats/archetype/{path}"));
+            let daily = stages
+                .iter()
+                .filter(|s| matches!(s.effect, Effect::PrepareCantrips { .. }))
+                .collect::<Vec<_>>();
+            assert!(!daily.is_empty(), "{path}");
+            for stage in daily {
+                assert_eq!(
+                    stage.effect,
+                    Effect::PrepareCantrips { count, pool },
+                    "{path}"
+                );
+                assert!(stage.written.contains(wording), "{path}: {}", stage.written);
+            }
+            for stage in &stages {
+                assert!(
+                    !stage.written.contains("new rank")
+                        && !stage.written.contains("rank limit")
+                        && !stage.written.contains("bounded spellcasting"),
+                    "{path}: {}",
+                    stage.written
+                );
+            }
+        }
+        let oracle = rows("feats/archetype/oracle/oracle-dedication");
+        let [stage] = oracle.as_slice() else {
+            panic!("one cantrip offer")
+        };
+        let Effect::Rule { rule } = stage.effect else {
+            panic!("cantrip rule")
+        };
+        assert_eq!(
+            (rule.learned_rank, rule.pool, rule.limit, rule.picks()),
+            (Rank::Cantrip, Pool::CommonOrLearned, Limit::None, Some(2))
+        );
+        assert!(!stage.written.contains("mystery"));
+        let basic = rows("feats/archetype/oracle/basic-oracle-spellcasting");
+        assert!(basic.iter().any(
+            |s| matches!(s.effect,Effect::RankAdditions{rule} if rule.limit==Limit::MysteryGiftPool)
+        ));
         let mut grants = vec![];
         let mut notes = vec![];
         prepared.benefits(

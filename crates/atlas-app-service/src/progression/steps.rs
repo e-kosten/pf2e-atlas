@@ -229,10 +229,28 @@ pub(super) fn collection(
         let mut rank_label = None;
         let mut quantity = None;
         let mut summary = source.written.clone();
+        let mut casting_branch = None;
         let mut cadence = String::new();
         if let SpellAdvancementEffect::Rule { mut rule } = source.effect
             && let Some(picks) = rule.picks()
         {
+            use atlas_domain::CastingMode;
+            casting_branch = match (rule.trigger, source.mode) {
+                (SpellTrigger::WithoutSlotCasting, _) => Some("No existing spell slots"),
+                (SpellTrigger::PriorSlotCasting, Some(CastingMode::Prepared)) => {
+                    Some("Prepared caster")
+                }
+                (SpellTrigger::PriorSlotCasting, Some(CastingMode::Repertoire)) => {
+                    Some("Spontaneous caster")
+                }
+                _ if rule.limit == atlas_domain::SpellLimit::SpellAttack
+                    && rule.learned_rank == SpellRank::Cantrip =>
+                {
+                    Some("Attack cantrip")
+                }
+                _ => None,
+            }
+            .map(str::to_owned);
             quantity = Some(picks);
             rank_label = match rule.learned_rank {
                 SpellRank::Cantrip => Some("Cantrips".into()),
@@ -270,7 +288,8 @@ pub(super) fn collection(
                 SpellChange::Familiar => "Familiar",
                 SpellChange::Repertoire => "Repertoire",
                 SpellChange::Innate => "Innate",
-                _ => "Choose",
+                SpellChange::Preparation => "Preparation",
+                _ => "",
             };
             let tradition = source
                 .tradition
@@ -296,7 +315,10 @@ pub(super) fn collection(
                 _ => None,
             };
             if let Some(rank) = rank {
-                summary = format!("{destination} · Choose {picks} {rank}");
+                summary = format!("Choose {picks} {rank}");
+                if !destination.is_empty() {
+                    summary = format!("{destination} · {summary}");
+                }
             }
             if rule.adds_each_level() {
                 cadence = book_cadence(picks);
@@ -357,6 +379,7 @@ pub(super) fn collection(
             && (matches!(
                 rule.pool,
                 atlas_domain::SpellPool::CommonOrAccess
+                    | atlas_domain::SpellPool::CommonOrAccessAndLearned
                     | atlas_domain::SpellPool::CommonOrLearnedOrAccess
             ) || rule.limit.includes_repertoire_gifts()
                 || rule.limit == atlas_domain::SpellLimit::FeyGift)
@@ -364,6 +387,10 @@ pub(super) fn collection(
             let mut clause = if let Some(source) = gift_source(rule.limit) {
                 format!(
                     "Choose common spells, spells granted by your {source}, or others you’ve learned or discovered."
+                )
+            } else if rule.pool == atlas_domain::SpellPool::CommonOrAccessAndLearned {
+                String::from(
+                    "Choose common spells. Other spells require both access and successful use of Learn a Spell.",
                 )
             } else if rule.pool == atlas_domain::SpellPool::CommonOrLearnedOrAccess {
                 String::from(
@@ -389,6 +416,7 @@ pub(super) fn collection(
         step.spell = Some(Box::new(atlas_app_model::SpellOfferView {
             scheduled_level: spell.scheduled_level,
             class_branch,
+            casting_branch,
             tradition_branch,
             graph: None,
             access_qualification,

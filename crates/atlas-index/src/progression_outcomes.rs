@@ -136,6 +136,8 @@ macro_rules! effect_operations {
     };
 }
 
+use atlas_domain::{SpellChange as Destination, SpellRank, SpellRule};
+
 effect_operations! {
     capabilities {
         ChangeOperation::Grant => "grant",
@@ -148,14 +150,14 @@ effect_operations! {
         ChangeOperation::Replace { .. } => "replace",
     }
     spells {
-        Spell::SpellbookCantrips { .. } => "spellbook_cantrips",
+        Spell::Rule { rule: SpellRule { change: Destination::Book, learned_rank: SpellRank::Cantrip, .. } } => "spellbook_cantrips",
         Spell::PrepareCantrips { .. } => "prepare_cantrips",
-        Spell::RepertoireCantrips { .. } => "repertoire_cantrips",
+        Spell::RepertoireCantrips { .. } | Spell::Rule { rule: SpellRule { change: Destination::Repertoire, learned_rank: SpellRank::Cantrip, .. } } => "repertoire_cantrips",
         Spell::RankAdditions { rule: atlas_domain::SpellRule { change: atlas_domain::SpellChange::Book, .. } } => "spellbook_additions",
         Spell::RankAdditions { rule: atlas_domain::SpellRule { change: atlas_domain::SpellChange::Repertoire, .. } } => "repertoire_additions",
         Spell::SpellSlot { .. } => "spell_slot",
         Spell::SlotCapacity { .. } => "slot_capacity",
-        Spell::InnateCantrip { .. } => "innate_cantrip",
+        Spell::Rule { rule: SpellRule { change: Destination::Innate, learned_rank: SpellRank::Cantrip, .. } } => "innate_cantrip",
         Spell::SignatureSpell { .. } => "signature_spell",
         Spell::Rule { .. } | Spell::RankAdditions { .. } => "spell_rule",
     }
@@ -172,12 +174,10 @@ fn spell_role(a: &Advancement) -> Option<String> {
         Advancement::Capability(_) => return None,
         Advancement::Spell(s) => match s.effect {
             Spell::Rule { rule } | Spell::RankAdditions { rule } => rule.change,
-            Spell::SpellbookCantrips { .. } => Book,
             Spell::RepertoireCantrips { .. } => Repertoire,
             Spell::PrepareCantrips { .. } => Preparation,
             Spell::SpellSlot { .. } | Spell::SlotCapacity { .. } => Capacity,
             Spell::SignatureSpell { .. } => Signature,
-            Spell::InnateCantrip { .. } => Innate,
             Spell::UnresolvedSchedule => return None,
         },
     };

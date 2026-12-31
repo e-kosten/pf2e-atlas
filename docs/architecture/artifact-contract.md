@@ -470,6 +470,13 @@ Query catalog 28 adds `progression_effects[].spell_benefit`. A missing
 value means that the address has no searchable spell consequence. Finite
 positive spell receipts have both an award edge and an outcome at the same
 address. Read them once via the award. The outcome supplies Search evidence.
+The operation keys `spellbook_cantrips`, `repertoire_cantrips` and
+`innate_cantrip` retain their Search meaning. The index derives them from
+the cantrip rank and destination on a spell rule. A `prepare_cantrips`
+effect separately carries a count and an eligible pool. Reading the
+acquisition count as a preparation allowance would double the number of
+cantrips a Wizard Dedication character can prepare.
+
 Open choices use the grant's source, rank and acquisition restrictions to
 qualify a catalog visit. Filtering a visit changes its visible members
 independently of the pick budget. The reference fingerprint covers the

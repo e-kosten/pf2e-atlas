@@ -47,9 +47,7 @@ impl Terms {
                     rule.pool == SpellPool::Common,
                 )
             }
-            Benefit::SpellbookCantrips { count } => (0, Change::Book, count, true),
             Benefit::RepertoireCantrips { count } => (0, Change::Repertoire, count, false),
-            Benefit::InnateCantrip { count, .. } => (0, Change::Innate, count, false),
             _ => return Err(invalid()),
         };
         Ok(Self {
@@ -484,14 +482,13 @@ fn project(
         }
         if matches!(
             spell.source.effect,
-            Benefit::InnateCantrip { at_will: true, .. }
-                | Benefit::Rule {
-                    rule: SpellRule {
-                        change: Change::Innate,
-                        limit: SpellLimit::AtWill,
-                        ..
-                    }
+            Benefit::Rule {
+                rule: SpellRule {
+                    change: Change::Innate,
+                    limit: SpellLimit::AtWill,
+                    ..
                 }
+            }
         ) {
             details.push("Cast at will as an innate spell.".into());
         }

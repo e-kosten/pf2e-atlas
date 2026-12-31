@@ -35,11 +35,7 @@ impl PoolSpell {
         let Advancement::Spell(spell) = &self.advancement else {
             return false;
         };
-        match spell.effect {
-            Benefit::InnateCantrip { .. } => true,
-            Benefit::Rule { rule } => rule.change == atlas_domain::SpellChange::Innate,
-            _ => false,
-        }
+        matches!(spell.effect, Benefit::Rule { rule } if rule.change == atlas_domain::SpellChange::Innate)
     }
 
     pub fn is_selection(&self) -> bool {
@@ -248,10 +244,7 @@ impl SqliteIndexReader {
                         continue;
                     }
                     Benefit::Rule { rule } if rule.is_list_pick() && s.tradition.is_some() => {}
-                    Benefit::SpellSlot { .. }
-                    | Benefit::InnateCantrip { .. }
-                    | Benefit::RepertoireCantrips { .. }
-                    | Benefit::SpellbookCantrips { .. } => {}
+                    Benefit::SpellSlot { .. } | Benefit::RepertoireCantrips { .. } => {}
                     _ => continue,
                 },
                 _ => continue,
@@ -499,15 +492,7 @@ impl List {
             offer.members = members;
             return Ok(());
         }
-        let mut candidates = self.cantrips.clone();
-        match benefit.effect {
-            Benefit::SpellbookCantrips { .. } => candidates.retain(|k| self.common.contains(k)),
-            Benefit::RepertoireCantrips { .. } if benefit.archetype.is_some() => {
-                offer.conditional_members = candidates.difference(&self.common).cloned().collect()
-            }
-            _ => {}
-        }
-        offer.members = candidates;
+        offer.members = self.cantrips.clone();
         Ok(())
     }
 }

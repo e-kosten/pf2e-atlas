@@ -53,9 +53,15 @@ terms!(SpellPool {
     ElementTrait,
     Common,
     CommonOrAccess,
+    CommonOrAccessAndLearned,
     CommonOrLearned,
     CommonOrLearnedOrAccess,
     Known,
+    Spellbook,
+    ContractFolio,
+    Familiar,
+    Dirge,
+    Keepsake,
     Prepared,
     AvailableSlots,
     DeitySpells,
@@ -128,6 +134,7 @@ terms!(SpellLimit {
     MythicInnateChoice { school_maximum:u8 }, BattleFont, ReplacementSlots { next_lower:u8 },
     SignatureBattleForm { daily:u8 }, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
     TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, RetryAfterLevelGain, PriorSelection,
+    ConsumeWrittenSpell { minutes:u8 }, OtherWitchFamiliar,
     SignatureVersions, SameRankInputs { maximum_increase: u8 }, OneSlotOnly,
     FocusCap { maximum: u8 }, RequiresAttunement, Creed, Channel, BothFonts, Combination, Reservoir, KnownVersion, MissingVersion, Halcyon, EvenLevel, Cold, SpellAttack, MinimumSpellAttacks { count: u8 }, IllusionOrMental, PetSpell { hourly:bool }, MentalNotKnown { daily:u8, minutes:u8 }, InnateChoice, CovenChoice, ListOnly, RestrictedCast, Medic, FocusGrant,
     AncestryInnate, LizardfolkTradition, OtherTradition, AtMost, RetrainingOnly,
@@ -205,6 +212,7 @@ impl SpellRule {
             self.pool,
             SpellPool::Common
                 | SpellPool::CommonOrAccess
+                | SpellPool::CommonOrAccessAndLearned
                 | SpellPool::CommonOrLearned
                 | SpellPool::CommonOrLearnedOrAccess
         ) && self.picks().is_some()

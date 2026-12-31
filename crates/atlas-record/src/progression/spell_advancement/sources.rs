@@ -203,6 +203,11 @@ impl Supplement {
 static CATALOG: LazyLock<Result<BTreeMap<RecordKey, SourceRule>, String>> = LazyLock::new(|| {
     let mut rules: BTreeMap<RecordKey, SourceRule> =
         serde_json::from_str(super::DECLARATIONS).map_err(|e| e.to_string())?;
+    for (key, row) in &rules {
+        if row.path.as_ref().is_some_and(|path| !path.valid_cantrips()) {
+            return Err(format!("Invalid archetype cantrip terms on {key}"));
+        }
+    }
     let mystery_domains: std::collections::BTreeSet<_> = rules
         .values()
         .filter(|r| r.kind == Kind::Mystery)

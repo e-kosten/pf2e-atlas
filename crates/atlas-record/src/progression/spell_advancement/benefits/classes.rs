@@ -21,12 +21,12 @@ impl Benefits<'_> {
                     None,
                     SpellRule {
                         trigger: Trigger::DailyPreparations,
-                        pool: Pool::CommonOrLearned,
+                        pool: Pool::CommonOrAccessAndLearned,
                         slot_rank: Rank::EachAvailable,
                         learned_rank: Rank::Printed,
                         ..rule(origin, Change::Preparation)
                     },
-                    format!("Prepare common {list} spells or other {list} spells you’ve accessed and learned, using available slots of the spell’s rank or higher."),
+                    format!("Prepare common {list} spells in slots of their rank or higher. Other {list} spells require both access and successful use of Learn a Spell."),
                 );
                 if owner == Some("Animist") {
                     self.initial_focus(1);
@@ -48,7 +48,13 @@ impl Benefits<'_> {
             _ => return,
         };
         let pick = |count, rank, trigger| SpellRule {
-            pool: Pool::CommonOrAccess,
+            // Starting dirge picks need only access. Later additions also
+            // require learning, even when the eligible rank has not changed.
+            pool: if destination == Change::Dirge && trigger == Trigger::Level {
+                Pool::CommonOrAccessAndLearned
+            } else {
+                Pool::CommonOrAccess
+            },
             recipient: if destination == Change::Familiar {
                 atlas_domain::SpellRecipient::Familiar
             } else {
@@ -94,16 +100,22 @@ impl Benefits<'_> {
                     "Prepare spells from your {book} in available slots of their rank or higher."
                 ),
             );
-            self.add(
-                None,
-                SpellRule {
-                    trigger: Trigger::LearningSuccess,
-                    pool: Pool::ChosenSource,
-                    limit: Limit::SuccessfulCheckAndInstruction,
-                    ..rule(origin, Change::Learned)
-                },
-                format!("Learn a Spell can add a spell to your {book} independently of leveling."),
-            );
+            // Familiar (Witch) owns both independent learning methods.
+            // Preparing from that familiar never teaches the caster a spell.
+            if destination != Change::Familiar {
+                self.add(
+                    None,
+                    SpellRule {
+                        trigger: Trigger::LearningSuccess,
+                        pool: Pool::ChosenSource,
+                        limit: Limit::SuccessfulCheckAndInstruction,
+                        ..rule(origin, Change::Learned)
+                    },
+                    format!(
+                        "Learn a Spell can add a spell to your {book} independently of leveling."
+                    ),
+                );
+            }
         } else {
             use atlas_domain::ProtectedSpellOrigin;
             let (limit, exception) = match owner {

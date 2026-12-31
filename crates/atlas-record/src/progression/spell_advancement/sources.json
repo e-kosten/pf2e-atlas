@@ -11585,7 +11585,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
-      "restriction": "Add spells of the new rank or lower to your dirge.",
       "linked": true,
       "lower": true
     }
@@ -11883,7 +11882,6 @@
       "phase": "expert",
       "supplier": "feats-srd:AvfswILmh3BwNbyR",
       "selector": "bloodline",
-      "restriction": "Your bloodline determines the tradition and can supply additional choices.",
       "linked": true
     }
   },
@@ -12016,7 +12014,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:B5f7eCAC3ZEmlR9h",
-      "restriction": "Use the tradition matching your pervasive magic trait.",
       "linked": true
     }
   },
@@ -12970,7 +12967,7 @@
       "phase": "entry",
       "supplier": "feats-srd:AvfswILmh3BwNbyR",
       "selector": "bloodline",
-      "restriction": "Your bloodline determines the tradition and can supply additional choices.",
+      "cantrip_note": "Your bloodline determines the tradition and can supply additional choices.",
       "cantrips": 2
     }
   },
@@ -13009,7 +13006,12 @@
         "divine"
       ],
       "phase": "entry",
-      "cantrips": 2
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "common_or_access"
+        }
+      }
     }
   },
   "feats-srd:5hUj7glY8YnO5sBI": {
@@ -13165,7 +13167,12 @@
       ],
       "phase": "basic",
       "linked": false,
-      "cantrips": 2
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "common_or_access"
+        }
+      }
     }
   },
   "feats-srd:6WwxTbX8KvU3Xxak": {
@@ -13664,7 +13671,7 @@
       "phase": "basic",
       "supplier": "feats-srd:7ycF0fgSw1ovUPit",
       "gifts": "mystery",
-      "restriction": "Your mystery’s granted spells can qualify.",
+      "rank_note": "Your mystery’s granted spells can qualify.",
       "linked": true
     }
   },
@@ -13718,7 +13725,7 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
-      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
+      "rank_note": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
       "linked": false,
       "cold": true
     }
@@ -14496,7 +14503,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
-      "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
       "linked": true,
       "lower": true
     }
@@ -14869,7 +14875,7 @@
       "phase": "basic",
       "supplier": "feats-srd:AvfswILmh3BwNbyR",
       "selector": "bloodline",
-      "restriction": "Your bloodline determines the tradition and can supply additional choices.",
+      "rank_note": "Your bloodline determines the tradition and can supply additional choices.",
       "linked": true
     }
   },
@@ -14935,7 +14941,7 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:B5f7eCAC3ZEmlR9h",
-      "restriction": "Use the tradition matching your pervasive magic trait.",
+      "rank_note": "Use the tradition matching your pervasive magic trait.",
       "linked": true
     }
   },
@@ -16610,7 +16616,7 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
-      "restriction": "Add spells of the new rank or lower to your dirge.",
+      "rank_note": "Add spells of the new rank or lower to your dirge.",
       "linked": true,
       "lower": true
     }
@@ -17204,7 +17210,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:7ycF0fgSw1ovUPit",
-      "restriction": "Your mystery’s granted spells can qualify.",
       "linked": true
     }
   },
@@ -17278,8 +17283,14 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:aUQg6y0Q1sbpreoZ",
-      "restriction": "Your contract folio functions as a spellbook.",
-      "cantrips": 4
+      "cantrip_note": "Your contract folio functions as a spellbook.",
+      "cantrips": 4,
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "contract_folio"
+        }
+      }
     }
   },
   "feats-srd:GDyYYA91A3r80Oec": {
@@ -17509,7 +17520,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
-      "restriction": "Add spells of the new rank or lower to your dirge.",
       "linked": true,
       "lower": true
     }
@@ -17968,7 +17978,7 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:B5f7eCAC3ZEmlR9h",
-      "restriction": "Use the tradition matching your pervasive magic trait.",
+      "cantrip_note": "Use the tradition matching your pervasive magic trait.",
       "cantrips": 2
     }
   },
@@ -18663,7 +18673,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
-      "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
       "linked": true,
       "lower": true
     }
@@ -19814,7 +19823,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:B5f7eCAC3ZEmlR9h",
-      "restriction": "Use the tradition matching your pervasive magic trait.",
       "linked": true
     }
   },
@@ -20247,7 +20255,6 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:7ycF0fgSw1ovUPit",
-      "restriction": "Your mystery’s granted spells can qualify.",
       "cantrips": 2
     }
   },
@@ -20265,7 +20272,6 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:ePKe13FzKWaQqLo6",
-      "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
       "cantrips": 0
     }
   },
@@ -20774,7 +20780,7 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:Ps2uQGJbRhAVu2Zx",
-      "restriction": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
+      "rank_note": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
       "linked": true
     }
   },
@@ -20836,7 +20842,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:ePKe13FzKWaQqLo6",
-      "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
       "linked": true
     }
   },
@@ -21305,7 +21310,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:aUQg6y0Q1sbpreoZ",
-      "restriction": "Your contract folio functions as a spellbook.",
       "linked": false
     }
   },
@@ -21358,8 +21362,14 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:Ps2uQGJbRhAVu2Zx",
-      "restriction": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
-      "cantrips": 4
+      "cantrip_note": "Your selected skill determines the tradition.",
+      "cantrips": 4,
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "keepsake"
+        }
+      }
     }
   },
   "feats-srd:RFXzsfEgz7WbDCQO": {
@@ -21424,7 +21434,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:ePKe13FzKWaQqLo6",
-      "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
       "linked": true
     }
   },
@@ -22091,7 +22100,6 @@
       "phase": "entry",
       "supplier": "feats-srd:YY7wmYQ9ccAO8fut",
       "selector": "eidolon",
-      "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
       "cantrips": 0
     }
   },
@@ -22521,9 +22529,13 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:EwXyc7vjIDpIDtc2",
-      "restriction": "Add spells of the new rank or lower to your dirge.",
       "cantrips": 4,
-      "lower": true
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "dirge"
+        }
+      }
     }
   },
   "feats-srd:TtSLIMiNw1hqMui5": {
@@ -22558,9 +22570,13 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
-      "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
       "cantrips": 4,
-      "lower": true
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "spellbook"
+        }
+      }
     }
   },
   "feats-srd:U4AoJMBhJaFq5O1S": {
@@ -22922,8 +22938,7 @@
       ],
       "phase": "breadth",
       "supplier": "feats-srd:AvfswILmh3BwNbyR",
-      "selector": "bloodline",
-      "restriction": "Your bloodline determines the tradition and can supply additional choices."
+      "selector": "bloodline"
     }
   },
   "feats-srd:UjYHf7rlWTFJ0v0A": {
@@ -23642,8 +23657,7 @@
       ],
       "phase": "breadth",
       "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
-      "selector": "patron",
-      "restriction": "Your patron determines the tradition. Your familiar learns these spells."
+      "selector": "patron"
     }
   },
   "feats-srd:X1SPiYJqWzqwzPTs": {
@@ -24239,7 +24253,6 @@
       ],
       "phase": "breadth",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
-      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
       "cold": true
     }
   },
@@ -24281,7 +24294,8 @@
       "supplier": "feats-srd:YY7wmYQ9ccAO8fut",
       "initial_ability": "feats-srd:FWQSyjjYg8h0KpHq",
       "selector": "eidolon",
-      "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
+      "rank_note": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
+      "cantrip_note": "Use your eidolon’s tradition.",
       "linked": true,
       "cantrips": 2
     }
@@ -24876,7 +24890,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:7ycF0fgSw1ovUPit",
-      "restriction": "Your mystery’s granted spells can qualify.",
       "linked": true
     }
   },
@@ -25284,7 +25297,7 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:aUQg6y0Q1sbpreoZ",
-      "restriction": "Your contract folio functions as a spellbook.",
+      "rank_note": "Your contract folio functions as a spellbook.",
       "linked": false
     }
   },
@@ -27154,7 +27167,7 @@
       "phase": "basic",
       "supplier": "feats-srd:ePKe13FzKWaQqLo6",
       "gifts": "conscious_mind",
-      "restriction": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
+      "rank_note": "Only eligible conscious mind spells qualify in addition to common or learned occult spells.",
       "linked": true
     }
   },
@@ -27394,7 +27407,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:aUQg6y0Q1sbpreoZ",
-      "restriction": "Your contract folio functions as a spellbook.",
       "linked": false
     }
   },
@@ -28583,7 +28595,6 @@
       "phase": "master",
       "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
       "selector": "patron",
-      "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
       "linked": true
     }
   },
@@ -28865,7 +28876,6 @@
       ],
       "phase": "entry",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
-      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
       "cantrips": 0,
       "cold": true
     },
@@ -29393,7 +29403,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:Ps2uQGJbRhAVu2Zx",
-      "restriction": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
       "linked": true
     }
   },
@@ -29452,7 +29461,6 @@
       "phase": "master",
       "supplier": "feats-srd:YY7wmYQ9ccAO8fut",
       "selector": "eidolon",
-      "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
       "linked": true
     }
   },
@@ -29530,7 +29538,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:Ps2uQGJbRhAVu2Zx",
-      "restriction": "Your selected skill determines the tradition. Keepsake additions use their own rank limit.",
       "linked": true
     }
   },
@@ -30371,7 +30378,6 @@
       ],
       "phase": "expert",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
-      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
       "linked": true,
       "cold": true
     }
@@ -31232,7 +31238,7 @@
       "phase": "basic",
       "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
       "selector": "patron",
-      "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
+      "rank_note": "Your patron determines the tradition. Your familiar learns these spells.",
       "linked": true
     }
   },
@@ -31581,7 +31587,7 @@
       ],
       "phase": "basic",
       "supplier": "feats-srd:oIfCpkpH0Jb1mzj9",
-      "restriction": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
+      "rank_note": "Add spells of the new rank or lower. The linked ordinary schedule differs from the bounded spellcasting page.",
       "linked": true,
       "lower": true
     }
@@ -31626,7 +31632,13 @@
         "arcane"
       ],
       "phase": "entry",
-      "cantrips": 4
+      "cantrips": 4,
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "spellbook"
+        }
+      }
     },
     "effects": [
       {
@@ -31948,7 +31960,6 @@
       "phase": "master",
       "supplier": "feats-srd:AvfswILmh3BwNbyR",
       "selector": "bloodline",
-      "restriction": "Your bloodline determines the tradition and can supply additional choices.",
       "linked": true
     }
   },
@@ -32728,7 +32739,6 @@
       "phase": "expert",
       "supplier": "feats-srd:YY7wmYQ9ccAO8fut",
       "selector": "eidolon",
-      "restriction": "The linked ordinary schedule differs from the bounded spellcasting page. Use your eidolon’s tradition.",
       "linked": true
     }
   },
@@ -32921,7 +32931,12 @@
         "divine"
       ],
       "phase": "entry",
-      "cantrips": 2
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "common_or_access"
+        }
+      }
     }
   },
   "feats-srd:syxJQ48bxE8NY91a": {
@@ -32938,7 +32953,6 @@
       ],
       "phase": "master",
       "supplier": "feats-srd:81pD03pQup9sPzXv",
-      "restriction": "Only cold spells qualify for this repertoire. Heightened lower-rank spells can qualify.",
       "linked": true,
       "cold": true
     }
@@ -33690,7 +33704,12 @@
         "primal"
       ],
       "phase": "entry",
-      "cantrips": 2
+      "daily_cantrips": {
+        "count": 2,
+        "pool": {
+          "kind": "common_or_learned"
+        }
+      }
     }
   },
   "feats-srd:vqLt1qjdrflTmdsw": {
@@ -34293,7 +34312,6 @@
       "phase": "expert",
       "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
       "selector": "patron",
-      "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
       "linked": true
     }
   },
@@ -34742,8 +34760,14 @@
       "phase": "entry",
       "supplier": "feats-srd:nU5Pow4HMzoDHa8Z",
       "selector": "patron",
-      "restriction": "Your patron determines the tradition. Your familiar learns these spells.",
-      "cantrips": 2
+      "cantrip_note": "Your patron determines the tradition.",
+      "cantrips": 2,
+      "daily_cantrips": {
+        "count": 1,
+        "pool": {
+          "kind": "familiar"
+        }
+      }
     }
   },
   "feats-srd:y4Cws9vZj3Bf9uqH": {
@@ -34759,8 +34783,7 @@
         "divine"
       ],
       "phase": "breadth",
-      "supplier": "feats-srd:7ycF0fgSw1ovUPit",
-      "restriction": "Your mystery’s granted spells can qualify."
+      "supplier": "feats-srd:7ycF0fgSw1ovUPit"
     }
   },
   "feats-srd:y8VecqdECqyH1h6o": {

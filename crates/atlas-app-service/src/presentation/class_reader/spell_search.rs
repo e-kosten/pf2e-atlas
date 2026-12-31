@@ -149,10 +149,8 @@ pub(crate) fn cantrips(effect: &atlas_domain::Effect) -> Option<ReferenceFilterA
             predicate: QueryPredicate::new(QueryExpression::AllOf { children }),
         });
     }
-    let common_only = match spell.effect {
-        Benefit::InnateCantrip { .. } | Benefit::RepertoireCantrips { .. } => false,
-        Benefit::SpellbookCantrips { .. } => true,
-        _ => return None,
-    };
-    Some(list(spell.tradition?, Some(common_only)))
+    match spell.effect {
+        Benefit::RepertoireCantrips { .. } => Some(list(spell.tradition?, Some(false))),
+        _ => None,
+    }
 }

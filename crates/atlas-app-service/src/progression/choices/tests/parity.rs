@@ -831,7 +831,7 @@ fn audit_published_choice_relations() {
             }
         }
     }
-    assert_eq!(spells.len(), 92);
+    assert_eq!(spells.len(), 126);
     let providers = catalog
         .routes
         .iter()
@@ -1230,7 +1230,7 @@ fn audit_lasting_spell_totals() {
             }
         }
     }
-    assert_eq!(picks.len(), 92);
+    assert_eq!(picks.len(), 126);
     let keys = picks.keys().cloned().collect();
     let mut before = reader.build_options(&keys).unwrap();
     let after = projection.build_options(&keys).unwrap();

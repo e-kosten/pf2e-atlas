@@ -707,7 +707,6 @@ fn spell_list_search_parity_and_trigger_witnesses() {
             }));
         }
         let cantrips = list(Some(false));
-        let common = list(Some(true));
         for offer in &pool.offers {
             let spelling = offer.spell.as_ref().unwrap();
             let Advancement::Spell(benefit) = &spelling.advancement else {
@@ -814,12 +813,8 @@ fn spell_list_search_parity_and_trigger_witnesses() {
                 }
             } else if spelling.trigger.is_none() {
                 assert!(spelling.is_immediate());
-                let expected = if matches!(benefit.effect, Benefit::SpellbookCantrips { .. }) {
-                    &common
-                } else {
-                    &cantrips
-                };
-                assert_eq!(offer.members, *expected);
+                assert!(matches!(benefit.effect, Benefit::RepertoireCantrips { .. }));
+                assert_eq!(offer.members, cantrips);
             }
         }
     }

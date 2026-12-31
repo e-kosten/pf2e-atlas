@@ -1610,6 +1610,12 @@ export type SpellLimit = {
 } | {
   kind: 'prior_selection';
 } | {
+  kind: 'consume_written_spell';
+  /** @minimum 0 */
+  minutes: number;
+} | {
+  kind: 'other_witch_familiar';
+} | {
   kind: 'signature_versions';
 } | {
   kind: 'same_rank_inputs';
@@ -1803,11 +1809,23 @@ export type SpellPool = {
 } | {
   kind: 'common_or_access';
 } | {
+  kind: 'common_or_access_and_learned';
+} | {
   kind: 'common_or_learned';
 } | {
   kind: 'common_or_learned_or_access';
 } | {
   kind: 'known';
+} | {
+  kind: 'spellbook';
+} | {
+  kind: 'contract_folio';
+} | {
+  kind: 'familiar';
+} | {
+  kind: 'dirge';
+} | {
+  kind: 'keepsake';
 } | {
   kind: 'prepared';
 } | {
@@ -1897,11 +1915,8 @@ export type SpellAdvancementEffect = {
 } | {
   /** @minimum 0 */
   count: number;
-  kind: 'spellbook_cantrips';
-} | {
-  /** @minimum 0 */
-  count: number;
   kind: 'prepare_cantrips';
+  pool: SpellPool;
 } | {
   /** @minimum 0 */
   count: number;
@@ -1921,11 +1936,6 @@ export type SpellAdvancementEffect = {
   /** @minimum 0 */
   increase: number;
   kind: 'slot_capacity';
-} | {
-  at_will: boolean;
-  /** @minimum 0 */
-  count: number;
-  kind: 'innate_cantrip';
 } | {
   kind: 'signature_spell';
   /** @minimum 0 */
@@ -4615,6 +4625,8 @@ export interface SpellOfferView {
   address: string;
   browse?: ReferenceFilterActionView;
   cadence: string;
+  /** Compact alternative name when count and rank alone cannot identify a casting path. */
+  casting_branch?: string;
   /** Required class for a shared choice. A class can have several tradition branches. */
   class_branch?: string;
   condition?: Condition;

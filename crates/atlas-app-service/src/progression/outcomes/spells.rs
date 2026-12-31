@@ -65,9 +65,7 @@ pub(in crate::progression) fn place(
         if graph
             && match spell.effect {
                 Benefit::Rule { rule } => rule.is_list_pick(),
-                Benefit::SpellbookCantrips { .. }
-                | Benefit::RepertoireCantrips { .. }
-                | Benefit::InnateCantrip { .. } => true,
+                Benefit::RepertoireCantrips { .. } => true,
                 _ => false,
             }
         {
@@ -189,9 +187,7 @@ fn capacity_row(
 fn classify(spell: &SpellAdvancement) -> Place {
     match spell.effect {
         Benefit::Rule { rule } => classify_rule(spell, rule),
-        Benefit::SpellbookCantrips { .. }
-        | Benefit::RepertoireCantrips { .. }
-        | Benefit::InnateCantrip { .. }
+        Benefit::RepertoireCantrips { .. }
         | Benefit::RankAdditions { .. }
         | Benefit::SignatureSpell { .. } => Place::Acquisition,
         Benefit::SpellSlot { .. }

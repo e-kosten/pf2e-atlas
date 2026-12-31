@@ -77,7 +77,10 @@ pub(super) fn expand(rules: &mut BTreeMap<RecordKey, SourceRule>) -> Result<(), 
         let mut row = rules
             .remove(&key)
             .ok_or_else(|| format!("Missing roster {key}"))?;
-        let source = row.roster_source.as_ref().unwrap();
+        let source = row
+            .roster_source
+            .as_ref()
+            .ok_or_else(|| format!("Missing roster source on {key}"))?;
         let Some(&role @ Limit::MythicInnateChoice { school_maximum }) = row.roles.first() else {
             return Err(format!("Missing roster terms on {key}"));
         };

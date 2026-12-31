@@ -43,11 +43,11 @@ pub enum SpellAdvancementEffect {
     Rule {
         rule: crate::SpellRule,
     },
-    SpellbookCantrips {
-        count: u8,
-    },
+    /// Daily preparation capacity and the eligible source, independent
+    /// of how many cantrips were acquired on entering the archetype.
     PrepareCantrips {
         count: u8,
+        pool: crate::SpellPool,
     },
     RepertoireCantrips {
         count: u8,
@@ -63,10 +63,6 @@ pub enum SpellAdvancementEffect {
     SlotCapacity {
         increase: u8,
         except_highest_ranks: u8,
-    },
-    InnateCantrip {
-        count: u8,
-        at_will: bool,
     },
     SignatureSpell {
         ordinal: u8,

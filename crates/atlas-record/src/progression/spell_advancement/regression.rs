@@ -73,6 +73,94 @@ fn learning_restricts_failed_retries_without_awarding_the_spell_on_attempt() {
     assert_eq!(success.limit, Limit::SuccessfulCheckAndInstruction);
 }
 
+fn prepared_rules(feature: &str) -> Vec<SpellRule> {
+    let record = crate::progression::tests::record(
+        "classfeatures",
+        serde_json::json!({"_id":feature.split_once(':').unwrap().1,"name":"Spellcasting","type":"feat","system":{"level":{"value":1}}}),
+    );
+    let mut schedule = table(feature);
+    schedule.mode = CastingMode::Prepared;
+    let mut grants = Vec::new();
+    SpellAdvancementPreparation::default().benefits(
+        &record,
+        Some(&schedule),
+        &mut grants,
+        &mut Vec::new(),
+    );
+    stages(grants)
+        .into_iter()
+        .map(|(stage, _)| terms(&stage))
+        .collect()
+}
+
+#[test]
+fn prepared_access_and_learning_are_conjunctive_except_for_starting_dirge_choices() {
+    use atlas_domain::SpellPool as Pool;
+    let additions = prepared_rules("classfeatures:1qt9KS6pCqXK8NQd")
+        .into_iter()
+        .filter(|rule| rule.change == Change::Dirge)
+        .collect::<Vec<_>>();
+    assert_eq!(additions.len(), 21);
+    assert!(
+        additions[..2]
+            .iter()
+            .all(|rule| rule.trigger == Trigger::Acquisition
+                && rule.pool == Pool::CommonOrAccess
+                && rule.is_list_pick())
+    );
+    assert!(
+        additions[2..]
+            .iter()
+            .all(|rule| rule.trigger == Trigger::Level
+                && rule.pool == Pool::CommonOrAccessAndLearned
+                && rule.is_list_pick())
+    );
+    for feature in [
+        "classfeatures:AvNbdGSOTWNRgcxs",
+        "classfeatures:b8pnRxGuNzG0buuh",
+        "classfeatures:h825m7hd9qDO3369",
+    ] {
+        let preparation = prepared_rules(feature)
+            .into_iter()
+            .find(|rule| rule.change == Change::Preparation)
+            .unwrap();
+        assert_eq!(preparation.pool, Pool::CommonOrAccessAndLearned);
+        assert!(!preparation.is_list_pick());
+    }
+}
+
+#[test]
+fn witches_teach_the_familiar_without_also_learning_the_spell_themselves() {
+    use atlas_domain::{SpellOrigin, SpellRecipient};
+    let casting = prepared_rules("classfeatures:zT6QiTMxxj8JYoN9");
+    assert!(casting.iter().all(|rule| rule.change != Change::Learned));
+    assert!(casting.iter().any(|rule| rule.change == Change::Familiar
+        && rule.recipient == SpellRecipient::Familiar
+        && rule.trigger == Trigger::Level));
+    let learning = prepared_rules("classfeatures:yksPhweBZYVCsE1A")
+        .into_iter()
+        .filter(|rule| rule.change == Change::Learned)
+        .collect::<Vec<_>>();
+    assert_eq!(learning.len(), 2);
+    assert!(
+        learning
+            .iter()
+            .all(|rule| rule.recipient == SpellRecipient::Familiar
+                && rule.origin == SpellOrigin::SelectedTradition
+                && rule.trigger == Trigger::LearningSuccess)
+    );
+    assert!(
+        learning
+            .iter()
+            .any(|rule| rule.limit == Limit::ConsumeWrittenSpell { minutes: 60 })
+    );
+    assert!(
+        learning
+            .iter()
+            .any(|rule| rule.limit == Limit::OtherWitchFamiliar)
+    );
+}
+
 #[test]
 fn swaps_and_retraining_are_scoped_to_the_original_source() {
     for (feature, origin) in [

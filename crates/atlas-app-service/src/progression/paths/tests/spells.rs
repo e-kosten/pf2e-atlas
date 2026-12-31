@@ -1306,16 +1306,14 @@ fn one_time_innate_ranges_keep_lower_ranks_and_their_casting_terms() {
 
 #[test]
 #[ignore = "requires a private ATLAS_AUDIT_INDEX"]
-fn delayed_basic_benefits_keep_the_threshold_without_backdating_the_offer() {
-    use atlas_domain::{Advancement, Effect, SpellAdvancementEffect};
+fn attack_cantrips_and_existing_casting_are_entry_choices() {
+    use atlas_domain::{SpellAdvancementEffect, SpellChange, SpellTrigger};
     let atlas = Atlas::with_metrics(true);
-    for (provider, traditions) in [
-        ("feats-srd:gtHTr77BkK4CckEH", 2), // Beast Gunner
-        ("feats-srd:5MG4dBTsFZVbHcX7", 4), // Eldritch Archer
+    for (provider, traditions, existing) in [
+        ("feats-srd:L1gD3VMD5X9JNJzE", 2, 2), // Beast Gunner
+        ("feats-srd:oyLkqhDGwGGj40ME", 4, 0), // Eldritch Archer
     ] {
-        let list = atlas.graph(provider, None, Outgoing);
-        let mut slots = 0;
-        let mut signatures = 0;
+        let (mut prepared, mut spontaneous) = (0, 0);
         let mut attacks = 0;
         for link in ranked(&atlas, provider, Outgoing) {
             let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) else {
@@ -1332,12 +1330,36 @@ fn delayed_basic_benefits_keep_the_threshold_without_backdating_the_offer() {
                 summary.details.iter().any(|s| s.contains("spell attack")),
                 attack
             );
-            if rule.change == atlas_domain::SpellChange::Preparation {
+            if rule.trigger == SpellTrigger::PriorSlotCasting {
+                assert!(!attack);
+                match rule.change {
+                    SpellChange::Preparation => prepared += 1,
+                    SpellChange::Repertoire => spontaneous += 1,
+                    _ => panic!("{rule:?}"),
+                }
+            }
+            if rule.change == SpellChange::Preparation {
                 assert!(summary.details.iter().any(|s| s.contains("in addition")));
             }
             attacks += usize::from(attack);
         }
         assert_eq!(attacks, traditions);
+        assert_eq!((prepared, spontaneous), (existing, existing));
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn delayed_basic_benefits_keep_the_threshold_without_backdating_the_offer() {
+    use atlas_domain::{Advancement, Effect, SpellAdvancementEffect};
+    let atlas = Atlas::with_metrics(true);
+    for (provider, traditions) in [
+        ("feats-srd:gtHTr77BkK4CckEH", 2), // Beast Gunner
+        ("feats-srd:5MG4dBTsFZVbHcX7", 4), // Eldritch Archer
+    ] {
+        let list = atlas.graph(provider, None, Outgoing);
+        let mut slots = 0;
+        let mut signatures = 0;
         for link in &list.links {
             let ProgressionPathAccessView::Relation(route) = &link.route else {
                 continue;
@@ -1400,14 +1422,109 @@ fn delayed_basic_benefits_keep_the_threshold_without_backdating_the_offer() {
     }
 }
 
-#[test]
-#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
-fn repertoire_gifts_survive_the_initial_list_and_graph_search_predicates() {
+fn searched_members(
+    atlas: &Atlas,
+    link: &ProgressionLinkView,
+    browse: bool,
+) -> Vec<atlas_app_model::SpellSearchMember> {
     use atlas_app_model::{
         SearchCriteria, SearchPageRequest, SearchResultsRequest, SpellSearchScope,
     };
+    let spell = link.step.as_ref().unwrap().spell.as_ref().unwrap();
+    let scope = SpellSearchScope {
+        artifact_generation: atlas.generation.clone(),
+        key: id(&link.subject).to_owned(),
+        visit_scope: spell
+            .offer_scope
+            .clone()
+            .or_else(|| link.visit_scope.clone())
+            .unwrap(),
+    };
+    let filter = browse.then(|| spell.browse.as_ref().unwrap().predicate.clone());
+    let mut members = Vec::new();
+    for page in 1..=spell.structural_count.div_ceil(100) {
+        let result = atlas
+            .app
+            .search_page(
+                SearchResultsRequest {
+                    spell_offer: Some(scope.clone()),
+                    include_journal_pages: Some(true),
+                    include_summary_definitions: false,
+                    result_detail: Default::default(),
+                    connection_scope: None,
+                    sort: None,
+                    ranking: None,
+                    search_profile: None,
+                    criteria: SearchCriteria::ListRecords {
+                        filter: filter.clone(),
+                    },
+                    page: SearchPageRequest {
+                        number: page as u32,
+                        size: 100,
+                    },
+                    expected_artifact_generation: None,
+                },
+                &ReadExecutionContext::uncancellable(),
+            )
+            .unwrap();
+        members.extend(result.spell_offer.unwrap().members);
+    }
+    members
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn dirge_search_and_graph_keep_initial_and_level_up_conditions_separate() {
+    use atlas_domain::{SpellAdvancementEffect, SpellChange, SpellRank, SpellTrigger};
     let atlas = Atlas::open();
-    let execution = ReadExecutionContext::uncancellable();
+    let provider = "classfeatures:1qt9KS6pCqXK8NQd";
+    for links in [
+        list(&atlas, provider).choices,
+        ranked(&atlas, provider, Outgoing),
+    ] {
+        let mut seen = BTreeSet::new();
+        for link in &links {
+            let Some(spell) = link.step.as_ref().and_then(|s| s.spell.as_ref()) else {
+                continue;
+            };
+            let SpellAdvancementEffect::Rule { rule } = spell.source.effect else {
+                continue;
+            };
+            if rule.change != SpellChange::Dirge
+                || !matches!(
+                    rule.learned_rank,
+                    SpellRank::Exact { rank: 1 } | SpellRank::Through { maximum: 1 }
+                )
+            {
+                continue;
+            }
+            let later = rule.trigger == SpellTrigger::Level;
+            assert!(seen.insert(later));
+            let clause = spell.access_qualification.as_deref().unwrap();
+            assert_eq!(clause.contains("Learn a Spell"), later);
+            if let Some(graph) = &spell.graph {
+                assert!(graph.details.iter().any(|detail| detail == clause));
+            }
+            let required = if later {
+                "Requires both access to this spell and successful use of Learn a Spell."
+            } else {
+                "Requires access to this spell."
+            };
+            assert!(spell.conditional_candidates > 0);
+            let qualified = searched_members(&atlas, link, true)
+                .into_iter()
+                .filter(|member| member.qualifications.iter().any(|q| q == required))
+                .count();
+            assert_eq!(qualified, spell.conditional_candidates);
+        }
+        assert_eq!(seen.len(), 2);
+    }
+}
+
+#[test]
+#[ignore = "requires a private ATLAS_AUDIT_INDEX"]
+fn repertoire_gifts_survive_the_initial_list_and_graph_search_predicates() {
+    let atlas = Atlas::open();
     use atlas_domain::SpellTradition::{Divine, Occult, Primal};
     let psychic = "feats-srd:ePKe13FzKWaQqLo6";
     for (provider, tradition, rank, target, required) in [
@@ -1462,54 +1579,23 @@ fn repertoire_gifts_survive_the_initial_list_and_graph_search_predicates() {
                     .then_some((link, spell))
                 })
                 .expect("matching archetype rank");
-            let scope = SpellSearchScope {
-                artifact_generation: atlas.generation.clone(),
-                key: id(&link.subject).to_owned(),
-                visit_scope: spell
-                    .offer_scope
-                    .clone()
-                    .or_else(|| link.visit_scope.clone())
-                    .unwrap(),
-            };
-            let search = |scope, number, filter| {
-                atlas.app.search_page(
-                    SearchResultsRequest {
-                        spell_offer: Some(scope),
-                        include_journal_pages: Some(true),
-                        include_summary_definitions: false,
-                        result_detail: Default::default(),
-                        connection_scope: None,
-                        sort: None,
-                        ranking: None,
-                        search_profile: None,
-                        criteria: SearchCriteria::ListRecords { filter },
-                        page: SearchPageRequest { number, size: 100 },
-                        expected_artifact_generation: None,
-                    },
-                    &execution,
-                )
-            };
-
-            for filter in [Some(spell.browse.as_ref().unwrap().predicate.clone()), None] {
+            for browse in [true, false] {
                 let mut seen = BTreeSet::new();
                 let mut found = false;
-                for page in 1..=spell.structural_count.div_ceil(100) {
-                    let result = search(scope.clone(), page as u32, filter.clone()).unwrap();
-                    for member in result.spell_offer.unwrap().members {
-                        if member.record_key == target {
-                            found = true;
-                            assert!(
-                                member.qualifications.iter().any(|q| q.contains(required)),
-                                "{:?}",
-                                member.qualifications
-                            );
-                            let reverse = atlas.graph(target, Some(&member.visit_scope), Incoming);
-                            let sources = reverse.decisions.unwrap().choices;
-                            assert_eq!(sources.len(), 1);
-                            assert_eq!(sources[0].step.as_ref().unwrap().provider, provider);
-                        }
-                        assert!(seen.insert(member.record_key));
+                for member in searched_members(&atlas, link, browse) {
+                    if member.record_key == target {
+                        found = true;
+                        assert!(
+                            member.qualifications.iter().any(|q| q.contains(required)),
+                            "{:?}",
+                            member.qualifications
+                        );
+                        let reverse = atlas.graph(target, Some(&member.visit_scope), Incoming);
+                        let sources = reverse.decisions.unwrap().choices;
+                        assert_eq!(sources.len(), 1);
+                        assert_eq!(sources[0].step.as_ref().unwrap().provider, provider);
                     }
+                    assert!(seen.insert(member.record_key));
                 }
                 assert!(found, "{target} from {required} in {provider}");
                 assert_eq!(seen.len(), spell.structural_count);

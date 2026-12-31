@@ -48,6 +48,10 @@ pub(super) fn restriction(offer: &PoolOffer, member: &RecordKey) -> String {
     {
         match rule.pool {
             SpellPool::CommonOrAccess => return "Requires access to this spell.".into(),
+            SpellPool::CommonOrAccessAndLearned => {
+                return "Requires both access to this spell and successful use of Learn a Spell."
+                    .into();
+            }
             SpellPool::CommonOrLearnedOrAccess => {
                 return "Requires learning, discovery, or access to this spell.".into();
             }
@@ -237,11 +241,8 @@ pub(in crate::progression) fn search_action(
                 rank,
             )
         }
-        _ => (
-            true,
-            matches!(source.effect, Benefit::SpellbookCantrips { .. }),
-            SpellRank::Cantrip,
-        ),
+        Benefit::RepertoireCantrips { .. } => (true, false, SpellRank::Cantrip),
+        _ => return None,
     };
     let mut children = atlas_record::progression::spell_choice_filters(*tradition, cantrip, common);
     if let Benefit::Rule { rule } = source.effect {

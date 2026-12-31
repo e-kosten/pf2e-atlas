@@ -395,6 +395,24 @@ fn contributed_decisions_are_atomic_in_every_direction() {
 #[ignore = "requires a prepared private index via ATLAS_AUDIT_INDEX"]
 fn archetype_spell_benefit_facet_uses_the_declared_destination() {
     let reader = open_reader(std::env::var("ATLAS_AUDIT_INDEX").unwrap()).unwrap();
+    for (provider, operation) in [
+        ("feats-srd:oQ6EZRFXbHWCx08C", "spellbook_cantrips"),
+        ("feats-srd:dIH771mt4PcVTyAs", "repertoire_cantrips"),
+        ("feats-srd:Pat4H0VbmApblZxc", "innate_cantrip"),
+    ] {
+        let count: usize = reader
+            .native()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM progression_outcomes o
+             JOIN records r ON r.record_id=o.owner_record_id
+             WHERE r.key=?1 AND o.operation=?2",
+                [provider, operation],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(count, 1, "{provider}: {operation}");
+    }
     let mut roles = reader
         .native()
         .unwrap()

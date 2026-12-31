@@ -132,6 +132,12 @@ pub(crate) fn summary(
             if rule.duration == atlas_domain::SpellDuration::WhileEquipped {
                 notes.push("Only while equipped.".into());
             }
+            if let (Casting, FrequencyChoice { daily }) = (rule.change, rule.limit) {
+                return Some((
+                    format!("Choose one innate spell · Increase to {daily} times per day"),
+                    notes,
+                ));
+            }
             match rule.change {
                 Book if rule.limit == StudiousSpell => "Add to your spellbook if missing".into(),
                 atlas_domain::SpellChange::Familiar => {
@@ -148,10 +154,6 @@ pub(crate) fn summary(
                 }
                 Substitution if rule.limit == TurnReplacement => "Exchange a prepared spell at the start of your turn · Same rank · Once per round".into(),
                 Casting if rule.limit == Halcyon => "Rank-6 halcyon spell".into(),
-                Casting if matches!(rule.limit, FrequencyChoice {..}) => {
-                    let FrequencyChoice {daily} = rule.limit else { unreachable!() };
-                    format!("Choose one innate spell · Increase to {daily} times per day")
-                }
                 Substitution if rule.limit == PreparedReplacement => {
                     "Replace a prepared spell of the same rank · 10 minutes".into()
                 }

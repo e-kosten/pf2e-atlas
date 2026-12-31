@@ -319,9 +319,7 @@ impl Visit<'_> {
                 };
                 let picks = match change.effect {
                     SpellAdvancementEffect::Rule { rule } => rule.picks().ok_or_else(invalid)?,
-                    SpellAdvancementEffect::SpellbookCantrips { count }
-                    | SpellAdvancementEffect::RepertoireCantrips { count }
-                    | SpellAdvancementEffect::InnateCantrip { count, .. } => count,
+                    SpellAdvancementEffect::RepertoireCantrips { count } => count,
                     _ => return Ok(vec![]),
                 };
                 let id = format!("spell:{part}:{step}:{effect}");

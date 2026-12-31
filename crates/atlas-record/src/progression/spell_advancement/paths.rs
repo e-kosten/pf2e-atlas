@@ -64,7 +64,9 @@ pub(super) struct Path {
     track: Track,
     traditions: Vec<SpellTradition>,
     selector: Option<atlas_domain::ClassTraditionSource>,
-    restriction: Option<String>,
+    rank_note: Option<String>,
+    cantrip_note: Option<String>,
+    daily_cantrips: Option<DailyCantrips>,
     #[serde(default)]
     lower: bool,
     learning: Option<Pool>,
@@ -84,7 +86,63 @@ pub(super) struct Path {
     #[serde(default)]
     extra_slots: bool,
 }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct DailyCantrips {
+    count: u8,
+    pool: Pool,
+}
+
+impl DailyCantrips {
+    fn preparation(&self, tradition: SpellTradition) -> String {
+        let count = self.count;
+        let noun = if count == 1 { "cantrip" } else { "cantrips" };
+        let source = match self.pool {
+            Pool::Spellbook => "spellbook",
+            Pool::Familiar => "familiar",
+            Pool::Dirge => "dirge",
+            Pool::Keepsake => "keepsake",
+            Pool::ContractFolio => "contract folio",
+            Pool::CommonOrLearned | Pool::CommonOrAccess => {
+                let other = if self.pool == Pool::CommonOrAccess {
+                    "have access to"
+                } else {
+                    "have learned or discovered"
+                };
+                return format!(
+                    "Prepare {count} {} {noun} each day. Choose common cantrips or others you {other}.",
+                    tradition.as_str()
+                );
+            }
+            _ => return format!("Prepare {count} {noun} each day."),
+        };
+        format!("Prepare {count} {noun} from your {source} each day.")
+    }
+}
+
 impl Path {
+    pub(super) fn valid_cantrips(&self) -> bool {
+        if self.cantrip_note.is_some() && self.cantrips == 0 {
+            return false;
+        }
+        let Some(daily) = &self.daily_cantrips else {
+            return self.cantrips == 0 || self.track == Track::Repertoire;
+        };
+        if daily.count == 0 || (self.track != Track::Prepare && daily.count > self.cantrips) {
+            return false;
+        }
+        match self.track {
+            Track::Prepare => {
+                self.cantrips == 0
+                    && matches!(daily.pool, Pool::CommonOrAccess | Pool::CommonOrLearned)
+            }
+            Track::Book => matches!(daily.pool, Pool::Spellbook | Pool::ContractFolio),
+            Track::Familiar => daily.pool == Pool::Familiar,
+            Track::Dirge => daily.pool == Pool::Dirge,
+            Track::Keepsake => daily.pool == Pool::Keepsake,
+            Track::Repertoire => false,
+        }
+    }
     pub(super) fn preparation_source(&'static self) -> Option<super::SpellDependency> {
         let (pool, _) = self.preparation?.terms();
         let candidates = match pool {
@@ -130,9 +188,6 @@ impl Path {
                 self.default_pool()
             }
         })
-    }
-    fn learning_restriction(&self) -> Option<&str> {
-        self.restriction.as_deref()
     }
     fn grants_bloodline_options(&self) -> bool {
         self.selector == Some(atlas_domain::ClassTraditionSource::Bloodline)
@@ -227,15 +282,16 @@ impl Path {
             let origin = SpellOrigin::Archetype { tradition };
             let mut stages = vec![];
             let mut add = |effect, at: Option<u8>, note: String| {
-                let written = match &effect {
-                    Effect::RankAdditions { .. }
-                    | Effect::Rule { .. }
-                    | Effect::PrepareCantrips { .. }
-                        if let Some(text) = self.restriction.as_deref() =>
-                    {
-                        format!("{note} {text}")
+                let qualification = match &effect {
+                    Effect::RankAdditions { .. } => self.rank_note.as_deref(),
+                    Effect::Rule { rule } if rule.learned_rank == Rank::Cantrip => {
+                        self.cantrip_note.as_deref()
                     }
-                    _ => note,
+                    _ => None,
+                };
+                let written = match qualification {
+                    Some(text) => format!("{note} {text}"),
+                    None => note,
                 };
                 let row = SpellAdvancement {
                     field: description().into(),
@@ -259,68 +315,64 @@ impl Path {
             };
             if self.cantrips > 0 {
                 let count = self.cantrips;
-                if self.track != Track::Prepare {
-                    let cantrip = SpellRule {
-                        trigger: self.entry_trigger(),
-                        learned_rank: Rank::Cantrip,
-                        pool: self.cantrip_pool.unwrap_or_else(|| self.default_pool()),
-                        limit: if self.requires_attack && count == 1 {
-                            Limit::SpellAttack
-                        } else if self.requires_attack {
-                            Limit::MinimumSpellAttacks { count: 1 }
-                        } else if self.grants_bloodline_options() {
-                            Limit::BloodlineGiftPool
+                let cantrip = SpellRule {
+                    trigger: self.entry_trigger(),
+                    learned_rank: Rank::Cantrip,
+                    pool: self.cantrip_pool.unwrap_or_else(|| self.default_pool()),
+                    limit: if self.requires_attack && count == 1 {
+                        Limit::SpellAttack
+                    } else if self.requires_attack {
+                        Limit::MinimumSpellAttacks { count: 1 }
+                    } else if self.grants_bloodline_options() {
+                        Limit::BloodlineGiftPool
+                    } else {
+                        Limit::None
+                    },
+                    amount: choose(count),
+                    recipient: if self.track == Track::Familiar {
+                        atlas_domain::SpellRecipient::Familiar
+                    } else {
+                        atlas_domain::SpellRecipient::Caster
+                    },
+                    ..rule(origin, destination)
+                };
+                add(
+                    Effect::Rule { rule: cantrip },
+                    None,
+                    if cantrip.limit == Limit::SpellAttack {
+                        format!(
+                            "Choose 1 {} cantrip requiring a spell attack roll for your {store}.",
+                            tradition.as_str()
+                        )
+                    } else {
+                        let noun = if count == 1 { "cantrip" } else { "cantrips" };
+                        let rarity = if cantrip.pool == Pool::Common {
+                            "common "
                         } else {
-                            Limit::None
-                        },
-                        amount: choose(count),
-                        recipient: if self.track == Track::Familiar {
-                            atlas_domain::SpellRecipient::Familiar
-                        } else {
-                            atlas_domain::SpellRecipient::Caster
-                        },
-                        ..rule(origin, destination)
-                    };
-                    add(
-                        Effect::Rule { rule: cantrip },
-                        None,
-                        if cantrip.limit == Limit::SpellAttack {
-                            format!(
-                                "Choose 1 {} cantrip requiring a spell attack roll for your {store}.",
-                                tradition.as_str()
-                            )
-                        } else {
-                            let noun = if count == 1 { "cantrip" } else { "cantrips" };
-                            let rarity = if cantrip.pool == Pool::Common {
-                                "common "
-                            } else {
-                                ""
-                            };
-                            let mut text = format!(
-                                "Choose {count} {rarity}{} {noun} for your {store}.",
-                                tradition.as_str()
-                            );
-                            if let Limit::MinimumSpellAttacks { count } = cantrip.limit {
-                                text.push_str(&format!(
-                                    " At least {count} must require a spell attack roll."
-                                ));
-                            }
-                            text
-                        },
-                    );
-                }
-                if self.track != Track::Repertoire {
-                    let count = if self.track == Track::Familiar { 1 } else { 2 };
-                    add(
-                        Effect::PrepareCantrips { count },
-                        None,
-                        if count == 1 {
-                            "Prepare 1 cantrip each day.".into()
-                        } else {
-                            format!("Prepare {count} cantrips each day.")
-                        },
-                    );
-                }
+                            ""
+                        };
+                        let mut text = format!(
+                            "Choose {count} {rarity}{} {noun} for your {store}.",
+                            tradition.as_str()
+                        );
+                        if let Limit::MinimumSpellAttacks { count } = cantrip.limit {
+                            text.push_str(&format!(
+                                " At least {count} must require a spell attack roll."
+                            ));
+                        }
+                        text
+                    },
+                );
+            }
+            if let Some(daily) = &self.daily_cantrips {
+                add(
+                    Effect::PrepareCantrips {
+                        count: daily.count,
+                        pool: daily.pool,
+                    },
+                    None,
+                    daily.preparation(tradition),
+                );
             }
             if matches!(self.phase, Phase::Entry | Phase::Basic)
                 && let Some((pool, source)) = self.preparation.map(Preparation::terms)
@@ -455,7 +507,12 @@ impl Path {
                             },
                         },
                         None,
-                        "One additional repertoire spell at each affected rank.".into(),
+                        if self.cold {
+                            "One additional cold spell in your repertoire at each affected rank."
+                                .into()
+                        } else {
+                            "One additional repertoire spell at each affected rank.".into()
+                        },
                     );
                 }
             }
@@ -521,11 +578,6 @@ impl Path {
     }
 }
 impl SpellAdvancementPreparation {
-    pub fn prepares_from_book(entry: &RecordKey) -> bool {
-        sources::source(entry)
-            .is_some_and(|s| s.path.as_ref().is_some_and(|p| p.track == Track::Book))
-    }
-
     pub fn varies_by_tradition(key: &RecordKey) -> bool {
         sources::source(key).is_some_and(|s| {
             s.alternatives
@@ -588,7 +640,11 @@ impl SpellAdvancementPreparation {
         row.written = format!("Add {count} {rarity}{tradition} {noun} {range} to your {store}.");
         if terms.change != Change::Familiar
             && !terms.limit.includes_repertoire_gifts()
-            && let Some(text) = path.learning_restriction()
+            && let Some(text) = sources::source(path.supplier.as_ref()?)?
+                .path
+                .as_ref()?
+                .rank_note
+                .as_deref()
         {
             row.written.push(' ');
             row.written.push_str(text);

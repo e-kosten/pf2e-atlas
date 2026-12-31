@@ -32829,26 +32829,7 @@
             "type": "object"
           },
           {
-            "properties": {
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "spellbook_cantrips"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "count",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
+            "description": "Daily preparation capacity and the eligible source, independent\nof how many cantrips were acquired on entering the archetype.",
             "properties": {
               "count": {
                 "format": "int32",
@@ -32860,10 +32841,14 @@
                   "prepare_cantrips"
                 ],
                 "type": "string"
+              },
+              "pool": {
+                "$ref": "#/components/schemas/SpellPool"
               }
             },
             "required": [
               "count",
+              "pool",
               "kind"
             ],
             "type": "object"
@@ -32955,30 +32940,6 @@
             "required": [
               "increase",
               "except_highest_ranks",
-              "kind"
-            ],
-            "type": "object"
-          },
-          {
-            "properties": {
-              "at_will": {
-                "type": "boolean"
-              },
-              "count": {
-                "format": "int32",
-                "minimum": 0,
-                "type": "integer"
-              },
-              "kind": {
-                "enum": [
-                  "innate_cantrip"
-                ],
-                "type": "string"
-              }
-            },
-            "required": [
-              "count",
-              "at_will",
               "kind"
             ],
             "type": "object"
@@ -35067,6 +35028,40 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "consume_written_spell"
+                ],
+                "type": "string"
+              },
+              "minutes": {
+                "format": "int32",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "minutes",
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "other_witch_familiar"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "signature_versions"
                 ],
                 "type": "string"
@@ -36197,6 +36192,10 @@
           "cadence": {
             "type": "string"
           },
+          "casting_branch": {
+            "description": "Compact alternative name when count and rank alone cannot identify a casting path.",
+            "type": "string"
+          },
           "class_branch": {
             "description": "Required class for a shared choice. A class can have several tradition branches.",
             "type": "string"
@@ -36690,6 +36689,20 @@
             "properties": {
               "kind": {
                 "enum": [
+                  "common_or_access_and_learned"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
                   "common_or_learned"
                 ],
                 "type": "string"
@@ -36719,6 +36732,76 @@
               "kind": {
                 "enum": [
                   "known"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "spellbook"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "contract_folio"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "familiar"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "dirge"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "keepsake"
                 ],
                 "type": "string"
               }

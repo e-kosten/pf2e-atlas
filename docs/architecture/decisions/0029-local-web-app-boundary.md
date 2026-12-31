@@ -428,6 +428,13 @@ visits without this restriction retain their full scope. The onward
 count covers distinct relevant spells, while the offer count covers
 the entire scoped Search. Neither measures remaining picks.
 
+An offer can include a short `casting_branch` label to distinguish choices
+with the same count, tradition and rank. Use the offer identity when
+switching between them. For instance, a Cathartic Mage can explore a
+prepared caster’s extra daily cantrip or a spontaneous caster’s repertoire
+addition. The trigger, mode and conditions on the rule carry that distinction
+independently of the label.
+
 Outgoing List and Graph record reads can include `presentation.spell_placement`
 on spell advancements. The service classifies prepared facts for display
 without changing the effect, its address or its evidence. A reference-only

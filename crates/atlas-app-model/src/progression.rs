@@ -1802,6 +1802,10 @@ pub struct SpellOfferView {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     pub scheduled_level: Option<u8>,
+    /// Compact alternative name when count and rank alone cannot identify a casting path.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(feature = "openapi", schema(nullable = false))]
+    pub casting_branch: Option<String>,
     /// Required class for a shared choice. A class can have several tradition branches.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[cfg_attr(feature = "openapi", schema(nullable = false))]

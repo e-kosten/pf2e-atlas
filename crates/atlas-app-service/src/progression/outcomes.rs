@@ -1003,19 +1003,7 @@ pub(super) fn change_notes(
         Advancement::Spell(s) => {
             let note = match s.effect {
                 Spell::Rule { rule } => {
-                    if rule.learned_rank == atlas_domain::SpellRank::Cantrip
-                        && rule.change == atlas_domain::SpellChange::Familiar
-                        && rule.limit == atlas_domain::SpellLimit::None
-                        && rule.pool == atlas_domain::SpellPool::Common
-                        && s.archetype.is_some()
-                        && let (Some(count), Some(t)) = (rule.picks(), s.tradition)
-                    {
-                        let noun = if count == 1 { "cantrip" } else { "cantrips" };
-                        format!(
-                            "Choose {count} common {} {noun} for your familiar.",
-                            t.as_str()
-                        )
-                    } else if let Some(count) = rule.picks()
+                    if let Some(count) = rule.picks()
                         && rule.learned_rank == atlas_domain::SpellRank::Cantrip
                     {
                         s.written.replace(
@@ -1026,20 +1014,7 @@ pub(super) fn change_notes(
                         s.written.clone()
                     }
                 }
-                Spell::SpellbookCantrips { count } => {
-                    format!("Add {count} common arcane cantrips of your choice to your spellbook.")
-                }
-                Spell::PrepareCantrips { count } => {
-                    let noun = if count == 1 { "cantrip" } else { "cantrips" };
-                    let from = if s.archetype.as_ref().is_some_and(
-                        atlas_record::progression::SpellAdvancementPreparation::prepares_from_book,
-                    ) {
-                        " from your spellbook"
-                    } else {
-                        ""
-                    };
-                    format!("Prepare {count} {noun}{from} each day.")
-                }
+                Spell::PrepareCantrips { .. } => s.written.clone(),
                 Spell::SlotCapacity {
                     increase: 1,
                     except_highest_ranks: 2,
@@ -1061,7 +1036,6 @@ pub(super) fn change_notes(
                 }
                 Spell::RankAdditions { .. }
                 | Spell::RepertoireCantrips { .. }
-                | Spell::InnateCantrip { .. }
                 | Spell::SlotCapacity { .. }
                 | Spell::UnresolvedSchedule => s.written.clone(),
                 Spell::SpellSlot { rank, count } => format!("{count} rank-{rank} spell slot."),

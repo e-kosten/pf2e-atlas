@@ -89,6 +89,27 @@ spells and the table supplies one slot. A heightened version can have
 a lower printed rank. A signature designation changes which versions
 can be cast without another repertoire entry.
 
+## Archetype spellcasting
+
+Read the [pinned dedication and tier feats](https://github.com/foundryvtt/pf2e/tree/52dfeee703b887237f5e454747bcae45b136f9af/packs/pf2e/feats/archetype)
+alongside the [spellcasting benefits](https://github.com/foundryvtt/pf2e/blob/52dfeee703b887237f5e454747bcae45b136f9af/packs/pf2e/journals/archetypes.json).
+Keep entry choices, preparation and later additions separate. Wizard
+Dedication adds four cantrips to the book and allows preparation of two
+from it. Druid Dedication allows preparation of common primal cantrips or
+ones learned or discovered. Basic Cleric Spellcasting permits preparation
+of deity spells in appropriate archetype slots. It supplies no divine font.
+
+For a Cathartic Mage, the absence of slot casting opens a new repertoire.
+A prepared caster can prepare an extra cantrip each day. A spontaneous
+caster adds one to the existing repertoire. Each path has its own source
+and conditions. Count only the applicable alternative.
+
+Use the Basic feat’s learning terms when a later tier adds a rank.
+Keep the printed level threshold even when the feat becomes available
+later. For example, Basic Beast Gunner Spellcasting first becomes
+available at level 8. Its level 6 milestone cannot be used to display
+a level 6 grant from that feat.
+
 ## Dependent spell choices
 
 A selection shared by several suppliers has a single allowance. A spell

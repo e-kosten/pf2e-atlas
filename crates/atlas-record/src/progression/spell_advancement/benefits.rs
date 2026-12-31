@@ -186,16 +186,28 @@ impl Benefits<'_> {
                 }
             }
             Familiar => {
-                self.add(
-                    None,
-                    SpellRule {
-                        recipient: atlas_domain::SpellRecipient::Familiar,
-                        trigger: Trigger::LearningSuccess,
-                        pool: Pool::ChosenSource,
-                        ..base(Change::Learned)
-                    },
-                    "Your familiar can learn independently from written magic or another familiar.",
-                );
+                for (limit, text) in [
+                    (
+                        Limit::ConsumeWrittenSpell { minutes: 60 },
+                        "Your familiar can learn a spell from your tradition by consuming a written copy over 1 hour. Use a scroll or a copy prepared with Learn a Spell.",
+                    ),
+                    (
+                        Limit::OtherWitchFamiliar,
+                        "Use Learn a Spell at the usual cost to teach your familiar a spell of your tradition from another witch’s familiar. Both familiars must be present throughout. You can’t prepare directly from the other familiar.",
+                    ),
+                ] {
+                    self.add(
+                        None,
+                        SpellRule {
+                            recipient: atlas_domain::SpellRecipient::Familiar,
+                            trigger: Trigger::LearningSuccess,
+                            pool: Pool::ChosenSource,
+                            limit,
+                            ..base(Change::Learned)
+                        },
+                        text,
+                    );
+                }
                 self.add(
                     None,
                     SpellRule {
