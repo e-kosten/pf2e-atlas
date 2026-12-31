@@ -145,7 +145,10 @@ fn enlarge_preserves_both_eligible_versions_and_labels_fixed_reach_honestly() {
         if expected.len() == 1 {
             assert!(p.choices.is_empty());
             assert_eq!(fact_value(p, "Size"), expected[0]);
-            assert!(p.facts.iter().any(|f| f.label == "Reach (fixed)"));
+            assert_eq!(
+                fact_value(p, "Reach (fixed)"),
+                if rank == 2 { "10 feet" } else { "15 feet" }
+            );
         } else {
             assert_eq!(
                 p.choices
@@ -170,6 +173,7 @@ fn invalid_rank_brackets_and_actor_dependent_choices_remain_unavailable() {
         .unwrap();
     assert!(preview(&detail).unavailable.is_some());
     assert!(preview(&detail).facts.is_empty());
+    assert!(preview(&detail).strikes.is_empty());
     let mut conditional = enlarge();
     conditional["system"]["rules"][0]["choices"][0]["predicate"] = json!(["self:effect:unmodeled"]);
     let fixture = worker(conditional);
@@ -179,6 +183,7 @@ fn invalid_rank_brackets_and_actor_dependent_choices_remain_unavailable() {
         .unwrap();
     assert!(preview(&detail).unavailable.is_some());
     assert!(preview(&detail).choices.is_empty());
+    assert!(preview(&detail).facts.is_empty());
 }
 
 #[test]

@@ -337,7 +337,7 @@ mod tests {
         else {
             panic!("spell")
         };
-        assert!(heighten(source, 3).is_ok());
+        assert_eq!(&heighten(source, 3).unwrap(), source);
     }
 
     #[test]
