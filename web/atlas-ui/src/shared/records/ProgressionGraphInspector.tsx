@@ -1,4 +1,5 @@
-import { displayedGroupEdge } from "./progressionGraphDisplay";
+import { groupRemoval } from "./progressionGraphProposal";
+import { groupIdFor, displayedGroupEdge } from "./progressionGraphDisplay";
 import { Button, Input, Popover } from "antd";
 import { literalInputProps } from "../ui/forms/literalInputProps";
 import type { ProgressionEdge } from "./progressionGraphLayout";
@@ -444,33 +445,26 @@ function ConnectionRows({
   });
 }
 
-// A schedule can replace the provider visually. Cut the original occurrences
-// from this shared line, including members outside the current viewport.
 export function RemoveGroupConnections({
-  target,
+  groupId,
   heading = false,
 }: {
-  target: string;
+  groupId: string;
   heading?: boolean;
 }) {
   const { graph, operate } = useGraphEdits();
   const removal = useGraphRemoval();
   const { frame } = graph;
-  const edge = frame && displayedGroupEdge(frame.layout, target);
-  const group = edge?.group;
-  if (!group) return null;
-  const source = group.members[0]?.relation.source;
-  const provider = source && frame?.canvas.items.get(source);
-  if (!frame || !edge || !source || !provider) return null;
-  const uses = new Set<string>();
-  for (const { relation } of group.members) {
-    if (relation.source !== source) return null;
-    const ids = relationUses(relation);
-    if (!ids.length) return null;
-    for (const id of ids) uses.add(id);
-  }
-  const count = group.members.length;
-  const name = "connections from " + provider.label + " to " + group.label;
+  const group = frame && displayedGroupEdge(frame.layout, groupId)?.group;
+  if (!frame || !group) return null;
+  const edit = groupRemoval(frame, groupId);
+  if (!edit) return null;
+  const endpoint = frame.canvas.items.get(edit.id)!;
+  const count = edit.members.length;
+  const name =
+    group.role === "providers"
+      ? "connections from " + group.label + " to " + endpoint.label
+      : "connections from " + endpoint.label + " to " + group.label;
   return (
     <Button
       type="text"
@@ -480,10 +474,7 @@ export function RemoveGroupConnections({
       aria-label={heading ? "Remove " + count + " " + name : "Remove " + name}
       icon={<Minus size={14} />}
       onClick={(event) => {
-        operate(
-          { kind: "remove-group", id: source, uses: [...uses], groupSize: count },
-          event.currentTarget,
-        );
+        operate(edit, event.currentTarget);
       }}
     >
       Remove {count}
@@ -513,8 +504,9 @@ export function SharedConnections({
   const { frame } = graph;
   const group = line?.edge.group;
   const members = group?.members;
-  const source = members?.[0]?.relation.source;
-  const provider = source && frame?.canvas.items.get(source);
+  const endpoint = group?.endpoint;
+  const common = endpoint && frame?.canvas.items.get(endpoint);
+  const incoming = group?.role === "providers";
   const query = search.trim().toLocaleLowerCase();
   const filtered =
     members
@@ -547,14 +539,16 @@ export function SharedConnections({
       content={
         frame &&
         group &&
-        provider &&
-        source &&
+        common &&
+        endpoint &&
         line && (
           <div
             ref={panel}
             className="progression-graph__connections"
             role="dialog"
-            aria-label={"Connections from " + provider.label}
+            aria-label={
+              (incoming ? "Connections to " : "Connections from ") + common.label
+            }
             onKeyDownCapture={(event) => {
               if (event.key === "Escape") {
                 event.stopPropagation();
@@ -570,12 +564,13 @@ export function SharedConnections({
                 size="small"
                 onClick={() => {
                   close();
-                  inspectCard(source);
+                  inspectCard(endpoint);
                 }}
               >
-                From {provider.label}
+                {incoming ? "To " : "From "}
+                {common.label}
               </Button>
-              {!query && <RemoveGroupConnections target={line.edge.target} />}
+              {!query && <RemoveGroupConnections groupId={groupIdFor(line.edge)} />}
             </div>
             {group.members.length > 6 && (
               <Input
@@ -589,7 +584,7 @@ export function SharedConnections({
             )}
             <ConnectionRows
               frame={frame}
-              selected={source}
+              selected={endpoint}
               edges={filtered}
               follow={follow}
               inspect={inspect}

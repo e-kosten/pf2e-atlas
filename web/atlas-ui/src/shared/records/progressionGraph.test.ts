@@ -1,3 +1,4 @@
+import { connectorConflict } from "./progressionGraphConnectors";
 import ELK from "elkjs/lib/elk.bundled.js";
 import { describe, expect, it, vi } from "vitest";
 import type {
@@ -1993,6 +1994,25 @@ describe("Progression graph layout", () => {
     const result = await fixtureLayout(addBranch(graph), previous);
     expect(coordinates(result)).toMatchObject(coordinates(previous));
     expect(coordinates(result)["record:new"]).toEqual({ x: 0, y: 94 });
+  });
+
+  it("extends a dense sibling row before moving older cards or starting another row", async () => {
+    const siblings = Array.from({ length: 9 }, (_, i) => "feat" + i);
+    const graph = graphContents(
+      withDependents(overview(siblings.map((id) => dependent(id)))),
+    );
+    const prior = placedGraph(graph, {
+      "record:root": { x: 0, y: 0 },
+      ...Object.fromEntries(
+        siblings.map((id, i) => ["record:" + id, { x: (i - 4) * 182, y: 100 }]),
+      ),
+    });
+    const next = await fixtureLayout(addBranch(graph), prior);
+    expect(coordinates(next)).toMatchObject(coordinates(prior));
+    const added = coordinates(next)["record:new"];
+    expect(added.y).toBe(100);
+    expect(Math.abs(added.x)).toBeGreaterThan(4 * 182 + 158);
+    expect(connectorConflict(next)).toBeUndefined();
   });
 
   it("uses full reflow when the anchored neighborhood still collides with a fixed card", async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   planRemoval,
+  matchesGroup,
   expansionDirection,
   type GraphEdit,
   type RemovalPlan,
@@ -140,15 +141,35 @@ export function useGraphCanvasCommands({
   const [confirmation, setConfirmation] = useState<{
     version: symbol;
     effects: RemovalPlan["effects"];
-    groupSize?: number;
+    group?: Extract<GraphEdit, { kind: "remove-group" }>;
     run: () => void;
     trigger: HTMLElement;
   }>();
+  const stale =
+    confirmation &&
+    (!frame ||
+      confirmation.version !== frame.version ||
+      (confirmation.group && !matchesGroup(frame, confirmation.group)));
+  const [restore, setRestore] = useState<{ id: string; trigger: HTMLElement }>();
+  if (stale) {
+    setConfirmation(undefined);
+    if (confirmation.group)
+      setRestore({ id: confirmation.group.id, trigger: confirmation.trigger });
+  }
+  useEffect(() => {
+    if (!restore) return;
+    const { id, trigger } = restore;
+    const fallback = activeBody.current?.querySelector<HTMLButtonElement>(
+      `[data-graph-node="${CSS.escape(id)}"]`,
+    );
+    if (trigger.isConnected) restoreGraphCardFocus(trigger);
+    else if (fallback) restoreGraphCardFocus(fallback);
+  }, [activeBody, restore]);
   function closeConfirmation(trigger?: HTMLElement) {
     setConfirmation(undefined);
     // Restore the opener before the edit snapshots focus. If the edit
     // removes that control, the regular card/inspector fallback takes over.
-    trigger?.focus({ preventScroll: true });
+    if (trigger) restoreGraphCardFocus(trigger);
   }
   function operate(command: GraphEdit | RemovalPlan, trigger: HTMLElement) {
     if (!frame) return;
@@ -172,7 +193,7 @@ export function useGraphCanvasCommands({
     if (plan.effects.wider) {
       setConfirmation({
         effects: plan.effects,
-        groupSize: command.kind === "remove-group" ? command.groupSize : undefined,
+        group: command.kind === "remove-group" ? command : undefined,
         version: plan.version,
         trigger,
         run: () => {
@@ -250,7 +271,7 @@ export function useGraphCanvasCommands({
   }
 
   return {
-    confirmation: confirmation?.version === frame?.version ? confirmation : undefined,
+    confirmation: stale ? undefined : confirmation,
     cancelRemoval: () => closeConfirmation(confirmation?.trigger),
     registerCameraIntent,
     consumeExpansion,

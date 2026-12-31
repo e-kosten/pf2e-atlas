@@ -47,6 +47,7 @@ import {
   reorientGraphCamera,
   reorientGraphConnector,
   revealGraphCard,
+  revealGraphControl,
   type ExpansionFraming,
   type GraphCamera,
   type GraphViewport,
@@ -92,7 +93,7 @@ type CameraActions = {
 
 const restoringFocus = new WeakSet<Element>();
 
-export function restoreGraphCardFocus(card: HTMLButtonElement) {
+export function restoreGraphCardFocus(card: HTMLElement) {
   restoringFocus.add(card);
   try {
     card.focus({ preventScroll: true });
@@ -222,7 +223,7 @@ export function ProgressionGraphCanvas({
   const takeExpansion = useEffectEvent(consumeExpansion);
   const reportOverflow = useEffectEvent(onExpansionOverflow);
   const selectedCard = useEffectEvent(() => selected);
-  const selectedConnector = useEffectEvent(() => connector);
+  const selectedConnector = useEffectEvent(() => ({ connector, selectedRelation }));
   const reportVisibleNodes = useEffectEvent(
     (transform: GraphViewport, width: number, height: number) => {
       if (!width || !height) {
@@ -459,11 +460,44 @@ export function ProgressionGraphCanvas({
       }
       refreshVisibility();
     }
+    // The heading buttons are portaled into X6. Listen on the DOM viewport
+    // so both stack and schedule controls are visible before Enter opens a prompt.
+    function revealHeading({ target }: FocusEvent) {
+      if (
+        !(target instanceof HTMLElement) ||
+        !target.matches(".progression-graph__remove-group:not(:active)") ||
+        restoringFocus.has(target)
+      )
+        return;
+      // During a reflow the button's DOM rect still follows its moving stack.
+      // Finish just that translation before measuring the confirmation anchor.
+      for (const animation of target.closest(".x6-node")?.getAnimations() ?? []) {
+        if (
+          animation instanceof CSSTransition &&
+          animation.transitionProperty === "transform"
+        )
+          animation.finish();
+      }
+      const host = element.getBoundingClientRect();
+      const { x, y, width, height } = target.getBoundingClientRect();
+      const view = currentView();
+      const next = revealGraphControl(
+        { x: x - host.x, y: y - host.y, width, height },
+        viewportSize(),
+        view,
+      );
+      if (next !== view) {
+        registerInput();
+        translate(view, next);
+      }
+    }
+    element.addEventListener("focusin", revealHeading);
     const observer = new ResizeObserver(resize);
     observer.observe(element);
     resize();
     const edges = renderedEdges.current;
     return () => {
+      element.removeEventListener("focusin", revealHeading);
       detach();
       observer.disconnect();
       cancelAnimationFrame(frame);
@@ -608,9 +642,12 @@ export function ProgressionGraphCanvas({
       const id = selectedCard();
       camera.current?.fit(displayedCard(layout, id));
     } else if (rearranged) {
-      const connector = selectedConnector();
+      const { connector, selectedRelation } = selectedConnector();
       if (connector) {
-        const before = basis.layout.edges.find((edge) => edge.id === connector.id);
+        const before = displayedConnector(
+          basis.layout,
+          selectedRelation ?? connector.id,
+        );
         camera.current?.reorientConnector(before, connector);
       } else {
         const id = selectedCard();
@@ -822,7 +859,7 @@ export function ProgressionGraphCanvas({
         return (
           portal &&
           createPortal(
-            node.data.kind === "group" && node.data.schedule ? (
+            node.data.kind === "group" && node.data.role === "schedule" ? (
               <ProgressionSchedule
                 id={node.id}
                 group={node.data}
@@ -844,16 +881,18 @@ export function ProgressionGraphCanvas({
                 role="group"
                 aria-label={node.data.label}
                 data-connection-focus={
-                  node.id === focusedConnection?.target ? "" : undefined
+                  node.id === focusedConnection?.target ||
+                  node.id === focusedConnection?.source
+                    ? ""
+                    : undefined
                 }
                 style={{ "--choice-columns": node.size.columns ?? 1 } as CSSProperties}
               >
                 <div className="progression-graph__choice-heading">
                   <strong>{node.data.label}</strong>
-                  <RemoveGroupConnections target={node.id} heading />
+                  <RemoveGroupConnections groupId={node.id} heading />
                 </div>
-                {node.data.members.map(({ item, relation }) => {
-                  const id = relation.target;
+                {node.data.members.map(({ id, item, relation }) => {
                   return (
                     <ProgressionCard
                       key={id}
@@ -953,11 +992,10 @@ function ProgressionSchedule({
       <div className="progression-graph__schedule-heading">
         {group.label}
         <span className="progression-graph__by-level">By level</span>
-        <RemoveGroupConnections target={id} heading />
+        <RemoveGroupConnections groupId={id} heading />
       </div>
       <div className="progression-graph__slots">
-        {group.members.map(({ item, relation }) => {
-          const slot = relation.target;
+        {group.members.map(({ id: slot, item, relation }) => {
           const active = selected === slot;
           const endpoint =
             highlight?.has(slot) ||
