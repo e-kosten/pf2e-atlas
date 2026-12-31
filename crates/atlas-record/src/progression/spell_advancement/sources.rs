@@ -53,6 +53,9 @@ pub(super) enum Kind {
     Prodigy,
     ExtraMuse,
     Casting,
+    Roster,
+    Familiar,
+    Fey,
     Mystery,
     Apparition,
     DivineAccess,
@@ -78,6 +81,12 @@ pub(in crate::progression) struct SourceRule {
     pub ranks: Vec<u8>,
     #[serde(default)]
     pub domains: Vec<String>,
+    #[serde(default)]
+    pub roles: Vec<Limit>,
+    pub selector: Option<atlas_domain::ClassTraditionSource>,
+    pub branch: Option<String>,
+    #[serde(default)]
+    pub branches: Vec<String>,
     pub threshold: Option<u8>,
     pub(super) kind: Kind,
     pub source_hash: String,
@@ -100,6 +109,9 @@ pub(super) fn check(key: &RecordKey, hash: &str) -> Result<Option<&'static Sourc
         return Ok(None);
     };
     if row.spells.len() != row.printed_ranks.len()
+        || (!row.roles.is_empty() && row.roles.len() != row.spells.len())
+        || row.branches.len() > row.spells.len()
+        || row.selector.is_some() && row.tradition.is_some()
         || (row.kind == Kind::Mystery
             && (row.spells.len() != 7
                 || row.ranks.len() != 4
@@ -153,6 +165,14 @@ pub(super) fn class_guard(value: &str) -> ActivationCondition {
     guard(GrantOption::Class, value)
 }
 impl SourceRule {
+    pub(super) fn traditions(&self) -> Vec<SpellTradition> {
+        use SpellTradition::*;
+        if self.selector.is_some() {
+            vec![Arcane, Divine, Occult, Primal]
+        } else {
+            self.tradition.into_iter().collect()
+        }
+    }
     pub(super) fn origin(&self) -> SpellOrigin {
         use Kind::*;
         use SpellTradition::*;
@@ -184,6 +204,8 @@ impl SourceRule {
             ))
         }
         let required = match limit {
+            Limit::AdvancedBloodline => Some("advanced-bloodline"),
+            Limit::GreaterBloodline => Some("greater-bloodline"),
             Limit::AdvancedRevelation => Some("advanced-revelation"),
             Limit::GreaterRevelation => Some("greater-revelation"),
             _ => None,
@@ -208,6 +230,42 @@ impl SourceRule {
             _ => Pool::Curriculum,
         }
     }
+    fn award_condition(
+        &self,
+        provider: &RecordKey,
+        target: &RecordKey,
+        limit: Limit,
+    ) -> Option<ActivationCondition> {
+        let base = self.condition(limit);
+        let Some(flag) = &self.branch else {
+            return base;
+        };
+        let index = self.spells.iter().position(|k| k == target)?;
+        let Some(at) = index.checked_sub(self.spells.len() - self.branches.len()) else {
+            return base;
+        };
+        let selected = |value: String| {
+            ActivationCondition::Test(GuardTest::PriorSelection {
+                providers: vec![provider.to_string()],
+                flag: flag.clone(),
+                value,
+            })
+        };
+        let value = self.branches.get(at)?.clone();
+        let guard = if flag == "elementalBloodline"
+            && value == "air"
+            && self.ranks.get(index) == Some(&6)
+        {
+            ActivationCondition::Any(vec![selected(value), selected("metal".into())])
+        } else {
+            selected(value)
+        };
+        Some(match base {
+            Some(c) => ActivationCondition::All(vec![c, guard]),
+            None => guard,
+        })
+    }
+
     fn member(&self, key: &RecordKey) -> Option<(SpellRule, u8)> {
         if let Some(rank) = self.curriculum.iter().position(|r| r.contains(key)) {
             let rank = u8::try_from(rank).ok()?;
@@ -244,6 +302,70 @@ impl SourceRule {
         } else {
             Rank::Exact { rank: printed }
         };
+        if let Some(&role) = self.roles.get(index) {
+            let (change, level) = match role {
+                Limit::StudiousSpell => (
+                    Change::Book,
+                    *[7, 11, 13].get(index.checked_sub(self.spells.len().checked_sub(3)?)?)?,
+                ),
+                Limit::Gift => (
+                    Change::Repertoire,
+                    (*self.ranks.get(index)? * 2).saturating_sub(1).max(1),
+                ),
+                Limit::AdvancedBloodline => (Change::Focus, 6),
+                Limit::GreaterBloodline => (Change::Focus, 10),
+                Limit::Dirge => (Change::Dirge, 1),
+                Limit::Familiar | Limit::FamiliarChoice => {
+                    (Change::Familiar, self.threshold.unwrap_or(1))
+                }
+                Limit::Hex
+                | Limit::HexChoice
+                | Limit::Conflux
+                | Limit::Link
+                | Limit::Bloodline
+                | Limit::Grave
+                | Limit::Order => (Change::Focus, self.threshold.unwrap_or(1)),
+                _ => return None,
+            };
+            let learned_rank = if role == Limit::Gift && printed != 0 {
+                Rank::Exact {
+                    rank: *self.ranks.get(index)?,
+                }
+            } else {
+                listed
+            };
+            let amount = if matches!(role, Limit::HexChoice | Limit::FamiliarChoice) {
+                choose(1)
+            } else {
+                Amount::Add { count: 1 }
+            };
+            return Some((
+                SpellRule {
+                    pool: Pool::Named,
+                    limit: role,
+                    amount,
+                    listed_rank: listed,
+                    learned_rank,
+                    recipient: if change == Change::Familiar {
+                        SpellRecipient::Familiar
+                    } else {
+                        SpellRecipient::Caster
+                    },
+                    trigger: match role {
+                        Limit::Gift if level > 1 => Trigger::NewRank,
+                        Limit::StudiousSpell => Trigger::Level,
+                        _ => Trigger::Acquisition,
+                    },
+                    cast_rank: if change == Change::Focus || printed == 0 {
+                        Rank::HalfLevelUp
+                    } else {
+                        Rank::Unspecified
+                    },
+                    ..rule(self.origin(), change)
+                },
+                level,
+            ));
+        }
         if matches!(self.kind, Kind::Mystery | Kind::Apparition) {
             let attuned = self.kind == Kind::Apparition;
             let focus = if attuned { index == 10 } else { index >= 4 };
@@ -357,7 +479,12 @@ impl SourceRule {
                     && l.occurrence.is_some()
                     && l.target.as_ref() == Some(target)
             });
-            let (Some(link), None) = (source.next(), source.next()) else {
+            let Some(link) = source.next() else {
+                return Err(format!("Missing spell link on {key} to {target}"));
+            };
+            let duplicate = self.branch.as_deref() == Some("elementalBloodline")
+                && matches!(self.award_condition(key,target,rule.limit),Some(ActivationCondition::All(ref tests)) if tests.iter().any(|g|matches!(g,ActivationCondition::Any(_))));
+            if source.count() != usize::from(duplicate) {
                 return Err(format!("Spell link changed on {key} to {target}"));
             };
             if !permits(target, benefit) {
@@ -365,15 +492,12 @@ impl SourceRule {
             }
             let mut award = spell_award(key, target, benefit, level);
             award.receipt.occurrence.clone_from(&link.occurrence);
-            award.condition = self.condition(rule.limit);
-            if rule.trigger == Trigger::NewRank {
+            award.condition = self.award_condition(key, target, rule.limit);
+            if matches!(rule.trigger, Trigger::NewRank | Trigger::Level) {
                 award.timing.trigger = OutcomeTrigger::Level;
             }
-            if rule.change == Change::Book {
+            if rule.picks().is_some() {
                 award.receipt.role = ReceiptRole::Offer;
-                if level > 1 {
-                    award.timing.trigger = OutcomeTrigger::Level
-                }
             }
             result.push(award);
         }
@@ -396,7 +520,7 @@ pub(in crate::progression) fn valid(
         || receipt.occurrence.is_none()
         || receipt.lane != atlas_domain::ReceiptLane::Fixed
         || receipt.declaration.is_some()
-        || step.condition != row.condition(rule.limit)
+        || step.condition != row.award_condition(key, &receipt.target, rule.limit)
         || step.timing.earliest_level != Some(level)
     {
         return false;
@@ -415,12 +539,18 @@ pub(in crate::progression) fn valid(
             return false;
         };
         option.picks == count
-            && row.curriculum.contains(keys)
+            && (row.curriculum.contains(keys)
+                || (rule.pool == Pool::Named
+                    && row
+                        .spells
+                        .iter()
+                        .filter(|k| row.member(k).is_some_and(|(r, _)| r.limit == rule.limit))
+                        .eq(keys.iter())))
             && step.slot == Some(0)
             && step.option == Some(0)
             && receipt.role == ReceiptRole::Offer
             && step.timing.trigger
-                == if level > 1 {
+                == if matches!(rule.trigger, Trigger::NewRank | Trigger::Level) {
                     OutcomeTrigger::Level
                 } else {
                     OutcomeTrigger::Acquisition
@@ -431,7 +561,7 @@ pub(in crate::progression) fn valid(
             && step.option.is_none()
             && receipt.role == ReceiptRole::Automatic
             && step.timing.trigger
-                == if rule.trigger == Trigger::NewRank {
+                == if matches!(rule.trigger, Trigger::NewRank | Trigger::Level) {
                     OutcomeTrigger::Level
                 } else {
                     OutcomeTrigger::Acquisition

@@ -479,6 +479,8 @@ fn project(
         }
         let group = match terms.change {
             Change::Book => "Spellbook",
+            Change::Dirge => "Dirge",
+            Change::Familiar => "Familiar",
             Change::Repertoire => "Repertoire",
             Change::Innate => "Innate spells",
             _ => "Spells",

@@ -225,6 +225,18 @@ def expected(owner, review, minds, system, index):
                 yield dict(field=DESCRIPTION, target=target, proposed="book", listed=rank,
                            picks=2 if rank == 1 else 1, level=max(1, 2 * rank - 1), conditions=kind)
         for number, target in enumerate(source.get("spells", [])):
+            if roles := source.get("roles"):
+                role = roles[number]["kind"]
+                level = source.get("threshold", 1)
+                if role == "gift":
+                    level = max(1, source["ranks"][number]*2-1)
+                elif role == "studious_spell":
+                    level = (7, 11, 13)[number-len(roles)]
+                elif role in ("advanced_bloodline", "greater_bloodline"):
+                    level = 6 if role == "advanced_bloodline" else 10
+                yield dict(field=DESCRIPTION, target=target, proposed="named_" + role,
+                           conditions=kind, level=level, listed=source["printed_ranks"][number])
+                continue
             if kind in ("apparition", "mystery"):
                 focus = number >= (10 if kind == "apparition" else 4)
                 rank = source["printed_ranks"][number]
@@ -287,6 +299,15 @@ def psychic_guard(condition):
 def compatible(event, receipt):
     kind = event["proposed"]
     benefit = receipt["benefit"] or {}
+    if kind.startswith("named_"):
+        rule = benefit.get("rule", {})
+        role = kind.removeprefix("named_")
+        listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
+        return (receipt["target"] == event["target"] and receipt["field"] == DESCRIPTION
+                and receipt["timing"]["earliest_level"] == event["level"]
+                and receipt["role"] == ("offer" if role.endswith("_choice") else "automatic")
+                and benefit.get("kind") == "rule" and rule.get("listed_rank") == listed
+                and rule.get("limit") == dict(kind=role))
     if kind.startswith(("mystery_", "apparition_")):
         rule = benefit.get("rule", {})
         listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")

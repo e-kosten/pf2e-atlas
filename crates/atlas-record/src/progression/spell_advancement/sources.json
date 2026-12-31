@@ -4,9 +4,19 @@
     "source_hash": "a476d93aedc5f9ce3f94234265685eaa05670a1a343c8bbaa74bcabfe723e6e5",
     "kind": "learn"
   },
+  "classes:15Yc1r6s9CEhSTMe": {
+    "name": "Sorcerer",
+    "source_hash": "2cc1c50a4c55dc7616bb67b10875736ef74a2dd8e86bcc4ae62dba145b46dccc",
+    "kind": "evidence"
+  },
   "classes:3gweRQ5gn7szIWAv": {
     "name": "Bard",
     "source_hash": "3ecc76d9ea64f4504142e1517aa84d37ea1412234188ea9532924e44971d2fbf",
+    "kind": "evidence"
+  },
+  "classes:7s57JDCaiYYCAdFx": {
+    "name": "Druid",
+    "source_hash": "0e5fb740eeb1b96b6f979b4c57381232b16df651f89705346ad5fad4a2d5315a",
     "kind": "evidence"
   },
   "classes:9KiqZVG9r5g8mC4V": {
@@ -19,6 +29,11 @@
     "source_hash": "352075f15f436dd82f35e9a94072018452ae2bb97e45381799b12196ee4666dd",
     "kind": "evidence"
   },
+  "classes:HQBA9Yx2s8ycvz3C": {
+    "name": "Magus",
+    "source_hash": "ac6a519759a2082a638f273b6db666ad948270ffd6cfc6b45fb127c28943697c",
+    "kind": "evidence"
+  },
   "classes:Inq4gH3P5PYjSQbD": {
     "name": "Psychic",
     "source_hash": "a46087c7347a27525c863b8250722d988e087050433e5df33da3fec492c4bacc",
@@ -29,9 +44,24 @@
     "source_hash": "e3aa77c2325950e9a9325abdb2f16bb6795afe36074017b1e26e08500124c273",
     "kind": "evidence"
   },
+  "classes:YtOm245r8GFSFYeD": {
+    "name": "Summoner",
+    "source_hash": "53391b43b62bae4eb7aeabc099ac49884e1dcb1b2e3f0be7a940369644b2b8e6",
+    "kind": "evidence"
+  },
+  "classes:bYDXk9HUMKOuym9h": {
+    "name": "Witch",
+    "source_hash": "c493bfb6a535f189882532bcd85fdb838faaf558c34082422f406d6903d2c7cd",
+    "kind": "evidence"
+  },
   "classes:pWHx4SXcft9O2udP": {
     "name": "Oracle",
     "source_hash": "414f5ddd35a548fb4754b025e7cc88dc9c2a7e56a33f26ee6570fd97995db11a",
+    "kind": "evidence"
+  },
+  "classes:x0vpqoK830wozKMH": {
+    "name": "Necromancer",
+    "source_hash": "3f72c84eff7512352d6bdb58a5dbb336b1f72b0eb8d37d22f77df98d2e251588",
     "kind": "evidence"
   },
   "classfeatures:0QAFC61tpP63GUQa": {
@@ -145,6 +175,25 @@
     "tradition": "occult",
     "mode": "repertoire"
   },
+  "classfeatures:1qt9KS6pCqXK8NQd": {
+    "name": "Necromancer Spellcasting",
+    "source_hash": "3eb2d2a094adbd780ddf618d2ef4b9ce4014ad8e5620478f7433006ebc067c46",
+    "kind": "casting",
+    "class_name": "Necromancer",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:wdA52JJnsuQWeyqz"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "dirge"
+      }
+    ]
+  },
   "classfeatures:1tyNn9sduyexXLfL": {
     "name": "Psi Cantrips and Amps",
     "source_hash": "6ee5d086869fc190367b845902a20187a93d69e1b6d6e5344c31e2272b34bb0f",
@@ -152,6 +201,54 @@
     "class_name": "Psychic",
     "tradition": "occult",
     "mode": "repertoire"
+  },
+  "classfeatures:29ynmOCdtIFDzrWx": {
+    "name": "Lesson of the Frozen Queen",
+    "source_hash": "2822ee5f475c3e0776346bf78b696cda7782044b905622e3b15ccf1791d0f602",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:ZyREiMaul0VhDYh3",
+      "spells-srd:R5FHRv7VqyRnxg2t"
+    ],
+    "printed_ranks": [
+      5,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 10
+  },
+  "classfeatures:2IhZbkx889pATIjq": {
+    "name": "Lesson of Favors",
+    "source_hash": "39a279d743b52f7a8fb076c22fe811ef7a6c29fd1e8d16cb6a318e9d6ab0c8c0",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:9gMQPCaFM27PEIh4",
+      "spells-srd:fPlFRu4dp09qJs3K"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
   },
   "classfeatures:2XlUg9JXtwnSbWOY": {
     "name": "Speaker in Sibilance",
@@ -185,6 +282,150 @@
       8,
       9,
       1
+    ]
+  },
+  "classfeatures:3gVDqDPSz4fB5T9G": {
+    "name": "Laughing Shadow",
+    "source_hash": "42c9613a7c1f4b85873818f0c1e5671d2cabb6e0d9b58d947528aca309608f78",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:5p9Y4ACrtRM4gTpN",
+      "spells-srd:3JG1t3T4mWn6vTke",
+      "spells-srd:AMEu5zzLN7uCX645",
+      "spells-srd:VlNcjmYyu95vOUe8"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
+  },
+  "classfeatures:3qqvnC2U8W26yae7": {
+    "name": "Bloodline: Aberrant",
+    "source_hash": "a48574ad3303b63e55c0827e1bfe95bed3cb4bcaa1e62d45dbc9d60ca987ecf6",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "occult",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:4gBIw4IDrSfFHik4",
+      "spells-srd:R8bqnYiThB6MYTxD",
+      "spells-srd:CQb8HtQ1BPeZmu9h",
+      "spells-srd:N1Z1oLPdBxaSgrEE",
+      "spells-srd:LiGbewa9pO0yjbsY",
+      "spells-srd:xFp4EwVcYwSG336t",
+      "spells-srd:5BbU1V6wGSGbrmRD",
+      "spells-srd:8kJbiBEjMWG4VUjs",
+      "spells-srd:Jvyy6oVIQsD34MHB",
+      "spells-srd:FmNDwqMEjeTEGPrY",
+      "spells-srd:i8PBZsnoCrK7IWph",
+      "spells-srd:qhJfRnkCRrMI4G1O",
+      "spells-srd:ddKBoCjmSyPSHcws"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:4Y2Bt7bvuOeptAqS": {
+    "name": "Bone",
+    "source_hash": "35f047323d9b071a8205d4e6fdec53ed60f53d7f1491f7173f3fafc8e6409784",
+    "kind": "roster",
+    "class_name": "Necromancer",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:4JXxqBXigKECcpTm"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "grave"
+      }
     ]
   },
   "classfeatures:4fmks2barqWlLtik": {
@@ -244,6 +485,31 @@
     "tradition": "occult",
     "mode": "repertoire"
   },
+  "classfeatures:4zE3seVFtLPNw9EQ": {
+    "name": "Whisper of Wings",
+    "source_hash": "df7fe6227152f7cce726a150efe9632f94f6420cd789551a50b9a249b4e13aff",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:4EmLum6EdvXxbxCj",
+      "spells-srd:TTwOKGqmZeKSyNMH"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
   "classfeatures:571c1aGnvNVwfF6b": {
     "name": "Oracular Clarity",
     "source_hash": "fc22e5bc4f9138b1c1b30118fbfe86ea1d371db198559689a65139b0f9c0f3b8",
@@ -251,6 +517,97 @@
     "class_name": "Oracle",
     "tradition": "divine",
     "mode": "repertoire"
+  },
+  "classfeatures:5Wxjghw7lHuCxjZz": {
+    "name": "Bloodline: Nymph",
+    "source_hash": "70d8e911e15782528a6b508a693490de566d12b62821b171e862138c6a72cca8",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "primal",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:uZK2BYzPnxUBnDjr",
+      "spells-srd:vLA0q0WOK2YPuJs6",
+      "spells-srd:b515AZlB0sridKSq",
+      "spells-srd:1HfusQ8NDWutGvMx",
+      "spells-srd:ikSb3LRGnrwXJBVX",
+      "spells-srd:GaRQlC9Yw1BGKHfN",
+      "spells-srd:yrZA4k2VAqEP8xx7",
+      "spells-srd:bVtkBJvGLP69qVGI",
+      "spells-srd:4MOew29Z1oCX8O28",
+      "spells-srd:fkDeKktdmbeplYRY",
+      "spells-srd:pHrVvoTKygXeczVG",
+      "spells-srd:Q56HLIHVKY6bC5W3",
+      "spells-srd:XlQBVvlDWGrGlApl"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
   },
   "classfeatures:5rFzX6JK6CXLFxUP": {
     "name": "Elemental School",
@@ -319,6 +676,69 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:6HCI2iHyBZAr7a4P": {
+    "name": "Studious Spells",
+    "source_hash": "b087f0178aeb93bc07f07976c67e8c0a1ea877a02c6e040e0498ad99205eb7b4",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:5KobTMrZeZxuXMgl",
+      "spells-srd:o6YCGx4lycsYpww4",
+      "spells-srd:A2JfEKe6BZcTG1S8"
+    ],
+    "printed_ranks": [
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
+  },
+  "classfeatures:6YJ8KFl7THkVy6Gm": {
+    "name": "Twisting Tree",
+    "source_hash": "b17255ca06318e47d7addf8a1b282af5d60a33dcd80498d006145c16eb49d00a",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:KAapTzGKJMbMQCL1",
+      "spells-srd:YWrfKetOqDwVFut7",
+      "spells-srd:WsUwpfmhKrKwoIe3",
+      "spells-srd:zR67Rt3UMHKC5evy"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
+  },
   "classfeatures:7AVspOB6ITNzGFZi": {
     "name": "Oracle Spellcasting",
     "source_hash": "3312f6a43c7a4465ef8a2ab225f9690faf2759ba7cc435c1446d5d2bea2c0701",
@@ -326,6 +746,121 @@
     "class_name": "Oracle",
     "tradition": "divine",
     "mode": "repertoire"
+  },
+  "classfeatures:7WBZ2kkhZ7JorWu2": {
+    "name": "Bloodline: Undead",
+    "source_hash": "306bc7d06535ffaf3af0b6c288dcee38d9ced9aa28b026b8dfdf3afb05e28807",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:mAMEt4FFbdqoRnkN",
+      "spells-srd:wdA52JJnsuQWeyqz",
+      "spells-srd:jwK43yKsHTkJQvQ9",
+      "spells-srd:GUeRTriJkMlMlVrk",
+      "spells-srd:FM3SmEW8N1FCRjqt",
+      "spells-srd:hghGRzOSzEl4UXdS",
+      "spells-srd:fd31tAHSSGXyOxW6",
+      "spells-srd:Z9OrRXKgAPv6Hn5l",
+      "spells-srd:qlxM7Ik3uUeUIOcv",
+      "spells-srd:FEsuyf203wTNE2et",
+      "spells-srd:FedTjedva2rYk33r",
+      "spells-srd:cqdmSmQnM0q6wbWG",
+      "spells-srd:2YIr0S2Gt14PMMQp"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:7Y2XDqr4gRisjiAG": {
+    "name": "Lesson of Renewal",
+    "source_hash": "266cd79a45deee3da0720c96159a654189b437f5e72400012bfa6f2681a49c34",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:pCvJ4yoZJxDtgUMI",
+      "spells-srd:x5rGOmhDRDVQPrnW"
+    ],
+    "printed_ranks": [
+      5,
+      6
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 10
   },
   "classfeatures:7nbKDBGvwSx9T27G": {
     "name": "Arcane School",
@@ -366,6 +901,65 @@
       1
     ]
   },
+  "classfeatures:9CC5Ek0Mq768Lhgx": {
+    "name": "Aloof Firmament",
+    "source_hash": "d1d51605630dc9a076bded6ed8cd055f29d09166f6f1935953e90a3f3f204b32",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:2C0ftvzTwYgzb3Qt",
+      "spells-srd:Seaah9amXg70RKw2",
+      "spells-srd:it4ZsAi6XgvGcodc",
+      "spells-srd:DcmWrD0V5PWQQyDm"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
+  },
+  "classfeatures:9OwWgOP8ZWxTAqbg": {
+    "name": "The Resentment",
+    "source_hash": "c4dcedec6cbe2196fa7a30fe0d11dfb745ae72d58ca723df195b249b62e39142",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:f45JpY7Ph2cAJGW2",
+      "spells-srd:J7Y7tl0bbdz7TcCc"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
   "classfeatures:9PYHXFMmbHyp4aTL": {
     "name": "Reveler in Lost Glee",
     "source_hash": "87977b1c0b31dea6a81d0c6503547efde1d144c77ca2b07b1ad95b253e802291",
@@ -398,6 +992,54 @@
       8,
       9,
       1
+    ]
+  },
+  "classfeatures:9c57R18pfgfqlBCD": {
+    "name": "Silence in Snow",
+    "source_hash": "9a2b2f13c8125169020e19ea3835cb1bf319c6358f9d93d3d7e34d40ed947534",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:MraZBLJ4Be3ogmWL",
+      "spells-srd:g8QqHpv2CWDwmIm1"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
+  "classfeatures:9uLh5z2uPo6LDFRY": {
+    "name": "Hex Spells",
+    "source_hash": "6e1132671fff68ebdde4682ed0008194a550b660956f45f35a935833a954248b",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:aq1yonHeYpbaj3XI",
+      "spells-srd:rMOI8JFJ0nT2mrCF"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex_choice"
+      },
+      {
+        "kind": "hex_choice"
+      }
     ]
   },
   "classfeatures:AHMjKkIx21AoMc9W": {
@@ -470,6 +1112,55 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:CxvLFkrV5LlADQkx": {
+    "name": "Cobyslarni",
+    "source_hash": "8b175827c49071d5825c745c5f8604505afcf47cea86e4c26068903e53a67084",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:PesUKf0lIt5zRofj",
+      "spells-srd:rerNA6YZsdxuJYt3"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
+  "classfeatures:DtmKrCvsmutVLAhH": {
+    "name": "Lesson of Vengeance",
+    "source_hash": "69fd37fc1a813c6439c2bb17ec086a268872619416dcbe4cadbdc5d1f74fae74",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:aEitTTb9PnOyidRf",
+      "spells-srd:R8bqnYiThB6MYTxD"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 2
   },
   "classfeatures:E4GZDMn4DYk6qSEV": {
     "name": "School of Battle Magic",
@@ -659,6 +1350,31 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:FdLx4VODZEYLGOK9": {
+    "name": "The Inscribed One",
+    "source_hash": "3bca49b18ca152ba04abd6fe261c73ee2e3d9cc9366b192115a48a425d9dee60",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:UmXhuKrYZR3W16mQ",
+      "spells-srd:TFitdEOpQC4SzKQQ"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
   "classfeatures:Fh5Khtx5bgGpBeOu": {
     "name": "Envy",
     "source_hash": "2e8f7b40e7a4c751b2ab3a47e097914899dc72fc641f6c88e00bfede1ca8ad3a",
@@ -713,6 +1429,64 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:FuOHRoEU8nHOXZnk": {
+    "name": "Lesson of Elements",
+    "source_hash": "3217e4291acaa7df5c8a6cb1ec88eb38d8141892afece01ec611f35294531289",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:f9uqHnNBMU0774SF",
+      "spells-srd:y6rAdMK6EFlV6U0t",
+      "spells-srd:W69zswpj0Trdy5rj",
+      "spells-srd:jfVCuOpzC6mUrf6f",
+      "spells-srd:Rn2LkoSq1XhLsODV"
+    ],
+    "printed_ranks": [
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar_choice"
+      },
+      {
+        "kind": "familiar_choice"
+      },
+      {
+        "kind": "familiar_choice"
+      },
+      {
+        "kind": "familiar_choice"
+      }
+    ],
+    "threshold": 2
+  },
+  "classfeatures:FuUXyv2yBs7zRgqT": {
+    "name": "Wave Order",
+    "source_hash": "445c01cd691c591462b0d36fb28bda6e6b7aa2b6696ca75e1722527ebc09497b",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:zTN6zuruDUKOea6h"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
   },
   "classfeatures:GI09dKNZVCPdSGZC": {
     "name": "Pride",
@@ -839,6 +1613,30 @@
       1
     ]
   },
+  "classfeatures:HbREpzudMXPscgCj": {
+    "name": "Lesson of Life",
+    "source_hash": "1896313bab81af756c665fa555470bdcd878f310ccdb074aca5eec5680c3cf48",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:fAlzXtQAASaJx0mY",
+      "spells-srd:yHujiDQPdtXW797e"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 2
+  },
   "classfeatures:ILGq8LQBnwsAz2jK": {
     "name": "Steward of Stone and Fire",
     "source_hash": "4b354a2e5d070b9311e5fcf9c9334672e0aa55103c6f1f2fbebb8854ce0eeb39",
@@ -911,6 +1709,25 @@
       "vigil"
     ]
   },
+  "classfeatures:IiYUhFGqq2Nw0b5Y": {
+    "name": "Cultivation Order",
+    "source_hash": "2a45569a38dfb89feef0016cc373564d401f1c57fb0303c812236f7a69b54a57",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:vQuwLqtFFYt0K15N"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
+  },
   "classfeatures:ImJ09rEZW5WtS26L": {
     "name": "Stalker in Darkened Boughs",
     "source_hash": "ebe1008b549e5ab428d11229214e65f75aabb26e61fc55d922fa2385660aba0e",
@@ -944,6 +1761,14 @@
       9,
       1
     ]
+  },
+  "classfeatures:J2Oi9MxW2e2gjrKC": {
+    "name": "Fey Eidolon",
+    "source_hash": "1f01546a43a003bf834db917bee8a58a9dce67fa0c6dc6aa242a0ff1f4e80a2a",
+    "kind": "fey",
+    "class_name": "Summoner",
+    "tradition": "primal",
+    "mode": "repertoire"
   },
   "classfeatures:JhczMKRuy53BxqBi": {
     "name": "Emerald Boughs",
@@ -986,6 +1811,30 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:JjseD5wylg4Hg9O2": {
+    "name": "Lesson of the Flock",
+    "source_hash": "7b0cb04d7c1f800040f4eb348a2d35f34b39ca3a12f8ce9e637d717a9e35425c",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:gxK5XW4WAXOgY1mN",
+      "spells-srd:fI20AVwOzJMHXRdo"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
   },
   "classfeatures:KGkWSv9rARpwWzXW": {
     "name": "School of Rooted Wisdom",
@@ -1032,6 +1881,30 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:KHKe3PmctOFUeh85": {
+    "name": "Lesson of Protection",
+    "source_hash": "ca37ac3d7f5362ee48920bba138e970785a6f662274a3469ce1a7b332a2bb0f3",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:dFejDNEmVj3CwYLL",
+      "spells-srd:aAbfKn8maGjJjk2W"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 2
   },
   "classfeatures:Klb35AwlkNrq1gpB": {
     "name": "Staff Nexus",
@@ -1098,6 +1971,30 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:LP6PfKqwyRJmWqOJ": {
+    "name": "Lesson of the Shark",
+    "source_hash": "d470ef6ca3d5affdce006ce8c56ff6cd2ccb56097caf35133edb6f5d8813e1d3",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:CXpOlv2ZZq2jVbRX",
+      "spells-srd:RvBlSIJmxiqfCpR9"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
   },
   "classfeatures:M3q0KIyuMvSgUZH7": {
     "name": "Vanguard of Roaring Waters",
@@ -1258,6 +2155,25 @@
     "tradition": "divine",
     "mode": "repertoire"
   },
+  "classfeatures:NdeFvIXdHwKYLiUj": {
+    "name": "Flame Order",
+    "source_hash": "ca16983eabab5acb75a90c6cdac9dafbc42ade31344be06854e4246e88d4cbd4",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:jks2h5pMsm8pCi8e"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
+  },
   "classfeatures:NjsOpWbbzUY2Hpk3": {
     "name": "Magnum Opus",
     "source_hash": "54816220e22a8c6905273aed2301606d47b0b919808e9b27e5747cd78f8ab626",
@@ -1265,6 +2181,97 @@
     "class_name": "Bard",
     "tradition": "occult",
     "mode": "repertoire"
+  },
+  "classfeatures:O0uXZRWMNliDbkxU": {
+    "name": "Bloodline: Hag",
+    "source_hash": "a63edb51ea08aaddd0f74f31a006dc836ba34baf8c2c21e16cf2b338fbf3ae25",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "occult",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:4gBIw4IDrSfFHik4",
+      "spells-srd:i35dpZFI7jZcRoBo",
+      "spells-srd:CQb8HtQ1BPeZmu9h",
+      "spells-srd:VosLNn2M8S7JH67D",
+      "spells-srd:KSAEhNfZyXMO7Z7V",
+      "spells-srd:z2mfh3oPnfYqXflY",
+      "spells-srd:dN8QBNuTiaBHCKUe",
+      "spells-srd:8kJbiBEjMWG4VUjs",
+      "spells-srd:Oj1PJBMQD9vuwCv7",
+      "spells-srd:MJx7DmjsWYzDZ3a4",
+      "spells-srd:kvm68hVtmADiIvN4",
+      "spells-srd:aZg3amDcrXz3cLCz",
+      "spells-srd:x2LALaHXO7644GQA"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
   },
   "classfeatures:OAcxS625AXSGrQIC": {
     "name": "Spell Blending",
@@ -1317,6 +2324,174 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:PLMmDXJCDdMS0V5C": {
+    "name": "Lesson of Calamity",
+    "source_hash": "add110ff0b17cd958705fcdc3592172a66d8c2d58c253ba7e2a66acd6239a6a9",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:X8PSYw6WC2ePYSXd",
+      "spells-srd:6ZIKB0151LUR19Rw"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 2
+  },
+  "classfeatures:POBvoXifa9HaejAg": {
+    "name": "Animal Order",
+    "source_hash": "99b454b407033edc9308d2fd387f319075c8c56cb7c13214a7636fd279f695f2",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:Zmh4ynfnCtwKeAYl"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
+  },
+  "classfeatures:Pew7duAozEeAemif": {
+    "name": "Starlit Span",
+    "source_hash": "71bc602cc22217963780cd90545f4458fcea158f1e4d7c7b452d4231aab8cc5a",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:nVfP43Xbs6I1PO8v",
+      "spells-srd:mrDi3v933gsmnw25",
+      "spells-srd:it4ZsAi6XgvGcodc",
+      "spells-srd:aqRYNoSvxsVfqglH"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
+  },
+  "classfeatures:PpzH9tJULk5ksX9w": {
+    "name": "Bloodline: Psychopomp",
+    "source_hash": "63e144c8572fd5d35ffe9805e9d712c4649e930e24afed90c2eaad65494f3216",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:kcelf6IHl3L9VXXg",
+      "spells-srd:rfZpqmj0AIIdkVIs",
+      "spells-srd:b515AZlB0sridKSq",
+      "spells-srd:DyiD239dNS7RIxZE",
+      "spells-srd:ksLCg62cLOojw3gN",
+      "spells-srd:YvXKGlHOt7mdW2jZ",
+      "spells-srd:PHVHBbdHeQRfjLmE",
+      "spells-srd:Z9OrRXKgAPv6Hn5l",
+      "spells-srd:Ht35SDf9PDStJfoC",
+      "spells-srd:10VcmSYNBrvBphu1",
+      "spells-srd:3mINzPzup2m9qzFU",
+      "spells-srd:pQ3NIzZXeIIcU81C",
+      "spells-srd:SzKkzq3Rr6vKIxbp"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
   },
   "classfeatures:QWkvHt0godCcBAxG": {
     "name": "Lamentation of Sinister Deals",
@@ -1398,6 +2573,289 @@
       "star"
     ]
   },
+  "classfeatures:RXRnJcG4XSabZ35a": {
+    "name": "Bloodline: Elemental",
+    "source_hash": "4848d4a90126b7b2db60c0a2b93dd77e2c15983d10973a054b1367331950c48d",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "primal",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:Fr58LDSrbndgld9n",
+      "spells-srd:aqRYNoSvxsVfqglH",
+      "spells-srd:1K6AYGisvo9gqdhs",
+      "spells-srd:m2xFMNyQiUKQDRaj",
+      "spells-srd:x7SPrsRxGb2Vy2nu",
+      "spells-srd:yLJROsQtyrPIKcDx",
+      "spells-srd:0JUOgbbFCapp3HlW",
+      "spells-srd:B8aCUMCHCIMUCEVK",
+      "spells-srd:Qlp8G3knwLGhAxQ0",
+      "spells-srd:dDiOnjcsBFbAvP6t",
+      "spells-srd:KcLVELhCUcKXxiKE",
+      "spells-srd:it4ZsAi6XgvGcodc",
+      "spells-srd:TDNlDWbYb58Y55Da",
+      "spells-srd:zA0jNIBRgLsyTpbm",
+      "spells-srd:Rn2LkoSq1XhLsODV",
+      "spells-srd:gPvtmKMRpg9I9D7H",
+      "spells-srd:znv4ECL7ZtuiagtA",
+      "spells-srd:6DfLZBl8wKIV03Iq",
+      "spells-srd:y6rAdMK6EFlV6U0t",
+      "spells-srd:sxQZ6yqTn0czJxVd",
+      "spells-srd:u5FAOOXuqK7fLqKW",
+      "spells-srd:kBhaPuzLUSwS6vVf",
+      "spells-srd:zDJS8E66UI0himqV",
+      "spells-srd:9AAkVUCwF6WVNNY2",
+      "spells-srd:IxhGEKl63R4QBvkj",
+      "spells-srd:jfVCuOpzC6mUrf6f",
+      "spells-srd:oUDNCArkQTdhllxD",
+      "spells-srd:9W2Qv0wXLg6tQg3y",
+      "spells-srd:uZK2BYzPnxUBnDjr",
+      "spells-srd:qXTB7Ec9yYh5JPPV",
+      "spells-srd:KsWhliKfUs3IpW3c",
+      "spells-srd:JbAcSLu62TU1OgNF"
+    ],
+    "printed_ranks": [
+      2,
+      4,
+      5,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1,
+      3,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1,
+      3,
+      6
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      }
+    ],
+    "ranks": [
+      2,
+      4,
+      5,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1,
+      3,
+      0,
+      1,
+      3,
+      6,
+      0,
+      1,
+      3,
+      6
+    ],
+    "branch": "elementalBloodline",
+    "branches": [
+      "air",
+      "air",
+      "air",
+      "air",
+      "earth",
+      "earth",
+      "earth",
+      "earth",
+      "fire",
+      "fire",
+      "fire",
+      "fire",
+      "metal",
+      "metal",
+      "metal",
+      "water",
+      "water",
+      "water",
+      "water",
+      "wood",
+      "wood",
+      "wood",
+      "wood"
+    ]
+  },
+  "classfeatures:RcmqV0cuOLcnKQr0": {
+    "name": "Lesson of Bargains",
+    "source_hash": "d5ee72da429b8b1c0df850fd18d3a4e3b6da3f5e60b05e53f4a4f9730029d2bb",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:PcmFpaHPCReNp1BD",
+      "spells-srd:GP3wewkQXEPrLxYj"
+    ],
+    "printed_ranks": [
+      5,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 10
+  },
+  "classfeatures:RdOzBNPKLTMUWrJs": {
+    "name": "Paradox of Opposites",
+    "source_hash": "71ba8164dea355defc81581de7a5bb3e7599d4686fbc70b7907a1b26c4358893",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "divine",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:4U2ZV1v38D0y2CRl",
+      "spells-srd:o4lRVTwSxnOOn5vl"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
   "classfeatures:S6WW4Yyg4XonXGHD": {
     "name": "Wizard Spellcasting",
     "source_hash": "0ff83eab74738cf4c52cbd4e77dbbc29cf1f03bcd9dd407c67e8ccc1b443270f",
@@ -1405,6 +2863,213 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:T9wA833bzZVlB3Lo": {
+    "name": "Devourer of Decay",
+    "source_hash": "f38e00ee00548258423304ce335e833de4cf6ace2a4855fd9dabfe90fa1f4633",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:VNv96dJPi0WXKSFN",
+      "spells-srd:J7Y7tl0bbdz7TcCc"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
+  "classfeatures:TFihgf3jDhmKd0fa": {
+    "name": "Bloodline: Aesir",
+    "source_hash": "d10135e22bdb6dcd27070a691551cfda152ac966c30b1110259071265f32f61b",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:TVKNbcgTee19PXZR",
+      "spells-srd:aAbfKn8maGjJjk2W",
+      "spells-srd:WPu3UE3kTXSLqO40",
+      "spells-srd:KqvqNAfGIE5a9wSv",
+      "spells-srd:gfKhtVsXF3HKSdmY",
+      "spells-srd:hghGRzOSzEl4UXdS",
+      "spells-srd:NhGXgmI3AjkkwnPk",
+      "spells-srd:Z9OrRXKgAPv6Hn5l",
+      "spells-srd:Ht35SDf9PDStJfoC",
+      "spells-srd:10VcmSYNBrvBphu1",
+      "spells-srd:dQ7LrD2HxJoCzi2M",
+      "spells-srd:9ZwpT9RDwCxhYQXd",
+      "spells-srd:USKnG2ZSzVs4xn85"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:TWR1wbPJuCLnGdFZ": {
+    "name": "Bloodline: Phoenix",
+    "source_hash": "50b61d6d8199327464fd6b4af6917f1352f6635b9639e77d02025e158e242b16",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "primal",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:gpzpAAAJ1Lza2JVl",
+      "spells-srd:y6rAdMK6EFlV6U0t",
+      "spells-srd:jwK43yKsHTkJQvQ9",
+      "spells-srd:sxQZ6yqTn0czJxVd",
+      "spells-srd:SUKaxVZW2TlM8lu0",
+      "spells-srd:Hnc7eGi7vyZenAIm",
+      "spells-srd:r7ihOgKv19eJQnik",
+      "spells-srd:WG91Z5TiR6oO5FOw",
+      "spells-srd:4MOew29Z1oCX8O28",
+      "spells-srd:jrBa9deU2ULFWvSl",
+      "spells-srd:lZx8jZfKrMEtyGY0",
+      "spells-srd:Q1OWufw6dUiY8yEI",
+      "spells-srd:tf4PMMMzR5xxJDun"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      2,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
   },
   "classfeatures:UbOFa3BBHO8HwLJR": {
     "name": "Echo of Lost Moments",
@@ -1445,6 +3110,31 @@
     "source_hash": "77719ec4d101def9ca256c09d01344cd1fa8dd15b1098deebdb35cf0c18c82ce",
     "kind": "signature"
   },
+  "classfeatures:VVMMJdIWL7fAsQf3": {
+    "name": "Baba Yaga",
+    "source_hash": "4c16d5502cb2b35e808de28f8fd00ffa9a5ce74531d97b3bb01aec0094439e12",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:yp4w9SG4RuqRM8KD",
+      "spells-srd:8TQiFzGf4feoHeH0"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
   "classfeatures:W9cF7wZztLDb1WGY": {
     "name": "Tempest",
     "source_hash": "7bd3b813a2707963a5c90a15d97d5af9435f275b5f2f8319a2d4d53187b2314c",
@@ -1481,6 +3171,59 @@
       "cold",
       "lightning",
       "water"
+    ]
+  },
+  "classfeatures:X0k3njLOLX0322Po": {
+    "name": "Spore Order",
+    "source_hash": "33e8a608f41c5616766a15e905502db2961f14481fb21248dfe3ba2f7266ddef",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:xCfOskoogDf9LBlD"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
+  },
+  "classfeatures:X3nPGnqh6rkRJ75i": {
+    "name": "Resurgent Maelstrom",
+    "source_hash": "b7266a85414fae09089801105aab8421648d181e9fcec89a16ad9bec9e04e9b4",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:eCwsj7wGQK1uBwiH",
+      "spells-srd:Seaah9amXg70RKw2",
+      "spells-srd:oUDNCArkQTdhllxD",
+      "spells-srd:aqRYNoSvxsVfqglH"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
     ]
   },
   "classfeatures:X8BINW8OLQpIPpys": {
@@ -1540,6 +3283,30 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:XBgBh3xZhgGQP7lF": {
+    "name": "Lesson of Mischief",
+    "source_hash": "b1ded9849dd8a42efb93640c2550b149cd54ce569337fe364395b7ce9015b535",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:FrKPwgFxWIGMGgs4",
+      "spells-srd:tFKJCPvOQZxKq6ON"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
   },
   "classfeatures:XXnGHBxNZvRsdkKM": {
     "name": "School of Gates",
@@ -1612,6 +3379,30 @@
     "class_name": "Bard",
     "tradition": "occult",
     "mode": "repertoire"
+  },
+  "classfeatures:YSxymsAe2Dvq47f2": {
+    "name": "Lesson of Shadow",
+    "source_hash": "5634ceb15e0c35db05b1ceb13477473740aebfb4f3436522b83df3168fa86ee7",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:vhMCd15ZwNJn0zen",
+      "spells-srd:sRfSBHWHdbIa0aGc"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
   },
   "classfeatures:YZ2XPmx1WHyWtM0g": {
     "name": "School of Civic Wizardry",
@@ -1729,6 +3520,283 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:ZEtJJ5UOlV5oTWWp": {
+    "name": "Bloodline: Imperial",
+    "source_hash": "cbef02b9a2204d3d9070ea16dde002e244449d92cc86ea730ad5b7e5e525167c",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "arcane",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:gpzpAAAJ1Lza2JVl",
+      "spells-srd:gKKqvLohtrSJj3BM",
+      "spells-srd:9HpwDN4MYQJnW0LG",
+      "spells-srd:o6YCGx4lycsYpww4",
+      "spells-srd:VlNcjmYyu95vOUe8",
+      "spells-srd:Ek5XI0aEdZhBgm21",
+      "spells-srd:r7ihOgKv19eJQnik",
+      "spells-srd:rsZ5c0AUyywe5yoK",
+      "spells-srd:Oj1PJBMQD9vuwCv7",
+      "spells-srd:4WS7HrFjwNvTn8T2",
+      "spells-srd:dtOUkMC57izf93z5",
+      "spells-srd:LyqqvufOUIh8U25d",
+      "spells-srd:h47yv6j6x1pUtzlr"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:ZFWmfZezeJDWSMFA": {
+    "name": "Lesson of Vows",
+    "source_hash": "91e672fc1da05e04aab4d0d70b671c0fce782f3af0c9aafc2049b48edada63ab",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:guHLRnTL1OBUYh0V",
+      "spells-srd:aewxsale5xWEPKLk"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
+  },
+  "classfeatures:ZHabYxSgYK0XbjhM": {
+    "name": "Bloodline: Draconic",
+    "source_hash": "381b7470d2d5f36efbe1b0d7b2cd6ade011d35a842ad7dace2503a63d60dcb47",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:TVKNbcgTee19PXZR",
+      "spells-srd:4koZzrnMXhhosn0D",
+      "spells-srd:o6YCGx4lycsYpww4",
+      "spells-srd:A2JfEKe6BZcTG1S8",
+      "spells-srd:5c692cCcTDXjSEzk",
+      "spells-srd:O6VQC1Bs4aSYDa6R",
+      "spells-srd:fkDeKktdmbeplYRY",
+      "spells-srd:K8vvrOgW4bGakXxm",
+      "spells-srd:JcobNl4iE9HmMYtE",
+      "spells-srd:HWJODX2zPg5cg34F",
+      "spells-srd:ZxHC7V7HtjUsB8zH",
+      "spells-srd:GP3wewkQXEPrLxYj",
+      "spells-srd:Oj1PJBMQD9vuwCv7",
+      "spells-srd:41TZEjhO6D1nWw2X",
+      "spells-srd:A16eFTRh82xIjMu8",
+      "spells-srd:KtTGLbLG9nqMbUYL",
+      "spells-srd:TaaMEYdZXQXF0Sks",
+      "spells-srd:xFp4EwVcYwSG336t",
+      "spells-srd:y2cQYLr5mljDSu1G",
+      "spells-srd:1xbFBQDRs0hT5xZ9",
+      "spells-srd:xxWhyl81w3ckslAU",
+      "spells-srd:x7SPrsRxGb2Vy2nu"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      3,
+      4,
+      6,
+      7,
+      9,
+      1,
+      3,
+      5,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      3,
+      4,
+      6,
+      7,
+      9,
+      1,
+      3,
+      5,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8
+    ],
+    "branch": "dragonBloodline",
+    "branches": [
+      "arcane",
+      "arcane",
+      "arcane",
+      "divine",
+      "divine",
+      "divine",
+      "occult",
+      "occult",
+      "occult",
+      "primal",
+      "primal",
+      "primal"
+    ]
+  },
   "classfeatures:ZjwJHmjPrSs6VDez": {
     "name": "Archwizard's Spellcraft",
     "source_hash": "c355ee884f2fb8b595848e4068e1b49257a0bee4a6ee3352a5394e35fcc6e61f",
@@ -1794,6 +3862,40 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:ZslXrvYRxHBXc1Ds": {
+    "name": "Inexorable Iron",
+    "source_hash": "e750e6e7ae070be65256622f23d55ade23d9e83939e188d018044e182bae5cc9",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:r82rqcm0MmGaBFkM",
+      "spells-srd:wzctak6BxOW8xvFV",
+      "spells-srd:gPvtmKMRpg9I9D7H",
+      "spells-srd:ksLCg62cLOojw3gN"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
   },
   "classfeatures:a7yKDVnAYduaKIrL": {
     "name": "School of Corentyn Armada",
@@ -1887,6 +3989,40 @@
       1
     ]
   },
+  "classfeatures:aRDNtB0mh6MMRSKf": {
+    "name": "Volatile Spark",
+    "source_hash": "35b0a52ded877eb8d609f598ea2beb2663f644fc8640f4ad2d9ea84b052c8fb3",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:DNvfKfDSs9DstDfT",
+      "spells-srd:J6vNvrUT3b1hx2iA",
+      "spells-srd:gPvtmKMRpg9I9D7H",
+      "spells-srd:gfKhtVsXF3HKSdmY"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
+  },
   "classfeatures:aYWPtW5T4Lx07Occ": {
     "name": "School of Thassilonian Rune Magic",
     "source_hash": "05cd8abbf571cf2984fd487967732fb539e700e754a222de97c7efd44cabe4e5",
@@ -1944,6 +4080,25 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:acqqlYmti8D9QJi0": {
+    "name": "Storm Order",
+    "source_hash": "197e1e778b59d8cf5aadf1016d5006c6e0b7904a2d2236c31570a96f0b4dc262",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:ho1jSoYKrHUNnM90"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
+  },
   "classfeatures:au0lwQ1nAcNQwcGh": {
     "name": "Arcane Bond",
     "kind": "evidence",
@@ -1956,6 +4111,105 @@
     "class_name": "Animist",
     "tradition": "divine",
     "mode": "repertoire"
+  },
+  "classfeatures:b6hyZTs1rVGHDexz": {
+    "name": "Bloodline: Harrow",
+    "source_hash": "647fcde6dacb7e3f221bd066754589e6458774d8a472f722fe92786f1af330b9",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "occult",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:gpzpAAAJ1Lza2JVl",
+      "spells-srd:6ZIKB0151LUR19Rw",
+      "spells-srd:41TZEjhO6D1nWw2X",
+      "spells-srd:ppA1StEigPLKEQqR",
+      "spells-srd:qwlh6aDgi86U3Q7H",
+      "spells-srd:tcwT97RWKxsJiefG",
+      "spells-srd:uqlxMQQeSGWEVjki",
+      "spells-srd:rsZ5c0AUyywe5yoK",
+      "spells-srd:y2cQYLr5mljDSu1G",
+      "spells-srd:qDjeG6dxT4aEEC6J",
+      "spells-srd:PaHxcqXihXkkXPsB",
+      "spells-srd:82gDiXTKsCmdIF6Q",
+      "spells-srd:BAu5AgqoO556clyK"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:b8pnRxGuNzG0buuh": {
+    "name": "Druid Spellcasting",
+    "source_hash": "2ab662c487632dd6889a5754a458c021fd3800edf7044087f47214a5db25d947",
+    "kind": "casting",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared"
   },
   "classfeatures:bCj5dSlq9VpjWXkU": {
     "name": "School of Keen Inquiry",
@@ -2153,6 +4407,97 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:dKTb959aCQIzSIXj": {
+    "name": "Bloodline: Wyrmblessed",
+    "source_hash": "2509d1261ca2df29831f32b80174674f98303293285a2ec8febe6ff345787fb3",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:OhD2Z6rIGGD5ocZA",
+      "spells-srd:aAbfKn8maGjJjk2W",
+      "spells-srd:Fr58LDSrbndgld9n",
+      "spells-srd:o6YCGx4lycsYpww4",
+      "spells-srd:Mv5L4201uk8hnAtD",
+      "spells-srd:TCk2MDwf5L5OYjFC",
+      "spells-srd:yrZA4k2VAqEP8xx7",
+      "spells-srd:O6VQC1Bs4aSYDa6R",
+      "spells-srd:KtTGLbLG9nqMbUYL",
+      "spells-srd:fkDeKktdmbeplYRY",
+      "spells-srd:K8vvrOgW4bGakXxm",
+      "spells-srd:JcobNl4iE9HmMYtE",
+      "spells-srd:HWJODX2zPg5cg34F"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
   "classfeatures:dPAwM9IdabdH68mW": {
     "name": "School of Magical Technologies",
     "source_hash": "25a6db40d9b64f928b54e281ed75f7661fbfb42437c740f0f15b4d62c45c2a78",
@@ -2211,6 +4556,175 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:e0VhUyjz1clW3sC4": {
+    "name": "Wilding Steward",
+    "source_hash": "c125a485d8cb49b802b2e3ebfdcbd09255e9d46f4dadcab8a2816060dd22a229",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:GdN5YQE47gd79k7X",
+      "spells-srd:4YnON9JHYqtLzccu",
+      "spells-srd:jSRAyd57kd4WZ4yE"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar_choice"
+      },
+      {
+        "kind": "familiar_choice"
+      }
+    ],
+    "threshold": 1
+  },
+  "classfeatures:e6nZuYDbRffnJwHZ": {
+    "name": "Lesson of Memory",
+    "source_hash": "12221c23306aa545f4243350405bcf916856e49c97742b26cb38244723b98941",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:EFLXGyIz2HZVSmll",
+      "spells-srd:ZYoC630tNGutgbE0"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
+  },
+  "classfeatures:eW3cfCH7Wpx2vik2": {
+    "name": "Bloodline: Fey",
+    "source_hash": "bd50eee739a113be0cfc9e0ffa2b4ea15610ffb51823783f918332ce2e46402b",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "primal",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:0zU8CPejjQFnhZFI",
+      "spells-srd:vLA0q0WOK2YPuJs6",
+      "spells-srd:tlSE7Ly8vi1Dgddv",
+      "spells-srd:IihxWhRfpsBgQ5jS",
+      "spells-srd:qwlh6aDgi86U3Q7H",
+      "spells-srd:U58aQWJ47VrI36yP",
+      "spells-srd:WPXzPl7YbMEIGWfi",
+      "spells-srd:jBGAYmR0BkkbpJvG",
+      "spells-srd:Jvyy6oVIQsD34MHB",
+      "spells-srd:pswdik31kuHEvdno",
+      "spells-srd:IkS3lDGUpIOMug7v",
+      "spells-srd:mBojKJatf9PTYC38",
+      "spells-srd:DdXKfIjDtORUtUvY"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:evKUM58ymuuypRn9": {
+    "name": "Lesson of Dreams",
+    "source_hash": "c9dc7da268c24096fcc9f314d63fd68f6b6ba746aa8254495dc24be560306333",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:NNoKWiWKqJkdD2ln",
+      "spells-srd:o4lRVTwSxnOOn5vl"
+    ],
+    "printed_ranks": [
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 2
+  },
   "classfeatures:fEOj0eOBe34qYdAa": {
     "name": "Bard Spellcasting",
     "source_hash": "ccac9bcdabe605d53cd617936a12d7e7d3c0e16ee48066f507a3bf6c279dba5e",
@@ -2218,6 +4732,33 @@
     "class_name": "Bard",
     "tradition": "occult",
     "mode": "repertoire"
+  },
+  "classfeatures:fKTewWlYgFuhl4KA": {
+    "name": "Stone Order",
+    "source_hash": "e3ea139a6cdcfe61c887ad8bc6d114c113526fcb6ed64afcf04bdd0a49be75cb",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:AiWtiVmyasyL42J8"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
+  },
+  "classfeatures:feCnVrPPlKhl701x": {
+    "name": "Bloodline Paragon",
+    "source_hash": "b2e3a531d1c419547d6b9e605ee5942f44613e308eb5d68c57fa9815c7328553",
+    "kind": "magnum",
+    "class_name": "Sorcerer",
+    "mode": "repertoire",
+    "selector": "bloodline"
   },
   "classfeatures:g3HTg0z3doXZZzAV": {
     "name": "Ashes",
@@ -2257,6 +4798,14 @@
       "nothingness"
     ]
   },
+  "classfeatures:gWcN75VNpSZ4FqNb": {
+    "name": "Summoner Spellcasting",
+    "source_hash": "9a9cef02dd9ad2d69a892b568bbf198fba5b4ba60335e53ffd99aaa4310326a1",
+    "kind": "casting",
+    "class_name": "Summoner",
+    "mode": "repertoire",
+    "selector": "eidolon"
+  },
   "classfeatures:gblTFUOgolqFS9v4": {
     "name": "Divine Font",
     "source_hash": "159a077cc1ba0ebcc97472f437fed629c14b9aebd3a2b6af0ddb3621636d1c2d",
@@ -2264,6 +4813,31 @@
     "class_name": "Cleric",
     "tradition": "divine",
     "mode": "prepared"
+  },
+  "classfeatures:ghIsqhEsJTvjJiNl": {
+    "name": "Spinner of Threads",
+    "source_hash": "cbb7e20b24de3e26b08e3c9644ee675e5de96f9afc0d69cec5c77a4e56908c00",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:G0T1xv1FoZ23Jxvt",
+      "spells-srd:Gb7SeieEvd0pL2Eh"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
   },
   "classfeatures:gjOGOR30Czpnx3tM": {
     "name": "Battle",
@@ -2303,6 +4877,67 @@
       "zeal"
     ]
   },
+  "classfeatures:gmnx7e1g08bppbqt": {
+    "name": "Sorcerer Spellcasting",
+    "source_hash": "2b2eda05e54bf52922104fd27fda3b5405657d67d9a1aa16387e55b4d958504c",
+    "kind": "casting",
+    "class_name": "Sorcerer",
+    "mode": "repertoire",
+    "selector": "bloodline"
+  },
+  "classfeatures:gyN8OZZ3txxIAKLf": {
+    "name": "Blood",
+    "source_hash": "3fff2dafd81170986a5099f51abca99e1a3d319e87688c09a4e083eb984d353f",
+    "kind": "roster",
+    "class_name": "Necromancer",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:tFWa3ouvMC5Zz3P0"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "grave"
+      }
+    ]
+  },
+  "classfeatures:h6WJ9Se8ahvOG3XB": {
+    "name": "Twofold Tine",
+    "source_hash": "49eea188a4c92760607050af398bbded70206f228522e7b969b4655b93fedc88",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:cd6cVkRwleJvAY68",
+      "spells-srd:3JG1t3T4mWn6vTke",
+      "spells-srd:06pzGkKTyPE3tHR8",
+      "spells-srd:aqRYNoSvxsVfqglH"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
+  },
   "classfeatures:h825m7hd9qDO3369": {
     "name": "Animist & Apparition Spellcasting",
     "source_hash": "e6db43b84fdfccd0dd992463300b6ab80342b9d52ac692ca3c4943168c55866d",
@@ -2310,6 +4945,30 @@
     "class_name": "Animist",
     "tradition": "divine",
     "mode": "prepared"
+  },
+  "classfeatures:hEsmQcEryweYweis": {
+    "name": "Lesson of Decay",
+    "source_hash": "89bfcf533712fffb68e6700f63e1aea3f08a9694d448a5dd2e44dc5ae983091c",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:V4jrHiaMh4XuANOP",
+      "spells-srd:XI6Lzd2B5pernkPd"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
   },
   "classfeatures:hzATJ1FV3lTPgeG9": {
     "name": "Gluttony",
@@ -2539,6 +5198,61 @@
       1
     ]
   },
+  "classfeatures:lgv4VIoj5TLhm9u0": {
+    "name": "Ripple in the Deep",
+    "source_hash": "ec2ff489094ca796ee1cc97ee6e36a9c8b1eae8ee9532f14a05852112dedb5eb",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:jyYBuGRfpkZz2kxs",
+      "spells-srd:UKsIOWmMx4hSpafl",
+      "spells-srd:Wu0xFpewMKRK3HG8"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar_choice"
+      },
+      {
+        "kind": "familiar_choice"
+      }
+    ],
+    "threshold": 1
+  },
+  "classfeatures:mFqMSQoNl0NMDklv": {
+    "name": "Faith's Flamekeeper",
+    "source_hash": "bdcba7b751c1e2b450a8adb0137465562e88b28941726fadf5897be14258b41b",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "divine",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:GeUbPvwdZ4B4l0up",
+      "spells-srd:aIHY2DArKFweIrpf"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
   "classfeatures:mZwD2brwXlyR9RAR": {
     "name": "Infinite Mind",
     "source_hash": "feaf86f5af1260aaf470c95ea16247473138372ba89202fccd915cfc4b665d05",
@@ -2546,6 +5260,40 @@
     "class_name": "Psychic",
     "tradition": "occult",
     "mode": "repertoire"
+  },
+  "classfeatures:maGzhKLmgubAdUlN": {
+    "name": "Sparkling Targe",
+    "source_hash": "5e3010682eedb7e7dc74398c4d78499af17652f36d001aeb9ccdb9f06899e38c",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:53NqGTJOf4LcjVyD",
+      "spells-srd:Fr58LDSrbndgld9n",
+      "spells-srd:CIjj9CU5ekeq1oLT",
+      "spells-srd:2BV2yYPfVJ5zirZt"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
   },
   "classfeatures:n2LRzksKVSzOuzqN": {
     "name": "School of the Reclamation",
@@ -2605,6 +5353,25 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:nJLKij2UY2nxVmb9": {
+    "name": "Flesh",
+    "source_hash": "2df7971a971463237d4abe06c1d0838aab6d723b3dd1705358cd719523458a43",
+    "kind": "roster",
+    "class_name": "Necromancer",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:4kQMFyRKj5Gv13zl"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "grave"
+      }
+    ]
+  },
   "classfeatures:o1gGG36wpn9mxeop": {
     "name": "Life",
     "source_hash": "200ec619edea5693b8894c07cc95266a2daf592a99abea2d4680387be77972ef",
@@ -2641,6 +5408,145 @@
       "healing",
       "pain",
       "soul"
+    ]
+  },
+  "classfeatures:o39zQMIdERWtmBSB": {
+    "name": "Bloodline: Diabolic",
+    "source_hash": "a28c411e52700785ee2647e295d73d909d30098889c6b86394fe227c1650a10c",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:6DfLZBl8wKIV03Iq",
+      "spells-srd:vLA0q0WOK2YPuJs6",
+      "spells-srd:2ZdHjnpEQJuqOYSG",
+      "spells-srd:IihxWhRfpsBgQ5jS",
+      "spells-srd:qwlh6aDgi86U3Q7H",
+      "spells-srd:GaRQlC9Yw1BGKHfN",
+      "spells-srd:uqlxMQQeSGWEVjki",
+      "spells-srd:sX2o0HH4RjJDAZ8C",
+      "spells-srd:KtTGLbLG9nqMbUYL",
+      "spells-srd:jrBa9deU2ULFWvSl",
+      "spells-srd:Vctwx1ewa8HUOA94",
+      "spells-srd:ilGsyGLGjjIPHbyP",
+      "spells-srd:9LHr9SuDLTicdbXs"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:oa47wZGEpPlVwPVz": {
+    "name": "Grave Spells",
+    "source_hash": "1c3931d9fa4efa518ec49b55af95ca038edd4188509ccbf9959fd190a265b9ad",
+    "kind": "roster",
+    "class_name": "Necromancer",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:cg1l2AxBenLU6JFE",
+      "spells-srd:1JaRoJvlf8EPvnnD",
+      "spells-srd:NWDTNTpfPEc821pu"
+    ],
+    "printed_ranks": [
+      1,
+      0,
+      0
+    ],
+    "roles": [
+      {
+        "kind": "grave"
+      },
+      {
+        "kind": "grave"
+      },
+      {
+        "kind": "grave"
+      }
+    ]
+  },
+  "classfeatures:qle7hjEReQK0nByC": {
+    "name": "Spirit",
+    "source_hash": "3bef24b716d23780f251875172273982e36edadfcdb795a1e3590025b0d5e3f5",
+    "kind": "roster",
+    "class_name": "Necromancer",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:fgmxDC2PH2TEYGKG"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "grave"
+      }
     ]
   },
   "classfeatures:qvRlih3u7vK3FYUR": {
@@ -2680,6 +5586,55 @@
       "family",
       "soul"
     ]
+  },
+  "classfeatures:r2ZPRAw9c3VGZi8A": {
+    "name": "Starless Shadow",
+    "source_hash": "9c720e4550a8df68b7e525c5fe66940bd7d0a72577ccdf00fc6e02f67932f67d",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:cE7PRAX8Up7fmYef",
+      "spells-srd:4koZzrnMXhhosn0D"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
+  "classfeatures:rECRfbkVwHuG06vO": {
+    "name": "Lesson of Snow",
+    "source_hash": "83929b63bd6bdf10b6ef01a4660bff8f11cf6a27a0107ad0e74eca27259f388a",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:g4MAIQodRDVfNp1B",
+      "spells-srd:it4ZsAi6XgvGcodc"
+    ],
+    "printed_ranks": [
+      3,
+      3
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 6
   },
   "classfeatures:s0VbbQJNlSgPocui": {
     "name": "Composition Spells",
@@ -2755,6 +5710,190 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:tYOMBiH3HbViNWwn": {
+    "name": "Bloodline: Genie",
+    "source_hash": "4168088e3fddef0e0bbe0caf8adb6901fc2314730d05478bd8b9ac21b28090c5",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "arcane",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:gpzpAAAJ1Lza2JVl",
+      "spells-srd:i35dpZFI7jZcRoBo",
+      "spells-srd:IihxWhRfpsBgQ5jS",
+      "spells-srd:TUj8eugNqAvB1vVR",
+      "spells-srd:uqlxMQQeSGWEVjki",
+      "spells-srd:m2xFMNyQiUKQDRaj",
+      "spells-srd:KPDHmmjJiw7PhTYF",
+      "spells-srd:OyiKIbWllLZC6sGz",
+      "spells-srd:PVXqMko4yGgw90uo",
+      "spells-srd:B3tbO85GBpzQ3u8l",
+      "spells-srd:Mt6ZzkVX8Q4xigFq",
+      "spells-srd:bay4AfSu2iIozNNW",
+      "spells-srd:uEyfLoFQsRKBRIcB",
+      "spells-srd:XXqE1eY3w3z6xJCB",
+      "spells-srd:Ucf8eynbZMfUucjE",
+      "spells-srd:wi405lBjPcbF1DeR",
+      "spells-srd:wzctak6BxOW8xvFV",
+      "spells-srd:1K6AYGisvo9gqdhs",
+      "spells-srd:Oj1PJBMQD9vuwCv7",
+      "spells-srd:Seaah9amXg70RKw2",
+      "spells-srd:zfn5RqAdF63neqpP",
+      "spells-srd:M0jQlpQYUr0pp2Sv",
+      "spells-srd:0qaqksrGGDj74HXE",
+      "spells-srd:kOa055FIrO9Smnya",
+      "spells-srd:x7SPrsRxGb2Vy2nu"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      3,
+      4,
+      6,
+      7,
+      9,
+      1,
+      3,
+      5,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      3,
+      4,
+      6,
+      7,
+      9,
+      1,
+      3,
+      5,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8,
+      2,
+      5,
+      8
+    ],
+    "branch": "genie",
+    "branches": [
+      "janni",
+      "janni",
+      "janni",
+      "jaathoom",
+      "jaathoom",
+      "jaathoom",
+      "ifrit",
+      "ifrit",
+      "ifrit",
+      "faydhaan",
+      "faydhaan",
+      "faydhaan",
+      "jabali",
+      "jabali",
+      "jabali"
+    ]
+  },
   "classfeatures:tZBb3Kh4nJcNoUFI": {
     "name": "Lore",
     "source_hash": "9983dfd993741788ce78c79d11ceccc46afc8f3f9829f672cbc57a8995677d92",
@@ -2791,6 +5930,342 @@
       "magic",
       "secrecy",
       "truth"
+    ]
+  },
+  "classfeatures:u4nlOzPj2WHkIj9l": {
+    "name": "Leaf Order",
+    "source_hash": "c137666734a0cf4f2f5e316bea66df61ec4411e329508c8c7ba9f4d97cc7b8e1",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:vQuwLqtFFYt0K15N"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
+  },
+  "classfeatures:uoQOm41BVdSo6pAS": {
+    "name": "Bloodline: Shadow",
+    "source_hash": "d03681c92acfa7e199fa227c44f2ccb719fb9692340e8ae32163a963f4cda3a4",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "occult",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:mAMEt4FFbdqoRnkN",
+      "spells-srd:k34hDOfIIMAxNL4a",
+      "spells-srd:4GE2ZdODgIQtg51c",
+      "spells-srd:sRfSBHWHdbIa0aGc",
+      "spells-srd:tlcrVRqW1MSKJ5IC",
+      "spells-srd:tcwT97RWKxsJiefG",
+      "spells-srd:c3XygMbzrZMgV1y3",
+      "spells-srd:73rToy0v5Ra9NvL6",
+      "spells-srd:wfleiawxsfhpRRwf",
+      "spells-srd:qDjeG6dxT4aEEC6J",
+      "spells-srd:6UafOE1ZUbHamsZJ",
+      "spells-srd:0chL1b4OFIZxpN3v",
+      "spells-srd:HMTloW1hvRFJ5Z2D"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:v0EjtiwdeMj8ykI0": {
+    "name": "Untamed Order",
+    "source_hash": "f21c9c0fa4a3b39d8f234adda98035eb58492745590ead40d19acac30a4bf51a",
+    "kind": "roster",
+    "class_name": "Druid",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:0xR9vrt6uDFl0Umo"
+    ],
+    "printed_ranks": [
+      1
+    ],
+    "roles": [
+      {
+        "kind": "order"
+      }
+    ]
+  },
+  "classfeatures:v2JQB6j3VIKWqPpQ": {
+    "name": "Choir Politic",
+    "source_hash": "1e3009f81a50b921289a6f4b00b1ffec80da52b854abcbfbecea143ce3d63f70",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "divine",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:TRlI5zAbNW2hDiH9",
+      "spells-srd:nXmC2Xx9WmS5NsAo"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
+  "classfeatures:vhW3glAaEfq2DKrw": {
+    "name": "Bloodline: Angelic",
+    "source_hash": "c6803e8ee7afefe737cf4cd297d7f9dcd6d569fb7110168da39f9ef306241af7",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:WBmvzNDfpwka3qT4",
+      "spells-srd:rfZpqmj0AIIdkVIs",
+      "spells-srd:WPu3UE3kTXSLqO40",
+      "spells-srd:DyiD239dNS7RIxZE",
+      "spells-srd:hVU9msO9yGkxKZ3J",
+      "spells-srd:A16eFTRh82xIjMu8",
+      "spells-srd:jj5d830iUi2ZlQfs",
+      "spells-srd:sX2o0HH4RjJDAZ8C",
+      "spells-srd:4MOew29Z1oCX8O28",
+      "spells-srd:qsNeG9KZpODSACMq",
+      "spells-srd:w3uGXDVEdbLFZVO0",
+      "spells-srd:kRsmUlSWhi6PJvZ7",
+      "spells-srd:9WlTR9JlEcjRmGiD"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
+    ]
+  },
+  "classfeatures:w5koctOVrEcpxTIq": {
+    "name": "Bloodline: Demonic",
+    "source_hash": "b2bd79f9e6ded93c48ec5afa8b147b2c11a0053feafc0552a417a77161dece43",
+    "kind": "roster",
+    "class_name": "Sorcerer",
+    "tradition": "divine",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:thAHF1zxNplLCJPO",
+      "spells-srd:4koZzrnMXhhosn0D",
+      "spells-srd:wzctak6BxOW8xvFV",
+      "spells-srd:WsUwpfmhKrKwoIe3",
+      "spells-srd:hVU9msO9yGkxKZ3J",
+      "spells-srd:59NR1hA2jPSgg2sW",
+      "spells-srd:r7ihOgKv19eJQnik",
+      "spells-srd:sX2o0HH4RjJDAZ8C",
+      "spells-srd:qlxM7Ik3uUeUIOcv",
+      "spells-srd:4WS7HrFjwNvTn8T2",
+      "spells-srd:SdXFiQ4Py8761sNO",
+      "spells-srd:iQD8OhhkwhvD8Blw",
+      "spells-srd:crF4g9jRN1y84MSD"
+    ],
+    "printed_ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9,
+      1,
+      3,
+      5
+    ],
+    "roles": [
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "gift"
+      },
+      {
+        "kind": "bloodline"
+      },
+      {
+        "kind": "advanced_bloodline"
+      },
+      {
+        "kind": "greater_bloodline"
+      }
+    ],
+    "ranks": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7,
+      8,
+      9
     ]
   },
   "classfeatures:wObrT6PytPdS5aUi": {
@@ -2851,6 +6326,61 @@
     "class_name": "Wizard",
     "tradition": "arcane",
     "mode": "prepared"
+  },
+  "classfeatures:wRHeY7tCN6HFFF3a": {
+    "name": "Lesson of Death",
+    "source_hash": "e2950e2713771851583afc4c0058e621df94ff22aec44351578fc23e773d3fc1",
+    "kind": "roster",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:nQS4vPm5zprqkzFZ",
+      "spells-srd:IkGYwHRLhkuoGReG"
+    ],
+    "printed_ranks": [
+      5,
+      6
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 10
+  },
+  "classfeatures:wXaz41gwqNtTn6tf": {
+    "name": "Magus Spellcasting",
+    "source_hash": "25c4f68e9db7d5e17b639158741b417881e1a395b790684094ca8b95add1f4dc",
+    "kind": "casting",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared"
+  },
+  "classfeatures:wguqw300DB5XdD8W": {
+    "name": "Link Spells",
+    "source_hash": "d38d2fa583da5619d82717418b0fa90d13a9b3fb7fb218c6d8eac01ba062c3d2",
+    "kind": "roster",
+    "class_name": "Summoner",
+    "mode": "repertoire",
+    "spells": [
+      "spells-srd:lV8FkHZtzZu7Cy6j",
+      "spells-srd:HStu2Yhw3iQER9tY"
+    ],
+    "printed_ranks": [
+      1,
+      0
+    ],
+    "roles": [
+      {
+        "kind": "link"
+      },
+      {
+        "kind": "link"
+      }
+    ]
   },
   "classfeatures:wtPywk3wqEg3iYOP": {
     "name": "Wrath",
@@ -2923,6 +6453,40 @@
     "tradition": "arcane",
     "mode": "prepared"
   },
+  "classfeatures:y0WQzzshwGIymZsr": {
+    "name": "Unfurling Brocade",
+    "source_hash": "57fb489afd0908aa410aa4aa8bdba851189431a3903dd025bd2d91fca6ed22f0",
+    "kind": "roster",
+    "class_name": "Magus",
+    "tradition": "arcane",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:JIphJbkWHndtFk72",
+      "spells-srd:9s5tqqXNzcoKamWx",
+      "spells-srd:k9x6bXXpIgAXMDsx",
+      "spells-srd:ksLCg62cLOojw3gN"
+    ],
+    "printed_ranks": [
+      1,
+      2,
+      3,
+      4
+    ],
+    "roles": [
+      {
+        "kind": "conflux"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      },
+      {
+        "kind": "studious_spell"
+      }
+    ]
+  },
   "classfeatures:y0jGimYdMGDJWrEq": {
     "name": "Polymath",
     "source_hash": "dd36dad51f78aca6198879788e7e1e30e31db3f98e4b7d3b6ead25e089c6429f",
@@ -2936,6 +6500,71 @@
     "class_name": "Bard",
     "tradition": "occult",
     "mode": "repertoire"
+  },
+  "classfeatures:ydI39ViUy22nBRn6": {
+    "name": "The Unseen Broker",
+    "source_hash": "58518169d1dc97ef3167841ca0625d69b251aae960328757bd0835a490870e76",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "occult",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:YNAthsgsJjQIXbc8",
+      "spells-srd:aIHY2DArKFweIrpf"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
+  },
+  "classfeatures:yksPhweBZYVCsE1A": {
+    "name": "Familiar (Witch)",
+    "source_hash": "2e903fa5c0ab97562b49eab3aeb8fe2dfeeac6a657eed2cb5a406ad3eda4625c",
+    "kind": "familiar",
+    "class_name": "Witch",
+    "mode": "prepared"
+  },
+  "classfeatures:zT6QiTMxxj8JYoN9": {
+    "name": "Witch Spellcasting",
+    "source_hash": "706b2c271a14b28009a026e42cce10be6fe40d3e47b1d7b27690e46f1bdbffd6",
+    "kind": "casting",
+    "class_name": "Witch",
+    "mode": "prepared",
+    "selector": "patron"
+  },
+  "classfeatures:zy0toWeGIeQstbT4": {
+    "name": "Mosquito Witch",
+    "source_hash": "53cba76895ce86892071087a57860e4c6de05a786a26cbaedebba71408b24590",
+    "kind": "roster",
+    "class_name": "Witch",
+    "tradition": "primal",
+    "mode": "prepared",
+    "spells": [
+      "spells-srd:BItahht2hEHvR9Bt",
+      "spells-srd:gfPjmG6Fe6D3MFjl"
+    ],
+    "printed_ranks": [
+      0,
+      1
+    ],
+    "roles": [
+      {
+        "kind": "hex"
+      },
+      {
+        "kind": "familiar"
+      }
+    ],
+    "threshold": 1
   },
   "feats-srd:0PcVi7eav6PMLOPl": {
     "name": "Restorative Channel",

@@ -60,6 +60,15 @@ pub(crate) fn summary(
         SpellBenefit::Rule { rule } => {
             use atlas_domain::{SpellChange::*, SpellLimit::*, SpellRank::*};
             match rule.change {
+                Book if rule.limit == StudiousSpell => "Add to your spellbook if missing".into(),
+                atlas_domain::SpellChange::Familiar => {
+                    if rule.picks().is_some() {
+                        "Choose for your familiar".into()
+                    } else {
+                        "Your familiar learns this spell".into()
+                    }
+                }
+                atlas_domain::SpellChange::Dirge => "Add to your dirge · Cast as occult".into(),
                 Book => {
                     let count = rule.picks().unwrap_or(1);
                     let scope = match rule.pool {
@@ -83,6 +92,7 @@ pub(crate) fn summary(
                             notes.push("While attuned, this is a signature spell. Dispersal removes this source.".into());
                             "Apparition repertoire"
                         }
+                        Gift => "Bloodline gift",
                         MysteryGift => "Mystery spell",
                         _ => "Add to repertoire",
                     };
@@ -94,6 +104,15 @@ pub(crate) fn summary(
                 }
                 Innate => ranked(&mut notes, "Arcane innate spell · once per day", 2),
                 Focus => match rule.limit {
+                    HexChoice => "Choose one initial hex".into(),
+                    Hex => "Hex".into(),
+                    Order => "Order spell".into(),
+                    Conflux => "Conflux spell".into(),
+                    Grave => "Grave spell".into(),
+                    Link => "Link spell".into(),
+                    Bloodline => "Initial bloodline spell".into(),
+                    AdvancedBloodline => "Requires Advanced Bloodline".into(),
+                    GreaterBloodline => "Requires Greater Bloodline".into(),
                     PrimaryApparition => "Vessel spell · While this apparition is primary".into(),
                     InitialRevelation => "Initial revelation spell".into(),
                     AdvancedRevelation => "Requires Advanced Revelation".into(),

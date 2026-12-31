@@ -20,6 +20,7 @@ impl Benefits<'_> {
             terms.duration = atlas_domain::SpellDuration::UntilPreparation;
         }
         let tradition = terms.tradition();
+        let text = text.into();
         let stage = SpellAdvancement {
             field: description().into(),
             level,
@@ -43,7 +44,7 @@ impl Benefits<'_> {
             },
             effect: Effect::Rule { rule: terms },
             journal: None,
-            written: text.into(),
+            written: text,
         };
         if terms.change == Change::Unknown {
             self.unresolved.push(stage);
@@ -59,18 +60,36 @@ impl Benefits<'_> {
         } else {
             self.source.condition(terms.limit)
         };
+        if let Some(selector) = self.source.selector
+            && let Some(tradition) = tradition
+        {
+            let guard =
+                atlas_domain::ActivationCondition::Test(atlas_domain::GuardTest::Capability {
+                    test: atlas_domain::CapabilityGuard::ClassTradition {
+                        source: selector,
+                        tradition,
+                    },
+                });
+            let condition = &mut grant.steps[0].condition;
+            *condition = Some(match condition.take() {
+                Some(class) => atlas_domain::ActivationCondition::All(vec![class, guard]),
+                None => guard,
+            });
+        }
         self.grants.push(grant);
     }
-    fn class(&mut self, table: &ClassCasting) {
-        let origin = self.source.origin();
-        let Some(tradition) = self.source.tradition else {
-            return;
-        };
+    fn class(&mut self, table: &ClassCasting, tradition: SpellTradition) {
+        let origin = SpellOrigin::Class { tradition };
         let list = tradition.as_str();
         let owner = self.source.class_name.as_deref();
         let (destination, book, cantrips, first) = match owner {
             Some("Wizard") => (Change::Book, "spellbook", 10, 5),
             Some("Bard") => (Change::Repertoire, "repertoire", 5, 2),
+            Some("Magus") => (Change::Book, "spellbook", 8, 5),
+            Some("Necromancer") => (Change::Dirge, "dirge", 8, 4),
+            Some("Witch") => (Change::Familiar, "familiar", 10, 5),
+            Some("Sorcerer") => (Change::Repertoire, "repertoire", 4, 2),
+            Some("Summoner") => (Change::Repertoire, "repertoire", 5, 1),
             Some("Oracle") => (Change::Repertoire, "repertoire", 5, 3),
             Some("Psychic") => (Change::Repertoire, "repertoire", 3, 1),
             Some("Cleric" | "Animist" | "Druid") => {
@@ -89,6 +108,11 @@ impl Benefits<'_> {
         };
         let pick = |count, rank, trigger| SpellRule {
             pool: Pool::CommonOrAccess,
+            recipient: if destination == Change::Familiar {
+                atlas_domain::SpellRecipient::Familiar
+            } else {
+                atlas_domain::SpellRecipient::Caster
+            },
             amount: choose(count),
             learned_rank: rank,
             trigger,
@@ -114,7 +138,7 @@ impl Benefits<'_> {
             },
             "Cantrips automatically heighten to half your level, rounded up.",
         );
-        if destination == Change::Book {
+        if destination != Change::Repertoire {
             self.add(
                 None,
                 SpellRule {
@@ -124,7 +148,9 @@ impl Benefits<'_> {
                     learned_rank: Rank::Printed,
                     ..rule(origin, Change::Preparation)
                 },
-                "Prepare spells from your book in available slots of their rank or higher.",
+                format!(
+                    "Prepare spells from your {book} in available slots of their rank or higher."
+                ),
             );
             self.add(
                 None,
@@ -134,7 +160,7 @@ impl Benefits<'_> {
                     limit: Limit::SuccessfulCheckAndInstruction,
                     ..rule(origin, Change::Learned)
                 },
-                "Learn a Spell can add an arcane spell to your book independently of leveling.",
+                format!("Learn a Spell can add a spell to your {book} independently of leveling."),
             );
         } else {
             self.add(
@@ -170,7 +196,7 @@ impl Benefits<'_> {
         }
         for pair in table.levels.windows(2) {
             let [before, now] = pair else { continue };
-            if destination == Change::Book {
+            if destination != Change::Repertoire {
                 let Some(i) = now.slots.iter().rposition(|s| s.count > 0) else {
                     continue;
                 };
@@ -178,13 +204,21 @@ impl Benefits<'_> {
                 self.add(
                     Some(now.level),
                     pick(2, Rank::Through { maximum }, Trigger::Level),
-                    format!("Add 2 arcane spells to your book from ranks with slots, up to rank {maximum}."),
+                    format!("Add 2 {list} spells to your {book} from ranks with slots, up to rank {maximum}."),
                 );
             } else {
                 for (i, total) in now.slots.iter().take(9).enumerate() {
                     let count = total
                         .count
                         .saturating_sub(before.slots.get(i).map_or(0, |s| s.count));
+                    // A bloodline gift occupies the first addition at each new rank.
+                    let count = if owner == Some("Sorcerer")
+                        && before.slots.get(i).is_none_or(|s| s.count == 0)
+                    {
+                        count.saturating_sub(1)
+                    } else {
+                        count
+                    };
                     if count == 0 {
                         continue;
                     }
@@ -238,7 +272,21 @@ impl Benefits<'_> {
         match src.kind {
             Wizard | Bard | Casting => {
                 if let Some(table) = table {
-                    self.class(table)
+                    for tradition in src.traditions(){
+                        self.class(table,tradition)
+                    }
+                }
+            }
+            Familiar=>{
+                self.add(None,SpellRule{recipient:atlas_domain::SpellRecipient::Familiar,trigger:Trigger::LearningSuccess,pool:Pool::ChosenSource,..base(Change::Learned)},"Your familiar can learn independently from written magic or another familiar.");
+                self.add(None,SpellRule{recipient:atlas_domain::SpellRecipient::Familiar,pool:Pool::Known,trigger:Trigger::DailyPreparations,..base(Change::Recall)},"A replacement familiar retains the prior familiar’s spells. Existing preparations survive its loss.");
+            }
+            Fey=>self.add(None,SpellRule{pool:Pool::ChosenSource,limit:Limit::FeyGift,..base(Change::LearnPermission)},"With a fey eidolon you can also learn arcane illusion or mental spells. Cast them as primal spells."),
+            Roster=>{
+                if src.roles.contains(&Limit::HexChoice)||src.roles.contains(&Limit::Link)||src.roles.contains(&Limit::Conflux){self.initial_focus(1)}
+                if src.roles.len()==3 && src.roles.contains(&Limit::Grave){
+                    self.initial_focus(2);
+                    self.add(None,SpellRule{trigger:Trigger::Recovery,amount:Amount::Add{count:2},limit:Limit::DestroyThrall,..base(Change::FocusPool)},"When you begin Refocusing with a thrall, you can destroy it to regain 2 points.");
                 }
             }
             InitialFocus=>{
@@ -399,17 +447,12 @@ impl Benefits<'_> {
             }
             Archwizard | Magnum => {
                 if src.kind == Magnum {
-                    self.add(
-                        None,
-                        SpellRule {
-                            pool: Pool::Common,
-                            learned_rank: tenth,
-                            amount: choose(2),
-                            limit: Limit::RankTen,
-                            ..base(Change::Repertoire)
-                        },
-                        format!("Add 2 common rank-10 {} spells to your repertoire.",src.tradition.map_or("eligible",|t|t.as_str())),
-                    )
+                    for tradition in src.traditions(){
+                        self.add(None,SpellRule{
+                            pool:Pool::Common,learned_rank:tenth,amount:choose(2),limit:Limit::RankTen,
+                            ..rule(SpellOrigin::Class{tradition},Change::Repertoire)
+                        },format!("Add 2 common rank-10 {} spells to your repertoire.",tradition.as_str()))
+                    }
                 }
                 self.add(
                     None,

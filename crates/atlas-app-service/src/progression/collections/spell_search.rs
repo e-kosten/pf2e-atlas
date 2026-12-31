@@ -103,7 +103,13 @@ fn compatible(access: &Option<NamedSpellAccess>, change: SpellChange) -> bool {
     match access {
         Some(NamedSpellAccess::InRepertoire) => change == SpellChange::Repertoire,
         Some(NamedSpellAccess::FromSpellSlot) => {
-            matches!(change, SpellChange::Book | SpellChange::Repertoire)
+            matches!(
+                change,
+                SpellChange::Book
+                    | SpellChange::Repertoire
+                    | SpellChange::Familiar
+                    | SpellChange::Dirge
+            )
         }
         Some(NamedSpellAccess::Granted { .. }) => false,
         None => true,

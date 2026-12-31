@@ -83,7 +83,14 @@ impl SpellTarget {
         match benefit {
             SpellBenefit::Rule { rule } => match rule.change {
                 atlas_domain::SpellChange::Focus => {
-                    self.focus
+                    (self.focus
+                        || self.cantrip
+                            && matches!(
+                                rule.limit,
+                                atlas_domain::SpellLimit::Hex
+                                    | atlas_domain::SpellLimit::Grave
+                                    | atlas_domain::SpellLimit::Link
+                            ))
                         && match rule.listed_rank {
                             atlas_domain::SpellRank::Cantrip => self.cantrip,
                             atlas_domain::SpellRank::Exact { rank } => {
@@ -92,7 +99,9 @@ impl SpellTarget {
                             _ => false,
                         }
                 }
-                atlas_domain::SpellChange::Book => {
+                atlas_domain::SpellChange::Book
+                | atlas_domain::SpellChange::Dirge
+                | atlas_domain::SpellChange::Familiar => {
                     !self.focus
                         && match rule.listed_rank {
                             atlas_domain::SpellRank::Cantrip => self.cantrip,
@@ -104,7 +113,11 @@ impl SpellTarget {
                 }
                 atlas_domain::SpellChange::Repertoire => {
                     !self.focus
-                        && match rule.learned_rank {
+                        && match if rule.listed_rank == atlas_domain::SpellRank::Unspecified {
+                            rule.learned_rank
+                        } else {
+                            rule.listed_rank
+                        } {
                             atlas_domain::SpellRank::Cantrip => self.cantrip,
                             atlas_domain::SpellRank::Exact { rank } => {
                                 !self.cantrip && self.rank == rank

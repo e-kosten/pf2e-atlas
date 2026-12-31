@@ -204,12 +204,21 @@ pub(super) fn collection(
             };
             // The host must still have a checked table for this exact feature.
             if matches!(rule.origin, atlas_domain::SpellOrigin::Class { .. })
-                && rule.recipient == atlas_domain::SpellRecipient::Caster
+                && matches!(
+                    rule.recipient,
+                    atlas_domain::SpellRecipient::Caster | atlas_domain::SpellRecipient::Familiar
+                )
                 && matches!(
                     rule.trigger,
                     SpellTrigger::Acquisition | SpellTrigger::Level | SpellTrigger::OrdinarySlot
                 )
-                && matches!(rule.change, SpellChange::Book | SpellChange::Repertoire)
+                && matches!(
+                    rule.change,
+                    SpellChange::Book
+                        | SpellChange::Repertoire
+                        | SpellChange::Familiar
+                        | SpellChange::Dirge
+                )
                 && source.archetype.is_none()
                 && spell.trigger.is_none()
                 && atlas_record::progression::class_sources::casting_class(provider).is_some()
@@ -218,6 +227,8 @@ pub(super) fn collection(
             }
             let destination = match rule.change {
                 SpellChange::Book => "Spellbook",
+                SpellChange::Dirge => "Dirge",
+                SpellChange::Familiar => "Familiar",
                 SpellChange::Repertoire => "Repertoire",
                 SpellChange::Innate => "Innate",
                 _ => "Choose",
@@ -244,7 +255,7 @@ pub(super) fn collection(
                 summary = format!("{destination} · Choose {picks} {rank}");
             }
             cadence = match (rule.trigger, rule.change) {
-                (SpellTrigger::Level, SpellChange::Book) => {
+                (SpellTrigger::Level, SpellChange::Book | SpellChange::Familiar | SpellChange::Dirge) => {
                     book_cadence(picks)
                 }
                 (SpellTrigger::OrdinarySlot, SpellChange::Repertoire) => {
