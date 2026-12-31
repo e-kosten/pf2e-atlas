@@ -223,7 +223,9 @@ it("replaces fast quantity and selection results without intermediate captions o
     );
     await within(bar).findByText("After adding 2 × Trap");
     expect(frames.length).toBeGreaterThan(1);
-    expect(frames.at(-1)).toBe("After adding 2 × Trap · Above Extreme · 200 XP");
+    expect(frames[frames.length - 1]).toBe(
+      "After adding 2 × Trap · Above Extreme · 200 XP",
+    );
     for (const frame of frames) {
       expect([
         "After adding 1 × Ogre · Severe · 120 XP",

@@ -2266,6 +2266,8 @@ describe("encounter views", () => {
     selected.presentation.body = { kind: "activity", value: claw };
     const parent = recordDetailFixture("actors:goblin");
     parent.presentation = initial.participants[0].presentation!;
+    if (!initial.artifact_generation)
+      throw new Error("Expected the encounter reference generation");
     selected.artifact_generation = initial.artifact_generation;
     parent.artifact_generation = initial.artifact_generation;
     apiMocks.getEncounterReference.mockImplementation(

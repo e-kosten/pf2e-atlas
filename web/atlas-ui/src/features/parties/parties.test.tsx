@@ -44,7 +44,7 @@ const party = {
     { character_key: "pc-b", name: "Bram", character_revision: 3, imported: false },
   ],
 };
-function wrapper({ children }: { children: ReactNode }) {
+function Wrapper({ children }: { children: ReactNode }) {
   const [client] = useState(
     () =>
       new QueryClient({
@@ -86,7 +86,7 @@ function renderPartyMenu(onAdd: () => Promise<void>) {
       disabled={false}
       onAdd={onAdd}
     />,
-    { wrapper },
+    { wrapper: Wrapper },
   );
 }
 
@@ -156,7 +156,7 @@ it("retains the new party name after a failed save and retries the empty roster"
     <PartiesWorkspace>
       <PartiesPage />
     </PartiesWorkspace>,
-    { wrapper },
+    { wrapper: Wrapper },
   );
   fireEvent.click(await screen.findByRole("button", { name: "New party" }));
   const dialog = await screen.findByRole("dialog", { name: "New party" });
@@ -173,7 +173,7 @@ it("retains the new party name after a failed save and retries the empty roster"
 });
 
 it("updates only selected characters during level review", async () => {
-  render(<PartyPage partyKey="party" />, { wrapper });
+  render(<PartyPage partyKey="party" />, { wrapper: Wrapper });
   expect(await screen.findByRole("link", { name: "Aster" })).toHaveAttribute(
     "href",
     "/characters/pc-a",
@@ -208,7 +208,7 @@ it("reviews a concurrent roster change before retrying retained level and charac
   api.updateParty
     .mockRejectedValueOnce(new AtlasApiError(409, "The party changed."))
     .mockResolvedValue({ party_key: "party" });
-  render(<PartyPage partyKey="party" />, { wrapper });
+  render(<PartyPage partyKey="party" />, { wrapper: Wrapper });
   fireEvent.click(await screen.findByRole("button", { name: "Party actions" }));
   fireEvent.click(
     await screen.findByRole("menuitem", { name: "Set character levels…" }),
@@ -265,7 +265,7 @@ it("reviews a concurrent roster change before retrying retained level and charac
 
 it("reviews the saved name and current roster while retaining a separate rename draft", async () => {
   api.updateParty.mockRejectedValueOnce(new AtlasApiError(409, "The party changed."));
-  render(<PartyPage partyKey="party" />, { wrapper });
+  render(<PartyPage partyKey="party" />, { wrapper: Wrapper });
   fireEvent.click(await screen.findByRole("button", { name: "Party actions" }));
   fireEvent.click(await screen.findByRole("menuitem", { name: "Rename party" }));
   const dialog = within(await screen.findByRole("dialog", { name: "Rename party" }));
@@ -313,7 +313,7 @@ it("keeps one party directory and creation control while the selected roster cha
     <PartiesWorkspace>
       <PartiesPage />
     </PartiesWorkspace>,
-    { wrapper },
+    { wrapper: Wrapper },
   );
   const directory = await screen.findByRole("navigation", { name: "Parties" });
   const create = screen.getByRole("button", { name: "New party" });
@@ -351,7 +351,7 @@ it("keeps a native way back and retry when a directly linked party cannot load",
     <PartiesWorkspace selected="missing">
       <PartyPage partyKey="missing" />
     </PartiesWorkspace>,
-    { wrapper },
+    { wrapper: Wrapper },
   );
   expect(await screen.findByText("Parties could not load")).toBeVisible();
   expect(screen.getByRole("link", { name: "Back to parties" })).toHaveAttribute(
@@ -400,7 +400,7 @@ it("restores each desktop tab's own directory after leaving and remounting Parti
       </DesktopTabContext.Provider>
     </>
   );
-  const view = render(contents(true), { wrapper });
+  const view = render(contents(true), { wrapper: Wrapper });
   const directories = await screen.findAllByRole("navigation", {
     name: "Parties",
     hidden: true,

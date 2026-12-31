@@ -15,7 +15,7 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getDefinitionDetail: api.definition,
 }));
 const seed = { kind: "record", record_key: "items:leather-armor" } as const;
-function wrapper({ children }: { children: React.ReactNode }) {
+function Wrapper({ children }: { children: React.ReactNode }) {
   const [client] = useState(
     () => new QueryClient({ defaultOptions: { queries: { retry: false } } }),
   );
@@ -95,7 +95,7 @@ it("opens the seed reference through a native link and restores text-entry focus
       onSearch={commit}
       similar={{ seed, title: "Leather Armor", onClear: clear, onSearch: refresh }}
     />,
-    { wrapper },
+    { wrapper: Wrapper },
   );
   const link = screen.getByRole("link", { name: "Leather Armor" });
   expect(link).toHaveAttribute("href", expect.stringContaining("leather-armor"));
