@@ -1835,9 +1835,7 @@ test("incoming grant stacks keep the slot steady, filter exact connections and u
   await expect(members).toHaveCount(43);
 });
 
-test("Find and the minimap navigate individual drawn cards without editing the stack", async ({
-  page,
-}) => {
+async function openFighterStack(page: Page) {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await openClass(page, "classes:8zn3cD6GSmoo1LW4");
   await scheduled(page, "General", 7);
@@ -1848,6 +1846,13 @@ test("Find and the minimap navigate individual drawn cards without editing the s
   await choices.getByRole("button", { name: "Add 103 for Offers · Level 1" }).click();
   await expect(stackedCards(page, 1)).toHaveCount(103);
   await closeQuick(choices);
+  return slot;
+}
+
+test("Find and the minimap navigate individual drawn cards without editing the stack", async ({
+  page,
+}) => {
+  const slot = await openFighterStack(page);
   const canvas = page.locator(".progression-graph__viewport");
   const map = page.getByRole("group", { name: "Graph minimap" });
   const windowRect = map.locator(".progression-map__window");
@@ -1927,9 +1932,39 @@ test("Find and the minimap navigate individual drawn cards without editing the s
   await expect(map).toBeHidden();
   await closeQuick(panel);
   await expect(map).toBeVisible();
+
   await button("Undo graph change").click();
   await expect(stackedCards(page, 1)).toHaveCount(0);
   await expect(previous).toBeDisabled();
+});
+
+test("interrupting Find and removing a distant card keep keyboard focus visible", async ({
+  page,
+}) => {
+  const slot = await openFighterStack(page);
+  const button = (name: string) => page.getByRole("button", { name, exact: true });
+  const field = page.getByRole("textbox", { name: "Find drawn cards" });
+  const feat = card(page, "Dubious Knowledge");
+  const canvas = page.locator(".progression-graph__viewport");
+  await button("Find in graph").click();
+  await field.fill("Dubious Knowledge");
+  await feat.hover();
+  const preview = await graphCamera(canvas);
+  await page.mouse.wheel(0, 61);
+  await expect(field).toBeHidden();
+  await expect(button("Find in graph")).toBeFocused();
+  await expect
+    .poll(() => graphCamera(canvas))
+    .toEqual({ ...preview, y: preview.y - 61 });
+  await feat.press("Shift+F10");
+  const remove = page.getByRole("menuitem", { name: "Remove from graph" });
+  await expect(remove).toBeFocused();
+  await remove.press("Enter");
+  await expect(feat).toHaveCount(0);
+  await expect(card(page, slot)).toBeFocused();
+  await expect(card(page, slot)).toBeInViewport({ ratio: 0.97 });
+  await button("Undo graph change").click();
+  await expect(stackedCards(page, 1)).toHaveCount(103);
 });
 
 test("keeps a scheduled slot active through its heading, actions, and compact navigation", async ({
@@ -1970,9 +2005,12 @@ test("keeps a scheduled slot active through its heading, actions, and compact na
   await field.fill(slot);
   await field.press("Escape");
   await expect(more).toBeFocused();
-  await target.focus();
+  const sibling = card(page, "General feat · Level 11");
+  await sibling.focus();
+  await expect(target).toHaveAttribute("aria-pressed", "true");
   await page.getByRole("button", { name: "Open fullscreen graph" }).click();
-  await expect(target).toHaveAttribute("tabindex", "0");
+  await expect(sibling).toHaveAttribute("tabindex", "0");
+  await expect(target).toHaveAttribute("tabindex", "-1");
   await target.press("Shift+F10");
   const remove = page.getByRole("menuitem", { name: "Remove from graph" });
   await expect(remove).toBeFocused();

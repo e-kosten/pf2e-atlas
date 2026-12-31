@@ -225,7 +225,11 @@ export function GraphNavigation({
       });
     },
     interrupt() {
-      if (active) clear();
+      if (!active) return;
+      // A wheel gesture can dismiss Find while the input owns focus. Return
+      // to the toolbar without revealing a card or undoing the new pan.
+      if (document.activeElement?.closest(".graph-find")) restoreFocus();
+      clear();
     },
     openFind,
     toggleMap,
