@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { recordDetailQueryOptions, recordDetailRequest } from "./recordDetailQuery";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -19,6 +20,16 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getRecordDetail: vi.fn(),
 }));
 const api = vi.mocked(getRecordDetail);
+function cachedClient() {
+  return new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
+  });
+}
+function withClient(client: QueryClient) {
+  return function TestProvider({ children }: { children: ReactNode }) {
+    return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  };
+}
 function wrapper({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider
@@ -242,6 +253,7 @@ it("bounds local history and restores complete owner, field, passage, fingerprin
     ...activityFixture("Jaws", "actors:ghoul").navigation,
     field: "system.description.value",
     source_fingerprint: "exact-snapshot",
+    passage: { kind: "identity" as const },
   };
   const first = { navigation: exact, landing: exact };
   const { result } = renderHook(() => useReferenceReading(first, false), { wrapper });
@@ -335,9 +347,7 @@ it("reloads a ranked document against the current collection after its own guard
 });
 
 it("shares raw documents between previews and readers while landing stays local", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   const parent = detailFixture("actors:ghoul");
   api.mockResolvedValue(parent);
   const { result } = renderHook(
@@ -346,9 +356,7 @@ it("shares raw documents between previews and readers while landing stays local"
       reading: useReferenceReading({ navigation: rootNavigation("actors:ghoul") }),
     }),
     {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+      wrapper: withClient(client),
     },
   );
   await waitFor(() => expect(result.current.reading.detail).toEqual(parent));
@@ -371,9 +379,7 @@ it("shares raw documents between previews and readers while landing stays local"
 });
 
 it("reuses an exact fallback already prepared by another reader", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   const match = {
     ...activityFixture("Jaws", "actors:ghoul").navigation,
     field: "/system/description/value",
@@ -393,9 +399,7 @@ it("reuses an exact fallback already prepared by another reader", async () => {
         exact.artifact_generation,
       ),
     {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+      wrapper: withClient(client),
     },
   );
   await waitFor(() => expect(result.current.detail).toEqual(exact));
@@ -404,17 +408,13 @@ it("reuses an exact fallback already prepared by another reader", async () => {
 });
 
 it("drops retained reader content when another surface retires raw references", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   const parent = detailFixture("actors:ghoul");
   api.mockResolvedValueOnce(parent);
   const { result } = renderHook(
     () => useReferenceReading({ navigation: rootNavigation("actors:ghoul") }),
     {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+      wrapper: withClient(client),
     },
   );
   await waitFor(() => expect(result.current.detail).toEqual(parent));
@@ -427,9 +427,7 @@ it("drops retained reader content when another surface retires raw references", 
 });
 
 it("cannot commit a prepared fallback after its already-loaded parent is removed", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   const parent = detailFixture("actors:ghoul");
   const match = {
     ...activityFixture("Jaws", "actors:ghoul").navigation,
@@ -456,9 +454,7 @@ it("cannot commit a prepared fallback after its already-loaded parent is removed
       };
     },
     {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+      wrapper: withClient(client),
     },
   );
   let preparing!: Promise<void>;
@@ -491,9 +487,7 @@ it("cannot commit a prepared fallback after its already-loaded parent is removed
 });
 
 it("does not combine a new parent with an independently cached fallback from another generation", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   const match = {
     ...activityFixture("Jaws", "actors:ghoul").navigation,
     field: "/system/description/value",
@@ -515,15 +509,14 @@ it("does not combine a new parent with an independently cached fallback from ano
   const { result } = renderHook(
     () => useReferenceReading({ navigation: rootNavigation("actors:ghoul"), match }),
     {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+      wrapper: withClient(client),
     },
   );
   await waitFor(() =>
     expect(result.current.detail?.artifact_generation).toBe("generation-b"),
   );
   expect(result.current.parentDetail?.artifact_generation).toBe("generation-b");
+  expect(result.current.detail?.selected).toEqual(match);
   expect(api).toHaveBeenCalledTimes(3);
   expect(
     client.getQueryData(recordDetailQueryOptions(match.record_key, match).queryKey),
@@ -531,9 +524,7 @@ it("does not combine a new parent with an independently cached fallback from ano
 });
 
 it("does not lend a retired document after Activity suspension misses the removal event", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   let visible = true;
   const parent = detailFixture("actors:ghoul");
   api.mockResolvedValueOnce(parent);
@@ -561,9 +552,7 @@ it("does not lend a retired document after Activity suspension misses the remova
 });
 
 it("prepares the exact Related query used by the committed reader", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   const parent = detailFixture("actors:ghoul");
   api.mockResolvedValue(parent);
   const { result } = renderHook(
@@ -584,9 +573,7 @@ it("prepares the exact Related query used by the committed reader", async () => 
       };
     },
     {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+      wrapper: withClient(client),
     },
   );
   await act(async () =>
@@ -606,16 +593,15 @@ it("prepares the exact Related query used by the committed reader", async () => 
 });
 
 it("prepares an unpinned selection and its generation-bound fallback before committing", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   const parent = detailFixture("actors:ghoul");
   const match = {
     ...activityFixture("Jaws", "actors:ghoul").navigation,
     field: "/system/description/value",
   };
   const exact = { ...parent, selected: match };
-  api.mockResolvedValueOnce(parent).mockResolvedValueOnce(exact);
+  const fallback = deferred<typeof exact>();
+  api.mockResolvedValueOnce(parent).mockReturnValueOnce(fallback.promise);
   const commit = vi.fn();
   const { result } = renderHook(
     () => {
@@ -626,19 +612,24 @@ it("prepares an unpinned selection and its generation-bound fallback before comm
       };
     },
     {
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+      wrapper: withClient(client),
     },
   );
-  await act(async () =>
-    result.current.selection.select({
+  let preparing!: Promise<void>;
+  act(() => {
+    preparing = result.current.selection.select({
       request: { navigation: rootNavigation("actors:ghoul"), match },
       name: "Jaws",
       generation: null,
       commit,
-    }),
-  );
+    });
+  });
+  await waitFor(() => expect(api).toHaveBeenCalledTimes(2));
+  expect(commit).not.toHaveBeenCalled();
+  await act(async () => {
+    fallback.resolve(exact);
+    await preparing;
+  });
   expect(commit).toHaveBeenCalledOnce();
   expect(result.current.reading.detail).toEqual(exact);
   expect(api).toHaveBeenCalledTimes(2);
@@ -651,9 +642,7 @@ it("prepares an unpinned selection and its generation-bound fallback before comm
 });
 
 it("discards a prepared selection when its list or route scope changes", async () => {
-  const client = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: 20_000 } },
-  });
+  const client = cachedClient();
   let finish!: (detail: ReturnType<typeof detailFixture>) => void;
   api.mockReturnValue(
     new Promise((resolve) => {
@@ -671,9 +660,7 @@ it("discards a prepared selection when its list or route scope changes", async (
     },
     {
       initialProps: { scope: "research" },
-      wrapper: ({ children }) => (
-        <QueryClientProvider client={client}>{children}</QueryClientProvider>
-      ),
+      wrapper: withClient(client),
     },
   );
   let preparing!: Promise<void>;

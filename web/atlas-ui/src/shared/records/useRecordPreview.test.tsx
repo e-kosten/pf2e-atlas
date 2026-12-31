@@ -1,3 +1,5 @@
+import { onTestFinished } from "vitest";
+import { deferred } from "../../test/deferred";
 import * as api from "../../api/atlasApi";
 import { atlasRouter } from "../../test/router";
 import { RouterContextProvider } from "@tanstack/react-router";
@@ -255,6 +257,10 @@ it("bounds inline preview history and restores exact selected copy, landing, sou
   host.append(source);
   drawer.append(host);
   document.body.append(drawer);
+  onTestFinished(() => {
+    drawer.remove();
+    opener.remove();
+  });
   act(() => result.current.open(first.record_key, opener, first, first));
   host.scrollTop = 314;
   act(() => result.current.open("rules:next", source));
@@ -278,8 +284,6 @@ it("bounds inline preview history and restores exact selected copy, landing, sou
   act(() => result.current.close());
   expect(opener).toHaveFocus();
   expect(result.current.readingHistory.canGoBack).toBe(false);
-  drawer.remove();
-  opener.remove();
 });
 
 it("retains an exact contextual document during canonical refresh, replaces fresh context, and isolates participant/generation changes", async () => {
@@ -480,15 +484,7 @@ it("keeps mixed trait and record history in the inline reader with exact owned a
   }
 });
 
-function deferRecord() {
-  let resolve!: (data: RecordDetailView) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<RecordDetailView>((success, failure) => {
-    resolve = success;
-    reject = failure;
-  });
-  return { promise, resolve, reject };
-}
+const deferRecord = () => deferred<RecordDetailView>();
 
 function DrawerFlow() {
   const preview = useRecordPreview();

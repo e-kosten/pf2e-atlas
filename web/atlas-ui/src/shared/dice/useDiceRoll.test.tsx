@@ -54,10 +54,11 @@ describe("useDiceRoll", () => {
   });
 
   it("settles immediately with reduced motion", async () => {
+    vi.useFakeTimers();
     reducedMotion();
     const { result } = renderHook(() => useDiceRoll<number>(), { wrapper });
     await act(async () => {
-      await result.current.run(async () => 12);
+      void result.current.run(async () => 12);
     });
     expect(result.current.result).toBe(12);
     expect(result.current.busy).toBe(false);
@@ -143,6 +144,8 @@ describe("useDiceRoll", () => {
 
 it("reports an imperative roll transport failure once while preserving its unknown outcome locally", async () => {
   reducedMotion();
+  const notify = vi.fn();
+  const unsubscribe = availabilityFor(client).subscribe(notify);
   const cause = new AtlasConnectionError(true, new Error("private transport detail"));
   const { result } = renderHook(() => useDiceRoll<number>(), { wrapper });
   await act(async () => {
@@ -150,6 +153,8 @@ it("reports an imperative roll transport failure once while preserving its unkno
       throw cause;
     });
   });
+  unsubscribe();
+  expect(notify).toHaveBeenCalledOnce();
   expect(availabilityFor(client).visible()).toBe(cause);
   expect(availabilityFor(new QueryClient()).visible()).toBeNull();
   expect(result.current.error).toBe("Couldn’t confirm the roll.");

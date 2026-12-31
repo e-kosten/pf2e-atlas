@@ -44,9 +44,13 @@ it("does not hand off lost content focus while the preview is closing", () => {
   expect(document.body).toHaveFocus();
 });
 
-it("does not introduce initial autofocus or focus on an unfocused content update", () => {
+it("only transfers focus on replacement if the removed content was focused", () => {
   const { rerender } = render(<Preview />);
   expect(document.body).toHaveFocus();
   rerender(<Preview trigger={false} />);
   expect(document.body).toHaveFocus();
+  rerender(<Preview />);
+  act(() => screen.getByRole("button", { name: "Follow" }).focus());
+  rerender(<Preview trigger={false} />);
+  expect(screen.getByRole("region", { name: "Preview content" })).toHaveFocus();
 });

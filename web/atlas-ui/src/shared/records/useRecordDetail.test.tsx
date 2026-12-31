@@ -1,5 +1,5 @@
 import { renderWithAtlas as render } from "../../test/render";
-import { recordDetailRequest } from "./recordDetailQuery";
+import { deferred } from "../../test/deferred";
 import type { ReactNode } from "react";
 import { retireReferenceQueries } from "../queries/referenceQueries";
 import { act, fireEvent, renderHook, screen, waitFor } from "@testing-library/react";
@@ -15,15 +15,6 @@ vi.mock("../../api/atlasApi", async (original) => ({
   getRecordDetail: api.getRecordDetail,
 }));
 
-function pendingDetail() {
-  let resolve!: (value: RecordDetailView) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<RecordDetailView>((yes, no) => {
-    resolve = yes;
-    reject = no;
-  });
-  return { promise, resolve, reject };
-}
 function Harness({
   recordKey,
   selection,
@@ -54,7 +45,7 @@ describe("address-safe detail refresh", () => {
 
   it("retains same-address cached content during refetch failure and recovers through Retry", async () => {
     const queryClient = client();
-    const refresh = pendingDetail();
+    const refresh = deferred<RecordDetailView>();
     api.getRecordDetail
       .mockResolvedValueOnce(detailFixture("spell:heal", "Heal"))
       .mockReturnValueOnce(refresh.promise)
@@ -107,7 +98,7 @@ describe("address-safe detail refresh", () => {
     "does not display the previous address after changing %s",
     async (_part, nextKey, nextSelection) => {
       const queryClient = client();
-      const next = pendingDetail();
+      const next = deferred<RecordDetailView>();
       api.getRecordDetail
         .mockResolvedValueOnce(detailFixture("actors:one", "Previous selection"))
         .mockReturnValueOnce(next.promise);
@@ -137,7 +128,13 @@ describe("address-safe detail refresh", () => {
         await screen.findByRole("heading", { name: "Next selection" }),
       ).toBeVisible();
       expect(api.getRecordDetail.mock.calls[1]).toEqual([
-        recordDetailRequest(nextSelection),
+        {
+          record_key: nextKey,
+          embedded_path: nextSelection.embedded_path,
+          fields: [nextSelection.field],
+          passage: nextSelection.passage,
+          source_fingerprint: nextSelection.source_fingerprint,
+        },
         expect.any(AbortSignal),
       ]);
     },

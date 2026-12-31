@@ -11,6 +11,7 @@ describe("same-document updates", () => {
       ({ error }) => useRetainedRecord("spell", data, error),
       { initialProps: { error: null as Error | null } },
     );
+    expect(result.current).toBe(data);
     rerender({
       error: new AtlasApiError(409, "Changed", {
         code: "artifact_generation_changed",
@@ -46,6 +47,7 @@ describe("same-document updates", () => {
         initialProps: { key: "participant1", data: "spell" as string | undefined },
       },
     );
+    expect(result.current).toBe("spell");
     rerender({ key: "participant2", data: undefined });
     expect(result.current).toBeUndefined();
     rerender({ key: "participant1", data: undefined });
@@ -59,6 +61,12 @@ describe("same-document updates", () => {
     );
     for (const change of [
       { field: "/description" },
+      { passage: { kind: "identity" as const } },
+      {
+        embedded_path: [
+          { collection: "items", identity: { SnapshotLocal: { index: 2 } } },
+        ],
+      },
       { source_fingerprint: "changed" },
       { record_key: "spells:two" },
     ]) {
