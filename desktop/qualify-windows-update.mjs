@@ -107,23 +107,27 @@ export async function qualifyUpdateGuards({ second, channel, install, review, ex
   await refused(/Update cancelled/);
   await expect(draft).toHaveValue("Cancelled update retained this party");
 
-  let waiting, release;
-  const requested = new Promise((done) => { waiting = done; });
+  let saving = false;
+  let release;
   const resume = new Promise((done) => { release = done; });
-  await second.route("**/api/parties", async (route) => {
-    if (route.request().method() === "POST") { waiting(); await resume; }
+  const holdSave = async (route) => {
+    if (route.request().method() === "POST") {
+      saving = true;
+      await resume;
+    }
     await route.continue();
-  });
+  };
+  await second.route("**/api/parties", holdSave);
   try {
     await second.getByRole("button", { name: "Create party" }).click();
-    await requested;
+    await expect.poll(() => saving, { message: "Waiting for the second window's party save", timeout: 15_000 }).toBe(true);
     await install.click();
     await refused(/finish saving in all windows/);
   } finally {
     release();
   }
   await expect(second.getByRole("heading", { name: "Cancelled update retained this party" })).toBeVisible();
-  await second.unroute("**/api/parties");
+  await second.unroute("**/api/parties", holdSave);
   log("pending-save-preserved");
 
   await newDraft("Discard this second-window draft");

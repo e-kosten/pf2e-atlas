@@ -168,6 +168,7 @@ Copy-Item (Join-Path $env:ATLAS_FAKE_RELEASE_DIR $name) $OutFile
 '@ | Set-Content -Path (Join-Path $fakeBin "Invoke-WebRequest.ps1")
 
   @'
+param([switch]$Decline)
 # Start-Process can launch Windows PowerShell with the parent's PowerShell 7
 # modules ahead of the child's built-ins. Use the selected test shell's modules.
 $env:PSModulePath = (Join-Path $PSHOME 'Modules') + [IO.Path]::PathSeparator + $env:PSModulePath
@@ -208,8 +209,21 @@ $variantArgs = @{}
 if ($env:ATLAS_TEST_VARIANT -eq "cli-only") { $variantArgs.WithoutWeb = $true }
 if ($env:ATLAS_TEST_VARIANT -eq "full") { $variantArgs.WithWeb = $true }
 $version = if ($env:ATLAS_TEST_INSTALL_VERSION) { $env:ATLAS_TEST_INSTALL_VERSION } else { 'v9.9.9' }
-& $env:ATLAS_INSTALLER -InstallDir $env:ATLAS_TEST_INSTALL_DIR -Version $version -Yes @variantArgs
+if ($Decline) {
+  Remove-Item Env:ATLAS_YES -ErrorAction SilentlyContinue
+  function Read-Host { 'n' }
+} else {
+  $variantArgs.Yes = $true
+}
+& $env:ATLAS_INSTALLER -InstallDir $env:ATLAS_TEST_INSTALL_DIR -Version $version @variantArgs
+if (!$?) { exit 1 }
 '@ | Set-Content -Path (Join-Path $fakeBin "run-install.ps1")
+
+  # Windows PowerShell 5.1 can silently continue with the previous installation.
+  function Invoke-SuccessfulInstall {
+    & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1")
+    if ($LASTEXITCODE -ne 0) { throw "Installer exited $LASTEXITCODE for $env:ATLAS_TEST_INSTALL_DIR" }
+  }
 
   $env:ATLAS_FAKE_BIN = $fakeBin
   $env:ATLAS_FAKE_RELEASE_DIR = $dist
@@ -228,7 +242,7 @@ $version = if ($env:ATLAS_TEST_INSTALL_VERSION) { $env:ATLAS_TEST_INSTALL_VERSIO
     throw "PowerShell installer dry-run created an installation directory"
   }
 
-  & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1") | Out-Null
+  Invoke-SuccessfulInstall | Out-Null
 
   $installedVersion = & (Join-Path $installDir "atlas.exe") --version
   if ($installedVersion.Trim() -ne "atlas 9.9.9") {
@@ -255,7 +269,7 @@ $version = if ($env:ATLAS_TEST_INSTALL_VERSION) { $env:ATLAS_TEST_INSTALL_VERSIO
   Remove-Item Env:ATLAS_TEST_INSTALL_CWD
   $env:ATLAS_TEST_INSTALL_DIR = $installDir
 
-  $secondOutput = & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1")
+  $secondOutput = Invoke-SuccessfulInstall
   if (($secondOutput -join "`n") -notmatch [regex]::Escape("not on PATH")) {
     throw "PowerShell installer did not print PATH guidance"
   }
@@ -352,7 +366,7 @@ $version = if ($env:ATLAS_TEST_INSTALL_VERSION) { $env:ATLAS_TEST_INSTALL_VERSIO
       Remove-Item Env:ATLAS_TEST_VARIANT, Env:ATLAS_TEST_INTERRUPT
     }
     # Default selection must recover the original full variant before probing.
-    & $Shell -NoProfile -File (Join-Path $fakeBin 'run-install.ps1') | Out-Null
+    Invoke-SuccessfulInstall | Out-Null
     $restored = (& (Join-Path $installDir 'atlas.exe') build-info --json) | ConvertFrom-Json
     if ($restored.data.variant -ne 'full' -or (Get-Content -LiteralPath (Join-Path $installDir 'msvcp140.dll')) -ne 'full runtime fixture') {
       throw 'Retry failed to recover the interrupted install'
@@ -415,7 +429,7 @@ $version = if ($env:ATLAS_TEST_INSTALL_VERSION) { $env:ATLAS_TEST_INSTALL_VERSIO
 
   foreach ($choice in @("cli-only", "preserve-cli", "full", "preserve-full")) {
     $env:ATLAS_TEST_VARIANT = if (!$choice.StartsWith("preserve")) { $choice }
-    & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1") | Out-Null
+    Invoke-SuccessfulInstall | Out-Null
     $info = (& (Join-Path $installDir "atlas.exe") build-info --json) | ConvertFrom-Json
     $expected = if ($choice -in @("cli-only", "preserve-cli")) { "cli-only" } else { "full" }
     if ($info.data.variant -ne $expected) { throw "PowerShell installer failed variant selection: $choice" }
@@ -430,12 +444,14 @@ $version = if ($env:ATLAS_TEST_INSTALL_VERSION) { $env:ATLAS_TEST_INSTALL_VERSIO
 
   "invalid existing executable" | Set-Content (Join-Path $installDir "atlas.exe")
   $env:ATLAS_TEST_VARIANT = "cli-only"
-  & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1") | Out-Null
+  Invoke-SuccessfulInstall | Out-Null
   $info = (& (Join-Path $installDir "atlas.exe") build-info --json) | ConvertFrom-Json
   if ($info.data.variant -ne "cli-only") { throw "PowerShell explicit selection could not repair an invalid destination" }
   $env:ATLAS_TEST_VARIANT = "full"
-  & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1") | Out-Null
+  Invoke-SuccessfulInstall | Out-Null
   Remove-Item Env:ATLAS_TEST_VARIANT
+  $binary = Join-Path $installDir 'atlas.exe'
+  $fullHash = (Get-FileHash -LiteralPath $binary).Hash
 
   $legacyDist = Join-Path $tmp "legacy-dist"
   Copy-Item $dist $legacyDist -Recurse
@@ -443,35 +459,24 @@ $version = if ($env:ATLAS_TEST_INSTALL_VERSION) { $env:ATLAS_TEST_INSTALL_VERSIO
   node (Join-Path $RepoRoot "dev-tools/release/dist/src/cli/generate-release-manifest.js") v9.9.9 $legacyDist
   node (Join-Path $RepoRoot "dev-tools/release/dist/tests/release-fixtures.js") legacy-manifest (Join-Path $legacyDist "atlas-release-manifest.json")
   $env:ATLAS_FAKE_RELEASE_DIR = $legacyDist
-  & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1") | Out-Null
+  Invoke-SuccessfulInstall | Out-Null
+  if ((Get-FileHash -LiteralPath $binary).Hash -eq $fullHash) { throw 'Legacy installation left the current binary in place' }
   $env:ATLAS_TEST_VARIANT = "cli-only"
   $failed = $false
   try { & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1") | Out-Null; $failed = $LASTEXITCODE -ne 0 } catch { $failed = $true }
   if (-not $failed) { throw "PowerShell installer substituted full for unavailable CLI-only" }
   Remove-Item Env:ATLAS_TEST_VARIANT
   $env:ATLAS_FAKE_RELEASE_DIR = $dist
-  & $Shell -NoProfile -File (Join-Path $fakeBin "run-install.ps1") | Out-Null
+  Invoke-SuccessfulInstall | Out-Null
+  if ((Get-FileHash -LiteralPath $binary).Hash -ne $fullHash) { throw 'Default upgrade from legacy did not restore the full build' }
 
-  @'
-function Invoke-WebRequest {
-  & (Join-Path $env:ATLAS_FAKE_BIN "Invoke-WebRequest.ps1") @args
-}
-function Expand-Archive {
-  param([string]$Path, [string]$DestinationPath)
-  Microsoft.PowerShell.Archive\Expand-Archive -Path $Path -DestinationPath $DestinationPath
-  if ($env:OS -ne "Windows_NT") { Get-ChildItem $DestinationPath -Filter atlas.exe -Recurse | ForEach-Object { chmod +x $_.FullName } }
-}
-& $env:ATLAS_INSTALLER -InstallDir $env:ATLAS_TEST_INSTALL_DIR -Version v9.9.9
-'@ | Set-Content -Path (Join-Path $fakeBin "run-install-no-yes.ps1")
-  $failed = $false
-  try {
-    & $Shell -NoProfile -File (Join-Path $fakeBin "run-install-no-yes.ps1") | Out-Null
-    $failed = $LASTEXITCODE -ne 0
-  } catch {
-    $failed = $true
-  }
-  if (-not $failed) {
-    throw "PowerShell installer replaced existing binary without -Yes"
+  & {
+    $ErrorActionPreference = 'Continue'
+    $PSNativeCommandUseErrorActionPreference = $false
+    $output = & $Shell -NoProfile -NonInteractive -File (Join-Path $fakeBin 'run-install.ps1') -Decline 2>&1 | Out-String
+    if ($LASTEXITCODE -ne 1 -or $output -notmatch 'install cancelled' -or (Get-FileHash -LiteralPath $binary).Hash -ne $fullHash) {
+      throw "Declining replacement did not preserve the installed binary: $output"
+    }
   }
 
   $nightlyTag = "nightly/20261018092300.gabcdef123456"
