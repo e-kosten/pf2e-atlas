@@ -133,9 +133,19 @@ class SpellInventory(unittest.TestCase):
         roster = {"standard": [{"target": SPELL, "name": "Fireball"}],
                   "surface": {"target": "spells-srd:Surface000000001"}}
         choices = {}
-        for owner in audit.PROVIDERS:
+        scopes = {
+            audit.DEDICATION: "psychic_first_cantrip",
+            audit.DEVELOPMENT: "psychic_dedication",
+            audit.PARALLEL: "different_mind",
+        }
+        self.assertEqual(set(audit.PROVIDERS), set(scopes))
+        for owner, scope in scopes.items():
             rows = list(audit.expected(owner, {"kind": "choice"}, {mind: roster}, {}, {}))
-            self.assertEqual(len(rows), 1 if owner == audit.DEDICATION else 2)
+            expected = [(SPELL, "standard", mind, scope)]
+            if owner != audit.DEDICATION:
+                expected.append(("spells-srd:Surface000000001", "surface", mind, scope))
+            self.assertEqual([(r["target"], r["role"], r["producer"], r["scope"]) for r in rows],
+                             expected)
             choices[owner] = rows[0]
         step = dict(target=SPELL, producer=mind, scope="psychic_dedication", role="offer",
                     condition=None, benefit=dict(kind="psi_cantrip", role="standard"))

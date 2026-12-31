@@ -73,7 +73,11 @@ class SearchWitnesses(unittest.TestCase):
                 rows = search(Path(executable), "index", "models", "bge-base", "query", "evidence")
                 args = invoke.call_args.args[1]
                 self.assertEqual(tuple(args[args.index("--limit") + 2:]), expected)
-                self.assertEqual([score for _, score in rows[0][1]], [0.75, 0.5])
+                self.assertEqual(rows, [
+                    ["actions:one", [[{"record_key": "actions:one"}, 0.75],
+                                     [{"record_key": "actions:two"}, 0.5]]],
+                    ["actions:two", []],
+                ])
 
 
 class Routing(unittest.TestCase):
@@ -86,6 +90,8 @@ class Routing(unittest.TestCase):
         self.pin.parent.mkdir(parents=True)
         self.pin.write_text("{}")
         self.git("init", "-q")
+        self.git("config", "commit.gpgsign", "false")
+        self.git("config", "core.hooksPath", str(self.root / "no-hooks"))
         self.git("add", ".")
         self.git("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                  "commit", "-qm", "baseline")
@@ -142,7 +148,9 @@ class Routing(unittest.TestCase):
 
     def test_native_lockfile_change_runs_matrix_even_with_receipt_update(self):
         lockfile = self.root / "Cargo.lock"
-        lockfile.write_text(lockfile.read_text().replace(
+        original = lockfile.read_text()
+        self.assertIn('name = "ort"\nversion = "', original)
+        lockfile.write_text(original.replace(
             'name = "ort"\nversion = "', 'name = "ort"\nversion = "fixture-',
         ))
         receipt = self.pin.with_name("embedding-stack.json")
@@ -346,6 +354,7 @@ class FrozenNumerical(unittest.TestCase):
         current[target][self.profile]["numerical"]["sha256"] = "b" * 64
         with self.assertRaisesRegex(RuntimeError, "rotated without transition"):
             PROBE["validate_v2_receipts"](current, previous, {target}, pins, pins)
+        current[target][self.profile]["numerical"] = deepcopy(row["numerical"])
         with self.assertRaisesRegex(RuntimeError, "all release targets"):
             PROBE["validate_v2_receipts"](current, previous, {target, "missing"}, pins, pins)
 
@@ -428,6 +437,7 @@ class FixtureCapture(unittest.TestCase):
         commit.return_value = "a" * 40
         with self.assertRaisesRegex(RuntimeError, "tag does not match"):
             load(receipt_path.relative_to(root))
+        commit.return_value = receipt["commit"] + "\n"
         receipt["assets"][PROBE["RELEASE_TARGETS"][0]]["asset"] = "../atlas.tar.xz"
         receipt_path.write_text(json.dumps(receipt))
         with self.assertRaisesRegex(RuntimeError, "Invalid packaged producer archive"):
@@ -512,7 +522,8 @@ esac
                    PRODUCER_RECEIPT="scripts/validation/new.json", GITHUB_REPOSITORY="owner/repo")
         for status in ("0", "17"):
             with self.subTest(status=status):
-                result = subprocess.run(["bash", "-eo", "pipefail", "-c", script],
+                commands.unlink(missing_ok=True)
+                result = subprocess.run(["bash", "-eo", "pipefail", "-c", script], cwd=root,
                                         env={**env, "REPLAY_STATUS": status})
                 self.assertEqual(result.returncode, int(status))
                 self.assertIn("--producer-receipt=scripts/validation/new.json", commands.read_text())
@@ -520,7 +531,7 @@ esac
 
 
 class CompactDocumentSamples(unittest.TestCase):
-    def test_equal_input_hash_with_changed_token_count_fails_before_reading(self):
+    def fixture(self):
         directory = self.enterContext(tempfile.TemporaryDirectory())
         path = Path(directory) / "fixture.sqlite"
         with closing(sqlite3.connect(path)) as db, db:
@@ -530,21 +541,17 @@ class CompactDocumentSamples(unittest.TestCase):
                 INSERT INTO semantic_units VALUES(1, 'identity', 'bge-base');
                 INSERT INTO embedding_inputs VALUES(1, x'12');
             """)
+        return path
+
+    def test_equal_input_hash_with_changed_token_count_fails_before_reading(self):
+        path = self.fixture()
         before = {"bge-base": {("{}", "12", 6): "old"}}
         after = {"bge-base": {("{}", "12", 7): "new"}}
         with self.assertRaisesRegex(RuntimeError, "token count changed"):
             PROBE["check_document_samples"](None, path, path, "bge-base", before, after, layout_changed=True)
 
     def test_same_policy_vector_drift_fails(self):
-        directory = self.enterContext(tempfile.TemporaryDirectory())
-        path = Path(directory) / "fixture.sqlite"
-        with closing(sqlite3.connect(path)) as db, db:
-            db.executescript("""
-                CREATE TABLE semantic_units(input_id, unit_kind, profile_id);
-                CREATE TABLE embedding_inputs(input_id, input_hash);
-                INSERT INTO semantic_units VALUES(1, 'identity', 'bge-base');
-                INSERT INTO embedding_inputs VALUES(1, x'12');
-            """)
+        path = self.fixture()
         receipt = {"bge-base": {("{}", "12", 6): "hash"}}
         vectors = [json.dumps([{"hash": "12", "tokens": 6, "values": [value]}])
                    for value in (0.1, 0.2)]
@@ -581,7 +588,10 @@ class PinTransition(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "approved ID transition"):
             PROBE["pinned_checks"]({profile: new}, {profile: old})
         checks = PROBE["pinned_checks"]({profile: new}, {profile: {**old, "transition_to": "next"}})
-        self.assertEqual(len(checks), 2)
+        self.assertEqual(checks, {
+            (old["tag"], old["asset"], old["sha256"]): {profile: (old["execution_policy"], "next")},
+            (new["tag"], new["asset"], new["sha256"]): {profile: ("next", None)},
+        })
 
     def test_switch_requires_prior_transition_and_keeps_old_fixture_in_check(self):
         pin = {
@@ -594,9 +604,12 @@ class PinTransition(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "approved ID transition"):
             PROBE["pinned_checks"](current, previous)
         previous["embeddinggemma"] = {**pin, "transition_to": "new"}
-        old_check, new_check = PROBE["pinned_checks"](current, previous).values()
-        self.assertEqual(old_check, {"bge-base": ("old", None), "embeddinggemma": ("old", "new")})
-        self.assertEqual(new_check, {"embeddinggemma": ("new", None)})
+        self.assertEqual(PROBE["pinned_checks"](current, previous), {
+            (pin["tag"], pin["asset"], pin["sha256"]): {
+                "bge-base": ("old", None), "embeddinggemma": ("old", "new"),
+            },
+            (new["tag"], new["asset"], new["sha256"]): {"embeddinggemma": ("new", None)},
+        })
 
     def test_identical_bytes_can_move_to_a_new_tag_without_old_download(self):
         pin = {
