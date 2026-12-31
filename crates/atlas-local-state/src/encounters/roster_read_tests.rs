@@ -1,27 +1,5 @@
 use super::*;
-use rusqlite::trace::{TraceEvent, TraceEventCodes};
-use std::cell::RefCell;
-
-thread_local! {
-    static STATEMENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-fn trace_statements<T>(
-    connection: &mut rusqlite::Connection,
-    run: impl FnOnce(&mut rusqlite::Connection) -> crate::LocalStateResult<T>,
-) -> crate::LocalStateResult<(T, Vec<String>)> {
-    STATEMENTS.with(|statements| statements.borrow_mut().clear());
-    connection.trace_v2(
-        TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(|event: TraceEvent<'_>| {
-            if let TraceEvent::Stmt(_, sql) = event {
-                STATEMENTS.with(|statements| statements.borrow_mut().push(sql.into()));
-            }
-        }),
-    )?;
-    let result = run(connection);
-    connection.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)?;
-    Ok((result?, STATEMENTS.with(|statements| statements.take())))
-}
+use crate::test_support::trace_statements;
 
 fn measured_roster(
     connection: &mut rusqlite::Connection,
@@ -37,7 +15,9 @@ fn roster_statement_count_depends_on_collections_instead_of_participant_count()
 -> crate::LocalStateResult<()> {
     let store = fixture("roster-statements")?;
     let mut connection = store.connection()?;
-    assert!(measured_roster(&mut connection)?.1 <= 2);
+    let (empty, statements) = measured_roster(&mut connection)?;
+    assert!(empty.participants.is_empty());
+    assert!(statements <= 2);
     let mut populated_statements = None;
     for count in 1..=40 {
         store
@@ -347,6 +327,12 @@ fn note_edits_leave_every_tie_untouched() -> crate::LocalStateResult<()> {
                         || !s.contains("initiative_order"))
             );
             let saved = store.encounters().get_with_participants("test")?.unwrap();
+            let updated = saved
+                .participants
+                .iter()
+                .find(|p| p.participant_key == a.participant_key)
+                .unwrap();
+            assert_eq!(updated.note, Some(format!("Order {order}")));
             let other = saved
                 .participants
                 .iter()
@@ -360,7 +346,6 @@ fn note_edits_leave_every_tie_untouched() -> crate::LocalStateResult<()> {
 
 #[test]
 fn initiative_batch_writes_scale_with_changed_rows() -> crate::LocalStateResult<()> {
-    let mut metrics = Vec::new();
     for count in [1, 40, 200] {
         let store = fixture(&format!("roll-count-{count}"))?;
         let mut db = store.connection()?;
@@ -409,6 +394,8 @@ fn initiative_batch_writes_scale_with_changed_rows() -> crate::LocalStateResult<
             saved.encounter.revision,
             before.encounter.revision + count as i64
         );
+        assert_eq!(receipt.rolls.len(), count);
+        assert_eq!(saved.participants.len(), count);
         for (i, ((input, roll), p)) in batch
             .iter()
             .zip(receipt.rolls)
@@ -426,14 +413,14 @@ fn initiative_batch_writes_scale_with_changed_rows() -> crate::LocalStateResult<
             .iter()
             .filter(|s| !s.starts_with("-- TRIGGER "))
             .count();
-        metrics.push((count, writes, issued));
-    }
-    for (count, writes, statements) in metrics {
         assert!(
-            writes <= 2 * count,
+            (1..=2 * count).contains(&writes),
             "{writes} order writes for {count} rolls"
         );
-        assert!(statements <= 2 * count + 20, "unexpected per-roll work");
+        assert!(
+            issued <= 2 * count + 20,
+            "{issued} statements for {count} rolls"
+        );
     }
     Ok(())
 }

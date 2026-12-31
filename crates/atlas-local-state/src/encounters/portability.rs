@@ -342,16 +342,17 @@ mod tests {
 
     #[test]
     fn file_byte_limit_accepts_exact_fit_and_rejects_an_extra_byte() {
-        let mut output = BoundedDocument(vec![b' '; BYTE_LIMIT - 1]);
+        let mut output = BoundedDocument(vec![b' '; 64 * 1024 * 1024 - 1]);
         output.write_all(b"\n").unwrap();
         assert_eq!(output.0.len(), BYTE_LIMIT);
+        assert_eq!(output.0.last(), Some(&b'\n'));
         assert!(output.write_all(b" ").is_err());
         assert_eq!(output.0.len(), BYTE_LIMIT);
     }
 
     #[test]
     fn nested_entry_budget_includes_object_fields_and_array_members() {
-        let boundary = format!("[{}0]", "0,".repeat(ENTRY_LIMIT - 1));
+        let boundary = format!("[{}0]", "0,".repeat(100_000 - 1));
         assert_eq!(remaining_entries(boundary.as_bytes()).unwrap(), 0);
         let oversized = format!(r#"{{"entries":{boundary}}}"#);
         assert!(

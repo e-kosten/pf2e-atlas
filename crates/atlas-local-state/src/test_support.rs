@@ -1,6 +1,41 @@
 use crate::*;
+use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, TransactionBehavior};
-use std::path::{Path, PathBuf};
+use std::cell::RefCell;
+use std::{path::PathBuf, sync::Arc};
+
+thread_local! {
+    static STATEMENTS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+}
+pub(crate) fn trace_statements<T>(
+    connection: &mut rusqlite::Connection,
+    run: impl FnOnce(&mut rusqlite::Connection) -> crate::LocalStateResult<T>,
+) -> crate::LocalStateResult<(T, Vec<String>)> {
+    STATEMENTS.with(|statements| statements.borrow_mut().clear());
+    connection.trace_v2(
+        TraceEventCodes::SQLITE_TRACE_STMT,
+        Some(|event: TraceEvent<'_>| {
+            if let TraceEvent::Stmt(_, sql) = event {
+                STATEMENTS.with(|statements| statements.borrow_mut().push(sql.into()));
+            }
+        }),
+    )?;
+    let result = run(connection);
+    connection.trace_v2(TraceEventCodes::empty(), None::<fn(TraceEvent<'_>)>)?;
+    let result = result?;
+    let statements = STATEMENTS.with(|statements| statements.take());
+    assert!(!statements.is_empty(), "no SQL statements traced");
+    Ok((result, statements))
+}
+
+#[track_caller]
+pub(crate) fn assert_trigger(error: crate::LocalStateError, message: &str) {
+    assert!(
+        error.to_string().contains(message),
+        "expected {message}, got {error}"
+    );
+}
+
 pub(crate) fn initialize_schema(conn: &Connection) -> LocalStateResult<()> {
     conn.execute_batch("CREATE TABLE record_identity(id INTEGER PRIMARY KEY,key TEXT UNIQUE,last_known_name TEXT,availability TEXT NOT NULL);")?;
     conn.execute_batch(concat!(
@@ -20,28 +55,46 @@ pub(crate) fn initialize_schema(conn: &Connection) -> LocalStateResult<()> {
     Ok(())
 }
 
+struct TestFile(PathBuf);
+
+impl Drop for TestFile {
+    fn drop(&mut self) {
+        if let Err(error) = std::fs::remove_file(&self.0) {
+            eprintln!(
+                "Failed to remove test database {}: {error}",
+                self.0.display()
+            );
+        }
+    }
+}
+
 #[derive(Clone)]
 pub(crate) struct TestStore {
-    path: PathBuf,
+    file: Arc<TestFile>,
 }
 impl TestStore {
-    pub fn open(path: impl Into<PathBuf>) -> LocalStateResult<Self> {
-        let store = Self { path: path.into() };
-        let conn = store.connection()?;
-        if !conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE name='principals')",
-            [],
-            |r| r.get::<_, bool>(0),
-        )? {
-            initialize_schema(&conn)?;
-        }
+    pub fn temporary(name: &str) -> LocalStateResult<Self> {
+        let path = std::env::temp_dir().join(format!(
+            "atlas-local-state-{name}-{:032x}.sqlite",
+            rand::random::<u128>()
+        ));
+        std::fs::File::create_new(&path)?;
+        let store = Self {
+            file: Arc::new(TestFile(path)),
+        };
+        initialize_schema(&store.connection()?)?;
         Ok(store)
     }
-    pub fn path(&self) -> &Path {
-        &self.path
+    pub fn reopen(&self) -> LocalStateResult<Self> {
+        let store = self.clone();
+        store
+            .connection()?
+            .query_row("SELECT id FROM principals LIMIT 1", [], |_| Ok(()))?;
+        Ok(store)
     }
     pub fn connection(&self) -> LocalStateResult<Connection> {
-        let conn = Connection::open(&self.path)?;
+        let conn =
+            Connection::open_with_flags(&self.file.0, rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE)?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.execute_batch("PRAGMA foreign_keys=ON")?;
         Ok(conn)
@@ -555,10 +608,12 @@ mod tests {
             |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         assert_eq!(missing, ("Saved name".into(), "unavailable".into()));
-        assert!(
-            connection
-                .execute("DELETE FROM record_identity WHERE key='spells:removed'", [])
-                .is_err()
+        let error = connection
+            .execute("DELETE FROM record_identity WHERE key='spells:removed'", [])
+            .unwrap_err();
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::ConstraintViolation)
         );
         connection.execute(
             "UPDATE record_identity SET availability='unavailable' WHERE key='spells:known'",
@@ -600,7 +655,14 @@ mod tests {
                 .len(),
             1
         );
-        assert!(tx.execute("INSERT INTO saved_lists(owner_id,list_key,slug,name,created_at,updated_at) VALUES(1,'list_duplicate','same','Duplicate','now','now')", []).is_err());
+        for (key, slug) in [("list_duplicate", "same"), ("list_other", "different")] {
+            let error=tx.execute("INSERT INTO saved_lists(owner_id,list_key,slug,name,created_at,updated_at) VALUES(1,?1,?2,'Duplicate','now','now')", [key,slug]).unwrap_err();
+            assert_eq!(
+                error.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::ConstraintViolation),
+                "{key} {slug}"
+            );
+        }
         tx.commit()?;
         Ok(())
     }

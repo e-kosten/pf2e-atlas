@@ -1,17 +1,14 @@
 use atlas_domain::ReorderPlacement;
-use std::fs;
-use std::path::PathBuf;
 
 use atlas_domain::RecordKey;
-use time::OffsetDateTime;
 
 use super::*;
-use crate::TestStore;
+use crate::{TestStore, test_support::assert_trigger};
 
 #[test]
 fn encounter_summaries_preserve_archive_turn_counts_and_order_without_roster_hydration()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("encounter-counts"))?;
+    let store = TestStore::temporary("encounter-counts")?;
     for slug in ["empty", "running", "archived", "other-owner"] {
         store.encounters().create(NewEncounter {
             tags: if slug == "empty" {
@@ -56,23 +53,23 @@ fn encounter_summaries_preserve_archive_turn_counts_and_order_without_roster_hyd
         "INSERT INTO encounter_ability_states(participant_key,owner_key,rule_ordinal,payload_json) VALUES(?1,'ability',-1,'invalid')",
         [&first.participant_key],
     )?;
-    use rusqlite::trace::{TraceEvent, TraceEventCodes};
-    thread_local! { static TAG_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
-    TAG_READS.set(0);
-    connection.trace_v2(
-        TraceEventCodes::SQLITE_TRACE_STMT,
-        Some(|event: TraceEvent<'_>| {
-            if let TraceEvent::Stmt(_, sql) = event
-                && sql.contains("encounter_tags")
-            {
-                TAG_READS.set(TAG_READS.get() + 1);
-            }
-        }),
-    )?;
+    assert!(
+        EncountersRead::from_connection(&connection, 1)
+            .get_with_participants("running")
+            .is_err()
+    );
+    let (rows, statements) =
+        crate::test_support::trace_statements(&mut connection, |connection| {
+            EncountersRead::from_connection(connection, 1).list_with_participant_counts()
+        })?;
+    assert_eq!(
+        statements
+            .iter()
+            .filter(|sql| sql.contains("encounter_tags"))
+            .count(),
+        1
+    );
     let read = EncountersRead::from_connection(&connection, 1);
-    assert!(read.get_with_participants("running").is_err());
-    let rows = read.list_with_participant_counts()?;
-    assert_eq!(TAG_READS.get(), 1);
     assert_eq!(rows[0].tags, ["Prep", "running"]);
     assert_eq!(rows[1].tags, ["archived", "Prep"]);
     assert!(rows[2].tags.is_empty());
@@ -123,7 +120,10 @@ fn encounters_bind_creation_and_child_access_to_the_selected_owner() -> crate::L
         note: None,
     })?;
     assert_eq!(other.tags(&foreign.encounter_key)?, ["other"]);
-    assert!(local.tags(&foreign.encounter_key).is_err());
+    assert!(matches!(
+        local.tags(&foreign.encounter_key),
+        Err(crate::LocalStateError::EncounterNotFound(_))
+    ));
     assert!(local.tags(&local_encounter.encounter_key)?.is_empty());
     assert!(
         local
@@ -286,13 +286,17 @@ fn concurrent_initiative_requests_with_one_revision_commit_one_batch()
 fn initiative_saves_the_batch_and_rejects_a_stale_retry_after_reopen()
 -> Result<(), Box<dyn std::error::Error>> {
     let store = fixture("roll-retry")?;
-    store
+    let first = store
         .encounters()
         .add_participant("test", creature("Twin", Some(10), 20))?;
-    store
+    let second = store
         .encounters()
         .add_participant("test", creature("Twin", Some(10), 20))?;
     let before = store.encounters().get_with_participants("test")?.unwrap();
+    assert_ne!(first.participant_key, second.participant_key);
+    assert_eq!(first.record_key.as_deref(), Some("actors:goblinWarrior"));
+    assert_eq!(first.record_key, second.record_key);
+    assert_eq!(before.participants, [first, second]);
     let key = &before.encounter.encounter_key;
     let resolved = before
         .participants
@@ -330,7 +334,7 @@ fn initiative_saves_the_batch_and_rejects_a_stale_retry_after_reopen()
         before.encounter.current_turn_participant_key
     );
     assert_eq!(saved.encounter.round_number, before.encounter.round_number);
-    let reopened = TestStore::open(store.path())?;
+    let reopened = store.reopen()?;
     assert!(matches!(
         reopened.encounters().roll_initiative(
             key,
@@ -386,21 +390,21 @@ fn initiative_validates_all_participants_before_saving_the_batch()
             .encounters()
             .roll_initiative(key, "retry", before.encounter.revision, &resolved)?;
     assert_eq!(receipt.rolls.len(), 2);
-    assert!(
-        store
-            .encounters()
-            .get_with_participants(key)?
-            .unwrap()
+    let saved = store.encounters().get_with_participants(key)?.unwrap();
+    assert_eq!(
+        saved
             .participants
             .iter()
-            .all(|p| p.initiative == Some(20))
+            .map(|p| p.initiative)
+            .collect::<Vec<_>>(),
+        [Some(20), Some(20)]
     );
     Ok(())
 }
 
 #[test]
 fn tag_edits_are_atomic_with_metadata_and_scoped_to_the_parent() -> crate::LocalStateResult<()> {
-    let store = TestStore::open(temp_path("tag-updates"))?;
+    let store = TestStore::temporary("tag-updates")?;
     let mut db = store.connection()?;
     let tx = db.transaction()?;
     let owner = EncountersWrite::from_connection(&tx, 1);
@@ -415,7 +419,10 @@ fn tag_edits_are_atomic_with_metadata_and_scoped_to_the_parent() -> crate::Local
         "CREATE TRIGGER reject_tag BEFORE INSERT ON encounter_tags WHEN NEW.tag='reject'
         BEGIN SELECT RAISE(ABORT,'injected tag failure'); END;",
     )?;
-    assert!(owner.create(create("reject")).is_err());
+    assert_trigger(
+        owner.create(create("reject")).unwrap_err(),
+        "injected tag failure",
+    );
     let before = owner.create(create("active"))?;
     let key = &before.encounter_key;
     let edit = |tags| UpdateEncounter {
@@ -428,10 +435,11 @@ fn tag_edits_are_atomic_with_metadata_and_scoped_to_the_parent() -> crate::Local
         archived: true,
         tags,
     };
-    assert!(
+    assert_trigger(
         owner
             .update(edit(Some(vec!["B".into(), "reject".into()])))
-            .is_err()
+            .unwrap_err(),
+        "injected tag failure",
     );
     assert_eq!(owner.get(key)?.unwrap(), before);
     assert_eq!(owner.tags(key)?, ["A", "active"]);
@@ -459,34 +467,8 @@ fn tag_edits_are_atomic_with_metadata_and_scoped_to_the_parent() -> crate::Local
 }
 
 #[test]
-fn encounters_allow_duplicate_record_participants() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("encounter-duplicates"))?;
-    let encounters = store.encounters();
-    encounters.create(NewEncounter {
-        tags: vec![],
-        slug: "crypt-fight".to_string(),
-        name: "Crypt Fight".to_string(),
-        description: None,
-        note: None,
-    })?;
-
-    let first =
-        encounters.add_participant("crypt-fight", creature("Goblin Warrior 1", Some(22), 6))?;
-    let second =
-        encounters.add_participant("crypt-fight", creature("Goblin Warrior 2", Some(22), 6))?;
-
-    assert_ne!(first.participant_key, second.participant_key);
-    assert_eq!(first.record_key, second.record_key);
-    let detail = encounters
-        .get_with_participants("crypt-fight")?
-        .expect("encounter should exist");
-    assert_eq!(detail.participants.len(), 2);
-    Ok(())
-}
-
-#[test]
 fn encounters_support_manual_pc_participants() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("encounter-pcs"))?;
+    let store = TestStore::temporary("encounter-pcs")?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
         tags: vec![],
@@ -522,13 +504,17 @@ fn encounters_support_manual_pc_participants() -> Result<(), Box<dyn std::error:
     assert_eq!(pc.record_key, None);
     assert_eq!(pc.side, ParticipantSide::Pc);
     assert_eq!(pc.current_hp, Some(77));
+    assert_eq!(pc.note.as_deref(), Some("Blessed"));
+    let saved = encounters.get_with_participants("boss-fight")?.unwrap();
+    assert_eq!(saved.encounter.note.as_deref(), Some("Session finale"));
+    assert_eq!(saved.participants, [pc]);
     Ok(())
 }
 
 #[test]
 fn encounters_order_set_initiative_before_unset_and_preserve_tie_order()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("encounter-initiative"))?;
+    let store = TestStore::temporary("encounter-initiative")?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
         tags: vec![],
@@ -559,36 +545,9 @@ fn encounters_order_set_initiative_before_unset_and_preserve_tie_order()
 }
 
 #[test]
-fn deleting_encounter_cascades_participants() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("encounter-delete"))?;
-    let encounters = store.encounters();
-    let encounter = encounters.create(NewEncounter {
-        tags: vec![],
-        slug: "delete-me".to_string(),
-        name: "Delete Me".to_string(),
-        description: None,
-        note: None,
-    })?;
-    encounters.add_participant("delete-me", creature("Goblin", Some(12), 6))?;
-
-    assert!(!encounters.delete("delete-me")?);
-    assert!(encounters.delete(&encounter.encounter_key)?);
-    assert!(encounters.get_with_participants("delete-me")?.is_none());
-    assert_eq!(
-        store.connection()?.query_row(
-            "SELECT count(*) FROM encounter_participants",
-            [],
-            |row| row.get::<_, i64>(0)
-        )?,
-        0
-    );
-    Ok(())
-}
-
-#[test]
 fn encounters_reorder_participants_across_initiative_buckets()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("encounter-reorder"))?;
+    let store = TestStore::temporary("encounter-reorder")?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
         tags: vec![],
@@ -599,7 +558,7 @@ fn encounters_reorder_participants_across_initiative_buckets()
     })?;
 
     let high = encounters.add_participant("reorder", creature("High", Some(24), 2))?;
-    let low_one = encounters.add_participant("reorder", creature("Low One", Some(12), 3))?;
+    encounters.add_participant("reorder", creature("Low One", Some(12), 3))?;
     let low_two = encounters.add_participant("reorder", creature("Low Two", Some(12), 4))?;
 
     encounters.reorder_participant(ReorderEncounterParticipant {
@@ -615,23 +574,21 @@ fn encounters_reorder_participants_across_initiative_buckets()
         detail
             .participants
             .iter()
-            .map(|participant| (participant.display_name.as_str(), participant.initiative))
+            .map(|p| (p.display_name.as_str(), p.initiative, p.initiative_order))
             .collect::<Vec<_>>(),
-        vec![
-            ("Low One", Some(12)),
-            ("Low Two", Some(12)),
-            ("High", Some(12))
+        [
+            ("Low One", Some(12), 1),
+            ("Low Two", Some(12), 2),
+            ("High", Some(12), 3)
         ]
     );
-    assert_eq!(detail.participants[2].initiative_order, 3);
-    assert_eq!(low_one.initiative_order, 1);
     Ok(())
 }
 
 #[test]
 fn encounter_conditions_are_added_updated_removed_and_cascade()
 -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("encounter-conditions"))?;
+    let store = TestStore::temporary("encounter-conditions")?;
     let encounters = store.encounters();
     let encounter = encounters.create(NewEncounter {
         tags: vec![],
@@ -732,20 +689,22 @@ fn encounter_conditions_are_added_updated_removed_and_cascade()
     assert!(condition.condition_id > 0);
     assert!(!encounters.delete("conditions")?);
     assert!(encounters.delete(&encounter.encounter_key)?);
-    assert_eq!(
-        store.connection()?.query_row(
-            "SELECT count(*) FROM encounter_participant_conditions",
-            [],
-            |row| row.get::<_, i64>(0)
-        )?,
-        0
-    );
+    assert!(encounters.get_with_participants("conditions")?.is_none());
+    let connection = store.connection()?;
+    for table in ["encounter_participants", "encounter_participant_conditions"] {
+        assert_eq!(
+            connection.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row
+                .get::<_, i64>(0))?,
+            0,
+            "{table}"
+        );
+    }
     Ok(())
 }
 
 #[test]
 fn participant_variant_defaults_and_updates() -> Result<(), Box<dyn std::error::Error>> {
-    let store = TestStore::open(temp_path("participant-variant"))?;
+    let store = TestStore::temporary("participant-variant")?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
         tags: vec![],
@@ -759,21 +718,8 @@ fn participant_variant_defaults_and_updates() -> Result<(), Box<dyn std::error::
 
     let updated = encounters
         .update_participant(UpdateEncounterParticipant {
-            expected_revision: participant.revision,
-            hp_origin: crate::ParticipantHpOrigin::Explicit,
-            variant_origin: crate::ParticipantVariantOrigin::Explicit,
-            participant_key: participant.participant_key.clone(),
-            display_name: participant.display_name,
-            side: participant.side,
             participant_variant: ParticipantVariant::Elite,
-            initiative: participant.initiative,
-            max_hp: participant.max_hp,
-            current_hp: participant.current_hp,
-            temporary_hp: participant.temporary_hp,
-            defeated: participant.defeated,
-            hazard_disabled: participant.hazard_disabled,
-            hidden: participant.hidden,
-            note: participant.note,
+            ..edit(&participant)
         })?
         .expect("participant should update");
     assert_eq!(updated.participant_variant, ParticipantVariant::Elite);
@@ -792,7 +738,7 @@ fn participant_variant_defaults_and_updates() -> Result<(), Box<dyn std::error::
 fn stale_complete_edits_preserve_disjoint_fields_hp_and_provenance()
 -> Result<(), Box<dyn std::error::Error>> {
     let store = fixture("stale-edits")?;
-    let second_caller = TestStore::open(store.path())?;
+    let second_caller = store.reopen()?;
     let initial = store
         .encounters()
         .add_participant("test", creature("One", Some(12), 60))?;
@@ -800,6 +746,7 @@ fn stale_complete_edits_preserve_disjoint_fields_hp_and_provenance()
     side_edit.side = ParticipantSide::Ally;
     let side_saved = store.encounters().update_participant(side_edit)?.unwrap();
     assert!(side_saved.revision > initial.revision);
+    assert_eq!(side_saved.side, ParticipantSide::Ally);
     let mut stale_initiative = edit(&initial);
     stale_initiative.initiative = Some(25);
     assert!(matches!(
@@ -821,6 +768,10 @@ fn stale_complete_edits_preserve_disjoint_fields_hp_and_provenance()
     damage.current_hp = Some(40);
     damage.hp_origin = ParticipantHpOrigin::DerivedEdited;
     let damaged = store.encounters().update_participant(damage)?.unwrap();
+    assert_eq!(
+        (damaged.current_hp, damaged.hp_origin),
+        (Some(40), ParticipantHpOrigin::DerivedEdited)
+    );
     let mut stale_hp = edit(&side_saved);
     stale_hp.max_hp = Some(90);
     stale_hp.current_hp = Some(90);
@@ -876,18 +827,32 @@ fn quantity_failure_rolls_back_every_insert_and_encounter_touch()
         "CREATE TRIGGER reject_quantity BEFORE INSERT ON encounter_participants WHEN NEW.display_name='Reject'
          BEGIN SELECT RAISE(ABORT,'injected quantity failure'); END;",
     )?;
+    let batch = || {
+        vec![
+            creature("First", Some(20), 6),
+            creature("Reject", Some(10), 6),
+        ]
+    };
+    let (error, statements) =
+        crate::test_support::trace_statements(&mut store.connection()?, |connection| {
+            let tx = connection.transaction()?;
+            let error = EncountersWrite::from_connection(&tx, 1)
+                .add_participants("test", batch())
+                .unwrap_err();
+            tx.commit()?;
+            Ok(error)
+        })?;
+    // Participant insertion retries SQLite constraint errors as key collisions.
     assert!(
-        store
-            .encounters()
-            .add_participants(
-                "test",
-                vec![
-                    creature("First", Some(20), 6),
-                    creature("Reject", Some(10), 6),
-                ]
-            )
-            .is_err()
+        statements
+            .iter()
+            .any(|sql| sql.contains("injected quantity failure")),
+        "{statements:?}"
     );
+    assert!(matches!(
+        error,
+        crate::LocalStateError::ParticipantKeyAllocationFailed
+    ));
     assert_eq!(
         store.encounters().get_with_participants("test")?.unwrap(),
         before
@@ -895,15 +860,17 @@ fn quantity_failure_rolls_back_every_insert_and_encounter_touch()
     store
         .connection()?
         .execute_batch("DROP TRIGGER reject_quantity;")?;
-    let added = store.encounters().add_participants(
-        "test",
-        vec![
-            creature("First", Some(20), 6),
-            creature("Second", Some(10), 6),
-        ],
-    )?;
+    let added = store.encounters().add_participants("test", batch())?;
     assert_eq!(added.len(), 2);
     assert_eq!(added[1].position, 2);
+    assert_eq!(
+        store
+            .encounters()
+            .get_with_participants("test")?
+            .unwrap()
+            .participants,
+        added
+    );
     Ok(())
 }
 
@@ -951,11 +918,12 @@ fn failed_replacement_turn_rolls_back_removal_conditions_and_order()
             round_number: snapshot.encounter.round_number,
         })
     };
-    assert!(
+    assert_trigger(
         store
             .encounters()
             .remove_participant_and_select_turn("test", &rows[0].participant_key, choose)
-            .is_err()
+            .unwrap_err(),
+        "injected turn failure",
     );
     assert_eq!(
         store.encounters().get_with_participants("test")?.unwrap(),
@@ -1197,11 +1165,22 @@ fn aggregate_reads_keep_encounter_and_participant_rows_in_one_snapshot()
         );
     }
     handle.join().expect("writer panicked")?;
+    let last = store.encounters().get_with_participants("test")?.unwrap();
+    assert_eq!(last.encounter.name, "99");
+    assert_eq!(last.participants[0].display_name, "99");
     Ok(())
 }
 
+#[track_caller]
+fn assert_constraint(error: crate::LocalStateError) {
+    assert!(
+        matches!(&error, crate::LocalStateError::Database(db) if db.sqlite_error_code() == Some(rusqlite::ErrorCode::ConstraintViolation)),
+        "{error}"
+    );
+}
+
 fn fixture(name: &str) -> crate::LocalStateResult<TestStore> {
-    let store = TestStore::open(temp_path(name))?;
+    let store = TestStore::temporary(name)?;
     store.encounters().create(NewEncounter {
         tags: vec![],
         slug: "test".into(),
@@ -1251,17 +1230,6 @@ fn creature(name: &str, initiative: Option<i64>, hp: i64) -> AddEncounterPartici
         temporary_hp: 0,
         note: None,
     }
-}
-
-fn temp_path(name: &str) -> PathBuf {
-    let mut path = std::env::temp_dir();
-    path.push(format!(
-        "atlas-local-state-{name}-{}-{}.sqlite",
-        std::process::id(),
-        OffsetDateTime::now_utc().unix_timestamp_nanos()
-    ));
-    let _ = fs::remove_file(&path);
-    path
 }
 
 #[test]
@@ -1444,7 +1412,7 @@ fn failed_start_resource_write_rolls_back_turn_condition_changes_and_receipts()
             },
         )
     };
-    assert!(advance().is_err());
+    assert_trigger(advance().unwrap_err(), "resource failure");
     assert_eq!(
         store.encounters().get_with_participants("test")?.unwrap(),
         before
@@ -1517,7 +1485,7 @@ fn failed_turn_write_rolls_back_duration_and_revision() -> Result<(), Box<dyn st
         })?;
     let before = store.encounters().get_with_participants("test")?.unwrap();
     store.connection()?.execute_batch("CREATE TRIGGER reject_turn BEFORE UPDATE ON encounters BEGIN SELECT RAISE(ABORT,'injected turn failure'); END;")?;
-    assert!(
+    assert_trigger(
         store
             .encounters()
             .advance_turn_once(
@@ -1540,9 +1508,10 @@ fn failed_turn_write_rolls_back_duration_and_revision() -> Result<(), Box<dyn st
                         },
                         true,
                     ))
-                }
+                },
             )
-            .is_err()
+            .unwrap_err(),
+        "injected turn failure",
     );
     assert_eq!(
         store.encounters().get_with_participants("test")?.unwrap(),
@@ -1635,8 +1604,7 @@ fn condition_update_checks_encounter_revision_inside_write_transaction()
 #[test]
 fn spell_resource_writes_roll_back_and_survive_reopening() -> Result<(), Box<dyn std::error::Error>>
 {
-    let path = temp_path("spell-resources");
-    let store = TestStore::open(&path)?;
+    let store = TestStore::temporary("spell-resources")?;
     let encounters = store.encounters();
     encounters.create(NewEncounter {
         tags: vec![],
@@ -1667,33 +1635,33 @@ fn spell_resource_writes_roll_back_and_survive_reopening() -> Result<(), Box<dyn
     assert_eq!(after.participants[0].current_hp, participant.current_hp);
     assert_eq!(after.encounter.revision, initial.encounter.revision + 1);
     resources[0].remaining = 4;
-    assert!(
+    assert_constraint(
         encounters
             .replace_spell_resources(
                 &participant.participant_key,
                 after.participants[0].revision,
-                &resources
+                &resources,
             )
-            .is_err()
+            .unwrap_err(),
     );
-    let reopened = TestStore::open(&path)?
+    let reopened = store
+        .reopen()?
         .encounters()
         .get_with_participants("casting")?
         .unwrap();
-    assert_eq!(reopened.participants[0].spell_resources[0].remaining, 2);
+    assert_eq!(reopened, after);
     assert_eq!(
-        reopened.participants[0].revision,
-        after.participants[0].revision
+        reopened.participants[0].spell_resources[0].undo_remaining,
+        Some(3)
     );
-    assert_eq!(reopened.encounter.revision, after.encounter.revision);
+    assert_eq!(reopened.participants[0].spell_resources[0].remaining, 2);
     Ok(())
 }
 
 #[test]
 fn spell_expenditure_marker_survives_reopen_and_rejects_stale_restore()
 -> Result<(), Box<dyn std::error::Error>> {
-    let path = temp_path("spell-markers");
-    let store = TestStore::open(&path)?;
+    let store = TestStore::temporary("spell-markers")?;
     store.encounters().create(NewEncounter {
         tags: vec![],
         slug: "markers".into(),
@@ -1710,22 +1678,27 @@ fn spell_expenditure_marker_survives_reopen_and_rejects_stale_restore()
         "spell",
         true,
     )?;
-    let reopened = TestStore::open(&path)?;
+    let reopened = store.reopen()?;
     let marked = reopened
         .encounters()
         .get_with_participants("markers")?
         .unwrap();
     assert_eq!(marked.participants[0].expended_spells, vec!["spell"]);
-    assert!(
+    assert!(matches!(
+        reopened.encounters().set_spell_expended(
+            &participant.participant_key,
+            participant.revision,
+            "spell",
+            false
+        ),
+        Err(crate::LocalStateError::StaleParticipantRevision { .. })
+    ));
+    assert_eq!(
         reopened
             .encounters()
-            .set_spell_expended(
-                &participant.participant_key,
-                participant.revision,
-                "spell",
-                false
-            )
-            .is_err()
+            .get_with_participants("markers")?
+            .unwrap(),
+        marked
     );
     reopened.encounters().set_spell_expended(
         &participant.participant_key,
@@ -1778,7 +1751,7 @@ fn caught_resource_replacement_error_cannot_commit_partial_replacement()
             },
         ],
     );
-    assert!(result.is_err());
+    assert_constraint(result.unwrap_err());
     tx.commit()?;
     assert_eq!(
         store.encounters().get_with_participants("test")?.unwrap(),
@@ -1804,7 +1777,7 @@ fn caught_batch_add_error_cannot_commit_earlier_participants_or_identities()
     tx.execute("INSERT INTO principals VALUES(2,'retained','Retained')", [])?;
     let result = EncountersWrite::from_connection(&tx, 1)
         .add_participants("test", vec![creature("Good", None, 20), bad]);
-    assert!(result.is_err());
+    assert_constraint(result.unwrap_err());
     tx.commit()?;
     assert_eq!(
         store.encounters().get_with_participants("test")?.unwrap(),
@@ -1863,7 +1836,7 @@ fn caught_second_participant_update_failure_cannot_commit_partial_initiative()
             })
             .collect::<Vec<_>>(),
     );
-    assert!(result.is_err());
+    assert_trigger(result.unwrap_err(), "initiative update rejected");
     tx.commit()?;
     assert_eq!(
         store.encounters().get_with_participants("test")?.unwrap(),
@@ -1914,6 +1887,12 @@ fn condition_scope_restrictions_and_override_survive_independent_sources()
     let rows = &snapshot.participants[0].conditions;
     assert_eq!(rows.len(), 2);
     assert_ne!(rows[0].condition_id, rows[1].condition_id);
+    let mut sources = rows
+        .iter()
+        .map(|row| row.source_participant_key.as_ref())
+        .collect::<Vec<_>>();
+    sources.sort();
+    assert_eq!(sources, [None, Some(opponent)]);
     for row in rows {
         assert_eq!(row.scope, scope);
         assert_eq!(row.extra_action, extra_action);
@@ -1964,11 +1943,19 @@ fn stale_condition_context_edit_keeps_saved_restriction() -> Result<(), Box<dyn 
         note: None,
     };
     store.encounters().update_condition(request.clone())?;
-    assert!(matches!(
-        store.encounters().update_condition(request),
-        Err(crate::LocalStateError::StaleEncounterRevision { .. })
-    ));
+    let stale = UpdateEncounterParticipantCondition {
+        extra_action: ConditionExtraAction::Unspecified,
+        immunity_override: false,
+        ..request.clone()
+    };
+    for edit in [request, stale] {
+        assert!(matches!(
+            store.encounters().update_condition(edit),
+            Err(crate::LocalStateError::StaleEncounterRevision { .. })
+        ));
+    }
     let snapshot = store.encounters().get_with_participants("test")?.unwrap();
+    assert!(snapshot.participants[0].conditions[0].immunity_override);
     assert_eq!(
         snapshot.participants[0].conditions[0].extra_action,
         ConditionExtraAction::Unrestricted
@@ -2037,18 +2024,16 @@ fn condition_event_retries_recover_before_stale_guard_and_do_not_repeat_hp_loss(
     let saved = store.encounters().get_with_participants(key)?.unwrap();
     assert_eq!(saved.participants[0].current_hp, Some(17));
     assert_eq!(saved.participants[0].conditions.len(), 1);
-    assert!(
-        store
-            .encounters()
-            .apply_condition_event(
-                key,
-                "request-one",
-                &serde_json::json!({"apply":"different"}),
-                saved.encounter.revision,
-                Default::default()
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        store.encounters().apply_condition_event(
+            key,
+            "request-one",
+            &serde_json::json!({"apply":"different"}),
+            saved.encounter.revision,
+            Default::default()
+        ),
+        Err(crate::LocalStateError::InvalidRollRequest(_))
+    ));
     assert!(matches!(
         store.encounters().apply_condition_event(
             key,
@@ -2081,18 +2066,18 @@ fn invalid_later_condition_change_rolls_back_prior_change_and_receipt()
         ],
         ..Default::default()
     };
-    assert!(
-        store
-            .encounters()
-            .apply_condition_event(
-                key,
-                "bad-batch",
-                &intent,
-                snapshot.encounter.revision,
-                changes
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        store.encounters().apply_condition_event(
+            key,
+            "bad-batch",
+            &intent,
+            snapshot.encounter.revision,
+            changes
+        ),
+        Err(crate::LocalStateError::InvalidRollRequest(
+            "condition no longer exists"
+        ))
+    ));
     assert_eq!(
         store.encounters().get_with_participants(key)?.unwrap(),
         snapshot
@@ -2148,16 +2133,17 @@ fn consumed_application_claim_and_stock_roll_back_when_receipt_fails()
     let mut connection = store.connection()?;
     let transaction = connection.transaction()?;
     let domain = EncountersWrite::from_connection(&transaction, 1);
-    assert!(
+    assert_trigger(
         domain
             .apply_condition_event(
                 key,
                 "consume",
                 &intent,
                 before.encounter.revision,
-                changes.clone()
+                changes.clone(),
             )
-            .is_err()
+            .unwrap_err(),
+        "receipt failure",
     );
     transaction.commit()?;
     assert_eq!(
@@ -2198,7 +2184,7 @@ fn consumed_application_claim_and_stock_roll_back_when_receipt_fails()
             .regular_remaining,
         2
     );
-    let reopened = TestStore::open(store.path())?;
+    let reopened = store.reopen()?;
     assert_eq!(
         reopened.encounters().apply_condition_event(
             key,
@@ -2286,7 +2272,12 @@ fn independent_applications_survive_and_removed_application_cannot_replay()
     }
     let snapshot = store.encounters().get_with_participants(&key)?.unwrap();
     assert_eq!(snapshot.participants[0].conditions.len(), 2);
-    let removed = snapshot.participants[0].conditions[0].condition_id;
+    let removed = snapshot.participants[0]
+        .conditions
+        .iter()
+        .find(|condition| condition.origin.as_ref().unwrap().application_id == "application-a")
+        .unwrap()
+        .condition_id;
     store.encounters().apply_condition_event(
         &key,
         "remove",
@@ -2301,33 +2292,30 @@ fn independent_applications_survive_and_removed_application_cannot_replay()
         },
     )?;
     let revision = store.encounters().get(&key)?.unwrap().revision;
-    assert!(
-        store
-            .encounters()
-            .apply_condition_event(
-                &key,
-                "new-request-same-application",
-                &serde_json::json!({"application":"application-a"}),
-                revision,
-                PreparedConditionEvent {
-                    condition_changes: vec![ConditionEventChange::Add(event_condition(
-                        &participant.participant_key,
-                        "application-a"
-                    ))],
-                    ..Default::default()
-                }
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        store.encounters().apply_condition_event(
+            &key,
+            "new-request-same-application",
+            &serde_json::json!({"application":"application-a"}),
+            revision,
+            PreparedConditionEvent {
+                condition_changes: vec![ConditionEventChange::Add(event_condition(
+                    &participant.participant_key,
+                    "application-a"
+                ))],
+                ..Default::default()
+            }
+        ),
+        Err(crate::LocalStateError::InvalidRollRequest(
+            "condition application was already committed"
+        ))
+    ));
+    let saved = store.encounters().get_with_participants(&key)?.unwrap();
+    let conditions = &saved.participants[0].conditions;
+    assert_eq!(conditions.len(), 1);
     assert_eq!(
-        store
-            .encounters()
-            .get_with_participants(&key)?
-            .unwrap()
-            .participants[0]
-            .conditions
-            .len(),
-        1
+        conditions[0].origin.as_ref().unwrap().application_id,
+        "application-b"
     );
     Ok(())
 }
@@ -2408,23 +2396,24 @@ fn failed_boundary_evaluation_does_not_consume_claim() -> Result<(), Box<dyn std
     let mut connection = store.connection()?;
     let tx = connection.transaction()?;
     let domain = EncountersWrite::from_connection(&tx, 1);
-    assert!(
-        domain
-            .apply_condition_event_with_claims(
-                key,
-                "failed-boundary",
-                &serde_json::json!({"boundary":true}),
-                snapshot.encounter.revision,
-                crate::ConditionEventBoundary {
-                    claims: std::slice::from_ref(&claim),
-                    outgoing_boundary_key: None
-                },
-                || Err(crate::LocalStateError::InvalidRollRequest(
-                    "evaluation failed"
-                ))
-            )
-            .is_err()
-    );
+    assert!(matches!(
+        domain.apply_condition_event_with_claims(
+            key,
+            "failed-boundary",
+            &serde_json::json!({"boundary":true}),
+            snapshot.encounter.revision,
+            crate::ConditionEventBoundary {
+                claims: std::slice::from_ref(&claim),
+                outgoing_boundary_key: None
+            },
+            || Err(crate::LocalStateError::InvalidRollRequest(
+                "evaluation failed"
+            ))
+        ),
+        Err(crate::LocalStateError::InvalidRollRequest(
+            "evaluation failed"
+        ))
+    ));
     assert!(!domain.boundary_claimed(key, &claim)?);
     assert_eq!(
         domain.get(key)?.unwrap().revision,
@@ -2452,6 +2441,13 @@ fn difficulty_reference_is_guarded_persistent_and_does_not_overwrite_encounter_m
     tx.commit()?;
     assert_eq!(saved.name, initial.name);
     assert_eq!(saved.revision, initial.revision + 1);
+    assert_eq!(
+        saved.difficulty_reference,
+        EncounterDifficultyReference {
+            party_level: Some(5),
+            party_size: Some(4)
+        }
+    );
     assert_eq!(
         store
             .encounters()
@@ -2546,11 +2542,12 @@ fn authored_ability_state_is_participant_owned_persistent_and_retry_safe()
         changes,
     )?;
     assert_eq!(receipt, retry);
-    let reopened = TestStore::open(store.path())?;
+    let reopened = store.reopen()?;
     let saved = reopened
         .encounters()
         .get_with_participants("test")?
         .unwrap();
+    assert_eq!(saved.participants.len(), 2);
     let first = saved
         .participants
         .iter()
@@ -2599,22 +2596,29 @@ fn failed_receipt_rolls_back_ability_state_and_participant_revision()
         }],
         ..Default::default()
     };
+    let key = &snapshot.encounter.encounter_key;
+    let intent = serde_json::json!({"active":true});
+    let error = store
+        .encounters()
+        .apply_condition_event(
+            key,
+            "failed-ability",
+            &intent,
+            snapshot.encounter.revision,
+            changes,
+        )
+        .unwrap_err();
+    assert_trigger(error, "reject receipt");
+    assert_eq!(
+        store.encounters().get_with_participants(key)?.unwrap(),
+        snapshot
+    );
     assert!(
         store
             .encounters()
-            .apply_condition_event(
-                "test",
-                "failed-ability",
-                &serde_json::json!({"active":true}),
-                snapshot.encounter.revision,
-                changes
-            )
-            .is_err()
+            .condition_event_receipt(key, "failed-ability", &intent)?
+            .is_none()
     );
-    let saved = store.encounters().get_with_participants("test")?.unwrap();
-    assert_eq!(saved.encounter.revision, snapshot.encounter.revision);
-    assert_eq!(saved.participants[0].revision, participant.revision);
-    assert!(saved.participants[0].ability_states.is_empty());
     Ok(())
 }
 
@@ -2869,7 +2873,7 @@ fn recovery_failure_rolls_back_all_participants() -> crate::LocalStateResult<()>
         remaining: 2,
         undo_remaining: None,
     });
-    assert!(
+    assert_constraint(
         domain
             .apply_recovery(ApplyEncounterRecovery {
                 encounter_key: &before.encounter.encounter_key,
@@ -2879,7 +2883,7 @@ fn recovery_failure_rolls_back_all_participants() -> crate::LocalStateResult<()>
                 end_turn: true,
                 replacements: &[(one.participant_key, a), (two.participant_key, b)],
             })
-            .is_err()
+            .unwrap_err(),
     );
     // The caller may still commit unrelated work after the domain savepoint fails.
     tx.commit()?;
