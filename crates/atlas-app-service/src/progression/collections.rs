@@ -753,6 +753,9 @@ pub(super) fn read(
             );
             node.visit_scope.clone_from(&request.visit_scope);
             node.spell_search = None;
+            // Limit the downstream spells, but retain the distinct upstream
+            // offers that Graph uses to compare providers of this collection.
+            let sources = visit.sources(reader, 0, false)?;
             let Result::SpellPaths { options, total, .. } =
                 spell_search::paths(reader, visit, 0, spell_search::Display::Count)?
             else {
@@ -762,10 +765,7 @@ pub(super) fn read(
             Result::ChoiceOverview {
                 node: Box::new(node),
                 active: Some(active),
-                sources: ProgressionChoiceSourcesView {
-                    entries: vec![],
-                    next_offset: None,
-                },
+                sources,
                 options: Some(options),
             }
         }

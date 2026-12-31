@@ -230,10 +230,16 @@ test("a spell offer opens scoped Search and the graph shows only onward paths", 
     inspector
       .getByRole("region", { name: "Compare paths" })
       .getByRole("button", {
-        name: /^Compare Basic Wizard Spellcasting and Arcane spells/,
+        name: /^Compare Basic Wizard Spellcasting and Each time you gain a spell slot of a new rank/,
       })
       .first(),
   ).toBeVisible();
+  // The active provider and comparisons are upstream. Only the six
+  // cantrips with named prerequisites are drawable downstream.
+  await expect(inspector.getByRole("link", { name: "Search 50 spells" })).toBeVisible();
+  const menu = await openQuick(page);
+  await expect(menu.getByRole("button", { name: "Add 6 for Offers" })).toBeVisible();
+  await expect(menu.getByText("Shield", { exact: true })).toBeVisible();
   const provider = await quickEntry(page, "Wizard Dedication");
   await expect(provider).toContainText(rule);
   await drawGraph(page, "Wizard Dedication");
