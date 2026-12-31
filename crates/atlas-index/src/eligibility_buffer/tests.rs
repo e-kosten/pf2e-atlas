@@ -235,17 +235,16 @@ fn unwind_drops_partial_growth_and_drop_releases_every_accounted_byte() {
     let mut store = EligibilityStore::with_limits(limits());
     let probe = store.accounting_probe();
     let base = probe.live();
-    assert!(
-        catch_unwind(AssertUnwindSafe(|| {
-            let _ = store.get_or_try_insert::<_, IndexError>(&0u8, |writer| {
-                for id in 0..100 {
-                    assert!(writer.push_id(id));
-                }
-                panic!("population unwound")
-            });
-        }))
-        .is_err()
-    );
+    let panic = catch_unwind(AssertUnwindSafe(|| {
+        let _ = store.get_or_try_insert::<_, IndexError>(&0u8, |writer| {
+            for id in 0..100 {
+                assert!(writer.push_id(id));
+            }
+            panic!("population unwound")
+        });
+    }))
+    .expect_err("population must unwind after all 100 IDs");
+    assert_eq!(panic.downcast_ref::<&str>(), Some(&"population unwound"));
     assert_eq!(probe.live(), base);
     assert_eq!(store.stats().ready, 0);
     assert!(probe.peak() > base);

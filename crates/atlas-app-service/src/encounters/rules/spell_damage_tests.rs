@@ -1,47 +1,10 @@
-use super::super::conditions::{ConditionRule, modeled_condition_by_rule};
+use super::super::conditions::ConditionRule;
+use super::numerical_tests::{condition, participant};
 use crate::presentation::spell_context::{RankContext, SpellRank, SpellResolution};
-use atlas_local_state::*;
+use atlas_local_state::ParticipantVariant;
 use atlas_record::source_record::{ItemSourceView, SourceNodeView};
 use serde_json::json;
-fn participant() -> EncounterParticipant {
-    EncounterParticipant {
-        manual_trackers: vec![],
-        adjustments: vec![],
-        ability_states: vec![],
-        turn_resources: None,
-        level_override: None,
-        base_death_threshold: 4,
-        persistent_precedence: vec![],
-        track_dying: false,
-        mortality: Default::default(),
-        spell_resources: vec![],
-        expended_spells: vec![],
-        revision: 0,
-        hp_origin: ParticipantHpOrigin::Explicit,
-        variant_origin: ParticipantVariantOrigin::Explicit,
-        participant_key: "p".into(),
-        record_key: None,
-        participant_kind: ParticipantKind::Creature,
-        participant_variant: ParticipantVariant::Normal,
-        position: 0,
-        display_name: "Creature".into(),
-        record_title_snapshot: None,
-        record_kind_snapshot: None,
-        side: ParticipantSide::Enemy,
-        initiative: None,
-        initiative_order: 0,
-        max_hp: Some(60),
-        current_hp: Some(37),
-        temporary_hp: 0,
-        defeated: false,
-        hazard_disabled: false,
-        hidden: false,
-        note: None,
-        created_at: String::new(),
-        updated_at: String::new(),
-        conditions: vec![],
-    }
-}
+
 fn source(
     apply_mod: serde_json::Value,
     formula: &str,
@@ -62,23 +25,9 @@ fn spell_ability_and_variant_apply_without_enfeebled_damage_penalty() {
     let baseline = super::authored_stat_baseline(&source, "fixture", None).unwrap();
     let mut participant = participant();
     participant.participant_variant = ParticipantVariant::Elite;
-    let definition = modeled_condition_by_rule(ConditionRule::Enfeebled).unwrap();
-    participant.conditions.push(EncounterParticipantCondition {
-        condition_id: 1,
-        condition_key: Some(definition.condition_ref.into()),
-        name: definition.name.into(),
-        value: Some(2),
-        source_participant_key: None,
-        scope: Default::default(),
-        extra_action: Default::default(),
-        immunity_override: false,
-        parameters: Default::default(),
-        origin: None,
-        duration: None,
-        note: None,
-        created_at: String::new(),
-        updated_at: String::new(),
-    });
+    participant
+        .conditions
+        .push(condition(1, ConditionRule::Enfeebled, Some(2)));
     let projected = super::project_participant(&participant, &baseline, true, &[]);
     let damage = &projected
         .activities
@@ -95,9 +44,12 @@ fn spell_ability_and_variant_apply_without_enfeebled_damage_penalty() {
 }
 #[test]
 fn missing_ability_or_unsupported_formula_never_produces_partial_total() {
-    for source in [
-        source(json!(true), "1d6", None),
-        source(json!(true), "@actor.level+1d6", Some(5)),
+    for (source, reason) in [
+        (source(json!(true), "1d6", None), "Spellcasting ability"),
+        (
+            source(json!(true), "@actor.level+1d6", Some(5)),
+            "damage formula",
+        ),
     ] {
         let baseline = super::authored_stat_baseline(&source, "fixture", None).unwrap();
         let projected = super::project_participant(&participant(), &baseline, true, &[]);
@@ -107,7 +59,13 @@ fn missing_ability_or_unsupported_formula_never_produces_partial_total() {
             .find(|activity| activity.label == "Bolt")
             .unwrap()
             .damage[0];
-        assert!(damage.unavailable_reason.is_some());
+        assert!(
+            damage
+                .unavailable_reason
+                .as_deref()
+                .unwrap()
+                .contains(reason)
+        );
         assert!(damage.adjusted_formula.is_none());
     }
 }
@@ -188,6 +146,8 @@ fn mixed_spell_damage_adjusts_after_heightening_and_preserves_healing_only() {
             DamageEffectKindView::Healing
         );
         assert_eq!(projected.damage[1].adjusted_formula, None);
+        assert_eq!(projected.damage[1].formula, "1d6");
+        assert_eq!(projected.damage[1].unavailable_reason, None);
     }
 }
 
@@ -218,19 +178,19 @@ fn invalid_selected_rank_is_rejected_before_projecting_a_base_spell() {
 
 #[test]
 fn stupefied_changes_linked_checks_and_dcs_without_changing_untyped_damage() {
-    for (ability, known) in [
-        (None, true),
-        (Some(json!({})), true),
-        (Some(json!({"value":"cha"})), true),
-        (Some(json!({"value":"int"})), true),
-        (Some(json!({"value":""})), true),
-        (Some(json!({"value":"invalid"})), false),
-        (Some(json!({"value":null})), false),
-        (Some(json!(null)), false),
+    for (ability, expected_damage) in [
+        (None, Some("(1d6)+5")),
+        (Some(json!({})), Some("(1d6)+5")),
+        (Some(json!({"value":"cha"})), Some("(1d6)+5")),
+        (Some(json!({"value":"int"})), Some("(1d6)+3")),
+        (Some(json!({"value":""})), Some("(1d6)+5")),
+        (Some(json!({"value":"invalid"})), None),
+        (Some(json!({"value":null})), None),
+        (Some(json!(null)), None),
     ] {
         let mut caster = json!({
             "_id":"aaaaaaaaaaaaaaaa", "type":"npc", "name":"Mental caster",
-            "system":{"details":{"level":{"value":4}},"attributes":{"adjustment":null},"abilities":{"cha":{"mod":5},"int":{"mod":5}}},
+            "system":{"details":{"level":{"value":4}},"attributes":{"adjustment":null},"abilities":{"cha":{"mod":5},"int":{"mod":3}}},
             "items":[
                 {"_id":"bbbbbbbbbbbbbbbb","type":"spellcastingEntry","name":"Magic","system":{"spelldc":{"value":12,"dc":22}}},
                 {"_id":"cccccccccccccccc","type":"spell","name":"Bolt","system":{"level":{"value":1},"location":{"value":"bbbbbbbbbbbbbbbb"},"traits":{"value":["attack"]},"ritual":null,"damage":{"first":{"formula":"1d6","applyMod":true,"type":"fire","kinds":["damage"],"category":null}}}}
@@ -242,14 +202,10 @@ fn stupefied_changes_linked_checks_and_dcs_without_changing_untyped_damage() {
         let source = atlas_search::test_support::record("actors", "Actor", caster).record;
         let mut baseline = super::authored_stat_baseline(&source, "fixture", None).unwrap();
         let mut p = participant();
-        p.conditions = vec![super::numerical_tests::condition(
-            1,
-            ConditionRule::Stupefied,
-            Some(2),
-        )];
+        p.conditions = vec![condition(1, ConditionRule::Stupefied, Some(2))];
         let projected = super::project_participant(&p, &baseline, true, &[]);
         for activity in &projected.activities {
-            if known {
+            if expected_damage.is_some() {
                 assert!(activity.attack_unavailable.is_empty());
                 assert!(activity.dc_unavailable.is_empty());
                 assert_eq!(activity.rolls[0].adjusted_value.as_i64(), Some(10));
@@ -268,21 +224,21 @@ fn stupefied_changes_linked_checks_and_dcs_without_changing_untyped_damage() {
             }
         }
         let damage = &projected.activities[1].damage[0];
+        assert_eq!(damage.adjusted_formula.as_deref(), expected_damage);
         assert_eq!(
-            damage.adjusted_formula.as_deref(),
-            known.then_some("(1d6)+5")
+            damage.unavailable_reason.is_none(),
+            expected_damage.is_some()
         );
-        assert_eq!(damage.unavailable_reason.is_none(), known);
 
         p.conditions.clear();
         baseline.source_conditions =
             super::numerical_tests::uncertain_source(ConditionRule::Stupefied, Some(2));
         let projected = super::project_participant(&p, &baseline, true, &[]);
         let damage = &projected.activities[1].damage[0];
+        assert_eq!(damage.adjusted_formula.as_deref(), expected_damage);
         assert_eq!(
-            damage.adjusted_formula.as_deref(),
-            known.then_some("(1d6)+5")
+            damage.unavailable_reason.is_none(),
+            expected_damage.is_some()
         );
-        assert_eq!(damage.unavailable_reason.is_none(), known);
     }
 }

@@ -213,74 +213,58 @@ pub(super) fn fixture_with_description(semantic: bool, description: &str) -> Ind
     let hash = input.context.preparation_sha256().unwrap();
     for (i, r) in input.records.iter_mut().enumerate() {
         r.preparation_context_hash = hash.clone();
-        if i == 3 {
+        if !semantic || i == 3 {
             continue;
         }
         let name = ["Dragon Guard", "Dragon Staff", "Dragon Spell"][i];
-        input.lexical_units.push(SourceLexicalUnitInput {
+        let mut vector = vec![0.0; 768];
+        vector[i] = 1.0;
+        input.semantic_units.push(SourceSemanticUnitInput {
+            profile_id: atlas_domain::SearchProfileId::new("bge-base"),
             record: r.record.key().clone(),
             owners: vec![],
             field: None,
-            address: None,
-            kind: SourceLexicalUnitKind::RootName,
-            identity_terms: name.into(),
-            alias_terms: String::new(),
-            structured_terms: String::new(),
-            definition_terms: String::new(),
+            address: SourcePassageAddress::Identity {},
+            chunk_ordinal: 0,
+            input_token_count: 8,
+            input_hash: crate::codec::sha256(name.as_bytes()),
+            vector,
         });
-        if semantic {
-            let mut vector = vec![0.0; 768];
-            vector[i] = 1.0;
-            input.semantic_units.push(SourceSemanticUnitInput {
-                profile_id: atlas_domain::SearchProfileId::new("bge-base"),
-                record: r.record.key().clone(),
-                owners: vec![],
-                field: None,
-                address: SourcePassageAddress::Identity {},
-                chunk_ordinal: 0,
-                input_token_count: 8,
-                input_hash: crate::codec::sha256(name.as_bytes()),
-                vector,
-            });
-        }
     }
-    for r in &input.records {
-        let selection = atlas_record::source_record::select_record_search(
-            &r.record,
-            &r.content,
-            audience(),
-            "Fixture",
-            &std::collections::BTreeMap::new(),
-        )
-        .unwrap();
-        for field in &selection.fields {
-            for section in &field.sections {
-                let range = atlas_domain::SourceByteRange {
-                    start: 0,
-                    end: section.text.len(),
-                };
-                let address = if let Some(hash) = &field.prepared_html_sha256 {
-                    SourcePassageAddress::HtmlSection {
-                        prepared_html_sha256: hash.clone(),
-                        canonical_text_sha256: crate::codec::sha256(section.text.as_bytes()),
-                        selection_version: SOURCE_CONTENT_SELECTION_VERSION.into(),
-                        section_ordinal: section.section_ordinal,
-                        label: section.label.clone(),
-                        chunk_bytes: range,
-                    }
-                } else {
-                    SourcePassageAddress::PlainSection {
-                        source_text_sha256: crate::codec::sha256(section.text.as_bytes()),
-                        selection_version: SOURCE_CONTENT_SELECTION_VERSION.into(),
-                        section_ordinal: section.section_ordinal,
-                        label: section.label.clone(),
-                        chunk_bytes: range,
-                    }
-                };
-                if section.is_lexical_definition() {
-                    input.lexical_units.push(SourceLexicalUnitInput{record:r.record.key().clone(),owners:field.locator.owners.clone(),field:Some(field.locator.field.clone()),address:Some(address.clone()),kind:match section.kind{atlas_record::source_record::SourceSelectedSectionKind::Heading=>SourceLexicalUnitKind::Heading,atlas_record::source_record::SourceSelectedSectionKind::DefinitionLabel=>SourceLexicalUnitKind::DefinitionLabel,_=>unreachable!()},identity_terms:selection.identity_required.clone(),alias_terms:String::new(),structured_terms:String::new(),definition_terms:section.label.clone().unwrap()});
-                }
-                if semantic {
+    if semantic {
+        for r in &input.records {
+            let selection = atlas_record::source_record::select_record_search(
+                &r.record,
+                &r.content,
+                audience(),
+                "Fixture",
+                &std::collections::BTreeMap::new(),
+            )
+            .unwrap();
+            for field in &selection.fields {
+                for section in &field.sections {
+                    let range = atlas_domain::SourceByteRange {
+                        start: 0,
+                        end: section.text.len(),
+                    };
+                    let address = if let Some(hash) = &field.prepared_html_sha256 {
+                        SourcePassageAddress::HtmlSection {
+                            prepared_html_sha256: hash.clone(),
+                            canonical_text_sha256: crate::codec::sha256(section.text.as_bytes()),
+                            selection_version: SOURCE_CONTENT_SELECTION_VERSION.into(),
+                            section_ordinal: section.section_ordinal,
+                            label: section.label.clone(),
+                            chunk_bytes: range,
+                        }
+                    } else {
+                        SourcePassageAddress::PlainSection {
+                            source_text_sha256: crate::codec::sha256(section.text.as_bytes()),
+                            selection_version: SOURCE_CONTENT_SELECTION_VERSION.into(),
+                            section_ordinal: section.section_ordinal,
+                            label: section.label.clone(),
+                            chunk_bytes: range,
+                        }
+                    };
                     input.semantic_units.push(SourceSemanticUnitInput {
                         profile_id: atlas_domain::SearchProfileId::new("bge-base"),
                         record: r.record.key().clone(),
