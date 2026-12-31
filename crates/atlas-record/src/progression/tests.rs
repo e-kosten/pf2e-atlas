@@ -1144,39 +1144,49 @@ fn class_choice_abstains_for_ambiguous_excluded_and_reviewed_names() {
     ));
 }
 
+fn assert_unresolved(result: &ProgressionRecord, expected: &[&str]) {
+    let texts = result
+        .requirements
+        .iter()
+        .map(|clause| {
+            let EntryCondition::Test(EntryTest::Unresolved { text }) = &clause.expression else {
+                panic!("expected unresolved prerequisite, got {clause:?}");
+            };
+            text.as_str()
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(texts, expected);
+    assert!(result.record_targets().is_empty());
+}
+
 #[test]
 fn class_choice_requires_the_correct_owner_and_a_complete_list_of_matching_options() {
     let life = class_option("LifeOption000001", "Life", "oracle", "oracle-mystery");
     let wrong_class = class_option("WrongClass000001", "Tempest", "druid", "oracle-mystery");
     let wrong_tag = class_option("WrongTagOption01", "Tempest", "oracle", "druid-order");
-    let wrong_category = feat("classfeatures", "WrongKindOpt0001", "Tempest", &[]);
+    let wrong_category = record(
+        "classfeatures",
+        json!({
+            "_id":"WrongKindOpt0001","type":"feat","name":"Tempest",
+            "system":{"category":"class","traits":{"value":["oracle"],"otherTags":["oracle-mystery"]}}
+        }),
+    );
     let mut index = ProgressionIndex::new().unwrap();
     for target in [&life, &wrong_class, &wrong_tag, &wrong_category] {
         index.insert(target, "feature.json");
     }
     let resolver = SourceReferenceIndex::default();
-    let wrong_owner = class_feat("druid", &["life mystery", "any oracle mystery"]);
-    let oracle = class_feat(
-        "oracle",
-        &[
-            "life or tempest mystery",
-            "life or life mystery",
-            "life and tempest mystery",
-            "life or bones, and cosmos mystery",
-            "flame stone storm or wave order",
-        ],
-    );
-    for owner in [&wrong_owner, &oracle] {
-        let result = progression(owner, &index, &resolver).unwrap();
-        for clause in result.requirements {
-            assert!(
-                matches!(
-                    clause.expression,
-                    EntryCondition::Test(EntryTest::Unresolved { .. })
-                ),
-                "{clause:?}"
-            );
-        }
+    let druid = ["life mystery", "any oracle mystery"];
+    let oracle = [
+        "life or tempest mystery",
+        "life or life mystery",
+        "life and tempest mystery",
+        "life or bones, and cosmos mystery",
+        "flame stone storm or wave order",
+    ];
+    for (class, clauses) in [("druid", &druid[..]), ("oracle", &oracle[..])] {
+        let result = progression(&class_feat(class, clauses), &index, &resolver).unwrap();
+        assert_unresolved(&result, clauses);
     }
 }
 
@@ -1467,10 +1477,7 @@ fn grouped_skill_prose_respects_reviewed_mappings() {
     let resolver = SourceReferenceIndex::default();
     index.mappings = &MAPPINGS;
     let missing = progression(&owner, &index, &resolver).unwrap();
-    assert!(missing.requirements.iter().all(|clause| matches!(
-        clause.expression,
-        EntryCondition::Test(EntryTest::Unresolved { .. })
-    )));
+    assert_unresolved(&missing, &[WHOLE, pair]);
 
     index.insert(&target, "fixture.json");
     let result = progression(&owner, &index, &resolver).unwrap();
@@ -1740,14 +1747,7 @@ fn new_rank_parsing_respects_reviewed_phrases_and_requires_complete_lists() {
     let mut index = ProgressionIndex::new().unwrap();
     index.mappings = &REVIEWED;
     let result = progression(&source, &index, &resolver).unwrap();
-    assert_eq!(result.requirements.len(), statements.len());
-    for (clause, text) in result.requirements.into_iter().zip(statements) {
-        assert_eq!(
-            clause.expression,
-            EntryCondition::Test(EntryTest::Unresolved { text: text.into() })
-        );
-    }
-
+    assert_unresolved(&result, &statements);
     let mapped = feat("feats-srd", "ProficiencyFeat2", "Expert in Fortitude", &[]);
     index.insert(&mapped, "reviewed.json");
     let result = progression(&source, &index, &resolver).unwrap();
@@ -1929,37 +1929,24 @@ fn casting_abstains_on_ambiguous_ineligible_and_partial_spell_requirements() {
     index.exclude_name("spells-srd", "Fly");
     let shield_block = feat("feats-srd", "jM72TjJ965jocBV8", "Shield Block", &[]);
     index.insert(&shield_block, "fixture.json");
-    let owner = feat(
-        "feats-srd",
-        "CastingFeat00001",
-        "Casting Feat",
-        &[
-            "ability to cast heal",
-            "ability to cast fly",
-            "ability to cast call spirit",
-            "ability to cast bad ritual",
-            "ability to cast missing system",
-            "ability to cast the harm cantrip",
-            "harm focus spell",
-            "ability to cast harm and harm",
-            "ability to cast harm or shield block",
-            "ability to cast harm or unknown spell",
-            "ability to cast 6th-rank spells",
-            "ability to cast occult spells",
-            "ability to cast mage hand",
-        ],
-    );
+    let clauses = [
+        "ability to cast heal",
+        "ability to cast fly",
+        "ability to cast call spirit",
+        "ability to cast bad ritual",
+        "ability to cast missing system",
+        "ability to cast the harm cantrip",
+        "harm focus spell",
+        "ability to cast harm and harm",
+        "ability to cast harm or shield block",
+        "ability to cast harm or unknown spell",
+        "ability to cast 6th-rank spells",
+        "ability to cast occult spells",
+        "ability to cast mage hand",
+    ];
+    let owner = feat("feats-srd", "CastingFeat00001", "Casting Feat", &clauses);
     let result = progression(&owner, &index, &SourceReferenceIndex::default()).unwrap();
-    assert!(result.record_targets().is_empty());
-    for clause in &result.requirements {
-        assert!(
-            matches!(
-                clause.expression,
-                EntryCondition::Test(EntryTest::Unresolved { .. })
-            ),
-            "{clause:?}"
-        );
-    }
+    assert_unresolved(&result, &clauses);
 }
 
 #[test]
@@ -1978,12 +1965,8 @@ fn casting_respects_unavailable_reviewed_whole_clauses_and_operands() {
     ] {
         index.insert(&spell(id, name, json!({})), "fixture.json");
     }
-    let owner = feat(
-        "feats-srd",
-        "CastingFeat00001",
-        "Casting Feat",
-        &["ability to cast harm", "ability to cast heal or fly"],
-    );
+    let clauses = ["ability to cast harm", "ability to cast heal or fly"];
+    let owner = feat("feats-srd", "CastingFeat00001", "Casting Feat", &clauses);
     let resolver = SourceReferenceIndex::default();
     assert_eq!(
         progression(&owner, &index, &resolver)
@@ -1994,11 +1977,7 @@ fn casting_respects_unavailable_reviewed_whole_clauses_and_operands() {
     );
     index.mappings = &REVIEWED;
     let reserved = progression(&owner, &index, &resolver).unwrap();
-    assert!(reserved.record_targets().is_empty());
-    assert!(reserved.requirements.iter().all(|clause| matches!(
-        clause.expression,
-        EntryCondition::Test(EntryTest::Unresolved { .. })
-    )));
+    assert_unresolved(&reserved, &clauses);
 }
 
 #[test]
@@ -2324,39 +2303,45 @@ fn grant_timing_keeps_explicit_flags_and_checks_before_in_memory_defaults() {
             "/system/rules/0/uuid",
         )
     };
+    use atlas_domain::ProgressionGrantTriggerTiming::{OnGrant, Rechecked, Unresolved};
     for (rule, memory, reevaluate, effective) in [
-        (json!({}), None, None, Some(false)),
+        (json!({}), None, None, OnGrant),
         (
             json!({"inMemoryOnly":false,"reevaluateOnUpdate":false}),
             Some(false),
             Some(false),
-            Some(false),
+            OnGrant,
         ),
-        (json!({"inMemoryOnly":true}), Some(true), None, Some(true)),
+        (json!({"inMemoryOnly":true}), Some(true), None, Rechecked),
         (
             json!({"inMemoryOnly":true,"reevaluateOnUpdate":false}),
             Some(true),
             Some(false),
-            Some(true),
+            Rechecked,
         ),
         (
             json!({"inMemoryOnly":true,"predicate":["class:bard"]}),
             Some(true),
             None,
-            Some(true),
+            Rechecked,
         ),
-        (json!({"reevaluateOnUpdate":true}), None, Some(true), None),
+        (
+            json!({"reevaluateOnUpdate":true}),
+            None,
+            Some(true),
+            Unresolved,
+        ),
         (
             json!({"reevaluateOnUpdate":true,"inMemoryOnly":true,"predicate":[]}),
             Some(true),
             Some(true),
-            None,
+            Unresolved,
         ),
         (
             json!({"reevaluateOnUpdate":true,"predicate":["class:bard"]}),
             None,
             Some(true),
-            Some(true),
+            Rechecked,
         ),
     ] {
         let grant = check(rule.clone()).unwrap();
@@ -2368,16 +2353,7 @@ fn grant_timing_keeps_explicit_flags_and_checks_before_in_memory_defaults() {
                 .as_array()
                 .is_some_and(|tests| !tests.is_empty())
         );
-        use atlas_domain::ProgressionGrantTriggerTiming as Evaluation;
-        assert_eq!(
-            grant.evaluation,
-            match effective {
-                Some(true) => Evaluation::Rechecked,
-                Some(false) => Evaluation::OnGrant,
-                None => Evaluation::Unresolved,
-            },
-            "{rule}"
-        );
+        assert_eq!(grant.evaluation, effective, "{rule}");
     }
     assert!(check(json!({"reevaluateOnUpdate":"yes"})).is_none());
     assert!(check(json!({"inMemoryOnly":null})).is_none());

@@ -343,19 +343,25 @@ mod tests {
             1,
             "replay must not evaluate again, even with unavailable reference facts"
         );
-        assert!(
+        assert_eq!(
             event("stale", i64::MIN, None)
                 .evaluate(service, boundary(), evaluate)
-                .is_err()
+                .unwrap_err()
+                .app_error()
+                .code,
+            AppErrorCode::EncounterTurnConflict
         );
-        assert!(
+        assert_eq!(
             event(
                 "source",
                 service.encounter(&key).unwrap().revision,
                 Some(u64::MAX)
             )
             .evaluate(service, boundary(), evaluate)
-            .is_err()
+            .unwrap_err()
+            .app_error()
+            .code,
+            AppErrorCode::ArtifactGenerationChanged
         );
         assert_eq!(
             evaluations.get(),
@@ -363,14 +369,17 @@ mod tests {
             "invalid state must not invoke evaluation or RNG"
         );
         let changed_intent = serde_json::json!({ "action": "different" });
-        assert!(
+        assert_eq!(
             EncounterEvent {
                 condition_sources: &[],
                 intent: &changed_intent,
                 ..event("once", revision, None)
             }
             .evaluate(service, boundary(), evaluate)
-            .is_err()
+            .unwrap_err()
+            .app_error()
+            .code,
+            AppErrorCode::InvalidRequest
         );
         assert_eq!(evaluations.get(), 1);
     }

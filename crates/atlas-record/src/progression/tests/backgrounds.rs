@@ -38,13 +38,12 @@ fn written_alternatives_are_one_choice_even_when_a_slot_repeats_a_member() {
         let proof = award_skills(&background, 0);
         assert_eq!(proof.fixed.len(), 1);
         assert_eq!(proof.choices.len(), 1);
-        assert_eq!(
-            proof.choices[0].options,
-            named
-                .iter()
-                .map(|r| r.effect.subject.clone())
-                .collect::<Vec<_>>()
-        );
+        let expected = ["Legal Lore", "Warfare Lore"]
+            .map(|name| ProficiencySubject::Lore { name: name.into() });
+        assert_eq!(proof.choices[0].options, expected);
+        for (row, subject) in named.iter().zip(expected) {
+            assert_eq!(row.effect.subject, subject);
+        }
     }
 }
 
@@ -115,20 +114,30 @@ fn load(path: &str) -> Value {
     .unwrap()
 }
 
+const LORE_CHOICES_WITH_FIXED_SKILL: [(&str, &str, &str); 5] = [
+    ("guard", "Intimidation", "Legal Lore|Warfare Lore"),
+    ("squire", "Athletics", "Heraldry Lore|Warfare Lore"),
+    ("noble", "Society", "Genealogy Lore|Heraldry Lore"),
+    (
+        "weaver",
+        "Crafting",
+        "Basket Weaving Lore|Tapestry Lore|Textile Lore",
+    ),
+    (
+        "concordance-scout",
+        "Diplomacy",
+        "Plane of Air Lore|Plane of Earth Lore|Plane of Fire Lore|Plane of Metal Lore|Plane of Water Lore|Plane of Wood Lore",
+    ),
+];
+
 #[test]
 #[ignore = "requires the pinned PF2e source via ATLAS_PF2E_SOURCE"]
 fn pinned_background_lists_preserve_the_complete_set_and_independent_sibling() {
-    for (path, expected) in [
-        ("guard", "Legal Lore|Warfare Lore"),
-        ("squire", "Heraldry Lore|Warfare Lore"),
-        ("noble", "Genealogy Lore|Heraldry Lore"),
-        ("weaver", "Basket Weaving Lore|Tapestry Lore|Textile Lore"),
-        (
-            "concordance-scout",
-            "Plane of Air Lore|Plane of Earth Lore|Plane of Fire Lore|Plane of Metal Lore|Plane of Water Lore|Plane of Wood Lore",
-        ),
-        ("streetfood-vendor", "Crafting|Society"),
-    ] {
+    for (path, fixed, expected) in LORE_CHOICES_WITH_FIXED_SKILL.into_iter().chain([(
+        "streetfood-vendor",
+        "Cooking Lore",
+        "Crafting|Society",
+    )]) {
         let b = record("backgrounds", load(path));
         let facts = proficiency_evidence(&b);
         let names = facts
@@ -142,14 +151,18 @@ fn pinned_background_lists_preserve_the_complete_set_and_independent_sibling() {
             .collect::<Vec<_>>();
         assert_eq!(names.join("|"), expected, "{path}");
         assert_eq!(facts.grants.len(), 2, "{path}");
-        assert_eq!(
-            facts
-                .bindings()
-                .iter()
-                .filter(|r| r.effect.selection == OutcomeSelection::Fixed)
-                .count(),
-            1
-        );
+        let siblings = facts
+            .bindings()
+            .into_iter()
+            .filter(|r| r.effect.selection == OutcomeSelection::Fixed)
+            .map(|r| r.effect.subject)
+            .collect::<Vec<_>>();
+        let subject = if fixed.ends_with(" Lore") {
+            ProficiencySubject::Lore { name: fixed.into() }
+        } else {
+            ProficiencySubject::Skill { name: fixed.into() }
+        };
+        assert_eq!(siblings, [subject], "{path}");
     }
     for path in ["concordance-researcher", "animal-whisperer"] {
         assert!(
@@ -282,37 +295,29 @@ fn pinned_lore_choices_preserve_the_printed_order_under_a_single_grant() {
             "adventure-paths/sky-kings-tomb/conservator",
             "Accounting Lore|Underworld Lore",
         ),
-        (
-            "concordance-scout",
-            "Plane of Air Lore|Plane of Earth Lore|Plane of Fire Lore|Plane of Metal Lore|Plane of Water Lore|Plane of Wood Lore",
-        ),
         ("driver", "Driving Lore|Piloting Lore"),
         (
             "faction-opportunist",
             "Guild Lore|Heraldry Lore|Mercantile Lore",
         ),
         ("gold-falls-regular", "Cooking Lore|Volcano Lore"),
-        ("guard", "Legal Lore|Warfare Lore"),
         ("guest-of-sedeq-lodge", "Genie Lore|Sarenrae Lore"),
         ("junk-collector", "Engineering Lore|Mining Lore"),
         (
             "lost-omens/shadowcaller-outcast",
             "Netherworld Lore|Nidal Lore",
         ),
-        ("noble", "Genealogy Lore|Heraldry Lore"),
         (
             "planar-migrant",
             "Plane of Air Lore|Plane of Earth Lore|Plane of Fire Lore|Plane of Metal Lore|Plane of Water Lore|Plane of Wood Lore",
         ),
         ("remittance-agent", "Labor Lore|Mercenary Lore"),
         ("runaway-noble", "Genealogy Lore|Heraldry Lore"),
-        ("squire", "Heraldry Lore|Warfare Lore"),
-        ("weaver", "Basket Weaving Lore|Tapestry Lore|Textile Lore"),
         (
             "adventure-paths/age-of-ashes/reputation-seeker",
             "Darklands Lore|Desert Lore|Jungle Lore",
         ),
-    ] {
+    ].into_iter().chain(LORE_CHOICES_WITH_FIXED_SKILL.map(|(path, _, names)| (path, names))) {
         let facts = proficiency_evidence(&record("backgrounds", load(path)));
         let mut rows = facts.bindings();
         rows.retain(|r| matches!(r.effect.subject, ProficiencySubject::Lore { .. }));
@@ -332,34 +337,47 @@ fn pinned_lore_choices_preserve_the_printed_order_under_a_single_grant() {
 
 #[test]
 fn disputed_background_slots_do_not_reintroduce_permanent_training() {
-    for (text, kept) in [
+    let athletics = ProficiencySubject::Skill {
+        name: "Athletics".into(),
+    };
+    let fishing = ProficiencySubject::Lore {
+        name: "Fishing Lore".into(),
+    };
+    for (text, lore, kept) in [
         (
             "You're trained in Athletics or Crafting. You gain this proficiency only for one day.",
-            ProficiencySubject::Lore {
-                name: "Fishing Lore".into(),
-            },
+            "Fishing Lore",
+            &fishing,
         ),
         (
             "You're trained in Fishing Lore. This lasts for one day.",
-            ProficiencySubject::Skill {
-                name: "Athletics".into(),
-            },
+            "Fishing Lore",
+            &athletics,
         ),
         (
             "You're trained in Fishing Lore. You can use this proficiency only to Recall Knowledge.",
-            ProficiencySubject::Skill {
-                name: "Athletics".into(),
-            },
+            "Fishing Lore",
+            &athletics,
+        ),
+        (
+            "You're trained in Hunting Lore. You remain trained for one day.",
+            "Hunting Lore",
+            &athletics,
+        ),
+        (
+            "You're trained in Hunting Lore. You can use Hunting Lore only to Recall Knowledge.",
+            "Hunting Lore",
+            &athletics,
         ),
     ] {
-        let b = source(text, &["Fishing Lore"]);
+        let b = source(text, &[lore]);
         let rows = proficiency_evidence(&b).bindings();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].effect.subject, kept);
+        assert_eq!(rows.len(), 1, "{text}");
+        assert_eq!(rows[0].effect.subject, *kept, "{text}");
         let proof = award_skills(&b, 0);
-        assert_eq!(proof.fixed.len(), 1);
-        assert_eq!(proof.fixed[0].subject, kept);
-        assert!(proof.choices.is_empty());
+        assert_eq!(proof.fixed.len(), 1, "{text}");
+        assert_eq!(proof.fixed[0].subject, *kept, "{text}");
+        assert!(proof.choices.is_empty(), "{text}");
     }
 }
 
@@ -381,25 +399,6 @@ fn disjoint_rank_prompt_does_not_swallow_an_independent_choice() {
     assert_eq!(facts.grants.len(), 2);
     assert_eq!(facts.bindings().len(), 4);
     assert_eq!(award_skills(&b, 2).choices.len(), 2);
-}
-
-#[test]
-fn restricted_training_cannot_be_restored_by_a_permanent_slot() {
-    for tail in [
-        "You remain trained for one day.",
-        "You can use Hunting Lore only to Recall Knowledge.",
-    ] {
-        let b = source(
-            &format!("You're trained in Hunting Lore. {tail}"),
-            &["Hunting Lore"],
-        );
-        assert!(
-            !proficiency_evidence(&b)
-                .bindings()
-                .iter()
-                .any(|p| matches!(p.effect.subject, ProficiencySubject::Lore { .. }))
-        );
-    }
 }
 
 #[test]
