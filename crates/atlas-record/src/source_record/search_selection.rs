@@ -1048,7 +1048,6 @@ mod tests {
     fn rendering_replaces_authored_annotations_including_nested_descendants() {
         let html = "<div data-atlas-source-section=\"99\"><h2>First</h2><p data-atlas-source-section=\"98\">Own <em data-atlas-source-section=\"1\">spoof</em></p><h2>Second</h2><p>Other</p></div>";
         let rendering = section_annotated_prepared_html(html).unwrap();
-        assert!(html.contains("data-atlas-source-section=\"99\""));
         assert!(!rendering.contains("99") && !rendering.contains("98"));
         assert!(rendering.contains("<em>spoof</em>"));
         assert!(rendering.contains("<p data-atlas-source-section=\"0\">Own"));
@@ -1063,10 +1062,8 @@ mod tests {
     #[test]
     fn rendering_annotations_preserve_canonical_partitions_and_complete_markup() {
         let html = "bare &amp; intro<div class=\"layout\"><h2 id=\"first\">Recovery</h2><p><b>Trigger:</b> enemy moves <span data-atlas-reference=\"2\">Source</span></p><h3>Effect</h3><p><span data-atlas-interaction=\"0\">Check</span></p><ul><li><strong>Named Skill:</strong> body<ol><li>Nested list</li></ol></li><li>continued</li></ul><dl><dt><b>Recovery:</b> other</dt><dd>Definition detail</dd></dl><h2>Recovery</h2><table class=\"stats\"><thead><tr><th>Roll</th></tr></thead><tbody><tr><td>Result</td></tr></tbody></table><p><strong>Heightened (+1):</strong> extra</p></div>tail";
-        let original = html.to_owned();
         let sections = select_prepared_html_sections(html).unwrap();
         let rendering = section_annotated_prepared_html(html).unwrap();
-        assert_eq!(html, original);
         assert_eq!(select_prepared_html_sections(&rendering).unwrap(), sections);
         let mut restored = rendering.clone();
         for ordinal in 0..sections.len() {
@@ -1154,23 +1151,18 @@ mod tests {
         assert!(sections[4].text.contains("tail prose"));
         assert_ne!(sections[2].section_ordinal, sections[4].section_ordinal);
         assert_eq!(sections[3].label.as_deref(), Some("Special Ability"));
-        let joined = sections
-            .iter()
-            .map(|s| s.text.as_str())
-            .collect::<Vec<_>>()
-            .join(" ");
-        for phrase in [
-            "bare leading prose",
-            "sense of self",
-            "Stage 1",
-            "Stage 6",
-            "Recovery details",
-            "definition body",
-            "Different definition",
-            "tail prose",
-        ] {
-            assert!(joined.contains(phrase), "{phrase}");
-        }
+        assert!(sections[1].text.contains("sense of self"));
+        assert!(sections[1].text.contains("Stage 1"));
+        assert!(sections[2].text.contains("Recovery details"));
+        assert!(sections[3].text.contains("definition body"));
+        assert!(sections[4].text.contains("Different definition"));
+
+        let sections = select_prepared_html_sections(
+            "<ul><li><strong>Named Ability:</strong> complete body tail</li></ul>",
+        )
+        .unwrap();
+        assert_eq!(sections[0].kind, SourceSelectedSectionKind::DefinitionLabel);
+        assert!(sections[0].text.ends_with("tail"));
     }
     #[test]
     fn lexical_vocabulary_contains_typed_rarity_and_traditions_without_expanding_semantic_identity()
@@ -1194,12 +1186,6 @@ mod tests {
                 .iter()
                 .any(|value| value == "rare" || value == "divine")
         );
-        let sections = select_prepared_html_sections(
-            "<ul><li><strong>Named Ability:</strong> complete body tail</li></ul>",
-        )
-        .unwrap();
-        assert_eq!(sections[0].kind, SourceSelectedSectionKind::DefinitionLabel);
-        assert!(sections[0].text.ends_with("tail"));
     }
     #[test]
     fn borrowed_authored_content_rejects_foreign_unknown_and_stale_addresses() {
@@ -1300,10 +1286,19 @@ mod tests {
             serde_json::json!({"_id":"aaaaaaaaaaaaaaaa","name":"Test","type":"effect","system":{"description":{"value":"<p>Public body</p>","gm":"<h2>Hidden Definition</h2><p>Private body</p>"}}}),
         );
         let mut content = prepare_record_content(&record, audience(), None, None);
-        content[1].visibility_availability = super::super::FieldAvailability::Missing;
+        let gm = content
+            .iter_mut()
+            .find(|outcome| outcome.locator().field == "/system/description/gm")
+            .unwrap();
+        assert!(matches!(gm.status, SourceContentStatus::Prepared(_)));
+        gm.visibility_availability = super::super::FieldAvailability::Missing;
         let selection =
             select_record_search(&record, &content, audience(), "Test", &BTreeMap::new()).unwrap();
         assert_eq!(selection.fields.len(), 1);
+        assert_eq!(
+            selection.fields[0].locator.field,
+            "/system/description/value"
+        );
         assert_eq!(selection.identity_required, "Test");
         for outcome in content {
             if let SourceContentStatus::Prepared(content) = outcome.status {
@@ -1374,34 +1369,22 @@ mod tests {
                 let field = selection
                     .fields
                     .iter()
-                    .find(|field| {
-                        field.sections.iter().any(|section| {
-                            section
-                                .label
-                                .as_deref()
-                                .is_some_and(|label| label.starts_with(expected))
-                                && section.text.contains("Stage 6")
-                        })
-                    })
+                    .find(|field| field.locator.field == "/system/description/gm")
                     .unwrap();
-                assert_eq!(field.locator.field, "/system/description/gm");
                 let section = field
                     .sections
                     .iter()
-                    .find(|section| section.text.contains("Stage 6"))
+                    .find(|section| {
+                        section
+                            .label
+                            .as_deref()
+                            .is_some_and(|label| label.starts_with(expected))
+                            && section.text.contains("Stage 6")
+                    })
                     .unwrap();
                 assert!(section.text.contains("DC 23"));
-                let address = SourcePassageAddress::HtmlSection {
-                    prepared_html_sha256: field.prepared_html_sha256.clone().unwrap(),
-                    canonical_text_sha256: hash(&section.text),
-                    selection_version: SOURCE_CONTENT_SELECTION_VERSION.into(),
-                    section_ordinal: section.section_ordinal,
-                    label: section.label.clone(),
-                    chunk_bytes: SourceByteRange {
-                        start: 0,
-                        end: section.text.len(),
-                    },
-                };
+                let address = field.section_address(section);
+                assert!(matches!(address, SourcePassageAddress::HtmlSection { .. }));
                 let prepared = content
                     .iter()
                     .find(|outcome| outcome.locator() == &field.locator)
@@ -1458,8 +1441,10 @@ mod class_chapter_tests {
             r#"<p>Intro.</p>{link}<p>Alternate <span data-atlas-reference="1">Fighter</span> rules.</p>"#
         );
         let result = without_standalone_reference(&content, 0, "Fighter").unwrap();
-        assert!(!result.contains(link));
-        assert!(result.contains("Alternate"));
+        assert_eq!(
+            result,
+            r#"<p>Intro.</p><p>Alternate <span data-atlas-reference="1">Fighter</span> rules.</p>"#
+        );
         assert!(without_standalone_reference(&content, 1, "Fighter").is_none());
     }
 }

@@ -125,6 +125,13 @@ fn healing_does_not_award_wounded_when_an_inherited_dying_cause_still_applies() 
     )
     .unwrap();
     assert_eq!(changes.participant_changes[0].current_hp, Some(5));
+    assert!(changes.condition_changes.iter().any(|c| matches!(
+        c,
+        ConditionEventChange::Remove {
+            condition_id: 1,
+            ..
+        }
+    )));
     assert!(
         !changes.condition_changes.iter().any(
             |change| matches!(change, ConditionEventChange::Add(row) if row.name == "Wounded")
@@ -134,6 +141,28 @@ fn healing_does_not_award_wounded_when_an_inherited_dying_cause_still_applies() 
 
 fn possible(rule: ConditionRule, value: i64) -> SourceConditions {
     inherited_with_predicate(rule, value, json!(["self:environment:unresolved"]))
+}
+
+fn add_condition(
+    p: &atlas_local_state::EncounterParticipant,
+    rule: ConditionRule,
+    value: Option<i64>,
+) -> ConditionEventChange {
+    let row = condition(1, rule, value);
+    ConditionEventChange::Add(atlas_local_state::AddEncounterParticipantCondition {
+        participant_key: p.participant_key.clone(),
+        condition_key: row.condition_key,
+        name: row.name,
+        value: row.value,
+        source_participant_key: None,
+        scope: Default::default(),
+        extra_action: Default::default(),
+        immunity_override: false,
+        parameters: Default::default(),
+        origin: None,
+        duration: None,
+        note: None,
+    })
 }
 
 fn open_turn(p: &mut atlas_local_state::EncounterParticipant) {
@@ -159,22 +188,25 @@ fn a_possible_doomed_value_blocks_only_recovery_outcomes_it_can_change() {
     p.current_hp = Some(0);
     p.conditions = vec![condition(1, ConditionRule::Dying, Some(1))];
     let sources = possible(ConditionRule::Doomed, 2);
-    let failed = super::lifecycle::prepare_lifecycle(
-        &p,
-        &Action::DyingRecovery {
-            check: Input::TableDegree {
-                degree: Degree::Failure,
-            },
+    for check in [
+        Input::TableDegree {
+            degree: Degree::Failure,
         },
-        None,
-        "failed",
-        &sources,
-    );
-    let error = match failed {
-        Ok(_) => panic!("uncertain death must not be chosen"),
-        Err(error) => error.into_app_error(),
-    };
-    assert!(error.message.contains("Doomed") && error.message.contains("Maintained condition"));
+        Input::Roll,
+    ] {
+        let failed = super::lifecycle::prepare_lifecycle(
+            &p,
+            &Action::DyingRecovery { check },
+            None,
+            "failed",
+            &sources,
+        );
+        let error = match failed {
+            Ok(_) => panic!("uncertain death must not be chosen"),
+            Err(error) => error.into_app_error(),
+        };
+        assert!(error.message.contains("Doomed") && error.message.contains("Maintained condition"));
+    }
     let success = super::lifecycle::prepare_lifecycle(
         &p,
         &Action::DyingRecovery {
@@ -190,16 +222,6 @@ fn a_possible_doomed_value_blocks_only_recovery_outcomes_it_can_change() {
     .resolve(Some(Degree::Success))
     .unwrap();
     assert!(success.condition_changes.iter().any(|change| matches!(change, ConditionEventChange::Add(row) if row.name == "Wounded" && row.value == Some(1))));
-    assert!(
-        super::lifecycle::prepare_lifecycle(
-            &p,
-            &Action::DyingRecovery { check: Input::Roll },
-            None,
-            "roll",
-            &sources
-        )
-        .is_err()
-    );
 }
 
 #[test]
@@ -278,25 +300,10 @@ fn current_stunned_uses_effective_sources_and_preserves_immutable_remainder() {
     let mut p = participant();
     open_turn(&mut p);
     let sources = inherited(ConditionRule::Stunned, 1);
-    let row = condition(1, ConditionRule::Stunned, Some(2));
-    let input = atlas_local_state::AddEncounterParticipantCondition {
-        participant_key: p.participant_key.clone(),
-        condition_key: row.condition_key,
-        name: row.name,
-        value: row.value,
-        source_participant_key: None,
-        scope: Default::default(),
-        extra_action: Default::default(),
-        immunity_override: false,
-        parameters: Default::default(),
-        origin: None,
-        duration: None,
-        note: None,
-    };
     let mut planned = super::events::plan_condition_change(
         &p,
         &sources,
-        ConditionEventChange::Add(input),
+        add_condition(&p, ConditionRule::Stunned, Some(2)),
         true,
         false,
         Some(5),
@@ -387,11 +394,9 @@ fn possible_detection_does_not_invent_an_exact_dc_or_known_off_guard() {
     let roster = vec![p.clone()];
     let map = [(p.participant_key.clone(), sources)].into_iter().collect();
     let causes = super::relationships::observer_defense_causes("observer", &roster, &map);
-    assert!(
-        causes
-            .iter()
-            .any(|cause| cause.rule == ConditionRule::OffGuard && cause.uncertain)
-    );
+    assert_eq!(causes.len(), 1);
+    assert_eq!(causes[0].rule, ConditionRule::OffGuard);
+    assert!(causes[0].uncertain);
 }
 
 #[test]
@@ -417,7 +422,10 @@ fn unknown_petrified_does_not_block_direct_loss_above_zero() {
             None,
             "zero"
         )
-        .is_err()
+        .unwrap_err()
+        .app_error()
+        .message
+        .contains("Petrified")
     );
 }
 
@@ -437,7 +445,13 @@ fn unavailable_sources_preserve_pending_identity_and_explain_unavailable_knockou
         context: Default::default(),
     };
     let unavailable = SourceConditions::unavailable();
-    assert!(super::hp_events::pending_is_current(&p, &unavailable, &pending).is_err());
+    assert!(
+        super::hp_events::pending_is_current(&p, &unavailable, &pending)
+            .unwrap_err()
+            .app_error()
+            .message
+            .contains("Dying")
+    );
     let options = super::hp_events::knockout_options(&p, &unavailable, None);
     assert!(options.options.is_empty());
     assert!(options.unavailable_reason.unwrap().contains("Dying"));
@@ -495,25 +509,10 @@ fn resolving_possible_stunned_does_not_invent_a_new_arrival_or_rewrite_stock() {
     let mut possible_off_guard = possible(ConditionRule::OffGuard, 0).entries.remove(0);
     possible_off_guard.grant_ordinal = Some(1);
     sources.entries.push(possible_off_guard);
-    let row = condition(1, ConditionRule::OffGuard, None);
-    let input = atlas_local_state::AddEncounterParticipantCondition {
-        participant_key: p.participant_key.clone(),
-        condition_key: row.condition_key,
-        name: row.name,
-        value: None,
-        source_participant_key: None,
-        scope: Default::default(),
-        extra_action: Default::default(),
-        immunity_override: false,
-        parameters: Default::default(),
-        origin: None,
-        duration: None,
-        note: None,
-    };
     let mut planned = super::events::plan_condition_change(
         &p,
         &sources,
-        ConditionEventChange::Add(input),
+        add_condition(&p, ConditionRule::OffGuard, None),
         true,
         false,
         Some(5),

@@ -65,8 +65,19 @@ fn prose_uses_authored_outcome_and_stage_breaks() {
         })
     );
     let poison = "<p><strong>DC</strong> 38<br><strong>Maximum Duration</strong> 6 rounds<br><strong>Stage 1</strong> 2d6 poison damage<br><strong>Stage 2</strong> 3d6 poison damage</p>";
-    assert!(
-        matches!(preview(poison, 0), Some(SourceMatchPreview::Text { blocks, .. }) if blocks.len() == 4)
+    assert_eq!(
+        preview(poison, 0),
+        Some(SourceMatchPreview::Text {
+            blocks: [
+                "DC 38",
+                "Maximum Duration 6 rounds",
+                "Stage 1 2d6 poison damage",
+                "Stage 2 3d6 poison damage"
+            ]
+            .map(str::to_owned)
+            .to_vec(),
+            truncated: false,
+        })
     );
 }
 
@@ -140,10 +151,13 @@ fn shortening_keeps_unicode_and_whole_later_blocks() {
             truncated: true
         })
     );
-    assert!(matches!(
+    assert_eq!(
         compact_blocks(["🐉".repeat(241).as_str()], false),
-        Some(SourceMatchPreview::Text { blocks, truncated: true }) if blocks[0].chars().count() == 240
-    ));
+        Some(SourceMatchPreview::Text {
+            blocks: vec!["🐉".repeat(240)],
+            truncated: true
+        })
+    );
 }
 
 #[test]
