@@ -2097,7 +2097,8 @@ fn corpus_npc_adjustment_defaults_preserve_typed_ghoul_hp() {
             ghoul = Some((origin, max));
         }
     }
-    assert_eq!((total, defaults, inherited, unknown), (6442, 6143, 296, 3));
+    // PF2e 8.7.0 adds 87 Feybound and 77 Vaultlines NPCs.
+    assert_eq!((total, defaults, inherited, unknown), (6606, 6300, 303, 3));
     assert_eq!(
         ghoul,
         Some((ParticipantVariantOrigin::DefaultUnadjusted, Some(20)))

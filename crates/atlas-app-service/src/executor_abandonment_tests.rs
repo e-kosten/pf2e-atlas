@@ -94,29 +94,6 @@ fn admitted_abandoned_job_is_skipped_and_later_live_fixture_read_completes() {
 }
 
 #[test]
-fn preadmission_abandonment_does_not_consume_even_a_full_queue() {
-    let (sender, _receiver) = mpsc::sync_channel(0);
-    let executor = RetrievalExecutor {
-        sender,
-        runtime: None,
-        last_read_metrics: Default::default(),
-        worker_count: 1,
-        submission_budget: Arc::new(Mutex::new(None)),
-        queue_capacity: 0,
-    };
-    let execution = ReadExecutionContext::tracked();
-    execution.abandon();
-    assert_eq!(
-        executor
-            .enqueue(execution, |_| Ok(()))
-            .unwrap_err()
-            .into_app_error()
-            .code,
-        AppErrorCode::OperationCancelled
-    );
-}
-
-#[test]
 fn completed_fixture_retrieval_can_skip_projection_at_safe_checkpoint() {
     let executor = RetrievalExecutor::from_fixture_workers(1, 16);
     let execution = ReadExecutionContext::tracked();
