@@ -181,7 +181,7 @@ it("never confirms a canceled canonical refresh with its prior warm value", asyn
   const client = createClient();
   const key = ["encounter", "owned"];
   client.setQueryData(key, view(20, 1));
-  api.getEncounter.mockResolvedValueOnce(view(20, 1));
+
   const tab = renderHook(() => useCanonicalEncounter("owned"), {
     wrapper: mount(client),
   });
@@ -189,8 +189,14 @@ it("never confirms a canceled canonical refresh with its prior warm value", asyn
   const held = deferred<EncounterDetailView>();
   api.getEncounter.mockReturnValueOnce(held.promise);
   const pending = refreshEncounterForAddition(client, "owned");
+  expect(api.getEncounter).toHaveBeenCalledExactlyOnceWith(
+    "owned",
+    expect.any(AbortSignal),
+  );
+  const signal = api.getEncounter.mock.calls[0][1];
   await client.cancelQueries({ queryKey: key });
-  await expect(pending).rejects.toThrow();
-  held.resolve(view(15, 2));
+  expect(signal.aborted).toBe(true);
+  await expect(pending).rejects.toThrow("Another refresh interrupted this read");
+  await act(async () => held.resolve(view(15, 2)));
   expect(client.getQueryData(key)).toEqual(view(20, 1));
 });

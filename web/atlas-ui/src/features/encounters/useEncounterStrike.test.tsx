@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { ConfigProvider } from "antd";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -61,6 +62,8 @@ function Harness({
   );
 }
 function setup(overrides = {}) {
+  api.previewEncounterStrikeContext.mockReset();
+  api.rollFlatCheck.mockReset();
   api.previewEncounterStrikeContext.mockResolvedValue({
     options: { attacks: [], unavailable: null },
     targeting_check: { dc: 11, sources: [{ condition_id: 4, name: "Undetected" }] },
@@ -92,8 +95,51 @@ function setup(overrides = {}) {
   fireEvent.click(screen.getByRole("button", { name: "Target & checks" }));
   return { ...view, client };
 }
-it("offers reference checks without requiring guessed-location answers or committing an attack", async () => {
-  setup();
+function noTargetingCheck(checkSenses: boolean) {
+  return setup({
+    targeting_check: null,
+    action: {
+      issues: [],
+      confused: false,
+      disruption: null,
+      targeting: {
+        requires_guessed_location: false,
+        prevents_effect: false,
+        check_senses: checkSenses,
+      },
+    },
+  });
+}
+it("does not ask for detection when only the untracked relationship is unknown", async () => {
+  noTargetingCheck(false);
+  await screen.findByText("Choose a target to check detection.");
+  const target = await screen.findByRole("combobox", { name: "Strike target" });
+  fireEvent.mouseDown(target);
+  fireEvent.click(await screen.findByText("Target creature"));
+  await screen.findByText("No additional checks from tracked conditions.");
+  expect(screen.queryByText(/Check detection ·/)).not.toBeInTheDocument();
+});
+it("keeps the usable-senses reminder when a condition needs it", async () => {
+  noTargetingCheck(true);
+  await screen.findByText("Check detection · Consider usable senses and range.");
+  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Strike target" }));
+  fireEvent.click(await screen.findByText("Target creature"));
+  await waitFor(() =>
+    expect(api.previewEncounterStrikeContext).toHaveBeenLastCalledWith(
+      "encounter",
+      expect.objectContaining({ target_key: "target" }),
+    ),
+  );
+  expect(
+    await screen.findByText("Check detection · Consider usable senses and range."),
+  ).toBeVisible();
+  expect(
+    screen.queryByText("No additional checks from tracked conditions."),
+  ).not.toBeInTheDocument();
+});
+
+it("offers optional DC 11 checks and keeps same-target rolls through failed refresh", async () => {
+  const view = setup();
   await screen.findByText("Undetected · DC 11 flat check");
   expect(
     screen.queryByRole("button", { name: "Resolve checks" }),
@@ -102,88 +148,20 @@ it("offers reference checks without requiring guessed-location answers or commit
   fireEvent.click(screen.getByRole("button", { name: "Roll" }));
   await waitFor(() => expect(api.rollFlatCheck).toHaveBeenCalledWith({ dc: 11 }));
   await screen.findByText("Success");
-  expect(api.previewEncounterStrikeContext).toHaveBeenCalledWith(
-    "encounter",
-    expect.objectContaining({ target_key: null }),
-  );
-});
-it("excludes the attacker from ordinary target selection", async () => {
-  setup();
-  const target = await screen.findByRole("combobox", { name: "Strike target" });
-  fireEvent.mouseDown(target);
-  expect(await screen.findByText("Target creature")).toBeInTheDocument();
-  expect(screen.queryByText("Attacker")).not.toBeInTheDocument();
-  fireEvent.click(screen.getByText("Target creature"));
-  await waitFor(() =>
-    expect(api.previewEncounterStrikeContext).toHaveBeenLastCalledWith(
-      "encounter",
-      expect.objectContaining({
-        target_key: "target",
-      }),
-    ),
-  );
-});
-
-it("does not ask for detection when only the untracked relationship is unknown", async () => {
-  setup({
-    targeting_check: null,
-    action: {
-      issues: [],
-      confused: false,
-      disruption: null,
-      targeting: {
-        requires_guessed_location: false,
-        prevents_effect: false,
-        check_senses: false,
-      },
-    },
+  expect(api.previewEncounterStrikeContext).toHaveBeenCalledWith("encounter", {
+    strike: { participant_key: "actor", reference },
+    target_key: null,
   });
-  const target = await screen.findByRole("combobox", { name: "Strike target" });
-  fireEvent.mouseDown(target);
-  fireEvent.click(await screen.findByText("Target creature"));
-  await screen.findByText("No additional checks from tracked conditions.");
-  expect(screen.queryByText("Check detection.")).not.toBeInTheDocument();
-});
-it("keeps the usable-senses reminder when a condition needs it", async () => {
-  setup({
-    targeting_check: null,
-    action: {
-      issues: [],
-      confused: false,
-      disruption: null,
-      targeting: {
-        requires_guessed_location: false,
-        prevents_effect: false,
-        check_senses: true,
-      },
-    },
-  });
-  await screen.findByText("Check detection · Consider usable senses and range.");
-  expect(
-    screen.queryByText("No additional checks from tracked conditions."),
-  ).not.toBeInTheDocument();
-});
-
-it("keeps same-target checks and dice results mounted through a revision refresh and failure", async () => {
-  const view = setup();
-  await screen.findByText("Undetected · DC 11 flat check");
-  fireEvent.click(screen.getByRole("button", { name: "Roll" }));
-  await screen.findByText("Success");
   const target = screen.getByRole("combobox", { name: "Strike target" });
   const rollCount = api.rollFlatCheck.mock.calls.length;
   const reroll = screen.getByRole("button", { name: "Reroll" });
-  let reject!: (cause: Error) => void;
-  api.previewEncounterStrikeContext.mockImplementationOnce(
-    () =>
-      new Promise((_resolve, fail) => {
-        reject = fail;
-      }),
-  );
+  const reload = deferred<never>();
+  api.previewEncounterStrikeContext.mockReturnValueOnce(reload.promise);
   view.rerender(<Harness revision={5} />);
   expect(screen.getByRole("combobox", { name: "Strike target" })).toBe(target);
   expect(screen.getByText("Success")).toBeInTheDocument();
   expect(reroll).toBeDisabled();
-  await act(async () => reject(new Error("Unavailable")));
+  await act(async () => reload.reject(new Error("Unavailable")));
   await screen.findByText(/Previous checks shown\./);
   expect(screen.getByText("Success")).toBeInTheDocument();
   expect(reroll).toBeDisabled();
@@ -198,7 +176,13 @@ it("keeps the target selector mounted but never lends checks to another target o
   api.previewEncounterStrikeContext.mockImplementation(() => new Promise(() => {}));
   const target = screen.getByRole("combobox", { name: "Strike target" });
   fireEvent.mouseDown(target);
-  fireEvent.click(await screen.findByText("Target creature"));
+  const choice = await screen.findByText("Target creature");
+  expect(screen.queryByText("Attacker")).toBeNull();
+  fireEvent.click(choice);
+  expect(api.previewEncounterStrikeContext).toHaveBeenLastCalledWith("encounter", {
+    strike: { participant_key: "actor", reference },
+    target_key: "target",
+  });
   expect(screen.getByRole("combobox", { name: "Strike target" })).toBe(target);
   expect(screen.queryByText("Undetected · DC 11 flat check")).not.toBeInTheDocument();
   view.rerender(<Harness generation="replacement" />);
@@ -220,6 +204,7 @@ it("retires obsolete checks even if another read failure replaces the generation
     await client.invalidateQueries({ queryKey: ["strike-assistance"] });
   });
   await screen.findByRole("button", { name: "Reload encounter" });
+  api.previewEncounterStrikeContext.mockClear();
   expect(screen.queryByText("Undetected · DC 11 flat check")).not.toBeInTheDocument();
   api.previewEncounterStrikeContext.mockRejectedValueOnce(new Error("Unavailable"));
   await act(async () => {
@@ -227,6 +212,7 @@ it("retires obsolete checks even if another read failure replaces the generation
   });
   expect(screen.queryByText("Undetected · DC 11 flat check")).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "Reload encounter" })).toBeInTheDocument();
+  expect(api.previewEncounterStrikeContext).toHaveBeenCalledOnce();
   act(() => {
     client.setQueriesData(
       { queryKey: ["strike-assistance"] },

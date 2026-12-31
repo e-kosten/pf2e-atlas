@@ -107,18 +107,21 @@ it.each([
     );
     await screen.findByText(`${revision}/${generation}`);
     await waitFor(() => expect(client.isFetching()).toBe(0));
-    for (const read of [
-      api.getEncounterHpLifecycle,
-      api.getEncounterPersistentReview,
-    ]) {
-      expect(read.mock.calls.map((args) => args[args.length - 1])).toEqual([
-        { expected_revision: 1, expected_artifact_generation: "A" },
-        { expected_revision: revision, expected_artifact_generation: generation },
-      ]);
-    }
-    expect(
-      api.getEncounterTurnReview.mock.calls.map((args) => args[args.length - 1]),
-    ).toEqual([1, revision]);
+    const guards = [
+      { expected_revision: 1, expected_artifact_generation: "A" },
+      { expected_revision: revision, expected_artifact_generation: generation },
+    ];
+    const signal = expect.any(AbortSignal);
+    expect(api.getEncounterHpLifecycle.mock.calls).toEqual(
+      guards.map((guard) => [key, signal, guard]),
+    );
+    expect(api.getEncounterPersistentReview.mock.calls).toEqual(
+      guards.map((guard) => [key, "pc", "boundary", signal, guard]),
+    );
+    expect(api.getEncounterTurnReview.mock.calls).toEqual([
+      [key, signal, 1],
+      [key, signal, revision],
+    ]);
     unmount();
     client.clear();
   },

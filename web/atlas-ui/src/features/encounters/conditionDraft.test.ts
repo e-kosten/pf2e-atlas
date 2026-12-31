@@ -71,14 +71,14 @@ it("distinguishes an explicitly cleared DC or duration from an untouched field",
   ).toMatchObject({ recovery: { kind: "specified", dc: 12 } });
 });
 it("sends incomplete and complete damage through the same edit input, without resolved identity", () => {
-  expect(draft({ ...fields, persistentFormula: "" }).parameters).toEqual({
+  expect(draft({ ...fields, persistentFormula: "" }).parameters).toStrictEqual({
     kind: "persistent_damage",
     formula: null,
     damage_type: "fire",
     multiplier: "normal",
     recovery: { kind: "standard" },
   });
-  expect(editableConditionParameters(condition.parameters)).toEqual({
+  expect(editableConditionParameters(condition.parameters)).toStrictEqual({
     kind: "persistent_damage",
     formula: "1d6",
     damage_type: "fire",
