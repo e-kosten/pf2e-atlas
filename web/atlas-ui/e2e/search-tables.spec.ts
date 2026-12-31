@@ -347,7 +347,7 @@ test("keeps each background choice, Lore pairing and open restriction together",
       await expect(training.getByText("Arcana", { exact: true })).toBeVisible();
     if (name === "Chosen One") await expect(training).toContainText("untrained");
     await expect(row.locator(".search-results-table__excerpt")).not.toContainText(
-      "Choose Crafting or Society",
+      skills,
     );
   }
 });
