@@ -1,3 +1,4 @@
+import { deferred } from "../../test/deferred";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { EncounterParticipantName } from "./EncounterParticipantName";
 import { encounterParticipant } from "./encounterTestFixtures";
@@ -67,7 +68,12 @@ it("retains a failed save for retry, submits once on blur, and preserves other s
   const input = openEditor();
   fireEvent.change(input, { target: { value: " Goblin captain " } });
   fireEvent.keyDown(input, { key: "Enter" });
-  await waitFor(() => expect(onUpdate).toHaveBeenCalledOnce());
+  await waitFor(() =>
+    expect(onUpdate).toHaveBeenCalledExactlyOnceWith("actor", {
+      expected_revision: 1,
+      display_name: "Goblin captain",
+    }),
+  );
   await waitFor(() => expect(input).not.toHaveAttribute("readonly"));
   expect(input).toHaveValue(" Goblin captain ");
   fireEvent.blur(input);
@@ -80,14 +86,13 @@ it("retains a failed save for retry, submits once on blur, and preserves other s
 });
 
 it("keeps a pending save read-only and restores focus after canonical refresh", async () => {
-  let resolveSave!: (refreshed: boolean) => void;
-  const onUpdate = vi.fn(
-    () =>
-      new Promise<boolean>((resolve) => {
-        resolveSave = resolve;
-      }),
-  );
+  const write = deferred<boolean>();
+  const onUpdate = vi.fn(() => write.promise);
   const { rerender } = render(
+    <EncounterParticipantName participant={participant} disabled onUpdate={onUpdate} />,
+  );
+  expect(screen.getByRole("button", { name: "Edit Participant name" })).toBeDisabled();
+  rerender(
     <EncounterParticipantName
       participant={participant}
       disabled={false}
@@ -103,7 +108,10 @@ it("keeps a pending save read-only and restores focus after canonical refresh", 
   expect(input).toHaveAttribute("readonly");
   expect(input).toHaveFocus();
   fireEvent.keyDown(input, { key: "Enter" });
-  expect(onUpdate).toHaveBeenCalledOnce();
+  expect(onUpdate).toHaveBeenCalledExactlyOnceWith("actor", {
+    expected_revision: 1,
+    display_name: "Captain",
+  });
   rerender(
     <EncounterParticipantName
       participant={{ ...participant, display_name: "Captain", revision: 2 }}
@@ -111,16 +119,9 @@ it("keeps a pending save read-only and restores focus after canonical refresh", 
       onUpdate={onUpdate}
     />,
   );
-  resolveSave(true);
+  write.resolve(true);
   await waitFor(() =>
     expect(screen.getByRole("button", { name: "Edit Participant name" })).toHaveFocus(),
   );
   expect(screen.getByRole("heading", { name: "Captain" })).toHaveTextContent("Captain");
-});
-
-it("does not expose an editor while mutations are disabled", () => {
-  render(
-    <EncounterParticipantName participant={participant} disabled onUpdate={vi.fn()} />,
-  );
-  expect(screen.getByRole("button", { name: "Edit Participant name" })).toBeDisabled();
 });
