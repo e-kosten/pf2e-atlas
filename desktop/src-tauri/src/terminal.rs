@@ -554,15 +554,24 @@ mod tests {
         let path = home.path().join(".local/bin/atlas");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         executable(&path, "old");
-        executable(
-            &bundled.path,
-            "#!/bin/sh\nprintf '%s' '{\"status\":\"ok\",\"data\":{\"version\":\"0.1.0\",\"variant\":\"full\"}}'\n",
-        );
+        let write_cli = |variant: &str| {
+            let reply =
+                serde_json::json!({"status":"ok","data":{"version":"0.1.0","variant":variant}});
+            executable(
+                &bundled.path,
+                &format!(
+                    "#!/bin/sh\n[ \"$*\" = 'build-info --json' ] || exit 1\nprintf '%s' '{reply}'\n"
+                ),
+            );
+        };
+        write_cli("full");
         assert_eq!(
             verify_command(&bundled.path, Some("0.1.0")).unwrap(),
             "0.1.0"
         );
         assert!(verify_command(&bundled.path, Some("0.1.1")).is_err());
+        write_cli("minimal");
+        assert!(verify_command(&bundled.path, Some("0.1.0")).is_err());
         let destination = Destination::inspect(home.path(), &bundled).unwrap();
         assert!(destination.commit(&bundled, true).is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "old");

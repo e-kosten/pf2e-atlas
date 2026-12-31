@@ -362,10 +362,14 @@ mod tests {
             .unwrap();
         assert!(!registry.navigation_finished("tab", Some("previous"), &origin));
         assert!(!registry.navigation_finished("tab", Some("current"), &other));
+        assert!(registry.ready_documents().is_empty());
         assert!(registry.navigation_finished("tab", Some("current"), &origin));
         let snapshot = registry.ready_documents().pop().unwrap();
         assert_ne!(snapshot.token, "old");
-        assert!(snapshot.settings_request.is_some());
+        assert_eq!(
+            snapshot.settings_request.unwrap().destination,
+            crate::settings::Destination::Terminal
+        );
         assert!(
             registry
                 .authorize("tab", "current", &snapshot.token, &origin)

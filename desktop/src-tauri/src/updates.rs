@@ -1960,6 +1960,18 @@ mod tests {
             Ok((CheckResult::Current, false))
         );
         assert_eq!(state.return_version.as_deref(), Some("0.2.0"));
+        assert_eq!(
+            state.publish_check(1, Ok(None), Some(None)),
+            Ok((CheckResult::Current, true))
+        );
+        assert_eq!(state.return_version, None);
+    }
+
+    fn empty_selection() -> SelectionSnapshot {
+        SelectionSnapshot {
+            config: Config::default(),
+            workspaces: Vec::new(),
+        }
     }
 
     #[test]
@@ -1981,14 +1993,7 @@ mod tests {
             None
         );
         assert_eq!(
-            display.complete(
-                original_read,
-                original.as_deref(),
-                Some(SelectionSnapshot {
-                    config: Config::default(),
-                    workspaces: Vec::new(),
-                }),
-            ),
+            display.complete(original_read, original.as_deref(), Some(empty_selection()),),
             None,
         );
         assert_eq!(
@@ -2008,16 +2013,10 @@ mod tests {
         );
         assert!(display.snapshot.is_none());
         let latest = display
-            .complete(
-                stale,
-                separate.as_deref(),
-                Some(SelectionSnapshot {
-                    config: Config::default(),
-                    workspaces: Vec::new(),
-                }),
-            )
+            .complete(stale, separate.as_deref(), Some(empty_selection()))
             .unwrap();
         assert_eq!(display.path, separate);
+        assert!(display.snapshot.is_none());
         assert_eq!(display.complete(latest, separate.as_deref(), None), None);
         assert!(!display.reading);
         assert!(display.snapshot.is_none());
@@ -2032,48 +2031,37 @@ mod tests {
         let generation = lock(&display.state)
             .request(pinned.clone(), SelectionRefresh::Check)
             .unwrap();
+        let probe = display.probe(generation).unwrap();
+        let handoff = display.suspend();
+        assert!(display.probe(generation).is_none());
         std::thread::scope(|scope| {
-            let (started, active) = mpsc::channel();
-            let (release, wait) = mpsc::channel();
-            let owner = &display;
-            scope.spawn(move || {
-                let _probe = owner.probe(generation).unwrap();
-                started.send(()).unwrap();
-                wait.recv_timeout(Duration::from_secs(2)).unwrap();
-            });
-            active.recv_timeout(Duration::from_secs(2)).unwrap();
-
-            let handoff = display.suspend();
-            assert!(display.probe(generation).is_none());
             let (waiting, waiter_started) = mpsc::channel();
             let (drained, replacement) = mpsc::channel();
-            let (replaced, finish) = mpsc::channel();
+            let pending = &handoff;
             scope.spawn(move || {
                 waiting.send(()).unwrap();
-                drained.send(handoff.wait_for_probe()).unwrap();
-                finish.recv_timeout(Duration::from_secs(2)).unwrap();
+                drained.send(pending.wait_for_probe()).unwrap();
             });
             waiter_started.recv_timeout(Duration::from_secs(2)).unwrap();
             assert!(matches!(
                 replacement.recv_timeout(Duration::from_millis(50)),
                 Err(mpsc::RecvTimeoutError::Timeout)
             ));
-            release.send(()).unwrap();
+            drop(probe);
             replacement
                 .recv_timeout(Duration::from_secs(2))
                 .unwrap()
                 .unwrap();
-
-            let latest = {
-                let mut state = lock(&display.state);
-                assert_eq!(state.complete(generation, pinned.as_deref(), None), None);
-                assert_eq!(state.request(pinned.clone(), SelectionRefresh::Check), None);
-                state.generation
-            };
-            assert!(display.probe(latest).is_none());
-            replaced.send(()).unwrap();
         });
 
+        let latest = {
+            let mut state = lock(&display.state);
+            assert_eq!(state.complete(generation, pinned.as_deref(), None), None);
+            assert_eq!(state.request(pinned.clone(), SelectionRefresh::Check), None);
+            state.generation
+        };
+        assert!(display.probe(latest).is_none());
+        drop(handoff);
         let latest = lock(&display.state)
             .request(pinned, SelectionRefresh::Check)
             .unwrap();
@@ -2088,12 +2076,8 @@ mod tests {
         let generation = display
             .request(pinned.clone(), SelectionRefresh::Check)
             .unwrap();
-        let old_selection = || SelectionSnapshot {
-            config: Config::default(),
-            workspaces: Vec::new(),
-        };
         assert_eq!(
-            display.complete(generation, pinned.as_deref(), Some(old_selection())),
+            display.complete(generation, pinned.as_deref(), Some(empty_selection())),
             None
         );
         let sampled = display
@@ -2111,7 +2095,7 @@ mod tests {
         );
         assert!(display.snapshot.is_none());
         let trailing = display
-            .complete(sampled, pinned.as_deref(), Some(old_selection()))
+            .complete(sampled, pinned.as_deref(), Some(empty_selection()))
             .unwrap();
         assert_ne!(sampled, trailing);
         assert!(display.snapshot.is_none());
@@ -2260,6 +2244,8 @@ mod tests {
         );
         config.revision += 1;
         assert!(validate_review(None, &config, target, Some(&reviewed)).is_err());
+        config.clone_from(&reviewed.config);
+        validate_review(None, &config, target, None).unwrap();
         config.active = Role::Separate;
         assert!(validate_review(None, &config, target, None).is_err());
         config.returning = Some(workspace_switch::ReturnChoice {
@@ -2345,6 +2331,11 @@ mod tests {
 
     #[test]
     fn a_missing_destination_requires_copying_data_or_an_exact_pending_initialization() {
+        assert!(
+            reviewed_switch(None, Some(46))
+                .validate_destination()
+                .is_err()
+        );
         let mut missing = reviewed_switch(None, None);
         assert!(
             missing
@@ -2382,41 +2373,29 @@ mod tests {
         use atlas_desktop_protocol::workspace_selection::{
             TransitionFailure, TransitionFailureKind,
         };
-        let mut descriptor = Descriptor {
-            protocol: 2,
+        let nightly = reviewed_switch(Some(46), None).descriptor;
+        let stable = Descriptor {
             channel: "stable".into(),
             version: "0.2.0".into(),
             tag: "release/v0.2.0".into(),
-            commit: "a".repeat(40),
-            asset: PACKAGE.into(),
-            sha256: "b".repeat(64),
-            migration_ledger: serde_json::Value::Null,
-            compatibility: Compatibility {
-                workspace_schema: 45,
-                foundry_commit: "c".repeat(40),
-                foundry_version: "8.6.1".into(),
-            },
+            ..reviewed_switch(Some(46), None).descriptor
         };
         let failure = || TransitionFailure {
             kind: TransitionFailureKind::NewerSchema,
             diagnostic: "schema 46, target 45".into(),
         };
         assert_eq!(
-            descriptor.admission_error(failure(), "your current data"),
+            stable.admission_error(failure(), "your current data"),
             ChannelError::Unavailable(
                 "This Stable release can’t open your current data yet.".into()
             )
         );
-        descriptor.channel = "nightly".into();
+
         assert_eq!(
-            descriptor.admission_error(failure(), "your current data"),
+            nightly.admission_error(failure(), "your current data"),
             ChannelError::Unavailable(
                 "This Nightly release can’t open your current data yet.".into()
             )
-        );
-        assert_eq!(
-            updater_check_error(tauri_plugin_updater::Error::ReleaseNotFound),
-            "Atlas couldn’t retrieve this release’s update information."
         );
     }
 
@@ -2431,6 +2410,10 @@ mod tests {
         assert_eq!(
             verification,
             "Atlas couldn’t verify the downloaded update. It won’t be installed."
+        );
+        assert_eq!(
+            updater_check_error(tauri_plugin_updater::Error::ReleaseNotFound),
+            "Atlas couldn’t retrieve this release’s update information."
         );
         let metadata = updater_check_error(tauri_plugin_updater::Error::SignatureUtf8(
             "private signature".into(),
@@ -2451,6 +2434,8 @@ mod tests {
         assert!(newer(&stable, &next));
         assert!(newer(&first, &second));
         assert!(!newer(&second, &first));
+        let simultaneous = Version::parse("0.2.3-nightly.20261116092300.gfedcba654321").unwrap();
+        assert!(!newer(&second, &simultaneous));
         assert!(!newer(&stable, &first));
         assert!(!newer(&first, &next));
         assert!(!newer(&stable, &rc));
@@ -2581,6 +2566,7 @@ mod tests {
         let wrong_version = updater.restore_update(manifest("0.2.3")).unwrap().unwrap();
         assert!(wrong_version.install(&bytes).is_err());
         assert_eq!(fs::read_to_string(&current).unwrap(), "installed");
+        assert_eq!(fs::read_to_string(root.join(cli)).unwrap(), "old cli");
 
         let signed = updater.restore_update(manifest(version)).unwrap().unwrap();
         signed.install(&bytes).unwrap();
