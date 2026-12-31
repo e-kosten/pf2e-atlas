@@ -85,7 +85,7 @@ impl SpellAdvancementPreparation {
             extension: row.parent.as_ref().map(|_| key.clone()),
             field: receipt.field.clone(),
             pool: rule.pool,
-            rank: rule.listed_rank,
+            rank: rule.selection_rank(),
             amount: rule.amount,
         })
     }
@@ -98,6 +98,19 @@ impl SpellAdvancementPreparation {
             .find(|c| c.slug.eq_ignore_ascii_case(name))?;
         RecordKey::parse(&format!("classes:{}", class.id)).ok()
     }
+    /// Return a common outcome only for finite, independently declared benefits.
+    pub fn named_benefit(key: &RecordKey) -> Option<atlas_domain::SpellChange> {
+        let row = sources::source(key)?;
+        if row.kind != sources::Kind::Benefit {
+            return None;
+        }
+        let change = row.member(row.spells.first()?)?.0.change;
+        row.spells
+            .iter()
+            .all(|k| row.member(k).is_some_and(|(r, _)| r.change == change))
+            .then_some(change)
+    }
+
     pub fn spell_class(key: &RecordKey) -> Option<&'static str> {
         let rule = sources::source(key)?;
         if rule.spells.is_empty() && rule.curriculum.is_empty() {

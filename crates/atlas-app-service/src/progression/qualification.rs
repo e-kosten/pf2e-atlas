@@ -174,6 +174,13 @@ pub(super) fn project<'a, 'r>(
         match context {
             Route::Award(receipt) => {
                 spells::describe(route, &receipt.receipt, page.summaries.get(&target));
+                if receipt.receipt.spell.is_some()
+                    && let Some(Expression::Test(atlas_domain::GuardTest::Capability {
+                        test: atlas_domain::CapabilityGuard::Restriction { text },
+                    })) = &receipt.condition
+                {
+                    route.notes.push(text.clone());
+                }
                 route.award = Some(Box::new(award_view(
                     receipt,
                     &page.summaries,
@@ -295,6 +302,25 @@ fn annotate_selections(
             GrantChoice::Unresolved { .. } => {}
         }
     }
+}
+
+pub(super) fn spell_heading(provider: &RecordKey) -> Option<String> {
+    use atlas_domain::SpellChange::*;
+    if let Some(class) = spell_class(provider) {
+        return Some(format!("{class} class spells"));
+    }
+    let change = atlas_record::progression::SpellAdvancementPreparation::named_benefit(provider)?;
+    Some(
+        match change {
+            Innate => "Innate spells",
+            Focus => "Focus spells",
+            Repertoire => "Repertoire spells",
+            List => "Spell list additions",
+            Casting => "Casting options",
+            _ => "Spells",
+        }
+        .into(),
+    )
 }
 
 pub(super) fn spell_class(provider: &RecordKey) -> Option<&'static str> {

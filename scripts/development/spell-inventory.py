@@ -223,7 +223,8 @@ def expected(owner, review, minds, system, index):
         for number, target in enumerate(source.get("spells", [])):
             if roles := source.get("roles"):
                 role = roles[number]["kind"]
-                level = source.get("threshold", 1)
+                member = source.get("members", {}).get(target, {})
+                level = member.get("level", source.get("threshold", 1))
                 if role == "creed" and number >= 4:
                     level = 10 if number < 6 else 14
                 if role == "gift":
@@ -233,7 +234,10 @@ def expected(owner, review, minds, system, index):
                 elif role in ("advanced_bloodline", "greater_bloodline"):
                     level = 6 if role == "advanced_bloodline" else 10
                 yield dict(field=DESCRIPTION, target=target, proposed="named_" + role,
-                           conditions=kind, level=level, listed=source["printed_ranks"][number])
+                           conditions=kind, level=level, listed=source["printed_ranks"][number],
+                           limit=roles[number], cast_rank=member.get("cast_rank"),
+                           origin=source.get("benefit_origin"), recipient=source.get("recipient"),
+                           restriction=member.get("requirement", source.get("requirement")))
                 continue
             if kind in ("apparition", "mystery"):
                 focus = number >= (10 if kind == "apparition" else 4)
@@ -305,7 +309,12 @@ def compatible(event, receipt):
                 and receipt["timing"]["earliest_level"] == event["level"]
                 and receipt["role"] == ("offer" if role.endswith("_choice") else "automatic")
                 and benefit.get("kind") == "rule" and rule.get("listed_rank") == listed
-                and rule.get("limit") == dict(kind=role))
+                and rule.get("limit") == event["limit"]
+                and all(event.get(field) is None or event[field] == rule.get(field)
+                        for field in ("cast_rank", "origin", "recipient"))
+                and (not event.get("restriction") or receipt.get("condition") == dict(
+                    kind="test", value=dict(kind="capability", test=dict(
+                        restriction=dict(text=event["restriction"]))))))
     if kind.startswith(("mystery_", "apparition_")):
         rule = benefit.get("rule", {})
         listed = dict(kind="exact", rank=event["listed"]) if event["listed"] else dict(kind="cantrip")
@@ -543,6 +552,13 @@ def acceptance(report):
             problems.append([owner, "excluded_recipient"])
     for owner, targets in {
         HARROWER: ["ofAQyLtLEGnOIs3N"],
+        "backgrounds:90vPOBrSXY27k0bL": ["kcelf6IHl3L9VXXg"],
+        "backgrounds:5lcDlcXKD8eji6n3": ["41TZEjhO6D1nWw2X"],
+        "feats-srd:0UhGmal2reVQVhpQ": ["BBvV7qoXGdw09q1C", "qvwIwJ9QBihy8R0t",
+                                       "YIMampGpij4Y30yE", "9F4qWQ1ITWFSNDiz"],
+        # The other written references are an atonement ritual and a counterexample.
+        "feats-srd:63L2iSAxkHyq6qEt": ["4bFxUA59xeq6Snhw"],
+        "feats-srd:ncrNQcwm4gOQRAA3": ["SE0fbgBj7atuukdv"],
         "feats-srd:eBdajOzs8kiJDic2": ["zNN9212H2FGfM7VS"],
         "classfeatures:Q1VfQZp49hkhY0HY": ["ZL97DcoJ8us6EwAF", "zNN9212H2FGfM7VS", "jFmWSIpJGGebim6y"],
         "feats-srd:blMeVamjGz4ODWxq": ["gpzpAAAJ1Lza2JVl"],

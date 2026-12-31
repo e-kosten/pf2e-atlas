@@ -81,7 +81,11 @@ pub(in crate::progression) struct SourceRule {
     pub(super) effects: Vec<Supplement>,
     #[serde(default)]
     pub alternatives: bool,
+    benefit_origin: Option<SpellOrigin>,
     pub requirement: Option<String>,
+    #[serde(default)]
+    members: BTreeMap<RecordKey, MemberTerms>,
+    recipient: Option<SpellRecipient>,
     #[serde(default)]
     pub mentions: Vec<usize>,
     pub name: String,
@@ -109,6 +113,14 @@ pub(in crate::progression) struct SourceRule {
     pub printed_ranks: Vec<u8>,
     pub parent: Option<RecordKey>,
     pub unresolved: Option<String>,
+}
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MemberTerms {
+    cast_rank: Option<Rank>,
+    level: Option<u8>,
+    requirement: Option<String>,
+    tradition: Option<SpellTradition>,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -165,9 +177,52 @@ pub(super) fn check(key: &RecordKey, hash: &str) -> Result<Option<&'static Sourc
     let Some(row) = CATALOG.as_ref().map_err(|e| e.to_string())?.get(key) else {
         return Ok(None);
     };
-    if row.spells.len() != row.printed_ranks.len()
+    if row.benefit_origin.is_some()
+        && (row.kind != Kind::Benefit
+            || row.tradition.is_some()
+            || row.members.values().any(|m| m.tradition.is_some()))
+        || row.spells.len() != row.printed_ranks.len()
         || (!row.roles.is_empty() && row.roles.len() != row.spells.len())
         || !row.mentions.is_empty() && row.mentions.len() != row.spells.len()
+        || row.members.iter().any(|(spell, terms)| {
+            !row.spells.contains(spell)
+                || terms
+                    .level
+                    .is_some_and(|level| level < row.threshold.unwrap_or(1) || level > 20)
+                || terms.requirement.is_some() && row.requirement.is_some()
+                || terms.cast_rank.is_some_and(|rank| match rank {
+                    Rank::Heightening {
+                        initial,
+                        first_level,
+                        interval,
+                        increment,
+                        maximum,
+                    } => {
+                        initial == 0
+                            || maximum > 10
+                            || maximum <= initial
+                            || increment == 0
+                            || increment > maximum - initial
+                            || interval == 0
+                            || first_level > 20
+                            || first_level <= terms.level.or(row.threshold).unwrap_or(1)
+                    }
+                    Rank::Highest { offset } => offset > 9,
+                    _ => true,
+                })
+        })
+        || row.roles.iter().any(|r| {
+            matches!(
+                r,
+                Limit::PerDay { count: 0 }
+                    | Limit::PerWeek { count: 0 }
+                    | Limit::DailyChoice { picks: 0 }
+                    | Limit::RepertoireChoice { picks: 0 }
+            )
+        })
+        || row.kind == Kind::Benefit
+            && !row.ranks.is_empty()
+            && (row.ranks.len() != row.spells.len() || row.ranks.iter().any(|&n| n > 10))
         || row.branches.len() > row.spells.len()
         || row.selector.is_some() && row.tradition.is_some()
         || (row.kind == Kind::Mystery
@@ -303,7 +358,12 @@ impl SourceRule {
         limit: Limit,
     ) -> Option<ActivationCondition> {
         let base = self.condition(limit);
-        if let Some(text) = &self.requirement {
+        if let Some(text) = self
+            .members
+            .get(target)
+            .and_then(|m| m.requirement.as_ref())
+            .or(self.requirement.as_ref())
+        {
             return Some(ActivationCondition::Test(GuardTest::Capability {
                 test: atlas_domain::CapabilityGuard::Restriction { text: text.clone() },
             }));
@@ -337,7 +397,7 @@ impl SourceRule {
         })
     }
 
-    fn member(&self, key: &RecordKey) -> Option<(SpellRule, u8)> {
+    pub(super) fn member(&self, key: &RecordKey) -> Option<(SpellRule, u8)> {
         if let Some(rank) = self.curriculum.iter().position(|r| r.contains(key)) {
             let rank = u8::try_from(rank).ok()?;
             let listed = if rank == 0 {
@@ -430,27 +490,80 @@ impl SourceRule {
                     Limit::OncePerDayEach
                     | Limit::AtWill
                     | Limit::CovenChoice
+                    | Limit::PerDay { .. }
+                    | Limit::OncePerHour
+                    | Limit::PerWeek { .. }
+                    | Limit::EveryTenMinutes
+                    | Limit::SingleUse
+                    | Limit::UnspecifiedFrequency
+                    | Limit::DailyChoice { .. }
+                    | Limit::PreparedCantripChoice
+                    | Limit::PreparedDailyChoice
+                    | Limit::SharedDailyChoice
                     | Limit::InnateChoice => Change::Innate,
                     Limit::ListOnly => Change::List,
-                    Limit::RestrictedCast | Limit::Medic => Change::Casting,
-                    Limit::FocusGrant => Change::Focus,
+                    Limit::RestrictedCast | Limit::Medic | Limit::RepertoireRequired => {
+                        Change::Casting
+                    }
+                    Limit::FocusGrant
+                    | Limit::FocusChoice
+                    | Limit::AccessibleFocusChoice
+                    | Limit::Grave
+                    | Limit::Order
+                    | Limit::Conflux
+                    | Limit::ProtectedCantrip
+                    | Limit::Hex
+                    | Limit::Link => Change::Focus,
+                    Limit::RepertoireChoice { .. }
+                    | Limit::RepertoireAddition
+                    | Limit::ApparitionAddition => Change::Repertoire,
+                    Limit::Dirge => Change::Dirge,
+                    Limit::Familiar => Change::Familiar,
+                    Limit::DailyCast => Change::Casting,
                     _ => return None,
                 };
-                let origin = match (change, self.tradition) {
-                    (Change::Innate, Some(tradition)) => SpellOrigin::Innate { tradition },
-                    _ => self.origin(),
-                };
+                let member = self.members.get(key);
+                let level = member.and_then(|m| m.level).unwrap_or(self.threshold?);
+                let tradition = member.and_then(|m| m.tradition).or(self.tradition);
+                let origin = self
+                    .benefit_origin
+                    .unwrap_or_else(|| match (change, tradition) {
+                        (Change::Innate, Some(tradition)) => SpellOrigin::Innate { tradition },
+                        _ => self.origin(),
+                    });
                 let cast_rank = match role {
                     Limit::Medic => Rank::Highest { offset: 2 },
                     Limit::RestrictedCast => Rank::Highest { offset: 0 },
-                    Limit::FocusGrant => Rank::HalfLevelUp,
+                    _ if change == Change::Focus => Rank::HalfLevelUp,
+                    _ if matches!(
+                        change,
+                        Change::Repertoire | Change::Dirge | Change::Familiar
+                    ) =>
+                    {
+                        Rank::Unspecified
+                    }
+                    Limit::RepertoireRequired => Rank::Unspecified,
                     Limit::ListOnly => Rank::Unspecified,
                     _ => match self.ranks.get(index).copied().unwrap_or(printed) {
                         0 => Rank::HalfLevelUp,
                         rank => Rank::Exact { rank },
                     },
                 };
-                let amount = if matches!(role, Limit::CovenChoice | Limit::InnateChoice) {
+                let cast_rank = member.and_then(|m| m.cast_rank).unwrap_or(cast_rank);
+                let amount = if let Limit::DailyChoice { picks }
+                | Limit::RepertoireChoice { picks } = role
+                {
+                    choose(picks)
+                } else if matches!(
+                    role,
+                    Limit::CovenChoice
+                        | Limit::InnateChoice
+                        | Limit::PreparedCantripChoice
+                        | Limit::PreparedDailyChoice
+                        | Limit::SharedDailyChoice
+                        | Limit::FocusChoice
+                        | Limit::AccessibleFocusChoice
+                ) {
                     choose(1)
                 } else if change == Change::Casting {
                     Amount::Permission
@@ -460,19 +573,38 @@ impl SourceRule {
                 let recipient = if role == Limit::Medic {
                     SpellRecipient::Familiar
                 } else {
-                    SpellRecipient::Caster
+                    self.recipient.unwrap_or(SpellRecipient::Caster)
+                };
+                let (trigger, duration) = match role {
+                    Limit::SharedDailyChoice => (Trigger::Cast, SpellDuration::OneCast),
+                    Limit::PreparedDailyChoice | Limit::PreparedCantripChoice => {
+                        (Trigger::DailyPreparations, SpellDuration::UntilPreparation)
+                    }
+                    Limit::RepertoireRequired => (Trigger::Cast, SpellDuration::OneCast),
+                    _ if level > self.threshold? => (Trigger::Level, SpellDuration::Lasting),
+                    _ => (Trigger::Acquisition, SpellDuration::Lasting),
                 };
                 return Some((
                     SpellRule {
+                        trigger,
+                        duration,
                         pool: Pool::Named,
                         limit: role,
                         recipient,
                         amount,
                         listed_rank: listed,
+                        learned_rank: if matches!(
+                            change,
+                            Change::Repertoire | Change::Dirge | Change::Familiar
+                        ) {
+                            listed
+                        } else {
+                            Rank::Unspecified
+                        },
                         cast_rank,
                         ..rule(origin, change)
                     },
-                    self.threshold?,
+                    level,
                 ));
             }
             let (change, level) = match role {
@@ -728,7 +860,11 @@ pub(in crate::progression) fn valid(
                     && row
                         .spells
                         .iter()
-                        .filter(|k| row.member(k).is_some_and(|(r, _)| r.limit == rule.limit))
+                        .filter(|k| {
+                            row.member(k).is_some_and(|(r, _)| {
+                                r.limit == rule.limit && r.selection_rank() == rule.selection_rank()
+                            })
+                        })
                         .eq(keys.iter())))
             && step.slot == Some(0)
             && step.option == Some(0)
@@ -758,6 +894,95 @@ mod tests {
     use super::*;
     fn key(value: &str) -> RecordKey {
         RecordKey::parse(value).unwrap()
+    }
+
+    #[test]
+    fn all_named_benefits_have_valid_members_and_sufficient_choices() {
+        for (owner, row) in CATALOG.as_ref().unwrap() {
+            check(owner, &row.source_hash).unwrap();
+            if row.kind != Kind::Benefit {
+                continue;
+            }
+            for target in &row.spells {
+                let (terms, level) = row.member(target).unwrap();
+                assert!((1..=20).contains(&level), "{owner}");
+                if let Some(picks) = terms.picks() {
+                    let peers = row
+                        .spells
+                        .iter()
+                        .map(|k| row.member(k).unwrap())
+                        .filter(|(r, _)| r.selection_rank() == terms.selection_rank())
+                        .collect::<Vec<_>>();
+                    assert!(peers.len() >= usize::from(picks), "{owner}");
+                    assert!(
+                        peers
+                            .iter()
+                            .all(|(r, l)| r.limit == terms.limit && *l == level),
+                        "{owner}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_shared_daily_use_survives_different_printed_ranks() {
+        let row = source(&key("feats-srd:0UhGmal2reVQVhpQ")).unwrap();
+        let (independent, level) = row.member(&row.spells[0]).unwrap();
+        assert_eq!(level, 17);
+        assert_eq!(independent.limit, Limit::AtWill);
+        assert_eq!(independent.picks(), None);
+        for (target, rank) in row.spells[1..].iter().zip([3, 5, 6]) {
+            let (rule, _) = row.member(target).unwrap();
+            assert_eq!(rule.limit, Limit::SharedDailyChoice);
+            assert_eq!(rule.picks(), Some(1));
+            assert_eq!(rule.selection_rank(), Rank::Unspecified);
+            assert_eq!(rule.cast_rank, Rank::Exact { rank });
+            assert_eq!(
+                (rule.trigger, rule.duration),
+                (Trigger::Cast, SpellDuration::OneCast)
+            );
+        }
+    }
+
+    #[test]
+    fn separate_rank_choices_keep_their_own_levels_and_budget() {
+        let row = source(&key("feats-srd:xxvKWQa2olCHoJ03")).unwrap();
+        assert_eq!(row.spells.len(), 6);
+        for (i, target) in row.spells.iter().enumerate() {
+            let (rule, level) = row.member(target).unwrap();
+            let rank = 1 + (i / 2) as u8;
+            assert_eq!(level, 2 + 2 * rank);
+            assert_eq!(rule.picks(), Some(1));
+            assert_eq!(rule.selection_rank(), Rank::Exact { rank });
+            assert_eq!(rule.learned_rank, rule.selection_rank());
+            assert_eq!(rule.change, Change::Repertoire);
+            assert_eq!(
+                rule.trigger,
+                if rank == 1 {
+                    Trigger::Acquisition
+                } else {
+                    Trigger::Level
+                }
+            );
+        }
+    }
+
+    #[test]
+    fn conditional_spells_keep_individual_restrictions_and_later_levels() {
+        let owner = key("backgrounds:p6ABkjwqe6gMi5BW");
+        let row = source(&owner).unwrap();
+        let condition = |i| row.award_condition(&owner, &row.spells[i], Limit::InnateChoice);
+        assert!(condition(0).is_some());
+        assert_eq!(condition(0), condition(1));
+        assert_ne!(condition(0), condition(2));
+        let curse = source(&key("feats-srd:fhwO3N3VoZ0ZpfjU")).unwrap();
+        let milestones = curse
+            .spells
+            .iter()
+            .map(|s| curse.member(s).unwrap().1)
+            .collect::<Vec<_>>();
+        assert_eq!(milestones, [8, 10, 12]);
     }
 
     #[test]

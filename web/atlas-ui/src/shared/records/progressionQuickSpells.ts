@@ -156,12 +156,19 @@ function namedGroups(group: InspectorSection) {
     part.rows.push(row);
     budgets.set(award.spell_budget, part);
   }
-  if (budgets.size) return [...budgets.values()];
+  if (budgets.size)
+    return [...budgets.values()].sort((a, b) => byRank(a.rows[0], b.rows[0]));
 }
 
 export function namedSpellDetails(choice: GraphChoice, nested: boolean) {
   const award = namedAward(choice);
   if (!award || choice.kind !== "access") return;
   if (nested && award.spell_selection)
-    return [award.spell_group_note, ...(choice.item.qualifications ?? [])];
+    return [
+      award.spell_group_note,
+      ...(choice.item.qualifications ?? []),
+      ...(award.spell_selection.pool.kind === "named" && "mechanism" in choice.route
+        ? (choice.route.notes ?? [])
+        : []),
+    ];
 }

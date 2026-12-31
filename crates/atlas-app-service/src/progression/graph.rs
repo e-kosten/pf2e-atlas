@@ -1227,8 +1227,8 @@ pub(super) fn section_headings(
             Mechanism::FixedGrant {} => route
                 .award
                 .as_ref()
-                .and_then(|award| award.spell_class.as_deref())
-                .map(|label| format!("{label} class spells"))
+                .filter(|award| award.receipt.spell.is_some())
+                .and_then(|_| super::qualification::spell_heading(&record.key))
                 .or_else(|| dedication.then(|| "Granted by the dedication".to_owned())),
             _ => None,
         };

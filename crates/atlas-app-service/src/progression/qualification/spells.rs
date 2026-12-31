@@ -17,6 +17,24 @@ pub(super) fn group(receipt: &Receipt, timing: atlas_domain::OutcomeTiming) -> O
             _ => {}
         }
     }
+    let choice = match rule.limit {
+        Limit::InnateChoice => Some("Choose one cantrip · At will".to_owned()),
+        Limit::SharedDailyChoice => Some("Once per day · Choose when casting".to_owned()),
+        Limit::PreparedDailyChoice => Some("Choose one each day · Cast once".to_owned()),
+        Limit::PreparedCantripChoice => Some("Choose one cantrip each day".to_owned()),
+        Limit::DailyChoice { picks } => Some(format!("Choose {picks} · Once per day each")),
+        Limit::FocusChoice => Some("Choose one focus spell".to_owned()),
+        Limit::AccessibleFocusChoice => {
+            Some("Choose one · Other accessible qi spells of this rank also qualify".to_owned())
+        }
+        _ => None,
+    };
+    if let Some(choice) = choice {
+        let tradition = rule
+            .tradition()
+            .map_or(String::new(), |t| format!("{t:?} · "));
+        return Some(format!("{tradition}{choice} · Level {level}"));
+    }
     let series = series_note(receipt);
     let count = rule.picks();
     let rank = match rule.listed_rank {
@@ -121,6 +139,8 @@ pub(crate) fn summary(
                             notes.push(ATTUNED.into());
                             "Apparition repertoire"
                         }
+                        ApparitionAddition => "Add to apparition repertoire",
+                        RepertoireChoice { .. } => "Repertoire choice",
                         Gift => "Bloodline gift",
                         MysteryGift => "Mystery spell",
                         _ => "Add to repertoire",
@@ -144,6 +164,22 @@ pub(crate) fn summary(
                     "Cast instead of a prepared healing font spell of the same rank".into()
                 }
                 List => "Add to your spell list · Learn separately".into(),
+                Casting if rule.limit == RepertoireRequired => {
+                    "Requires this spell in your repertoire · Use a spell slot".into()
+                }
+                Casting if rule.limit == DailyCast => {
+                    let who = match rule.recipient {
+                        atlas_domain::SpellRecipient::Eidolon => "Eidolon casts",
+                        atlas_domain::SpellRecipient::Familiar => "Familiar casts",
+                        _ => "Cast",
+                    };
+                    let text = format!("{who} once per day");
+                    if let Exact { rank } = rule.cast_rank {
+                        ranked(&mut notes, &text, rank)
+                    } else {
+                        text
+                    }
+                }
                 Casting if rule.limit == Medic => {
                     "Familiar casts Heal on you once per day · Two ranks below your highest slot"
                         .into()
@@ -153,29 +189,77 @@ pub(crate) fn summary(
                     let tr = rule
                         .tradition()
                         .map_or(String::new(), |t| format!("{t:?} "));
-                    let frequency = if matches!(rule.limit, AtWill | InnateChoice) {
-                        "at will"
-                    } else {
-                        "once per day"
+                    let frequency = match rule.limit {
+                        AtWill | InnateChoice => "at will".to_owned(),
+                        PerDay { count: 2 } => "twice per day".to_owned(),
+                        PerDay { count } => format!("{count} times per day"),
+                        PerWeek { count: 1 } => "once per week".to_owned(),
+                        PerWeek { count: 2 } => "twice per week".to_owned(),
+                        PerWeek { count } => format!("{count} times per week"),
+                        OncePerHour => "once per hour".to_owned(),
+                        EveryTenMinutes => "once every 10 minutes".to_owned(),
+                        SingleUse => "single use".to_owned(),
+                        SharedDailyChoice => {
+                            "choose when casting · One shared daily use".to_owned()
+                        }
+                        PreparedDailyChoice => {
+                            "choose during daily preparations · Once that day".to_owned()
+                        }
+                        PreparedCantripChoice => {
+                            "choose during daily preparations · At will".to_owned()
+                        }
+                        DailyChoice { picks } => format!("choose {picks} · Once per day each"),
+                        UnspecifiedFrequency => "frequency unspecified".to_owned(),
+                        _ => "once per day".to_owned(),
+                    };
+                    let recipient = match rule.recipient {
+                        atlas_domain::SpellRecipient::Caster => "",
+                        atlas_domain::SpellRecipient::Familiar => "Familiar · ",
+                        atlas_domain::SpellRecipient::Eidolon => "Eidolon · ",
                     };
                     let text = if tr.is_empty() {
-                        format!("Innate spell · {frequency}")
+                        format!("{recipient}Innate spell · {frequency}")
                     } else {
-                        format!("{tr}innate spell · {frequency}")
+                        format!("{recipient}{tr}innate spell · {frequency}")
                     };
                     match rule.cast_rank {
                         Exact { rank } => ranked(&mut notes, &text, rank),
                         HalfLevelUp => format!("{text} · Heightens with level"),
+                        Highest { offset: 1 } => format!("{text} · One rank below your highest"),
+                        Heightening {
+                            initial,
+                            first_level,
+                            increment,
+                            interval,
+                            maximum,
+                        } => {
+                            let next = initial + increment;
+                            if next == maximum {
+                                notes.push(format!("Rank {maximum} at level {first_level}."));
+                            } else {
+                                notes.push(format!("Rank {next} at level {first_level}, then +{increment} every {interval} levels up to rank {maximum}."));
+                            }
+                            ranked(&mut notes, &text, initial)
+                        }
                         _ => text,
                     }
                 }
                 Focus => match rule.limit {
+                    FocusGrant if rule.recipient == atlas_domain::SpellRecipient::Eidolon => {
+                        "Eidolon casts · Shared focus pool".into()
+                    }
                     FocusGrant => "Focus spell".into(),
+                    AccessibleFocusChoice => {
+                        "Qi spell choice · Other accessible spells of this rank also qualify".into()
+                    }
+                    FocusChoice => "Choose one focus spell".into(),
                     HexChoice => "Choose one initial hex".into(),
                     Hex => "Hex".into(),
                     Order => "Order spell".into(),
                     Conflux => "Conflux spell".into(),
+                    Grave if rule.listed_rank == Cantrip => "Grave cantrip".into(),
                     Grave => "Grave spell".into(),
+                    Link if rule.listed_rank == Cantrip => "Link cantrip".into(),
                     Link => "Link spell".into(),
                     Bloodline => "Initial bloodline spell".into(),
                     AdvancedBloodline => "Requires Advanced Bloodline".into(),

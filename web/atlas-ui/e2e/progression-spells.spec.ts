@@ -1696,3 +1696,41 @@ test("an unavailable spell source stays explicit until removed and preserves Ran
     expect(params.get(name)).toBe(stale.searchParams.get(name));
   await expect(page.locator("[data-record-key]").first()).toBeVisible();
 });
+
+test("named spell choices retain their conditions in List and the on-card picker", async ({
+  page,
+}) => {
+  const local = "backgrounds:p6ABkjwqe6gMi5BW";
+  await page.goto(progression(local));
+  const spells = page.getByRole("region", { name: "Innate spells" });
+  await expect(spells).toContainText("Choose one cantrip");
+  await expect(
+    spells
+      .locator("span")
+      .filter({ has: page.getByRole("link", { name: "Shield", exact: true }) })
+      .last(),
+  ).toContainText("Ilsurian");
+  await page.goto(progression(local, "graph"));
+  const picker = await openQuick(page, "Local Savior");
+  await expect(picker).toContainText("Ilsurian");
+  await expect(picker).toContainText("Sandpoint");
+});
+
+test("one shared use spans several ranks while separate rank allowances stay ordered", async ({
+  page,
+}) => {
+  await page.goto(progression("feats-srd:0UhGmal2reVQVhpQ"));
+  const spells = page.getByRole("region", { name: "Innate spells" });
+  await expect(spells).toContainText("at will");
+  await expect(spells.getByText(/Choose when casting/)).toHaveCount(1);
+  await spells.getByRole("link", { name: "Speak with Plants", exact: true }).click();
+  await expect(
+    page.getByText("Neighborly Graces", { exact: true }).first(),
+  ).toBeVisible();
+  await expect(page.getByText(/One shared daily use/).first()).toBeVisible();
+  await page.goto(progression("feats-srd:xxvKWQa2olCHoJ03", "graph"));
+  const picker = await openQuick(page, "Basic Skysage Divination");
+  await expect(picker).toContainText(
+    /Rank 1 · Level 4.*Rank 2 · Level 6.*Rank 3 · Level 8/s,
+  );
+});

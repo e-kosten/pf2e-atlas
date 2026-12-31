@@ -1322,6 +1322,18 @@ export type SpellRank = {
 } | {
   kind: 'half_level_up';
 } | {
+  /** @minimum 0 */
+  first_level: number;
+  /** @minimum 0 */
+  increment: number;
+  /** @minimum 0 */
+  initial: number;
+  /** @minimum 0 */
+  interval: number;
+  kind: 'heightening';
+  /** @minimum 0 */
+  maximum: number;
+} | {
   kind: 'same_as_replaced';
 } | {
   kind: 'slot_minus';
@@ -1411,6 +1423,48 @@ export type SpellLimit = {
   kind: 'once_per_day_each';
 } | {
   kind: 'at_will';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'per_day';
+} | {
+  kind: 'once_per_hour';
+} | {
+  /** @minimum 0 */
+  count: number;
+  kind: 'per_week';
+} | {
+  kind: 'every_ten_minutes';
+} | {
+  kind: 'single_use';
+} | {
+  kind: 'shared_daily_choice';
+} | {
+  kind: 'prepared_daily_choice';
+} | {
+  kind: 'prepared_cantrip_choice';
+} | {
+  kind: 'daily_choice';
+  /** @minimum 0 */
+  picks: number;
+} | {
+  kind: 'focus_choice';
+} | {
+  kind: 'repertoire_required';
+} | {
+  kind: 'unspecified_frequency';
+} | {
+  kind: 'repertoire_choice';
+  /** @minimum 0 */
+  picks: number;
+} | {
+  kind: 'repertoire_addition';
+} | {
+  kind: 'apparition_addition';
+} | {
+  kind: 'daily_cast';
+} | {
+  kind: 'accessible_focus_choice';
 } | {
   /** @minimum 0 */
   count: number;
@@ -1583,6 +1637,9 @@ export type SpellOrigin = {
   tradition: SpellTradition;
 } | {
   kind: 'innate';
+  tradition: SpellTradition;
+} | {
+  kind: 'granted';
   tradition: SpellTradition;
 } | {
   kind: 'previous_casting_source';

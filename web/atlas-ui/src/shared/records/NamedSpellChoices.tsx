@@ -94,10 +94,22 @@ function Choices({ entries, pages }: Props) {
     group.push(e);
     groups.set(key, group);
   }
+  for (const group of groups.values()) {
+    if (award(group[0]).spell_selection?.pool.kind === "named")
+      group.sort((a, b) => a.title.localeCompare(b.title));
+  }
   const rows = [...groups.values()].sort(
     ([a], [b]) =>
       (award(a).timing.earliest_level ?? 0) - (award(b).timing.earliest_level ?? 0) ||
       Number(isCantrip(b)) - Number(isCantrip(a)),
+  );
+  // A common allowance does not imply identical restrictions for its members.
+  const conditions = (entry: Entry) =>
+    award(entry).spell_selection?.pool.kind === "named"
+      ? (entry.routes[0].notes ?? [])
+      : [];
+  const common = conditions(entries[0]).filter((term) =>
+    entries.every((entry) => conditions(entry).includes(term)),
   );
   const note = award(entries[0]).spell_group_note;
   const shared = note && entries.every((e) => award(e).spell_group_note === note);
@@ -109,6 +121,9 @@ function Choices({ entries, pages }: Props) {
       data-progression-pages={pages}
     >
       {shared && <p>{note}</p>}
+      {common.map((term) => (
+        <p key={term}>{term}</p>
+      ))}
       {extended && (
         <div className="named-spells__legend">
           <span>Base curriculum</span>
@@ -140,9 +155,11 @@ function Choices({ entries, pages }: Props) {
                 {award(e).spell_selection?.extension && (
                   <small className="sr-only">Additional option</small>
                 )}
-                {e.qualifications?.map((term) => (
-                  <small key={term}>{term}</small>
-                ))}
+                {[...new Set([...(e.qualifications ?? []), ...conditions(e)])]
+                  .filter((term) => !common.includes(term))
+                  .map((term) => (
+                    <small key={term}>{term}</small>
+                  ))}
               </span>
             ))}
           </div>

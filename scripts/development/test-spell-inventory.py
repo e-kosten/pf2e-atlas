@@ -8,6 +8,7 @@ import sqlite3
 import tempfile
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 
 audit = SimpleNamespace(**runpy.run_path(str(Path(__file__).with_name("spell-inventory.py"))))
@@ -105,6 +106,23 @@ class SpellInventory(unittest.TestCase):
         self.assertEqual(row["disposition"], "supported_grant")
         catalog[FEAT]["description"] = "changed"
         self.assertIn([FEAT, audit.DESCRIPTION, "changed_reviewed_wording"], self.snapshot(catalog)["issues"])
+
+    def test_named_spells_check_member_timing_and_the_full_limit(self):
+        limit = dict(kind="daily_choice", picks=2)
+        source = dict(kind="benefit", roles=[limit], threshold=4, printed_ranks=[3],
+                      spells=[SPELL], members={SPELL: dict(level=6)})
+        with patch.dict(audit.SPELL_SOURCES, {FEAT: source}):
+            event, = audit.expected(FEAT, None, {}, {}, {})
+        rule = dict(listed_rank=dict(kind="exact", rank=3), limit=limit)
+        receipt = dict(target=SPELL, field=audit.DESCRIPTION, role="offer",
+                       timing=dict(earliest_level=6), benefit=dict(kind="rule", rule=rule))
+        self.assertTrue(audit.compatible(event, receipt))
+        self.assertFalse(audit.compatible(event, dict(receipt, timing=dict(earliest_level=4))))
+        self.assertFalse(audit.compatible(dict(event, origin=dict(kind="unknown")), receipt))
+        self.assertFalse(audit.compatible(dict(event, recipient=dict(kind="eidolon")), receipt))
+        self.assertFalse(audit.compatible(dict(event, cast_rank=dict(kind="half_level_up")), receipt))
+        rule["limit"] = dict(kind="daily_choice", picks=1)
+        self.assertFalse(audit.compatible(event, receipt))
 
     def test_rank_and_receipt_are_separate_evidence(self):
         self.add(DEITY, "Sunlight", "deity", {"spells": {"5": UUID}})

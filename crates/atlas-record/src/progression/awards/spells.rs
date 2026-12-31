@@ -87,7 +87,8 @@ impl SpellTarget {
                         || self.cantrip
                             && matches!(
                                 rule.limit,
-                                atlas_domain::SpellLimit::Hex
+                                atlas_domain::SpellLimit::ProtectedCantrip
+                                    | atlas_domain::SpellLimit::Hex
                                     | atlas_domain::SpellLimit::Grave
                                     | atlas_domain::SpellLimit::Link
                             ))

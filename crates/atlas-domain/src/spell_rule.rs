@@ -16,6 +16,7 @@ terms!(SpellOrigin {
     Class { tradition: SpellTradition },
     Archetype { tradition: SpellTradition },
     Innate { tradition: SpellTradition },
+    Granted { tradition: SpellTradition },
     PreviousCastingSource, SelectedTradition, Unknown
 });
 terms!(SpellRecipient {
@@ -25,7 +26,8 @@ terms!(SpellRecipient {
 });
 terms!(SpellRank {
     Cantrip, Exact { rank: u8 }, Through { maximum: u8 }, EachAvailable,
-    Highest { offset: u8 }, HalfLevelUp, SameAsReplaced, SlotMinus { ranks:u8 }, Printed, Unspecified
+    Highest { offset: u8 }, HalfLevelUp,
+    Heightening { initial: u8, first_level: u8, interval: u8, increment: u8, maximum: u8 }, SameAsReplaced, SlotMinus { ranks:u8 }, Printed, Unspecified
 });
 terms!(SpellTrigger {
     Acquisition, Level, NewRank, OrdinarySlot, LevelWithLearning, LearningSuccess,
@@ -85,6 +87,9 @@ terms!(SpellAmount {
 terms!(SpellLimit {
     None, InitialSchool, AdvancedSchool, CurriculumSlot, NewCurriculumRank,
     Muse, Composition, ProtectedCantrip, OncePerDayEach, AtWill,
+    PerDay { count:u8 }, OncePerHour, PerWeek { count:u8 }, EveryTenMinutes, SingleUse,
+    SharedDailyChoice, PreparedDailyChoice, PreparedCantripChoice, DailyChoice { picks:u8 }, FocusChoice,
+    RepertoireRequired, UnspecifiedFrequency, RepertoireChoice { picks:u8 }, RepertoireAddition, ApparitionAddition, DailyCast, AccessibleFocusChoice,
     ExcludeHighest { count: u8 }, RankTen, OncePerRank, InterruptedRetainsOriginal,
     SameRankIncludingCantrip, TwoPreparedOneCast, NoDuration, CriticalFailureAsFailure,
     TwoRanksBelow, QualificationOnly, SummonOrIncarnate, NoCost, Refocus, FocusCost { points:u8 }, SuccessfulCheckAndInstruction, PriorSelection,
@@ -133,6 +138,18 @@ impl SpellRule {
             None
         }
     }
+    /// Some named choices share an allowance across printed ranks.
+    /// Keep each member's actual rank on the individual receipt.
+    pub fn selection_rank(self) -> SpellRank {
+        match self.limit {
+            SpellLimit::SharedDailyChoice
+            | SpellLimit::PreparedDailyChoice
+            | SpellLimit::DailyChoice { .. }
+            | SpellLimit::AccessibleFocusChoice
+            | SpellLimit::FocusChoice => SpellRank::Unspecified,
+            _ => self.listed_rank,
+        }
+    }
     pub fn is_list_pick(self) -> bool {
         matches!(
             self.pool,
@@ -142,6 +159,7 @@ impl SpellRule {
     pub fn tradition(self) -> Option<SpellTradition> {
         match self.origin {
             SpellOrigin::Class { tradition }
+            | SpellOrigin::Granted { tradition }
             | SpellOrigin::Archetype { tradition }
             | SpellOrigin::Innate { tradition } => Some(tradition),
             _ => None,

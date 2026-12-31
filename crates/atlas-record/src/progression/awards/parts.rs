@@ -230,6 +230,7 @@ pub fn attach_receipts(
     enum Group {
         Prompt(usize),
         Written(Option<u8>),
+        SharedSpell,
         Contributed(atlas_domain::DeferredGrantScope, Option<usize>, bool),
     }
     let mut groups = BTreeMap::new();
@@ -315,6 +316,12 @@ pub fn attach_receipts(
                 input.selector,
                 offer.is_some(),
             )),
+            None if written
+                && !list
+                && matches!(receipt.spell,Some(atlas_domain::SpellBenefit::Rule{rule}) if rule.selection_rank()==atlas_domain::SpellRank::Unspecified && rule.picks().is_some()) =>
+            {
+                Some(Group::SharedSpell)
+            }
             None if written && !list => Some(Group::Written(curriculum.map(|(rank, _)| rank))),
             None => offer.and_then(|(i, _)| i.map(Group::Prompt)),
         };
