@@ -32,6 +32,7 @@ import { isArtifactGenerationChanged } from "../queries/referenceQueries";
 import { revealGraphCard, type GraphCamera } from "./progressionGraphCamera";
 import {
   editKey,
+  matchesGroup,
   expansionDirection,
   frameConnectors,
   proposeEdit,
@@ -615,6 +616,30 @@ function readRelationship(
   return result;
 }
 
+function placementAnchor(
+  canvas: ReturnType<typeof graphContents>,
+  current: Frame | undefined,
+  id: string | undefined,
+  graph: GraphModel,
+) {
+  if (id && canvas.items.has(id)) return id;
+  if (id && current) {
+    // Find the nearest surviving neighbor when the trigger itself was cut.
+    const pending = new Set([id]);
+    for (const node of pending) {
+      if (canvas.items.has(node)) return node;
+      for (const { source, target } of current.contents.relations.values()) {
+        if (source === node) pending.add(target);
+        if (target === node) pending.add(source);
+      }
+    }
+  }
+  return (
+    [current?.origin, graph.support].find((key) => key && canvas.items.has(key)) ??
+    graph.anchor
+  );
+}
+
 async function arrange(
   graph: GraphModel,
   surface: HTMLElement,
@@ -629,13 +654,13 @@ async function arrange(
   const canvas = canvasProgression(contents);
   const origin = current?.origin ?? graph.anchor;
   const drawing = displayGraph(graph, contents, canvas, origin);
-  const sizes = sizeForGraphLayout(
-    await measureProgressionCards(drawing, surface, orientation),
-    orientation,
-  );
   const previous =
     current?.orientation === orientation ? current.logicalLayout : undefined;
-  const anchor = id && canvas.items.has(id) ? id : graph.anchor;
+  const sizes = sizeForGraphLayout(
+    await measureProgressionCards(drawing, surface, orientation, previous),
+    orientation,
+  );
+  const anchor = placementAnchor(canvas, current, id, graph);
   const viewportElement = surface.querySelector<HTMLElement>(
     ".progression-graph__viewport",
   );
@@ -1891,6 +1916,7 @@ export function useProgressionGraph(
       )
         return false;
       if (pinned && frame.version !== pinned) return false;
+      if (edit.kind === "remove-group") return matchesGroup(latest.frame, edit);
       if (edit.kind === "add-rows") {
         const visit =
           (latest.selected ?? rootId) === id ? latest.active : followVisit(latest, id);
@@ -1969,7 +1995,11 @@ export function useProgressionGraph(
           if (
             attachment.current !== owner ||
             owner.stale ||
-            latest?.frame !== frame ||
+            !latest ||
+            (edit.kind === "remove-group"
+              ? latest?.frame?.version !== frame.version ||
+                !matchesGroup(latest.frame, edit)
+              : latest?.frame !== frame) ||
             latest.staleError
           )
             return;
@@ -1982,6 +2012,7 @@ export function useProgressionGraph(
           const target = graphReadTarget(latest);
           if (
             kind !== "add-rows" &&
+            kind !== "remove-group" &&
             activeOwner &&
             (!target || !sameTarget(activeOwner, target))
           )

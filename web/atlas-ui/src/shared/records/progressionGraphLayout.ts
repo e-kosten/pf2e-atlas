@@ -4,7 +4,7 @@ import type {
   DisplayRelation,
 } from "./progressionGraphDisplay";
 import type { ProgressionRoute } from "./progressionRoute";
-import { isJoin, type GraphRelation } from "./progressionGraphModel";
+import { isJoin } from "./progressionGraphModel";
 import {
   describeAccess,
   cardContext,
@@ -69,9 +69,11 @@ export function inputGap(count: number, centered = true) {
   return 2 * arrowApproach + lanes * lanePitch;
 }
 
-export function accessFans<T extends GraphRelation>(relations: T[]) {
+export function accessFans<T extends DisplayRelation>(relations: T[]) {
   const targets = new Set(
-    relations.filter((edge) => edge.access).map(({ target }) => target),
+    relations
+      .filter((edge) => edge.access || edge.group?.role === "providers")
+      .map(({ target }) => target),
   );
   const fans = new Map<string, T[]>();
   for (const edge of relations) {
@@ -116,19 +118,40 @@ export async function layoutProgression(
   anchor?: string,
   change: LayoutChange = "down",
   spacing?: number,
+  center?: GraphPoint,
+  current = () => true,
 ): Promise<GraphLayout> {
   sizes = roomForAccessPorts(graph, sizes);
   const previousBoxes = new Map(
     previous?.nodes.map((node) => [node.id, { ...node.position, ...node.size }]),
   );
-  const pinned = anchor ? previousBoxes.get(anchor) : undefined;
+  const pinned = center
+    ? { ...center, width: 0, height: 0 }
+    : anchor
+      ? previousBoxes.get(anchor)
+      : undefined;
   const boxes = new Map<string, Box>();
   for (const [id, size] of sizes) {
     const old = previousBoxes.get(id);
-    if (old && graph.items.has(id)) {
+    const item = graph.items.get(id);
+    if (!item) continue;
+    if (center && id === anchor) {
+      boxes.set(id, {
+        x: center.x - size.width / 2,
+        y: center.y - size.height / 2,
+        ...size,
+      });
+    } else if (old) {
+      // Stacks grow away from their shared stroke, preserving the attachment.
+      const face =
+        item.kind !== "group" || item.role === "schedule"
+          ? 0.5
+          : item.role === "providers"
+            ? 1
+            : 0;
       boxes.set(id, {
         x: old.x + (old.width - size.width) / 2,
-        y: old.y + (old.height - size.height) / 2,
+        y: old.y + (old.height - size.height) * face,
         ...size,
       });
     }
@@ -145,6 +168,12 @@ export async function layoutProgression(
     return render(initial);
   }
 
+  // A former member may now occupy part of its old stack, or a stack
+  // may have grown into its neighbor. Move just the intersecting boxes.
+  const edited = boxes.get(anchor);
+  if (edited && (!previousBoxes.has(anchor) || edited.memberBoxes)) {
+    separateAround(boxes, edited);
+  }
   const added = [...graph.items.keys()].filter((id) => !boxes.has(id));
   const width = typicalCard(graph, sizes, "width");
   const height = typicalCard(graph, sizes, "height");
@@ -156,7 +185,10 @@ export async function layoutProgression(
   const seeds = new Set([anchor, ...added, ...collidingCards(boxes)]);
   let proposed: Map<string, Box> | undefined;
   let nearby: Map<string, Box> | undefined = boxes;
-  if (added.length) {
+  const around =
+    change === "up" && added.length && addProviders(graph, boxes, sizes, added, anchor);
+  if (around) nearby = around;
+  else if (added.length) {
     proposed = await placement(
       graph,
       sizes,
@@ -164,15 +196,26 @@ export async function layoutProgression(
       anchor,
       pinned,
     );
+    if (!current()) throw new NoPlacement();
     proposed?.delete(anchor);
     if (proposed) {
+      const limit =
+        added.length === 1
+          ? Math.max(width * 2.5, (boxes.get(anchor)?.width ?? 0) + cardClearance * 2)
+          : width;
+      const leaf = added.length === 1 && change === "down" && proposed.get(added[0]);
+      const rowLimit =
+        leaf && edited
+          ? alignSibling(graph, boxes, anchor, edited, leaf, limit)
+          : limit;
       for (const [id, box] of boxes)
         if ([...proposed.values()].some((other) => overlaps(box, other))) seeds.add(id);
       nearby = fitNewCards(
         boxes,
         proposed,
-        width,
+        limit,
         change === "collapse" ? 0 : change === "up" ? -1 : 1,
+        rowLimit,
       );
     } else {
       nearby = undefined;
@@ -220,6 +263,7 @@ export async function layoutProgression(
           height,
         ),
       ) &&
+      withinMovementBudget(compact!, previousBoxes, width) &&
       introducesNoProblems(next, best)
     ) {
       return next.layout;
@@ -257,6 +301,7 @@ export async function layoutProgression(
     if (best && !hasIssues(best)) return best.layout;
   }
 
+  if (!current()) throw new NoPlacement();
   const full = await placeAmongFixed(graph, sizes, boxes, component, anchor, pinned);
   if (full && (!best || withinMovementBudget(full, previousBoxes, width))) {
     const next = inspect(full);
@@ -313,11 +358,132 @@ function collidingCards(boxes: Map<string, Box>) {
   return collisions;
 }
 
+// Sweep outwards in logical row order. Only a chain of actual collisions
+// propagates displacement. The normal routing checks still decide legality.
+function separateAround(boxes: Map<string, Box>, fixed: Box) {
+  const center = (b: Box) => b.x + b.width / 2;
+  const placed = [fixed];
+  for (const box of [...boxes.values()]
+    .filter((b) => b !== fixed)
+    .sort(
+      (a, b) =>
+        Math.abs(center(a) - center(fixed)) - Math.abs(center(b) - center(fixed)),
+    )) {
+    const before = center(box) < center(fixed);
+    for (const obstacle of placed) {
+      if (overlaps(box, obstacle))
+        box.x = before
+          ? obstacle.x - cardClearance - box.width
+          : obstacle.x + obstacle.width + cardClearance;
+    }
+    placed.push(box);
+  }
+}
+
+// A stack and the explicit exceptions around it often join an existing
+// path. Keep that path in the middle and add the widest boxes to opposite
+// sides first. Only ordinary single-edge inputs can use this shortcut.
+function addProviders(
+  graph: DisplayGraph,
+  boxes: Map<string, Box>,
+  sizes: ReadonlyMap<string, CardSize>,
+  added: string[],
+  anchor: string,
+) {
+  const inputs = [...graph.relations.values()].filter((e) => e.target === anchor);
+  if (
+    !inputs.some((e) => e.group?.role === "providers") ||
+    !inputs.some((e) => boxes.has(e.source))
+  )
+    return;
+  const sources = new Set(inputs.map((e) => e.source));
+  if (
+    !added.every((id) => sources.has(id)) ||
+    [...graph.relations.values()].some(
+      (e) =>
+        added.includes(e.target) || (added.includes(e.source) && e.target !== anchor),
+    )
+  )
+    return;
+  const target = boxes.get(anchor)!;
+  const center = target.x + target.width / 2;
+  const end = target.y - inputGap(inputs.length, false);
+  const result = new Map(boxes);
+  let left = center,
+    right = center;
+  for (const id of sources) {
+    const box = boxes.get(id);
+    if (!box) continue;
+    left = Math.min(left, box.x);
+    right = Math.max(right, box.x + box.width);
+    if (box.y + box.height > end) result.set(id, { ...box, y: end - box.height });
+    for (const e of graph.relations.values()) {
+      if (e.source !== id || e.target === anchor) continue;
+      const sibling = boxes.get(e.target);
+      if (!sibling || !overlaps(target, sibling)) continue;
+      result.set(e.target, {
+        ...sibling,
+        x:
+          sibling.x + sibling.width / 2 < center
+            ? target.x - sibling.width - cardClearance
+            : target.x + target.width + cardClearance,
+        y: target.y,
+      });
+    }
+  }
+  for (const id of [...added].sort(
+    (a, b) => sizes.get(b)!.width - sizes.get(a)!.width || a.localeCompare(b),
+  )) {
+    const size = sizes.get(id)!;
+    const before = center - left <= right - center;
+    const x = before ? left - 18 - size.width : right + 18;
+    result.set(id, { ...size, x, y: end - size.height });
+    if (before) left = x;
+    else right = x + size.width;
+  }
+  return result;
+}
+
+// Try the existing row before moving its siblings or routing through them.
+// A wide fan may extend beyond the ordinary search radius. Allow one more
+// card at either end, without increasing the search depth for other rows.
+function alignSibling(
+  graph: DisplayGraph,
+  boxes: Map<string, Box>,
+  anchor: string,
+  parent: Box,
+  leaf: Box,
+  limit: number,
+) {
+  const peers: Box[] = [];
+  for (const edge of graph.relations.values()) {
+    if (edge.source !== anchor || edge.reference || edge.alternative) continue;
+    const peer = boxes.get(edge.target);
+    if (peer && peer.y >= parent.y + parent.height) peers.push(peer);
+  }
+  if (!peers.length) return limit;
+  const nearest = peers.reduce((a, b) =>
+    Math.abs(a.y - leaf.y) <= Math.abs(b.y - leaf.y) ? a : b,
+  );
+  if (Math.abs(nearest.y - leaf.y) > 2 * limit) return limit;
+  leaf.y = nearest.y;
+  const row = peers.filter((peer) => peer.y === leaf.y);
+  if (row.length < 5) return limit;
+  return Math.max(
+    limit,
+    ...row.map(
+      (peer) =>
+        Math.abs(peer.x - leaf.x) + Math.max(leaf.width, peer.width) + cardClearance,
+    ),
+  );
+}
+
 function fitNewCards(
   fixed: Map<string, Box>,
   added: Map<string, Box>,
   limit: number,
   verticalDirection: number,
+  rowLimit: number,
 ) {
   const obstacles = [...fixed.values()];
   const vertical = new Set([0]);
@@ -349,7 +515,7 @@ function fitNewCards(
       }
     }
     const shifts = [...horizontal]
-      .filter((dx) => Math.abs(dx) <= limit)
+      .filter((dx) => Math.abs(dx) <= (dy === 0 ? rowLimit : limit))
       .sort((a, b) => Math.abs(a) - Math.abs(b));
     for (const dx of shifts) {
       const candidate = moved.map(
@@ -580,6 +746,38 @@ function placementIssues(
   return { routes, crossings, stranded };
 }
 
+// Reuse the same route tests when comparing different stack shapes,
+// wrapped leaves and full placements. Old crossings alone are not a reason to move.
+export function placementPenalty(previous: GraphLayout | undefined) {
+  const routes = (layout: GraphLayout) =>
+    measuredRoutes(
+      layout.edges,
+      new Map(layout.nodes.map((n) => [n.id, { ...n.position, ...n.size }])),
+    );
+  const prior: RouteMap = previous ? routes(previous) : new Map();
+  return (layout: GraphLayout) => {
+    const widths = layout.nodes
+      .filter((n) => n.data.kind === "record")
+      .map((n) => n.size.width)
+      .sort((a, b) => a - b);
+    const width = widths[Math.floor(widths.length / 2)] ?? 1;
+    const issues = placementIssues(routes(layout), prior, new Set(), width);
+    let changedRoutes = 0;
+    for (const [id, route] of issues.routes) {
+      const before = prior.get(id)?.points;
+      if (!before || before === route?.points) continue;
+      if (
+        before.length !== route?.points.length ||
+        route.points.some(
+          (p, i) => Math.abs(p.x - before[i].x) > 1 || Math.abs(p.y - before[i].y) > 1,
+        )
+      )
+        changedRoutes++;
+    }
+    return { issues: issues.crossings.size + issues.stranded.size, changedRoutes };
+  };
+}
+
 function hasIssues(issues: PlacementIssues) {
   return issues.crossings.size > 0 || issues.stranded.size > 0;
 }
@@ -616,7 +814,7 @@ export function describeRelation(
   const provider = graph.items.get(relation.source)!;
   const source =
     relation.fromRow && provider.kind === "group"
-      ? provider.members.find((m) => m.relation.target === relation.fromRow)!.item
+      ? provider.members.find((m) => m.id === relation.fromRow)!.item
       : provider;
   const target = graph.items.get(relation.target)!;
   if (relation.group)
@@ -626,10 +824,10 @@ export function describeRelation(
       ariaLabel:
         source.label +
         " · " +
-        relation.group.label +
+        target.label +
         " · " +
         relation.group.members.length +
-        (relation.group.schedule ? " slots" : " connections"),
+        (relation.group.role === "schedule" ? " slots" : " connections"),
     };
   const requirement = relation.alternative
     ? `${source.label} is an alternative for ${target.label}`
@@ -739,7 +937,7 @@ export function reroute(layout: GraphLayout, conflict: string[]) {
  * Pull that path toward its provider only where its own lane is clear. */
 export function packStackPaths(graph: DisplayGraph, layout: GraphLayout) {
   const suppliers = new Set(
-    layout.edges.filter((e) => e.group && !e.group.schedule).map((e) => e.source),
+    layout.edges.filter((e) => e.group?.role === "answers").map((e) => e.source),
   );
   if (!suppliers.size) return;
   const boxes = new Map(layout.nodes.map((n) => [n.id, { ...n.position, ...n.size }]));

@@ -1,4 +1,4 @@
-import { planRemoval } from "./progressionGraphProposal";
+import { groupRemoval, planRemoval } from "./progressionGraphProposal";
 import type { ProgressionGraphRoot } from "./progressionBranchScan";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
@@ -1248,3 +1248,78 @@ it("adds only missing slots as one versioned batch, rejects a stale replay and u
     graph.close();
   }
 });
+
+it.each(["queued", "retry", "retained"])(
+  "checks the shown stack again across same-version reflow (%s)",
+  async (scenario) => {
+    getProgression.mockImplementation(emptyBranch);
+    const graph = runGraph(graphRoot());
+    const current = () => graph.result.current;
+    const real = arrangement.arrangeDrawing;
+    const place = vi.spyOn(arrangement, "arrangeDrawing");
+    try {
+      await waitFor(() => expect(current().frame).toBeDefined());
+      const id = current().selected;
+      act(() => {
+        for (const n of [1, 2, 3])
+          current().operate(
+            {
+              kind: "add",
+              id,
+              direction: "down",
+              choice: offer(id, rootNavigation("feats:OptionRecord000" + n)),
+            },
+            () => {},
+          );
+      });
+      await waitFor(() => expect(current().frame?.canvas.items.size).toBe(4));
+      const before = current().frame!;
+      const stem = before.layout.edges[0];
+      const cut = planRemoval(before, groupRemoval(before, stem.target)!)!;
+      const commit = vi.fn();
+      const remove = () => current().operate(cut, commit);
+      let run = remove;
+      if (scenario === "retry") {
+        place.mockResolvedValueOnce(undefined);
+        act(remove);
+        await waitFor(() =>
+          expect(current().lastFailure?.error).toBeInstanceOf(GraphClearanceError),
+        );
+        run = (current().lastFailure!.error as GraphClearanceError).retry!;
+      }
+      // Give the real arrangement a viewport large enough to dissolve the
+      // stack and the individual sizes normally supplied by the DOM batch.
+      if (scenario !== "retained")
+        place.mockImplementationOnce((g, sizes, opts) => {
+          const measured = new Map(sizes);
+          for (const member of stem.group!.members)
+            measured.set(member.id, { width: 160, height: 50 });
+          measured.set(stem.target, { ...sizes.get(stem.target)!, shapes: [] });
+          return real(g, measured, {
+            ...opts,
+            viewport: { width: 1400, height: 1100 },
+          });
+        });
+      act(() => {
+        current().requestLayout();
+        if (scenario !== "retry") run();
+      });
+      await waitFor(() =>
+        expect(current().frame?.layoutRevision).not.toBe(before.layoutRevision),
+      );
+      if (scenario === "retry") act(run);
+      await waitFor(() => expect(current().batchPending).toBe(false));
+      if (scenario === "retained") {
+        expect(commit).toHaveBeenCalledTimes(1);
+        expect(current().frame?.canvas.items.size).toBe(1);
+      } else {
+        expect(commit).not.toHaveBeenCalled();
+        expect(current().frame?.version).toBe(before.version);
+        expect(current().frame?.layout.nodes).toHaveLength(4);
+      }
+    } finally {
+      place.mockRestore();
+      graph.close();
+    }
+  },
+);

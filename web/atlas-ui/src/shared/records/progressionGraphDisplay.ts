@@ -1,4 +1,4 @@
-import { isScheduledMember, subjectId } from "./progressionGraphModel";
+import { isScheduledMember, relationUses, subjectId } from "./progressionGraphModel";
 import type {
   GraphContents,
   GraphItem,
@@ -14,6 +14,7 @@ import type {
 } from "./progressionGraphLayout";
 
 export type DrawnMember = {
+  id: string;
   connected?: boolean;
   item: GraphItem;
   relation: GraphRelation;
@@ -22,8 +23,9 @@ export type DrawnGroup = {
   kind: "group";
   label: string;
   members: DrawnMember[];
-  /** A schedule keeps individual outgoing ports for its slots. */
-  schedule?: true;
+  role: "answers" | "providers" | "schedule";
+  /** Logical endpoint, even when a schedule supplies the displayed port. */
+  endpoint: string;
 };
 export type DisplayItem = GraphItem | DrawnGroup;
 export type DisplayRelation = GraphRelation & {
@@ -36,6 +38,110 @@ export type DisplayGraph = {
   items: ReadonlyMap<string, DisplayItem>;
   relations: ReadonlyMap<string, DisplayRelation>;
 };
+
+// Compare projected grant semantics. Evidence locations and occurrence IDs
+// belong to individual rows and never supply the grouping key.
+function grantBucket(item: GraphItem, recipient: GraphItem, edge: GraphRelation) {
+  const route = edge.access?.[0];
+  if (
+    item.kind !== "record" ||
+    !item.label ||
+    item.decision ||
+    item.distinction ||
+    item.hiddenInputs ||
+    item.qualifications?.length ||
+    item.step ||
+    (item.origins?.length ?? 0) > 1 ||
+    (item.arrivals?.length ?? 0) > 1 ||
+    edge.reference ||
+    edge.qualified ||
+    edge.alternative ||
+    edge.direct ||
+    edge.leg ||
+    edge.distinction ||
+    edge.contributions ||
+    edge.witnesses?.length ||
+    edge.optionRequirements?.length ||
+    !edge.accessOnly ||
+    edge.access?.length !== 1 ||
+    !route?.id ||
+    route.path ||
+    route.scheduleGroup ||
+    (route.kind !== "grant" && route.kind !== "declared_grant") ||
+    route.notes?.length ||
+    route.section_heading ||
+    item.navigation?.record_key !== route.provider ||
+    recipient.navigation?.record_key !== route.target ||
+    relationUses(edge).length !== 1
+  )
+    return;
+  const { award, mechanism, qualification, route_level: level } = route;
+  const declared = route.kind === "declared_grant";
+  if (
+    declared
+      ? mechanism.kind !== "declared_grant"
+      : mechanism.kind !== "fixed_grant" && mechanism.kind !== "scheduled_grant"
+  )
+    return;
+  const lane = declared
+    ? "declared"
+    : mechanism.kind === "fixed_grant"
+      ? "fixed"
+      : "scheduled";
+  if (
+    !award ||
+    award.condition ||
+    award.description ||
+    award.spell_class ||
+    qualification?.prerequisite_policy !== "applies" ||
+    qualification.route_requirements.kind !== "covered" ||
+    qualification.normal_entry ||
+    qualification.waived_requirements?.length ||
+    qualification.entry_evidence?.length ||
+    qualification.evidence?.length ||
+    route.evidence?.some(
+      (e) => e.kind !== "grant" || e.location.record !== route.provider,
+    )
+  )
+    return;
+  const { receipt, timing } = award;
+  const declaration = receipt.declaration;
+  if (
+    receipt.role !== "automatic" ||
+    receipt.lane !== lane ||
+    receipt.target !== route.target ||
+    receipt.contributor ||
+    receipt.spell ||
+    receipt.substitution ||
+    (declared && !declaration) ||
+    (declaration &&
+      (declaration.evaluation !== "on_grant" || declaration.choices?.length)) ||
+    (timing.trigger !== "acquisition" && timing.trigger !== "level") ||
+    (level && level.kind !== "granted") ||
+    (timing.earliest_level === null
+      ? !!level || timing.trigger === "level"
+      : level?.level !== timing.earliest_level)
+  )
+    return;
+  const title = declared
+    ? "Declared grants"
+    : lane === "scheduled"
+      ? "Scheduled grants"
+      : "Grants";
+  return {
+    label: title + (level ? " · Level " + level.level : ""),
+    key: [
+      connectionTreatment(edge),
+      mechanism.kind,
+      timing.trigger,
+      timing.earliest_level,
+      declaration?.evaluation,
+      declaration?.allow_duplicate,
+      declaration?.in_memory_only,
+      declaration?.reevaluate_on_update,
+    ],
+  };
+}
 
 function bucket(item: GraphItem, edge: GraphRelation) {
   if (
@@ -197,16 +303,17 @@ function groupSchedules(
     groups.set(key, {
       kind: "group",
       label: entries[0].label,
-      schedule: true,
+      role: "schedule",
+      endpoint: entries[0].relation.source,
       members: entries,
     });
   }
 }
 
-/** Only terminal answers may share a stack. Scheduled picks keep individual endpoints. Degree in the simplified drawing alone
+/** Only terminal answers and simple grant providers may share a stack. Degree in the simplified drawing alone
  * cannot rule out a second support hidden behind a proven chain. */
 export function displayGraph(
-  graph: Pick<GraphModel, "anchor" | "comparisonRoots">,
+  graph: Pick<GraphModel, "anchor" | "comparisonRoots" | "support">,
   contents: GraphContents,
   canvas: GraphContents,
   origin = graph.anchor,
@@ -215,14 +322,38 @@ export function displayGraph(
   // explicit, but the newly terminal cut may now belong in a group.
   const groups = new Map<string, DrawnGroup>();
   const schedules = new Map<string, ScheduledPick[]>();
-  const sources = new Set<string>();
+  const sources = new Map<string, string | undefined>();
   const incoming = new Map<string, string | undefined>();
   for (const { id, source, target } of contents.relations.values()) {
-    sources.add(source);
+    sources.set(source, sources.has(source) ? undefined : id);
     incoming.set(target, incoming.has(target) ? undefined : id);
   }
   for (const relation of canvas.relations.values()) {
-    const { target } = relation;
+    const { source, target } = relation;
+    if (
+      source !== origin &&
+      source !== (graph.support ?? graph.anchor) &&
+      !graph.comparisonRoots?.has(source) &&
+      !incoming.has(source) &&
+      sources.get(source) === relation.id &&
+      contents.relations.get(relation.id)?.source === source &&
+      contents.relations.get(relation.id)?.target === target
+    ) {
+      const provider = canvas.items.get(source)!;
+      const match = grantBucket(provider, canvas.items.get(target)!, relation);
+      if (match) {
+        const key = JSON.stringify(["providers", target, ...match.key]);
+        const group = groups.get(key) ?? {
+          kind: "group",
+          role: "providers",
+          endpoint: target,
+          label: match.label,
+          members: [],
+        };
+        group.members.push({ id: source, item: provider, relation });
+        groups.set(key, group);
+      }
+    }
     if (target === origin || graph.comparisonRoots?.has(target)) continue;
     const item = canvas.items.get(target)!;
     const single = incoming.get(target) === relation.id;
@@ -230,7 +361,13 @@ export function displayGraph(
       const pick = scheduledPick(item, relation);
       if (pick) {
         const entries = schedules.get(pick.key) ?? [];
-        entries.push({ ...pick, item, relation, connected: sources.has(target) });
+        entries.push({
+          ...pick,
+          id: target,
+          item,
+          relation,
+          connected: sources.has(target),
+        });
         schedules.set(pick.key, entries);
       }
       continue;
@@ -239,8 +376,14 @@ export function displayGraph(
     const match = bucket(item, relation);
     if (!match) continue;
     const id = JSON.stringify(["drawn", ...match.key]);
-    const group = groups.get(id) ?? { kind: "group", label: match.label, members: [] };
-    group.members.push({ item, relation });
+    const group = groups.get(id) ?? {
+      kind: "group",
+      role: "answers",
+      endpoint: relation.source,
+      label: match.label,
+      members: [],
+    };
+    group.members.push({ id: target, item, relation });
     groups.set(id, group);
   }
   groupSchedules(schedules, groups);
@@ -249,27 +392,24 @@ export function displayGraph(
   const schedulesBySlot = new Map<string, string>();
   for (const [id, group] of groups) {
     if (group.members.length < 3) continue;
-    if (!group.schedule) {
+    if (group.role !== "schedule") {
       // Separate additions can arrive in any order. Match the alphabetical
       // catalog within one verified level, with a stable tie for homonyms.
       group.members.sort(
-        (a, b) =>
-          a.item.label.localeCompare(b.item.label) ||
-          a.relation.target.localeCompare(b.relation.target),
+        (a, b) => a.item.label.localeCompare(b.item.label) || a.id.localeCompare(b.id),
       );
     }
-    for (const { relation } of group.members) {
-      const { target } = relation;
-      if (group.schedule) schedulesBySlot.set(target, id);
-      items.delete(target);
+    for (const { id: member, relation } of group.members) {
+      if (group.role === "schedule") schedulesBySlot.set(member, id);
+      items.delete(member);
       relations.delete(relation.id);
     }
     items.set(id, group);
     const stem = "stem:" + id;
     relations.set(stem, {
       id: stem,
-      source: group.members[0].relation.source,
-      target: id,
+      source: group.role === "providers" ? id : group.endpoint,
+      target: group.role === "providers" ? group.endpoint : id,
       alternative: false,
       group,
     });
@@ -285,21 +425,21 @@ export function displayGraph(
  * by a slot in a schedule that remains compact. */
 export function separateStacks(
   graph: DisplayGraph,
-  separate: (group: DrawnGroup) => boolean = () => true,
+  separate: (group: DrawnGroup, id: string) => boolean = () => true,
 ): DisplayGraph | undefined {
   const removed = new Set<string>();
   const items = new Map(graph.items);
   for (const [id, item] of graph.items) {
-    if (item.kind !== "group" || !separate(item)) continue;
+    if (item.kind !== "group" || !separate(item, id)) continue;
     removed.add(id);
     items.delete(id);
-    for (const member of item.members) items.set(member.relation.target, member.item);
+    for (const member of item.members) items.set(member.id, member.item);
   }
   if (!removed.size) return;
   const relations = new Map<string, DisplayRelation>();
   for (const [id, edge] of graph.relations) {
     const fromSlot = edge.fromRow && !removed.has(edge.source);
-    if (edge.group && removed.has(edge.target)) {
+    if (edge.group && removed.has(groupIdFor(edge))) {
       for (const { relation } of edge.group.members) {
         relations.set(
           relation.id,
@@ -321,6 +461,10 @@ export function separateStacks(
     } else relations.set(id, edge);
   }
   return { items, relations };
+}
+
+export function groupIdFor(edge: DisplayRelation) {
+  return edge.group?.role === "providers" ? edge.source : edge.target;
 }
 
 export function displayedTreatment(edge: DisplayRelation) {
@@ -347,10 +491,7 @@ function displayIndex(layout: GraphLayout) {
   for (const node of layout.nodes) {
     cards.set(node.id, node);
     if (node.data.kind !== "group") continue;
-    for (const {
-      item,
-      relation: { target: id },
-    } of node.data.members) {
+    for (const { item, id } of node.data.members) {
       const slot = node.size.memberBoxes?.get(id);
       if (slot)
         cards.set(id, {
@@ -365,7 +506,7 @@ function displayIndex(layout: GraphLayout) {
   for (const edge of layout.edges) {
     connectors.set(edge.id, edge);
     if (!edge.group) continue;
-    groupEdges.set(edge.target, edge);
+    groupEdges.set(groupIdFor(edge), edge);
     for (const member of edge.group.members) connectors.set(member.relation.id, edge);
   }
   const index = { cards, connectors, groupEdges };
@@ -381,6 +522,6 @@ export function displayedConnector(layout: GraphLayout, id: string) {
   return displayIndex(layout).connectors.get(id);
 }
 
-export function displayedGroupEdge(layout: GraphLayout, target: string) {
-  return displayIndex(layout).groupEdges.get(target);
+export function displayedGroupEdge(layout: GraphLayout, id: string) {
+  return displayIndex(layout).groupEdges.get(id);
 }
